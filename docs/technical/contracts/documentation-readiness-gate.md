@@ -13,7 +13,7 @@
 Establish the documentation baseline that must pass before normal product
 implementation history begins. The gate requires the four documentation families
 and their local ADR roots, a usable repository bibliography baseline, all
-existing ROADMAP/TODO decisions routed to an owning durable document or an
+existing TODO decisions routed to an owning durable document or an
 explicitly unresolved record, valid local links, and no accidental global
 `docs/adr/`. `docs/cspell/` remains intact as editorial support. Scaffolding,
 configuration, and concurrent Jig development may exist before this gate, but
@@ -35,7 +35,7 @@ behavior, trust boundary, or ownership rules stated by its governing decisions.
   correctly owned, and free of an accidental global `docs/adr/` authority.
 - The repository bibliography baseline is sufficient to support all sources
   cited by the initial promoted documentation.
-- Every active roadmap/TODO decision is routed to a real durable authority or an
+- Every active TODO decision is routed to a real durable authority or an
   explicit unresolved/proposed record, with valid local links and no fake
   completion claims.
 - `docs/cspell/` remains intact as editorial support and is not reclassified as

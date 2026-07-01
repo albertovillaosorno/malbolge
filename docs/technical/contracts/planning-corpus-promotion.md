@@ -53,7 +53,7 @@ or placeholder decision.
 
 - Expected durable artifact surface: the four documentation families plus
   updated `contract`/`adr_paths` metadata across the active TODO registry.
-- Evidence must include a complete mapping from active roadmap/TODO intent to
+- Evidence must include a complete mapping from active TODO intent to
   owning durable documentation or an explicit unresolved decision record.
 
 ## Implementation Status
