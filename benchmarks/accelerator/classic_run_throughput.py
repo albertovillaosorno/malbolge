@@ -14,20 +14,19 @@ from time import perf_counter_ns
 from typing import Final
 from typing import TYPE_CHECKING
 
-from accelerator.classic_run import ClassicRunRequest
-from accelerator.classic_run import MEMORY_WORDS
-from accelerator.classic_run import RunStatus
-from accelerator.classic_step import StepTermination
 from accelerator.cuda.classic_run import CudaClassicRunAdapter
-from accelerator.cuda.classic_step import XLAT1
+from benchmarks.accelerator.classic_workload import STEP_BUDGET
+from benchmarks.accelerator.classic_workload import WORKLOAD_DESCRIPTION
+from benchmarks.accelerator.classic_workload import classic_noop_request
+from benchmarks.accelerator.classic_workload import (
+    validate_classic_noop_results,
+)
 
 if TYPE_CHECKING:
-    from accelerator.classic_run import ClassicRunResult
+    from accelerator.classic_run import ClassicRunRequest
 
 BATCH_SIZES: Final = (1, 8, 32, 128)
-NOOP_DECODED: Final = ord("+")
 SAMPLE_COUNT: Final = 15
-STEP_BUDGET: Final = 64
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +49,7 @@ def main() -> int:
         Zero after emitting JSON to stdout.
 
     """
-    request = _request()
+    request = classic_noop_request()
     with CudaClassicRunAdapter() as adapter:
         rows = tuple(_measure(adapter, request, size) for size in BATCH_SIZES)
         capability = adapter.capability()
@@ -69,7 +68,7 @@ def main() -> int:
         "rows": [asdict(row) for row in rows],
         "sample_count": SAMPLE_COUNT,
         "step_budget": STEP_BUDGET,
-        "workload": "64 committed no-op transitions per classic VM",
+        "workload": WORKLOAD_DESCRIPTION,
     }
     _ = sys.stdout.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
     return 0
@@ -81,13 +80,13 @@ def _measure(
     batch_size: int,
 ) -> ThroughputRow:
     requests = (request,) * batch_size
-    _validate_results(adapter.evaluate(requests), batch_size)
+    validate_classic_noop_results(adapter.evaluate(requests), batch_size)
     raw: list[int] = []
     for _ in range(SAMPLE_COUNT):
         start = perf_counter_ns()
         results = adapter.evaluate(requests)
         elapsed = perf_counter_ns() - start
-        _validate_results(results, batch_size)
+        validate_classic_noop_results(results, batch_size)
         raw.append(elapsed)
     median_ns = int(median(raw))
     return ThroughputRow(
@@ -99,56 +98,6 @@ def _measure(
         raw_ns=tuple(raw),
         step_budget=STEP_BUDGET,
     )
-
-
-def _request() -> ClassicRunRequest:
-    return ClassicRunRequest(
-        accumulator=0,
-        code_pointer=0,
-        data_pointer=0,
-        input_bytes=(),
-        input_consumed=0,
-        memory=_noop_memory(),
-        output_bytes=(),
-        step_budget=STEP_BUDGET,
-        termination=StepTermination.NONE,
-    ).validated()
-
-
-def _noop_memory() -> tuple[int, ...]:
-    try:
-        target_index = XLAT1.index(NOOP_DECODED)
-    except ValueError as error:
-        message = "reviewed XLAT1 table has no benchmark no-op decode"
-        raise RuntimeError(message) from error
-    words = [0] * MEMORY_WORDS
-    for code_pointer in range(STEP_BUDGET):
-        encoded_index = (target_index - code_pointer) % len(XLAT1)
-        words[code_pointer] = 33 + encoded_index
-    return tuple(words)
-
-
-def _validate_results(
-    results: tuple[ClassicRunResult, ...],
-    expected_count: int,
-) -> None:
-    if len(results) != expected_count:
-        message = "CUDA throughput batch returned wrong result count"
-        raise RuntimeError(message)
-    for result in results:
-        _validate_result(result)
-
-
-def _validate_result(result: ClassicRunResult) -> None:
-    if result.status != RunStatus.BUDGET_EXHAUSTED:
-        message = "CUDA throughput workload terminated unexpectedly"
-        raise RuntimeError(message)
-    if result.steps != STEP_BUDGET:
-        message = "CUDA throughput workload executed wrong step count"
-        raise RuntimeError(message)
-    if result.termination != StepTermination.NONE:
-        message = "CUDA throughput workload gained unexpected termination"
-        raise RuntimeError(message)
 
 
 if __name__ == "__main__":
