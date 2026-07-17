@@ -39,6 +39,7 @@
 #
 # Related documents:
 # - accelerator/ticket_admission_telemetry_lineage_public_key_bundle_fetcher.py
+# - accelerator/ticket_admission_telemetry_lineage_async_bundle_fetcher.py
 # - accelerator/ticket_admission_telemetry_lineage_public_key_bundle.py
 # - accelerator/ticket_admission_telemetry_lineage_public_key_provider.py
 # - accelerator/ticket_admission_telemetry_lineage_signature_trust_manifest.py
@@ -306,6 +307,32 @@ def test_fetcher_identity_result_values_and_defaults_are_stable() -> None:
         fetch.DEFAULT_MAX_TELEMETRY_LINEAGE_PUBLIC_KEY_BUNDLE_FETCH_ENTRIES
         == bundle.DEFAULT_MAX_TELEMETRY_LINEAGE_PUBLIC_KEY_BUNDLE_ENTRIES
     )
+
+
+def test_public_request_validator_returns_same_immutable_request() -> None:
+    request = _request()
+
+    validated = fetch.validate_ticket_admission_public_key_bundle_fetch_request(
+        request
+    )
+
+    assert validated is request
+
+
+def test_public_result_materializer_requires_no_transport_call() -> None:
+    request = _request()
+    result = _fetched(_payload())
+
+    loaded = fetch.materialize_ticket_admission_public_key_bundle_fetch_result(
+        request,
+        result,
+    )
+
+    assert loaded.bundle_fingerprint == request.bundle_fingerprint
+    assert loaded.provider_id == request.provider_id
+    assert loaded.resource_id == request.resource_id
+    assert loaded.source_id == request.source_id
+    assert loaded.key_count == TWO_KEYS
 
 
 def test_exact_request_makes_one_call_and_returns_bound_metadata() -> None:
