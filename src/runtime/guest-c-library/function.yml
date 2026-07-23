@@ -68,6 +68,21 @@ parts:
     kind: domain
     language: c
     responsibility: Implement deterministic guest narrow-string primitives.
+  - id: part-0007
+    path: domain/allocation.c
+    kind: domain
+    language: c
+    responsibility: Wrap guest heap semantics as C allocation APIs.
+  - id: part-0008
+    path: domain/stdio.c
+    kind: domain
+    language: c
+    responsibility: Wrap stable guest byte intrinsics as C getchar and putchar.
+  - id: part-0009
+    path: domain/math_exact.c
+    kind: domain
+    language: c
+    responsibility: Implement exact deterministic binary64 math routines.
 projects: []
 tests: []
 graph:
