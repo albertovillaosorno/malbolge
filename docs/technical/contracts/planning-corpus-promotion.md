@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted and implemented
 
 ## Intent
 
@@ -49,7 +49,7 @@ decisions.
 - Prerequisite completion evidence: `documentation-authority-taxonomy`,
   `repository-bibliography-taxonomy-and-citation-provenance`,
   `academic-research-methodology-and-evidence-model`, and
-  `reuse-shar-legal-and-interoperability-corpus`.
+  `complete-bibliography`.
 - Evidence must include a complete mapping from active TODO intent to owning
   durable documentation or an explicit unresolved decision record.
 
@@ -65,7 +65,12 @@ or placeholder decision.
 
 ## Implementation
 
-Not implemented. This proposed contract does not claim executable support yet.
+Implemented. All 80 open and 15 completed typed records resolve to real
+contracts; ADR paths resolve where declared. The former README status narrative
+is preserved as a dated architecture snapshot, all `Migrated root planning
+detail` tails are removed, stale typed links are corrected, and tests prevent
+root-planning duplication from returning. Unresolved decisions remain in their
+open typed records rather than being presented as accepted authority.
 
 ## References
 
