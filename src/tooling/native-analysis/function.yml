@@ -46,6 +46,18 @@ parts:
     path: contract/reference.md
     kind: contract
     responsibility: Define serialized and cross-boundary representations.
+  - id: part-0003
+    path: contract/llvm-clang-tidy-toolchain.json
+    kind: contract
+    responsibility: Define the exact clang-tidy native toolchain identity.
+  - id: part-0004
+    path: adapter-inbound/malbolge_tidy_module.cpp
+    kind: adapter-inbound
+    responsibility: Bind Malbolge guest checks to pinned clang-tidy AST APIs.
+  - id: part-0005
+    path: composition/malbolge_clang_tidy.cpp
+    kind: composition
+    responsibility: Wire the pinned clang-tidy host and Windows registry bridge.
 projects: []
 tests: []
 graph:
