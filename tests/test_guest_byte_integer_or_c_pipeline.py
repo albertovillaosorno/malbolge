@@ -35,10 +35,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import tempfile
-import unittest
 from pathlib import Path
-from typing import cast, override
+import tempfile
+from typing import cast
+from typing import override
+import unittest
 
 from tests import test_guest_byte_equivalent_if_c_pipeline as previous
 from tests import test_guest_byte_total_if_c_pipeline as total
@@ -136,7 +137,9 @@ class GuestByteIntegerOrCPipelineTests(unittest.TestCase):
         """Source-backed Clang parent, operator, span and type remain strict."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "original.c"
-            _ = source.write_text(previous.source("(current & 2) | (current & 4)"))
+            _ = source.write_text(
+                previous.source("(current & 2) | (current & 4)")
+            )
             normalized = NORMALIZED(source)
             for field in ("parent", "operation", "type", "span"):
                 forged = copy.deepcopy(normalized)
@@ -144,7 +147,8 @@ class GuestByteIntegerOrCPipelineTests(unittest.TestCase):
                 node = next(
                     item
                     for item in nodes
-                    if item["kind"] == BINARY_KIND and item["operation"] == BITWISE_OR
+                    if item["kind"] == BINARY_KIND
+                    and item["operation"] == BITWISE_OR
                 )
                 match field:
                     case "parent":

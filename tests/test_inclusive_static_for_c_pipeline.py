@@ -30,23 +30,23 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from pathlib import Path
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
 import tempfile
-import unittest
-from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
+import unittest
 
-from tests.test_induction_static_for_c_pipeline import (
-    ADAPTER,
-    DRIVER,
-    FRONTEND,
-    INCLUDE,
-    LAYOUT,
-    RESOURCE,
-    ROOT,
-    VM,
-)
+from tests.test_induction_static_for_c_pipeline import ADAPTER
+from tests.test_induction_static_for_c_pipeline import DRIVER
+from tests.test_induction_static_for_c_pipeline import FRONTEND
+from tests.test_induction_static_for_c_pipeline import INCLUDE
+from tests.test_induction_static_for_c_pipeline import LAYOUT
+from tests.test_induction_static_for_c_pipeline import RESOURCE
+from tests.test_induction_static_for_c_pipeline import ROOT
+from tests.test_induction_static_for_c_pipeline import VM
 
 if TYPE_CHECKING:
     from subprocess import CompletedProcess
@@ -88,7 +88,9 @@ def program(start: int = 1, operator: str = "<=", bound: int = 4) -> str:
     )
 
 
-def oracle(start: int, operator: str, bound: int, *, data: bytes) -> tuple[bytes, int]:
+def oracle(
+    start: int, operator: str, bound: int, *, data: bytes,
+) -> tuple[bytes, int]:
     """Compute C control flow independently of the normalized Clang tree.
 
     Returns:
@@ -121,7 +123,7 @@ def forged_mutations(
         Deliberately inconsistent node IDs, field paths and new values.
 
     """
-    nodes = artifact["nodes"]
+    nodes = cast("list[dict[str, object]]", artifact["nodes"])
     loop = next(node for node in nodes if node["kind"] == FOR_KIND)
     condition = next(
         node
@@ -140,16 +142,16 @@ def forged_mutations(
         if node["parent"] == condition["id"] and node["kind"] == LITERAL_KIND
     )
     return (
-        (condition["id"], "operation", "<"),
-        (condition["id"], "operation", ">="),
-        (condition["id"], "operation", "!="),
-        (condition["id"], "span.end.column", 1),
-        (condition["id"], "parent", declaration["id"]),
-        (initial["id"], "literal", "0"),
-        (initial["id"], "constant_integer", "0"),
-        (initial["id"], "parent", loop["id"]),
-        (bound["id"], "span.begin.byte", 0),
-        (bound["id"], "constant_integer", "9"),
+        (cast("int", condition["id"]), "operation", "<"),
+        (cast("int", condition["id"]), "operation", ">="),
+        (cast("int", condition["id"]), "operation", "!="),
+        (cast("int", condition["id"]), "span.end.column", 1),
+        (cast("int", condition["id"]), "parent", declaration["id"]),
+        (cast("int", initial["id"]), "literal", "0"),
+        (cast("int", initial["id"]), "constant_integer", "0"),
+        (cast("int", initial["id"]), "parent", loop["id"]),
+        (cast("int", bound["id"]), "span.begin.byte", 0),
+        (cast("int", bound["id"]), "constant_integer", "9"),
     )
 
 
@@ -164,11 +166,12 @@ def mutate_artifact(
     """
     node_id, field, value = mutation
     forged = copy.deepcopy(artifact)
-    node = next(node for node in forged["nodes"] if node["id"] == node_id)
+    nodes = cast("list[dict[str, object]]", forged["nodes"])
+    node = next(node for node in nodes if node["id"] == node_id)
     dest = node
     parts = field.split(".")
     for part in parts[:-1]:
-        dest = dest[part]
+        dest = cast("dict[str, object]", dest[part])
     dest[parts[-1]] = value
     return forged
 
@@ -176,10 +179,13 @@ def mutate_artifact(
 class InclusiveStaticForCPipelineTests(unittest.TestCase):
     """Exercise real C compilation and Malbolge VM binary input parity."""
 
+    @override
     def setUp(self) -> None:
         """Skip on hosts without the pinned compiler chain and guest VM."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
-            self.skipTest("pinned source-C compiler and normative guest VM needed")
+            self.skipTest(
+                "pinned source-C compiler and normative guest VM needed"
+            )
 
     @staticmethod
     def compile(path: Path, target: Path) -> CompletedProcess[bytes]:
@@ -229,9 +235,11 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
             timeout=20,
         )
         assert result.returncode == 0, result.stderr
-        return json.loads(result.stdout)
+        return cast("dict[str, object]", json.loads(result.stdout))
 
-    def assert_guest_parity(self, cases: tuple[tuple[int, str, int], ...]) -> None:
+    def assert_guest_parity(
+        self, cases: tuple[tuple[int, str, int], ...],
+    ) -> None:
         """Compare compiled guest traces to a separate bounded C oracle."""
         streams = (
             bytes((0, 255, 128, 1, 42, 9, 27, 45, 200, 7)),
@@ -240,13 +248,19 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             for start, operator, bound in cases:
-                path = root / f"start-{start}-{operator.replace('=', 'e')}-{bound}.c"
+                path = root / (
+                    f"start-{start}-{operator.replace('=', 'e')}-{bound}.c"
+                )
                 target = path.with_suffix(".malbolge")
-                path.write_text(program(start, operator, bound), encoding="utf-8")
+                _ = path.write_text(
+                    program(start, operator, bound), encoding="utf-8"
+                )
                 result = self.compile(path, target)
                 assert result.returncode == 0, result.stderr
                 for stream in streams:
-                    expected, reads = oracle(start, operator, bound, data=stream)
+                    expected, reads = oracle(
+                        start, operator, bound, data=stream
+                    )
                     vm = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
                         [
                             str(VM),
@@ -262,7 +276,9 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
                     assert vm.returncode == 0, vm.stderr
                     assert vm.stdout == expected
                     expected_steps = reads + len(expected) + 1
-                    assert vm.stderr == f"malbolge-steps-v1:{expected_steps}\n".encode()
+                    assert vm.stderr == (
+                        f"malbolge-steps-v1:{expected_steps}\n".encode()
+                    )
 
     def test_one_based_c_bounds_match_guest_vm(self) -> None:
         """Prove one-based inclusive and strict comparisons."""
@@ -295,7 +311,7 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"invalid-{index}.c"
                     target = path.with_suffix(".malbolge")
-                    path.write_text(source, encoding="utf-8")
+                    _ = path.write_text(source, encoding="utf-8")
                     assert self.compile(path, target).returncode != 0
                     assert not target.exists()
 
@@ -304,7 +320,7 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source = root / "source.c"
-            source.write_text(program(), encoding="utf-8")
+            _ = source.write_text(program(), encoding="utf-8")
             normalized = self.normalized(source)
             for index, mutation in enumerate(forged_mutations(normalized)):
                 forged = mutate_artifact(normalized, mutation)
@@ -328,4 +344,4 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

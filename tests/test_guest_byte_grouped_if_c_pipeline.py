@@ -35,10 +35,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import tempfile
-import unittest
 from pathlib import Path
-from typing import cast, override
+import tempfile
+from typing import cast
+from typing import override
+import unittest
 
 from tests import test_guest_byte_equivalent_if_c_pipeline as previous
 from tests import test_guest_byte_total_if_c_pipeline as total
@@ -62,10 +63,14 @@ SIX_STEPS = b"malbolge-steps-v1:6\n"
 EIGHT_STEPS = b"malbolge-steps-v1:8\n"
 
 
-def _forge_unary(normalized: dict[str, object], field: str) -> dict[str, object]:
+def _forge_unary(
+    normalized: dict[str, object], field: str,
+) -> dict[str, object]:
     forged = copy.deepcopy(normalized)
     nodes = cast("list[dict[str, object]]", forged["nodes"])
-    unary = next(node for node in nodes if node.get(OPERATION_FIELD) == UNARY_OPERATION)
+    unary = next(
+        node for node in nodes if node.get(OPERATION_FIELD) == UNARY_OPERATION
+    )
     if field == OPERATION_FIELD:
         unary[field] = "~"
     elif field == PARENT_FIELD:
@@ -92,7 +97,9 @@ class GuestByteGroupedIfCPipelineTests(unittest.TestCase):
             root = Path(directory)
             program = root / "negated-dynamic.c"
             guest = root / "negated-dynamic.malbolge"
-            _ = program.write_text(previous.source("!(current & 1)"), encoding="utf-8")
+            _ = program.write_text(
+                previous.source("!(current & 1)"), encoding="utf-8"
+            )
             result = COMPILE(program, guest)
             if not guest_or_explicit_eof_refusal(self, result, guest):
                 return
@@ -102,7 +109,10 @@ class GuestByteGroupedIfCPipelineTests(unittest.TestCase):
                 bytes((127, 128)),
                 bytes((128, 127)),
                 bytes((255, 0)),
-                *(hashlib.shake_256(bytes((239, i))).digest(2) for i in range(12)),
+                *(
+                    hashlib.shake_256(bytes((239, i))).digest(2)
+                    for i in range(12)
+                ),
             )
             for data in data_set:
                 with self.subTest(data=data):
@@ -112,7 +122,9 @@ class GuestByteGroupedIfCPipelineTests(unittest.TestCase):
                     assert vm.stdout == expected
                     assert vm.stderr == EIGHT_STEPS
 
-    def test_parenthesized_tautology_and_negation_select_entire_arm(self) -> None:
+    def test_parenthesized_tautology_and_negation_select_entire_arm(
+        self,
+    ) -> None:
         """A complete bitset stays complete through parentheses, then flips."""
         cases = (
             "(current == 0 || current != 0)",
@@ -137,7 +149,9 @@ class GuestByteGroupedIfCPipelineTests(unittest.TestCase):
                     assert vm.stdout == expected, guard
                     assert vm.stderr == SIX_STEPS
 
-    def test_direct_byte_zero_partitions_select_only_reachable_effects(self) -> None:
+    def test_direct_byte_zero_partitions_select_only_reachable_effects(
+        self,
+    ) -> None:
         """A live-byte zero test and its complement cover all inputs."""
         cases = (
             ("current || !current", False),
@@ -193,7 +207,9 @@ class GuestByteGroupedIfCPipelineTests(unittest.TestCase):
             for field in (OPERATION_FIELD, PARENT_FIELD, "span"):
                 forged = copy.deepcopy(normalized)
                 nodes = cast("list[dict[str, object]]", forged["nodes"])
-                wrapper = next(node for node in nodes if node["kind"] == GROUPING_KIND)
+                wrapper = next(
+                    node for node in nodes if node["kind"] == GROUPING_KIND
+                )
                 if field == OPERATION_FIELD:
                     wrapper[field] = "!"
                 elif field == PARENT_FIELD:

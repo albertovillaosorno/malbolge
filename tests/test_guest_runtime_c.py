@@ -36,8 +36,8 @@
 from __future__ import annotations
 
 import os
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 from pathlib import Path
+import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 
 import pytest
 
