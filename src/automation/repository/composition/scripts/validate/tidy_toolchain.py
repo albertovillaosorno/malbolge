@@ -61,6 +61,7 @@ if __package__ in {None, ""}:
     composition_root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(composition_root))
 
+
 from scripts.repository_root import repository_root
 
 ROOT: Final = repository_root(Path(__file__))
@@ -83,6 +84,7 @@ LINUX_SYSTEM: Final = "linux"
 WINDOWS_PLATFORM: Final = "windows-x86_64"
 LINUX_PLATFORM: Final = "linux-x86_64"
 PARENT_SEGMENT: Final = ".."
+WINDOWS_SEPARATOR: Final = "\\"
 WINDOWS_PLUGIN_STRATEGY: Final = "project-host-registry-bridge-v1"
 LINUX_PLUGIN_STRATEGY: Final = "upstream-host-loadable-module-v1"
 REGISTRY_BRIDGE_EXPORT: Final = "malbolge_tidy_register_node"
@@ -95,35 +97,31 @@ PLUGIN_CHECKS: Final = (
 )
 SHA256_HEX_LENGTH: Final = 64
 LOWER_HEX: Final = frozenset("0123456789abcdef")
-TOP_LEVEL_KEYS: Final = frozenset(
-    {
-        "schema_version",
-        "llvm_version",
-        "release_tag",
-        "runtime_root",
-        "development_root",
-        "plugin_output_root",
-        "plugin_checks",
-        "platforms",
-    }
-)
-PLATFORM_KEYS: Final = frozenset(
-    {
-        "development_provider",
-        "development_assets",
-        "required_runtime_files",
-        "required_development_files",
-        "plugin_strategy",
-        "registry_bridge_export",
-        "clang",
-        "clang_cl",
-        "clang_tidy",
-        "llvm_readobj",
-        "plugin_host_root",
-        "plugin_host",
-        "plugin_library",
-    }
-)
+TOP_LEVEL_KEYS: Final = frozenset({
+    "schema_version",
+    "llvm_version",
+    "release_tag",
+    "runtime_root",
+    "development_root",
+    "plugin_output_root",
+    "plugin_checks",
+    "platforms",
+})
+PLATFORM_KEYS: Final = frozenset({
+    "development_provider",
+    "development_assets",
+    "required_runtime_files",
+    "required_development_files",
+    "plugin_strategy",
+    "registry_bridge_export",
+    "clang",
+    "clang_cl",
+    "clang_tidy",
+    "llvm_readobj",
+    "plugin_host_root",
+    "plugin_host",
+    "plugin_library",
+})
 ASSET_KEYS: Final = frozenset({"name", "size_bytes", "sha256"})
 PLUGIN_HOST_RUNTIME: Final = "runtime"
 PLUGIN_HOST_OUTPUT: Final = "output"
@@ -331,10 +329,6 @@ def _open_regular_source(
     Returns:
         Open binary stream and admission metadata, owned by the caller.
 
-    Raises:
-        ToolchainError: Nonregular, redirected, or changed source evidence.
-        OSError: The source cannot be opened or inspected.
-
     """
     _check_source_parents(path, label)
     admitted = path.lstat()
@@ -350,20 +344,24 @@ def _open_regular_source(
     if type(descriptor) is not int or descriptor < 0:
         _fail(f"invalid {label} open descriptor receipt")
     stream = _opened_binary_stream(descriptor, label)
+    _require_opened_identity(stream, expected, label)
+    return stream, admitted
+
+
+def _require_opened_identity(
+    stream: BinaryIO, expected: tuple[int, int, int, int, int], label: str
+) -> None:
     try:
         opened = _regular_source_identity(os.fstat(stream.fileno()), label)
         if opened != expected:
             _fail(f"{label} changed before read")
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        try:
+        with suppress(OSError):
             stream.close()
-        except OSError:
-            pass
         if isinstance(error, ToolchainError):
             raise
         message = f"cannot read {label}: {_host_error_detail(error)}"
         raise ToolchainError(message) from error
-    return stream, admitted
 
 
 def _check_source_after_read(
@@ -415,28 +413,48 @@ def _read_manifest_bytes(path: Path) -> bytes:
 
 
 def _same_native_json(actual: object, expected: object) -> bool:
-    """Compare complete decoded JSON trees without foreign equality hooks."""
+    """Compare complete decoded JSON trees without foreign equality hooks.
+
+    Returns:
+        Whether the exact native types and values agree recursively.
+
+    """
     kind = type(expected)
     if type(actual) is not kind:
         return False
+    return _same_native_json_value(actual, expected, kind)
+
+
+def _same_native_json_value(
+    actual: object, expected: object, kind: type[object]
+) -> bool:
     if kind is dict:
-        observed = cast("dict[object, object]", actual)
-        source = cast("dict[object, object]", expected)
-        # Require native keys before lookup to avoid colliding foreign __eq__.
-        if any(type(key) is not str for key in observed):
-            return False
-        return len(observed) == len(source) and all(
-            key in observed and _same_native_json(observed[key], value)
-            for key, value in source.items()
+        return _same_native_json_mapping(
+            cast("dict[object, object]", actual),
+            cast("dict[object, object]", expected),
         )
     if kind is list:
         observed = cast("list[object]", actual)
         source = cast("list[object]", expected)
         return len(observed) == len(source) and all(
-            _same_native_json(left, right)
-            for left, right in zip(observed, source, strict=True)
+            map(_same_native_json, observed, source, strict=True)
         )
-    return kind in (bool, int, float, str, type(None)) and actual == expected
+    return (
+        any(kind is scalar for scalar in (bool, int, float, str, type(None)))
+        and actual == expected
+    )
+
+
+def _same_native_json_mapping(
+    observed: dict[object, object], source: dict[object, object]
+) -> bool:
+    # Require native keys before lookup to avoid colliding foreign __eq__.
+    if any(type(key) is not str for key in observed):
+        return False
+    return len(observed) == len(source) and all(
+        key in observed and _same_native_json(observed[key], value)
+        for key, value in source.items()
+    )
 
 
 def _document(path: Path) -> dict[str, object]:
@@ -444,32 +462,36 @@ def _document(path: Path) -> dict[str, object]:
     try:
         raw = _read_manifest_bytes(path)
         source_text = raw.decode("utf-8")
-        # Capture the provider before invocation: an injected decoder may
-        # restore json.loads during the call to conceal a fabricated receipt.
-        decoder = json.loads
-        parsed = cast(
-            "object",
-            decoder(source_text, object_pairs_hook=_reject_duplicate_pairs),
-        )
-        # json.loads still delegates through the mutable public JSONDecoder.
-        # Independently decode through the import-bound class on every call,
-        # even when both public providers or their restoration are substituted.
-        original = cast(
-            "object",
-            _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
-                source_text
-            ),
-        )
-        if not _same_native_json(parsed, original):
-            _fail("clang-tidy toolchain JSON decoder provider differs from source")
-        # Keep only source-owned values, not an adapter's mutable aliases.
-        parsed = original
+        parsed = _decode_native_json(source_text)
     except ToolchainError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         message = f"cannot read {label}: {_host_error_detail(error)}"
         raise ToolchainError(message) from error
     return _mapping(parsed, label)
+
+
+def _decode_native_json(source_text: str) -> object:
+    # Capture the provider before invocation: an injected decoder may
+    # restore json.loads during the call to conceal a fabricated receipt.
+    decoder = json.loads
+    parsed = cast(
+        "object",
+        decoder(source_text, object_pairs_hook=_reject_duplicate_pairs),
+    )
+    # json.loads still delegates through the mutable public JSONDecoder.
+    # Independently decode through the import-bound class on every call,
+    # even when both public providers or their restoration are substituted.
+    original = cast(
+        "object",
+        _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
+            source_text
+        ),
+    )
+    if not _same_native_json(parsed, original):
+        _fail("clang-tidy toolchain JSON decoder provider differs from source")
+    # Keep only source-owned values, not an adapter's mutable aliases.
+    return original
 
 
 def _exact_keys(
@@ -487,7 +509,7 @@ def _exact_keys(
         detail.append("missing " + ", ".join(missing))
     if unknown:
         detail.append("unknown " + ", ".join(unknown))
-    _fail(f"{label} keys are not closed: {'; '.join(detail)}")
+    _fail(f"{label} keys are not closed: {"; ".join(detail)}")
 
 
 def _string(document: dict[str, object], key: str, label: str) -> str:
@@ -526,7 +548,7 @@ def _repository_path(value: str, label: str) -> Path:
     )
     if native_escape or windows_escape:
         _fail(f"{label} must stay within the repository")
-    if "\\" in value:
+    if WINDOWS_SEPARATOR in value:
         _fail(f"{label} must use forward slashes")
     return native
 
@@ -577,7 +599,7 @@ def host_platform_id(
         return WINDOWS_PLATFORM
     if is_x86_64 and observed_system == LINUX_SYSTEM:
         return LINUX_PLATFORM
-    return f"{observed_system or 'unknown'}-{observed_machine or 'unknown'}"
+    return f"{observed_system or "unknown"}-{observed_machine or "unknown"}"
 
 
 def _review_common_contract(document: dict[str, object]) -> None:
@@ -729,7 +751,8 @@ def load_identity(
         platform_id=platform_id,
         plugin_checks=PLUGIN_CHECKS,
         plugin_host_path=_plugin_host_path(entry, runtime_root, output_root),
-        plugin_library_path=output_root / _repository_path(
+        plugin_library_path=output_root
+        / _repository_path(
             _string(entry, "plugin_library", "platform"),
             "platform.plugin_library",
         ),
@@ -854,7 +877,7 @@ def _require_files(root: Path, files: tuple[Path, ...], label: str) -> None:
         if not _native_required_file(root / path, label)
     ]
     if missing:
-        _fail(f"{label} is missing required files: {', '.join(missing)}")
+        _fail(f"{label} is missing required files: {", ".join(missing)}")
 
 
 def validate_installation(
