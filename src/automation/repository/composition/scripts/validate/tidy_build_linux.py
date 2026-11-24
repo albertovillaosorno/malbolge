@@ -34,13 +34,15 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
+from pathlib import Path
 import shutil
 import stat
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Final, Never
+from typing import Final
+from typing import Never
+from typing import cast
 
 from scripts.repository_root import repository_root
 from scripts.validate import tidy_toolchain
@@ -157,22 +159,43 @@ def _checked_run(command: list[str], label: str) -> None:
             shell=False,
         )
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        message = f"failed to execute Linux {label}: {native_build_error_detail(error)}"
+        detail = native_build_error_detail(error)
+        message = f"failed to execute Linux {label}: {detail}"
         raise LinuxBuildError(message) from error
-    if (
-        type(completed) is not sp.CompletedProcess
-        or type(completed.returncode) is not int
-        or type(completed.args) is not list
-        or len(completed.args) != len(command)
-        or any(type(argument) is not str for argument in completed.args)
-        or completed.args != command
-        or type(completed.stdout) is not str
-        or type(completed.stderr) is not str
-    ):
-        _fail(f"Linux {label} returned malformed process receipt")
+    _validate_process_receipt(completed, command, label)
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout).strip()
-        _fail(f"Linux {label} failed with status {completed.returncode}: {detail}")
+        status = f"Linux {label} failed with status {completed.returncode}"
+        _fail(f"{status}: {detail}")
+
+
+def _validate_process_receipt(
+    completed: sp.CompletedProcess[str], command: list[str], label: str
+) -> None:
+    message = f"Linux {label} returned malformed process receipt"
+    if type(completed) is not sp.CompletedProcess:
+        _fail(message)
+    if type(completed.returncode) is not int:
+        _fail(message)
+    _validate_process_arguments(
+        cast("object", completed.args), command, message
+    )
+    if type(completed.stdout) is not str or type(completed.stderr) is not str:
+        _fail(message)
+
+
+def _validate_process_arguments(
+    arguments: object, command: list[str], message: str
+) -> None:
+    if type(arguments) is not list:
+        _fail(message)
+    native_argv = cast("list[object]", arguments)
+    if len(native_argv) != len(command):
+        _fail(message)
+    if any(type(argument) is not str for argument in native_argv):
+        _fail(message)
+    if native_argv != command:
+        _fail(message)
 
 
 def _native_directory_status(value: object, label: str) -> bool:
@@ -187,44 +210,69 @@ def _native_directory_status(value: object, label: str) -> bool:
     return value
 
 
+def _directory_stat(component: Path, label: str) -> os.stat_result | None:
+    try:
+        physical = cast("object", component.lstat())
+    except FileNotFoundError as error:
+        if type(error) is not FileNotFoundError:
+            message = "invalid Linux directory stat receipt"
+            raise LinuxBuildError(message) from error
+        return None
+    except OSError as error:
+        detail = native_build_error_detail(error)
+        message = f"Linux {label} stat failed: {detail}"
+        raise LinuxBuildError(message) from error
+    if (
+        type(physical) is not os.stat_result
+        or type(physical.st_mode) is not int
+    ):
+        _fail(f"invalid Linux {label} stat receipt: {component}")
+    return physical
+
+
+def _require_directory_component(component: Path, label: str) -> None:
+    physical = _directory_stat(component, label)
+    symlink = _native_directory_status(component.is_symlink(), "redirect")
+    junction = _native_directory_status(component.is_junction(), "redirect")
+    exists = _native_directory_status(component.exists(), "existence")
+    directory = _native_directory_status(component.is_dir(), "directory")
+    linked_mode = physical is not None and stat.S_ISLNK(physical.st_mode)
+    if symlink or junction or linked_mode:
+        _fail(f"Linux {label} directory must not redirect: {component}")
+    _require_directory_status(
+        component, label, physical, status=(exists, directory)
+    )
+
+
+def _require_directory_status(
+    component: Path,
+    label: str,
+    physical: os.stat_result | None,
+    *,
+    status: tuple[bool, bool],
+) -> None:
+    exists, directory = status
+    if physical is None:
+        if exists or directory:
+            prefix = f"invalid Linux {label} missing-path status receipt"
+            _fail(f"{prefix}: {component}")
+        return
+    if not (exists and directory and stat.S_ISDIR(physical.st_mode)):
+        _fail(f"Linux {label} path must be a directory: {component}")
+
+
 def _require_physical_build_directory(path: Path, label: str) -> None:
     """Reject non-native and redirected output directory evidence."""
     for component in (path, *path.parents):
-        try:
-            physical = component.lstat()
-        except FileNotFoundError as error:
-            if type(error) is not FileNotFoundError:
-                raise LinuxBuildError("invalid Linux directory stat receipt") from error
-            physical = None
-        except OSError as error:
-            message = native_build_error_detail(error)
-            raise LinuxBuildError(f"Linux {label} stat failed: {message}") from error
-        if physical is not None and (
-            type(physical) is not os.stat_result or type(physical.st_mode) is not int
-        ):
-            _fail(f"invalid Linux {label} stat receipt: {component}")
-        symlink = _native_directory_status(component.is_symlink(), "redirect")
-        junction = _native_directory_status(component.is_junction(), "redirect")
-        exists = _native_directory_status(component.exists(), "existence")
-        directory = _native_directory_status(component.is_dir(), "directory")
-        if (
-            symlink
-            or junction
-            or (physical is not None and stat.S_ISLNK(physical.st_mode))
-        ):
-            _fail(f"Linux {label} directory must not redirect: {component}")
-        if physical is None:
-            if exists or directory:
-                _fail(f"invalid Linux {label} missing-path status receipt: {component}")
-            continue
-        if not (exists and directory and stat.S_ISDIR(physical.st_mode)):
-            _fail(f"Linux {label} path must be a directory: {component}")
+        _require_directory_component(component, label)
 
 
 def build(identity: tidy_toolchain.ToolchainIdentity) -> None:
     """Build the Linux plugin from exact local native-analysis inputs."""
     if identity.platform_id != tidy_toolchain.LINUX_PLATFORM:
-        message = f"Linux build received unsupported platform: {identity.platform_id}"
+        message = (
+            f"Linux build received unsupported platform: {identity.platform_id}"
+        )
         _fail(message)
     tidy_toolchain.validate_installation(identity)
     tools = linux_build_tools()
