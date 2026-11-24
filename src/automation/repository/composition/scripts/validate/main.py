@@ -35,13 +35,16 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
+from pathlib import Path
 
 # jig-ignore-next-line: indivisible reviewed identifier
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed executable argv, never a shell command.
 import sys
-from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING, Never, cast, override
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 if TYPE_CHECKING:
     from typing import TextIO
@@ -51,7 +54,11 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(composition_root))
 
 from scripts.repository_root import repository_root
-from scripts.validate import c_abi, c_abi_source, c_libc, c_libc_source, tidy_toolchain
+from scripts.validate import c_abi
+from scripts.validate import c_abi_source
+from scripts.validate import c_libc
+from scripts.validate import c_libc_source
+from scripts.validate import tidy_toolchain
 
 ROOT = repository_root(Path(__file__))
 DEFAULT_PROFILE = (
@@ -136,23 +143,26 @@ def _safe_error_detail(error: object) -> str:
         Trusted built-in diagnostics, or the foreign object's type name.
 
     """
-    if type(error) in (
-        str,
-        InputError,
-        c_abi.CAbiValidationError,
-        c_libc.CLibcValidationError,
-        c_abi_source.SourceAnalysisError,
-        c_libc_source.LibcSourceError,
-        OSError,
-        FileNotFoundError,
-        PermissionError,
-        FileExistsError,
-        IsADirectoryError,
-        NotADirectoryError,
-        TimeoutError,
-        TypeError,
-        ValueError,
-        RuntimeError,
+    if any(
+        type(error) is allowed
+        for allowed in (
+            str,
+            InputError,
+            c_abi.CAbiValidationError,
+            c_libc.CLibcValidationError,
+            c_abi_source.SourceAnalysisError,
+            c_libc_source.LibcSourceError,
+            OSError,
+            FileNotFoundError,
+            PermissionError,
+            FileExistsError,
+            IsADirectoryError,
+            NotADirectoryError,
+            TimeoutError,
+            TypeError,
+            ValueError,
+            RuntimeError,
+        )
     ):
         return str(error)
     return type(error).__name__
@@ -171,24 +181,45 @@ def _checked_process_receipt[OutputT: (str, bytes)](
         The typed, exact command receipt after all checks pass.
 
     """
-    if (
-        type(completed) is not subprocess.CompletedProcess
-        or type(completed.returncode) is not int
-        or type(completed.args) is not list
-        or len(completed.args) != len(arguments)
-        or any(type(argument) is not str for argument in completed.args)
-        or completed.args != arguments
-        or (
-            capture_output
-            and (type(completed.stdout) is not str or type(completed.stderr) is not str)
-        )
-        or (
-            not capture_output
-            and (completed.stdout is not None or completed.stderr is not None)
-        )
-    ):
-        _fail(f"invalid {context} process receipt")
+    message = f"invalid {context} process receipt"
+    if type(completed) is not subprocess.CompletedProcess:
+        _fail(message)
+    if type(completed.returncode) is not int:
+        _fail(message)
+    _require_process_arguments(
+        cast("object", completed.args), arguments, message
+    )
+    _require_process_output(
+        (completed.stdout, completed.stderr),
+        message,
+        capture_output=capture_output,
+    )
     return completed
+
+
+def _require_process_arguments(
+    received: object, arguments: list[str], message: str
+) -> None:
+    if type(received) is not list:
+        _fail(message)
+    native_argv = cast("list[object]", received)
+    if len(native_argv) != len(arguments):
+        _fail(message)
+    if any(type(argument) is not str for argument in native_argv):
+        _fail(message)
+    if native_argv != arguments:
+        _fail(message)
+
+
+def _require_process_output(
+    output: tuple[object, object], message: str, *, capture_output: bool
+) -> None:
+    stdout, stderr = output
+    if capture_output:
+        if type(stdout) is not str or type(stderr) is not str:
+            _fail(message)
+    elif stdout is not None or stderr is not None:
+        _fail(message)
 
 
 def _default_clang_tidy() -> Path:
@@ -210,7 +241,9 @@ def _default_plugin(clang_tidy: Path) -> Path | None:
         canonical_host = _native_resolved_path(
             PLUGIN_HOST, context="canonical plugin host"
         )
-        selected_host = _native_resolved_path(clang_tidy, context="clang-tidy host")
+        selected_host = _native_resolved_path(
+            clang_tidy, context="clang-tidy host"
+        )
     except OSError:
         return None
     if selected_host != canonical_host or not _native_path_status(
@@ -268,7 +301,8 @@ def _parser() -> argparse.ArgumentParser:
         nargs="+",
         metavar="INPUT",
         help=(
-            "explicit .c units; a directory is accepted only when its basename is doom"
+            "explicit .c units; a directory is accepted only "
+            "when its basename is doom"
         ),
     )
     _ = parser.add_argument(
@@ -287,7 +321,10 @@ def _parser() -> argparse.ArgumentParser:
         "--clang",
         type=Path,
         default=c_abi_source.PINNED_CLANG,
-        help=("Clang executable for ABI AST preflight (default: pinned LLVM 22.1.8)"),
+        help=(
+            "Clang executable for ABI AST preflight "
+            "(default: pinned LLVM 22.1.8)"
+        ),
     )
     _ = parser.add_argument(
         "--plugin",
@@ -312,7 +349,7 @@ def _native_path_status(value: object, context: str) -> bool:
     """
     if type(value) is not bool:
         _fail(f"invalid {context} status receipt")
-    return cast("bool", value)
+    return value
 
 
 def _native_resolved_path(path: Path, *, context: str = "C source") -> Path:
@@ -474,7 +511,9 @@ def _require_plugin_registration(clang_tidy: Path, plugin: Path) -> None:
 
 
 def _configuration(arguments: _Arguments) -> _Configuration:
-    clang_tidy = _native_resolved_path(arguments.clang_tidy, context="clang-tidy")
+    clang_tidy = _native_resolved_path(
+        arguments.clang_tidy, context="clang-tidy"
+    )
     clang = _native_resolved_path(arguments.clang, context="Clang")
     profile = _native_resolved_path(arguments.profile, context="guest profile")
     plugin = (
@@ -494,7 +533,8 @@ def _configuration(arguments: _Arguments) -> _Configuration:
         abi = c_abi.canonical_projection()
         libc = c_libc.canonical_projection()
     except ValueError as error:
-        message = f"invalid canonical guest-C contract: {_safe_error_detail(error)}"
+        detail = _safe_error_detail(error)
+        message = f"invalid canonical guest-C contract: {detail}"
         raise InputError(message) from error
     return _Configuration(
         abi=abi,
