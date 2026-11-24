@@ -34,17 +34,22 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from dataclasses import dataclass
 import json
 import sys
-from dataclasses import asdict, dataclass
 from typing import Final
 
-from accelerator.classic_run import MAX_U32, MEMORY_WORDS, STATE_WORDS
+from accelerator.classic_run import MAX_U32
+from accelerator.classic_run import MEMORY_WORDS
+from accelerator.classic_run import STATE_WORDS
 from accelerator.cuda.runtime import CudaRuntime
 from accelerator.profile_run import WORD_BYTES
-from accelerator.resource_budget import AcceleratorResources, plan_resident_batches
+from accelerator.resource_budget import AcceleratorResources
+from accelerator.resource_budget import plan_resident_batches
 
-from benchmarks.accelerator.profile_workload import PROFILE_TRITS, PROFILE_WORDS
+from benchmarks.accelerator.profile_workload import PROFILE_TRITS
+from benchmarks.accelerator.profile_workload import PROFILE_WORDS
 
 MIB: Final = 1024 * 1024
 GIB: Final = 1024 * MIB
@@ -103,6 +108,9 @@ def _render_report(payload: object) -> str:
     Returns:
         Exact pretty JSON source text with one terminating newline.
 
+    Raises:
+        ResourceBudgetReportError: If serialization fails or differs.
+
     """
     try:
         source = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(payload)
@@ -110,14 +118,23 @@ def _render_report(payload: object) -> str:
     except Exception as error:
         message = f"resource-budget JSON writer failed: {type(error).__name__}"
         raise ResourceBudgetReportError(message) from error
-    if type(source) is not str or type(observed) is not str or source != observed:
+    if (
+        type(source) is not str
+        or type(observed) is not str
+        or source != observed
+    ):
         message = "resource-budget JSON writer differs from source"
         raise ResourceBudgetReportError(message)
     return source + "\n"
 
 
 def _publish_report(record: str) -> None:
-    """Require an exact native write receipt and a completed stdout flush."""
+    """Require an exact native write receipt and a completed stdout flush.
+
+    Raises:
+        ResourceBudgetReportError: If a write or flush receipt is invalid.
+
+    """
     try:
         written = sys.stdout.write(record)
     except Exception as error:
@@ -227,9 +244,7 @@ def synthetic_results() -> tuple[ScenarioResult, ...]:
         multiprocessor_count=1000,
         total_memory_bytes=HUGE_GIB * GIB,
     )
-    adaptive = tuple(
-        _scenario(spec, tiny) for spec in _adaptive_width_specs()
-    )
+    adaptive = tuple(_scenario(spec, tiny) for spec in _adaptive_width_specs())
     baseline = (
         _scenario(
             ScenarioSpec(

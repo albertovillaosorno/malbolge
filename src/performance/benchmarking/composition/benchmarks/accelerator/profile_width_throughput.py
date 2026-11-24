@@ -34,24 +34,26 @@
 
 from __future__ import annotations
 
-import json
-import sys
 from array import array
-from dataclasses import asdict, dataclass
-from statistics import median, pstdev
+from dataclasses import asdict
+from dataclasses import dataclass
+import json
+from statistics import median
+from statistics import pstdev
+import sys
 from time import perf_counter_ns
-from typing import TYPE_CHECKING, Final
+from typing import Final
+from typing import TYPE_CHECKING
 
-from accelerator.classic_run import RunError, RunStatus
+from accelerator.classic_run import RunError
+from accelerator.classic_run import RunStatus
 from accelerator.classic_step import StepTermination
 from accelerator.cuda.classic_step import XLAT1
 from accelerator.cuda.profile_run import CudaProfileRunAdapter
-from accelerator.profile_run import (
-    ProfileMemoryImage,
-    ProfileRunGeometry,
-    ProfileRunRequest,
-    validate_profile_run_requests,
-)
+from accelerator.profile_run import ProfileMemoryImage
+from accelerator.profile_run import ProfileRunGeometry
+from accelerator.profile_run import ProfileRunRequest
+from accelerator.profile_run import validate_profile_run_requests
 
 if TYPE_CHECKING:
     from accelerator.profile_run import ProfileRunResult
@@ -98,7 +100,9 @@ def profile_width_geometry(word_trits: int) -> ProfileRunGeometry:
 
     """
     if word_trits not in WIDTHS:
-        message = f"profile width benchmark requires one of {WIDTHS}: {word_trits}"
+        message = (
+            f"profile width benchmark requires one of {WIDTHS}: {word_trits}"
+        )
         raise ValueError(message)
     memory_words = _ternary_cardinality(word_trits)
     return ProfileRunGeometry(
@@ -143,21 +147,38 @@ class ProfileWidthReportError(ValueError):
 
 
 def _render_report(payload: object) -> str:
-    """Corroborate public JSON against the import-bound native encoder."""
+    """Corroborate public JSON against the import-bound native encoder.
+
+    Returns:
+        Exact pretty JSON source text with one terminating newline.
+
+    Raises:
+        ProfileWidthReportError: If serialization fails or differs.
+
+    """
     try:
         source = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(payload)
         observed = json.dumps(payload, indent=2, sort_keys=True)
     except Exception as error:
         message = f"profile width JSON writer failed: {type(error).__name__}"
         raise ProfileWidthReportError(message) from error
-    if type(source) is not str or type(observed) is not str or observed != source:
+    if (
+        type(source) is not str
+        or type(observed) is not str
+        or observed != source
+    ):
         message = "profile width JSON writer differs from source"
         raise ProfileWidthReportError(message)
     return source + "\n"
 
 
 def _publish_report(record: str) -> None:
-    """Require a complete native stdout receipt and successful flush."""
+    """Require a complete native stdout receipt and successful flush.
+
+    Raises:
+        ProfileWidthReportError: If a write or flush receipt is invalid.
+
+    """
     try:
         written = sys.stdout.write(record)
     except Exception as error:

@@ -34,23 +34,26 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from dataclasses import dataclass
 import json
+from statistics import median
+from statistics import pstdev
 import sys
-from dataclasses import asdict, dataclass
-from statistics import median, pstdev
 from time import perf_counter_ns
-from typing import TYPE_CHECKING, Final
+from typing import Final
+from typing import TYPE_CHECKING
 
 from accelerator.cuda.profile_run import CudaProfileRunAdapter
 
+from benchmarks.accelerator.profile_workload import GEOMETRY
+from benchmarks.accelerator.profile_workload import PROFILE_TRITS
+from benchmarks.accelerator.profile_workload import PROFILE_WORDS
+from benchmarks.accelerator.profile_workload import STEP_BUDGET
+from benchmarks.accelerator.profile_workload import WORD_BYTES
+from benchmarks.accelerator.profile_workload import WORKLOAD_DESCRIPTION
+from benchmarks.accelerator.profile_workload import profile_noop_request
 from benchmarks.accelerator.profile_workload import (
-    GEOMETRY,
-    PROFILE_TRITS,
-    PROFILE_WORDS,
-    STEP_BUDGET,
-    WORD_BYTES,
-    WORKLOAD_DESCRIPTION,
-    profile_noop_request,
     validate_profile_noop_results,
 )
 
@@ -81,21 +84,38 @@ class ProfileRunReportError(ValueError):
 
 
 def _render_report(payload: object) -> str:
-    """Compare public JSON to source-bound native evidence serialization."""
+    """Compare public JSON to source-bound native evidence serialization.
+
+    Returns:
+        Exact pretty JSON source text with one terminating newline.
+
+    Raises:
+        ProfileRunReportError: If serialization fails or differs.
+
+    """
     try:
         source = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(payload)
         observed = json.dumps(payload, indent=2, sort_keys=True)
     except Exception as error:
         message = f"profile run JSON writer failed: {type(error).__name__}"
         raise ProfileRunReportError(message) from error
-    if type(source) is not str or type(observed) is not str or observed != source:
+    if (
+        type(source) is not str
+        or type(observed) is not str
+        or observed != source
+    ):
         message = "profile run JSON writer differs from source"
         raise ProfileRunReportError(message)
     return source + "\n"
 
 
 def _publish_report(record: str) -> None:
-    """Require the native exact stdout write receipt and successful flush."""
+    """Require the native exact stdout write receipt and successful flush.
+
+    Raises:
+        ProfileRunReportError: If a write or flush receipt is invalid.
+
+    """
     try:
         written = sys.stdout.write(record)
     except Exception as error:
