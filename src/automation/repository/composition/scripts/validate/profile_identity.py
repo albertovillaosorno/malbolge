@@ -34,8 +34,8 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
+import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -60,12 +60,15 @@ def _safe_error_detail(error: Exception) -> str:
         Native diagnostic text, or the foreign exception type name.
 
     """
-    if type(error) in (
-        ProfileIdentityCliError,
-        target_profile.ProfileValidationError,
-        OSError,
-        PermissionError,
-        FileNotFoundError,
+    if any(
+        type(error) is allowed
+        for allowed in (
+            ProfileIdentityCliError,
+            target_profile.ProfileValidationError,
+            OSError,
+            PermissionError,
+            FileNotFoundError,
+        )
     ):
         return str(error)
     return type(error).__name__
@@ -100,7 +103,8 @@ def _write_record(stream: TextIO, message: str) -> bool:
 
 def _write_stdout(message: str) -> None:
     if not _write_record(sys.stdout, message):
-        raise ProfileIdentityCliError("profile identity output write or flush failed")
+        message = "profile identity output write or flush failed"
+        raise ProfileIdentityCliError(message)
 
 
 def _arguments(arguments: list[str]) -> tuple[Path, str | None]:
