@@ -49,6 +49,7 @@ from accelerator.profile_run import ProfileRunRequest
 from accelerator.profile_run import validate_profile_run_requests
 from benchmarks.accelerator.profile_workload import GEOMETRY as CURRENT_GEOMETRY
 import pytest
+
 from scripts.validate import target_profile
 
 if TYPE_CHECKING:
