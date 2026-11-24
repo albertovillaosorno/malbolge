@@ -393,8 +393,14 @@ Jig consumes only repository-local validation aliases. Linux Rust linking
 receives a generated `cc` adapter that names the observed host linker explicitly
 instead of restoring ambient `PATH` lookup. Jig-facing Cargo aliases replace a
 validator-supplied target-linker environment value with that repository-local
-adapter before entering native Cargo or Clippy. Linux Rust readiness additionally
-requires exact adapter marker bytes, a physical executable `bin/cc` with the
+adapter before entering native Cargo or Clippy. The Linux Clippy wrapper also
+selects the imported nightly Cargo and rustc binaries explicitly and puts both
+Cargo's target and intermediate build directories under
+`.cache/rust/nightly-clippy`. This prevents nightly metadata from sharing the
+product compiler's cache and avoids inheriting the stable rustc configured in
+`.cargo/config.toml`. No validation arguments, pinned versions, or lint policy
+change. Linux Rust readiness additionally requires exact adapter marker bytes,
+a physical executable `bin/cc` with the
 generated direct-exec shell structure, and byte-exact executable Cargo/Clippy
 validation wrappers. Marker and generated script bytes are admitted through
 bounded, stable no-follow reads; stale or redirected markers, oversized data,

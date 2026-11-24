@@ -87,6 +87,7 @@ X86_64_MACHINES: Final = frozenset(("amd64", "x86_64"))
 AARCH64_MACHINES: Final = frozenset(("aarch64", "arm64"))
 RUST_IMPORT_MARKER: Final = ".malbolge-rust-toolchain-import-v1"
 RUST_NIGHTLY_CHANNEL: Final = "nightly-2026-07-14"
+RUST_CLIPPY_TOOL: Final = "cargo-clippy"
 RUST_LINUX_ADAPTER_MARKER: Final = ".malbolge-rust-linux-adapter-v1"
 RUST_LINUX_ADAPTER_CONTENT: Final = b"malbolge-rust-linux-adapter/v1\n"
 RUST_LINUX_ADAPTER_LINE_COUNT: Final = 2
@@ -2179,7 +2180,7 @@ def _rust_linux_linker_environment(platform_id: str) -> str | None:
 
 def _rust_validation_tool_ids(toolchain_root: Path) -> tuple[str, ...]:
     if toolchain_root.name == RUST_NIGHTLY_CHANNEL:
-        return ("cargo-clippy", "cargo-fmt")
+        return (RUST_CLIPPY_TOOL, "cargo-fmt")
     return ("cargo",)
 
 
@@ -2255,12 +2256,33 @@ def _write_verified_rust_adapter_script(
 
 
 def _rust_validation_alias_script(tool_id: str, linker_environment: str) -> str:
-    """Return deterministic Linux Cargo validation wrapper source."""
+    """Construct the deterministic Linux Cargo validation wrapper.
+
+    Returns:
+        The exact shell source for the requested tool.
+
+    """
+    directory = "tool_dir=${0%/*}"
+    environment: tuple[str, ...] = ()
+    if tool_id == RUST_CLIPPY_TOOL:
+        # Clippy uses a different compiler ABI from product Cargo. Override
+        # its repository config and isolate both Cargo artifact directories.
+        directory = 'tool_dir=$(CDPATH= cd "${0%/*}" && pwd -P) || exit 1'
+        environment = (
+            'export CARGO="$tool_dir/cargo"',
+            'export RUSTC="$tool_dir/rustc"',
+            (
+                'export CARGO_TARGET_DIR="$tool_dir/../../../../'
+                '.cache/rust/nightly-clippy"'
+            ),
+            'export CARGO_BUILD_BUILD_DIR="$CARGO_TARGET_DIR"',
+        )
     return (
         "\n".join((
             "#!/bin/sh",
-            "tool_dir=${0%/*}",
+            directory,
             f'export {linker_environment}="$tool_dir/cc"',
+            *environment,
             f'exec "$tool_dir/{tool_id}" "$@"',
         ))
         + "\n"

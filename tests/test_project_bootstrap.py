@@ -3251,6 +3251,66 @@ def test_rust_linker_adapter_binds_explicit_linux_host_linker(
     )
 
 
+def _nightly_clippy_probe(root: Path) -> Path:
+    """Create a toolchain whose Clippy command reports its environment.
+
+    Returns:
+        The synthetic native tool directory.
+
+    """
+    nightly = root / ".dependencies/rust" / RUST_NIGHTLY_CHANNEL
+    binary = nightly / "bin"
+    binary.mkdir(parents=True)
+    native = binary / "cargo-clippy"
+    probe_command = 'printf "%s\\n" "$CARGO" "$RUSTC"'
+    probe_args = '"$CARGO_TARGET_DIR" "$CARGO_BUILD_BUILD_DIR" "$@"'
+    _ = native.write_text(
+        f"#!/bin/sh\n{probe_command} {probe_args}\n", encoding="ascii"
+    )
+    native.chmod(0o700)
+    for tool in ("cargo", "rustc", "cargo-fmt"):
+        path = binary / tool
+        _ = path.write_bytes(tool.encode("ascii"))
+        path.chmod(0o700)
+    linker = root / "host-cc"
+    _ = linker.write_bytes(b"host-linker")
+    _ = project.write_rust_linker_adapters(
+        (nightly,), LINUX_PLATFORM, linker=linker
+    )
+    return binary
+
+
+@pytest.mark.skipif(os.name != POSIX_NAME, reason="POSIX adapter execution")
+def test_nightly_clippy_adapter_isolates_compiler_and_build_cache(
+    tmp_path: Path,
+) -> None:
+    """Clippy must not inherit product Cargo compiler or artifact paths."""
+    root = tmp_path / "checkout with spaces"
+    binary = _nightly_clippy_probe(root)
+    alias = binary / "cargo-clippy.bin"
+    # jig-ignore-next-line: reviewed subprocess call needs Ruff policy ID
+    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        [str(alias.relative_to(root)), "--probe", "two words"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "",
+            "CARGO": "/product/cargo",
+            "RUSTC": "/product/rustc",
+            "CARGO_TARGET_DIR": "/product/artifacts",
+            "CARGO_BUILD_BUILD_DIR": "/product/intermediates",
+        },
+    )
+    assert completed.returncode == os.EX_OK
+    lines = completed.stdout.splitlines()
+    cache = root / ".cache/rust/nightly-clippy"
+    expected = (binary / "cargo", binary / "rustc", cache, cache)
+    assert tuple(Path(line).resolve() for line in lines[:4]) == expected
+    assert lines[4:] == ["--probe", "two words"]
+
+
 def _linux_adapter_writer_tree(tmp_path: Path) -> tuple[Path, Path]:
     """Create one valid Rust import destination and explicit host cc path.
 
@@ -5314,6 +5374,16 @@ def test_nightly_rust_inspection_checks_all_generated_validation_wrappers(
         "Callable[[Path, str], bool]",
         vars(project)["_rust_validation_adapter_ready"],
     )
+    assert readiness(nightly, LINUX_PLATFORM)
+    clippy = binary / "cargo-clippy.bin"
+    clippy_source = clippy.read_bytes()
+    # An old linker-only wrapper no longer proves nightly compiler isolation.
+    legacy_source = RUST_LINUX_CARGO_WRAPPER_BYTES.replace(
+        b'/cargo"', b'/cargo-clippy"'
+    )
+    _ = clippy.write_bytes(legacy_source)
+    assert not readiness(nightly, LINUX_PLATFORM)
+    _ = clippy.write_bytes(clippy_source)
     assert readiness(nightly, LINUX_PLATFORM)
     _ = (binary / "cargo-fmt.bin").write_bytes(b"unexpected wrapper")
     assert not readiness(nightly, LINUX_PLATFORM)
