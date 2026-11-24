@@ -78,7 +78,10 @@ def within_column_limit(  # ruff: ignore[complex-structure,too-many-branches,too
         char = text[index]
         if quoted:
             if char == _SOURCE_CSV_QUOTE:
-                if index + 1 < source_length and text[index + 1] == _SOURCE_CSV_QUOTE:
+                if (
+                    index + 1 < source_length
+                    and text[index + 1] == _SOURCE_CSV_QUOTE
+                ):
                     index += 1
                 else:
                     quoted = False
