@@ -88,12 +88,14 @@ impl NativeContinuationFileCoordination {
     /// Returns exact lock-file open or lock acquisition evidence.
     pub fn acquire_exclusive(
         &self,
-    ) -> Result<NativeContinuationFileExclusiveGuard, NativeContinuationFileCoordinationError> {
+    ) -> Result<
+        NativeContinuationFileExclusiveGuard,
+        NativeContinuationFileCoordinationError,
+    > {
         let file = self.open_lock_file()?;
-        file.lock()
-            .map_err(|error| NativeContinuationFileCoordinationError::Lock {
-                kind: error.kind(),
-            })?;
+        file.lock().map_err(|error| {
+            NativeContinuationFileCoordinationError::Lock { kind: error.kind() }
+        })?;
         self.verify_lock_path(&file)?;
         Ok(NativeContinuationFileExclusiveGuard {
             file,
@@ -108,12 +110,14 @@ impl NativeContinuationFileCoordination {
     /// Returns exact lock-file open or lock acquisition evidence.
     pub fn acquire_shared(
         &self,
-    ) -> Result<NativeContinuationFileSharedGuard, NativeContinuationFileCoordinationError> {
+    ) -> Result<
+        NativeContinuationFileSharedGuard,
+        NativeContinuationFileCoordinationError,
+    > {
         let file = self.open_lock_file()?;
-        file.lock_shared()
-            .map_err(|error| NativeContinuationFileCoordinationError::Lock {
-                kind: error.kind(),
-            })?;
+        file.lock_shared().map_err(|error| {
+            NativeContinuationFileCoordinationError::Lock { kind: error.kind() }
+        })?;
         self.verify_lock_path(&file)?;
         Ok(NativeContinuationFileSharedGuard {
             file,
@@ -160,14 +164,20 @@ impl NativeContinuationFileCoordination {
 
     /// Returns whether one exclusive guard belongs to this coordination path.
     #[must_use]
-    pub fn matches_exclusive(&self, guard: &NativeContinuationFileExclusiveGuard) -> bool {
+    pub fn matches_exclusive(
+        &self,
+        guard: &NativeContinuationFileExclusiveGuard,
+    ) -> bool {
         self.lock_path.as_os_str() == guard.lock_path.as_os_str()
             && self.lock_path_matches(&guard.file)
     }
 
     /// Returns whether one shared guard belongs to this coordination path.
     #[must_use]
-    pub fn matches_shared(&self, guard: &NativeContinuationFileSharedGuard) -> bool {
+    pub fn matches_shared(
+        &self,
+        guard: &NativeContinuationFileSharedGuard,
+    ) -> bool {
         self.lock_path.as_os_str() == guard.lock_path.as_os_str()
             && self.lock_path_matches(&guard.file)
     }
@@ -178,18 +188,22 @@ impl NativeContinuationFileCoordination {
         Self { lock_path }
     }
 
-    fn open_lock_file(&self) -> Result<File, NativeContinuationFileCoordinationError> {
+    fn open_lock_file(
+        &self,
+    ) -> Result<File, NativeContinuationFileCoordinationError> {
         // A FIFO, device or symlink must not become the shared advisory-lock
         // authority. In particular, non-regular nodes must be rejected before
         // any potentially blocking open on platforms without O_NONBLOCK.
         match fs::symlink_metadata(&self.lock_path) {
             Ok(metadata) if !metadata.is_file() => {
                 return Err(Self::invalid_lock_source());
-            }
+            },
             Err(error) if error.kind() != ErrorKind::NotFound => {
-                return Err(NativeContinuationFileCoordinationError::Open { kind: error.kind() });
-            }
-            Ok(_) | Err(_) => {}
+                return Err(NativeContinuationFileCoordinationError::Open {
+                    kind: error.kind(),
+                });
+            },
+            Ok(_) | Err(_) => {},
         }
         let mut options = OpenOptions::new();
         #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -199,7 +213,8 @@ impl NativeContinuationFileCoordination {
             // Linux asm-generic fcntl.h; regular files ignore O_NONBLOCK.
             const LINUX_O_NONBLOCK: i32 = 1 << 11;
             const LINUX_O_NOFOLLOW: i32 = 1 << 17;
-            let _configured_flags = options.custom_flags(LINUX_O_NONBLOCK | LINUX_O_NOFOLLOW);
+            let _configured_flags =
+                options.custom_flags(LINUX_O_NONBLOCK | LINUX_O_NOFOLLOW);
         };
         let file = options
             .read(true)
@@ -220,7 +235,10 @@ impl NativeContinuationFileCoordination {
         &self.lock_path
     }
 
-    fn verify_lock_path(&self, file: &File) -> Result<(), NativeContinuationFileCoordinationError> {
+    fn verify_lock_path(
+        &self,
+        file: &File,
+    ) -> Result<(), NativeContinuationFileCoordinationError> {
         if self.lock_path_matches(file) {
             Ok(())
         } else {
@@ -235,11 +253,11 @@ impl NativeContinuationFileCoordination {
 fn same_lock_file(opened: &fs::Metadata, named: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt as _;
 
+    // A hard link at the configured pathname can be an alias to a lock
+    // owned outside this coordination domain. Require one link both at
+    // initial open and whenever an existing guard is re-admitted.
     opened.is_file()
         && named.is_file()
-        // A hard link at the configured pathname can be an alias to a lock
-        // owned outside this coordination domain. Require one link both at
-        // initial open and whenever an existing guard is re-admitted.
         && opened.nlink() == 1
         && named.nlink() == 1
         && opened.dev() == named.dev()

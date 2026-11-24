@@ -34,15 +34,8 @@
 #[path = "../src/runtime/tiered-execution/adapter-outbound/fs_coord/main.rs"]
 pub mod file_coordination;
 
-// This standalone source-path test intentionally compiles without the library API.
-use malbolge as _;
-
-use file_coordination::{
-    NativeContinuationFileCoordination as Coordination,
-    NativeContinuationFileCoordinationError as CoordinationError,
-};
-use std::fs;
-use std::io;
+// This standalone source-path test intentionally compiles without the library
+// API.
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -50,6 +43,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::process::id;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{fs, io};
+
+use file_coordination::{
+    NativeContinuationFileCoordination as Coordination,
+    NativeContinuationFileCoordinationError as CoordinationError,
+};
+use malbolge as _;
 
 static SEQUENCE: AtomicUsize = AtomicUsize::new(0);
 
@@ -78,7 +78,10 @@ impl Drop for Fixture {
 }
 
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "assert guard authority")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "assert guard authority"
+)]
 fn new_regular_lock_file_allows_both_guard_kinds() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let path = fixture.path("coordinator.lock");
@@ -103,8 +106,11 @@ fn new_regular_lock_file_allows_both_guard_kinds() -> Result<(), String> {
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "reject symlink lock aliases")]
-fn symlink_lock_file_is_rejected_without_following_target() -> Result<(), String> {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "reject symlink lock aliases"
+)]
+fn symlink_lock_file_refuses_without_following_target() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let target = fixture.path("sensitive");
     let alias = fixture.path("coordinator.lock");
@@ -128,7 +134,10 @@ fn symlink_lock_file_is_rejected_without_following_target() -> Result<(), String
 
 #[cfg(target_os = "linux")]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "reject FIFO lock sources")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "reject FIFO lock sources"
+)]
 fn fifo_lock_file_is_rejected_before_acquiring_a_guard() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let fifo = fixture.path("coordinator.lock");
@@ -150,7 +159,10 @@ fn fifo_lock_file_is_rejected_before_acquiring_a_guard() -> Result<(), String> {
 }
 
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "reject directory lock sources")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "reject directory lock sources"
+)]
 fn directory_cannot_serve_as_persistent_lock_file() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let directory = fixture.path("coordinator.lock");
@@ -169,8 +181,12 @@ fn directory_cannot_serve_as_persistent_lock_file() -> Result<(), String> {
 }
 
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "stale lock cannot authorize")]
-fn replaced_lock_inode_invalidates_previously_acquired_guard() -> Result<(), String> {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "stale lock cannot authorize"
+)]
+fn replaced_lock_inode_invalidates_previously_acquired_guard()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let path = fixture.path("coordinator.lock");
     let coordinator = Coordination::new(path.clone());
@@ -178,7 +194,8 @@ fn replaced_lock_inode_invalidates_previously_acquired_guard() -> Result<(), Str
         .acquire_exclusive()
         .map_err(|error| format!("previous guard: {error:?}"))?;
     assert!(coordinator.matches_exclusive(&previous));
-    fs::rename(&path, fixture.path("parked.lock")).map_err(|error| error.to_string())?;
+    fs::rename(&path, fixture.path("parked.lock"))
+        .map_err(|error| error.to_string())?;
     fs::write(&path, b"new inode").map_err(|error| error.to_string())?;
     assert!(!coordinator.matches_exclusive(&previous));
     let current = coordinator
@@ -201,7 +218,8 @@ fn replaced_lock_inode_invalidates_shared_guard() -> Result<(), String> {
     let previous = coordinator
         .acquire_shared()
         .map_err(|error| format!("shared guard: {error:?}"))?;
-    fs::rename(&path, fixture.path("parked.lock")).map_err(|error| error.to_string())?;
+    fs::rename(&path, fixture.path("parked.lock"))
+        .map_err(|error| error.to_string())?;
     fs::write(&path, b"new inode").map_err(|error| error.to_string())?;
     assert!(!coordinator.matches_shared(&previous));
     Ok(())
@@ -209,8 +227,12 @@ fn replaced_lock_inode_invalidates_shared_guard() -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "assert opened dentry identity")]
-fn same_inode_hardlink_replacement_invalidates_exclusive_guard() -> Result<(), String> {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "assert opened dentry identity"
+)]
+fn same_inode_hardlink_replacement_invalidates_exclusive_guard()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let path = fixture.path("coordinator.lock");
     let coordinator = Coordination::new(path.clone());
@@ -219,7 +241,8 @@ fn same_inode_hardlink_replacement_invalidates_exclusive_guard() -> Result<(), S
         .map_err(|error| format!("exclusive guard: {error:?}"))?;
     let alternate = fixture.path("alternate.lock");
     fs::hard_link(&path, &alternate).map_err(|error| error.to_string())?;
-    fs::rename(&path, fixture.path("parked.lock")).map_err(|error| error.to_string())?;
+    fs::rename(&path, fixture.path("parked.lock"))
+        .map_err(|error| error.to_string())?;
     fs::rename(&alternate, &path).map_err(|error| error.to_string())?;
     assert!(
         fs::metadata(&path)
@@ -235,8 +258,12 @@ fn same_inode_hardlink_replacement_invalidates_exclusive_guard() -> Result<(), S
 
 #[cfg(target_os = "linux")]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "assert opened dentry identity")]
-fn same_inode_hardlink_replacement_invalidates_shared_guard() -> Result<(), String> {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "assert opened dentry identity"
+)]
+fn same_inode_hardlink_replacement_invalidates_shared_guard()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let path = fixture.path("coordinator.lock");
     let coordinator = Coordination::new(path.clone());
@@ -245,7 +272,8 @@ fn same_inode_hardlink_replacement_invalidates_shared_guard() -> Result<(), Stri
         .map_err(|error| format!("shared guard: {error:?}"))?;
     let alternate = fixture.path("alternate.lock");
     fs::hard_link(&path, &alternate).map_err(|error| error.to_string())?;
-    fs::rename(&path, fixture.path("parked.lock")).map_err(|error| error.to_string())?;
+    fs::rename(&path, fixture.path("parked.lock"))
+        .map_err(|error| error.to_string())?;
     fs::rename(&alternate, &path).map_err(|error| error.to_string())?;
     assert!(
         !coordinator.matches_shared(&held),
@@ -277,7 +305,10 @@ fn stable_symlink_parent_allows_new_regular_lock_file() -> Result<(), String> {
 }
 
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "removed lock has no authority")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "removed lock has no authority"
+)]
 fn unlinked_path_invalidates_a_live_shared_guard() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let path = fixture.path("coordinator.lock");
@@ -296,7 +327,8 @@ fn unlinked_path_invalidates_a_live_shared_guard() -> Result<(), String> {
     clippy::panic_in_result_fn,
     reason = "symlink cannot borrow a lock guard"
 )]
-fn same_inode_symlink_substitution_invalidates_exclusive_guard() -> Result<(), String> {
+fn same_inode_symlink_substitution_invalidates_exclusive_guard()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let path = fixture.path("coordinator.lock");
     let parked = fixture.path("parked.lock");
@@ -316,22 +348,33 @@ fn same_inode_symlink_substitution_invalidates_exclusive_guard() -> Result<(), S
 
 #[cfg(target_os = "linux")]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "parent redirect loses authority")]
-fn equal_inode_parent_symlink_replacement_invalidates_shared_guard() -> Result<(), String> {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "parent redirect loses authority"
+)]
+fn equal_inode_parent_symlink_replacement_invalidates_shared_guard()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let original = fixture.path("original");
     let foreign = fixture.path("foreign");
     let parked = fixture.path("parked");
-    #[expect(clippy::create_dir, reason = "fresh isolated fixture directories")]
+    #[expect(
+        clippy::create_dir,
+        reason = "fresh isolated fixture directories"
+    )]
     fs::create_dir(&original).map_err(|error| error.to_string())?;
-    #[expect(clippy::create_dir, reason = "fresh isolated fixture directories")]
+    #[expect(
+        clippy::create_dir,
+        reason = "fresh isolated fixture directories"
+    )]
     fs::create_dir(&foreign).map_err(|error| error.to_string())?;
     let path = original.join("coordinator.lock");
     let coordinator = Coordination::new(path.clone());
     let guard = coordinator
         .acquire_shared()
         .map_err(|error| format!("shared guard: {error:?}"))?;
-    fs::hard_link(&path, foreign.join("coordinator.lock")).map_err(|error| error.to_string())?;
+    fs::hard_link(&path, foreign.join("coordinator.lock"))
+        .map_err(|error| error.to_string())?;
     fs::rename(&original, &parked).map_err(|error| error.to_string())?;
     symlink(&foreign, &original).map_err(|error| error.to_string())?;
     assert!(path.is_file());
@@ -345,7 +388,8 @@ fn equal_inode_parent_symlink_replacement_invalidates_shared_guard() -> Result<(
         !coordinator.matches_shared(&guard),
         "the foreign hard link must still invalidate the restored guard"
     );
-    fs::remove_file(foreign.join("coordinator.lock")).map_err(|error| error.to_string())?;
+    fs::remove_file(foreign.join("coordinator.lock"))
+        .map_err(|error| error.to_string())?;
     assert!(coordinator.matches_shared(&guard));
     Ok(())
 }
@@ -356,7 +400,7 @@ fn equal_inode_parent_symlink_replacement_invalidates_shared_guard() -> Result<(
     clippy::panic_in_result_fn,
     reason = "assert OS advisory lock behavior"
 )]
-fn separate_descriptor_cannot_bypass_live_exclusive_guard() -> Result<(), String> {
+fn separate_descriptor_cannot_bypass_exclusive_guard() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let path = fixture.path("coordinator.lock");
     let coordinator = Coordination::new(path.clone());
@@ -387,7 +431,8 @@ fn separate_descriptor_cannot_bypass_live_exclusive_guard() -> Result<(), String
     clippy::panic_in_result_fn,
     reason = "assert shared OS advisory lock behavior"
 )]
-fn shared_guards_coexist_and_block_other_exclusive_descriptors() -> Result<(), String> {
+fn shared_guards_coexist_and_block_other_exclusive_descriptors()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let path = fixture.path("coordinator.lock");
     let original = Coordination::new(path.clone());

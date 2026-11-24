@@ -36,12 +36,11 @@
 //! Filesystem-backed outbound adapter for one opaque tiered-execution blob.
 
 use std::fs::{self, File, OpenOptions};
-use std::io;
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::{io, process};
 
 use crate::blob_store::{
     NativeContinuationBlobConditionalPublication,
@@ -544,7 +543,9 @@ impl NativeContinuationDurableBlobStore for NativeContinuationFileBlobStore {
     }
 }
 
-fn map_blob_source_error(error: &io::Error) -> NativeContinuationFileBlobStoreError {
+fn map_blob_source_error(
+    error: &io::Error,
+) -> NativeContinuationFileBlobStoreError {
     if error.kind() == ErrorKind::InvalidData {
         NativeContinuationFileBlobStoreError::NonRegularSource
     } else {
@@ -618,7 +619,9 @@ pub(crate) fn verify_blob_source(
 ) -> io::Result<()> {
     let opened = file.metadata()?;
     let named = fs::symlink_metadata(path)?;
-    if !blob_metadata_matches(before, &opened) || !blob_metadata_matches(before, &named) {
+    if !blob_metadata_matches(before, &opened)
+        || !blob_metadata_matches(before, &named)
+    {
         return Err(io::Error::from(ErrorKind::InvalidData));
     }
     #[cfg(target_os = "linux")]
@@ -635,7 +638,10 @@ pub(crate) fn verify_blob_source(
     Ok(())
 }
 
-pub(crate) fn open_bounded_blob_source(path: &Path, before: &fs::Metadata) -> io::Result<File> {
+pub(crate) fn open_bounded_blob_source(
+    path: &Path,
+    before: &fs::Metadata,
+) -> io::Result<File> {
     let file = open_blob_source(path)?;
     verify_blob_source(path, &file, before)?;
     Ok(file)

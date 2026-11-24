@@ -38,7 +38,9 @@ use std::path::{Path, PathBuf};
 use std::process::id;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{NativeContinuationFileCoordination, NativeContinuationFileCoordinationError};
+use super::{
+    NativeContinuationFileCoordination, NativeContinuationFileCoordinationError,
+};
 
 static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
 
@@ -52,7 +54,10 @@ impl Fixture {
         let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(".temp")
             .join(format!("coordination-links-{case}-{}-{number}", id()));
-        #[expect(clippy::create_dir, reason = "never reuse a fixture directory")]
+        #[expect(
+            clippy::create_dir,
+            reason = "never reuse a fixture directory"
+        )]
         fs::create_dir(&directory)?;
         Ok(Self { directory })
     }
@@ -65,8 +70,10 @@ impl Drop for Fixture {
 }
 
 #[test]
-fn linked_foreign_lock_inode_is_rejected_before_acquisition() -> Result<(), String> {
-    let fixture = Fixture::new("external-hard-link").map_err(|error| error.to_string())?;
+fn linked_foreign_lock_inode_is_rejected_before_acquisition()
+-> Result<(), String> {
+    let fixture = Fixture::new("external-hard-link")
+        .map_err(|error| error.to_string())?;
     let foreign = fixture.directory.join("foreign.lock");
     let link = fixture.directory.join("coordination.lock");
     fs::write(&foreign, b"foreign lock")
@@ -78,10 +85,12 @@ fn linked_foreign_lock_inode_is_rejected_before_acquisition() -> Result<(), Stri
         kind: ErrorKind::InvalidData,
     };
     let exclusive = coordination.acquire_exclusive();
-    let exclusive_rejected = matches!(exclusive, Err(error) if error == expected);
+    let exclusive_rejected =
+        matches!(exclusive, Err(error) if error == expected);
     drop(exclusive);
     let shared = coordination.acquire_shared();
-    let accepted = exclusive_rejected && matches!(shared, Err(error) if error == expected);
+    let accepted =
+        exclusive_rejected && matches!(shared, Err(error) if error == expected);
     drop(shared);
     if accepted {
         Ok(())
@@ -92,7 +101,8 @@ fn linked_foreign_lock_inode_is_rejected_before_acquisition() -> Result<(), Stri
 
 #[test]
 fn live_guards_reject_late_hard_link_alias() -> Result<(), String> {
-    let fixture = Fixture::new("late-hard-link").map_err(|error| error.to_string())?;
+    let fixture =
+        Fixture::new("late-hard-link").map_err(|error| error.to_string())?;
     let link = fixture.directory.join("coordination.lock");
     let alias = fixture.directory.join("new-alias.lock");
     let coordination = NativeContinuationFileCoordination::new(link.clone());
@@ -100,18 +110,25 @@ fn live_guards_reject_late_hard_link_alias() -> Result<(), String> {
         .acquire_exclusive()
         .map_err(|error| format!("exclusive lock failed: {error:?}"))?;
     let initially_exclusive = coordination.matches_exclusive(&exclusive);
-    fs::hard_link(&link, &alias).map_err(|error| format!("cannot link held lock: {error}"))?;
+    fs::hard_link(&link, &alias)
+        .map_err(|error| format!("cannot link held lock: {error}"))?;
     let rejected_exclusive = !coordination.matches_exclusive(&exclusive);
     drop(exclusive);
-    fs::remove_file(&alias).map_err(|error| format!("cannot unlink lock alias: {error}"))?;
+    fs::remove_file(&alias)
+        .map_err(|error| format!("cannot unlink lock alias: {error}"))?;
     let shared = coordination
         .acquire_shared()
         .map_err(|error| format!("shared lock failed: {error:?}"))?;
     let initially_shared = coordination.matches_shared(&shared);
-    fs::hard_link(&link, &alias).map_err(|error| format!("cannot link shared lock: {error}"))?;
+    fs::hard_link(&link, &alias)
+        .map_err(|error| format!("cannot link shared lock: {error}"))?;
     let rejected_shared = !coordination.matches_shared(&shared);
     drop(shared);
-    if initially_exclusive && initially_shared && rejected_exclusive && rejected_shared {
+    if initially_exclusive
+        && initially_shared
+        && rejected_exclusive
+        && rejected_shared
+    {
         Ok(())
     } else {
         Err(String::from("late hard-link guard alias was admitted"))

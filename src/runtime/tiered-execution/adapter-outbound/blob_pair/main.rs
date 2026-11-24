@@ -759,10 +759,12 @@ impl NativeContinuationFileBlobPairStore {
         maximum_bytes: NonZeroUsize,
     ) -> Result<Vec<u8>, NativeContinuationFileBlobPairStoreError> {
         let path = self.generation_path(generation, member)?;
-        let (mut file, initial) = open_bounded_pair_source(&path)
-            .map_err(|error| PairStoreError::GenerationOpen {
-                kind: error.kind(),
-                member,
+        let (mut file, initial) =
+            open_bounded_pair_source(&path).map_err(|error| {
+                PairStoreError::GenerationOpen {
+                    kind: error.kind(),
+                    member,
+                }
             })?;
         let read_limit = u64::try_from(maximum_bytes.get()).map_err(|_error| {
             NativeContinuationFileBlobPairStoreError::ByteLimitRepresentation {
@@ -788,10 +790,12 @@ impl NativeContinuationFileBlobPairStore {
             }
         })?;
         if extra_bytes != 0 {
-            return Err(NativeContinuationFileBlobPairStoreError::LoadByteLimit {
-                maximum_bytes,
-                member,
-            });
+            return Err(
+                NativeContinuationFileBlobPairStoreError::LoadByteLimit {
+                    maximum_bytes,
+                    member,
+                },
+            );
         }
         verify_pair_source(&path, &file, &initial).map_err(|error| {
             NativeContinuationFileBlobPairStoreError::GenerationRead {
@@ -806,7 +810,8 @@ impl NativeContinuationFileBlobPairStore {
         &self,
     ) -> Result<Option<NativeContinuationFileBlobPairRevision>, PairStoreError>
     {
-        let (mut file, initial) = match open_bounded_pair_source(&self.manifest) {
+        let (mut file, initial) = match open_bounded_pair_source(&self.manifest)
+        {
             Ok(opened) => opened,
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 return Ok(None);
@@ -828,11 +833,11 @@ impl NativeContinuationFileBlobPairStore {
                 }
             })?;
         }
-        verify_pair_source(&self.manifest, &file, &initial).map_err(|error| {
-            NativeContinuationFileBlobPairStoreError::ManifestRead {
+        verify_pair_source(&self.manifest, &file, &initial).map_err(
+            |error| NativeContinuationFileBlobPairStoreError::ManifestRead {
                 kind: error.kind(),
-            }
-        })?;
+            },
+        )?;
         decode_manifest(&bytes).map(Some)
     }
 
@@ -1438,7 +1443,11 @@ fn pair_metadata_matches(before: &fs::Metadata, after: &fs::Metadata) -> bool {
         && before.modified().ok() == after.modified().ok()
 }
 
-fn verify_pair_source(path: &Path, opened: &File, before: &fs::Metadata) -> io::Result<()> {
+fn verify_pair_source(
+    path: &Path,
+    opened: &File,
+    before: &fs::Metadata,
+) -> io::Result<()> {
     let descriptor = opened.metadata()?;
     let pathname = fs::symlink_metadata(path)?;
     if !pair_metadata_matches(before, &descriptor)
