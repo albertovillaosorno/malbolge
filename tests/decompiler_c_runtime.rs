@@ -52,12 +52,12 @@ const INVALID_JUMP_SOURCE: &[u8] = b"bP";
 const INVALID_ROTATE_SOURCE: &[u8] = b"'C";
 const INVALID_CRAZY_SOURCE: &[u8] = b">C";
 const JUMP_SOURCE: &[u8] = &[
-    98, 67, 66, 65, 64, 63, 62, 61, 60, 59, 58, 57, 56, 55, 54, 53, 52,
-    51, 50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35,
-    34, 33, 126, 125, 124, 123, 122, 121, 120, 119, 118, 117, 116, 115, 114, 113, 112,
-    111, 110, 109, 108, 107, 106, 105, 104, 103, 102, 101, 100, 99, 98, 97, 96, 95,
-    94, 93, 92, 91, 90, 89, 88, 87, 86, 85, 84, 83, 82, 81, 80, 79, 78,
-    77, 76, 75, 74, 73, 72, 71, 70, 69, 68, 67, 66, 65, 64, 112, 93, 74,
+    98, 67, 66, 65, 64, 63, 62, 61, 60, 59, 58, 57, 56, 55, 54, 53, 52, 51, 50,
+    49, 48, 47, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 126,
+    125, 124, 123, 122, 121, 120, 119, 118, 117, 116, 115, 114, 113, 112, 111,
+    110, 109, 108, 107, 106, 105, 104, 103, 102, 101, 100, 99, 98, 97, 96, 95,
+    94, 93, 92, 91, 90, 89, 88, 87, 86, 85, 84, 83, 82, 81, 80, 79, 78, 77, 76,
+    75, 74, 73, 72, 71, 70, 69, 68, 67, 66, 65, 64, 112, 93, 74,
 ];
 const HARNESS: &str = "
 #include <stdio.h>
@@ -299,7 +299,8 @@ int main(void)
     status = malbolge_decompiled_run(memory, MB_MEMORY_WORDS,
         NULL, 0, output, EXPECTED_OUTPUT_LEN, STEP_BUDGET, &result);
     if (status != EXPECTED_STATUS || result.status != EXPECTED_STATUS
-        || result.steps != EXPECTED_STEPS || result.output_len != EXPECTED_OUTPUT_LEN
+        || result.steps != EXPECTED_STEPS
+        || result.output_len != EXPECTED_OUTPUT_LEN
         || result.input_consumed != 0
         || (EXPECTED_OUTPUT_LEN != 0 && output[0] != EXPECTED_OUTPUT_BYTE)) {
         free(memory);
@@ -348,7 +349,8 @@ fn temporary_directory() -> Result<PathBuf, String> {
         .duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_nanos();
-    let directory = temp_dir().join(format!("malbolge-c-runtime-{}-{nonce}", id()));
+    let directory =
+        temp_dir().join(format!("malbolge-c-runtime-{}-{nonce}", id()));
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     Ok(directory)
 }
@@ -400,13 +402,19 @@ fn source_for_instructions<const N: usize>(
     instructions: [u8; N],
 ) -> Result<[u8; N], String> {
     let mut source = [0u8; N];
-    for (index, (cell, opcode)) in source.iter_mut().zip(instructions).enumerate() {
-        let position = u32::try_from(index).map_err(|error| error.to_string())?;
+    for (index, (cell, opcode)) in
+        source.iter_mut().zip(instructions).enumerate()
+    {
+        let position =
+            u32::try_from(index).map_err(|error| error.to_string())?;
         *cell = (33u8..=126)
             .find(|byte| {
-                decode_profile_instruction(u32::from(*byte), position) == Some(opcode)
+                decode_profile_instruction(u32::from(*byte), position)
+                    == Some(opcode)
             })
-            .ok_or_else(|| format!("no source byte for opcode {opcode} at {index}"))?;
+            .ok_or_else(|| {
+                format!("no source byte for opcode {opcode} at {index}")
+            })?;
     }
     Ok(source)
 }
@@ -430,23 +438,29 @@ fn verify_generated_binary_io_against_vm(
             profile.eof_word().to_le_bytes()[0],
         );
         let executable = compile_generated_program(
-            &directory, source, profile.id(), &harness,
+            &directory,
+            source,
+            profile.id(),
+            &harness,
         )?;
         let executed = Command::new(&executable)
             .output()
             .map_err(|error| format!("execute generated C: {error}"))?;
         let mut expected_output = Vec::new();
         for input in [vec![0], vec![0x41], vec![0xff], vec![]] {
-            let mut machine = ProfileMachine::from_source(
-                profile, source, input,
-            )
-            .map_err(|error| error.to_string())?;
+            let mut machine =
+                ProfileMachine::from_source(profile, source, input)
+                    .map_err(|error| error.to_string())?;
             let outcome = machine.run(8).map_err(|error| error.to_string())?;
-            if outcome != (RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps: 3,
-            }) {
-                return Err(format!("unexpected normative VM result: {outcome:?}"));
+            if outcome
+                != (RunOutcome::Terminated {
+                    reason: Termination::HaltInstruction,
+                    steps: 3,
+                })
+            {
+                return Err(format!(
+                    "unexpected normative VM result: {outcome:?}"
+                ));
             }
             expected_output.extend_from_slice(machine.output());
         }
@@ -495,7 +509,9 @@ fn generated_c_versioned_profiles_preserve_binary_io_and_output_refusal()
     Ok(())
 }
 
-fn full_binary_stream_source(profile: &ProfileDescriptor) -> Result<[u8; 513], String> {
+fn full_binary_stream_source(
+    profile: &ProfileDescriptor,
+) -> Result<[u8; 513], String> {
     source_for_instructions(from_fn(|index| {
         if index == 512 {
             b'v'
@@ -524,8 +540,9 @@ fn expected_vm_late_eof(
     source: &[u8],
 ) -> Result<Vec<u8>, String> {
     let input = (u8::MIN..u8::MAX).collect::<Vec<_>>();
-    let mut machine = ProfileMachine::from_source(profile, source, input.clone())
-        .map_err(|error| error.to_string())?;
+    let mut machine =
+        ProfileMachine::from_source(profile, source, input.clone())
+            .map_err(|error| error.to_string())?;
     let outcome = machine.run(513).map_err(|error| error.to_string())?;
     let mut expected_bytes = input;
     expected_bytes.push(profile.eof_word().to_le_bytes()[0]);
@@ -551,8 +568,9 @@ fn expected_vm_full_binary_stream(
     steps: usize,
 ) -> Result<Vec<u8>, String> {
     let input = (u8::MIN..=u8::MAX).collect::<Vec<_>>();
-    let mut machine = ProfileMachine::from_source(profile, source, input.clone())
-        .map_err(|error| error.to_string())?;
+    let mut machine =
+        ProfileMachine::from_source(profile, source, input.clone())
+            .map_err(|error| error.to_string())?;
     let outcome = machine.run(steps).map_err(|error| error.to_string())?;
     let (expected_outcome, expected_output_len) = match steps {
         513 => (
@@ -570,9 +588,13 @@ fn expected_vm_full_binary_stream(
         .ok_or("expected binary output length exceeds source domain")?;
     let consumed_all_input = machine.input_consumed() == input.len();
     let output_matches_prefix = machine.output() == expected_output;
-    if outcome != expected_outcome || !consumed_all_input || !output_matches_prefix {
+    if outcome != expected_outcome
+        || !consumed_all_input
+        || !output_matches_prefix
+    {
         return Err(format!(
-            "unexpected normative binary stream for {} at step {steps}: {outcome:?}",
+            "unexpected normative binary stream for {} at step {steps}: \
+             {outcome:?}",
             profile.id()
         ));
     }
@@ -591,13 +613,16 @@ fn verify_generated_full_binary_stream_against_vm(
             profile.id(),
             FULL_BINARY_STREAM_HARNESS,
         )?;
-        let executed = Command::new(&executable)
-            .output()
-            .map_err(|error| format!("execute full binary C for {}: {error}", profile.id()))?;
-        let mut expected = expected_vm_full_binary_stream(profile, &source, 513)?;
+        let executed = Command::new(&executable).output().map_err(|error| {
+            format!("execute full binary C for {}: {error}", profile.id())
+        })?;
+        let mut expected =
+            expected_vm_full_binary_stream(profile, &source, 513)?;
         expected.extend(expected_vm_full_binary_stream(profile, &source, 511)?);
         expected.extend(expected_vm_late_eof(profile, &source)?);
-        if !executed.status.success() || !executed.stderr.is_empty() || executed.stdout != expected
+        if !executed.status.success()
+            || !executed.stderr.is_empty()
+            || executed.stdout != expected
         {
             return Err(format!(
                 "generated C full binary stream differs from VM for {}: \
@@ -618,7 +643,7 @@ fn verify_generated_full_binary_stream_against_vm(
 }
 
 #[test]
-fn generated_c_full_binary_stream_matches_all_profile_vms() -> Result<(), String> {
+fn generated_c_binary_stream_matches_all_profile_vms() -> Result<(), String> {
     // The 513 executed cells cross the decoder's 94 position phases repeatedly.
     // Include immutable profiles that swap the input/output opcode identities.
     for id in [
@@ -628,8 +653,8 @@ fn generated_c_full_binary_stream_matches_all_profile_vms() -> Result<(), String
         "malbolge-2026.2",
         "malbolge-2026.3",
     ] {
-        let profile =
-            target_profile(id).ok_or_else(|| format!("missing registered profile {id}"))?;
+        let profile = target_profile(id)
+            .ok_or_else(|| format!("missing registered profile {id}"))?;
         verify_generated_full_binary_stream_against_vm(profile)?;
     }
     Ok(())
@@ -639,8 +664,11 @@ fn generated_c_full_binary_stream_matches_all_profile_vms() -> Result<(), String
 fn generated_c_second_output_exhaustion_preserves_committed_output()
 -> Result<(), String> {
     for id in [
-        "malbolge-1998", "malbolge-2026", "malbolge-2026.1",
-        "malbolge-2026.2", "malbolge-2026.3",
+        "malbolge-1998",
+        "malbolge-2026",
+        "malbolge-2026.1",
+        "malbolge-2026.2",
+        "malbolge-2026.3",
     ] {
         let profile = target_profile(id)
             .ok_or_else(|| format!("missing registered profile {id}"))?;
@@ -653,25 +681,32 @@ fn generated_c_second_output_exhaustion_preserves_committed_output()
         let directory = temporary_directory()?;
         let result = (|| {
             let executable = compile_generated_program(
-                &directory, &source, id, SECOND_OUTPUT_EXHAUSTION_HARNESS,
+                &directory,
+                &source,
+                id,
+                SECOND_OUTPUT_EXHAUSTION_HARNESS,
             )?;
             let executed = Command::new(&executable)
                 .output()
                 .map_err(|error| format!("execute generated C: {error}"))?;
-            if !executed.status.success() || !executed.stdout.is_empty()
+            if !executed.status.success()
+                || !executed.stdout.is_empty()
                 || !executed.stderr.is_empty()
             {
-                return Err(format!("second output refusal differs for {id}: {executed:?}"));
+                return Err(format!(
+                    "second output refusal differs for {id}: {executed:?}"
+                ));
             }
-            let mut machine = ProfileMachine::from_source(
-                profile, &source, vec![0x41],
-            )
-            .map_err(|error| error.to_string())?;
+            let mut machine =
+                ProfileMachine::from_source(profile, &source, vec![0x41])
+                    .map_err(|error| error.to_string())?;
             let outcome = machine.run(2).map_err(|error| error.to_string())?;
             if outcome != (RunOutcome::BudgetExhausted { steps: 2 })
                 || machine.output() != [0x41]
             {
-                return Err(format!("unexpected normative output state for {id}: {outcome:?}"));
+                return Err(format!(
+                    "unexpected normative output state for {id}: {outcome:?}"
+                ));
             }
             Ok(())
         })();
@@ -724,7 +759,8 @@ fn require_vm_outcome(
         ) if steps == expected_steps => {},
         (
             Err(ProfileMachineError::InvalidEncryptionTarget {
-                pointer: 98, value,
+                pointer: 98,
+                value,
             }),
             ExpectedVmOutcome::InvalidEncryption,
         ) if expected_steps == 0
@@ -732,56 +768,76 @@ fn require_vm_outcome(
             && !(33..=126).contains(&value) => {},
         (
             Err(ProfileMachineError::InvalidEncryptionTarget {
-                pointer: 0, value,
+                pointer: 0,
+                value,
             }),
             ExpectedVmOutcome::InvalidWriteEncryption,
         ) if expected_steps == 0
             && machine.memory().first().is_some_and(|raw| *raw != value)
             && !(33..=126).contains(&value) => {},
         (unexpected, _) => {
-            return Err(format!("unexpected normative outcome: {unexpected:?}"));
+            return Err(format!(
+                "unexpected normative outcome: {unexpected:?}"
+            ));
         },
     }
     Ok(())
 }
 
-fn verify_generated_state_against_vm(case: GeneratedVmCase<'_>)
--> Result<(), String> {
+fn verify_generated_state_against_vm(
+    case: GeneratedVmCase<'_>,
+) -> Result<(), String> {
     let GeneratedVmCase {
-        profile, source, harness, expected_outcome, expected_output,
+        profile,
+        source,
+        harness,
+        expected_outcome,
+        expected_output,
         expected_steps,
     } = case;
     let directory = temporary_directory()?;
     let result = (|| {
         let executable = compile_generated_program(
-            &directory, source, profile.id(), harness,
+            &directory,
+            source,
+            profile.id(),
+            harness,
         )?;
         let executed = Command::new(&executable)
             .output()
             .map_err(|error| format!("execute generated C: {error}"))?;
-        let mut machine = ProfileMachine::from_source(
-            profile, source, Vec::new(),
-        )
-        .map_err(|error| error.to_string())?;
+        let mut machine =
+            ProfileMachine::from_source(profile, source, Vec::new())
+                .map_err(|error| error.to_string())?;
         let before = (expected_steps == 0).then(|| vm_snapshot_bytes(&machine));
         let outcome = machine.run(expected_steps.max(1));
-        require_vm_outcome(&machine, outcome, expected_outcome, expected_steps)?;
+        require_vm_outcome(
+            &machine,
+            outcome,
+            expected_outcome,
+            expected_steps,
+        )?;
         let expected = vm_snapshot_bytes(&machine);
         if before.is_some_and(|snapshot| snapshot != expected) {
             return Err(String::from("normative VM committed a rejected step"));
         }
         if machine.output() != expected_output {
-            return Err(format!("unexpected normative output: {:?}", machine.output()));
+            return Err(format!(
+                "unexpected normative output: {:?}",
+                machine.output()
+            ));
         }
         if !executed.status.success()
             || !executed.stderr.is_empty()
             || executed.stdout != expected
         {
             return Err(format!(
-                "generated C state differs from normative VM: status={} stderr={} actual-bytes={} expected-bytes={}",
+                "generated C state differs from normative VM: status={} \
+                 stderr={} actual-bytes={} expected-bytes={}",
                 executed.status,
                 String::from_utf8_lossy(&executed.stderr),
-                executed.stdout.len(), expected.len(),
+                executed.stdout.len(),
+                expected.len(),
             ));
         }
         Ok(())
@@ -806,10 +862,11 @@ fn generated_c_arithmetic_memory_and_registers_match_normative_vm()
 }
 
 #[test]
-fn generated_c_post_jump_encryption_matches_normative_vm()
--> Result<(), String> {
+fn generated_c_post_jump_encryption_matches_normative_vm() -> Result<(), String>
+{
     let harness = format!(
-        "#define EXPECTED_OUTPUT_LEN 1\n#define EXPECTED_OUTPUT_BYTE 0xa8\n{MEMORY_HARNESS}"
+        "#define EXPECTED_OUTPUT_LEN 1\n\
+         #define EXPECTED_OUTPUT_BYTE 0xa8\n{MEMORY_HARNESS}"
     );
     verify_generated_state_against_vm(GeneratedVmCase {
         expected_outcome: ExpectedVmOutcome::Halt,
@@ -874,10 +931,14 @@ fn generated_c_invalid_jump_encryption_is_atomic_for_both_profiles()
 fn source_with_non_graphical_jump_successor() -> Result<Vec<u8>, String> {
     let mut source = vec![b'b'];
     for position in 1..=98u32 {
-        let raw = (33u8..=126).find(|byte| {
-            decode_profile_instruction(u32::from(*byte), position) == Some(b'o')
-        })
-        .ok_or_else(|| format!("no valid no-op source byte at {position}"))?;
+        let raw = (33u8..=126)
+            .find(|byte| {
+                decode_profile_instruction(u32::from(*byte), position)
+                    == Some(b'o')
+            })
+            .ok_or_else(|| {
+                format!("no valid no-op source byte at {position}")
+            })?;
         source.push(raw);
     }
     Ok(source)
@@ -888,8 +949,16 @@ fn generated_c_non_graphical_successor_obeys_selected_profile()
 -> Result<(), String> {
     let source = source_with_non_graphical_jump_successor()?;
     for (profile, c_status, expected_outcome) in [
-        (historical_profile(), "MB_STATUS_BUDGET_EXHAUSTED", ExpectedVmOutcome::BudgetExhausted),
-        (current_profile(), "MB_STATUS_NON_GRAPHICAL", ExpectedVmOutcome::NonGraphical),
+        (
+            historical_profile(),
+            "MB_STATUS_BUDGET_EXHAUSTED",
+            ExpectedVmOutcome::BudgetExhausted,
+        ),
+        (
+            current_profile(),
+            "MB_STATUS_NON_GRAPHICAL",
+            ExpectedVmOutcome::NonGraphical,
+        ),
     ] {
         let harness = format!(
             "#define EXPECTED_STATUS {c_status}\n\

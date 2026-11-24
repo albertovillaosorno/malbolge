@@ -49,9 +49,8 @@ use std::process::{Command, Output, id};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use malbolge::{
-    ProfileMachine, RunOutcome, Termination,
-    canonicalize_annotated_source, current_profile,
-    decode_profile_instruction, historical_profile,
+    ProfileMachine, RunOutcome, Termination, canonicalize_annotated_source,
+    current_profile, decode_profile_instruction, historical_profile,
 };
 
 const ANALYSIS_SOURCE: &[u8] = b"b&&;@L";
@@ -60,6 +59,7 @@ const OUTPUT_SOURCE: &[u8] = b"ubO";
 const SOURCE_PROBE_BYTES: u64 = 4;
 
 type DuplicateCliCase = (&'static [&'static str], &'static str);
+type HashSource = (Vec<u8>, u32);
 
 fn temporary_cli_inputs() -> Result<PathBuf, String> {
     let nonce = SystemTime::now()
@@ -254,7 +254,8 @@ fn cli_rejects_forged_source_read_counts() -> Result<(), String> {
         let result = cli::read_decompiler_source_with_reader(
             &source,
             |opened, bytes| {
-                let collected = opened.take(SOURCE_PROBE_BYTES).read_to_end(bytes)?;
+                let collected =
+                    opened.take(SOURCE_PROBE_BYTES).read_to_end(bytes)?;
                 if collected != OUTPUT_SOURCE.len() {
                     return Err(IoError::other("fixture read length changed"));
                 }
@@ -303,7 +304,7 @@ fn cli_accepts_stable_regular_source_symlink() -> Result<(), String> {
 }
 
 #[test]
-fn cli_refuses_to_overwrite_its_source_via_output_aliases() -> Result<(), String> {
+fn cli_refuses_source_overwrite_via_output_aliases() -> Result<(), String> {
     let directory = temporary_cli_inputs()?;
     let source = directory.join("original.malbolge");
     fs::write(&source, OUTPUT_SOURCE).map_err(|error| error.to_string())?;
@@ -322,7 +323,12 @@ fn cli_refuses_to_overwrite_its_source_via_output_aliases() -> Result<(), String
     for output_path in outputs {
         fs::write(&source, OUTPUT_SOURCE).map_err(|error| error.to_string())?;
         let output = Command::new(env!("CARGO_BIN_EXE_malbolge_decompile"))
-            .args(["--profile", "malbolge-1998", "--representation", "analysis"])
+            .args([
+                "--profile",
+                "malbolge-1998",
+                "--representation",
+                "analysis",
+            ])
             .arg(&source)
             .arg("--output")
             .arg(&output_path)
@@ -411,11 +417,12 @@ fn cli_help_is_exclusive() -> Result<(), String> {
 }
 
 #[test]
-fn annotated_render_round_trips_exact_profile_bytes_and_vm_observations() -> Result<(), String> {
+fn annotated_render_round_trips_exact_profile_bytes_and_vm_observations()
+-> Result<(), String> {
     for profile in [historical_profile(), current_profile()] {
         let raw = b"u\t b\r\nO";
-        let rendered =
-            decompiler::render_annotated(profile, raw).map_err(|error| error.to_string())?;
+        let rendered = decompiler::render_annotated(profile, raw)
+            .map_err(|error| error.to_string())?;
         let normalized = canonicalize_annotated_source(rendered.as_bytes())
             .map_err(|error| error.to_string())?;
         if normalized.bytes() != OUTPUT_SOURCE
@@ -430,18 +437,23 @@ fn annotated_render_round_trips_exact_profile_bytes_and_vm_observations() -> Res
             return Err(format!("annotated render drifted: {rendered}"));
         }
         for (index, location) in normalized.locations().iter().enumerate() {
-            if rendered.as_bytes().get(location.offset()) != OUTPUT_SOURCE.get(index)
+            if rendered.as_bytes().get(location.offset())
+                != OUTPUT_SOURCE.get(index)
                 || location.column() == 0
                 || location.line() == 0
             {
                 return Err(format!("annotated source map drifted at {index}"));
             }
         }
-        let mut baseline = ProfileMachine::from_source(profile, OUTPUT_SOURCE, vec![0x41])
-            .map_err(|error| error.to_string())?;
-        let mut annotated =
-            ProfileMachine::from_annotated_source(profile, rendered.as_bytes(), vec![0x41])
+        let mut baseline =
+            ProfileMachine::from_source(profile, OUTPUT_SOURCE, vec![0x41])
                 .map_err(|error| error.to_string())?;
+        let mut annotated = ProfileMachine::from_annotated_source(
+            profile,
+            rendered.as_bytes(),
+            vec![0x41],
+        )
+        .map_err(|error| error.to_string())?;
         let expected = baseline.run(8).map_err(|error| error.to_string())?;
         let observed = annotated.run(8).map_err(|error| error.to_string())?;
         if observed != expected
@@ -458,11 +470,13 @@ fn annotated_render_round_trips_exact_profile_bytes_and_vm_observations() -> Res
 }
 
 #[test]
-fn annotated_render_marks_initial_indirect_and_halt_boundaries() -> Result<(), String> {
-    let rendered = decompiler::render_annotated(historical_profile(), ANALYSIS_SOURCE)
+fn annotated_render_marks_initial_indirect_and_halt_boundaries()
+-> Result<(), String> {
+    let rendered =
+        decompiler::render_annotated(historical_profile(), ANALYSIS_SOURCE)
+            .map_err(|error| error.to_string())?;
+    let recovered = canonicalize_annotated_source(rendered.as_bytes())
         .map_err(|error| error.to_string())?;
-    let recovered =
-        canonicalize_annotated_source(rendered.as_bytes()).map_err(|error| error.to_string())?;
     if recovered.bytes() != ANALYSIS_SOURCE
         || !rendered.contains("initial-range=0..0")
         || !rendered.contains("end-control=indirect-code-pointer-from-data")
@@ -472,7 +486,9 @@ fn annotated_render_marks_initial_indirect_and_halt_boundaries() -> Result<(), S
             "initial-state annotation boundaries drifted: {rendered}"
         ));
     }
-    if decompiler::render_annotated(historical_profile(), b"not malbolge").is_ok() {
+    if decompiler::render_annotated(historical_profile(), b"not malbolge")
+        .is_ok()
+    {
         return Err(String::from("invalid source was annotated"));
     }
     Ok(())
@@ -485,13 +501,15 @@ fn annotated_render_bounded_width_preserves_exact_line_column_map()
     for position in 0u32..150 {
         let code = (33u8..=126)
             .find(|&byte| {
-                decode_profile_instruction(u32::from(byte), position) == Some(b'o')
+                decode_profile_instruction(u32::from(byte), position)
+                    == Some(b'o')
             })
             .ok_or_else(|| format!("no graphical no-op at {position}"))?;
         canonical.push(code);
     }
-    let rendered = decompiler::render_annotated(historical_profile(), &canonical)
-        .map_err(|error| error.to_string())?;
+    let rendered =
+        decompiler::render_annotated(historical_profile(), &canonical)
+            .map_err(|error| error.to_string())?;
     let recovered = canonicalize_annotated_source(rendered.as_bytes())
         .map_err(|error| error.to_string())?;
     if recovered.bytes() != canonical
@@ -507,7 +525,8 @@ fn annotated_render_bounded_width_preserves_exact_line_column_map()
         let expected_column = position.rem_euclid(64) + 1;
         if location.line() != expected_line
             || location.column() != expected_column
-            || rendered.as_bytes().get(location.offset()) != canonical.get(position)
+            || rendered.as_bytes().get(location.offset())
+                != canonical.get(position)
         {
             return Err(format!(
                 "annotated map drift at {position}: {location:?}"
@@ -517,14 +536,13 @@ fn annotated_render_bounded_width_preserves_exact_line_column_map()
     Ok(())
 }
 
-#[test]
-fn annotated_render_preserves_line_start_hash_code_after_initial_jump()
--> Result<(), String> {
+fn line_start_hash_source() -> Result<HashSource, String> {
     let mut source = Vec::new();
     for position in 0u32..128 {
         let byte = (33u8..=126)
             .find(|&cell| {
-                decode_profile_instruction(u32::from(cell), position) == Some(b'o')
+                decode_profile_instruction(u32::from(cell), position)
+                    == Some(b'o')
             })
             .ok_or_else(|| format!("no no-op byte at {position}"))?;
         source.push(byte);
@@ -539,19 +557,37 @@ fn annotated_render_preserves_line_start_hash_code_after_initial_jump()
         .ok_or_else(|| String::from("no admitted hash position"))?;
     let previous = hash_position.saturating_sub(1);
     let jump = (33u8..=126)
-        .find(|&cell| decode_profile_instruction(u32::from(cell), previous) == Some(b'i'))
+        .find(|&cell| {
+            decode_profile_instruction(u32::from(cell), previous) == Some(b'i')
+        })
         .ok_or_else(|| String::from("no initial indirect predecessor"))?;
-    *source.get_mut(usize::try_from(previous).map_err(|error| error.to_string())?)
+    *source
+        .get_mut(usize::try_from(previous).map_err(|error| error.to_string())?)
         .ok_or_else(|| String::from("missing predecessor"))? = jump;
-    *source.get_mut(usize::try_from(hash_position).map_err(|error| error.to_string())?)
+    *source
+        .get_mut(
+            usize::try_from(hash_position)
+                .map_err(|error| error.to_string())?,
+        )
         .ok_or_else(|| String::from("missing hash code cell"))? = b'#';
+    Ok((source, hash_position))
+}
+
+#[test]
+fn annotated_render_preserves_line_start_hash_code_after_initial_jump()
+-> Result<(), String> {
+    let (source, hash_position) = line_start_hash_source()?;
     let profile = historical_profile();
     let rendered = decompiler::render_annotated(profile, &source)
         .map_err(|error| error.to_string())?;
     let normalized = canonicalize_annotated_source(rendered.as_bytes())
         .map_err(|error| error.to_string())?;
-    let location = normalized.locations()
-        .get(usize::try_from(hash_position).map_err(|error| error.to_string())?)
+    let location = normalized
+        .locations()
+        .get(
+            usize::try_from(hash_position)
+                .map_err(|error| error.to_string())?,
+        )
         .ok_or_else(|| String::from("missing hash source location"))?;
     if normalized.bytes() != source
         || location.column() != 1
@@ -559,10 +595,13 @@ fn annotated_render_preserves_line_start_hash_code_after_initial_jump()
     {
         return Err(String::from("line-start hash was parsed as a comment"));
     }
-    let mut canonical = ProfileMachine::from_source(profile, &source, Vec::new())
-        .map_err(|error| error.to_string())?;
+    let mut canonical =
+        ProfileMachine::from_source(profile, &source, Vec::new())
+            .map_err(|error| error.to_string())?;
     let mut annotated = ProfileMachine::from_annotated_source(
-        profile, rendered.as_bytes(), Vec::new(),
+        profile,
+        rendered.as_bytes(),
+        Vec::new(),
     )
     .map_err(|error| error.to_string())?;
     if canonical.run(8) != annotated.run(8)
@@ -574,7 +613,8 @@ fn annotated_render_preserves_line_start_hash_code_after_initial_jump()
 }
 
 #[test]
-fn annotated_cli_emits_canonicalizable_output_to_stdout_and_file() -> Result<(), String> {
+fn annotated_cli_emits_canonicalizable_output_to_stdout_and_file()
+-> Result<(), String> {
     let directory = temporary_cli_inputs()?;
     let source = directory.join("raw.malbolge");
     let target = directory.join("view.annotated.malbolge");
@@ -600,8 +640,8 @@ fn annotated_cli_emits_canonicalizable_output_to_stdout_and_file() -> Result<(),
         .map_err(|error| error.to_string())?;
     let file_bytes = fs::read(&target).map_err(|error| error.to_string())?;
     fs::remove_dir_all(&directory).map_err(|error| error.to_string())?;
-    let recovered =
-        canonicalize_annotated_source(&stdout.stdout).map_err(|error| error.to_string())?;
+    let recovered = canonicalize_annotated_source(&stdout.stdout)
+        .map_err(|error| error.to_string())?;
     if !stdout.status.success()
         || !file.status.success()
         || !file.stdout.is_empty()
@@ -615,6 +655,25 @@ fn annotated_cli_emits_canonicalizable_output_to_stdout_and_file() -> Result<(),
     Ok(())
 }
 
+fn render_annotated_cli(
+    executable: &str,
+    raw: &Path,
+    annotated: &Path,
+) -> Result<Output, String> {
+    Command::new(executable)
+        .args([
+            "--profile",
+            "malbolge-1998",
+            "--representation",
+            "annotated",
+        ])
+        .arg(raw)
+        .arg("--output")
+        .arg(annotated)
+        .output()
+        .map_err(|error| error.to_string())
+}
+
 #[test]
 fn annotated_cli_requires_explicit_input_format_for_annotated_views()
 -> Result<(), String> {
@@ -625,28 +684,38 @@ fn annotated_cli_requires_explicit_input_format_for_annotated_views()
     fs::write(&raw, OUTPUT_SOURCE).map_err(|error| error.to_string())?;
     let executable = env!("CARGO_BIN_EXE_malbolge_decompile");
     let base = ["--profile", "malbolge-1998", "--representation", "analysis"];
-    let render = Command::new(executable)
-        .args(["--profile", "malbolge-1998", "--representation", "annotated"])
-        .arg(&raw).arg("--output").arg(&annotated).output()
-        .map_err(|error| error.to_string())?;
-    let baseline = Command::new(executable).args(base).arg(&raw).output()
+    let render = render_annotated_cli(executable, &raw, &annotated)?;
+    let baseline = Command::new(executable)
+        .args(base)
+        .arg(&raw)
+        .output()
         .map_err(|error| error.to_string())?;
     let explicitly_annotated = Command::new(executable)
-        .args(base).args(["--source-format", "annotated"])
-        .arg(&annotated).output().map_err(|error| error.to_string())?;
+        .args(base)
+        .args(["--source-format", "annotated"])
+        .arg(&annotated)
+        .output()
+        .map_err(|error| error.to_string())?;
     let default_raw = Command::new(executable)
-        .args(base).arg(&annotated).output()
+        .args(base)
+        .arg(&annotated)
+        .output()
         .map_err(|error| error.to_string())?;
     let explicit_raw = Command::new(executable)
-        .args(base).args(["--source-format", "raw"])
-        .arg(&annotated).output().map_err(|error| error.to_string())?;
+        .args(base)
+        .args(["--source-format", "raw"])
+        .arg(&annotated)
+        .output()
+        .map_err(|error| error.to_string())?;
     fs::write(&malformed, b"# malformed \x80\nubO")
         .map_err(|error| error.to_string())?;
     let rejected_presentation = Command::new(executable)
-        .args(base).args(["--source-format", "annotated"])
-        .arg(&malformed).output().map_err(|error| error.to_string())?;
-    fs::remove_dir_all(&directory)
+        .args(base)
+        .args(["--source-format", "annotated"])
+        .arg(&malformed)
+        .output()
         .map_err(|error| error.to_string())?;
+    fs::remove_dir_all(&directory).map_err(|error| error.to_string())?;
     if !render.status.success()
         || !baseline.status.success()
         || !explicitly_annotated.status.success()
@@ -675,20 +744,39 @@ fn annotated_cli_preserves_c_and_annotated_output_on_reentry()
     fs::write(&raw, OUTPUT_SOURCE).map_err(|error| error.to_string())?;
     let executable = env!("CARGO_BIN_EXE_malbolge_decompile");
     let render = Command::new(executable)
-        .args(["--profile", "malbolge-1998", "--representation", "annotated"])
-        .arg(&raw).arg("--output").arg(&annotated).output()
+        .args([
+            "--profile",
+            "malbolge-1998",
+            "--representation",
+            "annotated",
+        ])
+        .arg(&raw)
+        .arg("--output")
+        .arg(&annotated)
+        .output()
         .map_err(|error| error.to_string())?;
     let raw_c = Command::new(executable)
         .args(["--profile", "malbolge-1998", "--representation", "c"])
-        .arg(&raw).output().map_err(|error| error.to_string())?;
+        .arg(&raw)
+        .output()
+        .map_err(|error| error.to_string())?;
     let annotated_c = Command::new(executable)
         .args(["--profile", "malbolge-1998", "--representation", "c"])
         .args(["--source-format", "annotated"])
-        .arg(&annotated).output().map_err(|error| error.to_string())?;
+        .arg(&annotated)
+        .output()
+        .map_err(|error| error.to_string())?;
     let reannotated = Command::new(executable)
-        .args(["--profile", "malbolge-1998", "--representation", "annotated"])
+        .args([
+            "--profile",
+            "malbolge-1998",
+            "--representation",
+            "annotated",
+        ])
         .args(["--source-format", "annotated"])
-        .arg(&annotated).output().map_err(|error| error.to_string())?;
+        .arg(&annotated)
+        .output()
+        .map_err(|error| error.to_string())?;
     let generated = fs::read(&annotated).map_err(|error| error.to_string())?;
     fs::remove_dir_all(&directory).map_err(|error| error.to_string())?;
     if !render.status.success()

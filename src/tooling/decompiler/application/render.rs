@@ -415,7 +415,8 @@ pub fn render_annotated(
     source: &[u8],
 ) -> Result<String, DecompileError> {
     const MAX_LINE_BYTES: usize = 64;
-    let analysis = analyze_initial(profile, source).map_err(DecompileError::from)?;
+    let analysis =
+        analyze_initial(profile, source).map_err(DecompileError::from)?;
     let mut output = String::new();
     writeln!(
         &mut output,
@@ -454,7 +455,8 @@ self-modification=invalidates-static-decode\n",
             .ok_or(DecompileError::Rendering)?;
         let formatted = format_annotated_source(region, MAX_LINE_BYTES)
             .map_err(|_error| DecompileError::Rendering)?;
-        let code = str::from_utf8(&formatted).map_err(|_error| DecompileError::Rendering)?;
+        let code = str::from_utf8(&formatted)
+            .map_err(|_error| DecompileError::Rendering)?;
         output.push_str(code);
         output.push('\n');
         start = end;

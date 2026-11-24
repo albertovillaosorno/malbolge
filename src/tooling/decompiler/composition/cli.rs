@@ -51,7 +51,8 @@ use super::decompiler;
 const MAX_DECOMPILER_SOURCE_BYTES: u64 = 1_048_576;
 
 const USAGE: &str = concat!(
-    "usage: malbolge_decompile --profile ID --representation analysis|annotated|c ",
+    "usage: malbolge_decompile --profile ID --representation ",
+    "analysis|annotated|c ",
     "[--source-format raw|annotated] INPUT ",
     "[--output FILE]"
 );
@@ -117,7 +118,9 @@ pub fn run() -> IoResult<()> {
     .map_err(|error| IoError::other(error.to_string()))?;
     if let Some(path) = arguments.output {
         if output_aliases_source(&path, &arguments.input)? {
-            return Err(IoError::other("decompiler output aliases input source"));
+            return Err(IoError::other(
+                "decompiler output aliases input source",
+            ));
         }
         write(path, rendered.as_bytes())?;
     } else {
@@ -134,7 +137,7 @@ fn output_aliases_source(output: &Path, input: &Path) -> IoResult<bool> {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == IoErrorKind::NotFound => {
             return Ok(false);
-        }
+        },
         Err(error) => return Err(error),
     };
     let input_metadata = fs::metadata(input)?;
@@ -154,7 +157,8 @@ fn output_aliases_source(output: &Path, input: &Path) -> IoResult<bool> {
                 == input_metadata.volume_serial_number()
             && output_metadata.file_index().is_some()
             && output_metadata.file_index() == input_metadata.file_index();
-        Ok(same_identity || fs::canonicalize(output)? == fs::canonicalize(input)?)
+        Ok(same_identity
+            || fs::canonicalize(output)? == fs::canonicalize(input)?)
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -323,7 +327,11 @@ fn parse_arguments(raw: &[OsString]) -> IoResult<Option<Arguments>> {
             },
             Some("--source-format") => {
                 let value = next_utf8(raw, &mut index, "--source-format")?;
-                set_once(&mut source_format, parse_source_format(value)?, "--source-format")?;
+                set_once(
+                    &mut source_format,
+                    parse_source_format(value)?,
+                    "--source-format",
+                )?;
             },
             Some("--representation") => {
                 let value = next_utf8(raw, &mut index, "--representation")?;
@@ -334,11 +342,8 @@ fn parse_arguments(raw: &[OsString]) -> IoResult<Option<Arguments>> {
                 )?;
             },
             Some("--output" | "-o") => {
-                index = index.saturating_add(1);
-                let value = raw.get(index).ok_or_else(|| {
-                    IoError::other("--output requires a path")
-                })?;
-                set_once(&mut output, PathBuf::from(value), "--output")?;
+                let path = next_output_path(raw, &mut index)?;
+                set_once(&mut output, path, "--output")?;
             },
             Some(value) if value.starts_with('-') => {
                 return Err(IoError::other(format!(
@@ -346,12 +351,7 @@ fn parse_arguments(raw: &[OsString]) -> IoResult<Option<Arguments>> {
                 )));
             },
             _ => {
-                if input.is_some() {
-                    return Err(IoError::other(
-                        "multiple input paths supplied",
-                    ));
-                }
-                input = Some(PathBuf::from(argument));
+                set_input_path(&mut input, argument)?;
             },
         }
         index = index.saturating_add(1);
@@ -365,6 +365,24 @@ fn parse_arguments(raw: &[OsString]) -> IoResult<Option<Arguments>> {
             .ok_or_else(|| IoError::other("missing --representation"))?,
         source_format: source_format.unwrap_or(SourceFormat::Raw),
     }))
+}
+
+fn set_input_path(
+    input: &mut Option<PathBuf>,
+    argument: &OsString,
+) -> IoResult<()> {
+    if input.is_some() {
+        return Err(IoError::other("multiple input paths supplied"));
+    }
+    *input = Some(PathBuf::from(argument));
+    Ok(())
+}
+
+fn next_output_path(raw: &[OsString], index: &mut usize) -> IoResult<PathBuf> {
+    *index = index.saturating_add(1);
+    raw.get(*index)
+        .map(PathBuf::from)
+        .ok_or_else(|| IoError::other("--output requires a path"))
 }
 
 fn requests_help(raw: &[OsString]) -> IoResult<bool> {
