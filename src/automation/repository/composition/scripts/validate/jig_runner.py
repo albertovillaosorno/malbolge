@@ -36,12 +36,14 @@ from __future__ import annotations
 
 import argparse
 import os
+from pathlib import Path
 import shutil
+from stat import S_ISREG
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
-from pathlib import Path
-from stat import S_ISREG
-from typing import TextIO, cast, override
+from typing import TextIO
+from typing import cast
+from typing import override
 
 from scripts.repository_root import repository_root
 
@@ -49,6 +51,8 @@ ROOT = repository_root(Path(__file__))
 COMMANDS = ("check", "doctor", "validate")
 PINNED_TOOLS = ("chktex", "latexmk")
 LINUX_PLATFORM = "linux"
+MAX_NATIVE_FILE_MODE = 0xFFFFFFFF
+PARENT_COMPONENT = ".."
 EXTERNAL_TOOL_BIN_VARIABLE = "MALBOLGE_JIG_EXTERNAL_TOOL_BIN"
 
 
@@ -64,16 +68,20 @@ def _unredirected_launcher(path: Path) -> bool:
 
     """
     try:
-        for component in (path, *path.parents):
-            symlink = component.is_symlink()
-            if type(symlink) is not bool or symlink:
-                return False
-            junction = component.is_junction()
-            if type(junction) is not bool or junction:
-                return False
-        return True
+        return all(
+            _unredirected_component(component)
+            for component in (path, *path.parents)
+        )
     except OSError, ValueError, TypeError, RuntimeError:
         return False
+
+
+def _unredirected_component(component: Path) -> bool:
+    symlink = component.is_symlink()
+    if type(symlink) is not bool or symlink:
+        return False
+    junction = component.is_junction()
+    return type(junction) is bool and not junction
 
 
 def _regular_executable(path: Path) -> bool:
@@ -84,18 +92,28 @@ def _regular_executable(path: Path) -> bool:
 
     """
     try:
-        status = path.lstat()
-        if type(status) is not os.stat_result:
-            return False
-        mode = status.st_mode
-        if type(mode) is not int or not (0 <= mode <= 0xFFFFFFFF):
-            return False
-        if not S_ISREG(mode):
-            return False
-        executable = os.access(path, os.X_OK)
-        return type(executable) is bool and executable
+        return _regular_executable_receipt(path)
     except OSError, ValueError, TypeError, RuntimeError:
         return False
+
+
+def _regular_executable_receipt(path: Path) -> bool:
+    status = path.lstat()
+    if type(status) is not os.stat_result:
+        return False
+    mode = status.st_mode
+    if not _regular_mode(mode):
+        return False
+    executable = os.access(path, os.X_OK)
+    return type(executable) is bool and executable
+
+
+def _regular_mode(mode: object) -> bool:
+    return (
+        type(mode) is int
+        and 0 <= mode <= MAX_NATIVE_FILE_MODE
+        and S_ISREG(mode)
+    )
 
 
 def _external_tool_bin(root: Path, directory: str) -> Path:
@@ -115,32 +133,49 @@ def _external_tool_bin(root: Path, directory: str) -> Path:
         raise JigRunnerError(message)
     try:
         candidate = Path(directory)
-        if (
-            not candidate.is_absolute()
-            or os.pathsep in directory
-            or ".." in candidate.parts
-            or not _unredirected_launcher(candidate)
-        ):
-            raise JigRunnerError(message)
-        directory_status = candidate.is_dir()
-        if type(directory_status) is not bool or not directory_status:
-            raise JigRunnerError(message)
-        physical = candidate.resolve()
-        physical_root = root.resolve()
-        if (
-            type(physical) is not type(candidate)
-            or type(physical_root) is not type(root)
-            or physical.is_relative_to(physical_root)
-        ):
-            raise JigRunnerError(message)
-        executable = candidate / "chktex"
-        if not _unredirected_launcher(executable) or not _regular_executable(
-            executable
-        ):
-            raise JigRunnerError(message)
+        _require_external_candidate(candidate, directory, message)
+        _require_external_physical(candidate, root, message)
+        _require_external_executable(candidate, message)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         raise JigRunnerError(message) from error
     return candidate
+
+
+def _require_external_candidate(
+    candidate: Path, directory: str, message: str
+) -> None:
+    if (
+        not candidate.is_absolute()
+        or os.pathsep in directory
+        or PARENT_COMPONENT in candidate.parts
+    ):
+        raise JigRunnerError(message)
+    if not _unredirected_launcher(candidate):
+        raise JigRunnerError(message)
+    directory_status = candidate.is_dir()
+    if type(directory_status) is not bool or not directory_status:
+        raise JigRunnerError(message)
+
+
+def _require_external_physical(
+    candidate: Path, root: Path, message: str
+) -> None:
+    physical = candidate.resolve()
+    physical_root = root.resolve()
+    if (
+        type(physical) is not type(candidate)
+        or type(physical_root) is not type(root)
+        or physical.is_relative_to(physical_root)
+    ):
+        raise JigRunnerError(message)
+
+
+def _require_external_executable(candidate: Path, message: str) -> None:
+    executable = candidate / "chktex"
+    if not _unredirected_launcher(executable) or not _regular_executable(
+        executable
+    ):
+        raise JigRunnerError(message)
 
 
 def jig_environment(root: Path, inherited: dict[str, str]) -> dict[str, str]:
@@ -157,14 +192,7 @@ def jig_environment(root: Path, inherited: dict[str, str]) -> dict[str, str]:
         message = "repository Jig runner currently supports Linux only"
         raise JigRunnerError(message)
     pinned_bin = root / ".dependencies/bin"
-    for tool in PINNED_TOOLS:
-        launcher = pinned_bin / tool
-        if not _unredirected_launcher(launcher):
-            message = f"redirected Jig validation tool path: {launcher}"
-            raise JigRunnerError(message)
-        if not _regular_executable(launcher):
-            message = f"missing executable Jig validation tool: {launcher}"
-            raise JigRunnerError(message)
+    _require_pinned_tools(pinned_bin)
     environment = dict(inherited)
     # Jig attests external native ChkTeX outside this repository, even though
     # its generated launcher lives inside .dependencies/bin. Keep untrusted
@@ -181,25 +209,51 @@ def jig_environment(root: Path, inherited: dict[str, str]) -> dict[str, str]:
     return environment
 
 
+def _require_pinned_tools(pinned_bin: Path) -> None:
+    for tool in PINNED_TOOLS:
+        launcher = pinned_bin / tool
+        if not _unredirected_launcher(launcher):
+            message = f"redirected Jig validation tool path: {launcher}"
+            raise JigRunnerError(message)
+        if not _regular_executable(launcher):
+            message = f"missing executable Jig validation tool: {launcher}"
+            raise JigRunnerError(message)
+
+
 def run_jig(command: str, *, root: Path = ROOT) -> int:
     """Run the external validator without command interpolation.
 
     Returns:
         Jig's unmodified process exit code.
 
-    Raises:
-        JigRunnerError: Jig or a required pinned tool is unavailable.
-
     """
+    _require_jig_command(command)
+    executable = _jig_executable()
+    environment = jig_environment(root, dict(os.environ))
+    arguments = [executable, command, "--root", str(root)]
+    result = _invoke_jig(arguments, root, environment)
+    return _jig_completion(result, arguments)
+
+
+def _require_jig_command(command: str) -> None:
     if type(command) is not str:
         message = "unsupported Jig command: command must be an exact string"
         raise JigRunnerError(message)
     if command not in COMMANDS:
         message = f"unsupported Jig command: {command}"
         raise JigRunnerError(message)
+
+
+def _jig_executable() -> str:
     try:
         executable = shutil.which("jig")
-    except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ) as error:
         message = "external Jig executable discovery failed"
         raise JigRunnerError(message) from error
     if executable is None:
@@ -208,36 +262,70 @@ def run_jig(command: str, *, root: Path = ROOT) -> int:
     if type(executable) is not str:
         message = "external Jig returned invalid executable discovery receipt"
         raise JigRunnerError(message)
-    environment = jig_environment(root, dict(os.environ))
-    arguments = [executable, command, "--root", str(root)]
+    return executable
+
+
+def _invoke_jig(
+    arguments: list[str], root: Path, environment: dict[str, str]
+) -> sp.CompletedProcess[bytes]:
     try:
-        result = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
             arguments.copy(),
             check=False,
             cwd=root,
             env=environment,
             shell=False,
         )
-    except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ) as error:
         message = "external Jig execution failed"
         # Keep ordinary built-in OSError details but never call a foreign
         # exception subclass's potentially unsafe formatting hook.
         if type(error) is OSError:
             message = f"{message}: {error}"
         raise JigRunnerError(message) from error
-    if (
-        type(result) is not sp.CompletedProcess
-        or type(result.returncode) is not int
-        or type(result.args) is not list
-        or len(result.args) != len(arguments)
-        or any(type(argument) is not str for argument in result.args)
-        or result.args != arguments
-        or result.stdout is not None
-        or result.stderr is not None
-    ):
-        message = "external Jig returned invalid process completion"
+
+
+def _jig_completion(
+    result: sp.CompletedProcess[bytes], arguments: list[str]
+) -> int:
+    message = "external Jig returned invalid process completion"
+    if type(result) is not sp.CompletedProcess:
         raise JigRunnerError(message)
+    if type(result.returncode) is not int:
+        raise JigRunnerError(message)
+    _require_completion_arguments(
+        cast("object", result.args), arguments, message
+    )
+    _require_uncaptured_output((result.stdout, result.stderr), message)
     return result.returncode
+
+
+def _require_completion_arguments(
+    received: object, arguments: list[str], message: str
+) -> None:
+    if type(received) is not list:
+        raise JigRunnerError(message)
+    native_argv = cast("list[object]", received)
+    if len(native_argv) != len(arguments):
+        raise JigRunnerError(message)
+    if any(type(argument) is not str for argument in native_argv):
+        raise JigRunnerError(message)
+    if native_argv != arguments:
+        raise JigRunnerError(message)
+
+
+def _require_uncaptured_output(
+    output: tuple[object, object], message: str
+) -> None:
+    stdout, stderr = output
+    if stdout is not None or stderr is not None:
+        raise JigRunnerError(message)
 
 
 def _write_cli_record(stream: TextIO, message: str) -> bool:
