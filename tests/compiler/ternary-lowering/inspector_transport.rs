@@ -32,6 +32,8 @@
 
 //! Ternary checkpoint process transport resource regressions.
 
+#[cfg(target_os = "linux")]
+use std::env::current_dir;
 use std::env::temp_dir;
 #[cfg(target_os = "linux")]
 use std::fs::{create_dir_all, remove_dir_all};
@@ -590,7 +592,7 @@ fn relative_interpreter() -> Result<PathBuf, String> {
     let executable = interpreter()
         .canonicalize()
         .map_err(|error| format!("canonicalize pinned Python: {error}"))?;
-    let working = std::env::current_dir()
+    let working = current_dir()
         .map_err(|error| format!("read package working directory: {error}"))?;
     let mut ancestor = working.as_path();
     let mut relative = PathBuf::from(".");

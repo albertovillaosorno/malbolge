@@ -35,7 +35,7 @@
 use std::io::{self, Read as _};
 #[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -245,15 +245,9 @@ fn extract_with_budget(
     )
 }
 
-fn extract_with_budget_and_capacity(
+fn admitted_interpreter(
     request: &RequestedInspector<'_>,
-    budget: TransportBudget,
-    counter: &'static AtomicUsize,
-    capacity: usize,
-) -> Result<Vec<u8>, TransportError> {
-    if budget.deadline.is_zero() {
-        return Err(TransportError::Rejected);
-    }
+) -> Result<PathBuf, TransportError> {
     // Interpreter admission must never delegate to host PATH lookup.
     if !request.interpreter.is_absolute()
         && request.interpreter.components().count() < 2
@@ -264,15 +258,27 @@ fn extract_with_budget_and_capacity(
     if request.inspector == Path::new("-") {
         return Err(TransportError::Rejected);
     }
-    let interpreter = if request.interpreter.is_absolute() {
-        request.interpreter.to_path_buf()
+    if request.interpreter.is_absolute() {
+        Ok(request.interpreter.to_path_buf())
     } else {
         // Normalize relative argv[0] before Python discovers its venv prefix.
         request
             .interpreter
             .canonicalize()
-            .map_err(|_error| TransportError::Launch)?
-    };
+            .map_err(|_error| TransportError::Launch)
+    }
+}
+
+fn extract_with_budget_and_capacity(
+    request: &RequestedInspector<'_>,
+    budget: TransportBudget,
+    counter: &'static AtomicUsize,
+    capacity: usize,
+) -> Result<Vec<u8>, TransportError> {
+    if budget.deadline.is_zero() {
+        return Err(TransportError::Rejected);
+    }
+    let interpreter = admitted_interpreter(request)?;
     let permit = Arc::new(TransportPipePermit::acquire(counter, capacity)?);
     let started = Instant::now();
     let mut command = Command::new(interpreter);

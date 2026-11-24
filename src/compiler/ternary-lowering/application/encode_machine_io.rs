@@ -37,7 +37,8 @@
 
 use super::instruction_decoder_input::ProfileInstructionDecoder;
 use super::model::{
-    EncodedMachineIo, MachineIoKind, MachineIoOperation, RuntimeIntrinsicOperation,
+    EncodedMachineIo, MachineIoKind, MachineIoOperation,
+    RuntimeIntrinsicOperation,
 };
 use super::realize_runtime_io::realize_runtime_io;
 use super::target_profile_input::TargetProfileIo;
@@ -90,14 +91,17 @@ pub fn encode_machine_io(
     }
     let mut selected = None;
     for cell in GRAPHICAL_START..=GRAPHICAL_END {
-        if decoder.decode(u32::from(cell), code_pointer) == Some(operation.instruction) {
+        if decoder.decode(u32::from(cell), code_pointer)
+            == Some(operation.instruction)
+        {
             if selected.is_some() {
                 return Err(MachineIoEncodingError::AmbiguousEncoding);
             }
             selected = Some(cell);
         }
     }
-    let source_cell = selected.ok_or(MachineIoEncodingError::MissingEncoding)?;
+    let source_cell =
+        selected.ok_or(MachineIoEncodingError::MissingEncoding)?;
     Ok(EncodedMachineIo {
         code_pointer,
         operation,

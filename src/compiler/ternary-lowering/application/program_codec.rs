@@ -2683,6 +2683,26 @@ fn validate_truncation_operation(
     None
 }
 
+fn validate_return_operation(
+    operation: TernaryOperation,
+    values: &BTreeMap<u32, ValueKind>,
+) -> Option<Result<bool, TernaryProgramValidationError>> {
+    if matches!(operation, TernaryOperation::ReturnVoid { .. }) {
+        return Some(Ok(true));
+    }
+    if let TernaryOperation::Return { value, .. }
+    | TernaryOperation::ReturnU32 { value, .. }
+    | TernaryOperation::ReturnU8 { value, .. }
+    | TernaryOperation::ReturnI16 { value, .. }
+    | TernaryOperation::ReturnU16 { value, .. }
+    | TernaryOperation::ReturnI8 { value, .. }
+    | TernaryOperation::ReturnBool { value, .. } = operation
+    {
+        return Some(validate_return_value(values, value, operation));
+    }
+    None
+}
+
 fn validate_operation(
     operation: TernaryOperation,
     values: &mut BTreeMap<u32, ValueKind>,
@@ -2710,18 +2730,8 @@ fn validate_operation(
     ) {
         return validate_materialize_operation(operation, values);
     }
-    if matches!(operation, TernaryOperation::ReturnVoid { .. }) {
-        return Ok(true);
-    }
-    if let TernaryOperation::Return { value, .. }
-    | TernaryOperation::ReturnU32 { value, .. }
-    | TernaryOperation::ReturnU8 { value, .. }
-    | TernaryOperation::ReturnI16 { value, .. }
-    | TernaryOperation::ReturnU16 { value, .. }
-    | TernaryOperation::ReturnI8 { value, .. }
-    | TernaryOperation::ReturnBool { value, .. } = operation
-    {
-        return validate_return_value(values, value, operation);
+    if let Some(outcome) = validate_return_operation(operation, values) {
+        return outcome;
     }
     if let Some(outcome) = validate_truncation_operation(operation, values) {
         return outcome;

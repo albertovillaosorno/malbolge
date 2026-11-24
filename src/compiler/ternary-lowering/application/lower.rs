@@ -39,8 +39,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::input::{
-    InputFunction, InputInstruction, InputOrderedComparison, InputScalarType,
-    InputSourceSpan, InputTerminator, TypedIrInput,
+    InputBlock, InputFunction, InputInstruction, InputOrderedComparison,
+    InputScalarType, InputSourceSpan, InputTerminator, TypedIrInput,
 };
 use super::model::{
     TernaryFunction, TernaryI32Scalar, TernaryOperation, TernaryProgram,
@@ -62,6 +62,8 @@ type TruncateInput = (u32, InputSourceSpan, InputScalarType, u32);
 type SourceCoordinatesByByte = BTreeMap<u32, (u32, u32)>;
 // Local proof records, not runtime guest state.
 type ProvenWord = (u32, InputScalarType, u32);
+type WordOperands = (u32, u32, u32, InputScalarType);
+type ProvenBoolean = (u32, bool);
 type ProvenWordTable = BTreeMap<u32, (InputScalarType, u32)>;
 type LiteralCastIdentity = (u32, u32, InputScalarType, LiteralCastKind);
 // Pure, total word operations can prove two distinct SSA results equal.
@@ -104,6 +106,74 @@ enum LiteralCastKind {
     ZeroExtend,
 }
 
+#[derive(Clone, Copy)]
+enum ProofComparison {
+    Equal,
+    NotEqual,
+    Ordered(InputOrderedComparison),
+}
+
+impl ProofComparison {
+    const fn compare_words(self, left: u32, right: u32) -> bool {
+        let signed_left = i32::from_le_bytes(left.to_le_bytes());
+        let signed_right = i32::from_le_bytes(right.to_le_bytes());
+        match self {
+            Self::Equal => left == right,
+            Self::NotEqual => left != right,
+            Self::Ordered(InputOrderedComparison::Signed) => {
+                signed_left < signed_right
+            },
+            Self::Ordered(InputOrderedComparison::SignedEqual) => {
+                signed_left <= signed_right
+            },
+            Self::Ordered(InputOrderedComparison::Unsigned) => left < right,
+            Self::Ordered(InputOrderedComparison::UnsignedEqual) => {
+                left <= right
+            },
+        }
+    }
+
+    const fn equal_outcome(self) -> bool {
+        matches!(
+            self,
+            Self::Equal
+                | Self::Ordered(
+                    InputOrderedComparison::SignedEqual
+                        | InputOrderedComparison::UnsignedEqual
+                )
+        )
+    }
+
+    const fn required_kind(self) -> Option<InputScalarType> {
+        match self {
+            Self::Equal | Self::NotEqual => None,
+            Self::Ordered(
+                InputOrderedComparison::Signed
+                | InputOrderedComparison::SignedEqual,
+            ) => Some(InputScalarType::I32),
+            Self::Ordered(
+                InputOrderedComparison::Unsigned
+                | InputOrderedComparison::UnsignedEqual,
+            ) => Some(InputScalarType::U32),
+        }
+    }
+}
+
+struct ComparisonProof {
+    left: u32,
+    operation: ProofComparison,
+    result: u32,
+    right: u32,
+}
+
+#[derive(Default)]
+struct StaticSelectionProof {
+    constants: BTreeMap<u32, bool>,
+    defined_bools: BTreeSet<u32>,
+    literal_words: ProvenWordTable,
+    pure_word_signatures: BTreeMap<u32, PureWordSignature>,
+}
+
 #[derive(Default)]
 pub(super) struct LoweringState {
     // The unlinked CFG has an independent dense-SSA proof and may visit
@@ -137,7 +207,7 @@ impl LoweringState {
                 return Err(TernaryLoweringError::UnsupportedInstruction);
             },
         };
-        debug_assert!(inserted);
+        debug_assert!(inserted, "new phi SSA value already preflighted");
         Ok(())
     }
 
@@ -157,7 +227,80 @@ impl LoweringState {
             InputScalarType::I8 => self.signed_bytes.contains(&value),
             InputScalarType::I16 => self.signed_halves.contains(&value),
             InputScalarType::U16 => self.unsigned_halves.contains(&value),
-            _ => false,
+            InputScalarType::Other | InputScalarType::Void => false,
+        }
+    }
+}
+
+impl StaticSelectionProof {
+    fn observe_instruction(&mut self, instruction: &InputInstruction) {
+        if let Some(result) = projected_boolean_definition(instruction) {
+            _ = self.defined_bools.insert(result);
+        }
+        if let InputInstruction::ConstantInteger {
+            bit_width: 1,
+            little_endian,
+            result,
+            type_kind: InputScalarType::Bool,
+            ..
+        } = instruction
+            && let &[value @ 0..=1] = little_endian.as_slice()
+        {
+            _ = self.constants.insert(*result, value == 1);
+        }
+        self.observe_word(instruction);
+        if let Some((result, signature)) = pure_word_signature(instruction) {
+            _ = self.pure_word_signatures.insert(result, signature);
+        }
+        if let Some((result, value)) = proven_reflexive_comparison(instruction)
+            .or_else(|| {
+                proven_literal_comparison(instruction, &self.literal_words)
+            })
+            .or_else(|| {
+                proven_equal_pure_word_comparison(
+                    instruction,
+                    &self.pure_word_signatures,
+                )
+            })
+        {
+            _ = self.constants.insert(result, value);
+        }
+        if let Some((result, value)) =
+            proven_literal_word_truth(instruction, &self.literal_words)
+        {
+            _ = self.constants.insert(result, value);
+        }
+        if let Some((result, kind, bits)) =
+            proven_literal_boolean_to_signed(instruction, &self.constants)
+        {
+            _ = self.literal_words.insert(result, (kind, bits));
+        }
+    }
+
+    fn observe_word(&mut self, instruction: &InputInstruction) {
+        if let Some((result, kind, bits)) = proven_literal_integer(instruction)
+        {
+            _ = self.literal_words.insert(result, (kind, bits));
+        }
+        if let Some((result, kind, bits)) =
+            proven_literal_word_alu(instruction, &self.literal_words)
+        {
+            _ = self.literal_words.insert(result, (kind, bits));
+        }
+        if let Some((result, kind, bits)) =
+            proven_self_annihilating_word_alu(instruction)
+        {
+            _ = self.literal_words.insert(result, (kind, bits));
+        }
+        if let Some((result, kind, bits)) =
+            proven_absorbing_word_alu(instruction, &self.literal_words)
+        {
+            _ = self.literal_words.insert(result, (kind, bits));
+        }
+        if let Some((result, kind, bits)) =
+            proven_literal_integer_cast(instruction, &self.literal_words)
+        {
+            _ = self.literal_words.insert(result, (kind, bits));
         }
     }
 }
@@ -332,9 +475,9 @@ fn validate_projection_spans_into(
 // arm must be structurally valid: no orphan, malformed edge, phi merge, or
 // cycle may hide behind a compile-time Boolean. Runtime-dependent choices
 // have no lowering in the current target operation model.
-fn validate_static_cfg(
+fn static_incoming_degrees(
     function: &InputFunction,
-) -> Result<(), TernaryLoweringError> {
+) -> Result<Vec<usize>, TernaryLoweringError> {
     let count = function.blocks.len();
     if function.parameter_count != 0 || count == 0 {
         return Err(TernaryLoweringError::UnsupportedFunction);
@@ -355,24 +498,7 @@ fn validate_static_cfg(
         if !reachable.insert(id) {
             continue;
         }
-        let targets = match block.terminator {
-            InputTerminator::Jump { target, .. } => vec![target],
-            InputTerminator::Branch {
-                false_target,
-                true_target,
-                ..
-            } => {
-                if false_target == true_target {
-                    vec![true_target]
-                } else {
-                    vec![false_target, true_target]
-                }
-            },
-            InputTerminator::Return { .. } => Vec::new(),
-            InputTerminator::Unsupported => {
-                return Err(TernaryLoweringError::UnsupportedTerminator);
-            },
-        };
+        let targets = projected_successors(block.terminator)?;
         for target in targets {
             let target_index = usize::try_from(target)
                 .map_err(|_error| TernaryLoweringError::UnsupportedFunction)?;
@@ -388,6 +514,35 @@ fn validate_static_cfg(
     if reachable.len() != count {
         return Err(TernaryLoweringError::UnsupportedFunction);
     }
+    Ok(incoming)
+}
+
+pub(super) fn projected_successors(
+    terminator: InputTerminator,
+) -> Result<Vec<u32>, TernaryLoweringError> {
+    match terminator {
+        InputTerminator::Jump { target, .. } => Ok(vec![target]),
+        InputTerminator::Branch {
+            false_target,
+            true_target,
+            ..
+        } if false_target == true_target => Ok(vec![true_target]),
+        InputTerminator::Branch {
+            false_target,
+            true_target,
+            ..
+        } => Ok(vec![false_target, true_target]),
+        InputTerminator::Return { .. } => Ok(Vec::new()),
+        InputTerminator::Unsupported => {
+            Err(TernaryLoweringError::UnsupportedTerminator)
+        },
+    }
+}
+
+fn validate_static_cfg(
+    function: &InputFunction,
+) -> Result<(), TernaryLoweringError> {
+    let mut incoming = static_incoming_degrees(function)?;
     let mut zero_degree = incoming
         .iter()
         .enumerate()
@@ -395,33 +550,29 @@ fn validate_static_cfg(
         .collect::<Vec<_>>();
     let mut consumed = 0usize;
     while let Some(index) = zero_degree.pop() {
-        consumed += 1;
-        let targets = match function.blocks[index].terminator {
-            InputTerminator::Jump { target, .. } => vec![target],
-            InputTerminator::Branch {
-                false_target,
-                true_target,
-                ..
-            } => {
-                if false_target == true_target {
-                    vec![true_target]
-                } else {
-                    vec![false_target, true_target]
-                }
-            },
-            _ => Vec::new(),
-        };
+        consumed = consumed
+            .checked_add(1)
+            .ok_or(TernaryLoweringError::UnsupportedFunction)?;
+        let block = function
+            .blocks
+            .get(index)
+            .ok_or(TernaryLoweringError::UnsupportedFunction)?;
+        let targets = projected_successors(block.terminator)?;
         for target in targets {
-            let index = usize::try_from(target)
+            let target_index = usize::try_from(target)
                 .map_err(|_error| TernaryLoweringError::UnsupportedFunction)?;
-            let degree = &mut incoming[index];
-            *degree -= 1;
+            let degree = incoming
+                .get_mut(target_index)
+                .ok_or(TernaryLoweringError::UnsupportedFunction)?;
+            *degree = degree
+                .checked_sub(1)
+                .ok_or(TernaryLoweringError::UnsupportedFunction)?;
             if *degree == 0 {
-                zero_degree.push(index);
+                zero_degree.push(target_index);
             }
         }
     }
-    if consumed != count {
+    if consumed != function.blocks.len() {
         return Err(TernaryLoweringError::UnsupportedFunction);
     }
     Ok(())
@@ -433,35 +584,36 @@ fn validate_static_cfg(
 const fn projected_boolean_definition(
     instruction: &InputInstruction,
 ) -> Option<u32> {
-    match instruction {
-        InputInstruction::ConstantInteger {
-            bit_width: 1,
-            result,
-            type_kind: InputScalarType::Bool,
-            ..
-        }
-        | InputInstruction::CompareEqual {
-            result,
-            type_kind: InputScalarType::Bool,
-            ..
-        }
-        | InputInstruction::CompareNotEqual {
-            result,
-            type_kind: InputScalarType::Bool,
-            ..
-        }
-        | InputInstruction::CompareOrdered {
-            result,
-            type_kind: InputScalarType::Bool,
-            ..
-        }
-        | InputInstruction::IntegerToBool {
-            result,
-            type_kind: InputScalarType::Bool,
-            ..
-        } => Some(*result),
-        _ => None,
+    let (InputInstruction::ConstantInteger {
+        bit_width: 1,
+        result,
+        type_kind: InputScalarType::Bool,
+        ..
     }
+    | InputInstruction::CompareEqual {
+        result,
+        type_kind: InputScalarType::Bool,
+        ..
+    }
+    | InputInstruction::CompareNotEqual {
+        result,
+        type_kind: InputScalarType::Bool,
+        ..
+    }
+    | InputInstruction::CompareOrdered {
+        result,
+        type_kind: InputScalarType::Bool,
+        ..
+    }
+    | InputInstruction::IntegerToBool {
+        result,
+        type_kind: InputScalarType::Bool,
+        ..
+    }) = instruction
+    else {
+        return None;
+    };
+    Some(*result)
 }
 
 // Only typed exact literals can settle comparison-driven CFG choices. Keep
@@ -470,7 +622,7 @@ const fn projected_boolean_definition(
 // emits every selected comparison as a guest target operation.
 fn proven_literal_integer(
     instruction: &InputInstruction,
-) -> Option<(u32, InputScalarType, u32)> {
+) -> Option<ProvenWord> {
     let InputInstruction::ConstantInteger {
         bit_width,
         little_endian,
@@ -505,29 +657,37 @@ fn proven_literal_integer(
 fn pure_word_signature(
     instruction: &InputInstruction,
 ) -> Option<(u32, PureWordSignature)> {
-    let (left, right, result, kind, operation) = match instruction {
-        InputInstruction::BinaryAnd {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        } => (left, right, result, type_kind, PureWordOperation::And),
-        InputInstruction::BinaryOr {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        } => (left, right, result, type_kind, PureWordOperation::Or),
-        InputInstruction::BinaryXor {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        } => (left, right, result, type_kind, PureWordOperation::Xor),
-        _ => return None,
+    let (InputInstruction::BinaryAnd {
+        left,
+        right,
+        result,
+        type_kind: kind,
+        ..
+    }
+    | InputInstruction::BinaryOr {
+        left,
+        right,
+        result,
+        type_kind: kind,
+        ..
+    }
+    | InputInstruction::BinaryXor {
+        left,
+        right,
+        result,
+        type_kind: kind,
+        ..
+    }) = instruction
+    else {
+        return None;
+    };
+    let operation = if matches!(instruction, InputInstruction::BinaryAnd { .. })
+    {
+        PureWordOperation::And
+    } else if matches!(instruction, InputInstruction::BinaryOr { .. }) {
+        PureWordOperation::Or
+    } else {
+        PureWordOperation::Xor
     };
     matches!(kind, InputScalarType::I32 | InputScalarType::U32).then_some((
         *result,
@@ -535,112 +695,79 @@ fn pure_word_signature(
     ))
 }
 
+const fn comparison_proof(
+    instruction: &InputInstruction,
+) -> Option<ComparisonProof> {
+    let (InputInstruction::CompareEqual {
+        left,
+        result,
+        right,
+        type_kind: InputScalarType::Bool,
+        ..
+    }
+    | InputInstruction::CompareNotEqual {
+        left,
+        result,
+        right,
+        type_kind: InputScalarType::Bool,
+        ..
+    }
+    | InputInstruction::CompareOrdered {
+        left,
+        result,
+        right,
+        type_kind: InputScalarType::Bool,
+        ..
+    }) = instruction
+    else {
+        return None;
+    };
+    let operation =
+        if let InputInstruction::CompareOrdered { operation, .. } = instruction
+        {
+            ProofComparison::Ordered(*operation)
+        } else if matches!(instruction, InputInstruction::CompareEqual { .. }) {
+            ProofComparison::Equal
+        } else {
+            ProofComparison::NotEqual
+        };
+    Some(ComparisonProof {
+        left: *left,
+        operation,
+        result: *result,
+        right: *right,
+    })
+}
+
 fn proven_equal_pure_word_comparison(
     instruction: &InputInstruction,
     signatures: &BTreeMap<u32, PureWordSignature>,
-) -> Option<(u32, bool)> {
-    let (left, right, result, chosen, signedness) = match instruction {
-        InputInstruction::CompareEqual {
-            left,
-            right,
-            result,
-            type_kind: InputScalarType::Bool,
-            ..
-        } => (left, right, result, true, None),
-        InputInstruction::CompareNotEqual {
-            left,
-            right,
-            result,
-            type_kind: InputScalarType::Bool,
-            ..
-        } => (left, right, result, false, None),
-        InputInstruction::CompareOrdered {
-            left,
-            right,
-            result,
-            type_kind: InputScalarType::Bool,
-            operation: InputOrderedComparison::Signed,
-            ..
-        } => (left, right, result, false, Some(InputScalarType::I32)),
-        InputInstruction::CompareOrdered {
-            left,
-            right,
-            result,
-            type_kind: InputScalarType::Bool,
-            operation: InputOrderedComparison::SignedEqual,
-            ..
-        } => (left, right, result, true, Some(InputScalarType::I32)),
-        InputInstruction::CompareOrdered {
-            left,
-            right,
-            result,
-            type_kind: InputScalarType::Bool,
-            operation: InputOrderedComparison::Unsigned,
-            ..
-        } => (left, right, result, false, Some(InputScalarType::U32)),
-        InputInstruction::CompareOrdered {
-            left,
-            right,
-            result,
-            type_kind: InputScalarType::Bool,
-            operation: InputOrderedComparison::UnsignedEqual,
-            ..
-        } => (left, right, result, true, Some(InputScalarType::U32)),
-        _ => return None,
-    };
-    if left == right {
+) -> Option<ProvenBoolean> {
+    let proof = comparison_proof(instruction)?;
+    if proof.left == proof.right {
         return None;
     }
-    let first = signatures.get(left)?;
-    let second = signatures.get(right)?;
-    (first == second && signedness.is_none_or(|kind| kind == first.0))
-        .then_some((*result, chosen))
+    let first = signatures.get(&proof.left)?;
+    let second = signatures.get(&proof.right)?;
+    (first == second
+        && proof
+            .operation
+            .required_kind()
+            .is_none_or(|kind| kind == first.0))
+    .then_some((proof.result, proof.operation.equal_outcome()))
 }
 
-// Integer comparison is reflexive for one *identical SSA word*, even if
-// that word comes from a live guest input. This is not a proof that two
-// separately read bytes coincide, nor a reason to erase the guest comparison.
-// The ordinary lowerer subsequently validates its operand's definition and
-// exact signed/unsigned type before publishing the selected target stream.
+// Integer comparison is reflexive for an identical SSA word, including a
+// live guest value. The ordinary lowerer still checks its exact scalar type
+// and emits the original comparison; distinct guest inputs are not equated.
 const fn proven_reflexive_comparison(
     instruction: &InputInstruction,
-) -> Option<(u32, bool)> {
-    let (left, right, result, chosen) = match instruction {
-        InputInstruction::CompareEqual {
-            left,
-            right,
-            result,
-            type_kind: InputScalarType::Bool,
-            ..
-        } => (left, right, result, true),
-        InputInstruction::CompareNotEqual {
-            left,
-            right,
-            result,
-            type_kind: InputScalarType::Bool,
-            ..
-        } => (left, right, result, false),
-        InputInstruction::CompareOrdered {
-            left,
-            right,
-            result,
-            type_kind: InputScalarType::Bool,
-            operation,
-            ..
-        } => (
-            left,
-            right,
-            result,
-            matches!(
-                operation,
-                InputOrderedComparison::SignedEqual
-                    | InputOrderedComparison::UnsignedEqual
-            ),
-        ),
-        _ => return None,
+) -> Option<ProvenBoolean> {
+    let Some(proof) = comparison_proof(instruction) else {
+        return None;
     };
-    if *left == *right {
-        Some((*result, chosen))
+    if proof.left == proof.right {
+        Some((proof.result, proof.operation.equal_outcome()))
     } else {
         None
     }
@@ -648,66 +775,25 @@ const fn proven_reflexive_comparison(
 
 fn proven_literal_comparison(
     instruction: &InputInstruction,
-    words: &BTreeMap<u32, (InputScalarType, u32)>,
-) -> Option<(u32, bool)> {
-    let (left, right, result, ordered) = match instruction {
-        InputInstruction::CompareEqual {
-            left,
-            result,
-            right,
-            type_kind: InputScalarType::Bool,
-            ..
-        } => (*left, *right, *result, None),
-        InputInstruction::CompareNotEqual {
-            left,
-            result,
-            right,
-            type_kind: InputScalarType::Bool,
-            ..
-        } => (*left, *right, *result, Some(None)),
-        InputInstruction::CompareOrdered {
-            left,
-            operation,
-            result,
-            right,
-            type_kind: InputScalarType::Bool,
-            ..
-        } => (*left, *right, *result, Some(Some(*operation))),
-        _ => return None,
-    };
-    let &(left_kind, left_bits) = words.get(&left)?;
-    let &(right_kind, right_bits) = words.get(&right)?;
+    words: &ProvenWordTable,
+) -> Option<ProvenBoolean> {
+    let proof = comparison_proof(instruction)?;
+    let &(left_kind, left_bits) = words.get(&proof.left)?;
+    let &(right_kind, right_bits) = words.get(&proof.right)?;
     if left_kind != right_kind
         || !matches!(left_kind, InputScalarType::I32 | InputScalarType::U32)
     {
         return None;
     }
-    let chosen = match ordered {
-        None => left_bits == right_bits,
-        Some(None) => left_bits != right_bits,
-        Some(Some(InputOrderedComparison::Signed))
-            if left_kind == InputScalarType::I32 =>
-        {
-            (left_bits as i32) < (right_bits as i32)
-        },
-        Some(Some(InputOrderedComparison::SignedEqual))
-            if left_kind == InputScalarType::I32 =>
-        {
-            (left_bits as i32) <= (right_bits as i32)
-        },
-        Some(Some(InputOrderedComparison::Unsigned))
-            if left_kind == InputScalarType::U32 =>
-        {
-            left_bits < right_bits
-        },
-        Some(Some(InputOrderedComparison::UnsignedEqual))
-            if left_kind == InputScalarType::U32 =>
-        {
-            left_bits <= right_bits
-        },
-        _ => return None,
-    };
-    Some((result, chosen))
+    if proof
+        .operation
+        .required_kind()
+        .is_some_and(|required| required != left_kind)
+    {
+        return None;
+    }
+    let chosen = proof.operation.compare_words(left_bits, right_bits);
+    Some((proof.result, chosen))
 }
 
 // Same-SSA XOR and subtraction are zero for every 32-bit bit pattern.
@@ -719,22 +805,22 @@ fn proven_literal_comparison(
 const fn proven_self_annihilating_word_alu(
     instruction: &InputInstruction,
 ) -> Option<ProvenWord> {
-    let (left, right, result, kind) = match instruction {
-        InputInstruction::BinaryXor {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinarySubtract {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        } => (left, right, result, type_kind),
-        _ => return None,
+    let (InputInstruction::BinaryXor {
+        left,
+        right,
+        result,
+        type_kind: kind,
+        ..
+    }
+    | InputInstruction::BinarySubtract {
+        left,
+        right,
+        result,
+        type_kind: kind,
+        ..
+    }) = instruction
+    else {
+        return None;
     };
     if *left == *right
         && matches!(kind, InputScalarType::I32 | InputScalarType::U32)
@@ -754,29 +840,35 @@ fn proven_absorbing_word_alu(
     instruction: &InputInstruction,
     words: &ProvenWordTable,
 ) -> Option<ProvenWord> {
-    let (left, right, result, kind, absorbing) = match instruction {
-        InputInstruction::BinaryAnd {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryMultiply {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        } => (left, right, result, type_kind, 0),
-        InputInstruction::BinaryOr {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        } => (left, right, result, type_kind, u32::MAX),
-        _ => return None,
+    let (InputInstruction::BinaryAnd {
+        left,
+        right,
+        result,
+        type_kind: kind,
+        ..
+    }
+    | InputInstruction::BinaryMultiply {
+        left,
+        right,
+        result,
+        type_kind: kind,
+        ..
+    }
+    | InputInstruction::BinaryOr {
+        left,
+        right,
+        result,
+        type_kind: kind,
+        ..
+    }) = instruction
+    else {
+        return None;
+    };
+    let absorbing = if matches!(instruction, InputInstruction::BinaryOr { .. })
+    {
+        u32::MAX
+    } else {
+        0
     };
     if !matches!(kind, InputScalarType::I32 | InputScalarType::U32) {
         return None;
@@ -800,102 +892,10 @@ fn proven_absorbing_word_alu(
 // ALU instruction, and no guest-derived operand is inspected on the host.
 fn proven_literal_word_alu(
     instruction: &InputInstruction,
-    words: &BTreeMap<u32, (InputScalarType, u32)>,
-) -> Option<(u32, InputScalarType, u32)> {
-    let (left, right, result, kind) = match instruction {
-        InputInstruction::BinaryAnd {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryOr {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryXor {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryAdd {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinarySubtract {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryMultiply {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryDivideSigned {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryRemainderSigned {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryDivideUnsigned {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryRemainderUnsigned {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryShiftLeft {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryShiftRightLogical {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        }
-        | InputInstruction::BinaryShiftRightArithmetic {
-            left,
-            right,
-            result,
-            type_kind,
-            ..
-        } => (*left, *right, *result, *type_kind),
-        _ => return None,
-    };
+    words: &ProvenWordTable,
+) -> Option<ProvenWord> {
+    let (left, right, result, kind) = literal_bitwise_operands(instruction)
+        .or_else(|| literal_divrem_shift_operands(instruction))?;
     if !matches!(kind, InputScalarType::I32 | InputScalarType::U32) {
         return None;
     }
@@ -904,82 +904,264 @@ fn proven_literal_word_alu(
     if left_kind != kind || right_kind != kind {
         return None;
     }
-    let signed_left = i32::from_le_bytes(left_bits.to_le_bytes());
-    let signed_right = i32::from_le_bytes(right_bits.to_le_bytes());
-    let bits = match (kind, instruction) {
-        (_, InputInstruction::BinaryAnd { .. }) => left_bits & right_bits,
-        (_, InputInstruction::BinaryOr { .. }) => left_bits | right_bits,
-        (_, InputInstruction::BinaryXor { .. }) => left_bits ^ right_bits,
-        (InputScalarType::U32, InputInstruction::BinaryAdd { .. }) => {
-            left_bits.wrapping_add(right_bits)
-        },
-        (InputScalarType::U32, InputInstruction::BinarySubtract { .. }) => {
-            left_bits.wrapping_sub(right_bits)
-        },
-        (InputScalarType::U32, InputInstruction::BinaryMultiply { .. }) => {
-            left_bits.wrapping_mul(right_bits)
-        },
-        (InputScalarType::I32, InputInstruction::BinaryAdd { .. }) => {
-            u32::from_le_bytes(
-                signed_left.checked_add(signed_right)?.to_le_bytes(),
-            )
-        },
-        (InputScalarType::I32, InputInstruction::BinarySubtract { .. }) => {
-            u32::from_le_bytes(
-                signed_left.checked_sub(signed_right)?.to_le_bytes(),
-            )
-        },
-        (InputScalarType::I32, InputInstruction::BinaryMultiply { .. }) => {
-            u32::from_le_bytes(
-                signed_left.checked_mul(signed_right)?.to_le_bytes(),
-            )
-        },
-        (InputScalarType::I32, InputInstruction::BinaryDivideSigned { .. }) => {
-            u32::from_le_bytes(
-                signed_left.checked_div(signed_right)?.to_le_bytes(),
-            )
-        },
-        (
-            InputScalarType::I32,
-            InputInstruction::BinaryRemainderSigned { .. },
-        ) => u32::from_le_bytes(
-            signed_left.checked_rem(signed_right)?.to_le_bytes(),
-        ),
-        (
-            InputScalarType::U32,
-            InputInstruction::BinaryDivideUnsigned { .. },
-        ) => left_bits.checked_div(right_bits)?,
-        (
-            InputScalarType::U32,
-            InputInstruction::BinaryRemainderUnsigned { .. },
-        ) => left_bits.checked_rem(right_bits)?,
-        (InputScalarType::I32, InputInstruction::BinaryShiftLeft { .. })
-            if signed_left >= 0i32 && right_bits < 32u32 =>
-        {
-            // Shifting a nonnegative signed C integer is defined only when
-            // its mathematical result remains representable as signed i32.
-            let shifted = i64::from(signed_left) << right_bits;
-            u32::from_le_bytes(i32::try_from(shifted).ok()?.to_le_bytes())
-        },
-        (
-            InputScalarType::I32,
-            InputInstruction::BinaryShiftRightArithmetic { .. },
-        ) if signed_left >= 0i32 => {
-            // Negative signed right shifts are implementation-defined in C.
-            u32::from_le_bytes(
-                signed_left.checked_shr(right_bits)?.to_le_bytes(),
-            )
-        },
-        (InputScalarType::U32, InputInstruction::BinaryShiftLeft { .. }) => {
-            left_bits.checked_shl(right_bits)?
-        },
-        (
-            InputScalarType::U32,
-            InputInstruction::BinaryShiftRightLogical { .. },
-        ) => left_bits.checked_shr(right_bits)?,
-        _ => return None,
-    };
+    let bits = literal_alu_bits(instruction, kind, left_bits, right_bits)?;
     Some((result, kind, bits))
+}
+
+const fn literal_bitwise_operands(
+    instruction: &InputInstruction,
+) -> Option<WordOperands> {
+    let (InputInstruction::BinaryAnd {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }
+    | InputInstruction::BinaryOr {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }
+    | InputInstruction::BinaryXor {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }
+    | InputInstruction::BinaryAdd {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }
+    | InputInstruction::BinarySubtract {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }
+    | InputInstruction::BinaryMultiply {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }) = instruction
+    else {
+        return None;
+    };
+    Some((*left, *right, *result, *type_kind))
+}
+
+const fn literal_divrem_shift_operands(
+    instruction: &InputInstruction,
+) -> Option<WordOperands> {
+    let (InputInstruction::BinaryDivideSigned {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }
+    | InputInstruction::BinaryRemainderSigned {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }
+    | InputInstruction::BinaryDivideUnsigned {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }
+    | InputInstruction::BinaryRemainderUnsigned {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }
+    | InputInstruction::BinaryShiftLeft {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }
+    | InputInstruction::BinaryShiftRightLogical {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }
+    | InputInstruction::BinaryShiftRightArithmetic {
+        left,
+        right,
+        result,
+        type_kind,
+        ..
+    }) = instruction
+    else {
+        return None;
+    };
+    Some((*left, *right, *result, *type_kind))
+}
+
+fn literal_alu_bits(
+    instruction: &InputInstruction,
+    kind: InputScalarType,
+    left: u32,
+    right: u32,
+) -> Option<u32> {
+    if matches!(instruction, InputInstruction::BinaryAnd { .. }) {
+        return Some(left & right);
+    }
+    if matches!(instruction, InputInstruction::BinaryOr { .. }) {
+        return Some(left | right);
+    }
+    if matches!(instruction, InputInstruction::BinaryXor { .. }) {
+        return Some(left ^ right);
+    }
+    match kind {
+        InputScalarType::I32 => signed_literal_alu(instruction, left, right),
+        InputScalarType::U32 => unsigned_literal_alu(instruction, left, right),
+        InputScalarType::Bool
+        | InputScalarType::I8
+        | InputScalarType::I16
+        | InputScalarType::Other
+        | InputScalarType::U8
+        | InputScalarType::U16
+        | InputScalarType::Void => None,
+    }
+}
+
+fn signed_literal_alu(
+    instruction: &InputInstruction,
+    left_bits: u32,
+    right_bits: u32,
+) -> Option<u32> {
+    let left = i32::from_le_bytes(left_bits.to_le_bytes());
+    let right = i32::from_le_bytes(right_bits.to_le_bytes());
+    let result = signed_basic_arithmetic(instruction, left, right)
+        .or_else(|| signed_literal_divrem(instruction, left, right))
+        .or_else(|| signed_literal_shift(instruction, left, right_bits))?;
+    Some(u32::from_le_bytes(result.to_le_bytes()))
+}
+
+const fn signed_basic_arithmetic(
+    instruction: &InputInstruction,
+    left: i32,
+    right: i32,
+) -> Option<i32> {
+    if matches!(instruction, InputInstruction::BinaryAdd { .. }) {
+        left.checked_add(right)
+    } else if matches!(instruction, InputInstruction::BinarySubtract { .. }) {
+        left.checked_sub(right)
+    } else if matches!(instruction, InputInstruction::BinaryMultiply { .. }) {
+        left.checked_mul(right)
+    } else {
+        None
+    }
+}
+
+const fn signed_literal_divrem(
+    instruction: &InputInstruction,
+    left: i32,
+    right: i32,
+) -> Option<i32> {
+    if matches!(instruction, InputInstruction::BinaryDivideSigned { .. }) {
+        left.checked_div(right)
+    } else if matches!(
+        instruction,
+        InputInstruction::BinaryRemainderSigned { .. }
+    ) {
+        left.checked_rem(right)
+    } else {
+        None
+    }
+}
+
+fn signed_literal_shift(
+    instruction: &InputInstruction,
+    left: i32,
+    right: u32,
+) -> Option<i32> {
+    if matches!(instruction, InputInstruction::BinaryShiftLeft { .. })
+        && left >= 0
+        && right < 32
+    {
+        // Signed left shift is defined only for a representable nonnegative
+        // result.
+        i32::try_from(i64::from(left) << right).ok()
+    } else if matches!(
+        instruction,
+        InputInstruction::BinaryShiftRightArithmetic { .. }
+    ) && left >= 0
+    {
+        // Negative signed right shift is implementation-defined in C.
+        left.checked_shr(right)
+    } else {
+        None
+    }
+}
+
+fn unsigned_literal_alu(
+    instruction: &InputInstruction,
+    left: u32,
+    right: u32,
+) -> Option<u32> {
+    unsigned_basic_arithmetic(instruction, left, right)
+        .or_else(|| unsigned_literal_divrem_shift(instruction, left, right))
+}
+
+const fn unsigned_basic_arithmetic(
+    instruction: &InputInstruction,
+    left: u32,
+    right: u32,
+) -> Option<u32> {
+    if matches!(instruction, InputInstruction::BinaryAdd { .. }) {
+        Some(left.wrapping_add(right))
+    } else if matches!(instruction, InputInstruction::BinarySubtract { .. }) {
+        Some(left.wrapping_sub(right))
+    } else if matches!(instruction, InputInstruction::BinaryMultiply { .. }) {
+        Some(left.wrapping_mul(right))
+    } else {
+        None
+    }
+}
+
+const fn unsigned_literal_divrem_shift(
+    instruction: &InputInstruction,
+    left: u32,
+    right: u32,
+) -> Option<u32> {
+    if matches!(instruction, InputInstruction::BinaryDivideUnsigned { .. }) {
+        left.checked_div(right)
+    } else if matches!(
+        instruction,
+        InputInstruction::BinaryRemainderUnsigned { .. }
+    ) {
+        left.checked_rem(right)
+    } else if matches!(instruction, InputInstruction::BinaryShiftLeft { .. }) {
+        left.checked_shl(right)
+    } else if matches!(
+        instruction,
+        InputInstruction::BinaryShiftRightLogical { .. }
+    ) {
+        left.checked_shr(right)
+    } else {
+        None
+    }
 }
 
 const fn literal_integer_width(kind: InputScalarType) -> Option<u32> {
@@ -1093,7 +1275,7 @@ fn proven_literal_integer_cast(
 // lowered into a target operation, and guest-derived words remain unknown.
 fn proven_literal_word_truth(
     instruction: &InputInstruction,
-    words: &BTreeMap<u32, (InputScalarType, u32)>,
+    words: &ProvenWordTable,
 ) -> Option<(u32, bool)> {
     let InputInstruction::IntegerToBool {
         result,
@@ -1180,7 +1362,9 @@ fn empty_control_frontier(
                 pending.push(false_target);
                 pending.push(true_target);
             },
-            _ => return None,
+            InputTerminator::Branch { .. }
+            | InputTerminator::Return { .. }
+            | InputTerminator::Unsupported => return None,
         }
     }
     continuation
@@ -1207,89 +1391,24 @@ fn empty_diamond_join(
 
 // Literal Boolean SSA can select a successor; a nonliteral Boolean may only
 // skip proven empty equivalent arms. Never evaluate guest values on the host.
+
 pub(super) fn selected_function_blocks(
     function: &InputFunction,
-) -> Result<Vec<&super::input::InputBlock>, TernaryLoweringError> {
+) -> Result<Vec<&InputBlock>, TernaryLoweringError> {
     validate_static_cfg(function)?;
     let mut blocks = Vec::new();
-    let mut constants = BTreeMap::new();
-    let mut literal_words = BTreeMap::new();
-    let mut pure_word_signatures = BTreeMap::new();
-    let mut defined_bools = BTreeSet::new();
+    let mut proof = StaticSelectionProof::default();
     let mut next = function.entry;
     loop {
         let index = usize::try_from(next)
             .map_err(|_error| TernaryLoweringError::UnsupportedFunction)?;
-        let block = &function.blocks[index];
+        let block = function
+            .blocks
+            .get(index)
+            .ok_or(TernaryLoweringError::UnsupportedFunction)?;
         blocks.push(block);
         for instruction in &block.instructions {
-            if let Some(result) = projected_boolean_definition(instruction) {
-                _ = defined_bools.insert(result);
-            }
-            if let InputInstruction::ConstantInteger {
-                bit_width: 1,
-                little_endian,
-                result,
-                type_kind: InputScalarType::Bool,
-                ..
-            } = instruction
-                && let &[value @ 0..=1] = little_endian.as_slice()
-            {
-                _ = constants.insert(*result, value == 1);
-            }
-            if let Some((result, kind, bits)) =
-                proven_literal_integer(instruction)
-            {
-                _ = literal_words.insert(result, (kind, bits));
-            }
-            if let Some((result, kind, bits)) =
-                proven_literal_word_alu(instruction, &literal_words)
-            {
-                _ = literal_words.insert(result, (kind, bits));
-            }
-            if let Some((result, kind, bits)) =
-                proven_self_annihilating_word_alu(instruction)
-            {
-                _ = literal_words.insert(result, (kind, bits));
-            }
-            if let Some((result, kind, bits)) =
-                proven_absorbing_word_alu(instruction, &literal_words)
-            {
-                _ = literal_words.insert(result, (kind, bits));
-            }
-            if let Some((result, kind, bits)) =
-                proven_literal_integer_cast(instruction, &literal_words)
-            {
-                _ = literal_words.insert(result, (kind, bits));
-            }
-            if let Some((result, signature)) = pure_word_signature(instruction)
-            {
-                _ = pure_word_signatures.insert(result, signature);
-            }
-            if let Some((result, value)) =
-                proven_reflexive_comparison(instruction)
-                    .or_else(|| {
-                        proven_literal_comparison(instruction, &literal_words)
-                    })
-                    .or_else(|| {
-                        proven_equal_pure_word_comparison(
-                            instruction,
-                            &pure_word_signatures,
-                        )
-                    })
-            {
-                _ = constants.insert(result, value);
-            }
-            if let Some((result, value)) =
-                proven_literal_word_truth(instruction, &literal_words)
-            {
-                _ = constants.insert(result, value);
-            }
-            if let Some((result, kind, bits)) =
-                proven_literal_boolean_to_signed(instruction, &constants)
-            {
-                _ = literal_words.insert(result, (kind, bits));
-            }
+            proof.observe_instruction(instruction);
         }
         match block.terminator {
             InputTerminator::Jump { target, .. } => next = target,
@@ -1299,12 +1418,12 @@ pub(super) fn selected_function_blocks(
                 true_target,
                 ..
             } => {
-                if !defined_bools.contains(&condition) {
+                if !proof.defined_bools.contains(&condition) {
                     return Err(TernaryLoweringError::UnsupportedTerminator);
                 }
                 next = match (
                     true_target == false_target,
-                    constants.get(&condition),
+                    proof.constants.get(&condition),
                 ) {
                     (true, _) | (false, Some(true)) => true_target,
                     (false, Some(false)) => false_target,
@@ -1312,7 +1431,7 @@ pub(super) fn selected_function_blocks(
                         function,
                         false_target,
                         true_target,
-                        &defined_bools,
+                        &proof.defined_bools,
                     )
                     .ok_or(TernaryLoweringError::UnsupportedTerminator)?,
                 };
@@ -1910,6 +2029,41 @@ fn lower_boolean_cast(
     None
 }
 
+fn lower_scalar_cast(
+    instruction: &InputInstruction,
+    state: &mut LoweringState,
+) -> Result<TernaryOperation, TernaryLoweringError> {
+    let (InputInstruction::TruncateInteger {
+        result,
+        span,
+        type_kind,
+        value,
+    }
+    | InputInstruction::IntegerBitcast {
+        result,
+        span,
+        type_kind,
+        value,
+    }
+    | InputInstruction::ZeroExtendInteger {
+        result,
+        span,
+        type_kind,
+        value,
+    }) = instruction
+    else {
+        return Err(TernaryLoweringError::UnsupportedInstruction);
+    };
+    let input = (*result, *span, *type_kind, *value);
+    if matches!(instruction, InputInstruction::TruncateInteger { .. }) {
+        lower_truncate_word_to_byte(input, state)
+    } else if matches!(instruction, InputInstruction::IntegerBitcast { .. }) {
+        lower_integer_bitcast(input, state)
+    } else {
+        lower_zero_extend_u8_to_u32(input, state)
+    }
+}
+
 fn lower_other_instruction(
     instruction: &InputInstruction,
     state: &mut LoweringState,
@@ -1922,19 +2076,7 @@ fn lower_other_instruction(
             lower_byte_input((*result, *span, *type_kind), state)
         },
         InputInstruction::Getchar { result, span, type_kind } => {
-            if *type_kind != InputScalarType::I32 {
-                return Err(TernaryLoweringError::UnsupportedInstruction);
-            }
-            ensure_new_value(state, *result)?;
-            let inserted = state.signed.insert(*result);
-            debug_assert!(
-                inserted,
-                "new signed getchar SSA already preflighted"
-            );
-            Ok(TernaryOperation::GetcharI32 {
-                result: *result,
-                span: copy_span(*span),
-            })
+            lower_getchar((*result, *span, *type_kind), state)
         },
         InputInstruction::ByteOutput { span, value } => {
             lower_byte_output(*span, *value, state)
@@ -1942,30 +2084,11 @@ fn lower_other_instruction(
         InputInstruction::ConstantInteger { .. } => {
             lower_constant_projection(instruction, state)
         },
-        InputInstruction::TruncateInteger {
-            result,
-            span,
-            type_kind,
-            value,
-        } => lower_truncate_word_to_byte(
-            (*result, *span, *type_kind, *value),
-            state,
-        ),
-        InputInstruction::IntegerBitcast {
-            result,
-            span,
-            type_kind,
-            value,
-        } => lower_integer_bitcast((*result, *span, *type_kind, *value), state),
-        InputInstruction::ZeroExtendInteger {
-            result,
-            span,
-            type_kind,
-            value,
-        } => lower_zero_extend_u8_to_u32(
-            (*result, *span, *type_kind, *value),
-            state,
-        ),
+        InputInstruction::TruncateInteger { .. }
+        | InputInstruction::IntegerBitcast { .. }
+        | InputInstruction::ZeroExtendInteger { .. } => {
+            lower_scalar_cast(instruction, state)
+        },
         InputInstruction::SignExtendI8ToI32 { .. }
         | InputInstruction::BoolToSigned { .. }
         | InputInstruction::IntegerToBool { .. }
@@ -2346,6 +2469,23 @@ const fn construct_bitwise_operation(
         ) => {
             return Err(TernaryLoweringError::UnsupportedInstruction);
         },
+    })
+}
+
+fn lower_getchar(
+    input: ByteInput,
+    state: &mut LoweringState,
+) -> Result<TernaryOperation, TernaryLoweringError> {
+    let (result, span, type_kind) = input;
+    if type_kind != InputScalarType::I32 {
+        return Err(TernaryLoweringError::UnsupportedInstruction);
+    }
+    ensure_new_value(state, result)?;
+    let inserted = state.signed.insert(result);
+    debug_assert!(inserted, "new signed getchar SSA already preflighted");
+    Ok(TernaryOperation::GetcharI32 {
+        result,
+        span: copy_span(span),
     })
 }
 

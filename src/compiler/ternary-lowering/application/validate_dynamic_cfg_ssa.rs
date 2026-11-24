@@ -42,7 +42,7 @@ pub(super) type PhiBindings<'source> =
 /// Exact inbound static predecessor sets, validated before SSA admission.
 pub(super) type PredecessorSets = Vec<BTreeSet<u32>>;
 
-fn instruction_definition(instruction: &InputInstruction) -> Option<u32> {
+const fn instruction_definition(instruction: &InputInstruction) -> Option<u32> {
     match instruction {
         InputInstruction::BinaryAdd { result, .. }
         | InputInstruction::BinaryAnd { result, .. }

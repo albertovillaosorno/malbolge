@@ -36,8 +36,9 @@
 
 use super::lower_runtime_helper::lower_runtime_helper;
 use super::model::{
-    InputDecodeArm, InputDecodeCondition, InputDecodeResult, InputWordDecodeControlFlow,
-    RuntimeHelperExecutionPlan, RuntimeHelperOperation,
+    InputDecodeArm, InputDecodeCondition, InputDecodeResult,
+    InputWordDecodeControlFlow, RuntimeHelperExecutionPlan,
+    RuntimeHelperOperation,
 };
 use super::runtime_helper_input::RuntimeHelperRequest;
 use super::target_profile_input::TargetProfileIo;
@@ -62,8 +63,12 @@ pub fn realize_runtime_helper(
     profile: &TargetProfileIo,
 ) -> Result<RuntimeHelperExecutionPlan, RuntimeHelperRealizationError> {
     let identity = match operation {
-        RuntimeHelperOperation::DecodeInputWord(_) => "malbolge_guest_decode_input_word",
-        RuntimeHelperOperation::OutputByte { .. } => "malbolge_guest_output_byte",
+        RuntimeHelperOperation::DecodeInputWord(_) => {
+            "malbolge_guest_decode_input_word"
+        },
+        RuntimeHelperOperation::OutputByte { .. } => {
+            "malbolge_guest_output_byte"
+        },
     };
     let expected = lower_runtime_helper(
         &RuntimeHelperRequest {
@@ -78,33 +83,41 @@ pub fn realize_runtime_helper(
     }
     Ok(match operation {
         RuntimeHelperOperation::DecodeInputWord(semantics) => {
-            RuntimeHelperExecutionPlan::DecodeInputWord(Box::new(InputWordDecodeControlFlow {
-                exits: vec![
-                    InputDecodeArm {
-                        condition: InputDecodeCondition::ResultPointerNull,
-                        result: InputDecodeResult::Unchanged,
-                        status: semantics.invalid_argument_status,
-                    },
-                    InputDecodeArm {
-                        condition: InputDecodeCondition::WordAtMost(semantics.byte_max),
-                        result: InputDecodeResult::InputWordAsI32,
-                        status: semantics.valid_status,
-                    },
-                    InputDecodeArm {
-                        condition: InputDecodeCondition::WordEquals(semantics.eof_word),
-                        result: InputDecodeResult::ConstantI32Bits(semantics.eof_value_bits),
-                        status: semantics.valid_status,
-                    },
-                    InputDecodeArm {
-                        condition: InputDecodeCondition::Otherwise,
-                        result: InputDecodeResult::Unchanged,
-                        status: semantics.invalid_input_status,
-                    },
-                ],
-            }))
-        }
+            RuntimeHelperExecutionPlan::DecodeInputWord(Box::new(
+                InputWordDecodeControlFlow {
+                    exits: vec![
+                        InputDecodeArm {
+                            condition: InputDecodeCondition::ResultPointerNull,
+                            result: InputDecodeResult::Unchanged,
+                            status: semantics.invalid_argument_status,
+                        },
+                        InputDecodeArm {
+                            condition: InputDecodeCondition::WordAtMost(
+                                semantics.byte_max,
+                            ),
+                            result: InputDecodeResult::InputWordAsI32,
+                            status: semantics.valid_status,
+                        },
+                        InputDecodeArm {
+                            condition: InputDecodeCondition::WordEquals(
+                                semantics.eof_word,
+                            ),
+                            result: InputDecodeResult::ConstantI32Bits(
+                                semantics.eof_value_bits,
+                            ),
+                            status: semantics.valid_status,
+                        },
+                        InputDecodeArm {
+                            condition: InputDecodeCondition::Otherwise,
+                            result: InputDecodeResult::Unchanged,
+                            status: semantics.invalid_input_status,
+                        },
+                    ],
+                },
+            ))
+        },
         RuntimeHelperOperation::OutputByte { mask } => {
             RuntimeHelperExecutionPlan::OutputByte { mask: *mask }
-        }
+        },
     })
 }

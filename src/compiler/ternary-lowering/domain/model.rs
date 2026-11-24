@@ -888,18 +888,18 @@ pub enum RuntimeIntrinsicOperation {
 pub enum TernaryCfgScalarKind {
     /// Canonical Boolean SSA result.
     Bool,
-    /// Signed eight-bit C scalar, preserved without promotion.
-    I8,
     /// Signed sixteen-bit C scalar, preserved without promotion.
     I16,
     /// Signed 32-bit C word.
     I32,
-    /// Unsigned C byte.
-    U8,
+    /// Signed eight-bit C scalar, preserved without promotion.
+    I8,
     /// Unsigned sixteen-bit C scalar, preserved without promotion.
     U16,
     /// Unsigned 32-bit C word.
     U32,
+    /// Unsigned C byte.
+    U8,
 }
 
 /// One SSA edge merge kept symbolic until guest control flow is linked.
@@ -1179,14 +1179,6 @@ pub enum TernaryOperation {
         /// Original instruction provenance.
         span: TernarySourceSpan,
     },
-    /// Read signed C `getchar` as byte 0..255 or EOF -1 at runtime.
-    /// Guest layout and actual profile-word decoding are not implemented.
-    GetcharI32 {
-        /// Upstream signed `i32` SSA result identity.
-        result: u32,
-        /// Original instruction provenance.
-        span: TernarySourceSpan,
-    },
     /// Emit one exact guest `u8` byte effect.
     ByteOutput {
         /// Original instruction provenance.
@@ -1238,6 +1230,14 @@ pub enum TernaryOperation {
         /// Right previously defined 32-bit source SSA.
         right: u32,
         /// Original source provenance.
+        span: TernarySourceSpan,
+    },
+    /// Read signed C `getchar` as byte 0..255 or EOF -1 at runtime.
+    /// Guest layout and actual profile-word decoding are not implemented.
+    GetcharI32 {
+        /// Upstream signed `i32` SSA result identity.
+        result: u32,
+        /// Original instruction provenance.
         span: TernarySourceSpan,
     },
     /// Preserve signed less-than-or-equal with a Boolean SSA result; no host

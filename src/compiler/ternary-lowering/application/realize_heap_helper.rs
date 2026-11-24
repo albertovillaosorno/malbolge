@@ -36,9 +36,9 @@
 use super::heap_helper_input::HeapHelperRequest;
 use super::lower_heap_helper::lower_heap_helper;
 use super::model::{
-    HeapAllocateSemantics, HeapAllocateStep, HeapAllocateZeroedSemantics, HeapAllocateZeroedStep,
-    HeapHelperExecutionPlan, HeapHelperOperation, HeapInitStep, HeapReleaseSemantics,
-    HeapReleaseStep,
+    HeapAllocateSemantics, HeapAllocateStep, HeapAllocateZeroedSemantics,
+    HeapAllocateZeroedStep, HeapHelperExecutionPlan, HeapHelperOperation,
+    HeapInitSemantics, HeapInitStep, HeapReleaseSemantics, HeapReleaseStep,
 };
 
 /// Stable failures for independently checked heap-helper realization.
@@ -59,7 +59,9 @@ pub fn realize_heap_helper(
 ) -> Result<HeapHelperExecutionPlan, HeapHelperRealizationError> {
     let identity = match operation {
         HeapHelperOperation::Allocate(_) => "malbolge_guest_heap_allocate",
-        HeapHelperOperation::AllocateZeroed(_) => "malbolge_guest_heap_allocate_zeroed",
+        HeapHelperOperation::AllocateZeroed(_) => {
+            "malbolge_guest_heap_allocate_zeroed"
+        },
         HeapHelperOperation::Initialize(_) => "malbolge_guest_heap_init",
         HeapHelperOperation::Release(_) => "malbolge_guest_heap_release",
     };
@@ -73,41 +75,25 @@ pub fn realize_heap_helper(
         return Err(HeapHelperRealizationError::InvalidPlan);
     }
     Ok(match operation {
-        HeapHelperOperation::Allocate(semantics) => HeapHelperExecutionPlan::Allocate {
-            steps: allocate_steps(semantics),
+        HeapHelperOperation::Allocate(semantics) => {
+            HeapHelperExecutionPlan::Allocate {
+                steps: allocate_steps(semantics),
+            }
         },
-        HeapHelperOperation::AllocateZeroed(semantics) => HeapHelperExecutionPlan::AllocateZeroed {
-            steps: allocate_zeroed_steps(semantics),
+        HeapHelperOperation::AllocateZeroed(semantics) => {
+            HeapHelperExecutionPlan::AllocateZeroed {
+                steps: allocate_zeroed_steps(semantics),
+            }
         },
-        HeapHelperOperation::Initialize(semantics) => HeapHelperExecutionPlan::Initialize {
-            steps: vec![
-                HeapInitStep::GuardHeapPointerNonNull {
-                    failure_status: semantics.invalid_argument_status,
-                },
-                HeapInitStep::GuardArenaPointerNonNull {
-                    failure_status: semantics.invalid_argument_status,
-                },
-                HeapInitStep::GuardCapacityAtLeast {
-                    minimum: semantics.minimum_capacity,
-                    failure_status: semantics.invalid_argument_status,
-                },
-                HeapInitStep::GuardCapacityAligned {
-                    alignment: semantics.alignment,
-                    failure_status: semantics.invalid_argument_status,
-                },
-                HeapInitStep::GuardArenaPointerAligned {
-                    alignment: semantics.alignment,
-                    failure_status: semantics.invalid_argument_status,
-                },
-                HeapInitStep::PublishArenaPointer,
-                HeapInitStep::PublishCapacity,
-                HeapInitStep::PublishUsedZero,
-                HeapInitStep::ZeroArenaCapacityBytes,
-                HeapInitStep::ReturnStatus(semantics.valid_status),
-            ],
+        HeapHelperOperation::Initialize(semantics) => {
+            HeapHelperExecutionPlan::Initialize {
+                steps: initialize_steps(semantics),
+            }
         },
-        HeapHelperOperation::Release(semantics) => HeapHelperExecutionPlan::Release {
-            steps: release_steps(semantics),
+        HeapHelperOperation::Release(semantics) => {
+            HeapHelperExecutionPlan::Release {
+                steps: release_steps(semantics),
+            }
         },
     })
 }
@@ -163,7 +149,9 @@ fn allocate_steps(semantics: HeapAllocateSemantics) -> Vec<HeapAllocateStep> {
     ]
 }
 
-fn allocate_zeroed_steps(semantics: HeapAllocateZeroedSemantics) -> Vec<HeapAllocateZeroedStep> {
+fn allocate_zeroed_steps(
+    semantics: HeapAllocateZeroedSemantics,
+) -> Vec<HeapAllocateZeroedStep> {
     let allocation = HeapHelperExecutionPlan::Allocate {
         steps: allocate_steps(semantics.allocation),
     };
@@ -172,7 +160,9 @@ fn allocate_zeroed_steps(semantics: HeapAllocateZeroedSemantics) -> Vec<HeapAllo
             failure_status: semantics.invalid_argument_status,
         },
         HeapAllocateZeroedStep::PublishResultNull,
-        HeapAllocateZeroedStep::DelegateZeroSizeAllocation(Box::new(allocation.clone())),
+        HeapAllocateZeroedStep::DelegateZeroSizeAllocation(Box::new(
+            allocation.clone(),
+        )),
         HeapAllocateZeroedStep::GuardProductFitsU32 {
             failure_status: semantics.out_of_memory_status,
         },
@@ -182,6 +172,34 @@ fn allocate_zeroed_steps(semantics: HeapAllocateZeroedSemantics) -> Vec<HeapAllo
         },
         HeapAllocateZeroedStep::ZeroAllocatedPayloadBytes,
         HeapAllocateZeroedStep::ReturnStatus(semantics.valid_status),
+    ]
+}
+
+fn initialize_steps(semantics: HeapInitSemantics) -> Vec<HeapInitStep> {
+    vec![
+        HeapInitStep::GuardHeapPointerNonNull {
+            failure_status: semantics.invalid_argument_status,
+        },
+        HeapInitStep::GuardArenaPointerNonNull {
+            failure_status: semantics.invalid_argument_status,
+        },
+        HeapInitStep::GuardCapacityAtLeast {
+            minimum: semantics.minimum_capacity,
+            failure_status: semantics.invalid_argument_status,
+        },
+        HeapInitStep::GuardCapacityAligned {
+            alignment: semantics.alignment,
+            failure_status: semantics.invalid_argument_status,
+        },
+        HeapInitStep::GuardArenaPointerAligned {
+            alignment: semantics.alignment,
+            failure_status: semantics.invalid_argument_status,
+        },
+        HeapInitStep::PublishArenaPointer,
+        HeapInitStep::PublishCapacity,
+        HeapInitStep::PublishUsedZero,
+        HeapInitStep::ZeroArenaCapacityBytes,
+        HeapInitStep::ReturnStatus(semantics.valid_status),
     ]
 }
 

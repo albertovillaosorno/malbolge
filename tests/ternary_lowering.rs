@@ -39,6 +39,7 @@ pub mod ternary_lowering;
 pub mod typed_ir;
 
 use std::env::temp_dir;
+use std::fmt::{Arguments, Debug};
 use std::fs::{
     copy, create_dir_all, read, read_to_string, remove_dir_all, remove_file,
     write,
@@ -93,6 +94,31 @@ use typed_ir::{
     Terminator, TypeDef, TypeEntry, TypeId, ValueId, canonical_bytes,
     canonical_module, validate_module,
 };
+
+// These integration checks return explicit fixture errors so checkpoint
+// cleanup still runs on a failed comparison instead of unwinding on panic.
+macro_rules! require_fixture_eq {
+    ($actual:expr, $expected:expr $(,)?) => {
+        verify_fixture_equality(
+            &$actual,
+            &$expected,
+            format_args!("{}", stringify!($actual)),
+        )
+    };
+    ($actual:expr, $expected:expr, $($message:tt)+) => {
+        verify_fixture_equality(
+            &$actual,
+            &$expected,
+            format_args!($($message)+),
+        )
+    };
+}
+
+macro_rules! require_fixture_condition {
+    ($condition:expr $(,)?) => {
+        require_dynamic_cfg($condition, stringify!($condition))
+    };
+}
 
 const RETURN_GOLDEN: &str =
     "tests/compiler/typed-ir/golden/ir-return-constant.hex";
@@ -403,6 +429,9 @@ sys.stdout.buffer.write(b"bad")
 
 static NEXT_TERNARY_CRASH_FIXTURE: AtomicUsize = AtomicUsize::new(0);
 
+type ChecksumProjection =
+    (TypedIrInput, Vec<ternary_lowering::InputDynamicBlockPhis>);
+type LiteralCastCase = (u32, u16, TypeDef, CastOp, TypeDef, bool);
 type SourceBoundCastCase = (usize, InputScalarType, InputScalarType);
 type InspectorObservation =
     Result<ternary_lowering::TernaryProgram, TernaryProgressCheckpointError>;
@@ -415,6 +444,19 @@ type DualLaneSources = (Option<u8>, Option<u8>);
 type ComparisonOperationTag = (TernaryOperation, u8);
 type PromotedWireMutation = (usize, u8, TernaryProgramCodecError);
 
+#[derive(Clone, Copy, Debug)]
+enum ChecksumPhiMutation {
+    Absent,
+    Duplicate,
+    ForgedPredecessor,
+    InvalidPredecessor,
+    InvalidType,
+    MissingPredecessor,
+    NonDominatingValue,
+    RedefinedResult,
+    UnresolvedValue,
+}
+
 #[derive(Clone, Copy)]
 struct ComparisonFixture {
     alias: bool,
@@ -422,6 +464,14 @@ struct ComparisonFixture {
     operation: CompareOp,
     right: u32,
     signed: bool,
+}
+
+struct LiteralCastFixture {
+    bits: u32,
+    operation: CastOp,
+    source_kind: TypeDef,
+    target_kind: TypeDef,
+    width: u16,
 }
 
 type ArithmeticExpected = Result<(TernaryOperation, u8), String>;
@@ -9331,6 +9381,12 @@ fn signed_getchar_lowers_to_distinct_ternary_operation() -> Result<(), String> {
             "signed getchar changed on ternary round trip",
         ));
     }
+    assert_signed_getchar_wire_rejects_mutations(&wire)
+}
+
+fn assert_signed_getchar_wire_rejects_mutations(
+    wire: &[u8],
+) -> Result<(), String> {
     let pattern = [85u8, 0, 0, 0, 0];
     let offset = wire
         .windows(pattern.len())
@@ -9338,7 +9394,7 @@ fn signed_getchar_lowers_to_distinct_ternary_operation() -> Result<(), String> {
         .ok_or("signed getchar ternary opcode missing")?;
     // Retagging an EOF-bearing signed read as successful-byte input must
     // invalidate the signed return use instead of silently narrowing EOF.
-    let mut retagged = wire.clone();
+    let mut retagged = wire.to_vec();
     *retagged.get_mut(offset).ok_or("tag index outside wire")? = 1;
     if canonical_ternary_program(&retagged)
         != Err(TernaryProgramCodecError::Validation(
@@ -9347,9 +9403,11 @@ fn signed_getchar_lowers_to_distinct_ternary_operation() -> Result<(), String> {
     {
         return Err(String::from("EOF-aware read was accepted as a byte"));
     }
-    let mut duplicate = wire.clone();
+    let mut duplicate = wire.to_vec();
+    let result_start = offset.checked_add(1).ok_or("result offset overflow")?;
+    let result_end = offset.checked_add(5).ok_or("result range overflow")?;
     duplicate
-        .get_mut(offset + 1..offset + 5)
+        .get_mut(result_start..result_end)
         .ok_or("signed result outside wire")?
         .copy_from_slice(&1u32.to_le_bytes());
     if canonical_ternary_program(&duplicate)
@@ -9359,7 +9417,7 @@ fn signed_getchar_lowers_to_distinct_ternary_operation() -> Result<(), String> {
     {
         return Err(String::from("noncanonical getchar result was decoded"));
     }
-    let mut tampered = wire;
+    let mut tampered = wire.to_vec();
     *tampered.get_mut(offset).ok_or("tag index outside wire")? = 86;
     if canonical_ternary_program(&tampered)
         != Err(TernaryProgramCodecError::UnknownTag)
@@ -9387,14 +9445,19 @@ fn signed_getchar_refuses_untyped_and_duplicate_ssa() -> Result<(), String> {
     {
         return Err(String::from("wrong-width EOF result was lowered"));
     }
-    let instruction = input
+    let duplicate_instruction = input
         .functions
         .first_mut()
         .and_then(|function| function.blocks.first_mut())
         .and_then(|block| block.instructions.first_mut())
         .ok_or("getchar instruction missing")?;
-    if let InputInstruction::Getchar { result, type_kind, .. } = instruction {
-        *type_kind = InputScalarType::I32;
+    if let InputInstruction::Getchar {
+        result,
+        type_kind: duplicate_kind,
+        ..
+    } = duplicate_instruction
+    {
+        *duplicate_kind = InputScalarType::I32;
         *result = 1;
     }
     if lower_typed_ir(&input) != Err(TernaryLoweringError::InvalidProjection) {
@@ -12300,9 +12363,7 @@ fn assert_foreign_progress_source_rejected(
             &foreign,
         );
         if strict != Err(TernaryProgressCheckpointError::IdentityMismatch) {
-            return Err(
-                format!("foreign source {field} accepted: {strict:?}",),
-            );
+            return Err(format!("foreign source {field} accepted: {strict:?}"));
         }
         let product = enter_ternary_compiler_stage(
             TernaryCompilerStageInput::ProgressForSource {
@@ -12830,42 +12891,7 @@ fn ternary_progress_for_source_rejects_unsupported_expected_function_shape()
         )?;
         for field in 0u8..6 {
             let mut changed = expected.clone();
-            let function = changed
-                .functions
-                .first_mut()
-                .ok_or_else(|| String::from("expected function missing"))?;
-            match field {
-                0 => function.parameter_count = 1,
-                1 => function.blocks.clear(),
-                2 => {
-                    let block = function
-                        .blocks
-                        .first()
-                        .ok_or_else(|| String::from("source block missing"))?
-                        .clone();
-                    function.blocks.push(block);
-                },
-                3 => function.entry = u32::MAX,
-                4 => {
-                    function
-                        .blocks
-                        .first_mut()
-                        .ok_or_else(|| String::from("source block missing"))?
-                        .phi_count = 1
-                },
-                5 => {
-                    function
-                        .blocks
-                        .first_mut()
-                        .ok_or_else(|| String::from("source block missing"))?
-                        .terminator = InputTerminator::Unsupported
-                },
-                _ => {
-                    return Err(String::from(
-                        "unknown function-shape mutation",
-                    ));
-                },
-            }
+            invalidate_expected_function_shape(&mut changed, field)?;
             if lower_typed_ir(&changed).is_ok() {
                 return Err(format!(
                     "unsupported function shape {field} lowered"
@@ -12884,6 +12910,47 @@ fn ternary_progress_for_source_rejects_unsupported_expected_function_shape()
         .map_err(|error| format!("clean function-shape fixture: {error}"));
     result?;
     cleanup
+}
+
+fn invalidate_expected_function_shape(
+    changed: &mut TypedIrInput,
+    field: u8,
+) -> Result<(), String> {
+    let function = changed
+        .functions
+        .first_mut()
+        .ok_or_else(|| String::from("expected function missing"))?;
+    match field {
+        0 => function.parameter_count = 1,
+        1 => function.blocks.clear(),
+        2 => {
+            let block = function
+                .blocks
+                .first()
+                .ok_or_else(|| String::from("source block missing"))?
+                .clone();
+            function.blocks.push(block);
+        },
+        3 => function.entry = u32::MAX,
+        4 => {
+            function
+                .blocks
+                .first_mut()
+                .ok_or_else(|| String::from("source block missing"))?
+                .phi_count = 1;
+        },
+        5 => {
+            function
+                .blocks
+                .first_mut()
+                .ok_or_else(|| String::from("source block missing"))?
+                .terminator = InputTerminator::Unsupported;
+        },
+        _ => {
+            return Err(String::from("unknown function-shape mutation"));
+        },
+    }
+    Ok(())
 }
 
 fn invalidate_expected_projection_span(
@@ -13268,37 +13335,17 @@ fn ternary_progress_for_source_binds_return_value_identity()
         return Err(String::from("expected unsigned return of value 1"));
     };
     *last = TernaryOperation::ReturnU32 { span, value: 0 };
-    ternary_lowering::validate_ternary_program(&foreign)
-        .map_err(|error| format!("admit alternate return: {error:?}"))?;
     if foreign.source_sha256 != original.source_sha256
         || foreign.functions.first().map(|function| &function.span)
             != original.functions.first().map(|function| &function.span)
     {
         return Err(String::from("alternate return changed source identity"));
     }
-    let bytes = canonical_ternary_bytes(&foreign)
-        .map_err(|error| format!("encode alternate return: {error:?}"))?;
-    let (progress, directory) =
-        publish_ternary_progress_fixture("foreign-return-value", &bytes)?;
-    let result = (|| {
-        let interpreter = repository_python();
-        let inspector = progress_inspector();
-        if resume_ternary_from_progress(&interpreter, &inspector, &progress)
-            != Ok(foreign.clone())
-        {
-            return Err(String::from("independently valid return rejected"));
-        }
-        assert_source_matched_ternary_failure(
-            &expected,
-            &inspector,
-            (&interpreter, &progress),
-            TernaryProgressCheckpointError::IdentityMismatch,
-        )
-    })();
-    let cleanup = remove_dir_all(&directory)
-        .map_err(|error| format!("clean return-value fixture: {error}"));
-    result?;
-    cleanup
+    assert_foreign_checkpoint_rejected(
+        "foreign-return-value",
+        &expected,
+        &foreign,
+    )
 }
 
 fn flipped_scalar_bits(
@@ -13351,8 +13398,15 @@ fn flipped_scalar_bits(
             ),
             span,
         })
-    } else if let TernaryOperation::MaterializeI32 { result, scalar, span } =
-        operation
+    } else {
+        flipped_word_scalar_bits(operation)
+    }
+}
+
+fn flipped_word_scalar_bits(
+    operation: TernaryOperation,
+) -> Option<TernaryOperation> {
+    if let TernaryOperation::MaterializeI32 { result, scalar, span } = operation
     {
         Some(TernaryOperation::MaterializeI32 {
             result,
@@ -13597,6 +13651,38 @@ fn ternary_progress_for_source_binds_all_cast_operand_identities()
     Ok(())
 }
 
+fn assert_foreign_checkpoint_rejected(
+    label: &str,
+    expected: &TypedIrInput,
+    foreign: &ternary_lowering::TernaryProgram,
+) -> Result<(), String> {
+    ternary_lowering::validate_ternary_program(foreign)
+        .map_err(|error| format!("admit {label}: {error:?}"))?;
+    let bytes = canonical_ternary_bytes(foreign)
+        .map_err(|error| format!("encode {label}: {error:?}"))?;
+    let (progress, directory) =
+        publish_ternary_progress_fixture(label, &bytes)?;
+    let result = (|| {
+        let interpreter = repository_python();
+        let inspector = progress_inspector();
+        if resume_ternary_from_progress(&interpreter, &inspector, &progress)
+            != Ok(foreign.clone())
+        {
+            return Err(format!("valid foreign checkpoint {label} rejected"));
+        }
+        assert_source_matched_ternary_failure(
+            expected,
+            &inspector,
+            (&interpreter, &progress),
+            TernaryProgressCheckpointError::IdentityMismatch,
+        )
+    })();
+    let cleanup = remove_dir_all(&directory)
+        .map_err(|error| format!("clean {label}: {error}"));
+    result?;
+    cleanup
+}
+
 #[test]
 fn ternary_progress_binds_constant_scalar_bits() -> Result<(), String> {
     let modules = [
@@ -13629,35 +13715,11 @@ fn ternary_progress_binds_constant_scalar_bits() -> Result<(), String> {
                 "{label} scalar forgery altered source digest"
             ));
         }
-        ternary_lowering::validate_ternary_program(&foreign).map_err(
-            |error| format!("admit {label} scalar forgery: {error:?}"),
-        )?;
-        let bytes = canonical_ternary_bytes(&foreign).map_err(|error| {
-            format!("encode {label} scalar forgery: {error:?}")
-        })?;
-        let (progress, directory) = publish_ternary_progress_fixture(
+        assert_foreign_checkpoint_rejected(
             &format!("foreign-{label}-scalar-bits"),
-            &bytes,
+            &expected,
+            &foreign,
         )?;
-        let result = (|| {
-            let interpreter = repository_python();
-            let inspector = progress_inspector();
-            if resume_ternary_from_progress(&interpreter, &inspector, &progress)
-                != Ok(foreign)
-            {
-                return Err(format!("valid {label} scalar was not restored"));
-            }
-            assert_source_matched_ternary_failure(
-                &expected,
-                &inspector,
-                (&interpreter, &progress),
-                TernaryProgressCheckpointError::IdentityMismatch,
-            )
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean {label} scalar fixture: {error}"));
-        result?;
-        cleanup?;
     }
     Ok(())
 }
@@ -13706,31 +13768,7 @@ fn ternary_progress_for_source_binds_binary_opcode_and_ssa_operands()
         if foreign.source_sha256 != original.source_sha256 {
             return Err(format!("{label} changed source digest"));
         }
-        ternary_lowering::validate_ternary_program(&foreign)
-            .map_err(|error| format!("admit {label}: {error:?}"))?;
-        let bytes = canonical_ternary_bytes(&foreign)
-            .map_err(|error| format!("encode {label}: {error:?}"))?;
-        let (progress, directory) =
-            publish_ternary_progress_fixture(label, &bytes)?;
-        let result = (|| {
-            let interpreter = repository_python();
-            let inspector = progress_inspector();
-            if resume_ternary_from_progress(&interpreter, &inspector, &progress)
-                != Ok(foreign)
-            {
-                return Err(format!("valid {label} was not restored"));
-            }
-            assert_source_matched_ternary_failure(
-                &expected,
-                &inspector,
-                (&interpreter, &progress),
-                TernaryProgressCheckpointError::IdentityMismatch,
-            )
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean {label}: {error}"));
-        result?;
-        cleanup?;
+        assert_foreign_checkpoint_rejected(label, &expected, &foreign)?;
     }
     Ok(())
 }
@@ -13852,38 +13890,15 @@ fn ternary_progress_for_source_binds_byte_effect_kind_and_ssa_values()
         } else {
             return Err(String::from("unexpected byte-effect shape"));
         };
-        ternary_lowering::validate_ternary_program(&foreign)
-            .map_err(|error| format!("admit changed byte effect: {error:?}"))?;
-        let bytes = canonical_ternary_bytes(&foreign).map_err(|error| {
-            format!("encode changed byte effect: {error:?}")
-        })?;
-        let (progress, directory) = publish_ternary_progress_fixture(
+        assert_foreign_checkpoint_rejected(
             if change_output {
                 "altered-byte-output"
             } else {
                 "altered-byte-input"
             },
-            &bytes,
+            &expected,
+            &foreign,
         )?;
-        let result = (|| {
-            let interpreter = repository_python();
-            let inspector = progress_inspector();
-            if resume_ternary_from_progress(&interpreter, &inspector, &progress)
-                != Ok(foreign)
-            {
-                return Err(String::from("valid changed byte effect rejected"));
-            }
-            assert_source_matched_ternary_failure(
-                &expected,
-                &inspector,
-                (&interpreter, &progress),
-                TernaryProgressCheckpointError::IdentityMismatch,
-            )
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean byte effect: {error}"));
-        result?;
-        cleanup?;
     }
     Ok(())
 }
@@ -14053,31 +14068,7 @@ fn ternary_progress_for_source_binds_comparison_predicate_and_operands()
             .and_then(|function| function.operations.get_mut(2))
             .ok_or_else(|| String::from("missing restored comparison"))?;
         *changed_operation = changed;
-        ternary_lowering::validate_ternary_program(&foreign)
-            .map_err(|error| format!("admit {label}: {error:?}"))?;
-        let bytes = canonical_ternary_bytes(&foreign)
-            .map_err(|error| format!("encode {label}: {error:?}"))?;
-        let (progress, directory) =
-            publish_ternary_progress_fixture(label, &bytes)?;
-        let checked = (|| {
-            let interpreter = repository_python();
-            let inspector = progress_inspector();
-            if resume_ternary_from_progress(&interpreter, &inspector, &progress)
-                != Ok(foreign)
-            {
-                return Err(format!("valid {label} was not restored"));
-            }
-            assert_source_matched_ternary_failure(
-                &expected,
-                &inspector,
-                (&interpreter, &progress),
-                TernaryProgressCheckpointError::IdentityMismatch,
-            )
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean {label}: {error}"));
-        checked?;
-        cleanup?;
+        assert_foreign_checkpoint_rejected(label, &expected, &foreign)?;
     }
     Ok(())
 }
@@ -20413,42 +20404,7 @@ fn startup_entry_binding_revalidates_program_and_request() -> Result<(), String>
         .first()
         .ok_or_else(|| String::from("entry fixture has no functions"))?
         .id;
-    let mut identity_forgery = program.clone();
-    identity_forgery.abi_id = String::from("forged-host-abi");
-    if plan_startup_for_program(&request, &identity_forgery)
-        != Err(StartupPlanningError::InvalidProgram(
-            TernaryProgramValidationError::ProgramIdentity,
-        ))
-    {
-        return Err(String::from("invalid program identity was accepted"));
-    }
-    let mut function_forgery = program.clone();
-    function_forgery
-        .functions
-        .first_mut()
-        .ok_or_else(|| String::from("entry fixture has no functions"))?
-        .id = u32::MAX;
-    if plan_startup_for_program(&request, &function_forgery)
-        != Err(StartupPlanningError::InvalidProgram(
-            TernaryProgramValidationError::FunctionIdentity,
-        ))
-    {
-        return Err(String::from("forged program function was accepted"));
-    }
-    let mut missing_terminator = program.clone();
-    missing_terminator
-        .functions
-        .first_mut()
-        .ok_or_else(|| String::from("entry fixture has no functions"))?
-        .operations
-        .clear();
-    if plan_startup_for_program(&request, &missing_terminator)
-        != Err(StartupPlanningError::InvalidProgram(
-            TernaryProgramValidationError::Terminator,
-        ))
-    {
-        return Err(String::from("invalid function body was accepted"));
-    }
+    assert_invalid_startup_programs(&request, &program)?;
     request.capacity = 16;
     if plan_startup_for_program(&request, &program)
         != Err(StartupPlanningError::InvalidLayout)
@@ -20463,6 +20419,49 @@ fn startup_entry_binding_revalidates_program_and_request() -> Result<(), String>
         != Err(StartupPlanningError::InvalidIdentity)
     {
         return Err(String::from("invalid startup profile was accepted"));
+    }
+    Ok(())
+}
+
+fn assert_invalid_startup_programs(
+    request: &StartupRequest,
+    program: &ternary_lowering::TernaryProgram,
+) -> Result<(), String> {
+    let mut identity_forgery = program.clone();
+    identity_forgery.abi_id = String::from("forged-host-abi");
+    if plan_startup_for_program(request, &identity_forgery)
+        != Err(StartupPlanningError::InvalidProgram(
+            TernaryProgramValidationError::ProgramIdentity,
+        ))
+    {
+        return Err(String::from("invalid program identity was accepted"));
+    }
+    let mut function_forgery = program.clone();
+    function_forgery
+        .functions
+        .first_mut()
+        .ok_or_else(|| String::from("entry fixture has no functions"))?
+        .id = u32::MAX;
+    if plan_startup_for_program(request, &function_forgery)
+        != Err(StartupPlanningError::InvalidProgram(
+            TernaryProgramValidationError::FunctionIdentity,
+        ))
+    {
+        return Err(String::from("forged program function was accepted"));
+    }
+    let mut missing_terminator = program.clone();
+    missing_terminator
+        .functions
+        .first_mut()
+        .ok_or_else(|| String::from("entry fixture has no functions"))?
+        .operations
+        .clear();
+    if plan_startup_for_program(request, &missing_terminator)
+        != Err(StartupPlanningError::InvalidProgram(
+            TernaryProgramValidationError::Terminator,
+        ))
+    {
+        return Err(String::from("invalid function body was accepted"));
     }
     Ok(())
 }
@@ -20771,7 +20770,7 @@ fn frame_realizer_rejects_forged_validation_semantics() -> Result<(), String> {
         |value: &mut FrameValidationSemantics| value.alignment = 8,
         |value: &mut FrameValidationSemantics| value.header_bytes = 16,
         |value: &mut FrameValidationSemantics| {
-            value.invalid_argument_status = 0
+            value.invalid_argument_status = 0;
         },
         |value: &mut FrameValidationSemantics| value.invalid_frame_status = 1,
         |value: &mut FrameValidationSemantics| value.required_flags = 1,
@@ -21441,7 +21440,7 @@ fn runtime_helper_realization_rejects_forged_semantics() -> Result<(), String> {
         |value: &mut InputWordDecodeSemantics| value.eof_value_bits = 0,
         |value: &mut InputWordDecodeSemantics| value.eof_word = 255,
         |value: &mut InputWordDecodeSemantics| {
-            value.invalid_argument_status = 0
+            value.invalid_argument_status = 0;
         },
         |value: &mut InputWordDecodeSemantics| value.invalid_input_status = 1,
         |value: &mut InputWordDecodeSemantics| value.valid_status = 4,
@@ -22420,62 +22419,69 @@ fn validated_typed_cfg_projection_preserves_branch_and_jump_edges()
         .functions
         .first()
         .ok_or_else(|| String::from("missing copied select function"))?;
-    let mut branches = 0;
-    let mut jumps = 0;
-    for (original, projected) in function.blocks().iter().zip(&copied.blocks) {
-        match (original.terminator(), projected.terminator) {
-            (
-                Terminator::Jump { target },
-                InputTerminator::Jump {
-                    target: copied_target,
-                    span,
-                },
-            ) => {
-                assert_eq!(copied_target, target.value());
-                assert_eq!(span, input_span(original.terminator_span()));
-                jumps += 1;
-            },
-            (
-                Terminator::Branch {
-                    condition,
-                    false_target,
-                    true_target,
-                },
-                InputTerminator::Branch {
-                    condition: copied_condition,
-                    false_target: copied_false,
-                    true_target: copied_true,
-                    span,
-                },
-            ) => {
-                assert_eq!(copied_condition, condition.value());
-                assert_eq!(copied_false, false_target.value());
-                assert_eq!(copied_true, true_target.value());
-                assert_eq!(span, input_span(original.terminator_span()));
-                branches += 1;
-            },
-            (
-                Terminator::Return { value },
-                InputTerminator::Return {
-                    value: copied_value,
-                    span,
-                },
-            ) => {
-                assert_eq!(copied_value, (*value).map(ValueId::value));
-                assert_eq!(span, input_span(original.terminator_span()));
-            },
-            _ => {
-                return Err(String::from("typed CFG terminator identity lost"));
-            },
-        }
+    if function.blocks().len() != copied.blocks.len() {
+        return Err(String::from("typed CFG block count changed"));
     }
-    assert!(branches > 0 && jumps > 0);
+    assert_projected_cfg_edges(function.blocks(), &copied.blocks)?;
     // The validated select fixture contains phi merges, which this stage
     // cannot flatten even though it preserves both conditional edges.
-    assert_eq!(
-        lower_typed_ir(&projection),
-        Err(TernaryLoweringError::UnsupportedFunction)
-    );
+    if lower_typed_ir(&projection)
+        != Err(TernaryLoweringError::UnsupportedFunction)
+    {
+        return Err(String::from("unsupported phi merge admitted"));
+    }
+    Ok(())
+}
+
+fn assert_projected_cfg_edges(
+    original_blocks: &[BasicBlock],
+    projected_blocks: &[InputBlock],
+) -> Result<(), String> {
+    let mut saw_branch = false;
+    let mut saw_jump = false;
+    for (original, projected) in original_blocks.iter().zip(projected_blocks) {
+        let span = input_span(original.terminator_span());
+        let expected = match original.terminator() {
+            Terminator::Jump { target } => {
+                saw_jump = true;
+                InputTerminator::Jump {
+                    span,
+                    target: target.value(),
+                }
+            },
+            Terminator::Branch {
+                condition,
+                false_target,
+                true_target,
+            } => {
+                saw_branch = true;
+                InputTerminator::Branch {
+                    condition: condition.value(),
+                    false_target: false_target.value(),
+                    span,
+                    true_target: true_target.value(),
+                }
+            },
+            Terminator::Return { value } => InputTerminator::Return {
+                span,
+                value: (*value).map(ValueId::value),
+            },
+            Terminator::Switch { .. } => {
+                return Err(String::from(
+                    "unexpected switch in select fixture",
+                ));
+            },
+        };
+        if projected.terminator != expected {
+            return Err(format!(
+                "typed CFG terminator identity lost: {expected:?} != {:?}",
+                projected.terminator
+            ));
+        }
+    }
+    if !saw_branch || !saw_jump {
+        return Err(String::from("fixture lacks a branch or jump"));
+    }
     Ok(())
 }
 
@@ -22486,7 +22492,7 @@ fn linear_jump_chain_lowers_without_inventing_guest_branch()
     let original =
         enter_ternary_stage(TernaryStageInput::Projection(&baseline))
             .map_err(|error| format!("lower original return: {error:?}"))?;
-    let mut linear = baseline.clone();
+    let mut linear = baseline;
     let function = linear
         .functions
         .first_mut()
@@ -22496,9 +22502,8 @@ fn linear_jump_chain_lowers_without_inventing_guest_branch()
         .first_mut()
         .ok_or_else(|| String::from("missing return block"))?;
     let saved_return = block.terminator;
-    let return_span = match saved_return {
-        InputTerminator::Return { span, .. } => span,
-        _ => return Err(String::from("fixture lacks return")),
+    let InputTerminator::Return { span: return_span, .. } = saved_return else {
+        return Err(String::from("fixture lacks return"));
     };
     block.terminator = InputTerminator::Jump {
         span: return_span,
@@ -22513,11 +22518,12 @@ fn linear_jump_chain_lowers_without_inventing_guest_branch()
     let lowered =
         enter_ternary_stage(TernaryStageInput::Projection(&linear))
             .map_err(|error| format!("linear jump not lowered: {error:?}"))?;
-    assert_eq!(lowered, original);
-    assert_eq!(
-        canonical_ternary_bytes(&lowered),
-        canonical_ternary_bytes(&original)
-    );
+    if lowered != original {
+        return Err(String::from("linear jump changed target program"));
+    }
+    if canonical_ternary_bytes(&lowered) != canonical_ternary_bytes(&original) {
+        return Err(String::from("linear jump changed canonical target bytes"));
+    }
     Ok(())
 }
 
@@ -22534,9 +22540,8 @@ fn linear_jump_chain_refuses_cycles_missing_edges_and_branching()
         .first_mut()
         .ok_or_else(|| String::from("missing return block"))?;
     let original_return = block.terminator;
-    let span = match original_return {
-        InputTerminator::Return { span, .. } => span,
-        _ => return Err(String::from("fixture lacks return")),
+    let InputTerminator::Return { span, .. } = original_return else {
+        return Err(String::from("fixture lacks return"));
     };
     block.terminator = InputTerminator::Jump { span, target: 1 };
     function.blocks.push(InputBlock {
@@ -22545,7 +22550,7 @@ fn linear_jump_chain_refuses_cycles_missing_edges_and_branching()
         phi_count: 0,
         terminator: original_return,
     });
-    let baseline = input.clone();
+    let baseline = input;
     for case in 0u8..6 {
         let mut changed = baseline.clone();
         let blocks = &mut changed
@@ -22553,25 +22558,23 @@ fn linear_jump_chain_refuses_cycles_missing_edges_and_branching()
             .first_mut()
             .ok_or_else(|| String::from("missing function"))?
             .blocks;
+        let [entry, exit] = blocks.as_mut_slice() else {
+            return Err(String::from("expected exactly two mutation blocks"));
+        };
         match case {
-            0 => {
-                blocks[0].terminator = InputTerminator::Jump { span, target: 0 }
-            },
-            1 => {
-                blocks[0].terminator =
-                    InputTerminator::Jump { span, target: 99 }
-            },
+            0 => entry.terminator = InputTerminator::Jump { span, target: 0 },
+            1 => entry.terminator = InputTerminator::Jump { span, target: 99 },
             2 => {
-                blocks[0].terminator = InputTerminator::Branch {
+                entry.terminator = InputTerminator::Branch {
                     condition: 0,
                     false_target: 1,
                     true_target: 1,
                     span,
                 }
             },
-            3 => blocks[0].terminator = original_return,
-            4 => blocks[1].id = 0,
-            5 => blocks[1].phi_count = 1,
+            3 => entry.terminator = original_return,
+            4 => exit.id = 0,
+            5 => exit.phi_count = 1,
             _ => return Err(String::from("invalid mutation")),
         }
         if lower_typed_ir(&changed).is_ok() {
@@ -22591,11 +22594,14 @@ fn validated_linear_byte_io_cfg() -> Result<Module, String> {
         .blocks()
         .first()
         .ok_or_else(|| String::from("missing byte-I/O block"))?;
-    let instructions = block.instructions();
+    let (entry_instructions, exit_instructions) = block
+        .instructions()
+        .split_at_checked(2)
+        .ok_or_else(|| String::from("missing linear byte-I/O instructions"))?;
     let original_return = block.terminator().clone();
     let entry = BasicBlock::new(BasicBlockSpec {
         id: BlockId::new(0),
-        instructions: instructions[..2].to_vec(),
+        instructions: entry_instructions.to_vec(),
         phis: Vec::new(),
         span: fixture_span(0, 2),
         terminator: Terminator::Jump { target: BlockId::new(1) },
@@ -22603,13 +22609,13 @@ fn validated_linear_byte_io_cfg() -> Result<Module, String> {
     });
     let exit = BasicBlock::new(BasicBlockSpec {
         id: BlockId::new(1),
-        instructions: instructions[2..].to_vec(),
+        instructions: exit_instructions.to_vec(),
         phis: Vec::new(),
         span: fixture_span(2, 4),
         terminator: original_return,
         terminator_span: fixture_span(3, 4),
     });
-    let function = Function::new(FunctionSpec {
+    let linear_function = Function::new(FunctionSpec {
         blocks: vec![entry, exit],
         entry: function.entry(),
         id: function.id(),
@@ -22621,7 +22627,7 @@ fn validated_linear_byte_io_cfg() -> Result<Module, String> {
     let module = Module::new(ModuleSpec {
         abi_id: String::from(base.abi_id()),
         format_version: base.format_version(),
-        functions: vec![function],
+        functions: vec![linear_function],
         globals: base.globals().to_vec(),
         proof_obligations: base.proof_obligations().to_vec(),
         source_id: String::from(base.source_id()),
@@ -22651,10 +22657,14 @@ fn verified_linear_cfg_preserves_byte_io_and_checkpoint_source_binding()
         .map_err(|error| format!("lower baseline byte effects: {error:?}"))?;
     let linear = enter_ternary_stage(TernaryStageInput::Projection(&expected))
         .map_err(|error| format!("lower linear byte effects: {error:?}"))?;
-    assert_eq!(flat, linear, "linear blocks changed guest byte effects");
+    if flat != linear {
+        return Err(String::from("linear blocks changed guest byte effects"));
+    }
     let wire = canonical_ternary_bytes(&linear)
         .map_err(|error| format!("encode linear target: {error:?}"))?;
-    assert_eq!(canonical_ternary_program(&wire), Ok(linear.clone()));
+    if canonical_ternary_program(&wire) != Ok(linear.clone()) {
+        return Err(String::from("linear target canonical roundtrip changed"));
+    }
     let (progress, directory) =
         publish_ternary_progress_fixture("linear-cfg-byte-io", &wire)?;
     let result = (|| {
@@ -22671,22 +22681,7 @@ fn verified_linear_cfg_preserves_byte_io_and_checkpoint_source_binding()
         }
         for mutation in 0u8..3 {
             let mut forged = expected.clone();
-            let blocks = &mut forged
-                .functions
-                .first_mut()
-                .ok_or_else(|| String::from("missing source function"))?
-                .blocks;
-            match mutation {
-                0 => {
-                    blocks[0].terminator = InputTerminator::Jump {
-                        span: input_span(fixture_span(1, 2)),
-                        target: 0,
-                    }
-                },
-                1 => blocks[1].phi_count = 1,
-                2 => blocks[0].id = 1,
-                _ => return Err(String::from("unknown mutation")),
-            }
+            invalidate_linear_cfg(&mut forged, mutation)?;
             if resume_ternary_from_progress_for_source(
                 &interpreter,
                 &inspector,
@@ -22703,6 +22698,32 @@ fn verified_linear_cfg_preserves_byte_io_and_checkpoint_source_binding()
         .map_err(|error| format!("clean linear CFG checkpoint: {error}"));
     result?;
     cleanup
+}
+
+fn invalidate_linear_cfg(
+    forged: &mut TypedIrInput,
+    mutation: u8,
+) -> Result<(), String> {
+    let blocks = &mut forged
+        .functions
+        .first_mut()
+        .ok_or_else(|| String::from("missing source function"))?
+        .blocks;
+    let [entry, exit] = blocks.as_mut_slice() else {
+        return Err(String::from("expected exactly two mutation blocks"));
+    };
+    match mutation {
+        0 => {
+            entry.terminator = InputTerminator::Jump {
+                span: input_span(fixture_span(1, 2)),
+                target: 0,
+            }
+        },
+        1 => exit.phi_count = 1,
+        2 => entry.id = 1,
+        _ => return Err(String::from("unknown mutation")),
+    }
+    Ok(())
 }
 
 fn nonmonotonic_byte_io_cfg(base: &Module) -> Result<Function, String> {
@@ -22890,13 +22911,268 @@ fn validated_nonmonotonic_linear_cfg_preserves_guest_effect_order()
     validate_nonmonotonic_cfg_checkpoint(&projection, &actual, &wire)
 }
 
+fn verify_fixture_equality<T>(
+    actual: &T,
+    expected: &T,
+    context: Arguments<'_>,
+) -> Result<(), String>
+where
+    T: Debug + PartialEq,
+{
+    if actual != expected {
+        return Err(format!(
+            "{context}: expected {expected:?}, got {actual:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn canonical_cfg_projection(
+    source: &Module,
+    label: &str,
+) -> Result<TypedIrInput, String> {
+    validate_module(source)
+        .map_err(|error| format!("admit {label}: {error:?}"))?;
+    let wire = canonical_bytes(source)
+        .map_err(|error| format!("encode {label}: {error:?}"))?;
+    let restored = canonical_module(&wire)
+        .map_err(|error| format!("decode {label}: {error:?}"))?;
+    require_fixture_eq!(&restored, source, "{label} typed roundtrip")?;
+    project_typed_ir(&restored)
+}
+
+fn assert_selected_byte_effects(
+    operations: &[TernaryOperation],
+    selected: bool,
+) -> Result<(), String> {
+    require_fixture_eq!(
+        operations
+            .iter()
+            .filter(|op| matches!(op, TernaryOperation::ByteInput { .. }))
+            .count(),
+        1,
+    )?;
+    assert_selected_byte_outputs(operations, selected)
+}
+
+fn assert_selected_byte_outputs(
+    operations: &[TernaryOperation],
+    selected: bool,
+) -> Result<(), String> {
+    require_fixture_eq!(
+        operations
+            .iter()
+            .filter(|op| matches!(op, TernaryOperation::ByteOutput { .. }))
+            .count(),
+        if selected {
+            2
+        } else {
+            1
+        },
+    )
+}
+
+fn reject_literal_checkpoint_mutation(
+    projection: &TypedIrInput,
+    paths: (&Path, &Path, &Path),
+) -> Result<(), String> {
+    let mut changed = projection.clone();
+    let InputInstruction::ConstantInteger { little_endian, .. } =
+        projected_instruction_mut(&mut changed, 1)?
+    else {
+        return Err(String::from("missing source literal at instruction 1"));
+    };
+    *little_endian.first_mut().ok_or("missing literal byte")? ^= 1;
+    let (interpreter, inspector, progress) = paths;
+    require_fixture_eq!(
+        resume_ternary_from_progress_for_source(
+            interpreter,
+            inspector,
+            progress,
+            &changed
+        ),
+        Err(TernaryProgressCheckpointError::IdentityMismatch),
+    )
+}
+
+fn with_source_checkpoint(
+    label: &str,
+    projection: &TypedIrInput,
+    program: &ternary_lowering::TernaryProgram,
+    check: impl FnOnce(&Path, &Path, &Path) -> Result<(), String>,
+) -> Result<(), String> {
+    let wire = canonical_ternary_bytes(program)
+        .map_err(|error| format!("encode {label}: {error:?}"))?;
+    require_fixture_eq!(
+        canonical_ternary_program(&wire),
+        Ok(program.clone()),
+        "{label} canonical target"
+    )?;
+    let (progress, directory) = publish_ternary_progress_fixture(label, &wire)?;
+    let result = (|| {
+        let interpreter = repository_python();
+        let inspector = progress_inspector();
+        require_fixture_eq!(
+            resume_ternary_from_progress_for_source(
+                &interpreter,
+                &inspector,
+                &progress,
+                projection,
+            ),
+            Ok(program.clone()),
+            "{label} source-bound resume",
+        )?;
+        check(&interpreter, &inspector, &progress)
+    })();
+    let cleanup = remove_dir_all(&directory)
+        .map_err(|error| format!("clean {label}: {error}"));
+    result?;
+    cleanup
+}
+
+fn projected_instruction_mut(
+    projection: &mut TypedIrInput,
+    index: usize,
+) -> Result<&mut InputInstruction, String> {
+    projection
+        .functions
+        .first_mut()
+        .and_then(|function| function.blocks.first_mut())
+        .and_then(|block| block.instructions.get_mut(index))
+        .ok_or_else(|| format!("missing projected entry instruction {index}"))
+}
+
+fn rebuild_cfg_fixture(
+    source: &Module,
+    original: &Function,
+    blocks: Vec<BasicBlock>,
+    types: Vec<TypeEntry>,
+) -> Module {
+    let rebuilt = Function::new(FunctionSpec {
+        blocks,
+        entry: original.entry(),
+        id: original.id(),
+        name: String::from(original.name()),
+        parameters: original.parameters().to_vec(),
+        signature: original.signature(),
+        span: original.span(),
+    });
+    Module::new(ModuleSpec {
+        abi_id: String::from(source.abi_id()),
+        format_version: source.format_version(),
+        functions: vec![rebuilt],
+        globals: source.globals().to_vec(),
+        proof_obligations: source.proof_obligations().to_vec(),
+        source_id: String::from(source.source_id()),
+        source_sha256: *source.source_sha256(),
+        target_profile: String::from(source.target_profile()),
+        types,
+    })
+}
+
+fn fixture_rebuild_block(
+    original: &BasicBlock,
+    instructions: Vec<LocatedInstruction>,
+    terminator: Terminator,
+) -> BasicBlock {
+    BasicBlock::new(BasicBlockSpec {
+        id: original.id(),
+        instructions,
+        phis: Vec::new(),
+        span: original.span(),
+        terminator,
+        terminator_span: original.terminator_span(),
+    })
+}
+
+fn fixture_branch_entry(
+    entry: &BasicBlock,
+    instructions: Vec<LocatedInstruction>,
+    condition: u32,
+) -> BasicBlock {
+    fixture_rebuild_block(entry, instructions, Terminator::Branch {
+        condition: ValueId::new(condition),
+        false_target: BlockId::new(1),
+        true_target: BlockId::new(2),
+    })
+}
+
+fn fixture_constant_exit(exit: &BasicBlock, result: u32) -> BasicBlock {
+    let value = ValueId::new(result);
+    fixture_rebuild_block(
+        exit,
+        vec![LocatedInstruction::new(
+            Instruction::ConstantInteger {
+                constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
+                result: value,
+                type_id: TypeId::new(1),
+            },
+            fixture_span(4, 5),
+        )],
+        Terminator::Return { value: Some(value) },
+    )
+}
+
 fn constant_branch_byte_io_module(
     selected: bool,
     runtime_condition: bool,
-) -> Module {
+) -> Result<Module, String> {
     let base = byte_io_module();
-    let source = &base.functions()[0].blocks()[0];
-    let bool_definition = if runtime_condition {
+    let source = base
+        .functions()
+        .first()
+        .and_then(|function| function.blocks().first())
+        .ok_or("missing source entry")?;
+    let bool_definition = fixture_branch_condition(selected, runtime_condition);
+    let entry = BasicBlock::new(BasicBlockSpec {
+        id: BlockId::new(0),
+        instructions: vec![
+            source
+                .instructions()
+                .first()
+                .ok_or("missing source instruction")?
+                .clone(),
+            LocatedInstruction::new(bool_definition, fixture_span(1, 2)),
+        ],
+        phis: Vec::new(),
+        span: fixture_span(0, 2),
+        terminator: Terminator::Branch {
+            condition: ValueId::new(1),
+            false_target: BlockId::new(1),
+            true_target: BlockId::new(2),
+        },
+        terminator_span: fixture_span(1, 2),
+    });
+    let [false_arm, true_arm, join] = fixture_constant_branch_arms();
+    let function = Function::new(FunctionSpec {
+        blocks: vec![entry, false_arm, true_arm, join],
+        entry: BlockId::new(0),
+        id: FunctionId::new(0),
+        name: String::from("byte_round_trip"),
+        parameters: Vec::new(),
+        signature: TypeId::new(2),
+        span: fixture_span(0, 6),
+    });
+    let mut types = byte_function_types(false);
+    types.push(TypeEntry::new(TypeId::new(3), TypeDef::Bool));
+    Ok(Module::new(ModuleSpec {
+        abi_id: String::from(base.abi_id()),
+        format_version: base.format_version(),
+        functions: vec![function],
+        globals: base.globals().to_vec(),
+        proof_obligations: base.proof_obligations().to_vec(),
+        source_id: String::from(base.source_id()),
+        source_sha256: *base.source_sha256(),
+        target_profile: String::from(base.target_profile()),
+        types,
+    }))
+}
+
+fn fixture_branch_condition(
+    selected: bool,
+    runtime_condition: bool,
+) -> Instruction {
+    if runtime_condition {
         Instruction::Cast {
             operation: CastOp::IntegerToBool,
             result: ValueId::new(1),
@@ -22909,22 +23185,10 @@ fn constant_branch_byte_io_module(
             result: ValueId::new(1),
             type_id: TypeId::new(3),
         }
-    };
-    let entry = BasicBlock::new(BasicBlockSpec {
-        id: BlockId::new(0),
-        instructions: vec![
-            source.instructions()[0].clone(),
-            LocatedInstruction::new(bool_definition, fixture_span(1, 2)),
-        ],
-        phis: Vec::new(),
-        span: fixture_span(0, 2),
-        terminator: Terminator::Branch {
-            condition: ValueId::new(1),
-            false_target: BlockId::new(1),
-            true_target: BlockId::new(2),
-        },
-        terminator_span: fixture_span(1, 2),
-    });
+    }
+}
+
+fn fixture_constant_branch_arms() -> [BasicBlock; 3] {
     let output = |span| {
         LocatedInstruction::new(
             Instruction::ByteOutput { value: ValueId::new(0) },
@@ -22967,114 +23231,41 @@ fn constant_branch_byte_io_module(
         },
         terminator_span: fixture_span(5, 6),
     });
-    let function = Function::new(FunctionSpec {
-        blocks: vec![entry, false_arm, true_arm, join],
-        entry: BlockId::new(0),
-        id: FunctionId::new(0),
-        name: String::from("byte_round_trip"),
-        parameters: Vec::new(),
-        signature: TypeId::new(2),
-        span: fixture_span(0, 6),
-    });
-    let mut types = byte_function_types(false);
-    types.push(TypeEntry::new(TypeId::new(3), TypeDef::Bool));
-    Module::new(ModuleSpec {
-        abi_id: String::from(base.abi_id()),
-        format_version: base.format_version(),
-        functions: vec![function],
-        globals: base.globals().to_vec(),
-        proof_obligations: base.proof_obligations().to_vec(),
-        source_id: String::from(base.source_id()),
-        source_sha256: *base.source_sha256(),
-        target_profile: String::from(base.target_profile()),
-        types,
-    })
+    [false_arm, true_arm, join]
 }
 
 #[test]
 fn proven_boolean_cfg_selects_guest_byte_effects_and_resumes()
 -> Result<(), String> {
     for selected in [false, true] {
-        let source = constant_branch_byte_io_module(selected, false);
-        validate_module(&source)
-            .map_err(|error| format!("admit Boolean CFG: {error:?}"))?;
-        let typed_wire = canonical_bytes(&source)
-            .map_err(|error| format!("encode Boolean CFG: {error:?}"))?;
-        let restored = canonical_module(&typed_wire)
-            .map_err(|error| format!("decode Boolean CFG: {error:?}"))?;
-        assert_eq!(restored, source);
-        let projected = project_typed_ir(&restored)?;
+        let source = constant_branch_byte_io_module(selected, false)?;
+        let projected = canonical_cfg_projection(&source, "Boolean CFG")?;
         let lowered =
             enter_ternary_stage(TernaryStageInput::Projection(&projected))
                 .map_err(|error| format!("lower Boolean CFG: {error:?}"))?;
-        let effects = &lowered.functions[0].operations;
-        assert_eq!(
-            effects
-                .iter()
-                .filter(|operation| {
-                    matches!(operation, TernaryOperation::ByteInput { .. })
-                })
-                .count(),
-            1
-        );
-        assert_eq!(
-            effects
-                .iter()
-                .filter(|operation| {
-                    matches!(operation, TernaryOperation::ByteOutput { .. })
-                })
-                .count(),
-            if selected {
-                2
-            } else {
-                1
-            }
-        );
-        let wire = canonical_ternary_bytes(&lowered)
-            .map_err(|error| format!("encode selected CFG: {error:?}"))?;
-        assert_eq!(canonical_ternary_program(&wire), Ok(lowered.clone()));
-        let (progress, directory) = publish_ternary_progress_fixture(
+        let effects = lowered
+            .functions
+            .first()
+            .ok_or("missing lowered function")?
+            .operations
+            .as_slice();
+        assert_selected_byte_effects(effects, selected)?;
+        with_source_checkpoint(
             if selected {
                 "true-cfg"
             } else {
                 "false-cfg"
             },
-            &wire,
-        )?;
-        let result = (|| {
-            let interpreter = repository_python();
-            let inspector = progress_inspector();
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &interpreter,
-                    &inspector,
-                    &progress,
+            &projected,
+            &lowered,
+            |interpreter, inspector, progress| {
+                reject_literal_checkpoint_mutation(
                     &projected,
-                ),
-                Ok(lowered.clone())
-            );
-            let mut switched = projected.clone();
-            let InputInstruction::ConstantInteger { little_endian, .. } =
-                &mut switched.functions[0].blocks[0].instructions[1]
-            else {
-                return Err(String::from("missing branch literal"));
-            };
-            little_endian[0] ^= 1;
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &interpreter,
-                    &inspector,
-                    &progress,
-                    &switched,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch)
-            );
-            Ok(())
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean Boolean CFG progress: {error}"));
-        result?;
-        cleanup?;
+                    (interpreter, inspector, progress),
+                )?;
+                Ok(())
+            },
+        )?;
     }
     Ok(())
 }
@@ -23084,17 +23275,23 @@ fn literal_comparison_branch_module(
     right: u32,
     operation: CompareOp,
     unsigned: bool,
-) -> Module {
-    let base = constant_branch_byte_io_module(false, false);
-    let original = &base.functions()[0];
+) -> Result<Module, String> {
+    let base = constant_branch_byte_io_module(false, false)?;
+    let original = base.functions().first().ok_or("missing source function")?;
     let mut blocks = original.blocks().to_vec();
-    let entry = &blocks[0];
+    let entry = blocks.first().ok_or("missing source block")?;
     let operand_type = if unsigned {
         TypeId::new(4)
     } else {
         TypeId::new(1)
     };
-    let mut instructions = vec![entry.instructions()[0].clone()];
+    let mut instructions = vec![
+        entry
+            .instructions()
+            .first()
+            .ok_or("missing source instruction")?
+            .clone(),
+    ];
     for (result, bits) in [(1, left), (2, right)] {
         instructions.push(LocatedInstruction::new(
             Instruction::ConstantInteger {
@@ -23115,60 +23312,16 @@ fn literal_comparison_branch_module(
         },
         fixture_span(1, 2),
     ));
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: Terminator::Branch {
-            condition: ValueId::new(3),
-            false_target: BlockId::new(1),
-            true_target: BlockId::new(2),
-        },
-        terminator_span: entry.terminator_span(),
-    });
-    let exit = &blocks[3];
-    blocks[3] = BasicBlock::new(BasicBlockSpec {
-        id: exit.id(),
-        instructions: vec![LocatedInstruction::new(
-            Instruction::ConstantInteger {
-                constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
-                result: ValueId::new(4),
-                type_id: TypeId::new(1),
-            },
-            fixture_span(4, 5),
-        )],
-        phis: Vec::new(),
-        span: exit.span(),
-        terminator: Terminator::Return {
-            value: Some(ValueId::new(4)),
-        },
-        terminator_span: exit.terminator_span(),
-    });
-    let function = Function::new(FunctionSpec {
-        blocks,
-        entry: original.entry(),
-        id: original.id(),
-        name: String::from(original.name()),
-        parameters: original.parameters().to_vec(),
-        signature: original.signature(),
-        span: original.span(),
-    });
+    let branch = fixture_branch_entry(entry, instructions, 3);
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
+    let exit = blocks.get(3).ok_or("missing source block")?;
+    let returned = fixture_constant_exit(exit, 4);
+    *blocks.get_mut(3).ok_or("missing mutable source block")? = returned;
     let mut types = base.types().to_vec();
     if unsigned {
         types.push(TypeEntry::new(TypeId::new(4), TypeDef::U32));
     }
-    Module::new(ModuleSpec {
-        abi_id: String::from(base.abi_id()),
-        format_version: base.format_version(),
-        functions: vec![function],
-        globals: base.globals().to_vec(),
-        proof_obligations: base.proof_obligations().to_vec(),
-        source_id: String::from(base.source_id()),
-        source_sha256: *base.source_sha256(),
-        target_profile: String::from(base.target_profile()),
-        types,
-    })
+    Ok(rebuild_cfg_fixture(&base, original, blocks, types))
 }
 
 #[test]
@@ -23182,97 +23335,65 @@ fn proven_integer_comparison_selects_a_static_branch() -> Result<(), String> {
         (0xffff_ffff, 0, CompareOp::LessSignedEqual, false, true),
     ] {
         let source =
-            literal_comparison_branch_module(left, right, operation, unsigned);
-        validate_module(&source)
-            .map_err(|error| format!("admit static comparison: {error:?}"))?;
-        let typed_wire = canonical_bytes(&source)
-            .map_err(|error| format!("encode static comparison: {error:?}"))?;
-        let restored = canonical_module(&typed_wire)
-            .map_err(|error| format!("decode static comparison: {error:?}"))?;
-        assert_eq!(restored, source);
-        let projection = project_typed_ir(&restored)?;
+            literal_comparison_branch_module(left, right, operation, unsigned)?;
+        let projection =
+            canonical_cfg_projection(&source, "static comparison")?;
         let lowered = lower_typed_ir(&projection)
             .map_err(|error| format!("lower static comparison: {error:?}"))?;
-        let ops = &lowered.functions[0].operations;
-        assert_eq!(
-            ops.iter()
-                .filter(|op| matches!(op, TernaryOperation::ByteInput { .. }))
-                .count(),
-            1
-        );
-        assert_eq!(
-            ops.iter()
-                .filter(|op| matches!(op, TernaryOperation::ByteOutput { .. }))
-                .count(),
-            if selected {
-                2
-            } else {
-                1
-            }
-        );
-        let wire = canonical_ternary_bytes(&lowered)
-            .map_err(|error| format!("encode static selection: {error:?}"))?;
-        assert_eq!(canonical_ternary_program(&wire), Ok(lowered.clone()));
+        let ops = lowered
+            .functions
+            .first()
+            .ok_or("missing lowered function")?
+            .operations
+            .as_slice();
+        assert_selected_byte_effects(ops, selected)?;
         let label = format!("literal-comparison-{left:x}-{right:x}-{unsigned}");
-        let (progress, directory) =
-            publish_ternary_progress_fixture(&label, &wire)?;
-        let checked = (|| {
-            let interpreter = repository_python();
-            let inspector = progress_inspector();
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &interpreter,
-                    &inspector,
-                    &progress,
+        with_source_checkpoint(
+            &label,
+            &projection,
+            &lowered,
+            |interpreter, inspector, progress| {
+                reject_literal_checkpoint_mutation(
                     &projection,
-                ),
-                Ok(lowered.clone()),
-            );
-            let mut changed = projection.clone();
-            let InputInstruction::ConstantInteger { little_endian, .. } =
-                &mut changed.functions[0].blocks[0].instructions[1]
-            else {
-                return Err(String::from("missing literal comparison operand"));
-            };
-            little_endian[0] ^= 1;
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &interpreter,
-                    &inspector,
-                    &progress,
-                    &changed,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch),
-            );
-            let mut guest_condition = projection.clone();
-            let condition =
-                &mut guest_condition.functions[0].blocks[0].instructions[3];
-            match condition {
-                InputInstruction::CompareEqual { left, .. }
-                | InputInstruction::CompareNotEqual { left, .. }
-                | InputInstruction::CompareOrdered { left, .. } => *left = 0,
-                _ => return Err(String::from("missing comparison")),
-            }
-            assert_eq!(
-                lower_typed_ir(&guest_condition),
-                Err(TernaryLoweringError::UnsupportedTerminator),
-            );
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &interpreter,
-                    &inspector,
-                    &progress,
-                    &guest_condition,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch),
-            );
-            Ok(())
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean literal comparison: {error}"));
-        checked?;
-        cleanup?;
+                    (interpreter, inspector, progress),
+                )?;
+                reject_guest_comparison_checkpoint(
+                    &projection,
+                    (interpreter, inspector, progress),
+                )
+            },
+        )?;
     }
+    Ok(())
+}
+
+fn reject_guest_comparison_checkpoint(
+    projection: &TypedIrInput,
+    paths: (&Path, &Path, &Path),
+) -> Result<(), String> {
+    let (interpreter, inspector, progress) = paths;
+    let mut guest_condition = projection.clone();
+    let condition = projected_instruction_mut(&mut guest_condition, 3)?;
+    let (InputInstruction::CompareEqual { left: operand, .. }
+    | InputInstruction::CompareNotEqual { left: operand, .. }
+    | InputInstruction::CompareOrdered { left: operand, .. }) = condition
+    else {
+        return Err(String::from("missing comparison"));
+    };
+    *operand = 0;
+    require_fixture_eq!(
+        lower_typed_ir(&guest_condition),
+        Err(TernaryLoweringError::UnsupportedTerminator),
+    )?;
+    require_fixture_eq!(
+        resume_ternary_from_progress_for_source(
+            interpreter,
+            inspector,
+            progress,
+            &guest_condition,
+        ),
+        Err(TernaryProgressCheckpointError::IdentityMismatch),
+    )?;
     Ok(())
 }
 
@@ -23283,16 +23404,16 @@ fn literal_word_alu_branch_module(
     right: u32,
     operation: BinaryOp,
     unsigned: bool,
-) -> Module {
+) -> Result<Module, String> {
     let base = literal_comparison_branch_module(
         left,
         right,
         CompareOp::NotEqual,
         unsigned,
-    );
-    let original = &base.functions()[0];
+    )?;
+    let original = base.functions().first().ok_or("missing source function")?;
     let mut blocks = original.blocks().to_vec();
-    let entry = &blocks[0];
+    let entry = blocks.first().ok_or("missing source block")?;
     let mut instructions = entry.instructions().to_vec();
     instructions.insert(
         3,
@@ -23311,7 +23432,9 @@ fn literal_word_alu_branch_module(
             fixture_span(1, 2),
         ),
     );
-    instructions[4] = LocatedInstruction::new(
+    *instructions
+        .get_mut(4)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
         Instruction::Compare {
             left: ValueId::new(3),
             operation: CompareOp::NotEqual,
@@ -23321,63 +23444,24 @@ fn literal_word_alu_branch_module(
         },
         fixture_span(1, 2),
     );
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: Terminator::Branch {
-            condition: ValueId::new(4),
-            false_target: BlockId::new(1),
-            true_target: BlockId::new(2),
-        },
-        terminator_span: entry.terminator_span(),
-    });
-    let join = &blocks[3];
-    blocks[3] = BasicBlock::new(BasicBlockSpec {
-        id: join.id(),
-        instructions: vec![LocatedInstruction::new(
-            Instruction::ConstantInteger {
-                constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
-                result: ValueId::new(5),
-                type_id: TypeId::new(1),
-            },
-            fixture_span(4, 5),
-        )],
-        phis: Vec::new(),
-        span: join.span(),
-        terminator: Terminator::Return {
-            value: Some(ValueId::new(5)),
-        },
-        terminator_span: join.terminator_span(),
-    });
-    let function = Function::new(FunctionSpec {
+    let branch = fixture_branch_entry(entry, instructions, 4);
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
+    let join = blocks.get(3).ok_or("missing source block")?;
+    let returned = fixture_constant_exit(join, 5);
+    *blocks.get_mut(3).ok_or("missing mutable source block")? = returned;
+    Ok(rebuild_cfg_fixture(
+        &base,
+        original,
         blocks,
-        entry: original.entry(),
-        id: original.id(),
-        name: String::from(original.name()),
-        parameters: original.parameters().to_vec(),
-        signature: original.signature(),
-        span: original.span(),
-    });
-    Module::new(ModuleSpec {
-        abi_id: String::from(base.abi_id()),
-        format_version: base.format_version(),
-        functions: vec![function],
-        globals: base.globals().to_vec(),
-        proof_obligations: base.proof_obligations().to_vec(),
-        source_id: String::from(base.source_id()),
-        source_sha256: *base.source_sha256(),
-        target_profile: String::from(base.target_profile()),
-        types: base.types().to_vec(),
-    })
+        base.types().to_vec(),
+    ))
 }
 
 fn literal_unsigned_alu_branch_module(
     left: u32,
     right: u32,
     operation: BinaryOp,
-) -> Module {
+) -> Result<Module, String> {
     literal_word_alu_branch_module(left, right, operation, true)
 }
 
@@ -23398,35 +23482,19 @@ fn proven_unsigned_alu_chain_selects_branch_without_erasing_guest_alu()
         (u32::MAX, 2, BinaryOp::Multiply, true),
         (1, 2, BinaryOp::Multiply, false),
     ] {
-        let source = literal_unsigned_alu_branch_module(left, right, operation);
-        validate_module(&source)
-            .map_err(|error| format!("admit literal ALU: {error:?}"))?;
-        let wire = canonical_bytes(&source)
-            .map_err(|error| format!("encode literal ALU: {error:?}"))?;
-        let restored = canonical_module(&wire)
-            .map_err(|error| format!("restore literal ALU: {error:?}"))?;
-        assert_eq!(restored, source);
-        let projection = project_typed_ir(&restored)?;
+        let source =
+            literal_unsigned_alu_branch_module(left, right, operation)?;
+        let projection = canonical_cfg_projection(&source, "literal ALU")?;
         let target = lower_typed_ir(&projection)
             .map_err(|error| format!("lower {operation:?}: {error:?}"))?;
-        let ops = &target.functions[0].operations;
-        assert_eq!(
-            ops.iter()
-                .filter(|op| matches!(op, TernaryOperation::ByteInput { .. }))
-                .count(),
-            1,
-        );
-        assert_eq!(
-            ops.iter()
-                .filter(|op| matches!(op, TernaryOperation::ByteOutput { .. }))
-                .count(),
-            if chosen {
-                2
-            } else {
-                1
-            },
-        );
-        assert_eq!(
+        let ops = target
+            .functions
+            .first()
+            .ok_or("missing lowered function")?
+            .operations
+            .as_slice();
+        assert_selected_byte_effects(ops, chosen)?;
+        require_fixture_eq!(
             ops.iter()
                 .filter(|op| {
                     matches!(
@@ -23441,79 +23509,66 @@ fn proven_unsigned_alu_chain_selects_branch_without_erasing_guest_alu()
                 })
                 .count(),
             1,
-        );
-        let target_wire = canonical_ternary_bytes(&target)
-            .map_err(|error| format!("encode literal ALU target: {error:?}"))?;
-        assert_eq!(canonical_ternary_program(&target_wire), Ok(target.clone()));
+        )?;
         let label = format!("unsigned-alu-{left:x}-{right:x}-{operation:?}");
-        let (progress, directory) =
-            publish_ternary_progress_fixture(&label, &target_wire)?;
-        let checked = (|| {
-            let interpreter = repository_python();
-            let inspector = progress_inspector();
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &interpreter,
-                    &inspector,
-                    &progress,
+        with_source_checkpoint(
+            &label,
+            &projection,
+            &target,
+            |interpreter, inspector, progress| {
+                reject_literal_checkpoint_mutation(
                     &projection,
-                ),
-                Ok(target.clone()),
-            );
-            let mut forged = projection.clone();
-            let InputInstruction::ConstantInteger { little_endian, .. } =
-                &mut forged.functions[0].blocks[0].instructions[1]
-            else {
-                return Err(String::from("missing unsigned ALU literal"));
-            };
-            little_endian[0] ^= 1;
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &interpreter,
-                    &inspector,
-                    &progress,
-                    &forged,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch),
-            );
-            let mut dynamic = projection.clone();
-            dynamic.functions[0].blocks[0].instructions[1] =
-                InputInstruction::ZeroExtendInteger {
-                    result: 1,
-                    span: input_span(fixture_span(1, 2)),
-                    type_kind: InputScalarType::U32,
-                    value: 0, // A valid U32 value, but derived from guest I/O.
-                };
-            // No absorption proof may turn this nonconstant guest word
-            // into a known result. In particular, AND/multiply by zero and
-            // OR with all ones *are* statically known, so replace the right
-            // literal with an exact non-absorbing operand for this refusal.
-            let InputInstruction::ConstantInteger { little_endian, .. } =
-                &mut dynamic.functions[0].blocks[0].instructions[2]
-            else {
-                return Err(String::from("missing dynamic ALU right literal"));
-            };
-            *little_endian = 0x1234_5678u32.to_le_bytes().to_vec();
-            assert_eq!(
-                lower_typed_ir(&dynamic),
-                Err(TernaryLoweringError::UnsupportedTerminator),
-            );
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &interpreter,
-                    &inspector,
-                    &progress,
-                    &dynamic,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch),
-            );
-            Ok(())
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean unsigned ALU: {error}"));
-        checked?;
-        cleanup?;
+                    (interpreter, inspector, progress),
+                )?;
+                reject_guest_alu_checkpoint(
+                    &projection,
+                    (interpreter, inspector, progress),
+                )
+            },
+        )?;
     }
+    Ok(())
+}
+
+fn reject_guest_alu_checkpoint(
+    projection: &TypedIrInput,
+    paths: (&Path, &Path, &Path),
+) -> Result<(), String> {
+    let (interpreter, inspector, progress) = paths;
+    let mut dynamic = projection.clone();
+    *projected_instruction_mut(&mut dynamic, 1)? =
+        InputInstruction::ZeroExtendInteger {
+            result: 1,
+            span: input_span(fixture_span(1, 2)),
+            type_kind: InputScalarType::U32,
+            value: 0, /* A valid U32 value, but derived from
+                       * guest I/O. */
+        };
+    // No absorption proof may turn this nonconstant guest word
+    // into a known result. In particular, AND/multiply by zero and
+    // OR with all ones *are* statically known, so replace the right
+    // literal with an exact non-absorbing operand for this refusal.
+    let InputInstruction::ConstantInteger {
+        little_endian: dynamic_right,
+        ..
+    } = projected_instruction_mut(&mut dynamic, 2)?
+    else {
+        return Err(String::from("missing dynamic ALU right literal"));
+    };
+    *dynamic_right = 0x1234_5678u32.to_le_bytes().to_vec();
+    require_fixture_eq!(
+        lower_typed_ir(&dynamic),
+        Err(TernaryLoweringError::UnsupportedTerminator),
+    )?;
+    require_fixture_eq!(
+        resume_ternary_from_progress_for_source(
+            interpreter,
+            inspector,
+            progress,
+            &dynamic,
+        ),
+        Err(TernaryProgressCheckpointError::IdentityMismatch),
+    )?;
     Ok(())
 }
 
@@ -23534,34 +23589,20 @@ fn proven_unsigned_divrem_shift_selects_only_defined_literal_branches()
         (8, 2, BinaryOp::ShiftRightLogical, false),
         (u32::MAX, 31, BinaryOp::ShiftRightLogical, true),
     ] {
-        let source = literal_unsigned_alu_branch_module(left, right, operation);
-        validate_module(&source)
-            .map_err(|error| format!("admit defined arithmetic: {error:?}"))?;
-        let encoded = canonical_bytes(&source)
-            .map_err(|error| format!("encode defined arithmetic: {error:?}"))?;
-        assert_eq!(canonical_module(&encoded), Ok(source.clone()));
-        let projection = project_typed_ir(&source)?;
+        let source =
+            literal_unsigned_alu_branch_module(left, right, operation)?;
+        let projection =
+            canonical_cfg_projection(&source, "defined arithmetic")?;
         let target = lower_typed_ir(&projection)
             .map_err(|error| format!("lower {operation:?}: {error:?}"))?;
-        let ops = &target.functions[0].operations;
-        assert_eq!(
-            ops.iter()
-                .filter(|op| matches!(op, TernaryOperation::ByteInput { .. }))
-                .count(),
-            1,
-        );
-        assert_eq!(
-            ops.iter()
-                .filter(|op| matches!(op, TernaryOperation::ByteOutput { .. }))
-                .count(),
-            if chosen {
-                2
-            } else {
-                1
-            },
-            "{left:x} {operation:?} {right:x}",
-        );
-        assert_eq!(
+        let ops = target
+            .functions
+            .first()
+            .ok_or("missing lowered function")?
+            .operations
+            .as_slice();
+        assert_selected_byte_effects(ops, chosen)?;
+        require_fixture_eq!(
             ops.iter()
                 .filter(|op| matches!(
                     op,
@@ -23572,49 +23613,26 @@ fn proven_unsigned_divrem_shift_selects_only_defined_literal_branches()
                 ))
                 .count(),
             1,
-        );
-        let target_wire =
-            canonical_ternary_bytes(&target).map_err(|error| {
-                format!("encode unsigned arithmetic: {error:?}")
-            })?;
-        assert_eq!(canonical_ternary_program(&target_wire), Ok(target.clone()));
+        )?;
         let label =
             format!("unsigned-defined-{left:x}-{right:x}-{operation:?}");
-        let (progress, directory) =
-            publish_ternary_progress_fixture(&label, &target_wire)?;
-        let checked = (|| {
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &repository_python(),
-                    &progress_inspector(),
-                    &progress,
+        with_source_checkpoint(
+            &label,
+            &projection,
+            &target,
+            |interpreter, inspector, progress| {
+                reject_literal_checkpoint_mutation(
                     &projection,
-                ),
-                Ok(target.clone()),
-            );
-            let mut changed = projection.clone();
-            let InputInstruction::ConstantInteger { little_endian, .. } =
-                &mut changed.functions[0].blocks[0].instructions[1]
-            else {
-                return Err(String::from("missing defined arithmetic literal"));
-            };
-            little_endian[0] ^= 1;
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &repository_python(),
-                    &progress_inspector(),
-                    &progress,
-                    &changed,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch),
-            );
-            Ok(())
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean arithmetic case: {error}"));
-        checked?;
-        cleanup?;
+                    (interpreter, inspector, progress),
+                )?;
+                Ok(())
+            },
+        )?;
     }
+    reject_undefined_unsigned_alu()
+}
+
+fn reject_undefined_unsigned_alu() -> Result<(), String> {
     for (left, right, operation) in [
         (5, 0, BinaryOp::DivideUnsigned),
         (5, 0, BinaryOp::RemainderUnsigned),
@@ -23622,20 +23640,38 @@ fn proven_unsigned_divrem_shift_selects_only_defined_literal_branches()
         (1, 33, BinaryOp::ShiftRightLogical),
         (u32::MAX, u32::MAX, BinaryOp::ShiftRightLogical),
     ] {
-        let source = literal_unsigned_alu_branch_module(left, right, operation);
+        let source =
+            literal_unsigned_alu_branch_module(left, right, operation)?;
         let projection = project_typed_ir(&source)?;
-        assert_eq!(
+        require_fixture_eq!(
             lower_typed_ir(&projection),
             Err(TernaryLoweringError::UnsupportedTerminator),
             "invalid C operation {left:x} {operation:?} {right:x}",
-        );
+        )?;
     }
     Ok(())
 }
 
 // Interpret C signed constants by their exact two's-complement word bits.
-fn signed_alu_bits(value: i32) -> u32 {
+const fn signed_alu_bits(value: i32) -> u32 {
     u32::from_le_bytes(value.to_le_bytes())
+}
+
+fn mutate_signed_alu_literal(forged: &mut TypedIrInput) -> Result<(), String> {
+    let instruction = forged
+        .functions
+        .first_mut()
+        .and_then(|function| function.blocks.first_mut())
+        .and_then(|block| block.instructions.get_mut(1))
+        .ok_or("missing signed ALU instruction")?;
+    let InputInstruction::ConstantInteger { little_endian, .. } = instruction
+    else {
+        return Err(String::from("missing signed ALU literal"));
+    };
+    *little_endian
+        .first_mut()
+        .ok_or("missing signed literal byte")? ^= 1;
+    Ok(())
 }
 
 #[test]
@@ -23667,75 +23703,74 @@ fn proven_signed_alu_selects_only_defined_literal_branches()
         ),
     ] {
         let source =
-            literal_word_alu_branch_module(left, right, operation, false);
-        validate_module(&source)
-            .map_err(|error| format!("admit signed ALU: {error:?}"))?;
-        let encoded = canonical_bytes(&source)
-            .map_err(|error| format!("encode signed ALU: {error:?}"))?;
-        assert_eq!(canonical_module(&encoded), Ok(source.clone()));
-        let projection = project_typed_ir(&source)?;
+            literal_word_alu_branch_module(left, right, operation, false)?;
+        let projection = canonical_cfg_projection(&source, "signed ALU")?;
         let target = lower_typed_ir(&projection)
             .map_err(|error| format!("lower {operation:?}: {error:?}"))?;
-        let ops = &target.functions[0].operations;
-        assert_eq!(
-            ops.iter()
-                .filter(|op| matches!(op, TernaryOperation::ByteInput { .. }))
-                .count(),
-            1,
-        );
-        assert_eq!(
-            ops.iter()
-                .filter(|op| matches!(op, TernaryOperation::ByteOutput { .. }))
-                .count(),
-            if chosen {
-                2
-            } else {
-                1
-            },
-            "{left:x} {operation:?} {right:x}",
-        );
+        let ops = target
+            .functions
+            .first()
+            .ok_or("missing lowered function")?
+            .operations
+            .as_slice();
+        assert_selected_byte_effects(ops, chosen)?;
         let target_wire = canonical_ternary_bytes(&target)
             .map_err(|error| format!("encode signed target: {error:?}"))?;
-        assert_eq!(canonical_ternary_program(&target_wire), Ok(target.clone()));
+        require_fixture_eq!(
+            canonical_ternary_program(&target_wire),
+            Ok(target.clone())
+        )?;
         if operation == BinaryOp::DivideSigned && chosen {
-            let (progress, directory) = publish_ternary_progress_fixture(
-                "signed-defined-division",
+            verify_signed_division_checkpoint(
+                &projection,
+                &target,
                 &target_wire,
             )?;
-            let checked = (|| {
-                assert_eq!(
-                    resume_ternary_from_progress_for_source(
-                        &repository_python(),
-                        &progress_inspector(),
-                        &progress,
-                        &projection,
-                    ),
-                    Ok(target.clone()),
-                );
-                let mut forged = projection.clone();
-                let InputInstruction::ConstantInteger { little_endian, .. } =
-                    &mut forged.functions[0].blocks[0].instructions[1]
-                else {
-                    return Err(String::from("missing signed ALU literal"));
-                };
-                little_endian[0] ^= 1;
-                assert_eq!(
-                    resume_ternary_from_progress_for_source(
-                        &repository_python(),
-                        &progress_inspector(),
-                        &progress,
-                        &forged,
-                    ),
-                    Err(TernaryProgressCheckpointError::IdentityMismatch),
-                );
-                Ok(())
-            })();
-            let cleanup = remove_dir_all(&directory)
-                .map_err(|error| format!("clean signed progress: {error}"));
-            checked?;
-            cleanup?;
         }
     }
+    reject_undefined_signed_alu()
+}
+
+fn verify_signed_division_checkpoint(
+    projection: &TypedIrInput,
+    target: &ternary_lowering::TernaryProgram,
+    target_wire: &[u8],
+) -> Result<(), String> {
+    let (progress, directory) = publish_ternary_progress_fixture(
+        "signed-defined-division",
+        target_wire,
+    )?;
+    let checked: Result<(), String> = (|| {
+        require_fixture_eq!(
+            resume_ternary_from_progress_for_source(
+                &repository_python(),
+                &progress_inspector(),
+                &progress,
+                projection,
+            ),
+            Ok(target.clone()),
+        )?;
+        let mut forged = projection.clone();
+        mutate_signed_alu_literal(&mut forged)?;
+        require_fixture_eq!(
+            resume_ternary_from_progress_for_source(
+                &repository_python(),
+                &progress_inspector(),
+                &progress,
+                &forged,
+            ),
+            Err(TernaryProgressCheckpointError::IdentityMismatch),
+        )?;
+        Ok(())
+    })();
+    let cleanup = remove_dir_all(&directory)
+        .map_err(|error| format!("clean signed progress: {error}"));
+    checked?;
+    cleanup?;
+    Ok(())
+}
+
+fn reject_undefined_signed_alu() -> Result<(), String> {
     for (left, right, operation) in [
         (signed_alu_bits(i32::MAX), 1, BinaryOp::Add),
         (signed_alu_bits(i32::MIN), 1, BinaryOp::Subtract),
@@ -23761,75 +23796,32 @@ fn proven_signed_alu_selects_only_defined_literal_branches()
         (8, 32, BinaryOp::ShiftRightArithmetic),
     ] {
         let source =
-            literal_word_alu_branch_module(left, right, operation, false);
+            literal_word_alu_branch_module(left, right, operation, false)?;
         let projection = project_typed_ir(&source)?;
-        assert_eq!(
+        require_fixture_eq!(
             lower_typed_ir(&projection),
             Err(TernaryLoweringError::UnsupportedTerminator),
             "undefined signed operation {left:x} {operation:?} {right:x}",
-        );
+        )?;
     }
     Ok(())
 }
 #[test]
 fn proven_boolean_cfg_refuses_dynamic_conditions_and_hidden_bad_edges()
 -> Result<(), String> {
-    let dynamic = constant_branch_byte_io_module(true, true);
+    let dynamic = constant_branch_byte_io_module(true, true)?;
     validate_module(&dynamic)
         .map_err(|error| format!("admit dynamic Boolean CFG: {error:?}"))?;
     let dynamic_projection = project_typed_ir(&dynamic)?;
-    assert_eq!(
+    require_fixture_eq!(
         lower_typed_ir(&dynamic_projection),
         Err(TernaryLoweringError::UnsupportedTerminator)
-    );
+    )?;
     let baseline =
-        project_typed_ir(&constant_branch_byte_io_module(true, false))?;
+        project_typed_ir(&constant_branch_byte_io_module(true, false)?)?;
     for mutation in 0u8..7 {
         let mut changed = baseline.clone();
-        let blocks = &mut changed.functions[0].blocks;
-        match mutation {
-            0 => {
-                let InputTerminator::Branch { false_target, .. } =
-                    &mut blocks[0].terminator
-                else {
-                    return Err(String::from("missing conditional"));
-                };
-                *false_target = 2;
-            },
-            1 => {
-                let InputTerminator::Branch { true_target, .. } =
-                    &mut blocks[0].terminator
-                else {
-                    return Err(String::from("missing conditional"));
-                };
-                *true_target = 99;
-            },
-            2 => {
-                blocks[1].terminator = InputTerminator::Jump {
-                    span: input_span(fixture_span(3, 4)),
-                    target: 1,
-                }
-            },
-            3 => blocks[1].phi_count = 1,
-            4 => {
-                let InputTerminator::Branch { condition, .. } =
-                    &mut blocks[0].terminator
-                else {
-                    return Err(String::from("missing conditional"));
-                };
-                *condition = 0;
-            },
-            5 => {
-                let InputInstruction::ConstantInteger { little_endian, .. } =
-                    &mut blocks[0].instructions[1]
-                else {
-                    return Err(String::from("missing constant"));
-                };
-                little_endian[0] = 2;
-            },
-            6 => blocks[3].id = 10,
-            _ => return Err(String::from("unknown forged CFG")),
-        }
+        mutate_static_branch_fixture(&mut changed, mutation)?;
         if lower_typed_ir(&changed).is_ok() {
             return Err(format!("forged static branch {mutation} was lowered"));
         }
@@ -23837,62 +23829,113 @@ fn proven_boolean_cfg_refuses_dynamic_conditions_and_hidden_bad_edges()
     Ok(())
 }
 
+fn mutate_static_branch_fixture(
+    changed: &mut TypedIrInput,
+    mutation: u8,
+) -> Result<(), String> {
+    let blocks = &mut changed
+        .functions
+        .first_mut()
+        .ok_or("missing projected function")?
+        .blocks;
+    match mutation {
+        0 | 1 | 4 => {
+            let InputTerminator::Branch {
+                false_target,
+                true_target,
+                condition,
+                ..
+            } = &mut blocks
+                .get_mut(0)
+                .ok_or("missing projected block")?
+                .terminator
+            else {
+                return Err(String::from("missing conditional"));
+            };
+            match mutation {
+                0 => *false_target = 2,
+                1 => *true_target = 99,
+                4 => *condition = 0,
+                _ => return Err(String::from("unknown branch mutation")),
+            }
+        },
+        2 => {
+            blocks
+                .get_mut(1)
+                .ok_or("missing projected block")?
+                .terminator = InputTerminator::Jump {
+                span: input_span(fixture_span(3, 4)),
+                target: 1,
+            }
+        },
+        3 => {
+            blocks
+                .get_mut(1)
+                .ok_or("missing projected block")?
+                .phi_count = 1;
+        },
+        5 => {
+            let InputInstruction::ConstantInteger { little_endian, .. } =
+                blocks
+                    .get_mut(0)
+                    .and_then(|block| block.instructions.get_mut(1))
+                    .ok_or("missing projected instruction")?
+            else {
+                return Err(String::from("missing constant"));
+            };
+            *little_endian.first_mut().ok_or("missing literal byte")? = 2;
+        },
+        6 => blocks.get_mut(3).ok_or("missing projected block")?.id = 10,
+        _ => return Err(String::from("unknown forged CFG")),
+    }
+    Ok(())
+}
+
 fn convergent_runtime_branch_byte_io_module() -> Result<Module, String> {
     // Both control edges agree. The Boolean still depends on guest input,
     // but no guest decision is needed to choose the output block.
-    let source = constant_branch_byte_io_module(true, true);
-    let old = &source.functions()[0];
-    let entry = &old.blocks()[0];
-    let output = &old.blocks()[1];
-    let exit = &old.blocks()[3];
+    let source = constant_branch_byte_io_module(true, true)?;
+    let old = source
+        .functions()
+        .first()
+        .ok_or("missing source function")?;
+    let original_entry = old.blocks().first().ok_or("missing source block")?;
+    let original_output = old.blocks().get(1).ok_or("missing source block")?;
+    let original_exit = old.blocks().get(3).ok_or("missing source block")?;
     let entry = BasicBlock::new(BasicBlockSpec {
         id: BlockId::new(0),
-        instructions: entry.instructions().to_vec(),
+        instructions: original_entry.instructions().to_vec(),
         phis: Vec::new(),
-        span: entry.span(),
+        span: original_entry.span(),
         terminator: Terminator::Branch {
             condition: ValueId::new(1),
             false_target: BlockId::new(1),
             true_target: BlockId::new(1),
         },
-        terminator_span: entry.terminator_span(),
+        terminator_span: original_entry.terminator_span(),
     });
     let output = BasicBlock::new(BasicBlockSpec {
         id: BlockId::new(1),
-        instructions: output.instructions().to_vec(),
+        instructions: original_output.instructions().to_vec(),
         phis: Vec::new(),
-        span: output.span(),
+        span: original_output.span(),
         terminator: Terminator::Jump { target: BlockId::new(2) },
-        terminator_span: output.terminator_span(),
+        terminator_span: original_output.terminator_span(),
     });
     let exit = BasicBlock::new(BasicBlockSpec {
         id: BlockId::new(2),
-        instructions: exit.instructions().to_vec(),
+        instructions: original_exit.instructions().to_vec(),
         phis: Vec::new(),
-        span: exit.span(),
-        terminator: exit.terminator().clone(),
-        terminator_span: exit.terminator_span(),
+        span: original_exit.span(),
+        terminator: original_exit.terminator().clone(),
+        terminator_span: original_exit.terminator_span(),
     });
-    let function = Function::new(FunctionSpec {
-        blocks: vec![entry, output, exit],
-        entry: old.entry(),
-        id: old.id(),
-        name: String::from(old.name()),
-        parameters: old.parameters().to_vec(),
-        signature: old.signature(),
-        span: old.span(),
-    });
-    let module = Module::new(ModuleSpec {
-        abi_id: String::from(source.abi_id()),
-        format_version: source.format_version(),
-        functions: vec![function],
-        globals: source.globals().to_vec(),
-        proof_obligations: source.proof_obligations().to_vec(),
-        source_id: String::from(source.source_id()),
-        source_sha256: *source.source_sha256(),
-        target_profile: String::from(source.target_profile()),
-        types: source.types().to_vec(),
-    });
+    let module = rebuild_cfg_fixture(
+        &source,
+        old,
+        vec![entry, output, exit],
+        source.types().to_vec(),
+    );
     validate_module(&module)
         .map_err(|error| format!("validate convergent CFG: {error:?}"))?;
     let bytes = canonical_bytes(&module)
@@ -23946,72 +23989,66 @@ fn convergent_runtime_branch_needs_no_guest_control_decision()
     {
         return Err(String::from("runtime guest Boolean cast was dropped"));
     }
-    let wire = canonical_ternary_bytes(&lowered)
-        .map_err(|error| format!("encode convergent target: {error:?}"))?;
-    if canonical_ternary_program(&wire) != Ok(lowered.clone()) {
-        return Err(String::from("convergent target checkpoint drifted"));
-    }
-    let (progress, directory) =
-        publish_ternary_progress_fixture("convergent-runtime-cfg", &wire)?;
-    let result = (|| {
-        let interpreter = repository_python();
-        let inspector = progress_inspector();
-        if resume_ternary_from_progress_for_source(
-            &interpreter,
-            &inspector,
-            &progress,
-            &projection,
-        ) != Ok(lowered.clone())
+    with_source_checkpoint(
+        "convergent-runtime-cfg",
+        &projection,
+        &lowered,
+        |interpreter, inspector, progress| {
+            reject_convergent_runtime_checkpoint(
+                &projection,
+                (interpreter, inspector, progress),
+            )
+        },
+    )
+}
+
+fn reject_convergent_runtime_checkpoint(
+    projection: &TypedIrInput,
+    paths: (&Path, &Path, &Path),
+) -> Result<(), String> {
+    let (interpreter, inspector, progress) = paths;
+    for case in 0u8..3 {
+        let mut changed = projection.clone();
+        let function = changed
+            .functions
+            .first_mut()
+            .ok_or_else(|| String::from("missing changed function"))?;
+        let block = function
+            .blocks
+            .first_mut()
+            .ok_or_else(|| String::from("missing changed entry"))?;
+        let InputTerminator::Branch {
+            condition, true_target, ..
+        } = &mut block.terminator
+        else {
+            return Err(String::from("missing runtime branch"));
+        };
+        match case {
+            0 => *condition = 0,   // Guest byte, not a typed Boolean.
+            1 => *condition = 55,  // Undefined Boolean SSA.
+            2 => *true_target = 2, // Distinct runtime successor.
+            _ => return Err(String::from("invalid branch mutation")),
+        }
+        if lower_typed_ir(&changed)
+            != Err(TernaryLoweringError::UnsupportedTerminator)
         {
-            return Err(String::from("convergent source checkpoint mismatch"));
+            return Err(format!("unsafe runtime branch {case} lowered"));
         }
-        for case in 0u8..3 {
-            let mut changed = projection.clone();
-            let function = changed
-                .functions
-                .first_mut()
-                .ok_or_else(|| String::from("missing changed function"))?;
-            let block = function
-                .blocks
-                .first_mut()
-                .ok_or_else(|| String::from("missing changed entry"))?;
-            let InputTerminator::Branch {
-                condition, true_target, ..
-            } = &mut block.terminator
-            else {
-                return Err(String::from("missing runtime branch"));
-            };
-            match case {
-                0 => *condition = 0,   // Guest byte, not a typed Boolean.
-                1 => *condition = 55,  // Undefined Boolean SSA.
-                2 => *true_target = 2, // Distinct runtime successor.
-                _ => return Err(String::from("invalid branch mutation")),
-            }
-            if lower_typed_ir(&changed)
-                != Err(TernaryLoweringError::UnsupportedTerminator)
-            {
-                return Err(format!("unsafe runtime branch {case} lowered"));
-            }
-            if resume_ternary_from_progress_for_source(
-                &interpreter,
-                &inspector,
-                &progress,
-                &changed,
-            ) != Err(TernaryProgressCheckpointError::IdentityMismatch)
-            {
-                return Err(format!("forged runtime branch {case} resumed"));
-            }
+        if resume_ternary_from_progress_for_source(
+            interpreter,
+            inspector,
+            progress,
+            &changed,
+        ) != Err(TernaryProgressCheckpointError::IdentityMismatch)
+        {
+            return Err(format!("forged runtime branch {case} resumed"));
         }
-        Ok(())
-    })();
-    let cleanup = remove_dir_all(&directory)
-        .map_err(|error| format!("clean convergent progress: {error}"));
-    result?;
-    cleanup
+    }
+    Ok(())
 }
 
 fn empty_arm_runtime_diamond_module() -> Result<Module, String> {
-    let source = constant_branch_byte_io_module(true, true);
+    let source = constant_branch_byte_io_module(true, true)?;
     let original = source.functions().first().ok_or("missing function")?;
     let mut blocks = original.blocks().to_vec();
     for index in [1usize, 2] {
@@ -24041,26 +24078,8 @@ fn empty_arm_runtime_diamond_module() -> Result<Module, String> {
             terminator: old_join.terminator().clone(),
             terminator_span: old_join.terminator_span(),
         });
-    let function = Function::new(FunctionSpec {
-        blocks,
-        entry: original.entry(),
-        id: original.id(),
-        name: String::from(original.name()),
-        parameters: original.parameters().to_vec(),
-        signature: original.signature(),
-        span: original.span(),
-    });
-    let module = Module::new(ModuleSpec {
-        abi_id: String::from(source.abi_id()),
-        format_version: source.format_version(),
-        functions: vec![function],
-        globals: source.globals().to_vec(),
-        proof_obligations: source.proof_obligations().to_vec(),
-        source_id: String::from(source.source_id()),
-        source_sha256: *source.source_sha256(),
-        target_profile: String::from(source.target_profile()),
-        types: source.types().to_vec(),
-    });
+    let module =
+        rebuild_cfg_fixture(&source, original, blocks, source.types().to_vec());
     validate_module(&module)
         .map_err(|error| format!("admit empty-arm diamond: {error:?}"))?;
     let wire = canonical_bytes(&module)
@@ -24168,36 +24187,19 @@ fn runtime_boolean_empty_diamond_folds_without_guest_branch()
             return Err(format!("silent diamond {name} count is {count}"));
         }
     }
-    let wire = canonical_ternary_bytes(&lowered)
-        .map_err(|error| format!("encode silent diamond: {error:?}"))?;
-    if canonical_ternary_program(&wire) != Ok(lowered.clone()) {
-        return Err(String::from("silent diamond target drifted"));
-    }
-    let (progress, directory) =
-        publish_ternary_progress_fixture("silent-runtime-diamond", &wire)?;
-    let result = (|| {
-        let interpreter = repository_python();
-        let inspector = progress_inspector();
-        if resume_ternary_from_progress_for_source(
-            &interpreter,
-            &inspector,
-            &progress,
-            &projection,
-        ) != Ok(lowered.clone())
-        {
-            return Err(String::from("silent diamond checkpoint mismatch"));
-        }
-        reject_unsafe_empty_diamond_mutations(
-            &projection,
-            &interpreter,
-            &inspector,
-            &progress,
-        )
-    })();
-    let cleanup = remove_dir_all(&directory)
-        .map_err(|error| format!("clean silent diamond: {error}"));
-    result?;
-    cleanup
+    with_source_checkpoint(
+        "silent-runtime-diamond",
+        &projection,
+        &lowered,
+        |interpreter, inspector, progress| {
+            reject_unsafe_empty_diamond_mutations(
+                &projection,
+                interpreter,
+                inspector,
+                progress,
+            )
+        },
+    )
 }
 
 fn transitive_empty_branch_module() -> Result<Module, String> {
@@ -24225,26 +24227,8 @@ fn transitive_empty_branch_module() -> Result<Module, String> {
         terminator: Terminator::Jump { target: BlockId::new(3) },
         terminator_span: fixture_span(3, 4),
     }));
-    let function = Function::new(FunctionSpec {
-        blocks,
-        entry: original.entry(),
-        id: original.id(),
-        name: String::from(original.name()),
-        parameters: original.parameters().to_vec(),
-        signature: original.signature(),
-        span: original.span(),
-    });
-    let module = Module::new(ModuleSpec {
-        abi_id: String::from(source.abi_id()),
-        format_version: source.format_version(),
-        functions: vec![function],
-        globals: source.globals().to_vec(),
-        proof_obligations: source.proof_obligations().to_vec(),
-        source_id: String::from(source.source_id()),
-        source_sha256: *source.source_sha256(),
-        target_profile: String::from(source.target_profile()),
-        types: source.types().to_vec(),
-    });
+    let module =
+        rebuild_cfg_fixture(&source, original, blocks, source.types().to_vec());
     validate_module(&module)
         .map_err(|error| format!("admit transitive diamond: {error:?}"))?;
     let bytes = canonical_bytes(&module)
@@ -24264,60 +24248,43 @@ fn runtime_boolean_transitive_empty_paths_converge() -> Result<(), String> {
     if lower_typed_ir(&direct) != Ok(lowered.clone()) {
         return Err(String::from("empty-path hop changed guest operations"));
     }
-    let wire = canonical_ternary_bytes(&lowered)
-        .map_err(|error| format!("encode transitive target: {error:?}"))?;
-    if canonical_ternary_program(&wire) != Ok(lowered.clone()) {
-        return Err(String::from("transitive MCTR identity drifted"));
-    }
-    let (progress, directory) =
-        publish_ternary_progress_fixture("transitive-runtime-diamond", &wire)?;
-    let result = (|| {
-        let interpreter = repository_python();
-        let inspector = progress_inspector();
-        if resume_ternary_from_progress_for_source(
-            &interpreter,
-            &inspector,
-            &progress,
-            &projection,
-        ) != Ok(lowered.clone())
-        {
-            return Err(String::from("transitive checkpoint mismatch"));
-        }
-        let mut forged = projection.clone();
-        let join_output = forged
-            .functions
-            .first()
-            .and_then(|f| f.blocks.get(3))
-            .and_then(|b| b.instructions.first())
-            .ok_or("missing join byte effect")?
-            .clone();
-        forged
-            .functions
-            .first_mut()
-            .ok_or("missing function")?
-            .blocks
-            .get_mut(4)
-            .ok_or("missing empty hop")?
-            .instructions
-            .push(join_output);
-        if lower_typed_ir(&forged).is_ok() {
-            return Err(String::from("effectful hop was wrongly elided"));
-        }
-        if resume_ternary_from_progress_for_source(
-            &interpreter,
-            &inspector,
-            &progress,
-            &forged,
-        ) != Err(TernaryProgressCheckpointError::IdentityMismatch)
-        {
-            return Err(String::from("effectful hop resumed"));
-        }
-        Ok(())
-    })();
-    let cleanup = remove_dir_all(&directory)
-        .map_err(|error| format!("clean transitive diamond: {error}"));
-    result?;
-    cleanup
+    with_source_checkpoint(
+        "transitive-runtime-diamond",
+        &projection,
+        &lowered,
+        |interpreter, inspector, progress| {
+            let mut forged = projection.clone();
+            let join_output = forged
+                .functions
+                .first()
+                .and_then(|function| function.blocks.get(3))
+                .and_then(|block| block.instructions.first())
+                .ok_or("missing join byte effect")?
+                .clone();
+            forged
+                .functions
+                .first_mut()
+                .ok_or("missing function")?
+                .blocks
+                .get_mut(4)
+                .ok_or("missing empty hop")?
+                .instructions
+                .push(join_output);
+            if lower_typed_ir(&forged).is_ok() {
+                return Err(String::from("effectful hop was wrongly elided"));
+            }
+            if resume_ternary_from_progress_for_source(
+                interpreter,
+                inspector,
+                progress,
+                &forged,
+            ) != Err(TernaryProgressCheckpointError::IdentityMismatch)
+            {
+                return Err(String::from("effectful hop resumed"));
+            }
+            Ok(())
+        },
+    )
 }
 
 // A nested control-only choice can be erased only when every possible
@@ -24332,61 +24299,7 @@ fn nested_runtime_empty_paths_module(
         .ok_or("missing source function")?;
     let mut blocks = original.blocks().to_vec();
     if independent_condition {
-        // The outer and nested branches must remain independent live guest
-        // conditions, both computed on the common prefix, not host guesses.
-        let old_entry = blocks.first().ok_or("missing entry")?.clone();
-        let mut instructions = old_entry.instructions().to_vec();
-        instructions.extend([
-            LocatedInstruction::new(
-                Instruction::ByteInput {
-                    result: ValueId::new(2),
-                    type_id: TypeId::new(0),
-                },
-                fixture_span(1, 2),
-            ),
-            LocatedInstruction::new(
-                Instruction::Cast {
-                    operation: CastOp::IntegerToBool,
-                    result: ValueId::new(3),
-                    type_id: TypeId::new(3),
-                    value: ValueId::new(2),
-                },
-                fixture_span(1, 2),
-            ),
-        ]);
-        *blocks.first_mut().ok_or("missing mutable entry")? =
-            BasicBlock::new(BasicBlockSpec {
-                id: old_entry.id(),
-                instructions,
-                phis: Vec::new(),
-                span: old_entry.span(),
-                terminator: old_entry.terminator().clone(),
-                terminator_span: old_entry.terminator_span(),
-            });
-        let old_exit = blocks.get(3).ok_or("missing exit")?.clone();
-        let mut instructions = old_exit.instructions().to_vec();
-        let Some(LocatedInstruction { .. }) = instructions.get(1) else {
-            return Err(String::from("missing constant return"));
-        };
-        instructions[1] = LocatedInstruction::new(
-            Instruction::ConstantInteger {
-                constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
-                result: ValueId::new(4),
-                type_id: TypeId::new(1),
-            },
-            fixture_span(4, 5),
-        );
-        *blocks.get_mut(3).ok_or("missing mutable exit")? =
-            BasicBlock::new(BasicBlockSpec {
-                id: old_exit.id(),
-                instructions,
-                phis: Vec::new(),
-                span: old_exit.span(),
-                terminator: Terminator::Return {
-                    value: Some(ValueId::new(4)),
-                },
-                terminator_span: old_exit.terminator_span(),
-            });
+        add_independent_nested_condition(&mut blocks)?;
     }
     let old_hop = blocks.get(4).ok_or("missing empty hop")?.clone();
     *blocks.get_mut(4).ok_or("missing mutable hop")? =
@@ -24414,26 +24327,8 @@ fn nested_runtime_empty_paths_module(
         terminator: Terminator::Jump { target: BlockId::new(3) },
         terminator_span: fixture_span(3, 4),
     }));
-    let function = Function::new(FunctionSpec {
-        blocks,
-        entry: original.entry(),
-        id: original.id(),
-        name: String::from(original.name()),
-        parameters: original.parameters().to_vec(),
-        signature: original.signature(),
-        span: original.span(),
-    });
-    let module = Module::new(ModuleSpec {
-        abi_id: String::from(source.abi_id()),
-        format_version: source.format_version(),
-        functions: vec![function],
-        globals: source.globals().to_vec(),
-        proof_obligations: source.proof_obligations().to_vec(),
-        source_id: String::from(source.source_id()),
-        source_sha256: *source.source_sha256(),
-        target_profile: String::from(source.target_profile()),
-        types: source.types().to_vec(),
-    });
+    let module =
+        rebuild_cfg_fixture(&source, original, blocks, source.types().to_vec());
     validate_module(&module)
         .map_err(|error| format!("admit nested empty CFG: {error:?}"))?;
     let wire = canonical_bytes(&module)
@@ -24442,6 +24337,130 @@ fn nested_runtime_empty_paths_module(
         return Err(String::from("nested empty typed CFG changed on restore"));
     }
     Ok(module)
+}
+
+fn add_independent_nested_condition(
+    blocks: &mut [BasicBlock],
+) -> Result<(), String> {
+    // The outer and nested branches must remain independent live guest
+    // conditions, both computed on the common prefix, not host guesses.
+    let old_entry = blocks.first().ok_or("missing entry")?.clone();
+    let mut instructions = old_entry.instructions().to_vec();
+    instructions.extend([
+        LocatedInstruction::new(
+            Instruction::ByteInput {
+                result: ValueId::new(2),
+                type_id: TypeId::new(0),
+            },
+            fixture_span(1, 2),
+        ),
+        LocatedInstruction::new(
+            Instruction::Cast {
+                operation: CastOp::IntegerToBool,
+                result: ValueId::new(3),
+                type_id: TypeId::new(3),
+                value: ValueId::new(2),
+            },
+            fixture_span(1, 2),
+        ),
+    ]);
+    *blocks.first_mut().ok_or("missing mutable entry")? =
+        BasicBlock::new(BasicBlockSpec {
+            id: old_entry.id(),
+            instructions,
+            phis: Vec::new(),
+            span: old_entry.span(),
+            terminator: old_entry.terminator().clone(),
+            terminator_span: old_entry.terminator_span(),
+        });
+    let old_exit = blocks.get(3).ok_or("missing exit")?.clone();
+    let mut exit_instructions = old_exit.instructions().to_vec();
+    let Some(LocatedInstruction { .. }) = exit_instructions.get(1) else {
+        return Err(String::from("missing constant return"));
+    };
+    *exit_instructions
+        .get_mut(1)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
+        Instruction::ConstantInteger {
+            constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
+            result: ValueId::new(4),
+            type_id: TypeId::new(1),
+        },
+        fixture_span(4, 5),
+    );
+    *blocks.get_mut(3).ok_or("missing mutable exit")? =
+        BasicBlock::new(BasicBlockSpec {
+            id: old_exit.id(),
+            instructions: exit_instructions,
+            phis: Vec::new(),
+            span: old_exit.span(),
+            terminator: Terminator::Return {
+                value: Some(ValueId::new(4)),
+            },
+            terminator_span: old_exit.terminator_span(),
+        });
+    Ok(())
+}
+
+fn mutate_nested_runtime_fixture(
+    forged: &mut TypedIrInput,
+    mutation: u8,
+) -> Result<(), String> {
+    let blocks = &mut forged
+        .functions
+        .first_mut()
+        .ok_or("missing function")?
+        .blocks;
+    match mutation {
+        0 | 1 => {
+            let InputTerminator::Branch { condition, .. } = &mut blocks
+                .get_mut(4)
+                .ok_or("missing nested branch")?
+                .terminator
+            else {
+                return Err(String::from("missing nested Boolean"));
+            };
+            *condition = if mutation == 0 {
+                0
+            } else {
+                99
+            };
+        },
+        2 => {
+            let effect = blocks
+                .get(3)
+                .ok_or("missing shared join")?
+                .instructions
+                .first()
+                .ok_or("missing guest effect")?
+                .clone();
+            blocks
+                .get_mut(5)
+                .ok_or("missing nested arm")?
+                .instructions
+                .push(effect);
+        },
+        3 => {
+            blocks.get_mut(5).ok_or("missing nested arm")?.terminator =
+                InputTerminator::Jump {
+                    span: input_span(fixture_span(3, 4)),
+                    target: 5,
+                };
+        },
+        4 => blocks.get_mut(5).ok_or("missing nested arm")?.phi_count = 1,
+        5 => {
+            let InputTerminator::Branch { true_target, .. } = &mut blocks
+                .get_mut(4)
+                .ok_or("missing nested branch")?
+                .terminator
+            else {
+                return Err(String::from("missing nested targets"));
+            };
+            *true_target = 99;
+        },
+        _ => return Err(String::from("unrecognized mutation")),
+    }
+    Ok(())
 }
 
 #[test]
@@ -24476,63 +24495,7 @@ fn nested_runtime_boolean_empty_paths_converge() -> Result<(), String> {
         }
         for mutation in 0u8..6 {
             let mut forged = projection.clone();
-            let blocks = &mut forged
-                .functions
-                .first_mut()
-                .ok_or("missing function")?
-                .blocks;
-            match mutation {
-                0 | 1 => {
-                    let InputTerminator::Branch { condition, .. } = &mut blocks
-                        .get_mut(4)
-                        .ok_or("missing nested branch")?
-                        .terminator
-                    else {
-                        return Err(String::from("missing nested Boolean"));
-                    };
-                    *condition = if mutation == 0 {
-                        0
-                    } else {
-                        99
-                    };
-                },
-                2 => {
-                    let effect = blocks
-                        .get(3)
-                        .ok_or("missing shared join")?
-                        .instructions
-                        .first()
-                        .ok_or("missing guest effect")?
-                        .clone();
-                    blocks
-                        .get_mut(5)
-                        .ok_or("missing nested arm")?
-                        .instructions
-                        .push(effect);
-                },
-                3 => {
-                    blocks.get_mut(5).ok_or("missing nested arm")?.terminator =
-                        InputTerminator::Jump {
-                            span: input_span(fixture_span(3, 4)),
-                            target: 5,
-                        };
-                },
-                4 => {
-                    blocks.get_mut(5).ok_or("missing nested arm")?.phi_count = 1
-                },
-                5 => {
-                    let InputTerminator::Branch { true_target, .. } =
-                        &mut blocks
-                            .get_mut(4)
-                            .ok_or("missing nested branch")?
-                            .terminator
-                    else {
-                        return Err(String::from("missing nested targets"));
-                    };
-                    *true_target = 99;
-                },
-                _ => return Err(String::from("unrecognized mutation")),
-            }
+            mutate_nested_runtime_fixture(&mut forged, mutation)?;
             if lower_typed_ir(&forged).is_ok() {
                 return Err(format!(
                     "unsafe nested CFG mutation {mutation} lowered"
@@ -24600,60 +24563,51 @@ fn independent_guest_boolean_conditions_converge_without_host_selection()
             return Err(format!("{name}: expected {expected}, got {actual}"));
         }
     }
-    let wire = canonical_ternary_bytes(&lowered).map_err(|error| {
-        format!("encode independent Boolean CFG: {error:?}")
-    })?;
-    if canonical_ternary_program(&wire) != Ok(lowered.clone()) {
-        return Err(String::from("independent Boolean target wire drifted"));
-    }
-    let (progress, directory) = publish_ternary_progress_fixture(
+    with_source_checkpoint(
         "independent-runtime-branches",
-        &wire,
-    )?;
-    let result = (|| {
-        let interpreter = repository_python();
-        let inspector = progress_inspector();
-        if resume_ternary_from_progress_for_source(
-            &interpreter,
-            &inspector,
-            &progress,
-            &projected,
-        ) != Ok(lowered.clone())
-        {
-            return Err(String::from("independent Boolean checkpoint drifted"));
-        }
-        let mut forged = projected.clone();
-        let InputTerminator::Branch { condition, .. } = &mut forged
-            .functions
-            .first_mut()
-            .ok_or("missing function")?
-            .blocks
-            .get_mut(4)
-            .ok_or("missing inner branch")?
-            .terminator
-        else {
-            return Err(String::from("missing inner branch condition"));
-        };
-        *condition = 4; // The return scalar is not a prior Boolean SSA value.
-        if lower_typed_ir(&forged).is_ok() {
-            return Err(String::from("future SSA accepted as inner condition"));
-        }
-        if resume_ternary_from_progress_for_source(
-            &interpreter,
-            &inspector,
-            &progress,
-            &forged,
-        ) != Err(TernaryProgressCheckpointError::IdentityMismatch)
-        {
-            return Err(String::from("future Boolean checkpoint was accepted"));
-        }
-        Ok(())
-    })();
-    let cleanup = remove_dir_all(&directory).map_err(|error| {
-        format!("clean independent Boolean checkpoint: {error}")
-    });
-    result?;
-    cleanup
+        &projected,
+        &lowered,
+        |interpreter, inspector, progress| {
+            reject_independent_future_boolean(
+                &projected,
+                (interpreter, inspector, progress),
+            )
+        },
+    )
+}
+
+fn reject_independent_future_boolean(
+    projected: &TypedIrInput,
+    paths: (&Path, &Path, &Path),
+) -> Result<(), String> {
+    let (interpreter, inspector, progress) = paths;
+    let mut forged = projected.clone();
+    let InputTerminator::Branch { condition, .. } = &mut forged
+        .functions
+        .first_mut()
+        .ok_or("missing function")?
+        .blocks
+        .get_mut(4)
+        .ok_or("missing inner branch")?
+        .terminator
+    else {
+        return Err(String::from("missing inner branch condition"));
+    };
+    // The return scalar is not a prior Boolean SSA value.
+    *condition = 4;
+    if lower_typed_ir(&forged).is_ok() {
+        return Err(String::from("future SSA accepted as inner condition"));
+    }
+    if resume_ternary_from_progress_for_source(
+        interpreter,
+        inspector,
+        progress,
+        &forged,
+    ) != Err(TernaryProgressCheckpointError::IdentityMismatch)
+    {
+        return Err(String::from("future Boolean checkpoint was accepted"));
+    }
+    Ok(())
 }
 
 // Exact source constants may decide control without host evaluation of a
@@ -24662,23 +24616,35 @@ fn literal_integer_truth_branch_module(
     bits: u32,
     width: u16,
     kind: TypeDef,
-) -> Module {
-    let original = constant_branch_byte_io_module(false, false);
-    let function = &original.functions()[0];
+) -> Result<Module, String> {
+    let original = constant_branch_byte_io_module(false, false)?;
+    let function = original
+        .functions()
+        .first()
+        .ok_or("missing source function")?;
     let mut blocks = function.blocks().to_vec();
-    let entry = &blocks[0];
-    let word_type = match &kind {
-        TypeDef::I32 => TypeId::new(1),
-        TypeDef::U8 => TypeId::new(0),
-        _ => TypeId::new(4),
-    };
+    let entry = blocks.first().ok_or("missing source block")?;
+    let word_type = fixture_truth_word_type(&kind)?;
     let instructions = vec![
-        entry.instructions()[0].clone(),
+        entry
+            .instructions()
+            .first()
+            .ok_or("missing source instruction")?
+            .clone(),
         LocatedInstruction::new(
             Instruction::ConstantInteger {
                 constant: IntegerConstant::new(
                     width,
-                    bits.to_le_bytes()[..usize::from(width / 8)].to_vec(),
+                    bits.to_le_bytes()
+                        .get(
+                            ..usize::from(
+                                width
+                                    .checked_div(8)
+                                    .ok_or("invalid fixture width")?,
+                            ),
+                        )
+                        .ok_or("fixture width exceeds word")?
+                        .to_vec(),
                 ),
                 result: ValueId::new(1),
                 type_id: word_type,
@@ -24695,59 +24661,40 @@ fn literal_integer_truth_branch_module(
             fixture_span(1, 2),
         ),
     ];
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: Terminator::Branch {
-            condition: ValueId::new(2),
-            false_target: BlockId::new(1),
-            true_target: BlockId::new(2),
-        },
-        terminator_span: entry.terminator_span(),
-    });
-    let exit = &blocks[3];
-    blocks[3] = BasicBlock::new(BasicBlockSpec {
-        id: exit.id(),
-        instructions: vec![LocatedInstruction::new(
-            Instruction::ConstantInteger {
-                constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
-                result: ValueId::new(3),
-                type_id: TypeId::new(1),
-            },
-            fixture_span(4, 5),
-        )],
-        phis: Vec::new(),
-        span: exit.span(),
-        terminator: Terminator::Return {
-            value: Some(ValueId::new(3)),
-        },
-        terminator_span: exit.terminator_span(),
-    });
-    let function = Function::new(FunctionSpec {
-        blocks,
-        entry: function.entry(),
-        id: function.id(),
-        name: String::from(function.name()),
-        parameters: function.parameters().to_vec(),
-        signature: function.signature(),
-        span: function.span(),
-    });
+    let branch = fixture_branch_entry(entry, instructions, 2);
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
+    let exit = blocks.get(3).ok_or("missing source block")?;
+    let returned = fixture_constant_exit(exit, 3);
+    *blocks.get_mut(3).ok_or("missing mutable source block")? = returned;
     let mut types = original.types().to_vec();
     if !matches!(kind, TypeDef::I32 | TypeDef::U8) {
         types.push(TypeEntry::new(TypeId::new(4), kind));
     }
-    Module::new(ModuleSpec {
-        abi_id: String::from(original.abi_id()),
-        format_version: original.format_version(),
-        functions: vec![function],
-        globals: original.globals().to_vec(),
-        proof_obligations: original.proof_obligations().to_vec(),
-        source_id: String::from(original.source_id()),
-        source_sha256: *original.source_sha256(),
-        target_profile: String::from(original.target_profile()),
-        types,
+    Ok(rebuild_cfg_fixture(&original, function, blocks, types))
+}
+
+fn fixture_truth_word_type(kind: &TypeDef) -> Result<TypeId, String> {
+    Ok(match kind {
+        TypeDef::I32 => TypeId::new(1),
+        TypeDef::U8 => TypeId::new(0),
+        TypeDef::I8 | TypeDef::I16 | TypeDef::U16 | TypeDef::U32 => {
+            TypeId::new(4)
+        },
+        TypeDef::Array { .. }
+        | TypeDef::Bool
+        | TypeDef::Char
+        | TypeDef::F128
+        | TypeDef::F32
+        | TypeDef::F64
+        | TypeDef::Function { .. }
+        | TypeDef::I64
+        | TypeDef::Pointer { .. }
+        | TypeDef::Struct { .. }
+        | TypeDef::U64
+        | TypeDef::Union { .. }
+        | TypeDef::Void => {
+            return Err(String::from("unsupported truth fixture scalar"));
+        },
     })
 }
 
@@ -24770,41 +24717,18 @@ fn literal_integer_truth_cast_selects_branch_without_erasing_cast()
         (0xffff_ffff, 32, TypeDef::U32, true),
     ] {
         let label = format!("integer-truth-{bits:x}-{width}-{kind:?}");
-        let module = literal_integer_truth_branch_module(bits, width, kind);
-        validate_module(&module)
-            .map_err(|error| format!("admit integer truth CFG: {error:?}"))?;
-        let typed_wire = canonical_bytes(&module)
-            .map_err(|error| format!("encode integer truth CFG: {error:?}"))?;
-        let restored = canonical_module(&typed_wire)
-            .map_err(|error| format!("decode integer truth CFG: {error:?}"))?;
-        assert_eq!(module, restored);
-        let projected = project_typed_ir(&restored)?;
+        let module = literal_integer_truth_branch_module(bits, width, kind)?;
+        let projected = canonical_cfg_projection(&module, "integer truth")?;
         let lowered = lower_typed_ir(&projected)
             .map_err(|error| format!("lower integer truth CFG: {error:?}"))?;
-        let effects = &lowered.functions[0].operations;
-        assert_eq!(
-            effects
-                .iter()
-                .filter(|operation| {
-                    matches!(operation, TernaryOperation::ByteInput { .. })
-                })
-                .count(),
-            1,
-        );
-        assert_eq!(
-            effects
-                .iter()
-                .filter(|operation| {
-                    matches!(operation, TernaryOperation::ByteOutput { .. })
-                })
-                .count(),
-            if truth {
-                2
-            } else {
-                1
-            },
-        );
-        assert_eq!(
+        let effects = lowered
+            .functions
+            .first()
+            .ok_or("missing lowered function")?
+            .operations
+            .as_slice();
+        assert_selected_byte_effects(effects, truth)?;
+        require_fixture_eq!(
             effects
                 .iter()
                 .filter(|operation| {
@@ -24820,78 +24744,63 @@ fn literal_integer_truth_cast_selects_branch_without_erasing_cast()
                 })
                 .count(),
             1,
-        );
-        let wire = canonical_ternary_bytes(&lowered)
-            .map_err(|error| format!("encode word truth target: {error:?}"))?;
-        assert_eq!(canonical_ternary_program(&wire), Ok(lowered.clone()));
-        let (progress, directory) =
-            publish_ternary_progress_fixture(&label, &wire)?;
-        let check = (|| {
-            let interpreter = repository_python();
-            let inspector = progress_inspector();
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &interpreter,
-                    &inspector,
-                    &progress,
+        )?;
+        with_source_checkpoint(
+            &label,
+            &projected,
+            &lowered,
+            |interpreter, inspector, progress| {
+                reject_literal_checkpoint_mutation(
                     &projected,
-                ),
-                Ok(lowered.clone()),
-            );
-            let mut forged = projected.clone();
-            let InputInstruction::ConstantInteger { little_endian, .. } =
-                &mut forged.functions[0].blocks[0].instructions[1]
-            else {
-                return Err(String::from("missing word truth literal"));
-            };
-            little_endian[0] ^= 1;
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &interpreter,
-                    &inspector,
-                    &progress,
-                    &forged,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch),
-            );
-            let mut dynamic = projected.clone();
-            let InputInstruction::IntegerToBool { value, .. } =
-                &mut dynamic.functions[0].blocks[0].instructions[2]
-            else {
-                return Err(String::from("missing word truth cast"));
-            };
-            *value = 0; // The byte comes from the guest input.
-            assert_eq!(
-                lower_typed_ir(&dynamic),
-                Err(TernaryLoweringError::UnsupportedTerminator),
-            );
-            Ok(())
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean integer truth: {error}"));
-        check?;
-        cleanup?;
+                    (interpreter, inspector, progress),
+                )?;
+                reject_live_truth_cast(&projected)
+            },
+        )?;
     }
+    Ok(())
+}
+
+fn reject_live_truth_cast(projected: &TypedIrInput) -> Result<(), String> {
+    let mut dynamic = projected.clone();
+    let InputInstruction::IntegerToBool { value, .. } =
+        projected_instruction_mut(&mut dynamic, 2)?
+    else {
+        return Err(String::from("missing word truth cast"));
+    };
+    *value = 0; // The byte comes from the guest input.
+    require_fixture_eq!(
+        lower_typed_ir(&dynamic),
+        Err(TernaryLoweringError::UnsupportedTerminator),
+    )?;
     Ok(())
 }
 
 // Exact integral casts are symbolic target work even when their literal
 // source permits a static control choice. Every variant stays source-bound.
 fn literal_cast_truth_branch_module(
-    bits: u32,
-    width: u16,
-    source_kind: TypeDef,
-    operation: CastOp,
-    target_kind: TypeDef,
-) -> Module {
+    fixture: LiteralCastFixture,
+) -> Result<Module, String> {
+    let LiteralCastFixture {
+        bits,
+        operation,
+        source_kind,
+        target_kind,
+        width,
+    } = fixture;
     let original =
-        literal_integer_truth_branch_module(bits, width, source_kind);
-    let function = &original.functions()[0];
+        literal_integer_truth_branch_module(bits, width, source_kind)?;
+    let function = original
+        .functions()
+        .first()
+        .ok_or("missing source function")?;
     let mut blocks = function.blocks().to_vec();
-    let entry = &blocks[0];
+    let entry = blocks.first().ok_or("missing source block")?;
     let mut types = original.types().to_vec();
-    let destination =
-        TypeId::new(u32::try_from(types.len()).expect("small fixture"));
+    let destination = TypeId::new(
+        u32::try_from(types.len())
+            .map_err(|error| format!("fixture type count: {error}"))?,
+    );
     types.push(TypeEntry::new(destination, target_kind));
     let mut instructions = entry.instructions().to_vec();
     instructions.insert(
@@ -24906,7 +24815,9 @@ fn literal_cast_truth_branch_module(
             fixture_span(1, 2),
         ),
     );
-    instructions[3] = LocatedInstruction::new(
+    *instructions
+        .get_mut(3)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
         Instruction::Cast {
             operation: CastOp::IntegerToBool,
             result: ValueId::new(3),
@@ -24915,62 +24826,56 @@ fn literal_cast_truth_branch_module(
         },
         fixture_span(1, 2),
     );
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: Terminator::Branch {
-            condition: ValueId::new(3),
-            false_target: BlockId::new(1),
-            true_target: BlockId::new(2),
-        },
-        terminator_span: entry.terminator_span(),
-    });
-    let exit = &blocks[3];
-    blocks[3] = BasicBlock::new(BasicBlockSpec {
-        id: exit.id(),
-        instructions: vec![LocatedInstruction::new(
-            Instruction::ConstantInteger {
-                constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
-                result: ValueId::new(4),
-                type_id: TypeId::new(1),
-            },
-            fixture_span(4, 5),
-        )],
-        phis: Vec::new(),
-        span: exit.span(),
-        terminator: Terminator::Return {
-            value: Some(ValueId::new(4)),
-        },
-        terminator_span: exit.terminator_span(),
-    });
-    let function = Function::new(FunctionSpec {
-        blocks,
-        entry: function.entry(),
-        id: function.id(),
-        name: String::from(function.name()),
-        parameters: function.parameters().to_vec(),
-        signature: function.signature(),
-        span: function.span(),
-    });
-    Module::new(ModuleSpec {
-        abi_id: String::from(original.abi_id()),
-        format_version: original.format_version(),
-        functions: vec![function],
-        globals: original.globals().to_vec(),
-        proof_obligations: original.proof_obligations().to_vec(),
-        source_id: String::from(original.source_id()),
-        source_sha256: *original.source_sha256(),
-        target_profile: String::from(original.target_profile()),
-        types,
-    })
+    let branch = fixture_branch_entry(entry, instructions, 3);
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
+    let exit = blocks.get(3).ok_or("missing source block")?;
+    let returned = fixture_constant_exit(exit, 4);
+    *blocks.get_mut(3).ok_or("missing mutable source block")? = returned;
+    Ok(rebuild_cfg_fixture(&original, function, blocks, types))
 }
 
 #[test]
 fn proven_literal_integer_cast_chain_selects_only_static_branches()
 -> Result<(), String> {
-    for (bits, width, source_kind, cast, target_kind, chosen) in [
+    for (bits, width, source_kind, cast, target_kind, chosen) in
+        literal_cast_cases()
+            .into_iter()
+            .chain(literal_truncation_cases())
+    {
+        verify_literal_cast_case(
+            LiteralCastFixture {
+                bits,
+                operation: cast,
+                source_kind,
+                target_kind,
+                width,
+            },
+            chosen,
+        )?;
+    }
+    let source = literal_cast_truth_branch_module(LiteralCastFixture {
+        bits: 0,
+        operation: CastOp::ZeroExtend,
+        source_kind: TypeDef::U8,
+        target_kind: TypeDef::U32,
+        width: 8,
+    })?;
+    let mut dynamic = project_typed_ir(&source)?;
+    let InputInstruction::ZeroExtendInteger { value, .. } =
+        projected_instruction_mut(&mut dynamic, 2)?
+    else {
+        return Err(String::from("missing source extension"));
+    };
+    *value = 0; // Guest ByteInput must never be host-selected.
+    require_fixture_eq!(
+        lower_typed_ir(&dynamic),
+        Err(TernaryLoweringError::UnsupportedTerminator)
+    )?;
+    Ok(())
+}
+
+const fn literal_cast_cases() -> [LiteralCastCase; 10] {
+    [
         (0x80, 8, TypeDef::I8, CastOp::SignExtend, TypeDef::I32, true),
         (0, 8, TypeDef::I8, CastOp::SignExtend, TypeDef::I16, false),
         (
@@ -25023,6 +24928,11 @@ fn proven_literal_integer_cast_chain_selects_only_static_branches()
             TypeDef::I32,
             true,
         ),
+    ]
+}
+
+const fn literal_truncation_cases() -> [LiteralCastCase; 4] {
+    [
         (
             0xffff_0000,
             32,
@@ -25055,120 +24965,87 @@ fn proven_literal_integer_cast_chain_selects_only_static_branches()
             TypeDef::I8,
             false,
         ),
-    ] {
-        let source = literal_cast_truth_branch_module(
-            bits,
-            width,
-            source_kind,
-            cast,
-            target_kind.clone(),
-        );
-        validate_module(&source).map_err(|error| {
-            format!("admit static integral cast: {error:?}")
-        })?;
-        let typed_wire = canonical_bytes(&source).map_err(|error| {
-            format!("encode static integral cast: {error:?}")
-        })?;
-        assert_eq!(canonical_module(&typed_wire), Ok(source.clone()));
-        let projection = project_typed_ir(&source)?;
-        let target = lower_typed_ir(&projection)
-            .map_err(|error| format!("lower {cast:?}: {error:?}"))?;
-        let effects = &target.functions[0].operations;
-        assert_eq!(
-            effects
-                .iter()
-                .filter(|operation| matches!(
-                    operation,
-                    TernaryOperation::ByteOutput { .. }
-                ))
-                .count(),
-            if chosen {
-                2
-            } else {
-                1
-            },
-            "{bits:x} {cast:?}",
-        );
-        let target_wire = canonical_ternary_bytes(&target)
-            .map_err(|error| format!("encode static cast result: {error:?}"))?;
-        assert_eq!(canonical_ternary_program(&target_wire), Ok(target.clone()));
-        let label =
-            format!("literal-cast-{bits:x}-{width}-{cast:?}-{target_kind:?}");
-        let (progress, directory) =
-            publish_ternary_progress_fixture(&label, &target_wire)?;
-        let result = (|| {
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &repository_python(),
-                    &progress_inspector(),
-                    &progress,
-                    &projection,
-                ),
-                Ok(target.clone())
-            );
-            let mut tampered = projection.clone();
-            let InputInstruction::ConstantInteger { little_endian, .. } =
-                &mut tampered.functions[0].blocks[0].instructions[1]
-            else {
-                return Err(String::from("missing cast source literal"));
-            };
-            little_endian[0] ^= 1;
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &repository_python(),
-                    &progress_inspector(),
-                    &progress,
-                    &tampered,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch)
-            );
+    ]
+}
+
+fn verify_literal_cast_case(
+    fixture: LiteralCastFixture,
+    chosen: bool,
+) -> Result<(), String> {
+    let bits = fixture.bits;
+    let width = fixture.width;
+    let cast = fixture.operation;
+    let target_kind = fixture.target_kind.clone();
+    let source = literal_cast_truth_branch_module(fixture)?;
+    let projection = canonical_cfg_projection(&source, "static integral cast")?;
+    let target = lower_typed_ir(&projection)
+        .map_err(|error| format!("lower {cast:?}: {error:?}"))?;
+    let effects = target
+        .functions
+        .first()
+        .ok_or("missing lowered function")?
+        .operations
+        .as_slice();
+    require_fixture_eq!(
+        effects
+            .iter()
+            .filter(|operation| matches!(
+                operation,
+                TernaryOperation::ByteOutput { .. }
+            ))
+            .count(),
+        if chosen {
+            2
+        } else {
+            1
+        },
+        "{bits:x} {cast:?}",
+    )?;
+    let label =
+        format!("literal-cast-{bits:x}-{width}-{cast:?}-{target_kind:?}");
+    with_source_checkpoint(
+        &label,
+        &projection,
+        &target,
+        |interpreter, inspector, progress| {
+            reject_literal_checkpoint_mutation(
+                &projection,
+                (interpreter, inspector, progress),
+            )?;
             Ok(())
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean integral cast: {error}"));
-        result?;
-        cleanup?;
-    }
-    let source = literal_cast_truth_branch_module(
-        0,
-        8,
-        TypeDef::U8,
-        CastOp::ZeroExtend,
-        TypeDef::U32,
-    );
-    let mut dynamic = project_typed_ir(&source)?;
-    let InputInstruction::ZeroExtendInteger { value, .. } =
-        &mut dynamic.functions[0].blocks[0].instructions[2]
-    else {
-        return Err(String::from("missing source extension"));
-    };
-    *value = 0; // Guest ByteInput must never be host-selected.
-    assert_eq!(
-        lower_typed_ir(&dynamic),
-        Err(TernaryLoweringError::UnsupportedTerminator)
-    );
+        },
+    )?;
     Ok(())
 }
 
 // Boolean SSA converted to a signed integer is still guest work. Only an
 // independently proven Boolean literal can settle a later integer truth arm.
 fn signed_roundtrip_with_known_bool(
-    original: Module,
+    original: &Module,
     known_bool: u32,
     target_kind: TypeDef,
-) -> Module {
-    let function = &original.functions()[0];
+) -> Result<Module, String> {
+    let cast_result = known_bool.checked_add(1).ok_or("cast SSA overflow")?;
+    let truth_result = known_bool.checked_add(2).ok_or("truth SSA overflow")?;
+    let return_result =
+        known_bool.checked_add(3).ok_or("return SSA overflow")?;
+    let function = original
+        .functions()
+        .first()
+        .ok_or("missing source function")?;
     let mut blocks = function.blocks().to_vec();
-    let entry = &blocks[0];
+    let entry = blocks.first().ok_or("missing source block")?;
     let mut types = original.types().to_vec();
-    let destination =
-        TypeId::new(u32::try_from(types.len()).expect("small fixture"));
+    let destination = TypeId::new(
+        u32::try_from(types.len())
+            .map_err(|error| format!("fixture type count: {error}"))?,
+    );
     types.push(TypeEntry::new(destination, target_kind));
     let mut instructions = entry.instructions().to_vec();
     instructions.push(LocatedInstruction::new(
         Instruction::Cast {
             operation: CastOp::BoolToSigned,
-            result: ValueId::new(known_bool + 1),
+            result: ValueId::new(cast_result),
             type_id: destination,
             value: ValueId::new(known_bool),
         },
@@ -25177,76 +25054,49 @@ fn signed_roundtrip_with_known_bool(
     instructions.push(LocatedInstruction::new(
         Instruction::Cast {
             operation: CastOp::IntegerToBool,
-            result: ValueId::new(known_bool + 2),
+            result: ValueId::new(truth_result),
             type_id: TypeId::new(3),
-            value: ValueId::new(known_bool + 1),
+            value: ValueId::new(cast_result),
         },
         fixture_span(1, 2),
     ));
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: Terminator::Branch {
-            condition: ValueId::new(known_bool + 2),
-            false_target: BlockId::new(1),
-            true_target: BlockId::new(2),
-        },
-        terminator_span: entry.terminator_span(),
-    });
-    let join = &blocks[3];
-    blocks[3] = BasicBlock::new(BasicBlockSpec {
-        id: join.id(),
-        instructions: vec![LocatedInstruction::new(
-            Instruction::ConstantInteger {
-                constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
-                result: ValueId::new(known_bool + 3),
-                type_id: TypeId::new(1),
-            },
-            fixture_span(4, 5),
-        )],
-        phis: Vec::new(),
-        span: join.span(),
-        terminator: Terminator::Return {
-            value: Some(ValueId::new(known_bool + 3)),
-        },
-        terminator_span: join.terminator_span(),
-    });
-    let function = Function::new(FunctionSpec {
-        blocks,
-        entry: function.entry(),
-        id: function.id(),
-        name: String::from(function.name()),
-        parameters: function.parameters().to_vec(),
-        signature: function.signature(),
-        span: function.span(),
-    });
-    Module::new(ModuleSpec {
-        abi_id: String::from(original.abi_id()),
-        format_version: original.format_version(),
-        functions: vec![function],
-        globals: original.globals().to_vec(),
-        proof_obligations: original.proof_obligations().to_vec(),
-        source_id: String::from(original.source_id()),
-        source_sha256: *original.source_sha256(),
-        target_profile: String::from(original.target_profile()),
-        types,
-    })
+    let branch = fixture_branch_entry(entry, instructions, truth_result);
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
+    let join = blocks.get(3).ok_or("missing source block")?;
+    let returned = fixture_constant_exit(join, return_result);
+    *blocks.get_mut(3).ok_or("missing mutable source block")? = returned;
+    Ok(rebuild_cfg_fixture(original, function, blocks, types))
 }
 
 fn literal_bool_signed_roundtrip_branch_module(
     bits: u32,
     source_kind: TypeDef,
     target_kind: TypeDef,
-) -> Module {
+) -> Result<Module, String> {
     let source_width = match source_kind {
         TypeDef::U8 => 8,
         TypeDef::I16 => 16,
-        _ => 32,
+        TypeDef::I32 | TypeDef::U32 => 32,
+        TypeDef::Array { .. }
+        | TypeDef::Bool
+        | TypeDef::Char
+        | TypeDef::F128
+        | TypeDef::F32
+        | TypeDef::F64
+        | TypeDef::Function { .. }
+        | TypeDef::I64
+        | TypeDef::I8
+        | TypeDef::U16
+        | TypeDef::Pointer { .. }
+        | TypeDef::Struct { .. }
+        | TypeDef::U64
+        | TypeDef::Union { .. }
+        | TypeDef::Void => {
+            return Err(String::from("unsupported roundtrip fixture scalar"));
+        },
     };
     signed_roundtrip_with_known_bool(
-        literal_integer_truth_branch_module(bits, source_width, source_kind),
+        &literal_integer_truth_branch_module(bits, source_width, source_kind)?,
         2,
         target_kind,
     )
@@ -25267,19 +25117,19 @@ fn proven_boolean_to_signed_cast_roundtrip_selects_only_static_truth()
             bits,
             source_kind.clone(),
             destination.clone(),
-        );
-        validate_module(&source).map_err(|error| {
-            format!("admit bool/signed roundtrip: {error:?}")
-        })?;
-        let typed_wire = canonical_bytes(&source)
-            .map_err(|error| format!("encode bool/signed: {error:?}"))?;
-        assert_eq!(canonical_module(&typed_wire), Ok(source.clone()));
-        let projection = project_typed_ir(&source)?;
+        )?;
+        let projection =
+            canonical_cfg_projection(&source, "Boolean signed roundtrip")?;
         let target = lower_typed_ir(&projection).map_err(|error| {
             format!("lower {source_kind:?} to {destination:?}: {error:?}")
         })?;
-        let effects = &target.functions[0].operations;
-        assert_eq!(
+        let effects = target
+            .functions
+            .first()
+            .ok_or("missing lowered function")?
+            .operations
+            .as_slice();
+        require_fixture_eq!(
             effects
                 .iter()
                 .filter(|operation| matches!(
@@ -25293,68 +25143,47 @@ fn proven_boolean_to_signed_cast_roundtrip_selects_only_static_truth()
                 1
             },
             "source {source_kind:?} destination {destination:?}"
-        );
-        assert!(effects.iter().any(|operation| matches!(
+        )?;
+        require_fixture_condition!(effects.iter().any(|operation| matches!(
             operation,
             TernaryOperation::BoolToI8 { .. }
                 | TernaryOperation::BoolToI16 { .. }
                 | TernaryOperation::BoolToI32 { .. }
-        )));
-        let wire = canonical_ternary_bytes(&target)
-            .map_err(|error| format!("encode target: {error:?}"))?;
-        assert_eq!(canonical_ternary_program(&wire), Ok(target.clone()));
+        )))?;
         let label = format!("bool-signed-{bits:x}-{destination:?}");
-        let (progress, directory) =
-            publish_ternary_progress_fixture(&label, &wire)?;
-        let checked = (|| {
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &repository_python(),
-                    &progress_inspector(),
-                    &progress,
+        with_source_checkpoint(
+            &label,
+            &projection,
+            &target,
+            |interpreter, inspector, progress| {
+                reject_literal_checkpoint_mutation(
                     &projection,
-                ),
-                Ok(target.clone())
-            );
-            let mut changed = projection.clone();
-            let InputInstruction::ConstantInteger { little_endian, .. } =
-                &mut changed.functions[0].blocks[0].instructions[1]
-            else {
-                return Err(String::from("missing source literal"));
-            };
-            little_endian[0] ^= 1;
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &repository_python(),
-                    &progress_inspector(),
-                    &progress,
-                    &changed,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch)
-            );
-            Ok(())
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean bool/signed fixture: {error}"));
-        checked?;
-        cleanup?;
+                    (interpreter, inspector, progress),
+                )?;
+                Ok(())
+            },
+        )?;
     }
+    reject_runtime_signed_roundtrip()
+}
+
+fn reject_runtime_signed_roundtrip() -> Result<(), String> {
     let source = literal_bool_signed_roundtrip_branch_module(
         1,
         TypeDef::U8,
         TypeDef::I32,
-    );
+    )?;
     let mut dynamic = project_typed_ir(&source)?;
     let InputInstruction::IntegerToBool { value, .. } =
-        &mut dynamic.functions[0].blocks[0].instructions[2]
+        projected_instruction_mut(&mut dynamic, 2)?
     else {
         return Err(String::from("missing source truth"));
     };
     *value = 0; // SSA 0 is a real guest ByteInput, not an exact literal.
-    assert_eq!(
+    require_fixture_eq!(
         lower_typed_ir(&dynamic),
         Err(TernaryLoweringError::UnsupportedTerminator)
-    );
+    )?;
     Ok(())
 }
 
@@ -25372,27 +25201,25 @@ fn comparison_proven_boolean_survives_signed_roundtrip_and_checkpoint()
         (9, 7, TypeDef::I32, false),
     ] {
         let source = signed_roundtrip_with_known_bool(
-            literal_comparison_branch_module(
+            &literal_comparison_branch_module(
                 left,
                 right,
                 CompareOp::LessSigned,
                 false,
-            ),
+            )?,
             3,
             destination.clone(),
-        );
-        validate_module(&source).map_err(|error| {
-            format!("admit comparison/signed roundtrip: {error:?}")
-        })?;
-        let typed = canonical_bytes(&source)
-            .map_err(|error| format!("encode comparison/signed: {error:?}"))?;
-        assert_eq!(canonical_module(&typed), Ok(source.clone()));
-        let projection = project_typed_ir(&source)?;
+        )?;
+        let projection =
+            canonical_cfg_projection(&source, "comparison signed roundtrip")?;
         let target = lower_typed_ir(&projection).map_err(|error| {
             format!("lower comparison/signed {destination:?}: {error:?}")
         })?;
-        assert_eq!(
-            target.functions[0]
+        require_fixture_eq!(
+            target
+                .functions
+                .first()
+                .ok_or("missing lowered function")?
                 .operations
                 .iter()
                 .filter(|operation| matches!(
@@ -25405,62 +25232,41 @@ fn comparison_proven_boolean_survives_signed_roundtrip_and_checkpoint()
             } else {
                 1
             }
-        );
-        let wire = canonical_ternary_bytes(&target)
-            .map_err(|error| format!("encode comparison target: {error:?}"))?;
-        assert_eq!(canonical_ternary_program(&wire), Ok(target.clone()));
+        )?;
         let label = format!("comp-bool-signed-{left}-{right}-{destination:?}");
-        let (progress, directory) =
-            publish_ternary_progress_fixture(&label, &wire)?;
-        let checked = (|| {
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &repository_python(),
-                    &progress_inspector(),
-                    &progress,
+        with_source_checkpoint(
+            &label,
+            &projection,
+            &target,
+            |interpreter, inspector, progress| {
+                reject_literal_checkpoint_mutation(
                     &projection,
-                ),
-                Ok(target.clone())
-            );
-            let mut tampered = projection.clone();
-            let InputInstruction::ConstantInteger { little_endian, .. } =
-                &mut tampered.functions[0].blocks[0].instructions[1]
-            else {
-                return Err(String::from("missing comparison literal"));
-            };
-            little_endian[0] ^= 1;
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &repository_python(),
-                    &progress_inspector(),
-                    &progress,
-                    &tampered,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch)
-            );
-            Ok(())
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean comparison roundtrip: {error}"));
-        checked?;
-        cleanup?;
+                    (interpreter, inspector, progress),
+                )?;
+                Ok(())
+            },
+        )?;
     }
+    reject_runtime_comparison_roundtrip()
+}
+
+fn reject_runtime_comparison_roundtrip() -> Result<(), String> {
     let source = signed_roundtrip_with_known_bool(
-        literal_comparison_branch_module(2, 7, CompareOp::LessSigned, false),
+        &literal_comparison_branch_module(2, 7, CompareOp::LessSigned, false)?,
         3,
         TypeDef::I32,
-    );
+    )?;
     let mut runtime = project_typed_ir(&source)?;
     let InputInstruction::CompareOrdered { left, .. } =
-        &mut runtime.functions[0].blocks[0].instructions[3]
+        projected_instruction_mut(&mut runtime, 3)?
     else {
         return Err(String::from("missing signed comparison"));
     };
     *left = 0; // A live byte cannot authenticate a static signed comparison.
-    assert_eq!(
+    require_fixture_eq!(
         lower_typed_ir(&runtime),
         Err(TernaryLoweringError::UnsupportedTerminator)
-    );
+    )?;
     Ok(())
 }
 
@@ -25471,14 +25277,19 @@ fn comparison_proven_boolean_survives_signed_roundtrip_and_checkpoint()
 fn guest_reflexive_comparison_branch_module(
     operation: CompareOp,
     signed: bool,
-) -> Module {
-    let original = literal_comparison_branch_module(13, 9, operation, !signed);
-    let function = &original.functions()[0];
+) -> Result<Module, String> {
+    let original = literal_comparison_branch_module(13, 9, operation, !signed)?;
+    let function = original
+        .functions()
+        .first()
+        .ok_or("missing source function")?;
     let mut blocks = function.blocks().to_vec();
-    let entry = &blocks[0];
+    let entry = blocks.first().ok_or("missing source block")?;
     let mut instructions = entry.instructions().to_vec();
     let unsigned_type = TypeId::new(4);
-    instructions[1] = LocatedInstruction::new(
+    *instructions
+        .get_mut(1)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
         Instruction::Cast {
             operation: CastOp::ZeroExtend,
             result: ValueId::new(1),
@@ -25488,22 +25299,27 @@ fn guest_reflexive_comparison_branch_module(
         fixture_span(1, 2),
     );
     if signed {
-        instructions[2] = LocatedInstruction::new(
-            Instruction::Cast {
-                operation: CastOp::IntegerBitcast,
-                result: ValueId::new(2),
-                type_id: TypeId::new(1),
-                value: ValueId::new(1),
-            },
-            fixture_span(1, 2),
-        );
+        *instructions
+            .get_mut(2)
+            .ok_or("missing mutable source instruction")? =
+            LocatedInstruction::new(
+                Instruction::Cast {
+                    operation: CastOp::IntegerBitcast,
+                    result: ValueId::new(2),
+                    type_id: TypeId::new(1),
+                    value: ValueId::new(1),
+                },
+                fixture_span(1, 2),
+            );
     }
     let operand = if signed {
         2
     } else {
         1
     };
-    instructions[3] = LocatedInstruction::new(
+    *instructions
+        .get_mut(3)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
         Instruction::Compare {
             left: ValueId::new(operand),
             operation,
@@ -25513,38 +25329,14 @@ fn guest_reflexive_comparison_branch_module(
         },
         fixture_span(1, 2),
     );
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: entry.terminator().clone(),
-        terminator_span: entry.terminator_span(),
-    });
+    let branch =
+        fixture_rebuild_block(entry, instructions, entry.terminator().clone());
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
     let mut types = original.types().to_vec();
     if signed {
         types.push(TypeEntry::new(unsigned_type, TypeDef::U32));
     }
-    let rebuilt = Function::new(FunctionSpec {
-        blocks,
-        entry: function.entry(),
-        id: function.id(),
-        name: String::from(function.name()),
-        parameters: function.parameters().to_vec(),
-        signature: function.signature(),
-        span: function.span(),
-    });
-    Module::new(ModuleSpec {
-        abi_id: String::from(original.abi_id()),
-        format_version: original.format_version(),
-        functions: vec![rebuilt],
-        globals: original.globals().to_vec(),
-        proof_obligations: original.proof_obligations().to_vec(),
-        source_id: String::from(original.source_id()),
-        source_sha256: *original.source_sha256(),
-        target_profile: String::from(original.target_profile()),
-        types,
-    })
+    Ok(rebuild_cfg_fixture(&original, function, blocks, types))
 }
 
 #[test]
@@ -25561,119 +25353,96 @@ fn guest_reflexive_comparisons_choose_only_proven_branches()
         (CompareOp::LessSignedEqual, true, true),
     ] {
         let source =
-            guest_reflexive_comparison_branch_module(operation, signed);
-        validate_module(&source)
-            .map_err(|error| format!("admit self-compare: {error:?}"))?;
-        let encoded = canonical_bytes(&source)
-            .map_err(|error| format!("encode self-compare: {error:?}"))?;
-        assert_eq!(canonical_module(&encoded), Ok(source));
-        let restored = canonical_module(&encoded)
-            .map_err(|error| format!("decode self-compare: {error:?}"))?;
-        let projected = project_typed_ir(&restored)?;
+            guest_reflexive_comparison_branch_module(operation, signed)?;
+        let projected = canonical_cfg_projection(&source, "self comparison")?;
         let target = lower_typed_ir(&projected)
             .map_err(|error| format!("lower {operation:?}: {error:?}"))?;
-        let effects = &target.functions[0].operations;
-        assert_eq!(
-            effects
-                .iter()
-                .filter(|effect| matches!(
-                    effect,
-                    TernaryOperation::ByteInput { .. }
-                ))
-                .count(),
-            1
-        );
-        assert_eq!(
-            effects
-                .iter()
-                .filter(|effect| matches!(
-                    effect,
-                    TernaryOperation::ByteOutput { .. }
-                ))
-                .count(),
-            if selected {
-                2
-            } else {
-                1
-            }
-        );
-        assert!(effects.iter().any(|effect| matches!(
+        let effects = target
+            .functions
+            .first()
+            .ok_or("missing lowered function")?
+            .operations
+            .as_slice();
+        assert_selected_byte_effects(effects, selected)?;
+        require_fixture_condition!(effects.iter().any(|effect| matches!(
             effect,
             TernaryOperation::ZeroExtendU8ToU32 { .. }
-        )));
-        let wire = canonical_ternary_bytes(&target).map_err(|error| {
-            format!("encode self-compare target: {error:?}")
-        })?;
-        assert_eq!(canonical_ternary_program(&wire), Ok(target.clone()));
+        )))?;
         let label = format!("guest-self-compare-{operation:?}-{signed}");
-        let (progress, directory) =
-            publish_ternary_progress_fixture(&label, &wire)?;
-        let checked = (|| {
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &repository_python(),
-                    &progress_inspector(),
-                    &progress,
+        with_source_checkpoint(
+            &label,
+            &projected,
+            &target,
+            |interpreter, inspector, progress| {
+                reject_distinct_and_mistyped_comparison(
                     &projected,
-                ),
-                Ok(target.clone())
-            );
-            let mut distinct = projected.clone();
-            let comparison =
-                &mut distinct.functions[0].blocks[0].instructions[3];
-            match comparison {
-                InputInstruction::CompareEqual { right, .. }
-                | InputInstruction::CompareNotEqual { right, .. }
-                | InputInstruction::CompareOrdered { right, .. } => *right = 0,
-                _ => return Err(String::from("missing self-comparison")),
-            }
-            assert_eq!(
-                lower_typed_ir(&distinct),
-                Err(TernaryLoweringError::UnsupportedTerminator)
-            );
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &repository_python(),
-                    &progress_inspector(),
-                    &progress,
-                    &distinct,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch)
-            );
-            // A forged same-SSA comparison over the original u8 input
-            // cannot pass as a signed/unsigned 32-bit comparison. Control
-            // selection is not a substitute for guest type validation.
-            let mut mistyped = projected.clone();
-            let forged = &mut mistyped.functions[0].blocks[0].instructions[3];
-            match forged {
-                InputInstruction::CompareEqual { left, right, .. }
-                | InputInstruction::CompareNotEqual { left, right, .. }
-                | InputInstruction::CompareOrdered { left, right, .. } => {
-                    *left = 0;
-                    *right = 0;
-                },
-                _ => return Err(String::from("missing typed comparison")),
-            }
-            assert_eq!(
-                lower_typed_ir(&mistyped),
-                Err(TernaryLoweringError::UnsupportedInstruction)
-            );
-            assert_eq!(
-                resume_ternary_from_progress_for_source(
-                    &repository_python(),
-                    &progress_inspector(),
-                    &progress,
-                    &mistyped,
-                ),
-                Err(TernaryProgressCheckpointError::IdentityMismatch)
-            );
-            Ok(())
-        })();
-        let cleanup = remove_dir_all(&directory)
-            .map_err(|error| format!("clean self-compare: {error}"));
-        checked?;
-        cleanup?;
+                    (interpreter, inspector, progress),
+                )
+            },
+        )?;
     }
+    Ok(())
+}
+
+fn reject_distinct_and_mistyped_comparison(
+    projected: &TypedIrInput,
+    paths: (&Path, &Path, &Path),
+) -> Result<(), String> {
+    let (interpreter, inspector, progress) = paths;
+    let mut distinct = projected.clone();
+    let comparison = projected_instruction_mut(&mut distinct, 3)?;
+    let (InputInstruction::CompareEqual {
+        right: distinct_right, ..
+    }
+    | InputInstruction::CompareNotEqual {
+        right: distinct_right, ..
+    }
+    | InputInstruction::CompareOrdered {
+        right: distinct_right, ..
+    }) = comparison
+    else {
+        return Err(String::from("missing self-comparison"));
+    };
+    *distinct_right = 0;
+    require_fixture_eq!(
+        lower_typed_ir(&distinct),
+        Err(TernaryLoweringError::UnsupportedTerminator)
+    )?;
+    require_fixture_eq!(
+        resume_ternary_from_progress_for_source(
+            interpreter,
+            inspector,
+            progress,
+            &distinct,
+        ),
+        Err(TernaryProgressCheckpointError::IdentityMismatch)
+    )?;
+    // A forged same-SSA comparison over the original u8 input
+    // cannot pass as a signed/unsigned 32-bit comparison. Control
+    // selection is not a substitute for guest type validation.
+    let mut mistyped = projected.clone();
+    let forged = projected_instruction_mut(&mut mistyped, 3)?;
+    let (InputInstruction::CompareEqual { left, right, .. }
+    | InputInstruction::CompareNotEqual { left, right, .. }
+    | InputInstruction::CompareOrdered { left, right, .. }) = forged
+    else {
+        return Err(String::from("missing typed comparison"));
+    };
+    *left = 0;
+    *right = 0;
+    require_fixture_eq!(
+        lower_typed_ir(&mistyped),
+        Err(TernaryLoweringError::UnsupportedInstruction)
+    )?;
+    require_fixture_eq!(
+        resume_ternary_from_progress_for_source(
+            interpreter,
+            inspector,
+            progress,
+            &mistyped,
+        ),
+        Err(TernaryProgressCheckpointError::IdentityMismatch)
+    )?;
     Ok(())
 }
 
@@ -25684,12 +25453,12 @@ fn guest_self_annihilating_alu_branch_module(
     operation: BinaryOp,
     signed: bool,
     compare_equal: bool,
-) -> Module {
+) -> Result<Module, String> {
     let base =
-        guest_reflexive_comparison_branch_module(CompareOp::Equal, signed);
-    let original = &base.functions()[0];
+        guest_reflexive_comparison_branch_module(CompareOp::Equal, signed)?;
+    let original = base.functions().first().ok_or("missing source function")?;
     let mut blocks = original.blocks().to_vec();
-    let entry = &blocks[0];
+    let entry = blocks.first().ok_or("missing source block")?;
     let mut instructions = entry.instructions().to_vec();
     let word_type = TypeId::new(if signed {
         1
@@ -25702,7 +25471,32 @@ fn guest_self_annihilating_alu_branch_module(
         1
     });
     let _old_comparison = instructions.pop();
-    instructions.extend([
+    instructions.extend(self_alu_instructions(
+        word,
+        word_type,
+        operation,
+        compare_equal,
+    ));
+    let branch = fixture_branch_entry(entry, instructions, 5);
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
+    let exit = blocks.get(3).ok_or("missing source block")?;
+    let returned = fixture_constant_exit(exit, 6);
+    *blocks.get_mut(3).ok_or("missing mutable source block")? = returned;
+    Ok(rebuild_cfg_fixture(
+        &base,
+        original,
+        blocks,
+        base.types().to_vec(),
+    ))
+}
+
+fn self_alu_instructions(
+    word: ValueId,
+    word_type: TypeId,
+    operation: BinaryOp,
+    compare_equal: bool,
+) -> [LocatedInstruction; 3] {
+    [
         LocatedInstruction::new(
             Instruction::ConstantInteger {
                 constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
@@ -25735,56 +25529,103 @@ fn guest_self_annihilating_alu_branch_module(
             },
             fixture_span(1, 2),
         ),
-    ]);
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: Terminator::Branch {
-            condition: ValueId::new(5),
-            false_target: BlockId::new(1),
-            true_target: BlockId::new(2),
+    ]
+}
+
+fn verify_live_self_annihilating_case(
+    operation: BinaryOp,
+    signed: bool,
+    compare_equal: bool,
+) -> Result<(), String> {
+    let source = guest_self_annihilating_alu_branch_module(
+        operation,
+        signed,
+        compare_equal,
+    )?;
+    let projection =
+        canonical_cfg_projection(&source, "live self-annihilation")?;
+    let target = lower_typed_ir(&projection)
+        .map_err(|error| format!("lower live ALU {operation:?}: {error:?}"))?;
+    let effects = target
+        .functions
+        .first()
+        .ok_or("missing lowered function")?
+        .operations
+        .as_slice();
+    assert_selected_byte_effects(effects, compare_equal)?;
+    require_fixture_condition!(effects.iter().any(|effect| matches!(
+        (operation, signed, effect),
+        (BinaryOp::Xor, false, TernaryOperation::XorU32 { .. })
+            | (BinaryOp::Xor, true, TernaryOperation::XorI32 { .. })
+            | (
+                BinaryOp::Subtract,
+                false,
+                TernaryOperation::SubtractU32 { .. }
+            )
+            | (
+                BinaryOp::Subtract,
+                true,
+                TernaryOperation::SubtractI32 { .. }
+            )
+    )))?;
+    let label =
+        format!("live-annihilation-{operation:?}-{signed}-{compare_equal}");
+    with_source_checkpoint(
+        &label,
+        &projection,
+        &target,
+        |interpreter, inspector, progress| {
+            reject_forged_self_alu_checkpoint(
+                &projection,
+                (interpreter, inspector, progress),
+            )
         },
-        terminator_span: entry.terminator_span(),
-    });
-    let exit = &blocks[3];
-    blocks[3] = BasicBlock::new(BasicBlockSpec {
-        id: exit.id(),
-        instructions: vec![LocatedInstruction::new(
-            Instruction::ConstantInteger {
-                constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
-                result: ValueId::new(6),
-                type_id: TypeId::new(1),
-            },
-            fixture_span(4, 5),
-        )],
-        phis: Vec::new(),
-        span: exit.span(),
-        terminator: Terminator::Return {
-            value: Some(ValueId::new(6)),
-        },
-        terminator_span: exit.terminator_span(),
-    });
-    Module::new(ModuleSpec {
-        abi_id: String::from(base.abi_id()),
-        format_version: base.format_version(),
-        functions: vec![Function::new(FunctionSpec {
-            blocks,
-            entry: original.entry(),
-            id: original.id(),
-            name: String::from(original.name()),
-            parameters: original.parameters().to_vec(),
-            signature: original.signature(),
-            span: original.span(),
-        })],
-        globals: base.globals().to_vec(),
-        proof_obligations: base.proof_obligations().to_vec(),
-        source_id: String::from(base.source_id()),
-        source_sha256: *base.source_sha256(),
-        target_profile: String::from(base.target_profile()),
-        types: base.types().to_vec(),
-    })
+    )?;
+    // An operand read from a different SSA value is no longer
+    // an algebraically proved zero, even if it is constant.
+    let mut changed = projection;
+    let (InputInstruction::BinaryXor { right, .. }
+    | InputInstruction::BinarySubtract { right, .. }) =
+        projected_instruction_mut(&mut changed, 4)?
+    else {
+        return Err(String::from("missing live ALU"));
+    };
+    *right = 3;
+    require_fixture_eq!(
+        lower_typed_ir(&changed),
+        Err(TernaryLoweringError::UnsupportedTerminator),
+    )?;
+    Ok(())
+}
+
+fn reject_forged_self_alu_checkpoint(
+    projection: &TypedIrInput,
+    paths: (&Path, &Path, &Path),
+) -> Result<(), String> {
+    let (interpreter, inspector, progress) = paths;
+    let mut forged = projection.clone();
+    let (InputInstruction::BinaryXor { left, right, .. }
+    | InputInstruction::BinarySubtract { left, right, .. }) =
+        projected_instruction_mut(&mut forged, 4)?
+    else {
+        return Err(String::from("missing forged ALU"));
+    };
+    *left = 99;
+    *right = 99;
+    require_fixture_eq!(
+        lower_typed_ir(&forged),
+        Err(TernaryLoweringError::UnsupportedInstruction),
+    )?;
+    require_fixture_eq!(
+        resume_ternary_from_progress_for_source(
+            interpreter,
+            inspector,
+            progress,
+            &forged,
+        ),
+        Err(TernaryProgressCheckpointError::IdentityMismatch),
+    )?;
+    Ok(())
 }
 
 #[test]
@@ -25793,134 +25634,11 @@ fn live_self_annihilating_alu_selects_branch_without_erasing_guest_work()
     for operation in [BinaryOp::Xor, BinaryOp::Subtract] {
         for signed in [false, true] {
             for compare_equal in [false, true] {
-                let source = guest_self_annihilating_alu_branch_module(
+                verify_live_self_annihilating_case(
                     operation,
                     signed,
                     compare_equal,
-                );
-                validate_module(&source)
-                    .map_err(|error| format!("admit live ALU: {error:?}"))?;
-                let wire = canonical_bytes(&source)
-                    .map_err(|error| format!("encode live ALU: {error:?}"))?;
-                assert_eq!(canonical_module(&wire), Ok(source.clone()));
-                let projection = project_typed_ir(&source)?;
-                let target = lower_typed_ir(&projection).map_err(|error| {
-                    format!("lower live ALU {operation:?}: {error:?}")
-                })?;
-                let effects = &target.functions[0].operations;
-                assert_eq!(
-                    effects
-                        .iter()
-                        .filter(|effect| matches!(
-                            effect,
-                            TernaryOperation::ByteInput { .. }
-                        ))
-                        .count(),
-                    1,
-                );
-                assert_eq!(
-                    effects
-                        .iter()
-                        .filter(|effect| matches!(
-                            effect,
-                            TernaryOperation::ByteOutput { .. }
-                        ))
-                        .count(),
-                    if compare_equal {
-                        2
-                    } else {
-                        1
-                    },
-                );
-                assert!(effects.iter().any(|effect| matches!(
-                    (operation, signed, effect),
-                    (BinaryOp::Xor, false, TernaryOperation::XorU32 { .. })
-                        | (
-                            BinaryOp::Xor,
-                            true,
-                            TernaryOperation::XorI32 { .. }
-                        )
-                        | (
-                            BinaryOp::Subtract,
-                            false,
-                            TernaryOperation::SubtractU32 { .. }
-                        )
-                        | (
-                            BinaryOp::Subtract,
-                            true,
-                            TernaryOperation::SubtractI32 { .. }
-                        )
-                )));
-                let target_wire =
-                    canonical_ternary_bytes(&target).map_err(|error| {
-                        format!("encode live ALU target: {error:?}")
-                    })?;
-                assert_eq!(
-                    canonical_ternary_program(&target_wire),
-                    Ok(target.clone())
-                );
-                let label = format!(
-                    "live-annihilation-{operation:?}-{signed}-{compare_equal}"
-                );
-                let (progress, directory) =
-                    publish_ternary_progress_fixture(&label, &target_wire)?;
-                let checked = (|| {
-                    assert_eq!(
-                        resume_ternary_from_progress_for_source(
-                            &repository_python(),
-                            &progress_inspector(),
-                            &progress,
-                            &projection,
-                        ),
-                        Ok(target.clone()),
-                    );
-                    let mut forged = projection.clone();
-                    match &mut forged.functions[0].blocks[0].instructions[4] {
-                        InputInstruction::BinaryXor { left, right, .. }
-                        | InputInstruction::BinarySubtract {
-                            left,
-                            right,
-                            ..
-                        } => {
-                            *left = 99;
-                            *right = 99;
-                        },
-                        _ => return Err(String::from("missing forged ALU")),
-                    }
-                    assert_eq!(
-                        lower_typed_ir(&forged),
-                        Err(TernaryLoweringError::UnsupportedInstruction),
-                    );
-                    assert_eq!(
-                        resume_ternary_from_progress_for_source(
-                            &repository_python(),
-                            &progress_inspector(),
-                            &progress,
-                            &forged,
-                        ),
-                        Err(TernaryProgressCheckpointError::IdentityMismatch),
-                    );
-                    Ok(())
-                })();
-                let cleanup = remove_dir_all(&directory).map_err(|error| {
-                    format!("clean live ALU fixture: {error}")
-                });
-                checked?;
-                cleanup?;
-                // An operand read from a different SSA value is no longer
-                // an algebraically proved zero, even if it is constant.
-                let mut changed = projection.clone();
-                match &mut changed.functions[0].blocks[0].instructions[4] {
-                    InputInstruction::BinaryXor { right, .. }
-                    | InputInstruction::BinarySubtract { right, .. } => {
-                        *right = 3
-                    },
-                    _ => return Err(String::from("missing live ALU")),
-                }
-                assert_eq!(
-                    lower_typed_ir(&changed),
-                    Err(TernaryLoweringError::UnsupportedTerminator),
-                );
+                )?;
             }
         }
     }
@@ -25934,208 +25652,147 @@ fn guest_absorbing_alu_branch_module(
     signed: bool,
     compare_equal: bool,
     swapped: bool,
-) -> Module {
+) -> Result<Module, String> {
     let base = guest_self_annihilating_alu_branch_module(
         operation,
         signed,
         compare_equal,
-    );
-    let original = &base.functions()[0];
+    )?;
+    let original = base.functions().first().ok_or("missing source function")?;
     let mut blocks = original.blocks().to_vec();
-    let entry = &blocks[0];
+    let entry = blocks.first().ok_or("missing source block")?;
     let mut instructions = entry.instructions().to_vec();
     let type_id = TypeId::new(if signed {
         1
     } else {
         4
     });
+    *instructions
+        .get_mut(3)
+        .ok_or("missing mutable source instruction")? =
+        absorbing_literal(operation, type_id);
+    let word = ValueId::new(if signed {
+        2
+    } else {
+        1
+    });
+    let literal = ValueId::new(3);
+    let (left, right) = if swapped {
+        (literal, word)
+    } else {
+        (word, literal)
+    };
+    *instructions
+        .get_mut(4)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
+        Instruction::Binary {
+            left,
+            operation,
+            result: ValueId::new(4),
+            right,
+            type_id,
+        },
+        fixture_span(1, 2),
+    );
+    let branch =
+        fixture_rebuild_block(entry, instructions, entry.terminator().clone());
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
+    Ok(rebuild_cfg_fixture(
+        &base,
+        original,
+        blocks,
+        base.types().to_vec(),
+    ))
+}
+
+fn absorbing_literal(
+    operation: BinaryOp,
+    type_id: TypeId,
+) -> LocatedInstruction {
     let absorbed = if operation == BinaryOp::Or {
         u32::MAX
     } else {
         0
     };
-    instructions[3] = LocatedInstruction::new(
+    LocatedInstruction::new(
         Instruction::ConstantInteger {
             constant: IntegerConstant::new(32, absorbed.to_le_bytes().to_vec()),
             result: ValueId::new(3),
             type_id,
         },
         fixture_span(1, 2),
-    );
-    instructions[4] = LocatedInstruction::new(
-        Instruction::Binary {
-            left: ValueId::new(if swapped {
-                3
-            } else if signed {
-                2
-            } else {
-                1
-            }),
-            operation,
-            result: ValueId::new(4),
-            right: ValueId::new(if swapped {
-                if signed {
-                    2
-                } else {
-                    1
-                }
-            } else {
-                3
-            }),
-            type_id,
-        },
-        fixture_span(1, 2),
-    );
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: entry.terminator().clone(),
-        terminator_span: entry.terminator_span(),
-    });
-    Module::new(ModuleSpec {
-        abi_id: String::from(base.abi_id()),
-        format_version: base.format_version(),
-        functions: vec![Function::new(FunctionSpec {
-            blocks,
-            entry: original.entry(),
-            id: original.id(),
-            name: String::from(original.name()),
-            parameters: original.parameters().to_vec(),
-            signature: original.signature(),
-            span: original.span(),
-        })],
-        globals: base.globals().to_vec(),
-        proof_obligations: base.proof_obligations().to_vec(),
-        source_id: String::from(base.source_id()),
-        source_sha256: *base.source_sha256(),
-        target_profile: String::from(base.target_profile()),
-        types: base.types().to_vec(),
-    })
+    )
+}
+
+fn verify_live_absorbing_case(
+    operation: BinaryOp,
+    signed: bool,
+    compare_equal: bool,
+    swapped: bool,
+) -> Result<(), String> {
+    let source = guest_absorbing_alu_branch_module(
+        operation,
+        signed,
+        compare_equal,
+        swapped,
+    )?;
+    let projection = canonical_cfg_projection(&source, "live absorption")?;
+    let target = lower_typed_ir(&projection).map_err(|error| {
+        format!("lower live absorbing ALU {operation:?}: {error:?}")
+    })?;
+    let operations = target
+        .functions
+        .first()
+        .ok_or("missing lowered function")?
+        .operations
+        .as_slice();
+    assert_selected_byte_effects(operations, compare_equal)?;
+    require_fixture_condition!(operations.iter().any(|effect| matches!(
+        (operation, signed, effect),
+        (BinaryOp::And, false, TernaryOperation::AndU32 { .. })
+            | (BinaryOp::And, true, TernaryOperation::AndI32 { .. })
+            | (
+                BinaryOp::Multiply,
+                false,
+                TernaryOperation::MultiplyU32 { .. }
+            )
+            | (
+                BinaryOp::Multiply,
+                true,
+                TernaryOperation::MultiplyI32 { .. }
+            )
+            | (BinaryOp::Or, false, TernaryOperation::OrU32 { .. })
+            | (BinaryOp::Or, true, TernaryOperation::OrI32 { .. })
+    )))?;
+    let label = format!("abs-{operation:?}-{signed}-{compare_equal}-{swapped}");
+    with_source_checkpoint(&label, &projection, &target, |_, _, _| Ok(()))?;
+    let mut changed = projection;
+    let InputInstruction::ConstantInteger { little_endian, .. } =
+        projected_instruction_mut(&mut changed, 3)?
+    else {
+        return Err(String::from("missing absorbing constant"));
+    };
+    *little_endian.first_mut().ok_or("missing literal byte")? ^= 1;
+    require_fixture_eq!(
+        lower_typed_ir(&changed),
+        Err(TernaryLoweringError::UnsupportedTerminator),
+    )?;
+    Ok(())
 }
 
 #[test]
 fn live_absorbing_alu_selects_only_proven_branch() -> Result<(), String> {
     for operation in [BinaryOp::And, BinaryOp::Multiply, BinaryOp::Or] {
         for signed in [false, true] {
-            for compare_equal in [false, true] {
-                for swapped in [false, true] {
-                    let source = guest_absorbing_alu_branch_module(
-                        operation,
-                        signed,
-                        compare_equal,
-                        swapped,
-                    );
-                    validate_module(&source).map_err(|error| {
-                        format!("admit live absorbing ALU: {error:?}")
-                    })?;
-                    let wire = canonical_bytes(&source).map_err(|error| {
-                        format!("encode absorbing source: {error:?}")
-                    })?;
-                    assert_eq!(canonical_module(&wire), Ok(source.clone()));
-                    let projection = project_typed_ir(&source)?;
-                    let target = lower_typed_ir(&projection).map_err(|error| {
-                    format!("lower live absorbing ALU {operation:?}: {error:?}")
-                })?;
-                    let operations = &target.functions[0].operations;
-                    assert_eq!(
-                        operations
-                            .iter()
-                            .filter(|effect| matches!(
-                                effect,
-                                TernaryOperation::ByteInput { .. }
-                            ))
-                            .count(),
-                        1
-                    );
-                    assert_eq!(
-                        operations
-                            .iter()
-                            .filter(|effect| matches!(
-                                effect,
-                                TernaryOperation::ByteOutput { .. }
-                            ))
-                            .count(),
-                        if compare_equal {
-                            2
-                        } else {
-                            1
-                        }
-                    );
-                    assert!(operations.iter().any(|effect| matches!(
-                        (operation, signed, effect),
-                        (BinaryOp::And, false, TernaryOperation::AndU32 { .. })
-                            | (
-                                BinaryOp::And,
-                                true,
-                                TernaryOperation::AndI32 { .. }
-                            )
-                            | (
-                                BinaryOp::Multiply,
-                                false,
-                                TernaryOperation::MultiplyU32 { .. }
-                            )
-                            | (
-                                BinaryOp::Multiply,
-                                true,
-                                TernaryOperation::MultiplyI32 { .. }
-                            )
-                            | (
-                                BinaryOp::Or,
-                                false,
-                                TernaryOperation::OrU32 { .. }
-                            )
-                            | (
-                                BinaryOp::Or,
-                                true,
-                                TernaryOperation::OrI32 { .. }
-                            )
-                    )));
-                    let target_wire = canonical_ternary_bytes(&target)
-                        .map_err(|error| {
-                            format!("encode absorbing target: {error:?}")
-                        })?;
-                    assert_eq!(
-                        canonical_ternary_program(&target_wire),
-                        Ok(target.clone())
-                    );
-                    let label = format!(
-                        "abs-{operation:?}-{signed}-{compare_equal}-{swapped}"
-                    );
-                    let (progress, directory) =
-                        publish_ternary_progress_fixture(&label, &target_wire)?;
-                    assert_eq!(
-                        resume_ternary_from_progress_for_source(
-                            &repository_python(),
-                            &progress_inspector(),
-                            &progress,
-                            &projection,
-                        ),
-                        Ok(target.clone()),
-                    );
-                    remove_dir_all(&directory).map_err(|error| {
-                        format!("clean absorbing fixture: {error}")
-                    })?;
-                    let mut changed = projection.clone();
-                    match &mut changed.functions[0].blocks[0].instructions[3] {
-                        InputInstruction::ConstantInteger {
-                            little_endian,
-                            ..
-                        } => {
-                            little_endian[0] ^= 1;
-                        },
-                        _ => {
-                            return Err(String::from(
-                                "missing absorbing constant",
-                            ));
-                        },
-                    }
-                    assert_eq!(
-                        lower_typed_ir(&changed),
-                        Err(TernaryLoweringError::UnsupportedTerminator),
-                    );
-                }
+            for (compare_equal, swapped) in
+                [(false, false), (false, true), (true, false), (true, true)]
+            {
+                verify_live_absorbing_case(
+                    operation,
+                    signed,
+                    compare_equal,
+                    swapped,
+                )?;
             }
         }
     }
@@ -26148,14 +25805,16 @@ fn guest_absorbing_truth_branch_module(
     operation: BinaryOp,
     signed: bool,
     swapped: bool,
-) -> Module {
+) -> Result<Module, String> {
     let base =
-        guest_absorbing_alu_branch_module(operation, signed, true, swapped);
-    let original = &base.functions()[0];
+        guest_absorbing_alu_branch_module(operation, signed, true, swapped)?;
+    let original = base.functions().first().ok_or("missing source function")?;
     let mut blocks = original.blocks().to_vec();
-    let entry = &blocks[0];
+    let entry = blocks.first().ok_or("missing source block")?;
     let mut instructions = entry.instructions().to_vec();
-    instructions[5] = LocatedInstruction::new(
+    *instructions
+        .get_mut(5)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
         Instruction::Cast {
             operation: CastOp::IntegerToBool,
             result: ValueId::new(5),
@@ -26164,33 +25823,54 @@ fn guest_absorbing_truth_branch_module(
         },
         fixture_span(1, 2),
     );
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: entry.terminator().clone(),
-        terminator_span: entry.terminator_span(),
-    });
-    Module::new(ModuleSpec {
-        abi_id: String::from(base.abi_id()),
-        format_version: base.format_version(),
-        functions: vec![Function::new(FunctionSpec {
-            blocks,
-            entry: original.entry(),
-            id: original.id(),
-            name: String::from(original.name()),
-            parameters: original.parameters().to_vec(),
-            signature: original.signature(),
-            span: original.span(),
-        })],
-        globals: base.globals().to_vec(),
-        proof_obligations: base.proof_obligations().to_vec(),
-        source_id: String::from(base.source_id()),
-        source_sha256: *base.source_sha256(),
-        target_profile: String::from(base.target_profile()),
-        types: base.types().to_vec(),
-    })
+    let branch =
+        fixture_rebuild_block(entry, instructions, entry.terminator().clone());
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
+    Ok(rebuild_cfg_fixture(
+        &base,
+        original,
+        blocks,
+        base.types().to_vec(),
+    ))
+}
+
+fn verify_live_absorbing_truth_case(
+    operation: BinaryOp,
+    signed: bool,
+    swapped: bool,
+) -> Result<(), String> {
+    let source =
+        guest_absorbing_truth_branch_module(operation, signed, swapped)?;
+    let projection =
+        canonical_cfg_projection(&source, "live truth absorption")?;
+    let target = lower_typed_ir(&projection)
+        .map_err(|error| format!("lower live truth: {error:?}"))?;
+    let effects = target
+        .functions
+        .first()
+        .ok_or("missing lowered function")?
+        .operations
+        .as_slice();
+    assert_selected_byte_effects(effects, operation == BinaryOp::Or)?;
+    require_fixture_condition!(effects.iter().any(|effect| matches!(
+        (signed, effect),
+        (false, TernaryOperation::U32ToBool { .. })
+            | (true, TernaryOperation::I32ToBool { .. })
+    )))?;
+    let label = format!("truth-{operation:?}-{signed}-{swapped}");
+    with_source_checkpoint(&label, &projection, &target, |_, _, _| Ok(()))?;
+    let mut changed = projection;
+    let InputInstruction::ConstantInteger { little_endian, .. } =
+        projected_instruction_mut(&mut changed, 3)?
+    else {
+        return Err(String::from("missing truth constant"));
+    };
+    *little_endian.first_mut().ok_or("missing literal byte")? ^= 1;
+    require_fixture_eq!(
+        lower_typed_ir(&changed),
+        Err(TernaryLoweringError::UnsupportedTerminator),
+    )?;
+    Ok(())
 }
 
 #[test]
@@ -26199,82 +25879,7 @@ fn live_absorbing_alu_composes_with_integer_truth_guard() -> Result<(), String>
     for operation in [BinaryOp::And, BinaryOp::Multiply, BinaryOp::Or] {
         for signed in [false, true] {
             for swapped in [false, true] {
-                let source = guest_absorbing_truth_branch_module(
-                    operation, signed, swapped,
-                );
-                validate_module(&source)
-                    .map_err(|error| format!("admit live truth: {error:?}"))?;
-                let typed = canonical_bytes(&source)
-                    .map_err(|error| format!("encode live truth: {error:?}"))?;
-                assert_eq!(canonical_module(&typed), Ok(source.clone()));
-                let projection = project_typed_ir(&source)?;
-                let target = lower_typed_ir(&projection)
-                    .map_err(|error| format!("lower live truth: {error:?}"))?;
-                let effects = &target.functions[0].operations;
-                assert_eq!(
-                    effects
-                        .iter()
-                        .filter(|effect| matches!(
-                            effect,
-                            TernaryOperation::ByteInput { .. }
-                        ))
-                        .count(),
-                    1
-                );
-                assert_eq!(
-                    effects
-                        .iter()
-                        .filter(|effect| matches!(
-                            effect,
-                            TernaryOperation::ByteOutput { .. }
-                        ))
-                        .count(),
-                    if operation == BinaryOp::Or {
-                        2
-                    } else {
-                        1
-                    }
-                );
-                assert!(effects.iter().any(|effect| matches!(
-                    (signed, effect),
-                    (false, TernaryOperation::U32ToBool { .. })
-                        | (true, TernaryOperation::I32ToBool { .. })
-                )));
-                let wire =
-                    canonical_ternary_bytes(&target).map_err(|error| {
-                        format!("encode truth target: {error:?}")
-                    })?;
-                assert_eq!(
-                    canonical_ternary_program(&wire),
-                    Ok(target.clone())
-                );
-                let label = format!("truth-{operation:?}-{signed}-{swapped}");
-                let (progress, directory) =
-                    publish_ternary_progress_fixture(&label, &wire)?;
-                assert_eq!(
-                    resume_ternary_from_progress_for_source(
-                        &repository_python(),
-                        &progress_inspector(),
-                        &progress,
-                        &projection,
-                    ),
-                    Ok(target),
-                );
-                remove_dir_all(&directory)
-                    .map_err(|error| format!("clean truth fixture: {error}"))?;
-                let mut changed = projection.clone();
-                match &mut changed.functions[0].blocks[0].instructions[3] {
-                    InputInstruction::ConstantInteger {
-                        little_endian, ..
-                    } => {
-                        little_endian[0] ^= 1;
-                    },
-                    _ => return Err(String::from("missing truth constant")),
-                }
-                assert_eq!(
-                    lower_typed_ir(&changed),
-                    Err(TernaryLoweringError::UnsupportedTerminator),
-                );
+                verify_live_absorbing_truth_case(operation, signed, swapped)?;
             }
         }
     }
@@ -26287,50 +25892,34 @@ fn live_absorbing_alu_composes_with_integer_truth_guard() -> Result<(), String>
 fn guest_signed_eof_self_alu_branch_module(
     operation: BinaryOp,
     compare_equal: bool,
-) -> Module {
+) -> Result<Module, String> {
     let base = guest_self_annihilating_alu_branch_module(
         operation,
         true,
         compare_equal,
-    );
-    let original = &base.functions()[0];
+    )?;
+    let original = base.functions().first().ok_or("missing source function")?;
     let mut blocks = original.blocks().to_vec();
-    let entry = &blocks[0];
+    let entry = blocks.first().ok_or("missing source block")?;
     let mut instructions = entry.instructions().to_vec();
-    instructions[2] = LocatedInstruction::new(
+    *instructions
+        .get_mut(2)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
         Instruction::Getchar {
             result: ValueId::new(2),
             type_id: TypeId::new(1),
         },
         fixture_span(1, 2),
     );
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: entry.terminator().clone(),
-        terminator_span: entry.terminator_span(),
-    });
-    Module::new(ModuleSpec {
-        abi_id: String::from(base.abi_id()),
-        format_version: base.format_version(),
-        functions: vec![Function::new(FunctionSpec {
-            blocks,
-            entry: original.entry(),
-            id: original.id(),
-            name: String::from(original.name()),
-            parameters: original.parameters().to_vec(),
-            signature: original.signature(),
-            span: original.span(),
-        })],
-        globals: base.globals().to_vec(),
-        proof_obligations: base.proof_obligations().to_vec(),
-        source_id: String::from(base.source_id()),
-        source_sha256: *base.source_sha256(),
-        target_profile: String::from(base.target_profile()),
-        types: base.types().to_vec(),
-    })
+    let branch =
+        fixture_rebuild_block(entry, instructions, entry.terminator().clone());
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
+    Ok(rebuild_cfg_fixture(
+        &base,
+        original,
+        blocks,
+        base.types().to_vec(),
+    ))
 }
 
 #[test]
@@ -26341,65 +25930,36 @@ fn signed_getchar_eof_preserves_self_alu_static_guard_and_guest_effects()
             let source = guest_signed_eof_self_alu_branch_module(
                 operation,
                 compare_equal,
-            );
+            )?;
             validate_module(&source).map_err(|error| {
                 format!("admit signed EOF guard: {error:?}")
             })?;
             let typed_wire = canonical_bytes(&source)
                 .map_err(|error| format!("encode EOF typed IR: {error:?}"))?;
-            assert_eq!(canonical_module(&typed_wire), Ok(source.clone()));
+            require_fixture_eq!(
+                canonical_module(&typed_wire),
+                Ok(source.clone())
+            )?;
             let projection = project_typed_ir(&source)?;
             let target = lower_typed_ir(&projection).map_err(|error| {
                 format!("lower signed EOF guard: {error:?}")
             })?;
-            let ops = &target.functions[0].operations;
-            assert_eq!(
-                ops.iter()
-                    .filter(|op| matches!(
-                        op,
-                        TernaryOperation::GetcharI32 { .. }
-                    ))
-                    .count(),
-                1
-            );
-            assert_eq!(
-                ops.iter()
-                    .filter(|op| matches!(
-                        op,
-                        TernaryOperation::ByteInput { .. }
-                    ))
-                    .count(),
-                1
-            );
-            assert_eq!(
-                ops.iter()
-                    .filter(|op| matches!(
-                        op,
-                        TernaryOperation::ByteOutput { .. }
-                    ))
-                    .count(),
-                if compare_equal {
-                    2
-                } else {
-                    1
-                }
-            );
-            assert!(ops.iter().any(|op| matches!(
-                (operation, op),
-                (BinaryOp::Xor, TernaryOperation::XorI32 { .. })
-                    | (
-                        BinaryOp::Subtract,
-                        TernaryOperation::SubtractI32 { .. }
-                    )
-            )));
+            verify_signed_eof_self_alu_effects(
+                &target,
+                operation,
+                compare_equal,
+            )?;
             let wire = canonical_ternary_bytes(&target).map_err(|error| {
                 format!("encode signed EOF target: {error:?}")
             })?;
-            assert_eq!(canonical_ternary_program(&wire), Ok(target.clone()));
+            require_fixture_eq!(
+                canonical_ternary_program(&wire),
+                Ok(target.clone())
+            )?;
             let label = format!("signed-eof-{operation:?}-{compare_equal}");
             let (progress, directory) =
                 publish_ternary_progress_fixture(&label, &wire)?;
-            assert_eq!(
+            require_fixture_eq!(
                 resume_ternary_from_progress_for_source(
                     &repository_python(),
                     &progress_inspector(),
@@ -26407,37 +25967,85 @@ fn signed_getchar_eof_preserves_self_alu_static_guard_and_guest_effects()
                     &projection,
                 ),
                 Ok(target),
-            );
+            )?;
             remove_dir_all(&directory).map_err(|error| {
                 format!("clean signed EOF fixture: {error}")
             })?;
-            // A differently typed signed read cannot silently become u8.
-            let mut forged = projection.clone();
-            match &mut forged.functions[0].blocks[0].instructions[2] {
-                InputInstruction::Getchar { type_kind, .. } => {
-                    *type_kind = InputScalarType::U8;
-                },
-                _ => {
-                    return Err(String::from("missing signed EOF instruction"));
-                },
-            }
-            assert_eq!(
-                lower_typed_ir(&forged),
-                Err(TernaryLoweringError::UnsupportedInstruction),
-            );
-            // Distinct SSA values are not interchangeable at EOF or byte input.
-            let mut distinct = projection.clone();
-            match &mut distinct.functions[0].blocks[0].instructions[4] {
-                InputInstruction::BinaryXor { right, .. }
-                | InputInstruction::BinarySubtract { right, .. } => *right = 3,
-                _ => return Err(String::from("missing signed EOF ALU")),
-            }
-            assert_eq!(
-                lower_typed_ir(&distinct),
-                Err(TernaryLoweringError::UnsupportedTerminator),
-            );
+            reject_signed_eof_self_alu_mutations(&projection)?;
         }
     }
+    Ok(())
+}
+
+fn reject_signed_eof_self_alu_mutations(
+    projection: &TypedIrInput,
+) -> Result<(), String> {
+    // A differently typed signed read cannot silently become u8.
+    let mut forged = projection.clone();
+    let InputInstruction::Getchar { type_kind, .. } =
+        projected_instruction_mut(&mut forged, 2)?
+    else {
+        return Err(String::from("missing signed EOF instruction"));
+    };
+    *type_kind = InputScalarType::U8;
+    require_fixture_eq!(
+        lower_typed_ir(&forged),
+        Err(TernaryLoweringError::UnsupportedInstruction),
+    )?;
+    // Distinct SSA values are not interchangeable at EOF or byte input.
+    let mut distinct = projection.clone();
+    let (InputInstruction::BinaryXor { right, .. }
+    | InputInstruction::BinarySubtract { right, .. }) =
+        projected_instruction_mut(&mut distinct, 4)?
+    else {
+        return Err(String::from("missing signed EOF ALU"));
+    };
+    *right = 3;
+    require_fixture_eq!(
+        lower_typed_ir(&distinct),
+        Err(TernaryLoweringError::UnsupportedTerminator),
+    )?;
+    Ok(())
+}
+
+fn verify_signed_eof_self_alu_effects(
+    target: &ternary_lowering::TernaryProgram,
+    operation: BinaryOp,
+    compare_equal: bool,
+) -> Result<(), String> {
+    let ops = target
+        .functions
+        .first()
+        .ok_or("missing lowered function")?
+        .operations
+        .as_slice();
+    require_fixture_eq!(
+        ops.iter()
+            .filter(|op| matches!(op, TernaryOperation::GetcharI32 { .. }))
+            .count(),
+        1
+    )?;
+    require_fixture_eq!(
+        ops.iter()
+            .filter(|op| matches!(op, TernaryOperation::ByteInput { .. }))
+            .count(),
+        1
+    )?;
+    require_fixture_eq!(
+        ops.iter()
+            .filter(|op| matches!(op, TernaryOperation::ByteOutput { .. }))
+            .count(),
+        if compare_equal {
+            2
+        } else {
+            1
+        }
+    )?;
+    require_fixture_condition!(ops.iter().any(|op| matches!(
+        (operation, op),
+        (BinaryOp::Xor, TernaryOperation::XorI32 { .. })
+            | (BinaryOp::Subtract, TernaryOperation::SubtractI32 { .. })
+    )))?;
     Ok(())
 }
 
@@ -26446,12 +26054,55 @@ fn signed_getchar_eof_preserves_self_alu_static_guard_and_guest_effects()
 fn guest_independent_input_comparison_branch_module(
     operation: CompareOp,
     signed: bool,
-) -> Module {
-    let original = guest_reflexive_comparison_branch_module(operation, signed);
-    let function = &original.functions()[0];
+) -> Result<Module, String> {
+    let original = guest_reflexive_comparison_branch_module(operation, signed)?;
+    let function = original
+        .functions()
+        .first()
+        .ok_or("missing source function")?;
     let mut blocks = function.blocks().to_vec();
-    let entry = &blocks[0];
+    let entry = blocks.first().ok_or("missing source block")?;
     let mut instructions = entry.instructions().to_vec();
+    let second = independent_second_read(signed);
+    let operand = if signed {
+        2
+    } else {
+        1
+    };
+    let second_operand = if signed {
+        7
+    } else {
+        6
+    };
+    drop(instructions.splice(3..3, second));
+    let comparison_index = instructions
+        .len()
+        .checked_sub(1)
+        .ok_or("missing comparison instruction")?;
+    *instructions
+        .get_mut(comparison_index)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
+        Instruction::Compare {
+            left: ValueId::new(operand),
+            operation,
+            result: ValueId::new(3),
+            right: ValueId::new(second_operand),
+            type_id: TypeId::new(3),
+        },
+        fixture_span(1, 2),
+    );
+    let branch =
+        fixture_rebuild_block(entry, instructions, entry.terminator().clone());
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
+    Ok(rebuild_cfg_fixture(
+        &original,
+        function,
+        blocks,
+        original.types().to_vec(),
+    ))
+}
+
+fn independent_second_read(signed: bool) -> Vec<LocatedInstruction> {
     let mut second = vec![
         LocatedInstruction::new(
             Instruction::ByteInput {
@@ -26481,56 +26132,7 @@ fn guest_independent_input_comparison_branch_module(
             fixture_span(1, 2),
         ));
     }
-    let operand = if signed {
-        2
-    } else {
-        1
-    };
-    let second_operand = if signed {
-        7
-    } else {
-        6
-    };
-    drop(instructions.splice(3..3, second));
-    let comparison_index = instructions.len() - 1;
-    instructions[comparison_index] = LocatedInstruction::new(
-        Instruction::Compare {
-            left: ValueId::new(operand),
-            operation,
-            result: ValueId::new(3),
-            right: ValueId::new(second_operand),
-            type_id: TypeId::new(3),
-        },
-        fixture_span(1, 2),
-    );
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: entry.terminator().clone(),
-        terminator_span: entry.terminator_span(),
-    });
-    let rebuilt = Function::new(FunctionSpec {
-        blocks,
-        entry: function.entry(),
-        id: function.id(),
-        name: String::from(function.name()),
-        parameters: function.parameters().to_vec(),
-        signature: function.signature(),
-        span: function.span(),
-    });
-    Module::new(ModuleSpec {
-        abi_id: String::from(original.abi_id()),
-        format_version: original.format_version(),
-        functions: vec![rebuilt],
-        globals: original.globals().to_vec(),
-        proof_obligations: original.proof_obligations().to_vec(),
-        source_id: String::from(original.source_id()),
-        source_sha256: *original.source_sha256(),
-        target_profile: String::from(original.target_profile()),
-        types: original.types().to_vec(),
-    })
+    second
 }
 
 #[test]
@@ -26546,19 +26148,20 @@ fn independent_live_input_comparisons_require_runtime_guest_branching()
         (CompareOp::LessSigned, true),
         (CompareOp::LessSignedEqual, true),
     ] {
-        let source =
-            guest_independent_input_comparison_branch_module(operation, signed);
+        let source = guest_independent_input_comparison_branch_module(
+            operation, signed,
+        )?;
         validate_module(&source)
             .map_err(|error| format!("admit independent reads: {error:?}"))?;
         let wire = canonical_bytes(&source)
             .map_err(|error| format!("encode independent reads: {error:?}"))?;
-        assert_eq!(canonical_module(&wire), Ok(source.clone()));
+        require_fixture_eq!(canonical_module(&wire), Ok(source.clone()))?;
         let projection = project_typed_ir(&source)?;
-        assert_eq!(
+        require_fixture_eq!(
             lower_typed_ir(&projection),
             Err(TernaryLoweringError::UnsupportedTerminator),
             "{operation:?}, signed={signed}"
-        );
+        )?;
     }
     Ok(())
 }
@@ -26571,12 +26174,12 @@ fn repeated_live_word_alu_branch_module(
     signed: bool,
     comparison: CompareOp,
     swapped: bool,
-) -> Module {
+) -> Result<Module, String> {
     let base =
-        guest_self_annihilating_alu_branch_module(BinaryOp::Xor, signed, true);
-    let original = &base.functions()[0];
+        guest_self_annihilating_alu_branch_module(BinaryOp::Xor, signed, true)?;
+    let original = base.functions().first().ok_or("missing source function")?;
     let mut blocks = original.blocks().to_vec();
-    let entry = &blocks[0];
+    let entry = blocks.first().ok_or("missing source block")?;
     let mut instructions = entry.instructions().to_vec();
     let kind = TypeId::new(if signed {
         1
@@ -26588,7 +26191,32 @@ fn repeated_live_word_alu_branch_module(
     } else {
         1
     });
-    instructions[3] = LocatedInstruction::new(
+    install_repeated_word_ops(
+        &mut instructions,
+        (kind, word),
+        (operation, comparison, swapped),
+    )?;
+    let branch = fixture_branch_entry(entry, instructions, 6);
+    *blocks.first_mut().ok_or("missing mutable source block")? = branch;
+    let exit = blocks.get(3).ok_or("missing source block")?;
+    let returned = fixture_constant_exit(exit, 7);
+    *blocks.get_mut(3).ok_or("missing mutable source block")? = returned;
+    Ok(rebuild_cfg_fixture(
+        &base,
+        original,
+        blocks,
+        base.types().to_vec(),
+    ))
+}
+
+fn install_repeated_word_ops(
+    instructions: &mut Vec<LocatedInstruction>,
+    (kind, word): (TypeId, ValueId),
+    (operation, comparison, swapped): (BinaryOp, CompareOp, bool),
+) -> Result<(), String> {
+    *instructions
+        .get_mut(3)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
         Instruction::ConstantInteger {
             constant: IntegerConstant::new(32, vec![0x5a, 0, 0, 0]),
             result: ValueId::new(3),
@@ -26596,7 +26224,9 @@ fn repeated_live_word_alu_branch_module(
         },
         fixture_span(1, 2),
     );
-    instructions[4] = LocatedInstruction::new(
+    *instructions
+        .get_mut(4)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
         Instruction::Binary {
             left: word,
             operation,
@@ -26627,7 +26257,9 @@ fn repeated_live_word_alu_branch_module(
             fixture_span(1, 2),
         ),
     );
-    instructions[6] = LocatedInstruction::new(
+    *instructions
+        .get_mut(6)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
         Instruction::Compare {
             left: ValueId::new(4),
             operation: comparison,
@@ -26637,55 +26269,188 @@ fn repeated_live_word_alu_branch_module(
         },
         fixture_span(1, 2),
     );
-    blocks[0] = BasicBlock::new(BasicBlockSpec {
-        id: entry.id(),
-        instructions,
-        phis: Vec::new(),
-        span: entry.span(),
-        terminator: Terminator::Branch {
-            condition: ValueId::new(6),
-            false_target: BlockId::new(1),
-            true_target: BlockId::new(2),
-        },
-        terminator_span: entry.terminator_span(),
-    });
-    let exit = &blocks[3];
-    blocks[3] = BasicBlock::new(BasicBlockSpec {
-        id: exit.id(),
-        instructions: vec![LocatedInstruction::new(
-            Instruction::ConstantInteger {
-                constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
-                result: ValueId::new(7),
-                type_id: TypeId::new(1),
-            },
-            fixture_span(4, 5),
-        )],
-        phis: Vec::new(),
-        span: exit.span(),
-        terminator: Terminator::Return {
-            value: Some(ValueId::new(7)),
-        },
-        terminator_span: exit.terminator_span(),
-    });
-    Module::new(ModuleSpec {
-        abi_id: String::from(base.abi_id()),
-        format_version: base.format_version(),
-        functions: vec![Function::new(FunctionSpec {
-            blocks,
-            entry: original.entry(),
-            id: original.id(),
-            name: String::from(original.name()),
-            parameters: original.parameters().to_vec(),
-            signature: original.signature(),
-            span: original.span(),
-        })],
-        globals: base.globals().to_vec(),
-        proof_obligations: base.proof_obligations().to_vec(),
-        source_id: String::from(base.source_id()),
-        source_sha256: *base.source_sha256(),
-        target_profile: String::from(base.target_profile()),
-        types: base.types().to_vec(),
-    })
+    Ok(())
+}
+
+fn verify_repeated_live_word_case(
+    operation: BinaryOp,
+    signed: bool,
+    comparison: CompareOp,
+    swapped: bool,
+) -> Result<(), String> {
+    let source = repeated_live_word_alu_branch_module(
+        operation, signed, comparison, swapped,
+    )?;
+    let projection = canonical_cfg_projection(&source, "repeated live word")?;
+    let target = lower_typed_ir(&projection)
+        .map_err(|error| format!("lower repeated {operation:?}: {error:?}"))?;
+    verify_repeated_word_io(&target, comparison)?;
+    let wire = canonical_ternary_bytes(&target)
+        .map_err(|error| format!("encode repeated target: {error:?}"))?;
+    require_fixture_eq!(canonical_ternary_program(&wire), Ok(target.clone()))?;
+    let ops = target
+        .functions
+        .first()
+        .ok_or("missing lowered function")?
+        .operations
+        .as_slice();
+    require_fixture_eq!(
+        ops.iter()
+            .filter(|op| matches!(
+                (operation, signed, op),
+                (BinaryOp::And, false, TernaryOperation::AndU32 { .. })
+                    | (BinaryOp::And, true, TernaryOperation::AndI32 { .. })
+                    | (BinaryOp::Or, false, TernaryOperation::OrU32 { .. })
+                    | (BinaryOp::Or, true, TernaryOperation::OrI32 { .. })
+                    | (BinaryOp::Xor, false, TernaryOperation::XorU32 { .. })
+                    | (BinaryOp::Xor, true, TernaryOperation::XorI32 { .. })
+            ))
+            .count(),
+        2,
+    )?;
+    if !swapped {
+        let label = format!("repeated-{operation:?}-{signed}-{comparison:?}");
+        let (progress, directory) =
+            publish_ternary_progress_fixture(&label, &wire)?;
+        let verified = resume_ternary_from_progress_for_source(
+            &repository_python(),
+            &progress_inspector(),
+            &progress,
+            &projection,
+        );
+        remove_dir_all(&directory)
+            .map_err(|error| format!("clean repeated fixture: {error}"))?;
+        require_fixture_eq!(verified, Ok(target.clone()))?;
+    }
+    reject_distinct_repeated_word(&projection, signed)?;
+    reject_changed_repeated_operation(projection, operation)?;
+    Ok(())
+}
+
+fn verify_repeated_word_io(
+    target: &ternary_lowering::TernaryProgram,
+    comparison: CompareOp,
+) -> Result<(), String> {
+    let ops = target
+        .functions
+        .first()
+        .ok_or("missing lowered function")?
+        .operations
+        .as_slice();
+    require_fixture_eq!(
+        ops.iter()
+            .filter(|op| matches!(op, TernaryOperation::ByteInput { .. }))
+            .count(),
+        1
+    )?;
+    require_fixture_eq!(
+        ops.iter()
+            .filter(|op| matches!(op, TernaryOperation::ByteOutput { .. }))
+            .count(),
+        if matches!(
+            comparison,
+            CompareOp::Equal
+                | CompareOp::LessSignedEqual
+                | CompareOp::LessUnsignedEqual
+        ) {
+            2
+        } else {
+            1
+        }
+    )?;
+    Ok(())
+}
+
+fn reject_changed_repeated_operation(
+    projection: TypedIrInput,
+    operation: BinaryOp,
+) -> Result<(), String> {
+    let mut changed_operation = projection;
+    let second = projected_instruction_mut(&mut changed_operation, 5)?;
+    let (InputInstruction::BinaryAnd {
+        left,
+        right,
+        result,
+        span,
+        type_kind,
+    }
+    | InputInstruction::BinaryOr {
+        left,
+        right,
+        result,
+        span,
+        type_kind,
+    }
+    | InputInstruction::BinaryXor {
+        left,
+        right,
+        result,
+        span,
+        type_kind,
+    }) = second
+    else {
+        return Err(String::from("missing second bitwise ALU"));
+    };
+    let (saved_left, saved_right, saved_result, saved_span, saved_type) =
+        (*left, *right, *result, *span, *type_kind);
+    *second = if operation == BinaryOp::And {
+        InputInstruction::BinaryOr {
+            left: saved_left,
+            right: saved_right,
+            result: saved_result,
+            span: saved_span,
+            type_kind: saved_type,
+        }
+    } else {
+        InputInstruction::BinaryAnd {
+            left: saved_left,
+            right: saved_right,
+            result: saved_result,
+            span: saved_span,
+            type_kind: saved_type,
+        }
+    };
+    require_fixture_eq!(
+        lower_typed_ir(&changed_operation),
+        Err(TernaryLoweringError::UnsupportedTerminator)
+    )?;
+    Ok(())
+}
+
+fn reject_distinct_repeated_word(
+    projection: &TypedIrInput,
+    signed: bool,
+) -> Result<(), String> {
+    let mut different = projection.clone();
+    let (InputInstruction::BinaryAnd {
+        left: distinct_left,
+        right: distinct_right,
+        ..
+    }
+    | InputInstruction::BinaryOr {
+        left: distinct_left,
+        right: distinct_right,
+        ..
+    }
+    | InputInstruction::BinaryXor {
+        left: distinct_left,
+        right: distinct_right,
+        ..
+    }) = projected_instruction_mut(&mut different, 5)?
+    else {
+        return Err(String::from("missing second word ALU"));
+    };
+    *distinct_left = if signed {
+        2
+    } else {
+        1
+    };
+    *distinct_right = *distinct_left;
+    require_fixture_eq!(
+        lower_typed_ir(&different),
+        Err(TernaryLoweringError::UnsupportedTerminator)
+    )?;
+    Ok(())
 }
 
 #[test]
@@ -26708,185 +26473,14 @@ fn repeated_live_word_alu_requires_identical_typed_operands()
                     CompareOp::LessUnsignedEqual,
                 ]
             };
-            for comparison in comparisons {
-                for swapped in [false, true] {
-                    let source = repeated_live_word_alu_branch_module(
-                        operation, signed, comparison, swapped,
-                    );
-                    validate_module(&source).map_err(|error| {
-                        format!("admit repeated live ALU: {error:?}")
-                    })?;
-                    let bytes = canonical_bytes(&source).map_err(|error| {
-                        format!("encode repeated live ALU: {error:?}")
-                    })?;
-                    assert_eq!(canonical_module(&bytes), Ok(source.clone()));
-                    let projection = project_typed_ir(&source)?;
-                    let target =
-                        lower_typed_ir(&projection).map_err(|error| {
-                            format!("lower repeated {operation:?}: {error:?}")
-                        })?;
-                    let ops = &target.functions[0].operations;
-                    assert_eq!(
-                        ops.iter()
-                            .filter(|op| matches!(
-                                op,
-                                TernaryOperation::ByteInput { .. }
-                            ))
-                            .count(),
-                        1
-                    );
-                    assert_eq!(
-                        ops.iter()
-                            .filter(|op| matches!(
-                                op,
-                                TernaryOperation::ByteOutput { .. }
-                            ))
-                            .count(),
-                        if matches!(
-                            comparison,
-                            CompareOp::Equal
-                                | CompareOp::LessSignedEqual
-                                | CompareOp::LessUnsignedEqual
-                        ) {
-                            2
-                        } else {
-                            1
-                        }
-                    );
-                    let wire =
-                        canonical_ternary_bytes(&target).map_err(|error| {
-                            format!("encode repeated target: {error:?}")
-                        })?;
-                    assert_eq!(
-                        canonical_ternary_program(&wire),
-                        Ok(target.clone())
-                    );
-                    assert_eq!(
-                        ops.iter()
-                            .filter(|op| matches!(
-                                (operation, signed, op),
-                                (
-                                    BinaryOp::And,
-                                    false,
-                                    TernaryOperation::AndU32 { .. }
-                                ) | (
-                                    BinaryOp::And,
-                                    true,
-                                    TernaryOperation::AndI32 { .. }
-                                ) | (
-                                    BinaryOp::Or,
-                                    false,
-                                    TernaryOperation::OrU32 { .. }
-                                ) | (
-                                    BinaryOp::Or,
-                                    true,
-                                    TernaryOperation::OrI32 { .. }
-                                ) | (
-                                    BinaryOp::Xor,
-                                    false,
-                                    TernaryOperation::XorU32 { .. }
-                                ) | (
-                                    BinaryOp::Xor,
-                                    true,
-                                    TernaryOperation::XorI32 { .. }
-                                )
-                            ))
-                            .count(),
-                        2,
-                    );
-                    if !swapped {
-                        let label = format!(
-                            "repeated-{operation:?}-{signed}-{comparison:?}"
-                        );
-                        let (progress, directory) =
-                            publish_ternary_progress_fixture(&label, &wire)?;
-                        let verified = resume_ternary_from_progress_for_source(
-                            &repository_python(),
-                            &progress_inspector(),
-                            &progress,
-                            &projection,
-                        );
-                        remove_dir_all(&directory).map_err(|error| {
-                            format!("clean repeated fixture: {error}")
-                        })?;
-                        assert_eq!(verified, Ok(target.clone()));
-                    }
-                    let mut different = projection.clone();
-                    match &mut different.functions[0].blocks[0].instructions[5]
-                    {
-                        InputInstruction::BinaryAnd { left, right, .. }
-                        | InputInstruction::BinaryOr { left, right, .. }
-                        | InputInstruction::BinaryXor { left, right, .. } => {
-                            *left = if signed {
-                                2
-                            } else {
-                                1
-                            };
-                            *right = *left;
-                        },
-                        _ => {
-                            return Err(String::from(
-                                "missing second word ALU",
-                            ));
-                        },
-                    }
-                    assert_eq!(
-                        lower_typed_ir(&different),
-                        Err(TernaryLoweringError::UnsupportedTerminator)
-                    );
-                    let mut changed_operation = projection.clone();
-                    let second = &mut changed_operation.functions[0].blocks[0]
-                        .instructions[5];
-                    let (left, right, result, span, type_kind) = match second {
-                        InputInstruction::BinaryAnd {
-                            left,
-                            right,
-                            result,
-                            span,
-                            type_kind,
-                        }
-                        | InputInstruction::BinaryOr {
-                            left,
-                            right,
-                            result,
-                            span,
-                            type_kind,
-                        }
-                        | InputInstruction::BinaryXor {
-                            left,
-                            right,
-                            result,
-                            span,
-                            type_kind,
-                        } => (*left, *right, *result, *span, *type_kind),
-                        _ => {
-                            return Err(String::from(
-                                "missing second bitwise ALU",
-                            ));
-                        },
-                    };
-                    *second = if operation == BinaryOp::And {
-                        InputInstruction::BinaryOr {
-                            left,
-                            right,
-                            result,
-                            span,
-                            type_kind,
-                        }
-                    } else {
-                        InputInstruction::BinaryAnd {
-                            left,
-                            right,
-                            result,
-                            span,
-                            type_kind,
-                        }
-                    };
-                    assert_eq!(
-                        lower_typed_ir(&changed_operation),
-                        Err(TernaryLoweringError::UnsupportedTerminator)
-                    );
-                }
+            for (comparison, swapped) in
+                comparisons.into_iter().flat_map(|comparison| {
+                    [(comparison, false), (comparison, true)]
+                })
+            {
+                verify_repeated_live_word_case(
+                    operation, signed, comparison, swapped,
+                )?;
             }
         }
     }
@@ -26900,58 +26494,26 @@ fn repeated_signed_getchar_word_expressions_preserve_eof_read()
         for comparison in [CompareOp::Equal, CompareOp::LessSigned] {
             let source = repeated_live_word_alu_branch_module(
                 operation, true, comparison, true,
-            );
-            let original = &source.functions()[0];
-            let mut blocks = original.blocks().to_vec();
-            let entry = &blocks[0];
-            let mut instructions = entry.instructions().to_vec();
-            instructions[2] = LocatedInstruction::new(
-                Instruction::Getchar {
-                    result: ValueId::new(2),
-                    type_id: TypeId::new(1),
-                },
-                fixture_span(1, 2),
-            );
-            blocks[0] = BasicBlock::new(BasicBlockSpec {
-                id: entry.id(),
-                instructions,
-                phis: Vec::new(),
-                span: entry.span(),
-                terminator: entry.terminator().clone(),
-                terminator_span: entry.terminator_span(),
-            });
-            let modified = Module::new(ModuleSpec {
-                abi_id: String::from(source.abi_id()),
-                format_version: source.format_version(),
-                functions: vec![Function::new(FunctionSpec {
-                    blocks,
-                    entry: original.entry(),
-                    id: original.id(),
-                    name: String::from(original.name()),
-                    parameters: original.parameters().to_vec(),
-                    signature: original.signature(),
-                    span: original.span(),
-                })],
-                globals: source.globals().to_vec(),
-                proof_obligations: source.proof_obligations().to_vec(),
-                source_id: String::from(source.source_id()),
-                source_sha256: *source.source_sha256(),
-                target_profile: String::from(source.target_profile()),
-                types: source.types().to_vec(),
-            });
+            )?;
+            let modified = with_second_signed_getchar(&source)?;
             validate_module(&modified).map_err(|error| {
                 format!("admit repeated getchar: {error:?}")
             })?;
             let wire = canonical_bytes(&modified).map_err(|error| {
                 format!("encode repeated getchar: {error:?}")
             })?;
-            assert_eq!(canonical_module(&wire), Ok(modified.clone()));
+            require_fixture_eq!(canonical_module(&wire), Ok(modified.clone()))?;
             let projected = project_typed_ir(&modified)?;
             let target = lower_typed_ir(&projected).map_err(|error| {
                 format!("lower repeated getchar: {error:?}")
             })?;
-            let ops = &target.functions[0].operations;
-            assert_eq!(
+            let ops = target
+                .functions
+                .first()
+                .ok_or("missing lowered function")?
+                .operations
+                .as_slice();
+            require_fixture_eq!(
                 ops.iter()
                     .filter(|op| matches!(
                         op,
@@ -26959,8 +26521,8 @@ fn repeated_signed_getchar_word_expressions_preserve_eof_read()
                     ))
                     .count(),
                 1,
-            );
-            assert_eq!(
+            )?;
+            require_fixture_eq!(
                 ops.iter()
                     .filter(|op| matches!(
                         op,
@@ -26972,32 +26534,74 @@ fn repeated_signed_getchar_word_expressions_preserve_eof_read()
                 } else {
                     1
                 },
-            );
+            )?;
             let target_wire = canonical_ternary_bytes(&target)
                 .map_err(|error| format!("encode getchar target: {error:?}"))?;
-            assert_eq!(canonical_ternary_program(&target_wire), Ok(target));
-            let mut forged = projected.clone();
-            match &mut forged.functions[0].blocks[0].instructions[2] {
-                InputInstruction::Getchar { type_kind, .. } => {
-                    *type_kind = InputScalarType::U8;
-                },
-                _ => return Err(String::from("missing EOF-bearing input")),
-            }
-            assert_eq!(
-                lower_typed_ir(&forged),
-                Err(TernaryLoweringError::UnsupportedInstruction),
-            );
+            require_fixture_eq!(
+                canonical_ternary_program(&target_wire),
+                Ok(target)
+            )?;
+            reject_mistyped_repeated_getchar(&projected)?;
         }
     }
     Ok(())
 }
 
+fn reject_mistyped_repeated_getchar(
+    projected: &TypedIrInput,
+) -> Result<(), String> {
+    let mut forged = projected.clone();
+    let InputInstruction::Getchar { type_kind, .. } =
+        projected_instruction_mut(&mut forged, 2)?
+    else {
+        return Err(String::from("missing EOF-bearing input"));
+    };
+    *type_kind = InputScalarType::U8;
+    require_fixture_eq!(
+        lower_typed_ir(&forged),
+        Err(TernaryLoweringError::UnsupportedInstruction),
+    )?;
+    Ok(())
+}
+
+fn with_second_signed_getchar(source: &Module) -> Result<Module, String> {
+    let original = source
+        .functions()
+        .first()
+        .ok_or("missing source function")?;
+    let mut blocks = original.blocks().to_vec();
+    let entry = blocks.first().ok_or("missing source block")?;
+    let mut instructions = entry.instructions().to_vec();
+    *instructions
+        .get_mut(2)
+        .ok_or("missing mutable source instruction")? = LocatedInstruction::new(
+        Instruction::Getchar {
+            result: ValueId::new(2),
+            type_id: TypeId::new(1),
+        },
+        fixture_span(1, 2),
+    );
+    *blocks.get_mut(0).ok_or("missing mutable source block")? =
+        BasicBlock::new(BasicBlockSpec {
+            id: entry.id(),
+            instructions,
+            phis: Vec::new(),
+            span: entry.span(),
+            terminator: entry.terminator().clone(),
+            terminator_span: entry.terminator_span(),
+        });
+    Ok(rebuild_cfg_fixture(
+        source,
+        original,
+        blocks,
+        source.types().to_vec(),
+    ))
+}
+
 // The frozen source-locked checksum is not a synthetic arithmetic example.
 // Its typed wire is derived from the accepted original C23 program and pinned
 // frontend JSON; no guest I/O or runtime branch is host-selected here.
-fn projected_frozen_eof_checksum()
--> Result<(TypedIrInput, Vec<ternary_lowering::InputDynamicBlockPhis>), String>
-{
+fn projected_frozen_eof_checksum() -> Result<ChecksumProjection, String> {
     let typed = canonical_golden(
         "tests/compiler/typed-ir/golden/mutable-eof-checksum.hex",
     )?;
@@ -27036,101 +26640,204 @@ fn projected_frozen_eof_checksum()
     Ok((projected, bindings))
 }
 
-#[test]
-fn original_mutable_eof_checksum_lowers_to_unlinked_dynamic_cfg()
--> Result<(), String> {
-    let (projected, bindings) = projected_frozen_eof_checksum()?;
-    assert_eq!(projected.functions.len(), 1);
-    assert_eq!(projected.functions[0].blocks.len(), 7);
-    assert_eq!(bindings.len(), 2);
-    assert_eq!(
-        lower_typed_ir(&projected),
-        Err(TernaryLoweringError::UnsupportedFunction),
-        "existing linear publisher must still refuse loop-carried state",
-    );
-    let plan = ternary_lowering::lower_dynamic_typed_cfg(&projected, &bindings)
-        .map_err(|error| format!("lower real checksum CFG: {error:?}"))?;
-    assert_eq!(plan.source_sha256, projected.source_sha256);
-    assert_eq!(plan.target_profile, "malbolge-2026");
-    let [function] = plan.functions.as_slice() else {
-        return Err(String::from(
-            "checksum lowered an unexpected function count",
-        ));
-    };
-    assert_eq!(function.blocks.len(), 7);
-    assert_eq!(function.blocks[1].phis.len(), 2);
-    assert_eq!(function.blocks[5].phis.len(), 1);
-    for phi in &function.blocks[1].phis {
-        assert_eq!(
-            phi.incoming
-                .iter()
-                .map(|(block, _)| *block)
-                .collect::<Vec<_>>(),
-            vec![0, 5],
-            "the loop-carried phi must retain the real backedge",
-        );
+fn require_dynamic_cfg(condition: bool, reason: &str) -> Result<(), String> {
+    if condition {
+        Ok(())
+    } else {
+        Err(String::from(reason))
     }
-    assert!(matches!(
-        function.blocks[5].terminator,
-        ternary_lowering::TernaryCfgTerminator::Jump { target: 1, .. }
-    ));
-    assert!(matches!(
-        function.blocks[1].terminator,
-        ternary_lowering::TernaryCfgTerminator::Branch { .. }
-    ));
+}
+
+fn check_checksum_cfg_operations(
+    function: &ternary_lowering::TernaryCfgFunction,
+) -> Result<(), String> {
     let operations = function
         .blocks
         .iter()
         .flat_map(|block| block.operations.iter())
         .collect::<Vec<_>>();
-    assert_eq!(
+    let counts = [
         operations
             .iter()
             .filter(|op| matches!(op, TernaryOperation::GetcharI32 { .. }))
             .count(),
-        2,
-    );
-    assert_eq!(
         operations
             .iter()
             .filter(|op| matches!(op, TernaryOperation::ByteOutput { .. }))
             .count(),
-        1,
-    );
-    assert_eq!(
         operations
             .iter()
             .filter(|op| matches!(op, TernaryOperation::XorU32 { .. }))
             .count(),
-        1,
-    );
-    assert_eq!(
         operations
             .iter()
             .filter(|op| matches!(op, TernaryOperation::AddU32 { .. }))
             .count(),
-        2,
-    );
-    assert_eq!(
         operations
             .iter()
             .filter(|op| matches!(op, TernaryOperation::AndU32 { .. }))
             .count(),
-        1,
-    );
-    assert_eq!(
         operations
             .iter()
             .filter(|op| matches!(op, TernaryOperation::AndI32 { .. }))
             .count(),
-        1,
-    );
-    assert_eq!(
-        ternary_lowering::lower_dynamic_typed_cfg(&projected, &bindings),
-        Ok(plan),
+    ];
+    require_dynamic_cfg(
+        counts == [2, 1, 1, 2, 1, 1],
+        "checksum CFG operation counts",
+    )
+}
+
+#[test]
+fn original_mutable_eof_checksum_lowers_to_unlinked_dynamic_cfg()
+-> Result<(), String> {
+    let (projected, bindings) = projected_frozen_eof_checksum()?;
+    let [projected_function] = projected.functions.as_slice() else {
+        return Err(String::from("unexpected projected function count"));
+    };
+    require_dynamic_cfg(
+        projected_function.blocks.len() == 7 && bindings.len() == 2,
+        "checksum projected blocks or phi binding count",
+    )?;
+    require_dynamic_cfg(
+        lower_typed_ir(&projected)
+            == Err(TernaryLoweringError::UnsupportedFunction),
+        "existing linear publisher must still refuse loop-carried state",
+    )?;
+    let plan = ternary_lowering::lower_dynamic_typed_cfg(&projected, &bindings)
+        .map_err(|error| format!("lower real checksum CFG: {error:?}"))?;
+    require_dynamic_cfg(
+        plan.source_sha256 == projected.source_sha256
+            && plan.target_profile == "malbolge-2026",
+        "checksum CFG provenance",
+    )?;
+    let [function] = plan.functions.as_slice() else {
+        return Err(String::from(
+            "checksum lowered an unexpected function count",
+        ));
+    };
+    let [_, header, _, _, _, backedge, _] = function.blocks.as_slice() else {
+        return Err(String::from("checksum lowered block count"));
+    };
+    require_dynamic_cfg(
+        header.phis.len() == 2 && backedge.phis.len() == 1,
+        "checksum phi count",
+    )?;
+    for phi in &header.phis {
+        require_dynamic_cfg(
+            phi.incoming
+                .iter()
+                .map(|(block, _)| *block)
+                .collect::<Vec<_>>()
+                == [0, 5],
+            "the loop-carried phi must retain the real backedge",
+        )?;
+    }
+    require_dynamic_cfg(
+        matches!(
+            backedge.terminator,
+            ternary_lowering::TernaryCfgTerminator::Jump { target: 1, .. }
+        ) && matches!(
+            header.terminator,
+            ternary_lowering::TernaryCfgTerminator::Branch { .. }
+        ),
+        "checksum branch and backedge terminators",
+    )?;
+    check_checksum_cfg_operations(function)?;
+    require_dynamic_cfg(
+        ternary_lowering::lower_dynamic_typed_cfg(&projected, &bindings)
+            == Ok(plan),
         "the source-bound symbolic CFG must be deterministic",
-    );
-    Ok(())
+    )
+}
+
+fn mutate_checksum_phi_bindings(
+    bindings: &[ternary_lowering::InputDynamicBlockPhis],
+    mutation: ChecksumPhiMutation,
+) -> Result<Vec<ternary_lowering::InputDynamicBlockPhis>, String> {
+    let mut forged = bindings.to_vec();
+    match mutation {
+        ChecksumPhiMutation::Absent => {
+            let _removed = forged
+                .pop()
+                .ok_or_else(|| String::from("missing binding"))?;
+            return Ok(forged);
+        },
+        ChecksumPhiMutation::Duplicate => {
+            let repeated = forged
+                .first()
+                .ok_or_else(|| String::from("missing first binding"))?
+                .clone();
+            forged.push(repeated);
+            return Ok(forged);
+        },
+        ChecksumPhiMutation::MissingPredecessor
+        | ChecksumPhiMutation::ForgedPredecessor
+        | ChecksumPhiMutation::RedefinedResult
+        | ChecksumPhiMutation::InvalidType
+        | ChecksumPhiMutation::UnresolvedValue
+        | ChecksumPhiMutation::NonDominatingValue
+        | ChecksumPhiMutation::InvalidPredecessor => {},
+    }
+    let [header, merge] = forged.as_mut_slice() else {
+        return Err(String::from("unexpected checksum binding count"));
+    };
+    let [first, second] = header.phis.as_mut_slice() else {
+        return Err(String::from("unexpected checksum header phi count"));
+    };
+    let [merged] = merge.phis.as_mut_slice() else {
+        return Err(String::from("unexpected checksum merge phi count"));
+    };
+    let [_, backedge] = first.incoming.as_mut_slice() else {
+        return Err(String::from("unexpected header incoming count"));
+    };
+    let [initial, alternative] = merged.incoming.as_mut_slice() else {
+        return Err(String::from("unexpected merge incoming count"));
+    };
+    match mutation {
+        ChecksumPhiMutation::MissingPredecessor => {
+            let _removed = first.incoming.pop();
+        },
+        ChecksumPhiMutation::ForgedPredecessor => backedge.block = 4,
+        ChecksumPhiMutation::RedefinedResult => second.result = first.result,
+        ChecksumPhiMutation::InvalidType => {
+            first.type_kind = InputScalarType::Other;
+        },
+        ChecksumPhiMutation::UnresolvedValue => backedge.value = u32::MAX,
+        ChecksumPhiMutation::NonDominatingValue => {
+            initial.value = alternative.value;
+        },
+        ChecksumPhiMutation::InvalidPredecessor => initial.block = u32::MAX,
+        ChecksumPhiMutation::Absent | ChecksumPhiMutation::Duplicate => {
+            return Err(String::from("mutation already handled"));
+        },
+    }
+    Ok(forged)
+}
+
+fn mutate_checksum_branch(
+    projected: &TypedIrInput,
+) -> Result<TypedIrInput, String> {
+    let mut branch_forgery = projected.clone();
+    let [function] = branch_forgery.functions.as_mut_slice() else {
+        return Err(String::from("missing checksum function"));
+    };
+    let [_, header, nested, ..] = function.blocks.as_mut_slice() else {
+        return Err(String::from("missing checksum branches"));
+    };
+    let InputTerminator::Branch {
+        condition: later_condition,
+        ..
+    } = nested.terminator
+    else {
+        return Err(String::from("missing checksum nested branch"));
+    };
+    let InputTerminator::Branch { condition, .. } = &mut header.terminator
+    else {
+        return Err(String::from("missing checksum loop branch"));
+    };
+    *condition = later_condition;
+    Ok(branch_forgery)
 }
 
 #[test]
@@ -27140,70 +26847,38 @@ fn mutable_eof_checksum_dynamic_phi_forgery_fails_closed() -> Result<(), String>
     let reference =
         ternary_lowering::lower_dynamic_typed_cfg(&projected, &bindings)
             .map_err(|error| format!("valid checksum: {error:?}"))?;
-    let mut cases = Vec::new();
-    let mut absent = bindings.clone();
-    drop(absent.pop());
-    cases.push(("absent block phis", absent));
-    let mut missing_edge = bindings.clone();
-    _ = missing_edge[0].phis[0].incoming.pop();
-    cases.push(("missing predecessor", missing_edge));
-    let mut forged_edge = bindings.clone();
-    forged_edge[0].phis[0].incoming[1].block = 4;
-    cases.push(("forged predecessor", forged_edge));
-    let mut duplicate_phi_result = bindings.clone();
-    duplicate_phi_result[0].phis[1].result =
-        duplicate_phi_result[0].phis[0].result;
-    cases.push(("redefined phi result", duplicate_phi_result));
-    let mut invalid_kind = bindings.clone();
-    invalid_kind[0].phis[0].type_kind = InputScalarType::Other;
-    cases.push(("invalid phi type", invalid_kind));
-    let mut unresolved = bindings.clone();
-    unresolved[0].phis[0].incoming[1].value = u32::MAX;
-    cases.push(("unresolved incoming value", unresolved));
-    let mut wrong_edge_value = bindings.clone();
-    let alternative = wrong_edge_value[1].phis[0].incoming[1].value;
-    wrong_edge_value[1].phis[0].incoming[0].value = alternative;
-    cases.push(("non-dominating sibling phi value", wrong_edge_value));
-    let mut invalid_edge = bindings.clone();
-    invalid_edge[1].phis[0].incoming[0].block = u32::MAX;
-    cases.push(("out-of-range phi predecessor", invalid_edge));
-    let mut duplicate = bindings.clone();
-    duplicate.push(duplicate[0].clone());
-    cases.push(("duplicate binding", duplicate));
-    for (name, forged) in cases {
-        assert!(
+    for mutation in [
+        ChecksumPhiMutation::Absent,
+        ChecksumPhiMutation::MissingPredecessor,
+        ChecksumPhiMutation::ForgedPredecessor,
+        ChecksumPhiMutation::RedefinedResult,
+        ChecksumPhiMutation::InvalidType,
+        ChecksumPhiMutation::UnresolvedValue,
+        ChecksumPhiMutation::NonDominatingValue,
+        ChecksumPhiMutation::InvalidPredecessor,
+        ChecksumPhiMutation::Duplicate,
+    ] {
+        let forged = mutate_checksum_phi_bindings(&bindings, mutation)?;
+        require_dynamic_cfg(
             ternary_lowering::lower_dynamic_typed_cfg(&projected, &forged)
                 .is_err(),
-            "{name} unexpectedly passed"
-        );
+            &format!("{mutation:?} unexpectedly passed"),
+        )?;
     }
-    let mut branch_forgery = projected.clone();
-    let later_condition = match branch_forgery.functions[0].blocks[2].terminator
-    {
-        InputTerminator::Branch { condition, .. } => condition,
-        _ => return Err(String::from("missing checksum nested branch")),
-    };
-    match &mut branch_forgery.functions[0].blocks[1].terminator {
-        InputTerminator::Branch { condition, .. } => {
-            *condition = later_condition
-        },
-        _ => return Err(String::from("missing checksum loop branch")),
-    }
-    assert_eq!(
-        ternary_lowering::lower_dynamic_typed_cfg(&branch_forgery, &bindings),
-        Err(TernaryLoweringError::InvalidProjection),
+    let branch_forgery = mutate_checksum_branch(&projected)?;
+    require_dynamic_cfg(
+        ternary_lowering::lower_dynamic_typed_cfg(&branch_forgery, &bindings)
+            == Err(TernaryLoweringError::InvalidProjection),
         "branch cannot read a non-dominating Boolean from its successor",
-    );
-    assert_eq!(
-        ternary_lowering::lower_dynamic_typed_cfg(&projected, &bindings),
-        Ok(reference),
-    );
-    Ok(())
+    )?;
+    require_dynamic_cfg(
+        ternary_lowering::lower_dynamic_typed_cfg(&projected, &bindings)
+            == Ok(reference),
+        "checksum dynamic plan changed after mutation refusals",
+    )
 }
 
-#[test]
-fn dynamic_cfg_lowers_dominating_definition_after_earlier_numbered_use()
--> Result<(), String> {
+fn reordered_dynamic_projection() -> Result<TypedIrInput, String> {
     // Canonical block numbering is not an execution schedule: block 2 can
     // dominate block 1 even though the latter appears first in the wire.
     let mut projection = project_typed_ir(&admitted_golden(RETURN_GOLDEN)?)?;
@@ -27238,35 +26913,12 @@ fn dynamic_cfg_lowers_dominating_definition_after_earlier_numbered_use()
             terminator: InputTerminator::Jump { span, target: 1 },
         },
     ];
-    let plan = ternary_lowering::lower_dynamic_typed_cfg(&projection, &[])
-        .map_err(|error| format!("out-of-order CFG refused: {error:?}"))?;
-    let function = plan
-        .functions
-        .first()
-        .ok_or_else(|| String::from("missing target function"))?;
-    assert_eq!(
-        function
-            .blocks
-            .iter()
-            .map(|block| block.id)
-            .collect::<Vec<_>>(),
-        vec![0, 1, 2],
-        "lowering must preserve source block numbering",
-    );
-    assert_eq!(
-        function
-            .blocks
-            .iter()
-            .map(|block| block.operations.len())
-            .collect::<Vec<_>>(),
-        vec![0, 0, 1],
-    );
-    assert_eq!(
-        ternary_lowering::lower_dynamic_typed_cfg(&projection, &[]),
-        Ok(plan),
-        "dominator scheduling must be deterministic",
-    );
+    Ok(projection)
+}
 
+fn check_sparse_reordered_projection(
+    projection: TypedIrInput,
+) -> Result<(), String> {
     // A different visit order does not authorize sparse SSA identities.
     let mut sparse = projection;
     let function = sparse
@@ -27290,10 +26942,44 @@ fn dynamic_cfg_lowers_dominating_definition_after_earlier_numbered_use()
         return Err(String::from("missing sparse return"));
     };
     *value = Some(9);
-    assert_eq!(
-        ternary_lowering::lower_dynamic_typed_cfg(&sparse, &[]),
-        Err(TernaryLoweringError::InvalidProjection),
+    require_dynamic_cfg(
+        ternary_lowering::lower_dynamic_typed_cfg(&sparse, &[])
+            == Err(TernaryLoweringError::InvalidProjection),
         "non-dense SSA cannot bypass validation via reordered blocks",
-    );
-    Ok(())
+    )
+}
+
+#[test]
+fn dynamic_cfg_lowers_dominating_definition_after_earlier_numbered_use()
+-> Result<(), String> {
+    let projection = reordered_dynamic_projection()?;
+    let plan = ternary_lowering::lower_dynamic_typed_cfg(&projection, &[])
+        .map_err(|error| format!("out-of-order CFG refused: {error:?}"))?;
+    let function = plan
+        .functions
+        .first()
+        .ok_or_else(|| String::from("missing target function"))?;
+    require_dynamic_cfg(
+        function
+            .blocks
+            .iter()
+            .map(|block| block.id)
+            .collect::<Vec<_>>()
+            == [0, 1, 2],
+        "lowering must preserve source block numbering",
+    )?;
+    require_dynamic_cfg(
+        function
+            .blocks
+            .iter()
+            .map(|block| block.operations.len())
+            .collect::<Vec<_>>()
+            == [0, 0, 1],
+        "reordered block operation counts",
+    )?;
+    require_dynamic_cfg(
+        ternary_lowering::lower_dynamic_typed_cfg(&projection, &[]) == Ok(plan),
+        "dominator scheduling must be deterministic",
+    )?;
+    check_sparse_reordered_projection(projection)
 }

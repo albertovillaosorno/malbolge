@@ -37,7 +37,7 @@ use super::input::{
 };
 use super::lower::{
     LoweringState, TernaryLoweringError, copy_span, lower_instruction,
-    lower_return_operation, projected_instruction_span,
+    lower_return_operation, projected_instruction_span, projected_successors,
     projection_span_contains, valid_projection_span, validate_projection,
     validate_projection_source_positions,
 };
@@ -130,7 +130,7 @@ fn validate_dynamic_phi_source_positions(
     Ok(())
 }
 
-fn phi_kind(
+const fn phi_kind(
     kind: InputScalarType,
 ) -> Result<TernaryCfgScalarKind, TernaryLoweringError> {
     match kind {
@@ -143,28 +143,6 @@ fn phi_kind(
         InputScalarType::U32 => Ok(TernaryCfgScalarKind::U32),
         InputScalarType::Other | InputScalarType::Void => {
             Err(TernaryLoweringError::UnsupportedInstruction)
-        },
-    }
-}
-
-fn successors(
-    terminator: InputTerminator,
-) -> Result<Vec<u32>, TernaryLoweringError> {
-    match terminator {
-        InputTerminator::Jump { target, .. } => Ok(vec![target]),
-        InputTerminator::Branch {
-            false_target,
-            true_target,
-            ..
-        } if false_target == true_target => Ok(vec![true_target]),
-        InputTerminator::Branch {
-            false_target,
-            true_target,
-            ..
-        } => Ok(vec![false_target, true_target]),
-        InputTerminator::Return { .. } => Ok(Vec::new()),
-        InputTerminator::Unsupported => {
-            Err(TernaryLoweringError::UnsupportedTerminator)
         },
     }
 }
@@ -185,7 +163,7 @@ fn predecessor_sets(
         if usize::try_from(block.id).ok() != Some(position) {
             return Err(TernaryLoweringError::InvalidProjection);
         }
-        for target in successors(block.terminator)? {
+        for target in projected_successors(block.terminator)? {
             let index = usize::try_from(target)
                 .map_err(|_error| TernaryLoweringError::InvalidProjection)?;
             let incoming = predecessors
@@ -207,7 +185,7 @@ fn predecessor_sets(
                 .blocks
                 .get(index)
                 .ok_or(TernaryLoweringError::InvalidProjection)?;
-            pending.extend(successors(current.terminator)?);
+            pending.extend(projected_successors(current.terminator)?);
         }
     }
     if visited.len() != count {

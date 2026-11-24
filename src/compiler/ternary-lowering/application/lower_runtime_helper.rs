@@ -36,7 +36,10 @@
 
 //! Pure guest-runtime byte-stream helper semantic lowering.
 
-use super::model::{InputWordDecodeSemantics, RuntimeHelperOperation, eof_word_has_all_two_trits};
+use super::model::{
+    InputWordDecodeSemantics, RuntimeHelperOperation,
+    eof_word_has_all_two_trits,
+};
 use super::runtime_helper_input::RuntimeHelperRequest;
 use super::target_profile_input::TargetProfileIo;
 

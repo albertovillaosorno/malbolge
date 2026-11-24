@@ -267,17 +267,26 @@ fn matches_expected_constant(
     else {
         return true;
     };
-    match (*bit_width, *type_kind, saved) {
+    let shape = (*bit_width, *type_kind);
+    matches_small_constant(shape, little_endian, *result, saved)
+        || matches_wide_constant(shape, little_endian, *result, saved)
+}
+
+fn matches_small_constant(
+    shape: (u16, InputScalarType),
+    little_endian: &[u8],
+    result: u32,
+    saved: &TernaryOperation,
+) -> bool {
+    let (width, kind) = shape;
+    match (width, kind, saved) {
         (
             1,
             InputScalarType::Bool,
             TernaryOperation::MaterializeBool {
                 result: observed, value, ..
             },
-        ) => {
-            *observed == *result
-                && little_endian.as_slice() == [u8::from(*value)]
-        },
+        ) => *observed == result && little_endian == [u8::from(*value)],
         (
             8,
             InputScalarType::I8,
@@ -291,9 +300,19 @@ fn matches_expected_constant(
             TernaryOperation::MaterializeU8 {
                 result: observed, scalar, ..
             },
-        ) => {
-            *observed == *result && little_endian.as_slice() == [scalar.bits()]
-        },
+        ) => *observed == result && little_endian == [scalar.bits()],
+        _ => false,
+    }
+}
+
+fn matches_wide_constant(
+    shape: (u16, InputScalarType),
+    little_endian: &[u8],
+    result: u32,
+    saved: &TernaryOperation,
+) -> bool {
+    let (width, kind) = shape;
+    match (width, kind, saved) {
         (
             16,
             InputScalarType::I16,
@@ -308,8 +327,7 @@ fn matches_expected_constant(
                 result: observed, scalar, ..
             },
         ) => {
-            *observed == *result
-                && little_endian.as_slice() == scalar.bits().to_le_bytes()
+            *observed == result && little_endian == scalar.bits().to_le_bytes()
         },
         (
             32,
@@ -325,8 +343,7 @@ fn matches_expected_constant(
                 result: observed, scalar, ..
             },
         ) => {
-            *observed == *result
-                && little_endian.as_slice() == scalar.bits().to_le_bytes()
+            *observed == result && little_endian == scalar.bits().to_le_bytes()
         },
         _ => false,
     }
@@ -410,6 +427,17 @@ fn matches_expected_binary(
     let Some(expected) = expected_binary_values(instruction) else {
         return true;
     };
+    (matches_arithmetic_kind(instruction, saved)
+        || matches_bitwise_kind(instruction, saved)
+        || matches_division_kind(instruction, saved)
+        || matches_shift_kind(instruction, saved))
+        && saved_binary_values(saved) == Some(expected)
+}
+
+const fn matches_arithmetic_kind(
+    instruction: &InputInstruction,
+    saved: &TernaryOperation,
+) -> bool {
     matches!(
         (instruction, saved),
         (
@@ -425,30 +453,6 @@ fn matches_expected_binary(
             },
             TernaryOperation::AddU32 { .. }
         ) | (
-            InputInstruction::BinaryAnd {
-                type_kind: InputScalarType::I32,
-                ..
-            },
-            TernaryOperation::AndI32 { .. }
-        ) | (
-            InputInstruction::BinaryAnd {
-                type_kind: InputScalarType::U32,
-                ..
-            },
-            TernaryOperation::AndU32 { .. }
-        ) | (
-            InputInstruction::BinaryDivideSigned {
-                type_kind: InputScalarType::I32,
-                ..
-            },
-            TernaryOperation::DivideI32 { .. }
-        ) | (
-            InputInstruction::BinaryDivideUnsigned {
-                type_kind: InputScalarType::U32,
-                ..
-            },
-            TernaryOperation::DivideU32 { .. }
-        ) | (
             InputInstruction::BinaryMultiply {
                 type_kind: InputScalarType::I32,
                 ..
@@ -460,6 +464,40 @@ fn matches_expected_binary(
                 ..
             },
             TernaryOperation::MultiplyU32 { .. }
+        ) | (
+            InputInstruction::BinarySubtract {
+                type_kind: InputScalarType::I32,
+                ..
+            },
+            TernaryOperation::SubtractI32 { .. }
+        ) | (
+            InputInstruction::BinarySubtract {
+                type_kind: InputScalarType::U32,
+                ..
+            },
+            TernaryOperation::SubtractU32 { .. }
+        )
+    )
+}
+
+const fn matches_bitwise_kind(
+    instruction: &InputInstruction,
+    saved: &TernaryOperation,
+) -> bool {
+    matches!(
+        (instruction, saved),
+        (
+            InputInstruction::BinaryAnd {
+                type_kind: InputScalarType::I32,
+                ..
+            },
+            TernaryOperation::AndI32 { .. }
+        ) | (
+            InputInstruction::BinaryAnd {
+                type_kind: InputScalarType::U32,
+                ..
+            },
+            TernaryOperation::AndU32 { .. }
         ) | (
             InputInstruction::BinaryOr {
                 type_kind: InputScalarType::I32,
@@ -473,6 +511,40 @@ fn matches_expected_binary(
             },
             TernaryOperation::OrU32 { .. }
         ) | (
+            InputInstruction::BinaryXor {
+                type_kind: InputScalarType::I32,
+                ..
+            },
+            TernaryOperation::XorI32 { .. }
+        ) | (
+            InputInstruction::BinaryXor {
+                type_kind: InputScalarType::U32,
+                ..
+            },
+            TernaryOperation::XorU32 { .. }
+        )
+    )
+}
+
+const fn matches_division_kind(
+    instruction: &InputInstruction,
+    saved: &TernaryOperation,
+) -> bool {
+    matches!(
+        (instruction, saved),
+        (
+            InputInstruction::BinaryDivideSigned {
+                type_kind: InputScalarType::I32,
+                ..
+            },
+            TernaryOperation::DivideI32 { .. }
+        ) | (
+            InputInstruction::BinaryDivideUnsigned {
+                type_kind: InputScalarType::U32,
+                ..
+            },
+            TernaryOperation::DivideU32 { .. }
+        ) | (
             InputInstruction::BinaryRemainderSigned {
                 type_kind: InputScalarType::I32,
                 ..
@@ -484,7 +556,17 @@ fn matches_expected_binary(
                 ..
             },
             TernaryOperation::RemainderU32 { .. }
-        ) | (
+        )
+    )
+}
+
+const fn matches_shift_kind(
+    instruction: &InputInstruction,
+    saved: &TernaryOperation,
+) -> bool {
+    matches!(
+        (instruction, saved),
+        (
             InputInstruction::BinaryShiftLeft {
                 type_kind: InputScalarType::I32,
                 ..
@@ -508,32 +590,8 @@ fn matches_expected_binary(
                 ..
             },
             TernaryOperation::ShiftRightLogicalU32 { .. }
-        ) | (
-            InputInstruction::BinarySubtract {
-                type_kind: InputScalarType::I32,
-                ..
-            },
-            TernaryOperation::SubtractI32 { .. }
-        ) | (
-            InputInstruction::BinarySubtract {
-                type_kind: InputScalarType::U32,
-                ..
-            },
-            TernaryOperation::SubtractU32 { .. }
-        ) | (
-            InputInstruction::BinaryXor {
-                type_kind: InputScalarType::I32,
-                ..
-            },
-            TernaryOperation::XorI32 { .. }
-        ) | (
-            InputInstruction::BinaryXor {
-                type_kind: InputScalarType::U32,
-                ..
-            },
-            TernaryOperation::XorU32 { .. }
         )
-    ) && saved_binary_values(saved) == Some(expected)
+    )
 }
 
 // Guest byte effects and EOF-aware signed input cannot be exchanged for
@@ -543,24 +601,34 @@ const fn matches_expected_byte_effect(
     instruction: &InputInstruction,
     saved: &TernaryOperation,
 ) -> bool {
-    if let InputInstruction::ByteInput { result, type_kind, .. } = instruction {
-        matches!(type_kind, InputScalarType::U8)
-            && matches!(saved, TernaryOperation::ByteInput {
-                result: observed, ..
-            } if *observed == *result)
-    } else if let InputInstruction::Getchar { result, type_kind, .. } =
-        instruction
-    {
-        matches!(type_kind, InputScalarType::I32)
-            && matches!(saved, TernaryOperation::GetcharI32 {
-                result: observed, ..
-            } if *observed == *result)
-    } else if let InputInstruction::ByteOutput { value, .. } = instruction {
-        matches!(saved, TernaryOperation::ByteOutput {
-            value: observed, ..
-        } if *observed == *value)
-    } else {
-        true
+    match (instruction, saved) {
+        (
+            InputInstruction::ByteInput {
+                result,
+                type_kind: InputScalarType::U8,
+                ..
+            },
+            TernaryOperation::ByteInput { result: observed, .. },
+        )
+        | (
+            InputInstruction::Getchar {
+                result,
+                type_kind: InputScalarType::I32,
+                ..
+            },
+            TernaryOperation::GetcharI32 { result: observed, .. },
+        ) => *observed == *result,
+        (
+            InputInstruction::ByteOutput { value, .. },
+            TernaryOperation::ByteOutput { value: observed, .. },
+        ) => *observed == *value,
+        (
+            InputInstruction::ByteInput { .. }
+            | InputInstruction::Getchar { .. }
+            | InputInstruction::ByteOutput { .. },
+            _,
+        ) => false,
+        _ => true,
     }
 }
 

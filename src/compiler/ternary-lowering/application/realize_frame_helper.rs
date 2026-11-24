@@ -35,8 +35,9 @@
 use super::frame_helper_input::FrameHelperRequest;
 use super::lower_frame_helper::lower_frame_helper;
 use super::model::{
-    FrameCodecExecutionStep, FrameCodecSemantics, FrameHelperExecutionPlan, FrameHelperOperation,
-    FrameValidationArm, FrameValidationCondition, FrameValidationSemantics,
+    FrameCodecExecutionStep, FrameCodecSemantics, FrameHelperExecutionPlan,
+    FrameHelperOperation, FrameValidationArm, FrameValidationCondition,
+    FrameValidationSemantics,
 };
 
 /// Stable failures for independent frame-helper realization admission.
@@ -70,17 +71,23 @@ pub fn realize_frame_helper(
         return Err(FrameHelperRealizationError::InvalidPlan);
     }
     Ok(match operation {
-        FrameHelperOperation::Decode(semantics) => FrameHelperExecutionPlan::Decode {
-            steps: decode_steps(semantics),
+        FrameHelperOperation::Decode(semantics) => {
+            FrameHelperExecutionPlan::Decode {
+                steps: decode_steps(semantics),
+            }
         },
-        FrameHelperOperation::Encode(semantics) => FrameHelperExecutionPlan::Encode {
-            steps: encode_steps(semantics),
+        FrameHelperOperation::Encode(semantics) => {
+            FrameHelperExecutionPlan::Encode {
+                steps: encode_steps(semantics),
+            }
         },
         FrameHelperOperation::Validate(semantics) => validate_plan(semantics),
     })
 }
 
-fn decode_steps(semantics: FrameCodecSemantics) -> Vec<FrameCodecExecutionStep> {
+fn decode_steps(
+    semantics: FrameCodecSemantics,
+) -> Vec<FrameCodecExecutionStep> {
     let mut steps = vec![
         FrameCodecExecutionStep::GuardWirePointerNonNull {
             failure_status: semantics.invalid_argument_status,
@@ -109,7 +116,9 @@ fn decode_steps(semantics: FrameCodecSemantics) -> Vec<FrameCodecExecutionStep> 
     steps
 }
 
-fn encode_steps(semantics: FrameCodecSemantics) -> Vec<FrameCodecExecutionStep> {
+fn encode_steps(
+    semantics: FrameCodecSemantics,
+) -> Vec<FrameCodecExecutionStep> {
     let mut steps = vec![
         FrameCodecExecutionStep::GuardWirePointerNonNull {
             failure_status: semantics.invalid_argument_status,
@@ -118,9 +127,9 @@ fn encode_steps(semantics: FrameCodecSemantics) -> Vec<FrameCodecExecutionStep> 
             bytes: semantics.header_bytes,
             failure_status: semantics.invalid_argument_status,
         },
-        FrameCodecExecutionStep::ValidateFrameOrReturn(Box::new(validate_plan(
-            semantics.validation,
-        ))),
+        FrameCodecExecutionStep::ValidateFrameOrReturn(Box::new(
+            validate_plan(semantics.validation),
+        )),
     ];
     steps.extend(
         semantics
@@ -135,7 +144,9 @@ fn encode_steps(semantics: FrameCodecSemantics) -> Vec<FrameCodecExecutionStep> 
     steps
 }
 
-fn validate_plan(semantics: FrameValidationSemantics) -> FrameHelperExecutionPlan {
+fn validate_plan(
+    semantics: FrameValidationSemantics,
+) -> FrameHelperExecutionPlan {
     FrameHelperExecutionPlan::Validate {
         exits: vec![
             FrameValidationArm {
@@ -143,11 +154,15 @@ fn validate_plan(semantics: FrameValidationSemantics) -> FrameHelperExecutionPla
                 status: semantics.invalid_argument_status,
             },
             FrameValidationArm {
-                condition: FrameValidationCondition::FrameExtentBelow(semantics.header_bytes),
+                condition: FrameValidationCondition::FrameExtentBelow(
+                    semantics.header_bytes,
+                ),
                 status: semantics.invalid_frame_status,
             },
             FrameValidationArm {
-                condition: FrameValidationCondition::FrameExtentMisaligned(semantics.alignment),
+                condition: FrameValidationCondition::FrameExtentMisaligned(
+                    semantics.alignment,
+                ),
                 status: semantics.invalid_frame_status,
             },
             FrameValidationArm {
@@ -155,7 +170,9 @@ fn validate_plan(semantics: FrameValidationSemantics) -> FrameHelperExecutionPla
                 status: semantics.invalid_frame_status,
             },
             FrameValidationArm {
-                condition: FrameValidationCondition::FlagsNotEqual(semantics.required_flags),
+                condition: FrameValidationCondition::FlagsNotEqual(
+                    semantics.required_flags,
+                ),
                 status: semantics.invalid_frame_status,
             },
             FrameValidationArm {

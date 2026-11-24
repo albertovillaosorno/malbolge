@@ -35,7 +35,8 @@
 //! Profile-bound realization of raw byte-I/O runtime semantics.
 
 use super::model::{
-    MachineIoKind, MachineIoOperation, RuntimeIntrinsicOperation, eof_word_has_all_two_trits,
+    MachineIoKind, MachineIoOperation, RuntimeIntrinsicOperation,
+    eof_word_has_all_two_trits,
 };
 use super::target_profile_input::TargetProfileIo;
 
