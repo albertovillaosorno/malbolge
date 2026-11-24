@@ -34,12 +34,15 @@
 
 from __future__ import annotations
 
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 from pathlib import Path
-from typing import Final, Never, cast
+import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+from typing import Final
+from typing import Never
+from typing import cast
 
 from scripts.repository_root import repository_root
-from scripts.validate import tidy_build_linux, tidy_toolchain
+from scripts.validate import tidy_build_linux
+from scripts.validate import tidy_toolchain
 
 ROOT: Final = repository_root(Path(__file__))
 SOURCE_ROOT: Final = ROOT / "src" / "compiler" / "c-frontend" / "composition"
@@ -71,7 +74,7 @@ def _native_directory_status(value: object, label: str) -> bool:
     """
     if type(value) is not bool:
         _fail(f"invalid Linux frontend {label} status receipt")
-    return cast("bool", value)
+    return value
 
 
 def linux_build_tools() -> LinuxFrontendBuildTools:
@@ -139,40 +142,60 @@ def _checked_run(command: list[str], label: str) -> None:
             f"{tidy_build_linux.native_build_error_detail(error)}"
         )
         raise LinuxFrontendBuildError(message) from error
-    if (
-        type(completed) is not sp.CompletedProcess
-        or type(completed.returncode) is not int
-        or type(completed.args) is not list
-        or len(completed.args) != len(command)
-        or any(type(argument) is not str for argument in completed.args)
-        or completed.args != command
-        or type(completed.stdout) is not str
-        or type(completed.stderr) is not str
-    ):
-        _fail(f"Linux frontend {label} returned malformed process receipt")
+    _validate_process_receipt(completed, command, label)
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout).strip()
         _fail(
-            "".join(
-                (
-                    f"Linux frontend {label} failed with status ",
-                    f"{completed.returncode}: {detail}",
-                )
-            )
+            "".join((
+                f"Linux frontend {label} failed with status ",
+                f"{completed.returncode}: {detail}",
+            ))
         )
+
+
+def _validate_process_receipt(
+    completed: sp.CompletedProcess[str], command: list[str], label: str
+) -> None:
+    message = f"Linux frontend {label} returned malformed process receipt"
+    if type(completed) is not sp.CompletedProcess:
+        _fail(message)
+    if type(completed.returncode) is not int:
+        _fail(message)
+    _validate_process_arguments(completed, command, message)
+    if type(completed.stdout) is not str or type(completed.stderr) is not str:
+        _fail(message)
+
+
+def _validate_process_arguments(
+    completed: sp.CompletedProcess[str], command: list[str], message: str
+) -> None:
+    arguments = cast("object", completed.args)
+    if type(arguments) is not list:
+        _fail(message)
+    native_argv = cast("list[object]", arguments)
+    if len(native_argv) != len(command):
+        _fail(message)
+    if any(type(argument) is not str for argument in native_argv):
+        _fail(message)
+    if native_argv != command:
+        _fail(message)
 
 
 def _require_physical_build_directory(path: Path, label: str) -> None:
     """Reject redirected or non-directory native CMake output ancestors."""
     for component in (path, *path.parents):
         if _native_directory_status(component.is_symlink(), "redirect"):
-            _fail(f"Linux frontend {label} directory must not redirect: {component}")
+            prefix = f"Linux frontend {label} directory must not redirect"
+            _fail(f"{prefix}: {component}")
         if _native_directory_status(component.is_junction(), "redirect"):
-            _fail(f"Linux frontend {label} directory must not redirect: {component}")
+            prefix = f"Linux frontend {label} directory must not redirect"
+            _fail(f"{prefix}: {component}")
         if _native_directory_status(component.exists(), "existence") and not (
             _native_directory_status(component.is_dir(), "directory")
         ):
-            _fail(f"Linux frontend {label} path must be a directory: {component}")
+            _fail(
+                f"Linux frontend {label} path must be a directory: {component}"
+            )
 
 
 def build(

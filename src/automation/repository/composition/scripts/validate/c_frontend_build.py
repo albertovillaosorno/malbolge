@@ -35,18 +35,23 @@
 from __future__ import annotations
 
 import os
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
-import sys
 from pathlib import Path
 from stat import S_ISREG
-from typing import Final, Never, TextIO
+import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import sys
+from typing import Final
+from typing import Never
+from typing import TextIO
+from typing import cast
 
 if __package__ in {None, ""}:
     composition_root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(composition_root))
 
 from scripts.repository_root import repository_root
-from scripts.validate import c_frontend_build_linux, tidy_build, tidy_toolchain
+from scripts.validate import c_frontend_build_linux
+from scripts.validate import tidy_build
+from scripts.validate import tidy_toolchain
 
 ROOT: Final = repository_root(Path(__file__))
 SOURCE_ROOT: Final = ROOT / "src" / "compiler" / "c-frontend" / "composition"
@@ -113,25 +118,56 @@ def _run(
             TypeError,
             RuntimeError,
         }
-        detail = str(error) if type(error) in native_types else type(error).__name__
-        raise FrontendBuildError(
-            f"failed to execute {command[0]}: {detail}"
-        ) from error
-    if (
-        type(completed) is not sp.CompletedProcess
-        or type(completed.args) is not list
-        or len(completed.args) != len(command)
-        or any(type(argument) is not str for argument in completed.args)
-        or completed.args != command
-        or type(completed.returncode) is not int
-        or (
-            capture
-            and (type(completed.stdout) is not str or type(completed.stderr) is not str)
+        detail = (
+            str(error) if type(error) in native_types else type(error).__name__
         )
-        or (not capture and (completed.stdout is not None or completed.stderr is not None))
-    ):
-        _fail("C frontend build returned malformed process receipt")
+        message = f"failed to execute {command[0]}: {detail}"
+        raise FrontendBuildError(message) from error
+    _validate_process_receipt(completed, command, capture=capture)
     return completed
+
+
+def _validate_process_receipt(
+    completed: sp.CompletedProcess[str],
+    command: list[str],
+    *,
+    capture: bool,
+) -> None:
+    message = "C frontend build returned malformed process receipt"
+    if type(completed) is not sp.CompletedProcess:
+        _fail(message)
+    _validate_process_arguments(completed, command, message)
+    if type(completed.returncode) is not int:
+        _fail(message)
+    _validate_process_output(
+        (completed.stdout, completed.stderr), message, capture=capture
+    )
+
+
+def _validate_process_arguments(
+    completed: sp.CompletedProcess[str], command: list[str], message: str
+) -> None:
+    arguments = cast("object", completed.args)
+    if type(arguments) is not list:
+        _fail(message)
+    native_argv = cast("list[object]", arguments)
+    if len(native_argv) != len(command):
+        _fail(message)
+    if any(type(argument) is not str for argument in native_argv):
+        _fail(message)
+    if native_argv != command:
+        _fail(message)
+
+
+def _validate_process_output(
+    output: tuple[object, object], message: str, *, capture: bool
+) -> None:
+    stdout, stderr = output
+    if capture:
+        if type(stdout) is not str or type(stderr) is not str:
+            _fail(message)
+    elif stdout is not None or stderr is not None:
+        _fail(message)
 
 
 def _require_physical_directory(path: Path, label: str) -> None:
@@ -142,7 +178,9 @@ def _require_physical_directory(path: Path, label: str) -> None:
         ) or _native_path_status(component.is_junction(), f"{label} redirect"):
             _fail(f"{label} directory must not redirect: {component}")
         exists = _native_path_status(component.exists(), f"{label} existence")
-        directory = _native_path_status(component.is_dir(), f"{label} directory")
+        directory = _native_path_status(
+            component.is_dir(), f"{label} directory"
+        )
         if exists and not directory:
             _fail(f"{label} path must be a directory: {component}")
 
@@ -279,7 +317,12 @@ def build() -> None:
 
 
 def _write_cli_record(stream: TextIO, message: str) -> bool:
-    """Return whether exact native CLI text write and flush both completed."""
+    """Require a complete native CLI record.
+
+    Returns:
+        Whether the native text write and flush both completed.
+
+    """
     try:
         written = stream.write(message)
         if type(written) is not int or written != len(message):
@@ -306,7 +349,9 @@ def main() -> int:
     """
     try:
         build()
-        if not _write_cli_record(sys.stdout, f"C frontend ready: {EXECUTABLE}\n"):
+        if not _write_cli_record(
+            sys.stdout, f"C frontend ready: {EXECUTABLE}\n"
+        ):
             _fail("C frontend CLI output write or flush failed")
     except (
         FrontendBuildError,
