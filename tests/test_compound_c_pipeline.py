@@ -780,7 +780,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast(list[dict[str, object]],
+            nodes = cast("list[dict[str, object]]",
                          json.loads(frontend.stdout)["nodes"])
             comma = next(node for node in nodes
                          if node["kind"] == "binary-expression"
@@ -791,17 +791,17 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label in ("comma-type", "comma-span", "right-parent",
                           "right-operator", "right-reference"):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object],
+                    forged = cast("dict[str, object]",
                                   json.loads(frontend.stdout))
-                    altered = cast(list[dict[str, object]], forged["nodes"])
-                    target = altered[cast(int, comma["id"]) - 1]
+                    altered = cast("list[dict[str, object]]", forged["nodes"])
+                    target = altered[cast("int", comma["id"]) - 1]
                     if label == "comma-type":
                         target["type"] = "i32"
                     elif label == "comma-span":
-                        cast(dict[str, dict[str, int]],
+                        cast("dict[str, dict[str, int]]",
                              target["span"])["end"]["byte"] += 1
                     else:
-                        target = altered[cast(int, children[1]["id"]) - 1]
+                        target = altered[cast("int", children[1]["id"]) - 1]
                         if label == "right-parent":
                             target["parent"] = children[0]["id"]
                         elif label == "right-operator":
@@ -920,7 +920,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast(list[dict[str, object]],
+            nodes = cast("list[dict[str, object]]",
                          json.loads(frontend.stdout)["nodes"])
             branches = [n for n in nodes if n["kind"] == "if-statement"]
             commas = [n for n in nodes if n["kind"] == "binary-expression"
@@ -934,11 +934,11 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "then-right-parent", "else-left-operator",
                           "then-right-symbol"):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object],
+                    forged = cast("dict[str, object]",
                                   json.loads(frontend.stdout))
-                    altered = cast(list[dict[str, object]], forged["nodes"])
-                    then = altered[cast(int, commas[0]["id"]) - 1]
-                    otherwise = altered[cast(int, commas[1]["id"]) - 1]
+                    altered = cast("list[dict[str, object]]", forged["nodes"])
+                    then = altered[cast("int", commas[0]["id"]) - 1]
+                    otherwise = altered[cast("int", commas[1]["id"]) - 1]
                     if label == "then-parent":
                         then["parent"] = 2
                     elif label == "else-parent":
@@ -946,7 +946,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "then-type":
                         then["type"] = "i32"
                     elif label == "else-span":
-                        cast(dict[str, dict[str, int]],
+                        cast("dict[str, dict[str, int]]",
                              otherwise["span"])["end"]["byte"] += 1
                     else:
                         comma = then if label.startswith("then") else otherwise
@@ -956,9 +956,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                         self.assertEqual(len(children), 2)
                         left, right = children
                         if label == "then-right-parent":
-                            altered[cast(int, right["id"]) - 1]["parent"] = 2
+                            altered[cast("int", right["id"]) - 1]["parent"] = 2
                         elif label == "else-left-operator":
-                            altered[cast(int, left["id"]) - 1][
+                            altered[cast("int", left["id"]) - 1][
                                 "operation"
                             ] = "**="
                         else:
@@ -1063,7 +1063,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast(list[dict[str, object]],
+            nodes = cast("list[dict[str, object]]",
                          json.loads(frontend.stdout)["nodes"])
             commas = [n for n in nodes if n["kind"] == "binary-expression"
                       and n.get("operation") == ","]
@@ -1075,21 +1075,21 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label in ("comma-parent", "comma-type", "comma-span",
                           "left-parent", "right-operation", "right-reference"):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object],
+                    forged = cast("dict[str, object]",
                                   json.loads(frontend.stdout))
-                    altered = cast(list[dict[str, object]], forged["nodes"])
-                    target = altered[cast(int, comma["id"]) - 1]
+                    altered = cast("list[dict[str, object]]", forged["nodes"])
+                    target = altered[cast("int", comma["id"]) - 1]
                     if label == "comma-parent":
                         target["parent"] = 3
                     elif label == "comma-type":
                         target["type"] = "i32"
                     elif label == "comma-span":
-                        cast(dict[str, dict[str, int]],
+                        cast("dict[str, dict[str, int]]",
                              target["span"])["end"]["column"] += 1
                     else:
-                        right = altered[cast(int, children[1]["id"]) - 1]
+                        right = altered[cast("int", children[1]["id"]) - 1]
                         if label == "left-parent":
-                            altered[cast(int, children[0]["id"]) - 1][
+                            altered[cast("int", children[0]["id"]) - 1][
                                 "parent"
                             ] = 2
                         elif label == "right-operation":
@@ -1225,32 +1225,32 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            normalized = cast(dict[str, object],
+            normalized = cast("dict[str, object]",
                               json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             induction = next(n for n in nodes
                              if n["kind"] == "compound-assignment-expression"
                              and n.get("operation") == "+=")
             step_read = next(n for n in nodes
                              if n["kind"] == "declaration-reference-expression"
                              and str(n.get("reference", "")).startswith("stride@")
-                             and cast(dict[str, object],
+                             and cast("dict[str, object]",
                                       n["span"])["begin"]["line"] ==
-                             cast(dict[str, object],
+                             cast("dict[str, object]",
                                   induction["span"])["begin"]["line"])
-            step_cast = nodes[cast(int, step_read["parent"]) - 1]
+            step_cast = nodes[cast("int", step_read["parent"]) - 1]
             for label in (
                 "induction-parent", "induction-operation", "step-parent",
                 "step-reference", "step-cast-type", "step-cast-operation",
                 "step-begin-column", "step-cast-end-column",
             ):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object],
+                    forged = cast("dict[str, object]",
                                   json.loads(frontend.stdout))
-                    altered = cast(list[dict[str, object]], forged["nodes"])
-                    changed_induction = altered[cast(int, induction["id"]) - 1]
-                    read = altered[cast(int, step_read["id"]) - 1]
-                    conversion = altered[cast(int, step_cast["id"]) - 1]
+                    altered = cast("list[dict[str, object]]", forged["nodes"])
+                    changed_induction = altered[cast("int", induction["id"]) - 1]
+                    read = altered[cast("int", step_read["id"]) - 1]
+                    conversion = altered[cast("int", step_cast["id"]) - 1]
                     if label == "induction-parent":
                         changed_induction["parent"] = 2
                     elif label == "induction-operation":
@@ -1264,10 +1264,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "step-cast-operation":
                         conversion["operation"] = "integral-cast"
                     elif label == "step-begin-column":
-                        cast(dict[str, dict[str, int]],
+                        cast("dict[str, dict[str, int]]",
                              read["span"])["begin"]["column"] += 1
                     else:
-                        cast(dict[str, dict[str, int]],
+                        cast("dict[str, dict[str, int]]",
                              conversion["span"])["end"]["column"] += 1
                     guest = Path(scratch) / f"forged-stride-{label}.malbolge"
                     refused = subprocess.run(
@@ -1399,22 +1399,22 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast(list[dict[str, object]],
+            nodes = cast("list[dict[str, object]]",
                          json.loads(frontend.stdout)["nodes"])
             references = [n for n in nodes
                           if n["kind"] == "declaration-reference-expression"
                           and str(n.get("reference", "")).startswith("limit@")]
             self.assertEqual(len(references), 1)
-            read_id = cast(int, references[0]["id"])
-            cast_id = cast(int, references[0]["parent"])
+            read_id = cast("int", references[0]["id"])
+            cast_id = cast("int", references[0]["parent"])
             for label in (
                 "bound-reference", "bound-parent", "cast-type",
                 "cast-operation", "bound-end-column", "cast-end-column",
             ):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object],
+                    forged = cast("dict[str, object]",
                                   json.loads(frontend.stdout))
-                    altered = cast(list[dict[str, object]], forged["nodes"])
+                    altered = cast("list[dict[str, object]]", forged["nodes"])
                     read = altered[read_id - 1]
                     conversion = altered[cast_id - 1]
                     if label == "bound-reference":
@@ -1426,10 +1426,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "cast-operation":
                         conversion["operation"] = "integral-cast"
                     elif label == "bound-end-column":
-                        cast(dict[str, dict[str, int]],
+                        cast("dict[str, dict[str, int]]",
                              read["span"])["end"]["column"] += 1
                     else:
-                        cast(dict[str, dict[str, int]],
+                        cast("dict[str, dict[str, int]]",
                              conversion["span"])["end"]["column"] += 1
                     guest = Path(scratch) / f"forged-bound-{label}.malbolge"
                     refused = subprocess.run(
@@ -1558,7 +1558,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, list[dict[str, object]]], json.loads(frontend.stdout))
+            parsed = cast("dict[str, list[dict[str, object]]]", json.loads(frontend.stdout))
             nodes = parsed["nodes"]
             outer_b, inner_b = [
                 n for n in nodes
@@ -1644,8 +1644,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             root = next(node for node in nodes if node["id"] == 2)
             scope = next(
                 node
@@ -1672,7 +1672,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     altered = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
                     assert isinstance(node_id, int)
@@ -1920,7 +1920,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             parsed = cast(
-                dict[str, list[dict[str, object]]], json.loads(frontend.stdout)
+                "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
             )
             nodes = parsed["nodes"]
             branch = next(n for n in nodes if n["kind"] == "if-statement")
@@ -1958,10 +1958,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(ast=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
-                    forged["nodes"][cast(int, target["id"]) - 1].update(changes)
+                    forged["nodes"][cast("int", target["id"]) - 1].update(changes)
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     rejected = subprocess.run(
                         [
@@ -2039,7 +2039,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             parsed = cast(
-                dict[str, list[dict[str, object]]], json.loads(frontend.stdout)
+                "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
             )
             nodes = parsed["nodes"]
             branch = next(n for n in nodes if n["kind"] == "if-statement")
@@ -2059,10 +2059,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(ast=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
-                    forged["nodes"][cast(int, target["id"]) - 1].update(changes)
+                    forged["nodes"][cast("int", target["id"]) - 1].update(changes)
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     rejected = subprocess.run(
                         [
@@ -2215,8 +2215,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             statement = next(
                 node for node in nodes if node["kind"] == "declaration-statement"
             )
@@ -2265,9 +2265,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("statement-end", statement["id"], "span", variables[1]["span"]),
             ):
                 self.assertIsInstance(node_id, int)
-                forged = cast(dict[str, object], json.loads(frontend.stdout))
-                forged_nodes = cast(list[dict[str, object]], forged["nodes"])
-                forged_nodes[cast(int, node_id) - 1][field] = value
+                forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
+                forged_nodes[cast("int", node_id) - 1][field] = value
                 guest = Path(scratch) / f"forged-multi-{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -2452,8 +2452,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             declaration = next(
                 node
                 for node in nodes
@@ -2490,10 +2490,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, node, field, value in alterations:
                 with self.subTest(ast=label):
                     altered = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
-                    index = cast(int, node["id"]) - 1
+                    index = cast("int", node["id"]) - 1
                     altered["nodes"][index][field] = value
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
@@ -2746,13 +2746,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            parsed = cast(dict[str, object], json.loads(normalized.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(normalized.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             chain = [node for node in nodes if node["kind"] == "if-statement"]
             self.assertEqual(len(chain), 2)
             outer, nested = chain
             self.assertEqual(nested["parent"], outer["id"])
-            nested_span = cast(dict[str, dict[str, int]], nested["span"])
+            nested_span = cast("dict[str, dict[str, int]]", nested["span"])
             altered_end = nested_span["end"]["byte"] - 1
             for label, mutation in (
                 ("wrong-parent", {"parent": outer["parent"]}),
@@ -2766,10 +2766,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     altered = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(normalized.stdout),
                     )
-                    altered["nodes"][cast(int, nested["id"]) - 1].update(mutation)
+                    altered["nodes"][cast("int", nested["id"]) - 1].update(mutation)
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     result = subprocess.run(
                         [str(ADAPTER), "--layout-backend", str(LAYOUT),
@@ -2927,8 +2927,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            parsed = cast(dict[str, object], json.loads(normalized.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(normalized.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             wide = next(
                 node for node in nodes
                 if node["kind"] == "integer-literal"
@@ -2937,15 +2937,15 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, change in (
                 ("mismatched-literal", {"constant_integer": "65535"}),
                 ("wrong-type", {"type": "u64"}),
-                ("wrong-parent", {"parent": cast(int, wide["parent"]) + 1}),
+                ("wrong-parent", {"parent": cast("int", wide["parent"]) + 1}),
                 ("unexpected-reference", {"reference": "wide@0"}),
             ):
                 with self.subTest(ast=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(normalized.stdout),
                     )
-                    forged["nodes"][cast(int, wide["id"]) - 1].update(change)
+                    forged["nodes"][cast("int", wide["id"]) - 1].update(change)
                     guest = Path(scratch) / f"forged-stored-{label}.malbolge"
                     rejected = subprocess.run(
                         [str(ADAPTER), "--layout-backend", str(LAYOUT),
@@ -2994,8 +2994,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            parsed = cast(dict[str, object], json.loads(normalized.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(normalized.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             wide = next(
                 node for node in nodes
                 if node["kind"] == "integer-literal"
@@ -3006,15 +3006,15 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("out-of-range", {"literal": "4294967296",
                                   "constant_integer": "4294967296"}),
                 ("wrong-width", {"type": "u64"}),
-                ("wrong-parent", {"parent": cast(int, wide["parent"]) + 1}),
+                ("wrong-parent", {"parent": cast("int", wide["parent"]) + 1}),
                 ("unexpected-effect", {"operation": "+"}),
             ):
                 with self.subTest(ast=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(normalized.stdout),
                     )
-                    forged["nodes"][cast(int, wide["id"]) - 1].update(change)
+                    forged["nodes"][cast("int", wide["id"]) - 1].update(change)
                     guest = Path(scratch) / f"forged-wide-{label}.malbolge"
                     rejected = subprocess.run(
                         [str(ADAPTER), "--layout-backend", str(LAYOUT),
@@ -3303,8 +3303,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 check=False, capture_output=True, timeout=12,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            document = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], document["nodes"])
+            document = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", document["nodes"])
             loop = next(n for n in nodes if n["kind"] == "for-statement")
             guard = next(
                 n for n in nodes if n["parent"] == loop["id"]
@@ -3320,21 +3320,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "wrong-operator", "guard-type", "guard-end",
                 "right-parent", "right-gap", "right-operator",
             ):
-                forged = cast(dict[str, list[dict[str, object]]],
+                forged = cast("dict[str, list[dict[str, object]]]",
                               json.loads(frontend.stdout))
-                copied_guard = forged["nodes"][cast(int, guard["id"]) - 1]
-                copied_right = forged["nodes"][cast(int, right["id"]) - 1]
+                copied_guard = forged["nodes"][cast("int", guard["id"]) - 1]
+                copied_right = forged["nodes"][cast("int", right["id"]) - 1]
                 if label == "wrong-operator":
                     copied_guard["operation"] = "||"
                 elif label == "guard-type":
                     copied_guard["type"] = "u32"
                 elif label == "guard-end":
-                    span = cast(dict[str, dict[str, int]], copied_guard["span"])
+                    span = cast("dict[str, dict[str, int]]", copied_guard["span"])
                     span["end"]["byte"] += 1
                 elif label == "right-parent":
                     copied_right["parent"] = loop["id"]
                 elif label == "right-gap":
-                    span = cast(dict[str, dict[str, int]], copied_right["span"])
+                    span = cast("dict[str, dict[str, int]]", copied_right["span"])
                     span["begin"]["column"] += 1
                 else:
                     copied_right["operation"] = "/"
@@ -3404,7 +3404,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=12,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast(list[dict[str, object]],
+            nodes = cast("list[dict[str, object]]",
                          json.loads(frontend.stdout)["nodes"])
             condition = next(
                 n for n in nodes if n.get("operation") == ">"
@@ -3424,13 +3424,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "wrong-operator", "wrong-counter", "left-operator",
                 "left-gap", "right-gap", "comparison-end",
             ):
-                forged = cast(dict[str, list[dict[str, object]]],
+                forged = cast("dict[str, list[dict[str, object]]]",
                               json.loads(frontend.stdout))
                 records = forged["nodes"]
-                comparison = records[cast(int, condition["id"]) - 1]
-                left = records[cast(int, first["id"]) - 1]
-                right = records[cast(int, last["id"]) - 1]
-                reference = records[cast(int, right_ref["id"]) - 1]
+                comparison = records[cast("int", condition["id"]) - 1]
+                left = records[cast("int", first["id"]) - 1]
+                right = records[cast("int", last["id"]) - 1]
+                reference = records[cast("int", right_ref["id"]) - 1]
                 if label == "wrong-operator":
                     comparison["operation"] = "<"
                 elif label == "wrong-counter":
@@ -3438,13 +3438,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                 elif label == "left-operator":
                     left["operation"] = "lvalue-to-rvalue-invalid"
                 elif label == "left-gap":
-                    span = cast(dict[str, dict[str, int]], left["span"])
+                    span = cast("dict[str, dict[str, int]]", left["span"])
                     span["end"]["column"] += 1
                 elif label == "right-gap":
-                    span = cast(dict[str, dict[str, int]], right["span"])
+                    span = cast("dict[str, dict[str, int]]", right["span"])
                     span["begin"]["column"] += 1
                 else:
-                    span = cast(dict[str, dict[str, int]], comparison["span"])
+                    span = cast("dict[str, dict[str, int]]", comparison["span"])
                     span["end"]["column"] += 1
                 refused_guest = directory / f"forged-{label}.malbolge"
                 refused = subprocess.run(
@@ -3555,7 +3555,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=12,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast(list[dict[str, object]],
+            nodes = cast("list[dict[str, object]]",
                          json.loads(frontend.stdout)["nodes"])
             loop = next(
                 node for node in nodes if node["kind"] == "for-statement"
@@ -3572,25 +3572,25 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "right-operator",
             ):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, list[dict[str, object]]],
+                    forged = cast("dict[str, list[dict[str, object]]]",
                                   json.loads(frontend.stdout))
                     records = forged["nodes"]
-                    changed_guard = records[cast(int, guard["id"]) - 1]
-                    changed_right = records[cast(int, right["id"]) - 1]
+                    changed_guard = records[cast("int", guard["id"]) - 1]
+                    changed_right = records[cast("int", right["id"]) - 1]
                     if label == "unsupported-operator":
                         changed_guard["operation"] = "^"
                     elif label == "guard-type":
                         changed_guard["type"] = "u32"
                     elif label == "guard-end":
-                        cast(dict[str, dict[str, int]],
+                        cast("dict[str, dict[str, int]]",
                              changed_guard["span"])["end"]["byte"] += 1
                     elif label == "right-parent":
                         changed_right["parent"] = loop["id"]
                     elif label == "right-begin-column":
-                        cast(dict[str, dict[str, int]],
+                        cast("dict[str, dict[str, int]]",
                              changed_right["span"])["begin"]["column"] += 1
                     elif label == "right-end-column":
-                        cast(dict[str, dict[str, int]],
+                        cast("dict[str, dict[str, int]]",
                              changed_right["span"])["end"]["column"] += 1
                     else:
                         changed_right["operation"] = "/"
@@ -3695,8 +3695,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=20,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            document = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], document["nodes"])
+            document = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", document["nodes"])
             loop = next(n for n in nodes if n["kind"] == "for-statement")
             outer = next(
                 n for n in nodes if n["parent"] == loop["id"]
@@ -3716,11 +3716,11 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "last-end-column", "last-operator",
             ):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, list[dict[str, object]]],
+                    forged = cast("dict[str, list[dict[str, object]]]",
                                   json.loads(frontend.stdout))
-                    changed_outer = forged["nodes"][cast(int, outer["id"]) - 1]
-                    changed_inner = forged["nodes"][cast(int, inner["id"]) - 1]
-                    changed_last = forged["nodes"][cast(int, last["id"]) - 1]
+                    changed_outer = forged["nodes"][cast("int", outer["id"]) - 1]
+                    changed_inner = forged["nodes"][cast("int", inner["id"]) - 1]
+                    changed_last = forged["nodes"][cast("int", last["id"]) - 1]
                     if label == "outer-or":
                         changed_outer["operation"] = "||"
                     elif label == "inner-or":
@@ -3728,21 +3728,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "inner-type":
                         changed_inner["type"] = "u32"
                     elif label == "outer-end":
-                        span = cast(dict[str, dict[str, int]],
+                        span = cast("dict[str, dict[str, int]]",
                                     changed_outer["span"])
                         span["end"]["byte"] += 1
                     elif label == "inner-end":
-                        span = cast(dict[str, dict[str, int]],
+                        span = cast("dict[str, dict[str, int]]",
                                     changed_inner["span"])
                         span["end"]["byte"] += 1
                     elif label == "last-parent":
                         changed_last["parent"] = loop["id"]
                     elif label == "last-begin-column":
-                        span = cast(dict[str, dict[str, int]],
+                        span = cast("dict[str, dict[str, int]]",
                                     changed_last["span"])
                         span["begin"]["column"] += 1
                     elif label == "last-end-column":
-                        span = cast(dict[str, dict[str, int]],
+                        span = cast("dict[str, dict[str, int]]",
                                     changed_last["span"])
                         span["end"]["column"] += 1
                     else:
@@ -3951,8 +3951,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             loop = next(n for n in nodes if n["kind"] == "for-statement")
             assignment = next(
                 n
@@ -3993,9 +3993,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(case=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]], json.loads(frontend.stdout)
+                        "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
                     )
-                    forged["nodes"][cast(int, node_id) - 1][field] = replacement
+                    forged["nodes"][cast("int", node_id) - 1][field] = replacement
                     guest = Path(scratch) / f"forged-for-assign-{label}.malbolge"
                     refused = subprocess.run(
                         [
@@ -4980,8 +4980,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             lexical = next(
                 node
                 for node in nodes
@@ -5002,10 +5002,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
-                    forged["nodes"][cast(int, lexical["id"]) - 1][key] = value
+                    forged["nodes"][cast("int", lexical["id"]) - 1][key] = value
                     refused = Path(scratch) / f"forged-{label}.malbolge"
                     attempt = subprocess.run(
                         [
@@ -5168,7 +5168,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast(list[dict[str, object]], json.loads(frontend.stdout)["nodes"])
+            nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
             scoped = next(
                 node
                 for node in nodes
@@ -5190,10 +5190,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
-                    forged["nodes"][cast(int, scoped["id"]) - 1][key] = value
+                    forged["nodes"][cast("int", scoped["id"]) - 1][key] = value
                     output = Path(scratch) / f"fibonacci-scope-{label}.malbolge"
                     attempt = subprocess.run(
                         [
@@ -5976,7 +5976,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             original = cast(
-                dict[str, list[dict[str, object]]], json.loads(frontend.stdout)
+                "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
             )
             outer = next(n for n in original["nodes"] if n["kind"] == "for-statement")
             conditional = next(
@@ -5992,20 +5992,20 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
                     nodes = forged["nodes"]
-                    candidate = nodes[cast(int, conditional["id"]) - 1]
+                    candidate = nodes[cast("int", conditional["id"]) - 1]
                     if label == "wrong-parent":
                         candidate["parent"] = 2
                     elif label in ("outer-tail", "if-tail"):
                         targeted = (
-                            nodes[cast(int, outer["id"]) - 1]
+                            nodes[cast("int", outer["id"]) - 1]
                             if label == "outer-tail"
                             else candidate
                         )
-                        span = cast(dict[str, dict[str, int]], targeted["span"])
+                        span = cast("dict[str, dict[str, int]]", targeted["span"])
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     elif label == "unexpected-operation":
@@ -6017,7 +6017,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                             if n["kind"] == "compound-statement"
                             and n["parent"] == conditional["id"]
                         )
-                        nodes[cast(int, arm["id"]) - 1]["parent"] = outer["id"]
+                        nodes[cast("int", arm["id"]) - 1]["parent"] = outer["id"]
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     rejected = subprocess.run(
                         [
@@ -6134,7 +6134,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             normalized = cast(
-                dict[str, list[dict[str, object]]], json.loads(frontend.stdout)
+                "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
             )
             enclosing = next(
                 node
@@ -6148,22 +6148,22 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label in ("wrong-parent", "while-tail", "if-tail", "if-operator"):
                 with self.subTest(label=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
                     nodes = forged["nodes"]
-                    chosen = nodes[cast(int, conditional["id"]) - 1]
+                    chosen = nodes[cast("int", conditional["id"]) - 1]
                     if label == "wrong-parent":
                         chosen["parent"] = 2
                     elif label == "if-operator":
                         chosen["operation"] = "="
                     else:
                         target = (
-                            nodes[cast(int, enclosing["id"]) - 1]
+                            nodes[cast("int", enclosing["id"]) - 1]
                             if label == "while-tail"
                             else chosen
                         )
-                        span = cast(dict[str, dict[str, int]], target["span"])
+                        span = cast("dict[str, dict[str, int]]", target["span"])
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
@@ -6274,7 +6274,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             parsed = cast(
-                dict[str, list[dict[str, object]]], json.loads(frontend.stdout)
+                "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
             )
             outer, inner = [
                 node for node in parsed["nodes"] if node["kind"] == "for-statement"
@@ -6283,17 +6283,17 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label in ("wrong-parent", "outer-tail", "inner-tail"):
                 with self.subTest(label=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
                     nodes = forged["nodes"]
                     if label == "wrong-parent":
-                        nodes[cast(int, inner["id"]) - 1]["parent"] = 2
+                        nodes[cast("int", inner["id"]) - 1]["parent"] = 2
                     else:
                         targeted = outer if label == "outer-tail" else inner
                         span = cast(
-                            dict[str, dict[str, int]],
-                            nodes[cast(int, targeted["id"]) - 1]["span"],
+                            "dict[str, dict[str, int]]",
+                            nodes[cast("int", targeted["id"]) - 1]["span"],
                         )
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
@@ -6510,8 +6510,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             outer, inner = [n for n in nodes if n["kind"] == "for-statement"]
             outer_symbol = next(
                 n["reference"]
@@ -6527,20 +6527,20 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label in ("parent", "outer-counter", "step"):
                 with self.subTest(label=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
                     changed_nodes = forged["nodes"]
                     if label == "parent":
-                        changed_nodes[cast(int, inner["id"]) - 1]["parent"] = outer[
+                        changed_nodes[cast("int", inner["id"]) - 1]["parent"] = outer[
                             "id"
                         ]
                     elif label == "outer-counter":
-                        changed_nodes[cast(int, inner_read["id"]) - 1]["reference"] = (
+                        changed_nodes[cast("int", inner_read["id"]) - 1]["reference"] = (
                             outer_symbol
                         )
                     else:
-                        changed_nodes[cast(int, inner_increment["id"]) - 1][
+                        changed_nodes[cast("int", inner_increment["id"]) - 1][
                             "operation"
                         ] = "--"
                     guest = Path(scratch) / f"nested-forged-{label}.malbolge"
@@ -6752,8 +6752,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             loop = next(n for n in nodes if n["kind"] == "for-statement")
             comparison = next(
                 n
@@ -6768,20 +6768,20 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label in ("shortened", "inclusive", "span", "counter"):
                 with self.subTest(label=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
                     changed_nodes = forged["nodes"]
-                    comp = changed_nodes[cast(int, comparison["id"]) - 1]
+                    comp = changed_nodes[cast("int", comparison["id"]) - 1]
                     if label == "shortened":
                         comp["operation"] = "<"
                     elif label == "inclusive":
                         comp["operation"] = "<="
                     elif label == "span":
-                        span = cast(dict[str, dict[str, int]], comp["span"])
+                        span = cast("dict[str, dict[str, int]]", comp["span"])
                         span["end"]["byte"] -= 1
                     else:
-                        increment_copy = changed_nodes[cast(int, increment["id"]) - 1]
+                        increment_copy = changed_nodes[cast("int", increment["id"]) - 1]
                         read = next(
                             n
                             for n in changed_nodes
@@ -6946,8 +6946,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             loop = next(node for node in nodes if node["kind"] == "for-statement")
             comparison = next(
                 node
@@ -6964,12 +6964,12 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label in ("shortened", "reversed", "forged-bound", "span"):
                 with self.subTest(label=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
                     changed_nodes = forged["nodes"]
-                    comparison_copy = changed_nodes[cast(int, comparison["id"]) - 1]
-                    bound_copy = changed_nodes[cast(int, bound["id"]) - 1]
+                    comparison_copy = changed_nodes[cast("int", comparison["id"]) - 1]
+                    bound_copy = changed_nodes[cast("int", bound["id"]) - 1]
                     if label == "shortened":
                         comparison_copy["operation"] = "<"
                     elif label == "reversed":
@@ -6979,7 +6979,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         bound_copy["literal"] = "12U"
                     else:
                         span = cast(
-                            dict[str, dict[str, int]], comparison_copy["span"]
+                            "dict[str, dict[str, int]]", comparison_copy["span"]
                         )
                         span["end"]["byte"] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
@@ -7143,8 +7143,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             loop = next(node for node in nodes if node["kind"] == "for-statement")
             comparison = next(
                 node
@@ -7174,13 +7174,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
                     changed_nodes = forged["nodes"]
-                    comparison_copy = changed_nodes[cast(int, comparison["id"]) - 1]
-                    increment_copy = changed_nodes[cast(int, increment["id"]) - 1]
-                    literal_copy = changed_nodes[cast(int, literal["id"]) - 1]
+                    comparison_copy = changed_nodes[cast("int", comparison["id"]) - 1]
+                    increment_copy = changed_nodes[cast("int", increment["id"]) - 1]
+                    literal_copy = changed_nodes[cast("int", literal["id"]) - 1]
                     if label == "comparison":
                         comparison_copy["operation"] = ">="
                     elif label == "increment":
@@ -7191,14 +7191,14 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "operand":
                         literal_copy["literal"] = "1"
                     elif label == "symbol":
-                        changed_nodes[cast(int, read["id"]) - 1]["reference"] = (
+                        changed_nodes[cast("int", read["id"]) - 1]["reference"] = (
                             "other@0"
                         )
                     elif label == "increment-span":
-                        span = cast(dict[str, dict[str, int]], increment_copy["span"])
+                        span = cast("dict[str, dict[str, int]]", increment_copy["span"])
                         span["begin"]["byte"] += 1
                     else:
-                        span = cast(dict[str, dict[str, int]], literal_copy["span"])
+                        span = cast("dict[str, dict[str, int]]", literal_copy["span"])
                         span["end"]["byte"] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     attempt = subprocess.run(
@@ -7243,8 +7243,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             loop = next(node for node in nodes if node["kind"] == "for-statement")
             increment = next(
                 node
@@ -7270,12 +7270,12 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
                     modified = forged["nodes"]
-                    increment_copy = modified[cast(int, increment["id"]) - 1]
-                    step_copy = modified[cast(int, step["id"]) - 1]
+                    increment_copy = modified[cast("int", increment["id"]) - 1]
+                    step_copy = modified[cast("int", step["id"]) - 1]
                     if label == "operator":
                         increment_copy["operation"] = "-="
                     elif label == "step":
@@ -7286,12 +7286,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "literal":
                         step_copy["literal"] = "2"
                     elif label == "symbol":
-                        modified[cast(int, read["id"]) - 1]["reference"] = "other@0"
+                        modified[cast("int", read["id"]) - 1]["reference"] = "other@0"
                     elif label == "increment-span":
-                        span = cast(dict[str, dict[str, int]], increment_copy["span"])
+                        span = cast("dict[str, dict[str, int]]", increment_copy["span"])
                         span["begin"]["byte"] += 1
                     else:
-                        span = cast(dict[str, dict[str, int]], step_copy["span"])
+                        span = cast("dict[str, dict[str, int]]", step_copy["span"])
                         span["end"]["byte"] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     attempt = subprocess.run(
@@ -7336,8 +7336,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             loop = next(node for node in nodes if node["kind"] == "for-statement")
             increment = next(
                 node
@@ -7350,18 +7350,18 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(read["kind"], "declaration-reference-expression")
             for label in ("decrement", "extra-suffix", "foreign-symbol"):
                 tampered = cast(
-                    dict[str, list[dict[str, object]]],
+                    "dict[str, list[dict[str, object]]]",
                     json.loads(frontend.stdout),
                 )
-                node = tampered["nodes"][cast(int, increment["id"]) - 1]
+                node = tampered["nodes"][cast("int", increment["id"]) - 1]
                 if label == "decrement":
                     node["operation"] = "--"
                 elif label == "extra-suffix":
-                    span = cast(dict[str, dict[str, int]], node["span"])
+                    span = cast("dict[str, dict[str, int]]", node["span"])
                     span["end"]["byte"] += 1
                     span["end"]["column"] += 1
                 else:
-                    tampered["nodes"][cast(int, read["id"]) - 1]["reference"] = (
+                    tampered["nodes"][cast("int", read["id"]) - 1]["reference"] = (
                         "unknown@0"
                     )
                 guest = Path(scratch) / f"forged-{label}.malbolge"
@@ -9862,8 +9862,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
-        parsed = cast(dict[str, object], json.loads(frontend.stdout))
-        nodes = cast(list[dict[str, object]], parsed["nodes"])
+        parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+        nodes = cast("list[dict[str, object]]", parsed["nodes"])
         branch = next(node for node in nodes if node["kind"] == "if-statement")
         grouped = next(
             node
@@ -9878,7 +9878,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             and node["kind"] == "binary-expression"
             and node.get("operation") == "&"
         )
-        condition_id = cast(int, condition["id"])
+        condition_id = cast("int", condition["id"])
         self.assertIsInstance(condition_id, int)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, field, value in (
@@ -9887,8 +9887,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("parent", "parent", 0),
                 ("literal", "literal", "1"),
             ):
-                tampered = cast(dict[str, object], json.loads(frontend.stdout))
-                changed_nodes = cast(list[dict[str, object]], tampered["nodes"])
+                tampered = cast("dict[str, object]", json.loads(frontend.stdout))
+                changed_nodes = cast("list[dict[str, object]]", tampered["nodes"])
                 changed_nodes[condition_id - 1][field] = value
                 guest = Path(scratch) / f"invalid-truthy-ast-{label}.malbolge"
                 refused = subprocess.run(
@@ -10125,8 +10125,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             unary = [
                 node
                 for node in nodes
@@ -10136,7 +10136,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(len(unary), 2)
             outer = next(node for node in unary if node["operation"] == "+")
             first = next(node for node in unary if node["operation"] == "-")
-            first_id = cast(int, first["id"])
+            first_id = cast("int", first["id"])
             first_operand = next(node for node in nodes if node["parent"] == first_id)
             self.assertEqual(first_operand["kind"], "parenthesized-expression")
             changes = (
@@ -10146,15 +10146,15 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("metadata", first_id, "literal", "0"),
                 (
                     "operand-kind",
-                    cast(int, first_operand["id"]),
+                    cast("int", first_operand["id"]),
                     "kind",
                     "cast-expression",
                 ),
-                ("plus-type", cast(int, outer["id"]), "type", "i32"),
+                ("plus-type", cast("int", outer["id"]), "type", "i32"),
             )
             for label, node_id, field, value in changes:
-                forged = cast(dict[str, object], json.loads(frontend.stdout))
-                forged_nodes = cast(list[dict[str, object]], forged["nodes"])
+                forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
                 forged_nodes[node_id - 1][field] = value
                 guest = Path(scratch) / f"forged-unsigned-unary-{label}.malbolge"
                 refused = subprocess.run(
@@ -10307,8 +10307,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
-        parsed = cast(dict[str, object], json.loads(frontend.stdout))
-        nodes = cast(list[dict[str, object]], parsed["nodes"])
+        parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+        nodes = cast("list[dict[str, object]]", parsed["nodes"])
         unary = [
             node
             for node in nodes
@@ -10330,8 +10330,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("operand-type", operands[0]["id"], "type", "i32"),
             ):
                 assert isinstance(node_id, int)
-                tampered = cast(dict[str, object], json.loads(frontend.stdout))
-                changed_nodes = cast(list[dict[str, object]], tampered["nodes"])
+                tampered = cast("dict[str, object]", json.loads(frontend.stdout))
+                changed_nodes = cast("list[dict[str, object]]", tampered["nodes"])
                 changed_nodes[node_id - 1][field] = value
                 guest = Path(scratch) / f"invalid-complement-ast-{label}.malbolge"
                 refused = subprocess.run(
@@ -10463,7 +10463,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
-        nodes = cast(list[dict[str, object]], json.loads(frontend.stdout)["nodes"])
+        nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
         conditional = [
             node for node in nodes if node["kind"] == "conditional-expression"
         ]
@@ -10483,7 +10483,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 assert isinstance(node_id, int)
                 tampered = cast(
-                    dict[str, list[dict[str, object]]],
+                    "dict[str, list[dict[str, object]]]",
                     json.loads(frontend.stdout),
                 )
                 tampered["nodes"][node_id - 1][field] = value
@@ -11137,8 +11137,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
-        parsed = cast(dict[str, object], json.loads(frontend.stdout))
-        nodes = cast(list[dict[str, object]], parsed["nodes"])
+        parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+        nodes = cast("list[dict[str, object]]", parsed["nodes"])
         loop = next(node for node in nodes if node["kind"] == "while-statement")
         children = [node for node in nodes if node["parent"] == loop["id"]]
         condition = next(
@@ -11156,7 +11156,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 assert isinstance(node_id, int)
                 tampered = cast(
-                    dict[str, list[dict[str, object]]],
+                    "dict[str, list[dict[str, object]]]",
                     json.loads(frontend.stdout),
                 )
                 tampered["nodes"][node_id - 1][field] = value
@@ -11351,15 +11351,15 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
-        parsed = cast(dict[str, object], json.loads(frontend.stdout))
-        nodes = cast(list[dict[str, object]], parsed["nodes"])
+        parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+        nodes = cast("list[dict[str, object]]", parsed["nodes"])
         loop = next(node for node in nodes if node["kind"] == "do-statement")
         children = [node for node in nodes if node["parent"] == loop["id"]]
         body = next(node for node in children if node["kind"] == "compound-statement")
         condition = next(
             node for node in children if node["kind"] == "binary-expression"
         )
-        self.assertLess(cast(int, body["id"]), cast(int, condition["id"]))
+        self.assertLess(cast("int", body["id"]), cast("int", condition["id"]))
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, node_id, field, value in (
                 ("wrong-kind", loop["id"], "kind", "while-statement"),
@@ -11371,7 +11371,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 assert isinstance(node_id, int)
                 tampered = cast(
-                    dict[str, list[dict[str, object]]],
+                    "dict[str, list[dict[str, object]]]",
                     json.loads(frontend.stdout),
                 )
                 tampered["nodes"][node_id - 1][field] = value
@@ -11551,15 +11551,15 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
-        parsed = cast(dict[str, object], json.loads(frontend.stdout))
-        nodes = cast(list[dict[str, object]], parsed["nodes"])
+        parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+        nodes = cast("list[dict[str, object]]", parsed["nodes"])
         branch = next(node for node in nodes if node["kind"] == "if-statement")
         children = [node for node in nodes if node["parent"] == branch["id"]]
         body = next(
             node for node in children if node["kind"] == "compound-statement"
         )
-        body_span = cast(dict[str, object], body["span"])
-        branch_span = cast(dict[str, object], branch["span"])
+        body_span = cast("dict[str, object]", body["span"])
+        branch_span = cast("dict[str, object]", branch["span"])
         self.assertEqual(body_span["end"], branch_span["end"])
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, node_id, field, value in (
@@ -11571,7 +11571,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 assert isinstance(node_id, int)
                 tampered = cast(
-                    dict[str, list[dict[str, object]]],
+                    "dict[str, list[dict[str, object]]]",
                     json.loads(frontend.stdout),
                 )
                 tampered["nodes"][node_id - 1][field] = value
@@ -11742,8 +11742,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
-        parsed = cast(dict[str, object], json.loads(frontend.stdout))
-        nodes = cast(list[dict[str, object]], parsed["nodes"])
+        parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+        nodes = cast("list[dict[str, object]]", parsed["nodes"])
         zero_loop = next(node for node in nodes if node["kind"] == "while-statement")
         children = [node for node in nodes if node["parent"] == zero_loop["id"]]
         condition = next(
@@ -11754,8 +11754,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             node
             for node in nodes
             if node["kind"] == "call-expression"
-            and cast(dict[str, dict[str, int]], node["span"])["begin"]["byte"]
-            < cast(dict[str, dict[str, int]], body["span"])["end"]["byte"]
+            and cast("dict[str, dict[str, int]]", node["span"])["begin"]["byte"]
+            < cast("dict[str, dict[str, int]]", body["span"])["end"]["byte"]
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, node_id, field, value in (
@@ -11772,7 +11772,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 assert isinstance(node_id, int)
                 tampered = cast(
-                    dict[str, list[dict[str, object]]],
+                    "dict[str, list[dict[str, object]]]",
                     json.loads(frontend.stdout),
                 )
                 tampered["nodes"][node_id - 1][field] = value
@@ -11923,8 +11923,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             loop = next(node for node in nodes if node["kind"] == "for-statement")
             body = next(
                 node
@@ -11938,7 +11938,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 assert isinstance(node_id, int)
                 altered = cast(
-                    dict[str, list[dict[str, object]]],
+                    "dict[str, list[dict[str, object]]]",
                     json.loads(frontend.stdout),
                 )
                 altered["nodes"][node_id - 1][field] = value
@@ -12146,8 +12146,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             conditional = next(n for n in nodes if n["kind"] == "if-statement")
             arms = [
                 n
@@ -12182,7 +12182,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 assert isinstance(node_id, int)
                 altered = cast(
-                    dict[str, list[dict[str, object]]],
+                    "dict[str, list[dict[str, object]]]",
                     json.loads(frontend.stdout),
                 )
                 altered["nodes"][node_id - 1][field] = value
@@ -12355,8 +12355,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             branch = next(n for n in nodes if n["kind"] == "if-statement")
             arms = [
                 n
@@ -12390,10 +12390,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     altered = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
-                    node_id = cast(int, node["id"])
+                    node_id = cast("int", node["id"])
                     altered["nodes"][node_id - 1][field] = value
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
@@ -12619,8 +12619,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             nested = [n for n in nodes if n["kind"] == "if-statement"]
             self.assertEqual(len(nested), 3)
             outer = nested[0]
@@ -12660,10 +12660,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     altered = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(frontend.stdout),
                     )
-                    node_id = cast(int, node["id"])
+                    node_id = cast("int", node["id"])
                     altered["nodes"][node_id - 1][field] = value
                     guest = Path(scratch) / f"nested-forged-{label}.malbolge"
                     refused = subprocess.run(
@@ -12782,8 +12782,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             loop = next(n for n in nodes if n["kind"] == "do-statement")
             branch = next(n for n in nodes if n["kind"] == "if-statement")
             condition = next(
@@ -12801,9 +12801,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("do-metadata", loop, "operation", "++"),
             ):
                 changed = cast(
-                    dict[str, list[dict[str, object]]], json.loads(frontend.stdout)
+                    "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
                 )
-                node_id = cast(int, node["id"])
+                node_id = cast("int", node["id"])
                 changed["nodes"][node_id - 1][field] = value
                 guest = Path(scratch) / f"unbraced-do-forged-{label}.malbolge"
                 refused = subprocess.run(
@@ -12927,8 +12927,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], parsed["nodes"])
+            parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", parsed["nodes"])
             loop = next(n for n in nodes if n["kind"] == "do-statement")
             child = next(n for n in nodes if n["kind"] == "for-statement")
             condition = next(
@@ -12947,9 +12947,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("do-operation", loop, "operation", "+="),
             ):
                 changed = cast(
-                    dict[str, list[dict[str, object]]], json.loads(frontend.stdout)
+                    "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
                 )
-                node_id = cast(int, node["id"])
+                node_id = cast("int", node["id"])
                 changed["nodes"][node_id - 1][field] = value
                 guest = Path(scratch) / f"forged-do-for-{label}.malbolge"
                 refused = subprocess.run(
@@ -13100,8 +13100,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                     timeout=30,
                 )
                 self.assertEqual(frontend.returncode, 0, frontend.stderr)
-                parsed = cast(dict[str, object], json.loads(frontend.stdout))
-                nodes = cast(list[dict[str, object]], parsed["nodes"])
+                parsed = cast("dict[str, object]", json.loads(frontend.stdout))
+                nodes = cast("list[dict[str, object]]", parsed["nodes"])
                 selected = next(
                     node for node in nodes if node["kind"] == f"{keyword}-statement"
                 )
@@ -13123,9 +13123,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "else-parent",
                 ):
                     with self.subTest(keyword=keyword, forged=label):
-                        forged = cast(dict[str, object], json.loads(frontend.stdout))
-                        changed = cast(list[dict[str, object]], forged["nodes"])
-                        control = changed[cast(int, selected["id"]) - 1]
+                        forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                        changed = cast("list[dict[str, object]]", forged["nodes"])
+                        control = changed[cast("int", selected["id"]) - 1]
                         if label == "wrong-parent":
                             control["parent"] = 2
                         elif label == "keyword":
@@ -13137,9 +13137,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                         elif label == "metadata":
                             control["operation"] = "++"
                         elif label == "else-parent":
-                            changed[cast(int, arm["id"]) - 1]["parent"] = 2
+                            changed[cast("int", arm["id"]) - 1]["parent"] = 2
                         else:
-                            span = cast(dict[str, dict[str, int]], control["span"])
+                            span = cast("dict[str, dict[str, int]]", control["span"])
                             span["end"]["byte"] -= 1
                             span["end"]["column"] -= 1
                         guest = Path(scratch) / f"forged-{keyword}-{label}.malbolge"
@@ -13469,8 +13469,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             original_nodes = cast(
-                list[dict[str, object]],
-                cast(dict[str, object], json.loads(frontend.stdout))["nodes"],
+                "list[dict[str, object]]",
+                cast("dict[str, object]", json.loads(frontend.stdout))["nodes"],
             )
             default = next(
                 n for n in original_nodes if n["kind"] == "default-statement"
@@ -13479,8 +13479,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 n
                 for n in original_nodes
                 if n["kind"] == "case-statement"
-                and cast(dict[str, dict[str, int]], n["span"])["begin"]["line"]
-                > cast(dict[str, dict[str, int]], default["span"])["begin"]["line"]
+                and cast("dict[str, dict[str, int]]", n["span"])["begin"]["line"]
+                > cast("dict[str, dict[str, int]]", default["span"])["begin"]["line"]
             )
             switch = next(n for n in original_nodes if n["kind"] == "switch-statement")
             scope = next(
@@ -13511,34 +13511,34 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "default-effect-operation",
             ):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    nodes = cast(list[dict[str, object]], forged["nodes"])
-                    middle = nodes[cast(int, default["id"]) - 1]
-                    after = nodes[cast(int, case_after["id"]) - 1]
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
+                    middle = nodes[cast("int", default["id"]) - 1]
+                    after = nodes[cast("int", case_after["id"]) - 1]
                     if label == "default-parent":
                         middle["parent"] = switch["id"]
                     elif label == "default-span":
-                        span = cast(dict[str, dict[str, int]], middle["span"])
+                        span = cast("dict[str, dict[str, int]]", middle["span"])
                         span["end"]["byte"] += 1
                     elif label == "default-effect-parent":
-                        nodes[cast(int, default_effect["id"]) - 1]["parent"] = scope[
+                        nodes[cast("int", default_effect["id"]) - 1]["parent"] = scope[
                             "id"
                         ]
                     elif label == "default-break-parent":
-                        nodes[cast(int, breaks[1]["id"]) - 1]["parent"] = default["id"]
+                        nodes[cast("int", breaks[1]["id"]) - 1]["parent"] = default["id"]
                     elif label == "case-after-parent":
                         after["parent"] = default["id"]
                     elif label == "case-after-span":
-                        span = cast(dict[str, dict[str, int]], after["span"])
+                        span = cast("dict[str, dict[str, int]]", after["span"])
                         span["begin"]["byte"] -= 1
                     elif label == "last-break-span":
                         span = cast(
-                            dict[str, dict[str, int]],
-                            nodes[cast(int, breaks[-1]["id"]) - 1]["span"],
+                            "dict[str, dict[str, int]]",
+                            nodes[cast("int", breaks[-1]["id"]) - 1]["span"],
                         )
                         span["end"]["byte"] -= 1
                     else:
-                        nodes[cast(int, default_effect["id"]) - 1]["operation"] = "?="
+                        nodes[cast("int", default_effect["id"]) - 1]["operation"] = "?="
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     result = subprocess.run(
                         [
@@ -13758,8 +13758,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            original_tree = cast(dict[str, object], json.loads(frontend.stdout))
-            source_nodes = cast(list[dict[str, object]], original_tree["nodes"])
+            original_tree = cast("dict[str, object]", json.loads(frontend.stdout))
+            source_nodes = cast("list[dict[str, object]]", original_tree["nodes"])
             cases = [node for node in source_nodes
                      if node["kind"] == "case-statement"]
             self.assertEqual(len(cases), 8)
@@ -13771,16 +13771,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label in ("last-parent", "last-span", "late-effect-parent",
                           "late-effect-operation"):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    nodes = cast(list[dict[str, object]], forged["nodes"])
-                    target = nodes[cast(int, last["id"]) - 1]
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
+                    target = nodes[cast("int", last["id"]) - 1]
                     if label == "last-parent":
                         target["parent"] = first["id"]
                     elif label == "last-span":
-                        span = cast(dict[str, dict[str, int]], target["span"])
+                        span = cast("dict[str, dict[str, int]]", target["span"])
                         span["end"]["byte"] += 1
                     else:
-                        target = nodes[cast(int, child["id"]) - 1]
+                        target = nodes[cast("int", child["id"]) - 1]
                         if label == "late-effect-parent":
                             target["parent"] = first["id"]
                         else:
@@ -13851,8 +13851,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             original_nodes = cast(
-                list[dict[str, object]],
-                cast(dict[str, object], json.loads(frontend.stdout))["nodes"],
+                "list[dict[str, object]]",
+                cast("dict[str, object]", json.loads(frontend.stdout))["nodes"],
             )
             cases = [n for n in original_nodes if n["kind"] == "case-statement"]
             default = next(n for n in original_nodes
@@ -13878,24 +13878,24 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "default-break-parent", "default-effect-operation",
             ):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    nodes = cast(list[dict[str, object]], forged["nodes"])
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
                     if label == "default-parent":
-                        nodes[cast(int, default["id"]) - 1]["parent"] = cases[1]["id"]
+                        nodes[cast("int", default["id"]) - 1]["parent"] = cases[1]["id"]
                     elif label == "default-span":
-                        node = nodes[cast(int, default["id"]) - 1]
-                        span = cast(dict[str, dict[str, int]], node["span"])
+                        node = nodes[cast("int", default["id"]) - 1]
+                        span = cast("dict[str, dict[str, int]]", node["span"])
                         span["end"]["byte"] += 1
                     elif label == "default-effect-parent":
-                        nodes[cast(int, default_effect["id"]) - 1]["parent"] = scope["id"]
+                        nodes[cast("int", default_effect["id"]) - 1]["parent"] = scope["id"]
                     elif label == "carried-effect-parent":
-                        nodes[cast(int, carried_effect["id"]) - 1]["parent"] = scope["id"]
+                        nodes[cast("int", carried_effect["id"]) - 1]["parent"] = scope["id"]
                     elif label == "carried-label-parent":
-                        nodes[cast(int, cases[1]["id"]) - 1]["parent"] = cases[0]["id"]
+                        nodes[cast("int", cases[1]["id"]) - 1]["parent"] = cases[0]["id"]
                     elif label == "default-break-parent":
-                        nodes[cast(int, default_break["id"]) - 1]["parent"] = default["id"]
+                        nodes[cast("int", default_break["id"]) - 1]["parent"] = default["id"]
                     elif label == "default-effect-operation":
-                        nodes[cast(int, default_effect["id"]) - 1]["operation"] = "?="
+                        nodes[cast("int", default_effect["id"]) - 1]["operation"] = "?="
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     rejected = subprocess.run(
                         [str(ADAPTER), "--layout-backend", str(LAYOUT),
@@ -13996,8 +13996,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             original_nodes = cast(
-                list[dict[str, object]],
-                cast(dict[str, object], json.loads(frontend.stdout))["nodes"],
+                "list[dict[str, object]]",
+                cast("dict[str, object]", json.loads(frontend.stdout))["nodes"],
             )
             cases = [n for n in original_nodes if n["kind"] == "case-statement"]
             self.assertEqual(len(cases), 3)
@@ -14018,31 +14018,31 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "middle-operation", "last-span",
             ):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    nodes = cast(list[dict[str, object]], forged["nodes"])
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
                     target = None
                     if label == "first-parent":
-                        target = nodes[cast(int, effects[0]["id"]) - 1]
+                        target = nodes[cast("int", effects[0]["id"]) - 1]
                         target["parent"] = scope["id"]
                     elif label == "middle-parent":
-                        target = nodes[cast(int, effects[1]["id"]) - 1]
+                        target = nodes[cast("int", effects[1]["id"]) - 1]
                         target["parent"] = scope["id"]
                     elif label == "last-parent":
-                        target = nodes[cast(int, effects[2]["id"]) - 1]
+                        target = nodes[cast("int", effects[2]["id"]) - 1]
                         target["parent"] = scope["id"]
                     elif label == "second-label-parent":
-                        target = nodes[cast(int, cases[1]["id"]) - 1]
+                        target = nodes[cast("int", cases[1]["id"]) - 1]
                         target["parent"] = cases[0]["id"]
                     elif label == "third-label-parent":
-                        target = nodes[cast(int, cases[2]["id"]) - 1]
+                        target = nodes[cast("int", cases[2]["id"]) - 1]
                         target["parent"] = cases[1]["id"]
                     elif label == "middle-operation":
-                        target = nodes[cast(int, effects[1]["id"]) - 1]
+                        target = nodes[cast("int", effects[1]["id"]) - 1]
                         target["operation"] = "+="
                     else:
                         source_node = cases[1] if label == "middle-span" else cases[2]
-                        target = nodes[cast(int, source_node["id"]) - 1]
-                        span = cast(dict[str, dict[str, int]], target["span"])
+                        target = nodes[cast("int", source_node["id"]) - 1]
+                        span = cast("dict[str, dict[str, int]]", target["span"])
                         span["end"]["byte"] += 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     rejected = subprocess.run(
@@ -14108,8 +14108,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             nodes = cast(
-                list[dict[str, object]],
-                cast(dict[str, object], json.loads(frontend.stdout))["nodes"],
+                "list[dict[str, object]]",
+                cast("dict[str, object]", json.loads(frontend.stdout))["nodes"],
             )
             cases = [node for node in nodes if node["kind"] == "case-statement"]
             self.assertEqual(len(cases), 3)
@@ -14117,13 +14117,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                          and node["kind"] == "compound-assignment-expression")
             second = next(node for node in nodes if node["parent"] == cases[1]["id"]
                           and node["kind"] == "compound-assignment-expression")
-            second_span = cast(dict[str, dict[str, int]], second["span"])
+            second_span = cast("dict[str, dict[str, int]]", second["span"])
             second_read = next(
                 node for node in nodes
                 if node["kind"] == "declaration-reference-expression"
                 and str(node.get("reference", "")).startswith("carry@")
                 and second_span["begin"]["byte"]
-                < cast(dict[str, dict[str, int]], node["span"])["begin"]["byte"]
+                < cast("dict[str, dict[str, int]]", node["span"])["begin"]["byte"]
                 < second_span["end"]["byte"]
             )
             scope = next(node for node in nodes if node["kind"] == "compound-statement"
@@ -14135,22 +14135,22 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(ast=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]], json.loads(frontend.stdout)
+                        "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
                     )
                     changed = forged["nodes"]
                     if label == "fallthrough-parent":
-                        changed[cast(int, first["id"]) - 1]["parent"] = scope["id"]
+                        changed[cast("int", first["id"]) - 1]["parent"] = scope["id"]
                     elif label == "fallthrough-operation":
-                        changed[cast(int, first["id"]) - 1]["operation"] = "++"
+                        changed[cast("int", first["id"]) - 1]["operation"] = "++"
                     elif label == "next-parent":
-                        changed[cast(int, cases[1]["id"]) - 1]["parent"] = cases[0]["id"]
+                        changed[cast("int", cases[1]["id"]) - 1]["parent"] = cases[0]["id"]
                     elif label == "next-read-symbol":
-                        changed[cast(int, second_read["id"]) - 1]["reference"] = "next@0"
+                        changed[cast("int", second_read["id"]) - 1]["reference"] = "next@0"
                     elif label == "next-effect-parent":
-                        changed[cast(int, second["id"]) - 1]["parent"] = scope["id"]
+                        changed[cast("int", second["id"]) - 1]["parent"] = scope["id"]
                     else:
-                        span = cast(dict[str, dict[str, int]],
-                                    changed[cast(int, cases[0]["id"]) - 1]["span"])
+                        span = cast("dict[str, dict[str, int]]",
+                                    changed[cast("int", cases[0]["id"]) - 1]["span"])
                         span["end"]["byte"] += 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
@@ -14245,8 +14245,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            normalized = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            normalized = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             switch = next(n for n in nodes if n["kind"] == "switch-statement")
             scope = next(n for n in nodes if n["kind"] == "compound-statement"
                          and n["parent"] == switch["id"])
@@ -14257,18 +14257,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "closing-byte", "second-case-parent",
             ):
                 with self.subTest(forged=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    changed = cast(list[dict[str, object]], forged["nodes"])
-                    last = changed[cast(int, breaks[-1]["id"]) - 1]
-                    container = changed[cast(int, scope["id"]) - 1]
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    changed = cast("list[dict[str, object]]", forged["nodes"])
+                    last = changed[cast("int", breaks[-1]["id"]) - 1]
+                    container = changed[cast("int", scope["id"]) - 1]
                     if label == "break-parent":
                         last["parent"] = breaks[0]["id"]
                     elif label == "break-end":
-                        end = cast(dict[str, dict[str, int]], last["span"])["end"]
+                        end = cast("dict[str, dict[str, int]]", last["span"])["end"]
                         end["byte"] -= 1
                         end["column"] -= 1
                     elif label in ("closing-column", "closing-line", "closing-byte"):
-                        end = cast(dict[str, dict[str, int]], container["span"])["end"]
+                        end = cast("dict[str, dict[str, int]]", container["span"])["end"]
                         end[{"closing-column": "column", "closing-line": "line",
                              "closing-byte": "byte"}[label]] += 1
                     else:
@@ -14361,8 +14361,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            ast = cast(dict[str, object], json.loads(frontend.stdout))
-            nodes = cast(list[dict[str, object]], ast["nodes"])
+            ast = cast("dict[str, object]", json.loads(frontend.stdout))
+            nodes = cast("list[dict[str, object]]", ast["nodes"])
             scope = next(n for n in nodes if n["kind"] == "switch-statement")
             switch_body = next(
                 n for n in nodes
@@ -14388,29 +14388,29 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "break-parent",
             ):
                 with self.subTest(forged=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    changed = cast(list[dict[str, object]], forged["nodes"])
-                    sibling = changed[cast(int, second_write["id"]) - 1]
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    changed = cast("list[dict[str, object]]", forged["nodes"])
+                    sibling = changed[cast("int", second_write["id"]) - 1]
                     if label == "sibling-parent":
                         sibling["parent"] = first_case["id"]
                     elif label == "sibling-operation":
                         sibling["operation"] = "+="
                     elif label in ("sibling-start", "sibling-overlap"):
-                        span = cast(dict[str, dict[str, int]], sibling["span"])
+                        span = cast("dict[str, dict[str, int]]", sibling["span"])
                         span["begin"]["byte"] = (
-                            cast(dict[str, dict[str, int]], first_write["span"])
+                            cast("dict[str, dict[str, int]]", first_write["span"])
                             ["end"]["byte"]
                             if label == "sibling-overlap" else 0
                         )
                     elif label == "sibling-destination":
-                        changed[cast(int, second_left["id"]) - 1]["reference"] = (
-                            next(cast(str, n["reference"]) for n in nodes
+                        changed[cast("int", second_left["id"]) - 1]["reference"] = (
+                            next(cast("str", n["reference"]) for n in nodes
                                  if n["kind"] == "declaration-reference-expression"
-                                 and cast(str, n["reference"]).startswith("next@"))
+                                 and cast("str", n["reference"]).startswith("next@"))
                         )
                     elif label == "first-extent":
-                        span = cast(dict[str, dict[str, int]],
-                                    changed[cast(int, first_write["id"]) - 1]["span"])
+                        span = cast("dict[str, dict[str, int]]",
+                                    changed[cast("int", first_write["id"]) - 1]["span"])
                         span["end"]["byte"] -= 1
                     else:
                         brk = next(n for n in changed if n["kind"] == "break-statement")
@@ -14487,8 +14487,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             nodes = cast(
-                list[dict[str, object]],
-                cast(dict[str, object], json.loads(frontend.stdout))["nodes"],
+                "list[dict[str, object]]",
+                cast("dict[str, object]", json.loads(frontend.stdout))["nodes"],
             )
             case = next(n for n in nodes if n["kind"] == "case-statement")
             default = next(n for n in nodes if n["kind"] == "default-statement")
@@ -14506,28 +14506,28 @@ class CompoundCPipelineTests(unittest.TestCase):
                 and n["parent"] == case_write["id"]
             )
             next_symbol = next(
-                cast(str, n["reference"]) for n in nodes
+                cast("str", n["reference"]) for n in nodes
                 if n["kind"] == "declaration-reference-expression"
-                and cast(str, n["reference"]).startswith("next@")
+                and cast("str", n["reference"]).startswith("next@")
             )
             for label in (
                 "case-write-parent", "default-write-parent", "case-write-operator",
                 "case-destination", "case-write-extent", "break-parent",
             ):
                 with self.subTest(forged=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    changed = cast(list[dict[str, object]], forged["nodes"])
-                    write = changed[cast(int, case_write["id"]) - 1]
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    changed = cast("list[dict[str, object]]", forged["nodes"])
+                    write = changed[cast("int", case_write["id"]) - 1]
                     if label == "case-write-parent":
                         write["parent"] = case["parent"]
                     elif label == "default-write-parent":
-                        changed[cast(int, default_write["id"]) - 1]["parent"] = case["id"]
+                        changed[cast("int", default_write["id"]) - 1]["parent"] = case["id"]
                     elif label == "case-write-operator":
                         write["operation"] = "+="
                     elif label == "case-destination":
-                        changed[cast(int, case_destination["id"]) - 1]["reference"] = next_symbol
+                        changed[cast("int", case_destination["id"]) - 1]["reference"] = next_symbol
                     elif label == "case-write-extent":
-                        span = cast(dict[str, dict[str, int]], write["span"])
+                        span = cast("dict[str, dict[str, int]]", write["span"])
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     else:
@@ -14630,8 +14630,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             original_nodes = cast(
-                list[dict[str, object]],
-                cast(dict[str, object], json.loads(result.stdout))["nodes"],
+                "list[dict[str, object]]",
+                cast("dict[str, object]", json.loads(result.stdout))["nodes"],
             )
             cases = [n for n in original_nodes if n["kind"] == "case-statement"]
             self.assertEqual(len(cases), 3)
@@ -14642,18 +14642,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "duplicate-label", "nested-output-parent", "outer-extent",
             ):
                 with self.subTest(forged=label):
-                    forged = cast(dict[str, object], json.loads(result.stdout))
-                    nodes = cast(list[dict[str, object]], forged["nodes"])
-                    nested = nodes[cast(int, inner["id"]) - 1]
-                    outer_node = nodes[cast(int, outer["id"]) - 1]
+                    forged = cast("dict[str, object]", json.loads(result.stdout))
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
+                    nested = nodes[cast("int", inner["id"]) - 1]
+                    outer_node = nodes[cast("int", outer["id"]) - 1]
                     if label == "nested-parent":
                         nested["parent"] = outer_node["parent"]
                     elif label == "nested-extent":
-                        span = cast(dict[str, dict[str, int]], nested["span"])
+                        span = cast("dict[str, dict[str, int]]", nested["span"])
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     elif label == "outer-extent":
-                        span = cast(dict[str, dict[str, int]], outer_node["span"])
+                        span = cast("dict[str, dict[str, int]]", outer_node["span"])
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     elif label == "nested-output-parent":
@@ -14782,8 +14782,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             nodes = cast(
-                list[dict[str, object]],
-                cast(dict[str, object], json.loads(normalized.stdout))["nodes"],
+                "list[dict[str, object]]",
+                cast("dict[str, object]", json.loads(normalized.stdout))["nodes"],
             )
             default = next(n for n in nodes if n["kind"] == "default-statement")
             last_case = next(
@@ -14796,20 +14796,20 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "default-call-parent", "last-case-extent", "last-break-parent",
             ):
                 with self.subTest(forged=label):
-                    forged = cast(dict[str, object], json.loads(normalized.stdout))
-                    forged_nodes = cast(list[dict[str, object]], forged["nodes"])
-                    changed_default = forged_nodes[cast(int, default["id"]) - 1]
-                    changed_case = forged_nodes[cast(int, last_case["id"]) - 1]
+                    forged = cast("dict[str, object]", json.loads(normalized.stdout))
+                    forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
+                    changed_default = forged_nodes[cast("int", default["id"]) - 1]
+                    changed_case = forged_nodes[cast("int", last_case["id"]) - 1]
                     if label == "default-parent":
                         changed_default["parent"] = changed_case["parent"]
                     elif label == "default-extent":
-                        span = cast(dict[str, dict[str, int]], changed_default["span"])
+                        span = cast("dict[str, dict[str, int]]", changed_default["span"])
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     elif label == "default-metadata":
                         changed_default["operation"] = "++"
                     elif label == "last-case-extent":
-                        span = cast(dict[str, dict[str, int]], changed_case["span"])
+                        span = cast("dict[str, dict[str, int]]", changed_case["span"])
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     elif label == "default-call-parent":
@@ -14983,16 +14983,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             original_nodes = cast(
-                list[dict[str, object]],
-                cast(dict[str, object], json.loads(result.stdout))["nodes"],
+                "list[dict[str, object]]",
+                cast("dict[str, object]", json.loads(result.stdout))["nodes"],
             )
             cases = [n for n in original_nodes if n["kind"] == "case-statement"]
             breaks = [n for n in original_nodes if n["kind"] == "break-statement"]
             self.assertEqual(len(cases), 3)
             self.assertEqual(len(breaks), 4)
-            middle_id = cast(int, cases[1]["id"])
+            middle_id = cast("int", cases[1]["id"])
             middle_label_id = cast(
-                int,
+                "int",
                 next(
                     n["id"]
                     for n in original_nodes
@@ -15011,14 +15011,14 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "default-parent",
             ):
                 with self.subTest(forged=label):
-                    forged = cast(dict[str, object], json.loads(result.stdout))
-                    nodes = cast(list[dict[str, object]], forged["nodes"])
+                    forged = cast("dict[str, object]", json.loads(result.stdout))
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
                     middle = nodes[middle_id - 1]
                     constant = nodes[middle_label_id - 1]
                     if label == "middle-case-parent":
                         middle["parent"] = 2
                     elif label == "middle-case-span":
-                        span = cast(dict[str, dict[str, int]], middle["span"])
+                        span = cast("dict[str, dict[str, int]]", middle["span"])
                         span["begin"]["byte"] += 1
                         span["begin"]["column"] += 1
                     elif label == "middle-label-type":
@@ -15035,11 +15035,11 @@ class CompoundCPipelineTests(unittest.TestCase):
                         literal["constant_integer"] = "2"
                         literal["literal"] = "2"
                     elif label == "middle-break-parent":
-                        nodes[cast(int, breaks[1]["id"]) - 1]["parent"] = 2
+                        nodes[cast("int", breaks[1]["id"]) - 1]["parent"] = 2
                     elif label == "middle-break-span":
                         span = cast(
-                            dict[str, dict[str, int]],
-                            nodes[cast(int, breaks[1]["id"]) - 1]["span"],
+                            "dict[str, dict[str, int]]",
+                            nodes[cast("int", breaks[1]["id"]) - 1]["span"],
                         )
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
@@ -15203,8 +15203,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            original_ast = cast(dict[str, object], json.loads(frontend.stdout))
-            original_nodes = cast(list[dict[str, object]], original_ast["nodes"])
+            original_ast = cast("dict[str, object]", json.loads(frontend.stdout))
+            original_nodes = cast("list[dict[str, object]]", original_ast["nodes"])
             by_kind = {
                 kind: next(n["id"] for n in original_nodes if n["kind"] == kind)
                 for kind in (
@@ -15227,10 +15227,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "switch-condition-operation",
             ):
                 with self.subTest(forged=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    nodes = cast(list[dict[str, object]], forged["nodes"])
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
                     proof_nodes = {
-                        kind: nodes[cast(int, node_id) - 1]
+                        kind: nodes[cast("int", node_id) - 1]
                         for kind, node_id in by_kind.items()
                     }
                     if label == "switch-metadata":
@@ -15241,14 +15241,14 @@ class CompoundCPipelineTests(unittest.TestCase):
                         proof_nodes["constant-expression"]["constant_integer"] = "1"
                     elif label == "case-label-span":
                         span = cast(
-                            dict[str, dict[str, int]], proof_nodes["case-statement"]["span"]
+                            "dict[str, dict[str, int]]", proof_nodes["case-statement"]["span"]
                         )
                         span["begin"]["byte"] += 1
                         span["begin"]["column"] += 1
                     elif label == "default-parent":
                         proof_nodes["default-statement"]["parent"] = 2
                     elif label == "break-parent":
-                        nodes[cast(int, breaks[0]) - 1]["parent"] = 2
+                        nodes[cast("int", breaks[0]) - 1]["parent"] = 2
                     elif label == "switch-condition-operation":
                         switch_id = by_kind["switch-statement"]
                         expr = next(
@@ -15260,8 +15260,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                         expr["operation"] = "||"
                     else:
                         span = cast(
-                            dict[str, dict[str, int]],
-                            nodes[cast(int, breaks[1]) - 1]["span"],
+                            "dict[str, dict[str, int]]",
+                            nodes[cast("int", breaks[1]) - 1]["span"],
                         )
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
@@ -15446,7 +15446,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast(list[dict[str, object]], json.loads(frontend.stdout)["nodes"])
+            nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
             inner = next(n for n in nodes if n["kind"] == "while-statement")
             inner_body = next(
                 n
@@ -15469,22 +15469,22 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "step-parent",
             ):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    altered = cast(list[dict[str, object]], forged["nodes"])
-                    target = altered[cast(int, inner["id"]) - 1]
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    altered = cast("list[dict[str, object]]", forged["nodes"])
+                    target = altered[cast("int", inner["id"]) - 1]
                     if label == "while-parent":
                         target["parent"] = 2
                     elif label == "while-metadata":
                         target["operation"] = "&&"
                     elif label in ("inner-body-parent", "inner-body-span"):
-                        target = altered[cast(int, inner_body["id"]) - 1]
+                        target = altered[cast("int", inner_body["id"]) - 1]
                         if label == "inner-body-parent":
                             target["parent"] = 2
                         else:
-                            span = cast(dict[str, dict[str, int]], target["span"])
+                            span = cast("dict[str, dict[str, int]]", target["span"])
                             span["end"]["byte"] -= 1
                     elif label in ("guard-type", "guard-parent"):
-                        target = altered[cast(int, guard["id"]) - 1]
+                        target = altered[cast("int", guard["id"]) - 1]
                         if label == "guard-type":
                             target["type"] = "u32"
                         else:
@@ -15668,7 +15668,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast(list[dict[str, object]], json.loads(frontend.stdout)["nodes"])
+            nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
             inner = next(n for n in nodes if n["kind"] == "do-statement")
             inner_body = next(
                 n for n in nodes
@@ -15683,22 +15683,22 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "guard-type", "guard-parent", "guard-symbol", "step-parent",
             ):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    altered = cast(list[dict[str, object]], forged["nodes"])
-                    target = altered[cast(int, inner["id"]) - 1]
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    altered = cast("list[dict[str, object]]", forged["nodes"])
+                    target = altered[cast("int", inner["id"]) - 1]
                     if label == "do-parent":
                         target["parent"] = 2
                     elif label == "do-metadata":
                         target["operation"] = "&&"
                     elif label in ("body-parent", "body-span"):
-                        target = altered[cast(int, inner_body["id"]) - 1]
+                        target = altered[cast("int", inner_body["id"]) - 1]
                         if label == "body-parent":
                             target["parent"] = 2
                         else:
-                            span = cast(dict[str, dict[str, int]], target["span"])
+                            span = cast("dict[str, dict[str, int]]", target["span"])
                             span["end"]["byte"] -= 1
                     elif label in ("guard-type", "guard-parent"):
-                        target = altered[cast(int, guard["id"]) - 1]
+                        target = altered[cast("int", guard["id"]) - 1]
                         if label == "guard-type":
                             target["type"] = "u32"
                         else:
@@ -15931,7 +15931,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast(list[dict[str, object]], json.loads(frontend.stdout)["nodes"])
+            nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
             whiles = [n for n in nodes if n["kind"] == "while-statement"]
             self.assertEqual(len(whiles), 2)
             outer, inner = whiles
@@ -15958,22 +15958,22 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "outer-guard-span",
             ):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    altered = cast(list[dict[str, object]], forged["nodes"])
-                    target = altered[cast(int, inner["id"]) - 1]
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    altered = cast("list[dict[str, object]]", forged["nodes"])
+                    target = altered[cast("int", inner["id"]) - 1]
                     if label == "inner-parent":
                         target["parent"] = 2
                     elif label == "inner-metadata":
                         target["operation"] = "&&"
                     elif label in ("body-parent", "body-span"):
-                        target = altered[cast(int, inner_body["id"]) - 1]
+                        target = altered[cast("int", inner_body["id"]) - 1]
                         if label == "body-parent":
                             target["parent"] = 2
                         else:
-                            span = cast(dict[str, dict[str, int]], target["span"])
+                            span = cast("dict[str, dict[str, int]]", target["span"])
                             span["end"]["byte"] -= 1
                     elif label in ("guard-type", "guard-parent"):
-                        target = altered[cast(int, guard["id"]) - 1]
+                        target = altered[cast("int", guard["id"]) - 1]
                         if label == "guard-type":
                             target["type"] = "u32"
                         else:
@@ -16002,7 +16002,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         )
                         target["parent"] = 2
                     elif label == "outer-parent":
-                        target = altered[cast(int, outer["id"]) - 1]
+                        target = altered[cast("int", outer["id"]) - 1]
                         target["parent"] = 2
                     else:
                         outer_guard = next(
@@ -16011,7 +16011,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                             if n["kind"] == "binary-expression"
                             and n["parent"] == outer["id"]
                         )
-                        span = cast(dict[str, dict[str, int]], outer_guard["span"])
+                        span = cast("dict[str, dict[str, int]]", outer_guard["span"])
                         span["end"]["byte"] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
@@ -16199,7 +16199,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 capture_output=True, check=False, timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast(list[dict[str, object]], json.loads(frontend.stdout)["nodes"])
+            nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
             outer = next(n for n in nodes if n["kind"] == "while-statement")
             inner = next(n for n in nodes if n["kind"] == "do-statement")
             body = next(
@@ -16216,28 +16216,28 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "guard-symbol", "step-parent", "outer-parent", "outer-guard-span",
             ):
                 with self.subTest(ast=label):
-                    forged = cast(dict[str, object], json.loads(frontend.stdout))
-                    altered = cast(list[dict[str, object]], forged["nodes"])
-                    target = altered[cast(int, inner["id"]) - 1]
+                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    altered = cast("list[dict[str, object]]", forged["nodes"])
+                    target = altered[cast("int", inner["id"]) - 1]
                     if label == "inner-parent":
                         target["parent"] = 2
                     elif label == "inner-metadata":
                         target["operation"] = "&&"
                     elif label in ("body-parent", "body-span"):
-                        target = altered[cast(int, body["id"]) - 1]
+                        target = altered[cast("int", body["id"]) - 1]
                         if label == "body-parent":
                             target["parent"] = 2
                         else:
-                            span = cast(dict[str, dict[str, int]], target["span"])
+                            span = cast("dict[str, dict[str, int]]", target["span"])
                             span["end"]["byte"] -= 1
                     elif label in ("guard-type", "guard-parent", "guard-span"):
-                        target = altered[cast(int, guard["id"]) - 1]
+                        target = altered[cast("int", guard["id"]) - 1]
                         if label == "guard-type":
                             target["type"] = "u32"
                         elif label == "guard-parent":
                             target["parent"] = 2
                         else:
-                            span = cast(dict[str, dict[str, int]], target["span"])
+                            span = cast("dict[str, dict[str, int]]", target["span"])
                             span["end"]["byte"] -= 1
                     elif label == "guard-symbol":
                         target = next(
@@ -16261,7 +16261,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         )
                         target["parent"] = 2
                     elif label == "outer-parent":
-                        target = altered[cast(int, outer["id"]) - 1]
+                        target = altered[cast("int", outer["id"]) - 1]
                         target["parent"] = 2
                     else:
                         target = next(
@@ -16269,7 +16269,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                             if n["kind"] == "binary-expression"
                             and n["parent"] == outer["id"]
                         )
-                        span = cast(dict[str, dict[str, int]], target["span"])
+                        span = cast("dict[str, dict[str, int]]", target["span"])
                         span["end"]["byte"] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
@@ -16585,7 +16585,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             nodes = cast(
-                list[dict[str, object]], json.loads(normalized.stdout)["nodes"]
+                "list[dict[str, object]]", json.loads(normalized.stdout)["nodes"]
             )
             outer = next(n for n in nodes if n["kind"] == "while-statement")
             inner = next(n for n in nodes if n["kind"] == "for-statement")
@@ -16612,33 +16612,33 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(ast=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(normalized.stdout),
                     )
                     altered = forged["nodes"]
-                    selected = altered[cast(int, inner["id"]) - 1]
+                    selected = altered[cast("int", inner["id"]) - 1]
                     if label == "inner-parent":
                         selected["parent"] = 2
                     elif label == "inner-operator":
                         selected["operation"] = "++"
                     elif label == "inner-span":
-                        span = cast(dict[str, dict[str, int]], selected["span"])
+                        span = cast("dict[str, dict[str, int]]", selected["span"])
                         span["end"]["byte"] -= 1
                     elif label == "outer-span":
-                        selected = altered[cast(int, outer["id"]) - 1]
-                        span = cast(dict[str, dict[str, int]], selected["span"])
+                        selected = altered[cast("int", outer["id"]) - 1]
+                        span = cast("dict[str, dict[str, int]]", selected["span"])
                         span["end"]["byte"] -= 1
                     elif label == "body-parent":
-                        selected = altered[cast(int, body["id"]) - 1]
+                        selected = altered[cast("int", body["id"]) - 1]
                         selected["parent"] = outer["id"]
                     elif label in ("guard-operation", "guard-type"):
-                        selected = altered[cast(int, guard["id"]) - 1]
+                        selected = altered[cast("int", guard["id"]) - 1]
                         if label == "guard-operation":
                             selected["operation"] = ">"
                         else:
                             selected["type"] = "void"
                     else:
-                        selected = altered[cast(int, step["id"]) - 1]
+                        selected = altered[cast("int", step["id"]) - 1]
                         selected["parent"] = outer["id"]
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
@@ -16771,7 +16771,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             nodes = cast(
-                list[dict[str, object]], json.loads(normalized.stdout)["nodes"]
+                "list[dict[str, object]]", json.loads(normalized.stdout)["nodes"]
             )
             outer = next(n for n in nodes if n["kind"] == "while-statement")
             inner = next(n for n in nodes if n["kind"] == "do-statement")
@@ -16793,25 +16793,25 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(ast=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(normalized.stdout),
                     )
                     altered = forged["nodes"]
-                    selected = altered[cast(int, inner["id"]) - 1]
+                    selected = altered[cast("int", inner["id"]) - 1]
                     if label == "inner-parent":
                         selected["parent"] = 2
                     elif label.startswith("inner-end"):
-                        span = cast(dict[str, dict[str, int]], selected["span"])
+                        span = cast("dict[str, dict[str, int]]", selected["span"])
                         span["end"][label.removeprefix("inner-end-")] -= 1
                     elif label.startswith("outer-end"):
-                        selected = altered[cast(int, outer["id"]) - 1]
-                        span = cast(dict[str, dict[str, int]], selected["span"])
+                        selected = altered[cast("int", outer["id"]) - 1]
+                        span = cast("dict[str, dict[str, int]]", selected["span"])
                         span["end"][label.removeprefix("outer-end-")] -= 1
                     elif label == "body-parent":
-                        selected = altered[cast(int, body["id"]) - 1]
+                        selected = altered[cast("int", body["id"]) - 1]
                         selected["parent"] = outer["id"]
                     else:
-                        selected = altered[cast(int, condition["id"]) - 1]
+                        selected = altered[cast("int", condition["id"]) - 1]
                         if label == "condition-parent":
                             selected["parent"] = outer["id"]
                         elif label == "condition-operator":
@@ -16920,7 +16920,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             nodes = cast(
-                list[dict[str, object]], json.loads(normalized.stdout)["nodes"]
+                "list[dict[str, object]]", json.loads(normalized.stdout)["nodes"]
             )
             outer = next(n for n in nodes if n["kind"] == "for-statement")
             inner = next(n for n in nodes if n["kind"] == "do-statement")
@@ -16928,14 +16928,14 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label in ("parent", "end-byte", "end-column"):
                 with self.subTest(ast=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(normalized.stdout),
                     )
-                    target = forged["nodes"][cast(int, inner["id"]) - 1]
+                    target = forged["nodes"][cast("int", inner["id"]) - 1]
                     if label == "parent":
                         target["parent"] = 2
                     else:
-                        span = cast(dict[str, dict[str, int]], target["span"])
+                        span = cast("dict[str, dict[str, int]]", target["span"])
                         span["end"][label.removeprefix("end-")] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
@@ -17065,7 +17065,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             nodes = cast(
-                list[dict[str, object]], json.loads(normalized.stdout)["nodes"]
+                "list[dict[str, object]]", json.loads(normalized.stdout)["nodes"]
             )
             outer = next(n for n in nodes if n["kind"] == "for-statement")
             inner = next(n for n in nodes if n["kind"] == "while-statement")
@@ -17077,21 +17077,21 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(ast=label):
                     forged = cast(
-                        dict[str, list[dict[str, object]]],
+                        "dict[str, list[dict[str, object]]]",
                         json.loads(normalized.stdout),
                     )
-                    target = forged["nodes"][cast(int, inner["id"]) - 1]
+                    target = forged["nodes"][cast("int", inner["id"]) - 1]
                     if label == "parent":
                         target["parent"] = 2
                     elif label.startswith("inner-end-"):
                         endpoint = cast(
-                            dict[str, dict[str, int]], target["span"]
+                            "dict[str, dict[str, int]]", target["span"]
                         )["end"]
                         endpoint[label.removeprefix("inner-end-")] -= 1
                     elif label.startswith("outer-end-"):
-                        target = forged["nodes"][cast(int, outer["id"]) - 1]
+                        target = forged["nodes"][cast("int", outer["id"]) - 1]
                         endpoint = cast(
-                            dict[str, dict[str, int]], target["span"]
+                            "dict[str, dict[str, int]]", target["span"]
                         )["end"]
                         endpoint[label.removeprefix("outer-end-")] -= 1
                     elif label == "body-parent":
