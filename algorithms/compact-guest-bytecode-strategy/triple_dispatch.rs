@@ -51,8 +51,8 @@ use malbolge::ProfileDescriptor;
 use crate::binding::BOUND_ECHO_MACRO_BYTES;
 use crate::guest_probe::{GuestPayloadProbeError, alphabet, instruction_at};
 use crate::isolated::{
-    ISOLATED_PAYLOAD_START, ISOLATED_TOTAL_CELLS, admit_isolated_guest_dispatch,
-    embed_isolated_guest_dispatch,
+    ISOLATED_PAYLOAD_START, ISOLATED_TOTAL_CELLS,
+    admit_isolated_guest_dispatch, embed_isolated_guest_dispatch,
 };
 use crate::strategy::bridge::ternary::TernaryProgram;
 
@@ -94,7 +94,9 @@ impl From<GuestPayloadProbeError> for TripleDispatchError {
 
 type GraphicalBranchOperands = (u8, u8);
 
-fn expected_operands(candidate: &[u8]) -> Result<GraphicalBranchOperands, TripleDispatchError> {
+fn expected_operands(
+    candidate: &[u8],
+) -> Result<GraphicalBranchOperands, TripleDispatchError> {
     match candidate.get(4..6) {
         Some([1, 0]) => Ok((SECOND_HALT, THIRD_HALT)),
         Some([2, 0]) => Ok((SECOND_CONTINUE, THIRD_HALT)),
@@ -149,7 +151,8 @@ pub fn embed_triple_echo_dispatch(
     profile: &'static ProfileDescriptor,
     candidate: &[u8],
 ) -> Result<Vec<u8>, TripleDispatchError> {
-    let source_bound = embed_isolated_guest_dispatch(program, profile, candidate)?;
+    let source_bound =
+        embed_isolated_guest_dispatch(program, profile, candidate)?;
     let (second, third) = expected_operands(candidate)?;
     let mut source = code_prefix(second, third)?;
     let original_tail = source_bound
@@ -230,7 +233,8 @@ pub fn admit_triple_echo_dispatch(
                 .ok_or(TripleDispatchError::InvalidSource)?,
         );
     }
-    let recovered = admit_isolated_guest_dispatch(program, profile, &reconstructed)?;
+    let recovered =
+        admit_isolated_guest_dispatch(program, profile, &reconstructed)?;
     if expected_operands(&recovered)? != (second, third) {
         return Err(TripleDispatchError::InvalidSource);
     }

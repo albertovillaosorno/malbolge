@@ -45,8 +45,8 @@ use malbolge::ProfileDescriptor;
 
 use crate::binding::BOUND_ECHO_MACRO_BYTES;
 use crate::guest_probe::{
-    GuestPayloadProbeError, admit_guest_payload_probe, alphabet, embed_guest_payload_probe,
-    guest_prefix, instruction_at,
+    GuestPayloadProbeError, admit_guest_payload_probe, alphabet,
+    embed_guest_payload_probe, guest_prefix, instruction_at,
 };
 use crate::strategy::bridge::ternary::TernaryProgram;
 
@@ -75,14 +75,16 @@ const HANDLER_OPCODES: [(usize, u8); 5] =
 /// # Errors
 ///
 /// Rejects unsupported profile decode or code/data layout geometry.
-pub fn validate_isolated_dispatch_geometry() -> Result<(), GuestPayloadProbeError> {
+pub fn validate_isolated_dispatch_geometry()
+-> Result<(), GuestPayloadProbeError> {
     let options = alphabet(ISOLATED_COUNT_ADDRESS)?;
     if options
         .iter()
         .any(|&glyph| usize::from(glyph) >= ISOLATED_PAYLOAD_START)
         || ISOLATED_COUNT_ADDRESS != ISOLATED_PAYLOAD_START.saturating_add(12)
         || ISOLATED_JUMP_POSITION != ISOLATED_NO_OPS.saturating_add(1)
-        || ISOLATED_TOTAL_CELLS != ISOLATED_PAYLOAD_START.saturating_add(PAYLOAD_CELLS)
+        || ISOLATED_TOTAL_CELLS
+            != ISOLATED_PAYLOAD_START.saturating_add(PAYLOAD_CELLS)
     {
         return Err(GuestPayloadProbeError::UnsupportedPosition);
     }
@@ -138,7 +140,9 @@ pub fn embed_isolated_guest_dispatch(
         let rank = alphabet(old_pos)?
             .iter()
             .position(|&option| option == glyph)
-            .ok_or(GuestPayloadProbeError::InvalidGlyph { position: old_pos })?;
+            .ok_or(GuestPayloadProbeError::InvalidGlyph {
+                position: old_pos,
+            })?;
         source.push(
             *alphabet(new_pos)?
                 .get(rank)
@@ -168,7 +172,8 @@ pub fn admit_isolated_guest_dispatch(
     source: &[u8],
 ) -> Result<[u8; BOUND_ECHO_MACRO_BYTES], GuestPayloadProbeError> {
     let prefix = source_prefix()?;
-    if source.len() != ISOLATED_TOTAL_CELLS || source.get(..prefix.len()) != Some(prefix.as_slice())
+    if source.len() != ISOLATED_TOTAL_CELLS
+        || source.get(..prefix.len()) != Some(prefix.as_slice())
     {
         return Err(GuestPayloadProbeError::InvalidSource);
     }
@@ -182,7 +187,9 @@ pub fn admit_isolated_guest_dispatch(
         let rank = alphabet(new_pos)?
             .iter()
             .position(|&option| option == glyph)
-            .ok_or(GuestPayloadProbeError::InvalidGlyph { position: new_pos })?;
+            .ok_or(GuestPayloadProbeError::InvalidGlyph {
+                position: new_pos,
+            })?;
         recovered.push(
             *alphabet(old_pos)?
                 .get(rank)
@@ -192,7 +199,9 @@ pub fn admit_isolated_guest_dispatch(
     admit_guest_payload_probe(program, profile, &recovered)
 }
 
-fn admitted_handler_rank(source: &[u8]) -> Result<usize, GuestPayloadProbeError> {
+fn admitted_handler_rank(
+    source: &[u8],
+) -> Result<usize, GuestPayloadProbeError> {
     let glyph = *source
         .get(ISOLATED_COUNT_ADDRESS)
         .ok_or(GuestPayloadProbeError::InvalidSource)?;
@@ -203,7 +212,9 @@ fn admitted_handler_rank(source: &[u8]) -> Result<usize, GuestPayloadProbeError>
             position: ISOLATED_COUNT_ADDRESS,
         })?;
     if !(5..=7).contains(&rank) {
-        return Err(GuestPayloadProbeError::UnsupportedGuestHandlerRank { rank });
+        return Err(GuestPayloadProbeError::UnsupportedGuestHandlerRank {
+            rank,
+        });
     }
     Ok(rank)
 }
@@ -226,7 +237,8 @@ pub fn embed_isolated_guest_handlers(
     profile: &'static ProfileDescriptor,
     candidate: &[u8],
 ) -> Result<Vec<u8>, GuestPayloadProbeError> {
-    let mut source = embed_isolated_guest_dispatch(program, profile, candidate)?;
+    let mut source =
+        embed_isolated_guest_dispatch(program, profile, candidate)?;
     let _rank = admitted_handler_rank(&source)?;
     for (position, opcode) in HANDLER_OPCODES {
         let cell = source

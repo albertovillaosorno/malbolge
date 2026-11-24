@@ -41,7 +41,9 @@
 
 use malbolge::{ProfileDescriptor, decode_profile_instruction};
 
-use crate::binding::{BOUND_ECHO_MACRO_BYTES, BoundEchoError, admit_bound_echo_macro};
+use crate::binding::{
+    BOUND_ECHO_MACRO_BYTES, BoundEchoError, admit_bound_echo_macro,
+};
 use crate::strategy::bridge::ternary::TernaryProgram;
 
 const GRAPHICAL_START: u8 = 33;
@@ -80,11 +82,15 @@ pub enum GuestPayloadProbeError {
     UnsupportedPosition,
 }
 
-pub(crate) fn instruction_at(position: usize, opcode: u8) -> Result<u8, GuestPayloadProbeError> {
-    let pos =
-        u32::try_from(position).map_err(|_error| GuestPayloadProbeError::UnsupportedPosition)?;
-    let mut allowed = (GRAPHICAL_START..=GRAPHICAL_END)
-        .filter(|byte| decode_profile_instruction(u32::from(*byte), pos) == Some(opcode));
+pub(crate) fn instruction_at(
+    position: usize,
+    opcode: u8,
+) -> Result<u8, GuestPayloadProbeError> {
+    let pos = u32::try_from(position)
+        .map_err(|_error| GuestPayloadProbeError::UnsupportedPosition)?;
+    let mut allowed = (GRAPHICAL_START..=GRAPHICAL_END).filter(|byte| {
+        decode_profile_instruction(u32::from(*byte), pos) == Some(opcode)
+    });
     let Some(glyph) = allowed.next() else {
         return Err(GuestPayloadProbeError::MissingOpcode { position });
     };
@@ -94,9 +100,11 @@ pub(crate) fn instruction_at(position: usize, opcode: u8) -> Result<u8, GuestPay
     Ok(glyph)
 }
 
-pub(crate) fn alphabet(position: usize) -> Result<[u8; 8], GuestPayloadProbeError> {
-    let pos =
-        u32::try_from(position).map_err(|_error| GuestPayloadProbeError::UnsupportedPosition)?;
+pub(crate) fn alphabet(
+    position: usize,
+) -> Result<[u8; 8], GuestPayloadProbeError> {
+    let pos = u32::try_from(position)
+        .map_err(|_error| GuestPayloadProbeError::UnsupportedPosition)?;
     let mut glyphs = [0u8; 8];
     let mut count = 0usize;
     for byte in GRAPHICAL_START..=GRAPHICAL_END {
@@ -169,7 +177,8 @@ pub fn guest_probe_source_cells(
     Ok(guest_prefix(profile)?.len().saturating_add(PAYLOAD_CELLS))
 }
 
-/// Proposes the resident CEB2 source with one genuine guest data-dependent read.
+/// Proposes the resident CEB2 source with one genuine guest data-dependent
+/// read.
 ///
 /// The descriptor is admitted against a separately trusted source and profile
 /// before any source image is made. The source's guest code still only rotates
@@ -179,9 +188,18 @@ pub fn guest_probe_source_cells(
 ///
 /// Rejects forged candidates, unsupported address layout and insufficient
 /// loader-valid glyph capacity at any position.
-#[expect(clippy::integer_division, reason = "exact three-bit descriptor groups")]
-#[expect(clippy::integer_division_remainder_used, reason = "octet bit indexing")]
-#[expect(clippy::arithmetic_side_effects, reason = "fixed bounded bit offsets")]
+#[expect(
+    clippy::integer_division,
+    reason = "exact three-bit descriptor groups"
+)]
+#[expect(
+    clippy::integer_division_remainder_used,
+    reason = "octet bit indexing"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "fixed bounded bit offsets"
+)]
 pub fn embed_guest_payload_probe(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
@@ -219,9 +237,18 @@ pub fn embed_guest_payload_probe(
 ///
 /// Rejects shifted/mutated code, altered data, malformed pad bits or a
 /// candidate unbound to the separately supplied canonical original source.
-#[expect(clippy::integer_division, reason = "exact octet bit reconstruction")]
-#[expect(clippy::integer_division_remainder_used, reason = "octet bit indexing")]
-#[expect(clippy::arithmetic_side_effects, reason = "fixed bounded bit offsets")]
+#[expect(
+    clippy::integer_division,
+    reason = "exact octet bit reconstruction"
+)]
+#[expect(
+    clippy::integer_division_remainder_used,
+    reason = "octet bit indexing"
+)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "fixed bounded bit offsets"
+)]
 pub fn admit_guest_payload_probe(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,

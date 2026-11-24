@@ -49,8 +49,8 @@ use malbolge::ProfileDescriptor;
 use crate::binding::BOUND_ECHO_MACRO_BYTES;
 use crate::guest_probe::{GuestPayloadProbeError, alphabet, instruction_at};
 use crate::isolated::{
-    ISOLATED_PAYLOAD_START, ISOLATED_TOTAL_CELLS, admit_isolated_guest_dispatch,
-    embed_isolated_guest_dispatch,
+    ISOLATED_PAYLOAD_START, ISOLATED_TOTAL_CELLS,
+    admit_isolated_guest_dispatch, embed_isolated_guest_dispatch,
 };
 use crate::strategy::bridge::ternary::TernaryProgram;
 
@@ -94,7 +94,8 @@ fn one_pair_candidate(candidate: &[u8]) -> Result<(), SingleOpcodeError> {
 
 fn prefix() -> Result<Vec<u8>, SingleOpcodeError> {
     if SINGLE_CEB2_START != SINGLE_OPCODE_ADDRESS.saturating_add(1)
-        || SINGLE_SOURCE_CELLS != SINGLE_CEB2_START.saturating_add(ORIGINAL_CEB2_CELLS)
+        || SINGLE_SOURCE_CELLS
+            != SINGLE_CEB2_START.saturating_add(ORIGINAL_CEB2_CELLS)
         || SINGLE_CEB2_START <= ISOLATED_PAYLOAD_START
         || SINGLE_OPCODE_ADDRESS >= SINGLE_CEB2_START
     {

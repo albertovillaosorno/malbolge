@@ -9,7 +9,8 @@
 //
 // Boundary-Contract:
 // - Owns:
-//   - Two sequential source-bound guest echo operations and independent admission.
+//   - Two sequential source-bound guest echo operations and independent
+//     admission.
 // - Must-Not:
 //   - Claim a reusable bytecode interpreter, general loop or guest SHA-256.
 // - Allows:
@@ -17,11 +18,13 @@
 //   - Outputs: fixed phase-correct Malbolge source with a protected data tail.
 //   - Side effects: bounded in-memory allocation only.
 // - Split-When:
-//   - General bytecode handlers, a repeat loop, or dynamic operands are supported.
+//   - General bytecode handlers, a repeat loop, or dynamic operands are
+//     supported.
 // - Merge-When:
 //   - A reusable guest bytecode execution contract is proven equivalent.
 // - Summary:
-//   - Demonstrates two actual guest-side indirect opcode dispatches in sequence.
+//   - Demonstrates two actual guest-side indirect opcode dispatches in
+//     sequence.
 // - Description:
 //   - Two separate data-loaded graphical words drive two independent echo I/O.
 // - Usage:
@@ -51,8 +54,8 @@ use malbolge::ProfileDescriptor;
 use crate::binding::BOUND_ECHO_MACRO_BYTES;
 use crate::guest_probe::{GuestPayloadProbeError, alphabet, instruction_at};
 use crate::isolated::{
-    ISOLATED_PAYLOAD_START, ISOLATED_TOTAL_CELLS, admit_isolated_guest_dispatch,
-    embed_isolated_guest_dispatch,
+    ISOLATED_PAYLOAD_START, ISOLATED_TOTAL_CELLS,
+    admit_isolated_guest_dispatch, embed_isolated_guest_dispatch,
 };
 use crate::strategy::bridge::ternary::TernaryProgram;
 
@@ -145,7 +148,8 @@ pub fn embed_two_echo_opcodes(
     profile: &'static ProfileDescriptor,
     candidate: &[u8],
 ) -> Result<Vec<u8>, TwoOpcodeError> {
-    let admitted_old = embed_isolated_guest_dispatch(program, profile, candidate)?;
+    let admitted_old =
+        embed_isolated_guest_dispatch(program, profile, candidate)?;
     required_count(candidate)?;
     let mut source = exact_code_prefix()?;
     let tail = admitted_old
@@ -187,7 +191,9 @@ pub fn admit_two_echo_opcodes(
     source: &[u8],
 ) -> Result<[u8; BOUND_ECHO_MACRO_BYTES], TwoOpcodeError> {
     let prefix = exact_code_prefix()?;
-    if source.len() != TWO_SOURCE_CELLS || source.get(..TWO_CEB2_START) != Some(prefix.as_slice()) {
+    if source.len() != TWO_SOURCE_CELLS
+        || source.get(..TWO_CEB2_START) != Some(prefix.as_slice())
+    {
         return Err(TwoOpcodeError::InvalidSource);
     }
     let mut reconstructed = Vec::with_capacity(ISOLATED_TOTAL_CELLS);
@@ -217,7 +223,8 @@ pub fn admit_two_echo_opcodes(
                 .ok_or(TwoOpcodeError::InvalidSource)?,
         );
     }
-    let candidate = admit_isolated_guest_dispatch(program, profile, &reconstructed)?;
+    let candidate =
+        admit_isolated_guest_dispatch(program, profile, &reconstructed)?;
     required_count(&candidate)?;
     Ok(candidate)
 }

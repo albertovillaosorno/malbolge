@@ -68,7 +68,8 @@ fn source_digest(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<[u8; 32], BoundEchoError> {
-    let canonical = canonical_ternary_bytes(program).map_err(BoundEchoError::Canonical)?;
+    let canonical =
+        canonical_ternary_bytes(program).map_err(BoundEchoError::Canonical)?;
     let profile_bytes = profile.fingerprint().as_bytes();
     // An explicit separator follows a fixed-format profile fingerprint. The
     // canonical ternary wire already length-frames every variable text field.
@@ -100,7 +101,8 @@ pub fn encode_bound_echo_macro(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<[u8; BOUND_ECHO_MACRO_BYTES], BoundEchoError> {
-    let echo = encode_echo_macro(program, profile).map_err(BoundEchoError::Echo)?;
+    let echo =
+        encode_echo_macro(program, profile).map_err(BoundEchoError::Echo)?;
     let digest = source_digest(program, profile)?;
     let mut envelope = [0u8; BOUND_ECHO_MACRO_BYTES];
     envelope[..4].copy_from_slice(&MAGIC);
@@ -131,7 +133,8 @@ pub fn admit_bound_echo_macro(
     }
     let structural = [b'C', b'E', b'B', b'1', *lo, *hi];
     // Validate the source and operation count *before* any digest allocation.
-    let layout = admit_echo_macro(program, profile, &structural).map_err(BoundEchoError::Echo)?;
+    let layout = admit_echo_macro(program, profile, &structural)
+        .map_err(BoundEchoError::Echo)?;
     if source_digest(program, profile)?.as_slice() != digest {
         return Err(BoundEchoError::SourceMismatch);
     }
@@ -149,7 +152,10 @@ pub const fn maximum_bound_runtime_cells(direct_cells: usize) -> Option<usize> {
 
 // Self-contained no-dependency SHA-256 for this research format. A product
 // compiler should instead use its centrally governed cryptographic primitive.
-#[expect(clippy::indexing_slicing, reason = "fixed SHA-256 word schedules")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "fixed SHA-256 word schedules"
+)]
 #[expect(
     clippy::arithmetic_side_effects,
     reason = "fixed SHA-256 block indexing"
@@ -158,10 +164,22 @@ pub const fn maximum_bound_runtime_cells(direct_cells: usize) -> Option<usize> {
     clippy::many_single_char_names,
     reason = "standard SHA-256 state names"
 )]
-#[expect(clippy::min_ident_chars, reason = "standard SHA-256 state names")]
-#[expect(clippy::cognitive_complexity, reason = "normative SHA-256 rounds")]
-#[expect(clippy::too_many_lines, reason = "fixed SHA-256 schedule and rounds")]
-#[expect(clippy::tuple_array_conversions, reason = "explicit SHA state slots")]
+#[expect(
+    clippy::min_ident_chars,
+    reason = "standard SHA-256 state names"
+)]
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "normative SHA-256 rounds"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "fixed SHA-256 schedule and rounds"
+)]
+#[expect(
+    clippy::tuple_array_conversions,
+    reason = "explicit SHA state slots"
+)]
 #[expect(
     clippy::integer_division_remainder_used,
     reason = "SHA-256 block padding"
@@ -255,7 +273,9 @@ fn sha256(data: &[u8]) -> Option<[u8; 32]> {
         let mut words = [0u32; 64];
         for (slot, word) in words[..16].iter_mut().enumerate() {
             let begin = slot * 4;
-            *word = u32::from_be_bytes(block.get(begin..begin + 4)?.try_into().ok()?);
+            *word = u32::from_be_bytes(
+                block.get(begin..begin + 4)?.try_into().ok()?,
+            );
         }
         for index in 16..64 {
             let small0 = words[index - 15].rotate_right(7)
@@ -270,17 +290,20 @@ fn sha256(data: &[u8]) -> Option<[u8; 32]> {
                 .wrapping_add(small1);
         }
         let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h) = (
-            state[0], state[1], state[2], state[3], state[4], state[5], state[6], state[7],
+            state[0], state[1], state[2], state[3], state[4], state[5],
+            state[6], state[7],
         );
         for (word, constant) in words.into_iter().zip(ROUND_CONSTANTS) {
-            let sum1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let sum1 =
+                e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let choose = (e & f) ^ (!e & g);
             let temp1 = h
                 .wrapping_add(sum1)
                 .wrapping_add(choose)
                 .wrapping_add(constant)
                 .wrapping_add(word);
-            let sum0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let sum0 =
+                a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let majority = (a & b) ^ (a & c) ^ (b & c);
             let temp2 = sum0.wrapping_add(majority);
             h = g;
@@ -313,15 +336,19 @@ mod tests {
         for (message, hex) in [
             (
                 b"".as_slice(),
-                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934\
+                 ca495991b7852b855",
             ),
             (
                 b"abc".as_slice(),
-                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9\
+                 cb410ff61f20015ad",
             ),
             (
-                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".as_slice(),
-                "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+                    .as_slice(),
+                "248d6a61d20638b8e5c026930c3e6039a33ce45964ff216\
+                 7f6ecedd419db06c1",
             ),
         ] {
             let result = sha256(message);

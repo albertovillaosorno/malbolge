@@ -40,12 +40,14 @@
 #[path = "../../src/compiler/byte-echo-bridge/composition/lib.rs"]
 pub mod bridge;
 
-use malbolge::ProfileDescriptor;
-
-use bridge::layout::{LinearLayout, LinearLayoutError, LinearOpcode, encode_linear_layout};
-use bridge::ternary::{
-    TernaryOperation, TernaryProgram, TernaryProgramValidationError, validate_ternary_program,
+use bridge::layout::{
+    LinearLayout, LinearLayoutError, LinearOpcode, encode_linear_layout,
 };
+use bridge::ternary::{
+    TernaryOperation, TernaryProgram, TernaryProgramValidationError,
+    validate_ternary_program,
+};
+use malbolge::ProfileDescriptor;
 
 /// A versioned six-byte research-only echo macro descriptor.
 pub const ECHO_MACRO_BYTES: usize = 6;
@@ -84,7 +86,8 @@ fn verified_ternary_echo_shape<'program>(
         return Err(EchoMacroError::UnsupportedSource);
     };
     let (pairs, remainder) = instructions.as_chunks::<2>();
-    if pairs.is_empty() || pairs.len() > MAX_ECHO_PAIRS || !remainder.is_empty() {
+    if pairs.is_empty() || pairs.len() > MAX_ECHO_PAIRS || !remainder.is_empty()
+    {
         return Err(EchoMacroError::UnsupportedSource);
     }
     for [input, output] in pairs {
@@ -121,7 +124,8 @@ pub fn encode_echo_macro(
         .iter()
         .filter(|op| matches!(op, TernaryOperation::ByteInput { .. }))
         .count();
-    let encoded_count = u16::try_from(count).map_err(|_error| EchoMacroError::UnsupportedSource)?;
+    let encoded_count = u16::try_from(count)
+        .map_err(|_error| EchoMacroError::UnsupportedSource)?;
     let [lo, hi] = encoded_count.to_le_bytes();
     Ok([MAGIC[0], MAGIC[1], MAGIC[2], MAGIC[3], lo, hi])
 }
@@ -153,7 +157,8 @@ pub fn admit_echo_macro(
     if !remainder.is_empty() || pairs.len() != count {
         return Err(EchoMacroError::InvalidCandidate);
     }
-    let mut operations = Vec::with_capacity(instructions.len().saturating_add(1));
+    let mut operations =
+        Vec::with_capacity(instructions.len().saturating_add(1));
     for pair in pairs {
         let [
             TernaryOperation::ByteInput { result, .. },
@@ -179,7 +184,9 @@ pub fn admit_echo_macro(
 /// The result is *not* a measured compilation benefit or proof of runtime
 /// viability; a future real guest interpreter may exceed this allowance.
 #[must_use]
-pub const fn maximum_runtime_cells_for_strict_size_win(direct_cells: usize) -> Option<usize> {
+pub const fn maximum_runtime_cells_for_strict_size_win(
+    direct_cells: usize,
+) -> Option<usize> {
     maximum_runtime_cells_with_binding(direct_cells, 0)
 }
 

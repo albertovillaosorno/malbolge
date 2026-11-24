@@ -40,8 +40,12 @@
 
 use malbolge::{ProfileDescriptor, decode_profile_instruction};
 
-use crate::binding::{BOUND_ECHO_MACRO_BYTES, BoundEchoError, admit_bound_echo_macro};
-use crate::strategy::bridge::layout::{LinearLayoutError, LinearOpcode, encode_linear_layout};
+use crate::binding::{
+    BOUND_ECHO_MACRO_BYTES, BoundEchoError, admit_bound_echo_macro,
+};
+use crate::strategy::bridge::layout::{
+    LinearLayoutError, LinearOpcode, encode_linear_layout,
+};
 use crate::strategy::bridge::ternary::TernaryProgram;
 
 const GRAPHICAL_MIN: u8 = 33;
@@ -59,7 +63,8 @@ const PREFIX_CELLS: usize = 3;
 pub enum GraphicalResidencyError {
     /// The CEB2 descriptor or its canonical upstream source was not admitted.
     Binding(BoundEchoError),
-    /// At least one data cell does not decode to a loader-permitted instruction.
+    /// At least one data cell does not decode to a loader-permitted
+    /// instruction.
     InvalidPayloadCell {
         /// Zero-based invalid source position.
         position: usize,
@@ -82,13 +87,19 @@ pub enum GraphicalResidencyError {
 fn alphabet(position: usize) -> Result<[u8; 8], GraphicalResidencyError> {
     let mut allowed = [0u8; 8];
     let mut count = 0usize;
-    let position_u32 = u32::try_from(position)
-        .map_err(|_error| GraphicalResidencyError::UnexpectedAlphabet { position })?;
+    let position_u32 = u32::try_from(position).map_err(|_error| {
+        GraphicalResidencyError::UnexpectedAlphabet { position }
+    })?;
     for glyph in GRAPHICAL_MIN..=GRAPHICAL_MAX {
-        let decoded = decode_profile_instruction(u32::from(glyph), position_u32);
-        if decoded.is_some_and(|instruction| LOADER_OPCODE_SET.contains(&instruction)) {
+        let decoded =
+            decode_profile_instruction(u32::from(glyph), position_u32);
+        if decoded
+            .is_some_and(|instruction| LOADER_OPCODE_SET.contains(&instruction))
+        {
             let Some(slot) = allowed.get_mut(count) else {
-                return Err(GraphicalResidencyError::UnexpectedAlphabet { position });
+                return Err(GraphicalResidencyError::UnexpectedAlphabet {
+                    position,
+                });
             };
             *slot = glyph;
             count = count.saturating_add(1);
@@ -100,15 +111,14 @@ fn alphabet(position: usize) -> Result<[u8; 8], GraphicalResidencyError> {
     Ok(allowed)
 }
 
-fn prefix(profile: &'static ProfileDescriptor) -> Result<Vec<u8>, GraphicalResidencyError> {
-    let source = encode_linear_layout(
-        profile,
-        &[
-            LinearOpcode::InputWord,
-            LinearOpcode::OutputByte,
-            LinearOpcode::Halt,
-        ],
-    )
+fn prefix(
+    profile: &'static ProfileDescriptor,
+) -> Result<Vec<u8>, GraphicalResidencyError> {
+    let source = encode_linear_layout(profile, &[
+        LinearOpcode::InputWord,
+        LinearOpcode::OutputByte,
+        LinearOpcode::Halt,
+    ])
     .map_err(GraphicalResidencyError::Layout)?;
     if source.source().len() != PREFIX_CELLS {
         return Err(GraphicalResidencyError::LengthMismatch);
@@ -123,7 +133,9 @@ fn prefix(profile: &'static ProfileDescriptor) -> Result<Vec<u8>, GraphicalResid
 /// includes executable prefix, decoder, dispatch, source attestation and all
 /// linker costs; the three-cell demonstration is **not** a reusable runtime.
 #[must_use]
-pub const fn maximum_packed_runtime_cells(direct_cells: usize) -> Option<usize> {
+pub const fn maximum_packed_runtime_cells(
+    direct_cells: usize,
+) -> Option<usize> {
     direct_cells.checked_sub(GRAPHICAL_PAYLOAD_CELLS + 1)
 }
 
@@ -142,7 +154,10 @@ pub const fn maximum_packed_runtime_cells(direct_cells: usize) -> Option<usize> 
     clippy::integer_division,
     reason = "exact octet addressing of bounded bits"
 )]
-#[expect(clippy::integer_division_remainder_used, reason = "exact bit packing")]
+#[expect(
+    clippy::integer_division_remainder_used,
+    reason = "exact bit packing"
+)]
 #[expect(
     clippy::arithmetic_side_effects,
     reason = "bit offsets limited to 0..8"
@@ -233,7 +248,8 @@ pub fn admit_bound_resident_source(
             }
         }
     }
-    let _validated_layout = admit_bound_echo_macro(program, profile, &reconstructed)
-        .map_err(GraphicalResidencyError::Binding)?;
+    let _validated_layout =
+        admit_bound_echo_macro(program, profile, &reconstructed)
+            .map_err(GraphicalResidencyError::Binding)?;
     Ok(reconstructed)
 }

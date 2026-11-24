@@ -23,7 +23,8 @@
 // - Summary:
 //   - Four source-bound programs choose between one, two, three or four echoes.
 // - Description:
-//   - Three conditional data words select three successive native guest branches.
+//   - Three conditional data words select three successive native guest
+//     branches.
 // - Usage:
 //   - Research v10 only, not integrated into production guest compilation.
 // - Defaults:
@@ -48,8 +49,8 @@ use malbolge::ProfileDescriptor;
 use crate::binding::BOUND_ECHO_MACRO_BYTES;
 use crate::guest_probe::{GuestPayloadProbeError, alphabet, instruction_at};
 use crate::isolated::{
-    ISOLATED_PAYLOAD_START, ISOLATED_TOTAL_CELLS, admit_isolated_guest_dispatch,
-    embed_isolated_guest_dispatch,
+    ISOLATED_PAYLOAD_START, ISOLATED_TOTAL_CELLS,
+    admit_isolated_guest_dispatch, embed_isolated_guest_dispatch,
 };
 use crate::strategy::bridge::ternary::TernaryProgram;
 
@@ -95,7 +96,9 @@ impl From<GuestPayloadProbeError> for QuadrupleDispatchError {
 
 type GraphicalBranchOperands = (u8, u8, u8);
 
-fn expected_operands(candidate: &[u8]) -> Result<GraphicalBranchOperands, QuadrupleDispatchError> {
+fn expected_operands(
+    candidate: &[u8],
+) -> Result<GraphicalBranchOperands, QuadrupleDispatchError> {
     match candidate.get(4..6) {
         Some([1, 0]) => Ok((SECOND_HALT, THIRD_HALT, FOURTH_HALT)),
         Some([2, 0]) => Ok((SECOND_CONTINUE, THIRD_HALT, FOURTH_HALT)),
@@ -105,7 +108,11 @@ fn expected_operands(candidate: &[u8]) -> Result<GraphicalBranchOperands, Quadru
     }
 }
 
-fn code_prefix(second: u8, third: u8, fourth: u8) -> Result<Vec<u8>, QuadrupleDispatchError> {
+fn code_prefix(
+    second: u8,
+    third: u8,
+    fourth: u8,
+) -> Result<Vec<u8>, QuadrupleDispatchError> {
     if SOURCE_CELLS != CEB2_START.saturating_add(BOUND_GLYPHS)
         || CEB2_START != FOURTH_WORD_ADDRESS.saturating_add(1)
         || alphabet(FIRST_WORD_ADDRESS)?.get(5) != Some(&FIRST_WORD)
@@ -155,7 +162,8 @@ pub fn embed_quadruple_echo_dispatch(
     profile: &'static ProfileDescriptor,
     candidate: &[u8],
 ) -> Result<Vec<u8>, QuadrupleDispatchError> {
-    let source_bound = embed_isolated_guest_dispatch(program, profile, candidate)?;
+    let source_bound =
+        embed_isolated_guest_dispatch(program, profile, candidate)?;
     let (second, third, fourth) = expected_operands(candidate)?;
     let mut source = code_prefix(second, third, fourth)?;
     let original_tail = source_bound
@@ -180,7 +188,8 @@ pub fn embed_quadruple_echo_dispatch(
     Ok(source)
 }
 
-/// Independently verify exact code, three conditional operands, CEB2 and canonical count.
+/// Independently verify exact code, three conditional operands, CEB2 and
+/// canonical count.
 ///
 /// Recovers the candidate from the **supplied** physical source, then applies
 /// the canonical source/profile SHA-256 binding and checks all three operands
@@ -239,7 +248,8 @@ pub fn admit_quadruple_echo_dispatch(
                 .ok_or(QuadrupleDispatchError::InvalidSource)?,
         );
     }
-    let recovered = admit_isolated_guest_dispatch(program, profile, &reconstructed)?;
+    let recovered =
+        admit_isolated_guest_dispatch(program, profile, &reconstructed)?;
     if expected_operands(&recovered)? != (second, third, fourth) {
         return Err(QuadrupleDispatchError::InvalidSource);
     }

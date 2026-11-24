@@ -9,11 +9,13 @@
 //
 // Boundary-Contract:
 // - Owns:
-//   - Two-way source-data-selected native guest dispatch for one/two echo pairs.
+//   - Two-way source-data-selected native guest dispatch for one/two echo
+//     pairs.
 // - Must-Not:
 //   - Claim runtime ordinal decode, a repeat loop, or guest SHA-256 admission.
 // - Allows:
-//   - Inputs: canonical ternary source, current profile, source-bound CEB2 bytes.
+//   - Inputs: canonical ternary source, current profile, source-bound CEB2
+//     bytes.
 //   - Outputs: exact loader-valid resident code, two opcodes and bound CEB2.
 //   - Side effects: bounded memory allocations only.
 // - Split-When:
@@ -51,8 +53,8 @@ use malbolge::ProfileDescriptor;
 use crate::binding::BOUND_ECHO_MACRO_BYTES;
 use crate::guest_probe::{GuestPayloadProbeError, alphabet, instruction_at};
 use crate::isolated::{
-    ISOLATED_PAYLOAD_START, ISOLATED_TOTAL_CELLS, admit_isolated_guest_dispatch,
-    embed_isolated_guest_dispatch,
+    ISOLATED_PAYLOAD_START, ISOLATED_TOTAL_CELLS,
+    admit_isolated_guest_dispatch, embed_isolated_guest_dispatch,
 };
 use crate::strategy::bridge::ternary::TernaryProgram;
 
@@ -92,7 +94,9 @@ impl From<GuestPayloadProbeError> for ConditionalDispatchError {
     }
 }
 
-fn expected_second_word(candidate: &[u8]) -> Result<u8, ConditionalDispatchError> {
+fn expected_second_word(
+    candidate: &[u8],
+) -> Result<u8, ConditionalDispatchError> {
     match candidate.get(4..6) {
         Some([1, 0]) => Ok(HALT_OPCODE_WORD),
         Some([2, 0]) => Ok(ECHO_OPCODE_WORD),
@@ -143,7 +147,8 @@ pub fn embed_conditional_guest_dispatch(
     profile: &'static ProfileDescriptor,
     candidate: &[u8],
 ) -> Result<Vec<u8>, ConditionalDispatchError> {
-    let source_bound = embed_isolated_guest_dispatch(program, profile, candidate)?;
+    let source_bound =
+        embed_isolated_guest_dispatch(program, profile, candidate)?;
     let choice = expected_second_word(candidate)?;
     let mut source = prefix(choice)?;
     let tail = source_bound
@@ -221,7 +226,8 @@ pub fn admit_conditional_guest_dispatch(
                 .ok_or(ConditionalDispatchError::InvalidSource)?,
         );
     }
-    let recovered = admit_isolated_guest_dispatch(program, profile, &reconstructed)?;
+    let recovered =
+        admit_isolated_guest_dispatch(program, profile, &reconstructed)?;
     if expected_second_word(&recovered)? != actual_word {
         return Err(ConditionalDispatchError::InvalidSource);
     }
