@@ -50,7 +50,6 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed repo-loc
 import sys
 from typing import Never
 
-
 _SOURCE_JSON_ENCODER = json.JSONEncoder
 
 
@@ -776,8 +775,6 @@ def _tex_escape(text: str) -> str:
 def _emit_json(path: Path, comparison: _Comparison) -> None:
     before_root = comparison.before_root
     after_root = comparison.after_root
-    before_corpus = comparison.before_corpus
-    after_corpus = comparison.after_corpus
     before_validation = comparison.before_validation
     after_validation = comparison.after_validation
     payload = {
@@ -785,23 +782,29 @@ def _emit_json(path: Path, comparison: _Comparison) -> None:
         "llvm_version": "22.1.8",
         "before": {
             "path": str(before_root.relative_to(REPO_ROOT).as_posix()),
-            "corpus": dataclasses.asdict(before_corpus),
+            "corpus": dataclasses.asdict(comparison.before_corpus),
             "validation": dataclasses.asdict(before_validation),
         },
         "after": {
             "path": str(after_root.relative_to(REPO_ROOT).as_posix()),
-            "corpus": dataclasses.asdict(after_corpus),
+            "corpus": dataclasses.asdict(comparison.after_corpus),
             "validation": dataclasses.asdict(after_validation),
         },
     }
     try:
         # json.dumps resolves the mutable public JSONEncoder even when bound.
-        source_text = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(payload)
+        source_text = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(
+            payload
+        )
         rendered = json.dumps(payload, indent=2, sort_keys=True)
     except Exception as error:
         message = f"quality JSON writer failed: {type(error).__name__}"
         raise _ComparisonError(message) from error
-    if type(source_text) is not str or type(rendered) is not str or rendered != source_text:
+    if (
+        type(source_text) is not str
+        or type(rendered) is not str
+        or rendered != source_text
+    ):
         _fail("quality JSON writer disagrees with source")
     path.parent.mkdir(parents=True, exist_ok=True)
     _ = path.write_text(
