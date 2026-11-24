@@ -25,8 +25,8 @@
 //   - Computes finite canonical object layout without host representation
 //     leakage.
 // - Description:
-//   - Pointer layout terminates dependency traversal; by-value aggregate
-//     cycles fail closed without host-stack recursion.
+//   - Pointer layout terminates dependency traversal; by-value aggregate cycles
+//     fail closed without host-stack recursion.
 // - Usage:
 //   - Used by type-table and initialized-global admission.
 // - Defaults:
@@ -70,15 +70,15 @@ impl<'types> LayoutState<'types> {
     // An explicit DFS stack avoids relying on the host call stack for type
     // graphs carried by untrusted checkpoints. Successful subtrees are cached
     // across every root in the same type table.
-    fn resolve(&mut self, root: TypeId) -> Result<ObjectLayout, ValidationError> {
+    fn resolve(
+        &mut self,
+        root: TypeId,
+    ) -> Result<ObjectLayout, ValidationError> {
         let root_index = layout_index(self.types, root)?;
         if let Some(known) = self.complete.get(root_index).copied().flatten() {
             return Ok(known);
         }
-        let mut pending = vec![PendingType {
-            id: root,
-            next_child: 0,
-        }];
+        let mut pending = vec![PendingType { id: root, next_child: 0 }];
         *self
             .active
             .get_mut(root_index)
@@ -133,10 +133,7 @@ impl<'types> LayoutState<'types> {
             .active
             .get_mut(child_index)
             .ok_or(ValidationError::TypeTable)? = true;
-        pending.push(PendingType {
-            id: child,
-            next_child: 0,
-        });
+        pending.push(PendingType { id: child, next_child: 0 });
         Ok(())
     }
 }
@@ -148,7 +145,9 @@ pub(super) fn object_layout(
     LayoutState::new(types).resolve(type_id)
 }
 
-pub(super) fn validate_object_layouts(types: &[TypeEntry]) -> Result<(), ValidationError> {
+pub(super) fn validate_object_layouts(
+    types: &[TypeEntry],
+) -> Result<(), ValidationError> {
     let mut state = LayoutState::new(types);
     for entry in types {
         if is_object_type(types, entry.id()) {
@@ -158,8 +157,12 @@ pub(super) fn validate_object_layouts(types: &[TypeEntry]) -> Result<(), Validat
     Ok(())
 }
 
-fn layout_index(types: &[TypeEntry], type_id: TypeId) -> Result<usize, ValidationError> {
-    let index = usize::try_from(type_id.value()).map_err(|_error| ValidationError::TypeTable)?;
+fn layout_index(
+    types: &[TypeEntry],
+    type_id: TypeId,
+) -> Result<usize, ValidationError> {
+    let index = usize::try_from(type_id.value())
+        .map_err(|_error| ValidationError::TypeTable)?;
     _ = definition(types, type_id)?;
     Ok(index)
 }
@@ -215,10 +218,15 @@ fn complete_layout(
                 .checked_mul(*count)
                 .ok_or(ValidationError::TypeTable)?;
             Ok(layout(size, inner.alignment))
-        }
-        TypeDef::Bool | TypeDef::Char | TypeDef::I8 | TypeDef::U8 => Ok(layout(1, 1)),
+        },
+        TypeDef::Bool | TypeDef::Char | TypeDef::I8 | TypeDef::U8 => {
+            Ok(layout(1, 1))
+        },
         TypeDef::F128 => Ok(layout(16, 16)),
-        TypeDef::F32 | TypeDef::I32 | TypeDef::Pointer { .. } | TypeDef::U32 => Ok(layout(4, 4)),
+        TypeDef::F32
+        | TypeDef::I32
+        | TypeDef::Pointer { .. }
+        | TypeDef::U32 => Ok(layout(4, 4)),
         TypeDef::F64 | TypeDef::I64 | TypeDef::U64 => Ok(layout(8, 8)),
         TypeDef::I16 | TypeDef::U16 => Ok(layout(2, 2)),
         TypeDef::Struct { fields } => {
@@ -233,7 +241,7 @@ fn complete_layout(
                 alignment = alignment.max(inner.alignment);
             }
             Ok(layout(align_up(offset, alignment)?, alignment))
-        }
+        },
         TypeDef::Union { members } => {
             let mut size = 0u32;
             let mut alignment = 1u8;
@@ -243,8 +251,10 @@ fn complete_layout(
                 alignment = alignment.max(inner.alignment);
             }
             Ok(layout(align_up(size, alignment)?, alignment))
-        }
-        TypeDef::Function { .. } | TypeDef::Void => Err(ValidationError::TypeTable),
+        },
+        TypeDef::Function { .. } | TypeDef::Void => {
+            Err(ValidationError::TypeTable)
+        },
     }
 }
 

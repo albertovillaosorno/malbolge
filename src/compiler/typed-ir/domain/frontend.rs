@@ -280,7 +280,8 @@ pub struct FrontendFallthroughVoidFunctionSpec {
     pub storage_class: String,
 }
 
-/// One frontend void function with either an explicit return or empty fallthrough.
+/// One frontend void function with either an explicit return or empty
+/// fallthrough.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FrontendReturnVoidFunction {
     body_span: FrontendSpan,
@@ -390,7 +391,6 @@ impl FrontendReturnVoidFunction {
     pub fn storage_class(&self) -> &str {
         &self.storage_class
     }
-
 }
 
 /// Construction payload for one normalized frontend semantic projection.
@@ -492,7 +492,10 @@ impl FrontendArtifact {
     /// Constructs a single explicit void-return frontend projection.
     /// Nonempty integer-function input is rejected at lowering.
     #[must_use]
-    pub fn new_void(spec: FrontendArtifactSpec, function: FrontendReturnVoidFunction) -> Self {
+    pub fn new_void(
+        spec: FrontendArtifactSpec,
+        function: FrontendReturnVoidFunction,
+    ) -> Self {
         let mut artifact = Self::new(spec);
         artifact.void_function = Some(function);
         artifact
@@ -527,5 +530,4 @@ impl FrontendArtifact {
     pub const fn void_function(&self) -> Option<&FrontendReturnVoidFunction> {
         self.void_function.as_ref()
     }
-
 }

@@ -32,6 +32,8 @@
 
 //! Bounded compiler inspector transport regressions.
 
+#[cfg(target_os = "linux")]
+use std::env::current_dir;
 use std::env::temp_dir;
 #[cfg(target_os = "linux")]
 use std::fs::{create_dir_all, remove_dir_all};
@@ -476,7 +478,7 @@ fn relative_repository_python() -> Result<PathBuf, String> {
     let executable = repository_python()
         .canonicalize()
         .map_err(|error| format!("canonicalize pinned Python: {error}"))?;
-    let working = std::env::current_dir()
+    let working = current_dir()
         .map_err(|error| format!("read package working directory: {error}"))?;
     let mut ancestor = working.as_path();
     let mut relative = PathBuf::from(".");
@@ -518,10 +520,10 @@ fn admits_directory_qualified_relative_interpreter() -> Result<(), String> {
     if observed == Ok(b"qualified".to_vec()) {
         Ok(())
     } else {
+        let working = current_dir();
         Err(format!(
-            "relative interpreter was rejected: {observed:?}; cwd={:?}; path={:?}",
-            std::env::current_dir(),
-            relative_interpreter,
+            "relative interpreter was rejected: {observed:?}; \
+             cwd={working:?}; path={relative_interpreter:?}",
         ))
     }
 }

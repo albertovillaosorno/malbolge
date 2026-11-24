@@ -140,14 +140,19 @@ pub(super) fn admit_disjoint_function_spans(
     if artifact.functions().len() < 2 {
         return Ok(());
     }
-    let mut ranges = artifact.functions().iter().map(|function| {
-        let span = function.function_span();
-        (span.begin().byte(), span.end().byte())
-    }).collect::<Vec<_>>();
+    let mut ranges = artifact
+        .functions()
+        .iter()
+        .map(|function| {
+            let span = function.function_span();
+            (span.begin().byte(), span.end().byte())
+        })
+        .collect::<Vec<_>>();
     ranges.sort_unstable();
-    if ranges.windows(2).any(
-        |pair| matches!(pair, [previous, next] if previous.1 > next.0),
-    ) {
+    if ranges
+        .windows(2)
+        .any(|pair| matches!(pair, [previous, next] if previous.1 > next.0))
+    {
         return Err(FrontendLoweringError::Validation(
             ValidationError::SourceProvenance,
         ));
@@ -180,7 +185,9 @@ pub(super) fn admit_frontend_function(
     {
         return Err(FrontendLoweringError::UnsupportedSemantics);
     }
-    let value = function.constant_decimal().parse::<i32>()
+    let value = function
+        .constant_decimal()
+        .parse::<i32>()
         .map_err(|_error| FrontendLoweringError::IntegerConstant)?;
     // Verify the exact span invariants enforced on the freshly constructed
     // single-block IR; the saved function span is checked separately.

@@ -38,7 +38,6 @@
 pub mod typed_ir;
 
 use std::env::{temp_dir, var_os};
-use std::fmt::Write as _;
 use std::fs::{
     copy, create_dir_all, read_to_string, remove_dir_all, remove_file, write,
 };
@@ -52,19 +51,19 @@ use typed_ir::{
     BasicBlock, BasicBlockSpec, BinaryOp, BlockId, CallTarget,
     CanonicalDecodeError, CanonicalError, CastOp, CompareOp, FrontendArtifact,
     FrontendArtifactSpec, FrontendFallthroughVoidFunctionSpec,
-    FrontendLoweringError, FrontendPosition,
-    FrontendReturnIntegerFunction, FrontendReturnIntegerFunctionSpec,
-    FrontendReturnVoidFunction, FrontendReturnVoidFunctionSpec, FrontendSpan,
-    Function, FunctionId, FunctionSpec, Global, GlobalId,
-    GlobalSpec, Instruction, IntegerConstant, LocatedInstruction, Module,
-    ModuleSpec, Parameter, Phi, PhiIncoming, ProgressCheckpointError,
-    ProofObligation, SourcePosition, SourceSpan, TYPED_IR_CODEC_ID, Terminator,
-    TypeDef, TypeEntry, TypeId, TypedIrCompilerStageError,
-    TypedIrCompilerStageInput, TypedIrStageError, TypedIrStageInput,
-    ValidationError, ValueId, canonical_bytes, canonical_debug_text,
-    canonical_module, enter_typed_ir_compiler_stage, enter_typed_ir_stage,
-    lower_frontend_artifact, resume_typed_ir_from_progress,
-    resume_typed_ir_from_progress_for_source, validate_module,
+    FrontendLoweringError, FrontendPosition, FrontendReturnIntegerFunction,
+    FrontendReturnIntegerFunctionSpec, FrontendReturnVoidFunction,
+    FrontendReturnVoidFunctionSpec, FrontendSpan, Function, FunctionId,
+    FunctionSpec, Global, GlobalId, GlobalSpec, Instruction, IntegerConstant,
+    LocatedInstruction, Module, ModuleSpec, Parameter, Phi, PhiIncoming,
+    ProgressCheckpointError, ProofObligation, SourcePosition, SourceSpan,
+    TYPED_IR_CODEC_ID, Terminator, TypeDef, TypeEntry, TypeId,
+    TypedIrCompilerStageError, TypedIrCompilerStageInput, TypedIrStageError,
+    TypedIrStageInput, ValidationError, ValueId, canonical_bytes,
+    canonical_debug_text, canonical_module, enter_typed_ir_compiler_stage,
+    enter_typed_ir_stage, lower_frontend_artifact,
+    resume_typed_ir_from_progress, resume_typed_ir_from_progress_for_source,
+    validate_module,
 };
 
 const ABI_ID: &str = "malbolge-c32-v1";
@@ -353,9 +352,7 @@ fn launch_compiler_crash(
     output: &Path,
     boundary: &str,
 ) -> Result<(), String> {
-    launch_compiler_crash_with_first(
-        root, output, boundary, GOLDEN_PATH,
-    )
+    launch_compiler_crash_with_first(root, output, boundary, GOLDEN_PATH)
 }
 
 fn launch_compiler_crash_with_first(
@@ -513,7 +510,10 @@ fn frontend_return_projection() -> FrontendArtifact {
     )])
 }
 
-fn frontend_void_projection(signature: &str, returned: FrontendSpan) -> FrontendArtifact {
+fn frontend_void_projection(
+    signature: &str,
+    returned: FrontendSpan,
+) -> FrontendArtifact {
     FrontendArtifact::new_void(
         FrontendArtifactSpec {
             abi_id: String::from(ABI_ID),
@@ -545,7 +545,10 @@ fn supported_void_projection() -> FrontendArtifact {
     frontend_void_projection("fn()->void", frontend_span(1224, 18, 1232, 26))
 }
 
-fn frontend_fallthrough_projection(signature: &str, body: FrontendSpan) -> FrontendArtifact {
+fn frontend_fallthrough_projection(
+    signature: &str,
+    body: FrontendSpan,
+) -> FrontendArtifact {
     FrontendArtifact::new_void(
         FrontendArtifactSpec {
             abi_id: String::from(ABI_ID),
@@ -559,16 +562,18 @@ fn frontend_fallthrough_projection(signature: &str, body: FrontendSpan) -> Front
             source_sha256: LOWERING_SOURCE_HASH,
             target_profile: String::from(PROFILE_ID),
         },
-        FrontendReturnVoidFunction::new_fallthrough(FrontendFallthroughVoidFunctionSpec {
-            body_span: body,
-            definition: String::from("definition"),
-            function_span: frontend_span(1207, 1, 1235, 29),
-            inline_specified: false,
-            linkage: String::from("external"),
-            name: String::from("noop"),
-            signature: String::from(signature),
-            storage_class: String::from("none"),
-        }),
+        FrontendReturnVoidFunction::new_fallthrough(
+            FrontendFallthroughVoidFunctionSpec {
+                body_span: body,
+                definition: String::from("definition"),
+                function_span: frontend_span(1207, 1, 1235, 29),
+                inline_specified: false,
+                linkage: String::from("external"),
+                name: String::from("noop"),
+                signature: String::from(signature),
+                storage_class: String::from("none"),
+            },
+        ),
     )
 }
 
@@ -1472,8 +1477,10 @@ fn eof_aware_getchar_has_distinct_i32_typed_identity() -> Result<(), String> {
         },
         span(0, 1),
     );
-    let module = module_with_function(single_block(vec![read], ValueId::new(0)));
-    validate_module(&module).map_err(|error| format!("getchar admission: {error:?}"))?;
+    let module =
+        module_with_function(single_block(vec![read], ValueId::new(0)));
+    validate_module(&module)
+        .map_err(|error| format!("getchar admission: {error:?}"))?;
     let wire = canonical_bytes(&module)
         .map_err(|error| format!("getchar serialization: {error:?}"))?;
     assert_eq!(canonical_module(&wire), Ok(module));
@@ -1493,7 +1500,10 @@ fn eof_aware_getchar_has_distinct_i32_typed_identity() -> Result<(), String> {
         Err(CanonicalDecodeError::UnknownTag),
     );
     assert_eq!(
-        canonical_bytes(&canonical_module(&wire).map_err(|error| format!("decode: {error:?}"))?),
+        canonical_bytes(
+            &canonical_module(&wire)
+                .map_err(|error| format!("decode: {error:?}"))?
+        ),
         Ok(wire),
     );
     let legacy_byte = module_with_function(single_block(
@@ -1506,7 +1516,10 @@ fn eof_aware_getchar_has_distinct_i32_typed_identity() -> Result<(), String> {
         )],
         ValueId::new(0),
     ));
-    assert_eq!(validate_module(&legacy_byte), Err(ValidationError::OperandType));
+    assert_eq!(
+        validate_module(&legacy_byte),
+        Err(ValidationError::OperandType)
+    );
     assert_eq!(
         canonical_bytes(&legacy_byte),
         Err(CanonicalError::Validation(ValidationError::OperandType)),
@@ -1527,7 +1540,8 @@ fn eof_aware_getchar_rejects_non_i32_results() {
             span(0, 1),
         );
         let function = single_block(vec![read], ValueId::new(0));
-        let module = module_with_parts(SOURCE_ID, types, vec![function], Vec::new());
+        let module =
+            module_with_parts(SOURCE_ID, types, vec![function], Vec::new());
         assert_eq!(validate_module(&module), Err(ValidationError::OperandType));
         assert_eq!(
             canonical_bytes(&module),
@@ -1639,9 +1653,16 @@ fn normalized_frontend_return_constant_lowers_with_exact_provenance() {
 }
 
 #[test]
-#[expect(clippy::cognitive_complexity, reason = "end-to-end canonical source and typed IR assertions")]
-#[expect(clippy::panic_in_result_fn, reason = "deterministic compiler stage assertions")]
-fn normalized_explicit_void_return_lowers_to_canonical_typed_ir() -> Result<(), String> {
+#[expect(
+    clippy::cognitive_complexity,
+    reason = "end-to-end canonical source and typed IR assertions"
+)]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "deterministic compiler stage assertions"
+)]
+fn normalized_explicit_void_return_lowers_to_canonical_typed_ir()
+-> Result<(), String> {
     let frontend = supported_void_projection();
     let module = lower_frontend_artifact(&frontend)
         .map_err(|error| format!("lower explicit void: {error:?}"))?;
@@ -1664,10 +1685,9 @@ fn normalized_explicit_void_return_lowers_to_canonical_typed_ir() -> Result<(), 
     };
     assert!(block.instructions().is_empty());
     assert!(block.phis().is_empty());
-    assert!(matches!(
-        block.terminator(),
-        Terminator::Return { value: None }
-    ));
+    assert!(matches!(block.terminator(), Terminator::Return {
+        value: None
+    }));
     assert_eq!(
         block.terminator_span(),
         SourceSpan::new(
@@ -1675,52 +1695,73 @@ fn normalized_explicit_void_return_lowers_to_canonical_typed_ir() -> Result<(), 
             SourcePosition::new(1232, 35, 26),
         )
     );
-    let bytes =
-        canonical_bytes(&module).map_err(|error| format!("encode explicit void: {error:?}"))?;
+    let bytes = canonical_bytes(&module)
+        .map_err(|error| format!("encode explicit void: {error:?}"))?;
     assert_eq!(
         canonical_module(&bytes),
         Ok(module.clone()),
         "void function must survive exact canonical MCTI roundtrip"
     );
     assert_eq!(
-        enter_typed_ir_compiler_stage(TypedIrCompilerStageInput::Fresh(&frontend)),
+        enter_typed_ir_compiler_stage(TypedIrCompilerStageInput::Fresh(
+            &frontend
+        )),
         Ok(module)
     );
     Ok(())
 }
 
 #[test]
-fn empty_void_frontend_has_distinct_implicit_source_attribution() -> Result<(), String> {
+fn empty_void_frontend_has_distinct_implicit_source_attribution()
+-> Result<(), String> {
     let body = frontend_span(1222, 16, 1235, 29);
     let frontend = frontend_fallthrough_projection("fn()->void", body);
     let projected = frontend
         .void_function()
         .ok_or("missing projected void function")?;
-    assert!(!projected.explicit_return());
-    assert_eq!(projected.return_span(), body);
+    if projected.explicit_return() || projected.return_span() != body {
+        return Err("implicit return lost its body attribution".to_owned());
+    }
     let module = lower_frontend_artifact(&frontend)
         .map_err(|error| format!("lower empty function: {error:?}"))?;
+    check_empty_void_block(&module)?;
+    let bytes = canonical_bytes(&module)
+        .map_err(|error| format!("encode empty function: {error:?}"))?;
+    if canonical_module(&bytes) != Ok(module.clone())
+        || enter_typed_ir_compiler_stage(TypedIrCompilerStageInput::Fresh(
+            &frontend,
+        )) != Ok(module)
+    {
+        return Err("implicit void return changed across the canonical stage"
+            .to_owned());
+    }
+    Ok(())
+}
+
+fn check_empty_void_block(module: &Module) -> Result<(), String> {
     let [function] = module.functions() else {
-        return Err(String::from("expected one function"));
+        return Err("expected one function".to_owned());
     };
     let [block] = function.blocks() else {
-        return Err(String::from("expected one empty body"));
+        return Err("expected one empty body".to_owned());
     };
-    assert_eq!(block.span(), block.terminator_span());
-    assert!(block.instructions().is_empty());
+    if block.span() != block.terminator_span()
+        || !block.instructions().is_empty()
+        || !matches!(block.terminator(), Terminator::Return { value: None })
+    {
+        return Err("implicit return changed the empty block".to_owned());
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_void_frontend_rejects_foreign_signature_and_source_span() {
+    let body = frontend_span(1222, 16, 1235, 29);
     assert!(matches!(
-        block.terminator(),
-        Terminator::Return { value: None }
-    ));
-    let bytes =
-        canonical_bytes(&module).map_err(|error| format!("encode empty function: {error:?}"))?;
-    assert_eq!(canonical_module(&bytes), Ok(module.clone()));
-    assert_eq!(
-        enter_typed_ir_compiler_stage(TypedIrCompilerStageInput::Fresh(&frontend)),
-        Ok(module)
-    );
-    assert!(matches!(
-        lower_frontend_artifact(&frontend_fallthrough_projection("fn()->i32", body)),
+        lower_frontend_artifact(&frontend_fallthrough_projection(
+            "fn()->i32",
+            body
+        )),
         Err(FrontendLoweringError::UnsupportedSemantics)
     ));
     assert!(matches!(
@@ -1732,14 +1773,16 @@ fn empty_void_frontend_has_distinct_implicit_source_attribution() -> Result<(), 
             ValidationError::SourceProvenance
         ))
     ));
-    Ok(())
 }
 
 #[test]
 fn explicit_void_frontend_rejects_foreign_semantics_and_false_source_spans() {
     let valid_return = frontend_span(1224, 18, 1232, 26);
     assert!(matches!(
-        lower_frontend_artifact(&frontend_void_projection("fn()->i32", valid_return)),
+        lower_frontend_artifact(&frontend_void_projection(
+            "fn()->i32",
+            valid_return
+        )),
         Err(FrontendLoweringError::UnsupportedSemantics)
     ));
     assert!(matches!(
@@ -1794,17 +1837,20 @@ fn explicit_void_frontend_rejects_foreign_semantics_and_false_source_spans() {
 }
 
 #[test]
-fn explicit_void_source_bound_checkpoint_matches_only_the_exact_return() -> Result<(), String> {
+fn explicit_void_source_bound_checkpoint_matches_only_the_exact_return()
+-> Result<(), String> {
     let expected = supported_void_projection();
     let fresh = lower_frontend_artifact(&expected)
         .map_err(|error| format!("lower expected void: {error:?}"))?;
     let directory = compiler_crash_directory("void-source-bound")?;
-    let inspector = temporary_inspector("void-source-bound", INSPECTOR_SUCCESS_SCRIPT)?;
+    let inspector =
+        temporary_inspector("void-source-bound", INSPECTOR_SUCCESS_SCRIPT)?;
     let progress = directory.join("void.hex");
     let result = (|| {
         write(
             &progress,
-            canonical_debug_text(&fresh).map_err(|error| format!("serialize void: {error:?}"))?,
+            canonical_debug_text(&fresh)
+                .map_err(|error| format!("serialize void: {error:?}"))?,
         )
         .map_err(|error| format!("write void checkpoint: {error}"))?;
         let interpreter = var_os("MALBOLGE_TEST_PYTHON")
@@ -1816,53 +1862,46 @@ fn explicit_void_source_bound_checkpoint_matches_only_the_exact_return() -> Resu
             &expected,
         );
         if direct != Ok(fresh.clone()) {
-            return Err(format!("matching void checkpoint rejected: {direct:?}"));
+            return Err(format!(
+                "matching void checkpoint rejected: {direct:?}"
+            ));
         }
-        let restored =
-            enter_typed_ir_compiler_stage(TypedIrCompilerStageInput::ProgressForSource {
+        let restored = enter_typed_ir_compiler_stage(
+            TypedIrCompilerStageInput::ProgressForSource {
                 expected: &expected,
                 inspector: &inspector,
                 interpreter: &interpreter,
                 progress: &progress,
-            });
+            },
+        );
         if restored != Ok(fresh.clone()) {
             return Err(format!("matching void stage rejected: {restored:?}"));
         }
-        let changed_span =
-            frontend_void_projection("fn()->void", frontend_span(1225, 19, 1232, 26));
-        assert_source_matched_resume_failure(
-            &changed_span,
-            &inspector,
-            (&interpreter, &progress),
-            ProgressCheckpointError::IdentityMismatch,
-        )?;
-        let other = frontend_void_projection("fn()->i32", frontend_span(1224, 18, 1232, 26));
-        assert_source_matched_resume_failure(
-            &other,
-            &inspector,
-            (&interpreter, &progress),
-            ProgressCheckpointError::IdentityMismatch,
-        )
+        for (signature, span) in [
+            ("fn()->void", frontend_span(1225, 19, 1232, 26)),
+            ("fn()->i32", frontend_span(1224, 18, 1232, 26)),
+        ] {
+            let changed = frontend_void_projection(signature, span);
+            assert_source_matched_resume_failure(
+                &changed,
+                &inspector,
+                (&interpreter, &progress),
+                ProgressCheckpointError::IdentityMismatch,
+            )?;
+        }
+        Ok(())
     })();
-    let remove_inspector =
-        remove_file(&inspector).map_err(|error| format!("remove void inspector: {error}"));
-    let remove_directory =
-        remove_dir_all(&directory).map_err(|error| format!("remove void checkpoint: {error}"));
+    let remove_inspector = remove_file(&inspector)
+        .map_err(|error| format!("remove void inspector: {error}"));
+    let remove_directory = remove_dir_all(&directory)
+        .map_err(|error| format!("remove void checkpoint: {error}"));
     result?;
     remove_inspector?;
     remove_directory
 }
 
-// An independently valid checkpoint is not equivalent to the normalized
-// `return;` function just because its outer source digest and spans match.
-fn altered_void_checkpoint(fresh: &Module, case: u8) -> Result<Module, String> {
-    let [function] = fresh.functions() else {
-        return Err(String::from("fresh void function missing"));
-    };
-    let [block] = function.blocks() else {
-        return Err(String::from("fresh void block missing"));
-    };
-    let instructions = if case == 0 {
+fn altered_void_instructions(case: u8) -> Vec<LocatedInstruction> {
+    if case == 0 {
         vec![LocatedInstruction::new(
             Instruction::ByteInput {
                 result: ValueId::new(0),
@@ -1875,7 +1914,19 @@ fn altered_void_checkpoint(fresh: &Module, case: u8) -> Result<Module, String> {
         )]
     } else {
         Vec::new()
+    }
+}
+
+// An independently valid checkpoint is not equivalent to the normalized
+// `return;` function just because its outer source digest and spans match.
+fn altered_void_checkpoint(fresh: &Module, case: u8) -> Result<Module, String> {
+    let [function] = fresh.functions() else {
+        return Err(String::from("fresh void function missing"));
     };
+    let [block] = function.blocks() else {
+        return Err(String::from("fresh void block missing"));
+    };
+    let instructions = altered_void_instructions(case);
     let terminator_span = if case == 1 {
         SourceSpan::new(
             SourcePosition::new(1225, 35, 19),
@@ -1895,7 +1946,11 @@ fn altered_void_checkpoint(fresh: &Module, case: u8) -> Result<Module, String> {
         })],
         entry: function.entry(),
         id: function.id(),
-        name: String::from(if case == 3 { "foreign" } else { function.name() }),
+        name: String::from(if case == 3 {
+            "foreign"
+        } else {
+            function.name()
+        }),
         parameters: function.parameters().to_vec(),
         signature: function.signature(),
         span: function.span(),
@@ -2098,11 +2153,13 @@ fn different_frontend_provenance(
         2 => spec.source_sha256[0] ^= 1,
         3 => spec.target_profile.push_str("-foreign"),
         4 => spec.functions.clear(),
-        5 => spec.functions.push(frontend_function(
-            "fn()->i32", "i32", "7",
-        )),
+        5 => spec
+            .functions
+            .push(frontend_function("fn()->i32", "i32", "7")),
         6..=9 | 15..=25 => {
-            let original = spec.functions.first()
+            let original = spec
+                .functions
+                .first()
                 .ok_or_else(|| String::from("frontend function missing"))?;
             let changed = changed_frontend_function(original, field);
             spec.functions.clear();
@@ -2144,10 +2201,15 @@ fn assert_foreign_frontend_rejected(
             }
         }
         let direct = resume_typed_ir_from_progress_for_source(
-            interpreter, inspector, golden, &foreign,
+            interpreter,
+            inspector,
+            golden,
+            &foreign,
         );
         if direct != Err(ProgressCheckpointError::IdentityMismatch) {
-            return Err(format!("foreign frontend {field} resumed: {direct:?}"));
+            return Err(format!(
+                "foreign frontend {field} resumed: {direct:?}"
+            ));
         }
         let selected = enter_typed_ir_compiler_stage(
             TypedIrCompilerStageInput::ProgressForSource {
@@ -2157,9 +2219,11 @@ fn assert_foreign_frontend_rejected(
                 progress: golden,
             },
         );
-        if selected != Err(TypedIrCompilerStageError::Progress(
-            ProgressCheckpointError::IdentityMismatch,
-        )) {
+        if selected
+            != Err(TypedIrCompilerStageError::Progress(
+                ProgressCheckpointError::IdentityMismatch,
+            ))
+        {
             return Err(format!(
                 "product accepted frontend drift {field}: {selected:?}"
             ));
@@ -2169,22 +2233,24 @@ fn assert_foreign_frontend_rejected(
 }
 
 #[test]
-fn typed_ir_progress_for_source_checks_expected_frontend()
--> Result<(), String> {
+fn typed_ir_progress_for_source_checks_expected_frontend() -> Result<(), String>
+{
     let expected = frontend_return_projection();
     let fresh = enter_typed_ir_compiler_stage(
         TypedIrCompilerStageInput::Fresh(&expected),
     )
     .map_err(|error| format!("lower expected frontend: {error:?}"))?;
-    let inspector = temporary_inspector(
-        "frontend-source-bound", INSPECTOR_SUCCESS_SCRIPT,
-    )?;
+    let inspector =
+        temporary_inspector("frontend-source-bound", INSPECTOR_SUCCESS_SCRIPT)?;
     let golden =
         Path::new(env!("CARGO_MANIFEST_DIR")).join(LOWERING_GOLDEN_PATH);
     let result = (|| {
         let interpreter = repository_python();
         let direct = resume_typed_ir_from_progress_for_source(
-            &interpreter, &inspector, &golden, &expected,
+            &interpreter,
+            &inspector,
+            &golden,
+            &expected,
         );
         if direct != Ok(fresh.clone()) {
             return Err(format!("matched frontend resume failed: {direct:?}"));
@@ -2201,7 +2267,10 @@ fn typed_ir_progress_for_source_checks_expected_frontend()
             return Err(format!("matched product resume failed: {selected:?}"));
         }
         assert_foreign_frontend_rejected(
-            &expected, &interpreter, &inspector, &golden,
+            &expected,
+            &interpreter,
+            &inspector,
+            &golden,
         )
     })();
     let cleanup = remove_file(&inspector)
@@ -2218,14 +2287,20 @@ fn assert_source_matched_resume_failure(
 ) -> Result<(), String> {
     let (interpreter, progress) = paths;
     let direct = resume_typed_ir_from_progress_for_source(
-        interpreter, inspector, progress, expected,
+        interpreter,
+        inspector,
+        progress,
+        expected,
     );
     if direct != Err(wanted) {
         return Err(format!("source-bound failure changed: {direct:?}"));
     }
     let selected = enter_typed_ir_compiler_stage(
         TypedIrCompilerStageInput::ProgressForSource {
-            expected, inspector, interpreter, progress,
+            expected,
+            inspector,
+            interpreter,
+            progress,
         },
     );
     if selected != Err(TypedIrCompilerStageError::Progress(wanted)) {
@@ -2241,7 +2316,8 @@ fn assert_source_bound_admits_disjoint_module(
     let directory = compiler_crash_directory("disjoint-frontend-functions")?;
     let progress = directory.join("disjoint.hex");
     let inspector = temporary_inspector(
-        "disjoint-frontend-functions", INSPECTOR_SUCCESS_SCRIPT,
+        "disjoint-frontend-functions",
+        INSPECTOR_SUCCESS_SCRIPT,
     )?;
     let result = (|| {
         let encoded = canonical_debug_text(saved)
@@ -2250,19 +2326,26 @@ fn assert_source_bound_admits_disjoint_module(
             .map_err(|error| format!("write disjoint checkpoint: {error}"))?;
         let interpreter = repository_python();
         let direct = resume_typed_ir_from_progress_for_source(
-            &interpreter, &inspector, &progress, expected,
+            &interpreter,
+            &inspector,
+            &progress,
+            expected,
         );
         if direct != Ok(saved.clone()) {
             return Err(format!("disjoint source resume failed: {direct:?}"));
         }
         let selected = enter_typed_ir_compiler_stage(
             TypedIrCompilerStageInput::ProgressForSource {
-                expected, inspector: &inspector, interpreter: &interpreter,
+                expected,
+                inspector: &inspector,
+                interpreter: &interpreter,
                 progress: &progress,
             },
         );
         if selected != Ok(saved.clone()) {
-            return Err(format!("disjoint product resume failed: {selected:?}"));
+            return Err(format!(
+                "disjoint product resume failed: {selected:?}"
+            ));
         }
         Ok(())
     })();
@@ -2292,14 +2375,15 @@ fn assert_source_bound_rejects_admitted_module(
             .map_err(|error| format!("write {label} IR: {error}"))?;
         let interpreter = var_os("MALBOLGE_TEST_PYTHON")
             .map_or_else(repository_python, PathBuf::from);
-        let unrestricted = resume_typed_ir_from_progress(
-            &interpreter, &inspector, &progress,
-        );
+        let unrestricted =
+            resume_typed_ir_from_progress(&interpreter, &inspector, &progress);
         if unrestricted.as_ref() != Ok(saved) {
             return Err(format!("{label} IR rejected: {unrestricted:?}"));
         }
         assert_source_matched_resume_failure(
-            expected, &inspector, (&interpreter, &progress),
+            expected,
+            &inspector,
+            (&interpreter, &progress),
             ProgressCheckpointError::IdentityMismatch,
         )
     })();
@@ -2316,21 +2400,16 @@ fn assert_source_bound_rejects_admitted_module(
 fn typed_ir_source_bound_resume_preserves_signed_constant_boundaries()
 -> Result<(), String> {
     let directory = compiler_crash_directory("signed-source-bound")?;
-    let inspector = temporary_inspector(
-        "signed-source-bound", INSPECTOR_SUCCESS_SCRIPT,
-    )?;
+    let inspector =
+        temporary_inspector("signed-source-bound", INSPECTOR_SUCCESS_SCRIPT)?;
     let result = (|| {
         let interpreter = repository_python();
-        for (index, decimal) in [
-            (0u8, "-2147483648"),
-            (1, "-1"),
-            (2, "0"),
-            (3, "2147483647"),
-        ] {
-            let expected = frontend_artifact(
-                "malbolge-c-frontend-v1",
-                vec![frontend_function("fn()->i32", "i32", decimal)],
-            );
+        for (index, decimal) in
+            [(0u8, "-2147483648"), (1, "-1"), (2, "0"), (3, "2147483647")]
+        {
+            let expected = frontend_artifact("malbolge-c-frontend-v1", vec![
+                frontend_function("fn()->i32", "i32", decimal),
+            ]);
             let fresh = lower_frontend_artifact(&expected)
                 .map_err(|error| format!("lower {decimal}: {error:?}"))?;
             let progress = directory.join(format!("constant-{index}.hex"));
@@ -2339,7 +2418,10 @@ fn typed_ir_source_bound_resume_preserves_signed_constant_boundaries()
             write(&progress, text)
                 .map_err(|error| format!("write {decimal}: {error}"))?;
             let direct = resume_typed_ir_from_progress_for_source(
-                &interpreter, &inspector, &progress, &expected,
+                &interpreter,
+                &inspector,
+                &progress,
+                &expected,
             );
             let selected = enter_typed_ir_compiler_stage(
                 TypedIrCompilerStageInput::ProgressForSource {
@@ -2351,7 +2433,7 @@ fn typed_ir_source_bound_resume_preserves_signed_constant_boundaries()
             );
             if direct != Ok(fresh.clone()) || selected != Ok(fresh) {
                 return Err(format!(
-                    "signed constant {decimal} resume: {direct:?}; {selected:?}",
+                    "signed {decimal} resume: {direct:?}; {selected:?}",
                 ));
             }
         }
@@ -2370,12 +2452,12 @@ fn altered_frontend_block(
     block: &BasicBlock,
     field: u8,
 ) -> Result<BasicBlock, String> {
-    let instruction = block.instructions().first()
+    let instruction = block
+        .instructions()
+        .first()
         .ok_or_else(|| String::from("fresh instruction missing"))?;
     let block_span = if field == 0 {
-        SourceSpan::new(
-            SourcePosition::new(1221, 35, 15), block.span().end(),
-        )
+        SourceSpan::new(SourcePosition::new(1221, 35, 15), block.span().end())
     } else {
         block.span()
     };
@@ -2389,7 +2471,8 @@ fn altered_frontend_block(
     };
     let literal_span = if field == 2 {
         SourceSpan::new(
-            SourcePosition::new(1230, 35, 24), instruction.span().end(),
+            SourcePosition::new(1230, 35, 24),
+            instruction.span().end(),
         )
     } else {
         instruction.span()
@@ -2403,9 +2486,7 @@ fn altered_frontend_block(
     } else {
         instruction.instruction().clone()
     };
-    let mut instructions = vec![LocatedInstruction::new(
-        first, literal_span,
-    )];
+    let mut instructions = vec![LocatedInstruction::new(first, literal_span)];
     if field == 3 {
         instructions.push(LocatedInstruction::new(
             Instruction::ConstantInteger {
@@ -2426,11 +2507,17 @@ fn altered_frontend_block(
     }))
 }
 
-fn altered_frontend_module(fresh: &Module, field: u8)
--> Result<Module, String> {
-    let function = fresh.functions().first()
+fn altered_frontend_module(
+    fresh: &Module,
+    field: u8,
+) -> Result<Module, String> {
+    let function = fresh
+        .functions()
+        .first()
         .ok_or_else(|| String::from("fresh function missing"))?;
-    let block = function.blocks().first()
+    let block = function
+        .blocks()
+        .first()
         .ok_or_else(|| String::from("fresh block missing"))?;
     let modified_function = Function::new(FunctionSpec {
         blocks: vec![altered_frontend_block(block, field)?],
@@ -2455,8 +2542,7 @@ fn altered_frontend_module(fresh: &Module, field: u8)
 }
 
 #[test]
-fn typed_ir_source_bound_resume_rejects_internal_drift()
--> Result<(), String> {
+fn typed_ir_source_bound_resume_rejects_internal_drift() -> Result<(), String> {
     let expected = frontend_return_projection();
     let fresh = lower_frontend_artifact(&expected)
         .map_err(|error| format!("lower frontend span fixture: {error:?}"))?;
@@ -2481,8 +2567,8 @@ fn typed_ir_source_bound_resume_rejects_internal_drift()
 
 fn overlapping_frontend_function_source() -> FrontendArtifact {
     let original = frontend_function("fn()->i32", "i32", "7");
-    let overlapping = FrontendReturnIntegerFunction::new(
-        FrontendReturnIntegerFunctionSpec {
+    let overlapping =
+        FrontendReturnIntegerFunction::new(FrontendReturnIntegerFunctionSpec {
             body_span: original.body_span(),
             constant_decimal: String::from(original.constant_decimal()),
             definition: String::from(original.definition()),
@@ -2495,33 +2581,35 @@ fn overlapping_frontend_function_source() -> FrontendArtifact {
             storage_class: String::from(original.storage_class()),
             value_span: original.value_span(),
             value_type: String::from(original.value_type()),
-        },
-    );
-    frontend_artifact(
-        "malbolge-c-frontend-v1", vec![original, overlapping],
-    )
+        });
+    frontend_artifact("malbolge-c-frontend-v1", vec![original, overlapping])
 }
 
 fn shifted_frontend_span(span: FrontendSpan) -> FrontendSpan {
     let shifted = |point: FrontendPosition| {
         FrontendPosition::new(
             point.byte().saturating_add(100),
-            point.line().saturating_add(1), point.column(),
+            point.line().saturating_add(1),
+            point.column(),
         )
     };
     FrontendSpan::new(shifted(span.begin()), shifted(span.end()))
 }
 
 #[test]
-fn typed_ir_frontend_admits_disjoint_function_definitions()
--> Result<(), String> {
+fn typed_ir_frontend_admits_disjoint_functions() -> Result<(), String> {
     let overlap = overlapping_frontend_function_source();
-    let first = overlap.functions().first()
-        .ok_or_else(|| String::from("missing first function"))?.clone();
-    let other = overlap.functions().get(1)
+    let first = overlap
+        .functions()
+        .first()
+        .ok_or_else(|| String::from("missing first function"))?
+        .clone();
+    let other = overlap
+        .functions()
+        .get(1)
         .ok_or_else(|| String::from("missing second function"))?;
-    let second = FrontendReturnIntegerFunction::new(
-        FrontendReturnIntegerFunctionSpec {
+    let second =
+        FrontendReturnIntegerFunction::new(FrontendReturnIntegerFunctionSpec {
             body_span: shifted_frontend_span(other.body_span()),
             constant_decimal: String::from(other.constant_decimal()),
             definition: String::from(other.definition()),
@@ -2534,15 +2622,13 @@ fn typed_ir_frontend_admits_disjoint_function_definitions()
             storage_class: String::from(other.storage_class()),
             value_span: shifted_frontend_span(other.value_span()),
             value_type: String::from(other.value_type()),
-        },
-    );
-    for functions in [
-        vec![first.clone(), second.clone()],
-        vec![second, first],
-    ] {
+        });
+    for functions in [vec![first.clone(), second.clone()], vec![second, first]]
+    {
         let source = frontend_artifact("malbolge-c-frontend-v1", functions);
-        let lowered = lower_frontend_artifact(&source)
-            .map_err(|error| format!("disjoint functions rejected: {error:?}"))?;
+        let lowered = lower_frontend_artifact(&source).map_err(|error| {
+            format!("disjoint functions rejected: {error:?}")
+        })?;
         if lowered.functions().len() != 2 {
             return Err(String::from("disjoint functions lost declarations"));
         }
@@ -2568,7 +2654,9 @@ fn typed_ir_source_bound_rejects_overlapping_frontend_definitions()
     let source = overlapping_frontend_function_source();
     let fresh = lower_frontend_artifact(&frontend_return_projection())
         .map_err(|error| format!("fresh single source: {error:?}"))?;
-    let primary = fresh.functions().first()
+    let primary = fresh
+        .functions()
+        .first()
         .ok_or_else(|| String::from("missing fresh function"))?;
     let secondary = Function::new(FunctionSpec {
         blocks: primary.blocks().to_vec(),
@@ -2591,7 +2679,9 @@ fn typed_ir_source_bound_rejects_overlapping_frontend_definitions()
         types: fresh.types().to_vec(),
     });
     assert_source_bound_rejects_admitted_module(
-        &source, &saved, "overlapping-frontend-functions",
+        &source,
+        &saved,
+        "overlapping-frontend-functions",
     )
 }
 
@@ -2616,13 +2706,15 @@ fn typed_ir_progress_for_source_rejects_valid_empty_checkpoint()
         return Err(String::from("fresh lowering accepted empty frontend"));
     }
     assert_source_bound_rejects_admitted_module(
-        &expected, &empty, "empty-checkpoint",
+        &expected,
+        &empty,
+        "empty-checkpoint",
     )
 }
 
 #[test]
-fn typed_ir_progress_for_source_rejects_valid_extra_type()
--> Result<(), String> {
+fn typed_ir_progress_for_source_rejects_valid_extra_type() -> Result<(), String>
+{
     let expected = frontend_return_projection();
     let fresh = lower_frontend_artifact(&expected)
         .map_err(|error| format!("lower type source: {error:?}"))?;
@@ -2640,7 +2732,9 @@ fn typed_ir_progress_for_source_rejects_valid_extra_type()
         types,
     });
     assert_source_bound_rejects_admitted_module(
-        &expected, &saved, "extra-type-checkpoint",
+        &expected,
+        &saved,
+        "extra-type-checkpoint",
     )
 }
 
@@ -2651,7 +2745,9 @@ fn typed_ir_progress_for_source_rejects_valid_extra_global()
     let fresh = lower_frontend_artifact(&expected)
         .map_err(|error| format!("lower global source: {error:?}"))?;
     if !fresh.globals().is_empty() {
-        return Err(String::from("fresh frontend unexpectedly emitted globals"));
+        return Err(String::from(
+            "fresh frontend unexpectedly emitted globals",
+        ));
     }
     let extra_global = Global::new(GlobalSpec {
         id: GlobalId::new(0),
@@ -2672,13 +2768,14 @@ fn typed_ir_progress_for_source_rejects_valid_extra_global()
         types: fresh.types().to_vec(),
     });
     assert_source_bound_rejects_admitted_module(
-        &expected, &saved, "extra-global-checkpoint",
+        &expected,
+        &saved,
+        "extra-global-checkpoint",
     )
 }
 
 #[test]
-fn typed_ir_progress_for_source_rejects_valid_extra_proof()
--> Result<(), String> {
+fn typed_ir_progress_refuses_valid_extra_source_proof() -> Result<(), String> {
     let expected = frontend_return_projection();
     let fresh = lower_frontend_artifact(&expected)
         .map_err(|error| format!("lower proof source: {error:?}"))?;
@@ -2699,7 +2796,9 @@ fn typed_ir_progress_for_source_rejects_valid_extra_proof()
         types: fresh.types().to_vec(),
     });
     assert_source_bound_rejects_admitted_module(
-        &expected, &saved, "extra-proof-checkpoint",
+        &expected,
+        &saved,
+        "extra-proof-checkpoint",
     )
 }
 
@@ -2710,15 +2809,18 @@ fn typed_ir_progress_for_source_preserves_inspector_and_codec_failures()
     let interpreter = repository_python();
     let progress =
         Path::new(env!("CARGO_MANIFEST_DIR")).join(LOWERING_GOLDEN_PATH);
-    let missing = temp_dir().join(format!(
-        "malbolge-missing-source-bound-inspector-{}", id(),
-    ));
+    let missing = temp_dir()
+        .join(format!("malbolge-missing-source-bound-inspector-{}", id()));
     assert_source_matched_resume_failure(
-        &expected, &missing, (&missing, &progress),
+        &expected,
+        &missing,
+        (&missing, &progress),
         ProgressCheckpointError::InspectorLaunch,
     )?;
     assert_source_matched_resume_failure(
-        &expected, &missing, (&interpreter, &progress),
+        &expected,
+        &missing,
+        (&interpreter, &progress),
         ProgressCheckpointError::InspectorRejected,
     )?;
     for (label, script, wanted) in [
@@ -2737,7 +2839,10 @@ fn typed_ir_progress_for_source_preserves_inspector_and_codec_failures()
     ] {
         let inspector = temporary_inspector(label, script)?;
         let checked = assert_source_matched_resume_failure(
-            &expected, &inspector, (&interpreter, &progress), wanted,
+            &expected,
+            &inspector,
+            (&interpreter, &progress),
+            wanted,
         );
         let cleanup = remove_file(&inspector)
             .map_err(|error| format!("clean source inspector: {error}"));
@@ -2758,15 +2863,17 @@ fn typed_ir_progress_for_source_rejects_other_valid_checkpoint()
     let result = (|| {
         let interpreter = repository_python();
         let inspector = typed_ir_progress_inspector();
-        let original = resume_typed_ir_from_progress(
-            &interpreter, &inspector, &progress,
-        );
+        let original =
+            resume_typed_ir_from_progress(&interpreter, &inspector, &progress);
         if original != Ok(valid_module()) {
             return Err(format!("foreign typed state invalid: {original:?}"));
         }
         let expected = frontend_return_projection();
         let observed = resume_typed_ir_from_progress_for_source(
-            &interpreter, &inspector, &progress, &expected,
+            &interpreter,
+            &inspector,
+            &progress,
+            &expected,
         );
         if observed != Err(ProgressCheckpointError::IdentityMismatch) {
             return Err(format!("foreign source admitted: {observed:?}"));
@@ -2785,31 +2892,35 @@ fn check_source_matched_crash_boundary(
     fresh: &Module,
 ) -> Result<(), String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let directory = compiler_crash_directory(
-        &format!("source-bound-{boundary}"),
-    )?;
+    let directory =
+        compiler_crash_directory(&format!("source-bound-{boundary}"))?;
     let output = directory.join("program.malbolge");
     launch_compiler_crash_with_first(
-        root, &output, boundary, LOWERING_GOLDEN_PATH,
+        root,
+        &output,
+        boundary,
+        LOWERING_GOLDEN_PATH,
     )?;
     let progress = directory.join("program.malbolge.progress.json");
     let result = (|| {
         let interpreter = repository_python();
         let inspector = typed_ir_progress_inspector();
         let expected_result = if matches!(
-            boundary, "after-sidecar-replace" | "after-sidecar-sync"
+            boundary,
+            "after-sidecar-replace" | "after-sidecar-sync"
         ) {
             Err(ProgressCheckpointError::IdentityMismatch)
         } else {
             Ok(fresh.clone())
         };
         let direct = resume_typed_ir_from_progress_for_source(
-            &interpreter, &inspector, &progress, expected,
+            &interpreter,
+            &inspector,
+            &progress,
+            expected,
         );
         if direct != expected_result {
-            return Err(format!(
-                "source-bound {boundary} direct: {direct:?}"
-            ));
+            return Err(format!("source-bound {boundary} direct: {direct:?}"));
         }
         let selected = enter_typed_ir_compiler_stage(
             TypedIrCompilerStageInput::ProgressForSource {
@@ -2819,9 +2930,9 @@ fn check_source_matched_crash_boundary(
                 progress: &progress,
             },
         );
-        if selected != expected_result.map_err(
-            TypedIrCompilerStageError::Progress,
-        ) {
+        if selected
+            != expected_result.map_err(TypedIrCompilerStageError::Progress)
+        {
             return Err(format!(
                 "source-bound {boundary} selected: {selected:?}"
             ));
@@ -2852,13 +2963,17 @@ fn typed_ir_progress_for_source_rejects_foreign_result_signature()
     let expected = frontend_return_projection();
     let original = lower_frontend_artifact(&expected)
         .map_err(|error| format!("lower signature source: {error:?}"))?;
-    let swapped_types = original.types().iter().map(|entry| {
-        if matches!(entry.definition(), TypeDef::I32) {
-            TypeEntry::new(entry.id(), TypeDef::U32)
-        } else {
-            entry.clone()
-        }
-    }).collect();
+    let swapped_types = original
+        .types()
+        .iter()
+        .map(|entry| {
+            if matches!(entry.definition(), TypeDef::I32) {
+                TypeEntry::new(entry.id(), TypeDef::U32)
+            } else {
+                entry.clone()
+            }
+        })
+        .collect();
     let forged = Module::new(ModuleSpec {
         abi_id: String::from(original.abi_id()),
         format_version: original.format_version(),
@@ -2870,44 +2985,11 @@ fn typed_ir_progress_for_source_rejects_foreign_result_signature()
         target_profile: String::from(original.target_profile()),
         types: swapped_types,
     });
-    validate_module(&forged)
-        .map_err(|error| format!("u32 forgery rejected: {error:?}"))?;
-    let wire = canonical_bytes(&forged)
-        .map_err(|error| format!("encode u32 forgery: {error:?}"))?;
-    let encoded = wire.iter().fold(String::new(), |mut encoded, byte| {
-        let _written = write!(encoded, "{byte:02x}");
-        encoded
-    });
-    let directory = compiler_crash_directory("forged-signature")?;
-    let golden = directory.join("changed-signature.hex");
-    write(&golden, format!("{TYPED_IR_CODEC_ID}:{encoded}"))
-        .map_err(|error| format!("publish signature fixture: {error}"))?;
-    let inspector = temporary_inspector(
-        "forged-signature", INSPECTOR_SUCCESS_SCRIPT,
-    )?;
-    let result = (|| {
-        let interpreter = repository_python();
-        let admitted = resume_typed_ir_from_progress(
-            &interpreter, &inspector, &golden,
-        );
-        if admitted != Ok(forged) {
-            return Err(format!("valid u32 checkpoint rejected: {admitted:?}"));
-        }
-        let checked = resume_typed_ir_from_progress_for_source(
-            &interpreter, &inspector, &golden, &expected,
-        );
-        if checked != Err(ProgressCheckpointError::IdentityMismatch) {
-            return Err(format!("u32 checkpoint admitted: {checked:?}"));
-        }
-        Ok(())
-    })();
-    let cleanup_script = remove_file(&inspector)
-        .map_err(|error| format!("remove forgery inspector: {error}"));
-    let cleanup_directory = remove_dir_all(&directory)
-        .map_err(|error| format!("remove forgery directory: {error}"));
-    result?;
-    cleanup_script?;
-    cleanup_directory
+    assert_source_bound_rejects_admitted_module(
+        &expected,
+        &forged,
+        "forged-signature",
+    )
 }
 
 #[test]
@@ -3355,13 +3437,10 @@ fn by_value_recursive_aggregate_fails_layout_admission() {
 fn deep_array_type_table(depth: u32, cyclic: bool) -> Module {
     let types = (0..depth)
         .map(|index| {
-            TypeEntry::new(
-                TypeId::new(index),
-                TypeDef::Array {
-                    count: 1,
-                    element: TypeId::new(index.saturating_add(1)),
-                },
-            )
+            TypeEntry::new(TypeId::new(index), TypeDef::Array {
+                count: 1,
+                element: TypeId::new(index.saturating_add(1)),
+            })
         })
         .chain(once(TypeEntry::new(
             TypeId::new(depth),
@@ -3394,7 +3473,9 @@ fn deep_aggregate_type_table_stays_stack_safe_and_canonical()
     let encoded = canonical_bytes(&admitted)
         .map_err(|error| format!("deep aggregate encode: {error:?}"))?;
     if canonical_module(&encoded) != Ok(admitted) {
-        return Err(String::from("deep aggregate canonical restoration drifted"));
+        return Err(String::from(
+            "deep aggregate canonical restoration drifted",
+        ));
     }
     Ok(())
 }
@@ -3423,13 +3504,13 @@ fn pointer_terminated_type_cycle_has_finite_object_layout() {
         source_sha256: SOURCE_HASH,
         target_profile: String::from(PROFILE_ID),
         types: vec![
-            TypeEntry::new(TypeId::new(0), TypeDef::structure(vec![TypeId::new(1)])),
             TypeEntry::new(
-                TypeId::new(1),
-                TypeDef::Pointer {
-                    pointee: TypeId::new(0),
-                },
+                TypeId::new(0),
+                TypeDef::structure(vec![TypeId::new(1)]),
             ),
+            TypeEntry::new(TypeId::new(1), TypeDef::Pointer {
+                pointee: TypeId::new(0),
+            }),
         ],
     });
     assert_eq!(validate_module(&module), Ok(()));
@@ -3512,7 +3593,8 @@ fn module_with_replaced_block_span(
         right_block(),
         merge_block(valid_incoming()),
     ];
-    let original = blocks.get_mut(index)
+    let original = blocks
+        .get_mut(index)
         .ok_or_else(|| String::from("fixture block missing"))?;
     let updated = BasicBlock::new(BasicBlockSpec {
         id: original.id(),
@@ -3606,10 +3688,7 @@ fn typed_ir_accepts_consistent_multiline_source_coordinates()
         terminator: Terminator::Return {
             value: Some(ValueId::new(0)),
         },
-        terminator_span: SourceSpan::new(
-            SourcePosition::new(7, 1, 8),
-            end,
-        ),
+        terminator_span: SourceSpan::new(SourcePosition::new(7, 1, 8), end),
     });
     let module = module_with_function(Function::new(FunctionSpec {
         blocks: vec![block],
@@ -3682,7 +3761,7 @@ fn typed_ir_rejects_inconsistent_normalized_source_coordinates()
         }
         if canonical_bytes(&module)
             != Err(CanonicalError::Validation(
-                ValidationError::SourceProvenance
+                ValidationError::SourceProvenance,
             ))
         {
             return Err(format!("{label} acquired canonical identity"));

@@ -170,19 +170,22 @@ fn matches_expected_function_signature(
     if admit_frontend_function(source).is_err() {
         return false;
     }
-    let function_type = saved.types().iter().find(|entry| {
-        entry.id() == function.signature()
-    });
+    let function_type = saved
+        .types()
+        .iter()
+        .find(|entry| entry.id() == function.signature());
     let Some(TypeDef::Function {
         parameters,
         result: Some(result),
         variadic: false,
-    }) = function_type.map(TypeEntry::definition) else {
+    }) = function_type.map(TypeEntry::definition)
+    else {
         return false;
     };
-    parameters.is_empty() && saved.types().iter().any(|entry| {
-        entry.id() == *result && matches!(entry.definition(), TypeDef::I32)
-    })
+    parameters.is_empty()
+        && saved.types().iter().any(|entry| {
+            entry.id() == *result && matches!(entry.definition(), TypeDef::I32)
+        })
 }
 
 // Match the exact current single-constant-return frontend slice without
@@ -203,7 +206,9 @@ fn matches_expected_inner_slice(
     else {
         return false;
     };
-    let Terminator::Return { value: Some(return_value) } = block.terminator()
+    let Terminator::Return {
+        value: Some(return_value),
+    } = block.terminator()
     else {
         return false;
     };
@@ -244,7 +249,10 @@ fn matches_supported_type_table(saved: &Module) -> bool {
 // with exactly the same two type entries accepted by the downstream
 // canonical MCTI-to-target adapter. Source-bound resume must not interpret
 // a valid but effectful checkpoint as equivalent to a fresh `return;`.
-fn matches_expected_void_function(saved: &Module, source: &FrontendReturnVoidFunction) -> bool {
+fn matches_expected_void_function(
+    saved: &Module,
+    source: &FrontendReturnVoidFunction,
+) -> bool {
     if admit_void_frontend_function(source).is_err() {
         return false;
     }
@@ -370,7 +378,10 @@ pub fn enter_typed_ir_compiler_stage(
             interpreter,
             progress,
         } => resume_typed_ir_from_progress_for_source(
-            interpreter, inspector, progress, expected,
+            interpreter,
+            inspector,
+            progress,
+            expected,
         )
         .map_err(TypedIrCompilerStageError::Progress),
     }
