@@ -80,7 +80,8 @@ impl Display for ProfileResidentWireError {
             },
             Self::InputCursor { consumed, available } => write!(
                 f,
-                "resident profile wire input cursor {consumed} exceeds {available}",
+                "resident profile wire input cursor {consumed} \
+                 exceeds {available}",
             ),
             Self::MemoryLengthMismatch { expected, observed } => write!(
                 f,
@@ -437,10 +438,7 @@ pub fn encode_profile_resident_batch(
         .ok_or(ProfileResidentWireError::CounterOverflow)?;
     let mut bytes = Vec::with_capacity(capacity);
     bytes.extend_from_slice(&PROFILE_RESIDENT_WIRE_MAGIC);
-    for value in geometry_values(geometry)
-        .into_iter()
-        .chain([request_count])
-    {
+    for value in geometry_values(geometry).into_iter().chain([request_count]) {
         push_u32(&mut bytes, value);
     }
     for request in requests {
