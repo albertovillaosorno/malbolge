@@ -28,13 +28,15 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import tempfile
-from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from subprocess import CompletedProcess
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
@@ -86,7 +88,9 @@ def _assert_native_oracle(
         _ = source.write_text(source_text, encoding="utf-8")
         env = os.environ.copy()
         env["LD_LIBRARY_PATH"] = os.pathsep.join(
-            part for part in (str(LLVM_LIB), env.get("LD_LIBRARY_PATH", "")) if part
+            part
+            for part in (str(LLVM_LIB), env.get("LD_LIBRARY_PATH", ""))
+            if part
         )
         for optimization in ("-O0", "-O2"):
             binary = scratch / f"native-{optimization[2:]}"
@@ -149,6 +153,7 @@ def test_defined_signed_shifts_with_native_optimizations() -> None:
 # stdout before the arithmetic trap.
 UNDEFINED_RUNTIME_ERROR: Final = b"runtime error:"
 UNDEFINED_EMPTY_OUTPUT: Final = b""
+EMPTY_STDERR: Final = b""
 UNDEFINED_UNSIGNED_COUNT_SOURCE: Final = r"""
 #include <stdio.h>
 int main(void) {
@@ -218,14 +223,16 @@ def _assert_native_rejects_undefined_arithmetic(
     source_text: str,
     streams: tuple[tuple[bytes, bytes | None], ...] = ((b"", None),),
 ) -> None:
-    """An executed undefined operation must trap before guest-like output."""
+    """Require executed undefined operations to trap before output."""
     with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
         scratch = Path(directory)
         source = scratch / "undefined.c"
         _ = source.write_text(source_text, encoding="utf-8")
         env = os.environ.copy()
         env["LD_LIBRARY_PATH"] = os.pathsep.join(
-            part for part in (str(LLVM_LIB), env.get("LD_LIBRARY_PATH", "")) if part
+            part
+            for part in (str(LLVM_LIB), env.get("LD_LIBRARY_PATH", ""))
+            if part
         )
         for optimization in ("-O0", "-O2"):
             binary = scratch / f"undefined-{optimization[2:]}"
@@ -257,21 +264,33 @@ def _assert_native_rejects_undefined_arithmetic(
                     check=False,
                     timeout=10,
                 )
-                if expected is None:
-                    assert native.returncode != 0, (optimization, input_stream)
-                    assert UNDEFINED_RUNTIME_ERROR in native.stderr, (
-                        optimization,
-                        input_stream,
-                        native.stderr,
-                    )
-                    assert native.stdout == UNDEFINED_EMPTY_OUTPUT, (
-                        optimization,
-                        input_stream,
-                    )
-                else:
-                    assert native.returncode == 0, (optimization, input_stream)
-                    assert native.stderr == b"", (optimization, input_stream)
-                    assert native.stdout == expected, (optimization, input_stream)
+                _assert_arithmetic_result(
+                    native, expected, optimization, input_stream=input_stream
+                )
+
+
+def _assert_arithmetic_result(
+    native: CompletedProcess[bytes],
+    expected: bytes | None,
+    optimization: str,
+    *,
+    input_stream: bytes,
+) -> None:
+    if expected is None:
+        assert native.returncode != 0, (optimization, input_stream)
+        assert UNDEFINED_RUNTIME_ERROR in native.stderr, (
+            optimization,
+            input_stream,
+            native.stderr,
+        )
+        assert native.stdout == UNDEFINED_EMPTY_OUTPUT, (
+            optimization,
+            input_stream,
+        )
+    else:
+        assert native.returncode == 0, (optimization, input_stream)
+        assert native.stderr == EMPTY_STDERR, (optimization, input_stream)
+        assert native.stdout == expected, (optimization, input_stream)
 
 
 def test_native_rejects_out_of_range_unsigned_shift() -> None:
