@@ -47,11 +47,14 @@ and verification, not as the eventual distributable runtime implementation.
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
 from hmac import compare_digest as _native_compare_digest
-from types import MemberDescriptorType
+from typing import TYPE_CHECKING
 from typing import cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
 
 # Keep AEAD input identity and byte operations independent of late
 # consumer hooks that change process-global Python builtins.
@@ -111,8 +114,7 @@ class AuthenticatedPayload:
     def __post_init__(self) -> None:
         """Require the RFC 8439 tag width.
 
-        Raises:
-            PayloadCryptoError: The authentication tag has the wrong width.
+        Raise ``PayloadCryptoError`` if the tag has the wrong width.
 
         """
         ciphertext, raw_tag = _payload_fields(self)
@@ -154,7 +156,9 @@ def _payload_fields(payload: AuthenticatedPayload) -> tuple[bytes, bytes]:
     # Never let an incomplete authenticated receipt escape the crypto boundary.
     try:
         return (
-            _PAYLOAD_CIPHERTEXT_SLOT.__get__(payload, _NATIVE_AUTHENTICATED_PAYLOAD),
+            _PAYLOAD_CIPHERTEXT_SLOT.__get__(
+                payload, _NATIVE_AUTHENTICATED_PAYLOAD
+            ),
             _PAYLOAD_TAG_SLOT.__get__(payload, _NATIVE_AUTHENTICATED_PAYLOAD),
         )
     except _NATIVE_ATTRIBUTE_ERROR as error:
@@ -162,8 +166,15 @@ def _payload_fields(payload: AuthenticatedPayload) -> tuple[bytes, bytes]:
         raise _NATIVE_PAYLOAD_CRYPTO_ERROR(message) from error
 
 
-def _new_authenticated_payload(ciphertext: bytes, tag: bytes) -> AuthenticatedPayload:
-    """Bind computed AEAD bytes to original record allocation and validation."""
+def _new_authenticated_payload(
+    ciphertext: bytes, tag: bytes,
+) -> AuthenticatedPayload:
+    """Bind computed AEAD bytes to original record allocation and validation.
+
+    Returns:
+        Validated authenticated payload.
+
+    """
     payload = _NATIVE_OBJECT_NEW(_NATIVE_AUTHENTICATED_PAYLOAD)
     _PAYLOAD_INIT(payload, ciphertext, tag)
     return payload
@@ -185,7 +196,9 @@ def _rotate_left(value: int, amount: int) -> int:
     return ((value << amount) | (value >> (32 - amount))) & _WORD_MASK
 
 
-def _quarter_round(state: list[int], indexes: tuple[int, int, int, int]) -> None:
+def _quarter_round(
+    state: list[int], indexes: tuple[int, int, int, int],
+) -> None:
     a, b, c, d = indexes
     state[a] = (state[a] + state[b]) & _WORD_MASK
     state[d] ^= state[a]
@@ -344,13 +357,14 @@ def chacha20_poly1305_decrypt(
     Returns:
         Authenticated plaintext bytes.
 
-    Raises:
-        PayloadCryptoError: Inputs are malformed or authentication fails.
+    Raise ``PayloadCryptoError`` for malformed inputs or failed authentication.
 
     """
     _require_key_nonce(key, nonce)
     if _NATIVE_TYPE(payload) is not _NATIVE_AUTHENTICATED_PAYLOAD:
-        message = "ChaCha20-Poly1305 payload must use the exact authenticated type"
+        message = (
+            "ChaCha20-Poly1305 payload must use the exact authenticated type"
+        )
         raise _NATIVE_PAYLOAD_CRYPTO_ERROR(message)
     ciphertext, tag = _payload_fields(payload)
     _ = _require_bytes(ciphertext, "ChaCha20-Poly1305 ciphertext")

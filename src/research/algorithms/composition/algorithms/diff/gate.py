@@ -35,17 +35,19 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
-from types import MemberDescriptorType
+from typing import TYPE_CHECKING
 from typing import cast
 
-from algorithms.diff.admission import (
-    AdmissionError,
-    AdmissionPolicyError,
-    TreeAdmissionEvidence,
-)
-from algorithms.diff.behavior import BehaviorEvidence, BehaviorPolicyError
+from algorithms.diff.admission import AdmissionError
+from algorithms.diff.admission import AdmissionPolicyError
+from algorithms.diff.admission import TreeAdmissionEvidence
+from algorithms.diff.behavior import BehaviorEvidence
+from algorithms.diff.behavior import BehaviorPolicyError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
 
 # Conjunctive gate validation must not trust late global builtins hooks.
 _NATIVE_ANY = builtins.any
@@ -106,8 +108,7 @@ class TransformAdmissionEvidence:
     def __post_init__(self) -> None:
         """Require exact evidence and canonical conjunctive rejection reasons.
 
-        Raises:
-            AdmissionError: Evidence records or reasons are inconsistent.
+        Raise ``AdmissionError`` for inconsistent evidence or reasons.
 
         """
         owner = _NATIVE_GATE_RECEIPT_TYPE
@@ -138,7 +139,9 @@ class TransformAdmissionEvidence:
 
         """
         if _NATIVE_TYPE(self) is not _NATIVE_GATE_RECEIPT_TYPE:
-            message = "transform admission requires exact TransformAdmissionEvidence"
+            message = (
+                "transform admission requires exact TransformAdmissionEvidence"
+            )
             raise _NATIVE_ADMISSION_ERROR(message)
         # Public verdicts must also reject fabricated native instances that
         # never ran the constructor's conjunctive validation.
@@ -170,8 +173,8 @@ _GATE_BEHAVIOR_SLOT = cast(
     "MemberDescriptorType", TransformAdmissionEvidence.__dict__["behavior"]
 )
 
-_GATE_INIT = cast(
-    Callable[
+if TYPE_CHECKING:
+    type _GateInitializer = Callable[
         [
             TransformAdmissionEvidence,
             TreeAdmissionEvidence,
@@ -179,7 +182,10 @@ _GATE_INIT = cast(
             tuple[str, ...],
         ],
         None,
-    ],
+    ]
+
+_GATE_INIT = cast(
+    "_GateInitializer",
     TransformAdmissionEvidence.__dict__["__init__"],
 )
 
@@ -189,7 +195,12 @@ def _new_transform_admission(
     behavior: BehaviorEvidence,
     reasons: tuple[str, ...],
 ) -> TransformAdmissionEvidence:
-    """Construct trusted gate evidence without late class allocation hooks."""
+    """Construct trusted gate evidence without late class allocation hooks.
+
+    Returns:
+        Validated conjunctive admission evidence.
+
+    """
     evidence = _NATIVE_OBJECT_NEW(_NATIVE_GATE_RECEIPT_TYPE)
     _GATE_INIT(evidence, source, behavior, reasons)
     return evidence
@@ -201,7 +212,11 @@ def _require_source_evidence(value: object) -> TreeAdmissionEvidence:
         raise _NATIVE_ADMISSION_ERROR(message)
     try:
         _SOURCE_VALIDATOR(value)
-    except (_SOURCE_POLICY_ERROR, _NATIVE_ATTRIBUTE_ERROR, _NATIVE_TYPE_ERROR) as error:
+    except (
+        _SOURCE_POLICY_ERROR,
+        _NATIVE_ATTRIBUTE_ERROR,
+        _NATIVE_TYPE_ERROR,
+    ) as error:
         message = "transform gate source evidence is invalid"
         raise _NATIVE_ADMISSION_ERROR(message) from error
     return value
@@ -213,7 +228,11 @@ def _require_behavior_evidence(value: object) -> BehaviorEvidence:
         raise _NATIVE_ADMISSION_ERROR(message)
     try:
         _BEHAVIOR_VALIDATOR(value)
-    except (_BEHAVIOR_POLICY_ERROR, _NATIVE_ATTRIBUTE_ERROR, _NATIVE_TYPE_ERROR) as error:
+    except (
+        _BEHAVIOR_POLICY_ERROR,
+        _NATIVE_ATTRIBUTE_ERROR,
+        _NATIVE_TYPE_ERROR,
+    ) as error:
         message = "transform gate behavior evidence is invalid"
         raise _NATIVE_ADMISSION_ERROR(message) from error
     return value
@@ -261,9 +280,7 @@ def require_transform_admission(
     Returns:
         Passing combined evidence.
 
-    Raises:
-        AdmissionError: Either independent evidence family rejects the
-        candidate.
+    Raise ``AdmissionError`` if either evidence family rejects the candidate.
 
     """
     evidence = combine_admission(source, behavior)

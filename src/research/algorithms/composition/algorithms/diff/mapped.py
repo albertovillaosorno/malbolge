@@ -35,10 +35,13 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
-from types import MemberDescriptorType
+from typing import TYPE_CHECKING
 from typing import cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
 
 _ZERO = 0
 # Preserve exact-record admission after untrusted domain callback execution.
@@ -77,8 +80,7 @@ class MappedUnit:
     def __post_init__(self) -> None:
         """Reject empty canonical units or invalid raw ranges.
 
-        Raises:
-            MappedViewError: Canonical bytes or raw coordinates are invalid.
+        Raise ``MappedViewError`` for invalid bytes or raw coordinates.
 
         """
         canonical, start, end = _stored_mapped_unit(self)
@@ -117,7 +119,12 @@ _UNIT_END_SLOT = cast("MemberDescriptorType", MappedUnit.__dict__["raw_end"])
 
 
 def _stored_mapped_unit(unit: MappedUnit) -> tuple[bytes, int, int]:
-    """Read raw original slots only inside an already validating boundary."""
+    """Read raw original slots only inside an already validating boundary.
+
+    Returns:
+        Canonical bytes and raw span coordinates.
+
+    """
     return (
         cast("bytes", _UNIT_CANONICAL_SLOT.__get__(unit, _NATIVE_UNIT_TYPE)),
         cast("int", _UNIT_START_SLOT.__get__(unit, _NATIVE_UNIT_TYPE)),
@@ -126,7 +133,12 @@ def _stored_mapped_unit(unit: MappedUnit) -> tuple[bytes, int, int]:
 
 
 def read_mapped_unit(unit: MappedUnit) -> tuple[bytes, int, int]:
-    """Validate native unit storage before exposing canonical span evidence."""
+    """Validate native unit storage before exposing canonical span evidence.
+
+    Returns:
+        Validated canonical bytes and raw span coordinates.
+
+    """
     if _NATIVE_TYPE(unit) is not _NATIVE_UNIT_TYPE:
         message = "mapped unit reader requires the exact MappedUnit type"
         raise _NATIVE_MAPPED_VIEW_ERROR(message)
@@ -173,8 +185,7 @@ class MappedView:
     def __post_init__(self) -> None:
         """Require spans to stay inside raw bytes and remain ordered.
 
-        Raises:
-            MappedViewError: A unit escapes raw bytes or overlaps a prior unit.
+        Raise ``MappedViewError`` if a unit escapes or overlaps a prior unit.
 
         """
         raw, units = _stored_mapped_view(self)
@@ -196,7 +207,8 @@ class MappedView:
         """Concatenated canonical identity stream."""
         _revalidate_view(self)
         return b"".join(
-            _stored_mapped_unit(unit)[0] for unit in _stored_mapped_view(self)[1]
+            _stored_mapped_unit(unit)[0]
+            for unit in _stored_mapped_view(self)[1]
         )
 
     @property
@@ -204,7 +216,8 @@ class MappedView:
         """Canonical unit sequence for placement matching."""
         _revalidate_view(self)
         return _NATIVE_TUPLE(
-            _stored_mapped_unit(unit)[0] for unit in _stored_mapped_view(self)[1]
+            _stored_mapped_unit(unit)[0]
+            for unit in _stored_mapped_view(self)[1]
         )
 
 
@@ -229,8 +242,15 @@ def _revalidate_view(view: MappedView) -> None:
         raise _NATIVE_MAPPED_VIEW_ERROR(message) from error
 
 
-def _stored_mapped_view(view: MappedView) -> tuple[bytes, tuple[MappedUnit, ...]]:
-    """Read original slots only inside a validating mapped-view boundary."""
+def _stored_mapped_view(
+    view: MappedView,
+) -> tuple[bytes, tuple[MappedUnit, ...]]:
+    """Read original slots only inside a validating mapped-view boundary.
+
+    Returns:
+        Raw source bytes and canonical units.
+
+    """
     return (
         cast("bytes", _VIEW_RAW_SLOT.__get__(view, _NATIVE_VIEW_TYPE)),
         cast(
@@ -241,7 +261,12 @@ def _stored_mapped_view(view: MappedView) -> tuple[bytes, tuple[MappedUnit, ...]
 
 
 def read_mapped_view(view: MappedView) -> tuple[bytes, tuple[MappedUnit, ...]]:
-    """Validate a native view before exposing its source and canonical units."""
+    """Validate a native view before exposing its source and canonical units.
+
+    Returns:
+        Validated source bytes and canonical units.
+
+    """
     if _NATIVE_TYPE(view) is not _NATIVE_VIEW_TYPE:
         message = "mapped view reader requires the exact MappedView type"
         raise _NATIVE_MAPPED_VIEW_ERROR(message)

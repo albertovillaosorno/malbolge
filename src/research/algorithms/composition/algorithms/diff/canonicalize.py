@@ -61,8 +61,7 @@ def normalize_line_endings(data: bytes) -> bytes:
     Returns:
         Bytes with deterministic LF line endings.
 
-    Raises:
-        CanonicalIdentityError: Input does not use exact bytes.
+    Raise ``CanonicalIdentityError`` if input does not use exact bytes.
 
     """
     if _NATIVE_TYPE(data) is not _NATIVE_BYTES:
