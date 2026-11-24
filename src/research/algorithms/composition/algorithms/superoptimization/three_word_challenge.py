@@ -41,7 +41,6 @@ from hashlib import sha256
 import json
 from typing import Final
 
-
 from verifier import emitted_malbolge_classic as classic
 from verifier import emitted_malbolge_entry as entry_transfer
 from verifier import emitted_malbolge_prefix as prefix_transfer
@@ -173,6 +172,10 @@ def workload_bytes() -> bytes:
 
     Returns:
         Stable UTF-8 JSON with no heuristic, accepted-set, or host information.
+
+    Raises:
+        InvalidThreeWordCandidateError: Serialization fails or disagrees
+            with the source-bound identity.
 
     """
     document = {

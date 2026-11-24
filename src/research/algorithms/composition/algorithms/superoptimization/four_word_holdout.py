@@ -38,7 +38,6 @@ from __future__ import annotations
 from hashlib import sha256
 import json
 from typing import Final
-
 from typing import cast
 
 from verifier import emitted_malbolge_classic as classic
@@ -256,6 +255,10 @@ def workload_bytes() -> bytes:
 
     Returns:
         Stable JSON workload identity bytes.
+
+    Raises:
+        InvalidFourWordHoldoutCandidateError: Serialization fails or disagrees
+            with the source-bound identity.
 
     """
     document = {

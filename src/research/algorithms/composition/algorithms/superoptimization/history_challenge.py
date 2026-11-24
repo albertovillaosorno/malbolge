@@ -34,9 +34,9 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from hashlib import sha256
+import json
 from typing import Final
 
 from verifier import emitted_malbolge_classic as classic
@@ -179,6 +179,10 @@ def workload_bytes() -> bytes:
 
     Returns:
         Stable UTF-8 JSON excluding strategy, host, and measurement identity.
+
+    Raises:
+        InvalidHistoryChallengeCandidateError: Serialization fails or disagrees
+            with the source-bound identity.
 
     """
     document = {

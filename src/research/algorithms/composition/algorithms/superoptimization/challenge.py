@@ -40,7 +40,6 @@ from hashlib import sha256
 import json
 from typing import Final
 
-
 from verifier import emitted_malbolge
 
 _SOURCE_JSON_ENCODER: Final = json.JSONEncoder
@@ -118,6 +117,10 @@ def workload_bytes() -> bytes:
 
     Returns:
         Stable UTF-8 JSON bytes with no environment or search-strategy fields.
+
+    Raises:
+        InvalidClassicBlockCandidateError: Serialization fails or disagrees
+            with the source-bound identity.
 
     """
     document = {
