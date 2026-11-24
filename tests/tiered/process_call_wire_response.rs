@@ -31,30 +31,39 @@
 //
 //! Early MBNPC1 response cursor admission against the original request.
 
-#[test]
-fn response_cursors_fail_before_request_sized_payload_reads() -> Result<(), String> {
-    use super::super::process_call::{
-        NativeProcessCallRequest, NativeProcessCallResponse, NativeProcessCallState,
-    };
-    use super::{
-        NATIVE_PROCESS_CALL_RESPONSE_FIXED_BYTES, NativeExecutableMappingId,
-        NativeProcessCallWireError, decode_native_process_call_response,
-        encode_native_process_call_response,
-    };
+use super::super::process_call::{
+    NativeProcessCallRequest, NativeProcessCallResponse, NativeProcessCallState,
+};
+use super::{
+    NATIVE_PROCESS_CALL_RESPONSE_FIXED_BYTES, NativeExecutableMappingId,
+    NativeProcessCallWireError, decode_native_process_call_response,
+    encode_native_process_call_response,
+};
 
+#[test]
+fn response_cursors_fail_before_request_sized_payload_reads()
+-> Result<(), String> {
     let id = NativeExecutableMappingId::new(13)
         .ok_or_else(|| String::from("expected nonzero mapping id"))?;
-    let state = NativeProcessCallState::from_raw([2, 1, 2], [1, 2], [1, 0, 1], 0);
+    let state =
+        NativeProcessCallState::from_raw([2, 1, 2], [1, 2], [1, 0, 1], 0);
     let memory = [4u32, 5];
     let input = [0x11u8];
     let output = [0x22u8, 0x33];
-    let request = NativeProcessCallRequest::new(id, state, 0, (&memory, &input, &output));
-    let response =
-        NativeProcessCallResponse::new(id, state, (memory.to_vec(), output.to_vec()), (0i32, true));
+    let request =
+        NativeProcessCallRequest::new(id, state, 0, (&memory, &input, &output));
+    let response = NativeProcessCallResponse::new(
+        id,
+        state,
+        (memory.to_vec(), output.to_vec()),
+        (0i32, true),
+    );
     let valid = encode_native_process_call_response(&request, &response)
         .map_err(|error| format!("valid response: {error:?}"))?;
     if decode_native_process_call_response(&valid, &request) != Ok(response) {
-        return Err(String::from("exact-capacity response progress must decode"));
+        return Err(String::from(
+            "exact-capacity response progress must decode",
+        ));
     }
 
     // State fields in a response begin immediately after magic and mapping ID.
@@ -64,19 +73,7 @@ fn response_cursors_fail_before_request_sized_payload_reads() -> Result<(), Stri
         (40usize, u64::MAX, NativeProcessCallWireError::InputCursor),
         (48usize, u64::MAX, NativeProcessCallWireError::OutputCursor),
     ] {
-        let mut forged = valid.clone();
-        let span = forged
-            .get_mut(offset..offset + size_of::<u64>())
-            .ok_or_else(|| String::from("fixed response state layout drifted"))?;
-        span.copy_from_slice(&value.to_le_bytes());
-        let header = forged
-            .get(..NATIVE_PROCESS_CALL_RESPONSE_FIXED_BYTES)
-            .ok_or_else(|| String::from("fixed response header missing"))?;
-        if decode_native_process_call_response(&forged, &request) != Err(expected)
-            || decode_native_process_call_response(header, &request) != Err(expected)
-        {
-            return Err(format!("forged response progress decoded: {expected:?}"));
-        }
+        reject_forged_wire_cursor(&valid, &request, (offset, value, expected))?;
         let forged_state = if offset == 40 {
             state.with_input_consumed(value)
         } else {
@@ -88,9 +85,37 @@ fn response_cursors_fail_before_request_sized_payload_reads() -> Result<(), Stri
             (memory.to_vec(), output.to_vec()),
             (0i32, true),
         );
-        if encode_native_process_call_response(&request, &forged_response) != Err(expected) {
-            return Err(format!("forged response progress encoded: {expected:?}"));
+        if encode_native_process_call_response(&request, &forged_response)
+            != Err(expected)
+        {
+            return Err(format!(
+                "forged response progress encoded: {expected:?}"
+            ));
         }
+    }
+    Ok(())
+}
+
+fn reject_forged_wire_cursor(
+    valid: &[u8],
+    request: &NativeProcessCallRequest,
+    (offset, value, expected): (usize, u64, NativeProcessCallWireError),
+) -> Result<(), String> {
+    let mut forged = valid.to_vec();
+    let end = offset
+        .checked_add(size_of::<u64>())
+        .ok_or_else(|| String::from("fixed response offset overflow"))?;
+    let span = forged
+        .get_mut(offset..end)
+        .ok_or_else(|| String::from("fixed response state layout drifted"))?;
+    span.copy_from_slice(&value.to_le_bytes());
+    let header = forged
+        .get(..NATIVE_PROCESS_CALL_RESPONSE_FIXED_BYTES)
+        .ok_or_else(|| String::from("fixed response header missing"))?;
+    if decode_native_process_call_response(&forged, request) != Err(expected)
+        || decode_native_process_call_response(header, request) != Err(expected)
+    {
+        return Err(format!("forged response progress decoded: {expected:?}"));
     }
     Ok(())
 }

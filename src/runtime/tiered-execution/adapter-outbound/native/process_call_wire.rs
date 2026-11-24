@@ -27,8 +27,7 @@
 // - Usage:
 //   - A process adapter encodes requests and bounds/decodes child responses.
 // - Defaults:
-//   - Invalid magic, identity, shape, progress, flags, or framing
-//     fails.
+//   - Invalid magic, identity, shape, progress, flags, or framing fails.
 //
 
 //! Transport-neutral MBNPC1 framing for process-isolated native calls.
@@ -101,11 +100,9 @@ impl Display for NativeProcessCallWireError {
             Self::MemoryLength => {
                 f.write_str("native process wire memory length drifted")
             },
-            Self::OutputCursor => {
-                f.write_str(
-                    "native process wire output cursor exceeds capacity"
-                )
-            },
+            Self::OutputCursor => f.write_str(
+                "native process wire output cursor exceeds capacity",
+            ),
             Self::OutputLength => {
                 f.write_str("native process wire output length drifted")
             },
@@ -533,8 +530,9 @@ const fn validate_response_progress(
     request: &NativeProcessCallRequest,
     state: NativeProcessCallState,
 ) -> Result<(), NativeProcessCallWireError> {
-    // The child's claimed capacities are not allocation or validation authority.
-    // Only the already-admitted original request sets cursor limits here.
+    // The child's claimed capacities are not allocation or validation
+    // authority. Only the already-admitted original request sets cursor
+    // limits here.
     if state.input_consumed() > request.state().input_len() {
         return Err(NativeProcessCallWireError::InputCursor);
     }

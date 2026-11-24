@@ -143,35 +143,32 @@ impl Display for BootstrapCompilerError<'_> {
                     None => f.write_str("unavailable")?,
                 }
                 write!(f, ": {}", String::from_utf8_lossy(stderr))
-            }
-            Self::OutputLimit {
-                stream,
-                maximum_bytes,
-            } => {
+            },
+            Self::OutputLimit { stream, maximum_bytes } => {
                 write!(
                     f,
                     "native Clang {stream} exceeded {maximum_bytes} bytes"
                 )
-            }
+            },
             Self::DeadlineExceeded { maximum_ms } => {
                 write!(f, "native Clang exceeded {maximum_ms} ms")
-            }
+            },
             Self::Launch(message) => {
                 write!(f, "native Clang launch failed: {message}")
-            }
+            },
             Self::MissingInputPipe => {
                 f.write_str("native Clang stdin pipe is unavailable")
-            }
+            },
             Self::Preflight(error) => Display::fmt(error, f),
             Self::SourceWrite(message) => {
                 write!(f, "native Clang source write failed: {message}")
-            }
+            },
             Self::Wait(message) => {
                 write!(f, "native Clang wait failed: {message}")
-            }
+            },
             Self::WorkerCapacityExceeded { maximum } => {
                 write!(f, "native Clang worker capacity exceeded: {maximum}")
-            }
+            },
         }
     }
 }
@@ -302,7 +299,7 @@ fn wait_for_bounded_child(
                     terminate_bootstrap_group(child);
                     drop(child.wait());
                     return Err(error);
-                }
+                },
             }
         }
         if exit_status.is_some_and(|status| !status.success()) {

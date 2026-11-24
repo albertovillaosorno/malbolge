@@ -71242,9 +71242,9 @@ fn native_process_session_python_config(
 ) -> NativeProcessSessionConfig {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let python = if cfg!(windows) {
-        root.join(".dependencies/python/3.14.6/Scripts/python-jig.cmd")
+        root.join(".dependencies/python/3.14.7/Scripts/python-jig.cmd")
     } else {
-        root.join(".dependencies/python/3.14.6/bin/python-jig")
+        root.join(".dependencies/python/3.14.7/bin/python-jig")
     };
     NativeProcessSessionConfig::new(python)
         .argument(OsString::from("-u"))
@@ -121549,7 +121549,9 @@ fn cached_retry_file_blob_store_does_not_follow_symlink_on_load()
             NativeContinuationFileBlobStoreError::NonRegularSource
         ))
     ) {
-        return Err(format!("blob restore accepted directory: {directory_restore:?}"));
+        return Err(format!(
+            "blob restore accepted directory: {directory_restore:?}"
+        ));
     }
     remove_file_blob_store_fixture(&fixture.directory)
 }
