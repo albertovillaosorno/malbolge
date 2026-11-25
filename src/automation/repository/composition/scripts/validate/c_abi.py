@@ -34,15 +34,18 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
+from dataclasses import dataclass
 import io
 import json
-import os
-import sys
-from dataclasses import dataclass
 from math import isnan
+import os
 from pathlib import Path
 from stat import S_ISREG
-from typing import Never, TextIO, cast
+import sys
+from typing import Never
+from typing import TextIO
+from typing import cast
 
 if __package__ in {None, ""}:
     composition_root = Path(__file__).resolve().parents[2]
@@ -69,113 +72,97 @@ FRAME_HEADER_BYTES = 32
 MAX_DOCUMENT_BYTES = 1024 * 1024
 _NATIVE_JSON_DECODER = json.JSONDecoder
 
-TOP_LEVEL_KEYS = frozenset(
-    {
-        "abi_id",
-        "aggregate",
-        "byte",
-        "call",
-        "failure",
-        "floating",
-        "frontend_projection",
-        "integer",
-        "io",
-        "pointer",
-        "schema_version",
-        "target_profile",
-    }
-)
+TOP_LEVEL_KEYS = frozenset({
+    "abi_id",
+    "aggregate",
+    "byte",
+    "call",
+    "failure",
+    "floating",
+    "frontend_projection",
+    "integer",
+    "io",
+    "pointer",
+    "schema_version",
+    "target_profile",
+})
 FRONTEND_KEYS = frozenset({"clang_target", "llvm_data_layout"})
 BYTE_KEYS = frozenset({"bits", "endianness"})
 SCALAR_LAYOUT_KEYS = frozenset({"alignment", "size"})
 WCHAR_KEYS = frozenset({"alignment", "signed", "size"})
 ENUM_KEYS = frozenset({"default_underlying", "fixed_underlying"})
-INTEGER_KEYS = frozenset(
-    {
-        "bool",
-        "char",
-        "enum",
-        "int",
-        "long",
-        "long_long",
-        "negative_right_shift",
-        "plain_char_signed",
-        "short",
-        "signed_representation",
-        "unsigned_arithmetic",
-        "wchar_t",
-    }
-)
-FLOAT_LAYOUT_KEYS = frozenset(
-    {
-        "alignment",
-        "format",
-        "mantissa_bits",
-        "max_exponent",
-        "size",
-    }
-)
-FLOATING_KEYS = frozenset(
-    {
-        "double",
-        "excess_precision",
-        "float",
-        "long_double",
-        "nan_result",
-        "radix",
-        "rounding",
-        "subnormals",
-    }
-)
-POINTER_KEYS = frozenset(
-    {
-        "address_spaces",
-        "alignment",
-        "bits",
-        "function_encoding",
-        "intptr_t",
-        "null",
-        "object_encoding",
-        "ptrdiff_t",
-        "size",
-        "size_t",
-        "uintptr_t",
-    }
-)
-AGGREGATE_KEYS = frozenset(
-    {
-        "array_stride",
-        "bit_fields",
-        "bit_precise_integers",
-        "extended_alignment",
-        "max_alignment",
-        "packed_layout",
-        "padding",
-        "struct_layout",
-        "union_layout",
-    }
-)
-CALL_KEYS = frozenset(
-    {
-        "argument_order",
-        "frame_fields",
-        "frame_header_bytes",
-        "result_rule",
-        "stack_alignment",
-        "stack_direction",
-        "variadic_rule",
-    }
-)
+INTEGER_KEYS = frozenset({
+    "bool",
+    "char",
+    "enum",
+    "int",
+    "long",
+    "long_long",
+    "negative_right_shift",
+    "plain_char_signed",
+    "short",
+    "signed_representation",
+    "unsigned_arithmetic",
+    "wchar_t",
+})
+FLOAT_LAYOUT_KEYS = frozenset({
+    "alignment",
+    "format",
+    "mantissa_bits",
+    "max_exponent",
+    "size",
+})
+FLOATING_KEYS = frozenset({
+    "double",
+    "excess_precision",
+    "float",
+    "long_double",
+    "nan_result",
+    "radix",
+    "rounding",
+    "subnormals",
+})
+POINTER_KEYS = frozenset({
+    "address_spaces",
+    "alignment",
+    "bits",
+    "function_encoding",
+    "intptr_t",
+    "null",
+    "object_encoding",
+    "ptrdiff_t",
+    "size",
+    "size_t",
+    "uintptr_t",
+})
+AGGREGATE_KEYS = frozenset({
+    "array_stride",
+    "bit_fields",
+    "bit_precise_integers",
+    "extended_alignment",
+    "max_alignment",
+    "packed_layout",
+    "padding",
+    "struct_layout",
+    "union_layout",
+})
+CALL_KEYS = frozenset({
+    "argument_order",
+    "frame_fields",
+    "frame_header_bytes",
+    "result_rule",
+    "stack_alignment",
+    "stack_direction",
+    "variadic_rule",
+})
 FRAME_FIELD_KEYS = frozenset({"name", "offset", "type"})
 IO_KEYS = frozenset({"eof_value", "read_result", "write_input"})
-FAILURE_KEYS = frozenset(
-    {
-        "invalid_pointer",
-        "signed_overflow",
-        "stack_exhaustion",
-        "unknown_abi",
-    }
-)
+FAILURE_KEYS = frozenset({
+    "invalid_pointer",
+    "signed_overflow",
+    "stack_exhaustion",
+    "unknown_abi",
+})
 
 
 type JsonScalar = bool | int | float | str | None
@@ -223,7 +210,7 @@ def _safe_error_detail(error: Exception) -> str:
         Text for exact owned/native exceptions, or foreign exception type name.
 
     """
-    if type(error) in (
+    native_error_types = (
         CAbiValidationError,
         target_profile.ProfileValidationError,
         json.JSONDecodeError,
@@ -233,7 +220,8 @@ def _safe_error_detail(error: Exception) -> str:
         FileNotFoundError,
         ValueError,
         RuntimeError,
-    ):
+    )
+    if type(error) in native_error_types:
         return str(error)
     return type(error).__name__
 
@@ -277,41 +265,60 @@ def _expect_literal(actual: object, expected: object, context: str) -> None:
         _fail(f"{context} must be {expected!r}")
 
 
+def _same_native_json_mapping(
+    observed: dict[object, object], source: dict[object, object]
+) -> bool:
+    # Check *all* key types first: a colliding string subclass must not
+    # reach a native dict lookup or its foreign equality implementation.
+    if any(type(key) is not str for key in observed):
+        _fail("C ABI document contains a non-native string key")
+    return len(observed) == len(source) and all(
+        key in observed and _same_native_json(observed[key], value)
+        for key, value in source.items()
+    )
+
+
+def _same_native_json_list(
+    observed: list[object], source: list[object]
+) -> bool:
+    return len(observed) == len(source) and all(
+        map(_same_native_json, observed, source, strict=True)
+    )
+
+
+def _same_native_json_scalar(actual: object, expected: object) -> bool:
+    kind = type(expected)
+    if kind is float and isnan(cast("float", expected)):
+        return isnan(cast("float", actual))
+    scalar_types = (bool, int, float, str, type(None))
+    return kind in scalar_types and actual == expected
+
+
 def _same_native_json(actual: object, expected: object) -> bool:
-    """Compare independent source values without running foreign equality hooks."""
+    """Compare source values without foreign equality hooks.
+
+    Returns:
+        Whether the two native JSON structures agree.
+
+    """
     kind = type(expected)
     if type(actual) is not kind:
         return False
     if kind is dict:
-        observed = cast("dict[object, object]", actual)
-        source = cast("dict[object, object]", expected)
-        # Check *all* key types first: a colliding string subclass must not
-        # reach a native dict lookup or its foreign equality implementation.
-        if any(type(key) is not str for key in observed):
-            _fail("C ABI document contains a non-native string key")
-        return len(observed) == len(source) and all(
-            key in observed and _same_native_json(observed[key], value)
-            for key, value in source.items()
+        equivalent = _same_native_json_mapping(
+            cast("dict[object, object]", actual),
+            cast("dict[object, object]", expected),
         )
-    if kind is list:
-        observed_list = cast("list[object]", actual)
-        source_list = cast("list[object]", expected)
-        return len(observed_list) == len(source_list) and all(
-            _same_native_json(left, right)
-            for left, right in zip(observed_list, source_list, strict=True)
+    elif kind is list:
+        equivalent = _same_native_json_list(
+            cast("list[object]", actual), cast("list[object]", expected)
         )
-    if kind is float and isnan(cast("float", expected)):
-        return isnan(cast("float", actual))
-    return kind in (bool, int, float, str, type(None)) and actual == expected
+    else:
+        equivalent = _same_native_json_scalar(actual, expected)
+    return equivalent
 
 
-def loads_document(text: str) -> JsonObject:
-    """Parse an ABI document while rejecting duplicate object keys.
-
-    Returns:
-        The parsed top-level ABI object.
-
-    """
+def _decode_public_document(text: str) -> object:
     # Capture the provider before invocation: a substituted decoder can restore
     # json.loads within its own call and otherwise evade source corroboration.
     decoder = json.loads
@@ -330,15 +337,19 @@ def loads_document(text: str) -> JsonObject:
         raise CAbiValidationError(
             f"invalid JSON host parser failure: {_safe_error_detail(error)}"
         ) from error
+    return parsed
+
+
+def _corroborate_document(text: str, parsed: object) -> object:
     # The import-bound json.loads still consults a mutable JSONDecoder class.
     # Decode through the originally selected class on every call, including
     # when the public providers jointly substitute or restore each other.
     try:
         original = cast(
             "object",
-            _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
-                text
-            ),
+            _NATIVE_JSON_DECODER(
+                object_pairs_hook=_reject_duplicate_pairs
+            ).decode(text),
         )
         equivalent = _same_native_json(parsed, original)
     except CAbiValidationError:
@@ -354,11 +365,23 @@ def loads_document(text: str) -> JsonObject:
     if not equivalent:
         _fail("C ABI JSON decoder provider differs from source")
     # Do not expose the public loader's mutable nested aliases.
+    return original
+
+
+def loads_document(text: str) -> JsonObject:
+    """Parse an ABI document while rejecting duplicate object keys.
+
+    Returns:
+        The parsed top-level ABI object.
+
+    """
+    parsed = _decode_public_document(text)
+    original = _corroborate_document(text, parsed)
     return _mapping(original, "C ABI document")
 
 
 def _document_identity(
-    status: os.stat_result,
+    status: object,
 ) -> tuple[int, int, int, int, int]:
     """Return the regular document identity and write-time evidence.
 
@@ -407,6 +430,19 @@ def _check_document_parents(path: Path) -> None:
         _check_document_redirect(parent)
 
 
+def _wrap_owned_document_descriptor(descriptor: int) -> io.BufferedReader:
+    try:
+        stream = os.fdopen(descriptor, "rb")
+        if type(stream) is not io.BufferedReader:
+            _fail("invalid C ABI document stream receipt")
+    except BaseException:
+        # This reader retains descriptor ownership until wrapping succeeds.
+        with suppress(OSError):
+            os.close(descriptor)
+        raise
+    return stream
+
+
 def _read_open_document(
     descriptor: int,
     path: Path,
@@ -418,17 +454,7 @@ def _read_open_document(
         UTF-8-compatible bytes before decoding.
 
     """
-    try:
-        stream = os.fdopen(descriptor, "rb")
-        if type(stream) is not io.BufferedReader:
-            _fail("invalid C ABI document stream receipt")
-    except BaseException:
-        # This reader retains descriptor ownership until wrapping succeeds.
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        raise
+    stream = _wrap_owned_document_descriptor(descriptor)
     with stream:
         stream_descriptor = stream.fileno()
         if type(stream_descriptor) is not int or stream_descriptor < 0:
@@ -475,6 +501,9 @@ def load_document(path: Path = DEFAULT_ABI) -> JsonObject:
 
     Returns:
         The parsed top-level ABI object.
+
+    Raises:
+        CAbiValidationError: File acquisition or decoding fails.
 
     """
     try:
@@ -830,14 +859,20 @@ def canonical_projection() -> CAbiProjection:
     target_profile.validate_document(profile)
     selected = profile["current_profile"]
     if selected != projection.target_profile:
-        message = "C ABI target profile disagrees with canonical current profile: "
+        message = "C ABI target profile disagrees with canonical "
+        message += "current profile: "
         message += f"abi={projection.target_profile!r}, current={selected!r}"
         _fail(message)
     return projection
 
 
 def _write_cli_record(stream: TextIO, message: str) -> bool:
-    """Return whether exact native CLI text write and flush both completed."""
+    """Write and flush an exact native CLI text record.
+
+    Returns:
+        Whether the write and flush both completed.
+
+    """
     try:
         written = stream.write(message)
         if type(written) is not int or written != len(message):
@@ -872,7 +907,8 @@ def main() -> int:
         CAbiValidationError,
         target_profile.ProfileValidationError,
     ) as error:
-        _ = _write_cli_record(sys.stderr, f"error: {_safe_error_detail(error)}\n")
+        detail = _safe_error_detail(error)
+        _ = _write_cli_record(sys.stderr, f"error: {detail}\n")
         return 1
     return 0
 
