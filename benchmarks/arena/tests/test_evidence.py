@@ -33,7 +33,6 @@
 """Synthetic-only experiment link checks for the multi-objective arena."""
 
 # Assertions here have the same test-only policy as tests/**/*.py.
-# ruff: file-ignore[assert,private-member-access]
 
 from __future__ import annotations
 

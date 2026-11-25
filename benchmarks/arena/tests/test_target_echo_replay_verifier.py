@@ -32,7 +32,6 @@
 
 """Real source-and-second-VM replay verification and cost admission tests."""
 
-# ruff: file-ignore[assert,private-member-access]
 
 from __future__ import annotations
 
@@ -42,7 +41,7 @@ import os
 from pathlib import Path
 from shlex import quote
 import shutil
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import tempfile
 from typing import Any
 from typing import TYPE_CHECKING

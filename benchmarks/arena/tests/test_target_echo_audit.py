@@ -32,7 +32,6 @@
 
 """Post-run classic Malbolge target evidence and strict replay tests."""
 
-# ruff: file-ignore[assert,private-member-access]
 
 from __future__ import annotations
 
@@ -40,7 +39,7 @@ import copy
 import json
 import os
 import shutil
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 import tempfile
 from dataclasses import replace
@@ -3360,7 +3359,7 @@ def test_audit_git_rejects_mutated_launch_command(
     with pytest.raises(
         audit.TargetEchoAuditError, match="local Git commit object"
     ):
-        audit._require_git_commit("a" * 40)  # ruff: ignore[private-member-access]
+        audit._require_git_commit("a" * 40)
     assert len(launched) == 1
     assert launched[0][1] in ("rev-parse", "cat-file")
 

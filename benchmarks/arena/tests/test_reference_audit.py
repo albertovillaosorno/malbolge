@@ -32,7 +32,6 @@
 
 """Independent host-C retained-study audit and fail-closed CLI checks."""
 
-# ruff: file-ignore[assert,private-member-access]
 
 from __future__ import annotations
 
@@ -3267,7 +3266,7 @@ def test_reference_audit_git_rejects_mutated_launch_command(
     with pytest.raises(
         reference_audit.ReferenceAuditError, match="local Git commit object"
     ):
-        reference_audit._require_git_commit("a" * 40)  # ruff: ignore[private-member-access]
+        reference_audit._require_git_commit("a" * 40)
     assert len(launched) == 1
     assert launched[0][1] in ("rev-parse", "cat-file")
 

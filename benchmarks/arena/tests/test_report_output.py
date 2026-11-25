@@ -32,7 +32,6 @@
 
 """Checked JSON report output tests without simulated atomic stdout."""
 
-# ruff: file-ignore[assert]
 
 from __future__ import annotations
 

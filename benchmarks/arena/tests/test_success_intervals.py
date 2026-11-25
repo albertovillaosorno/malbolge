@@ -32,7 +32,6 @@
 
 """Exact independent binomial checks for optional success uncertainty."""
 
-# ruff: file-ignore[assert]
 
 from __future__ import annotations
 

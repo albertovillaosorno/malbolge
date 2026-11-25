@@ -32,7 +32,6 @@
 
 """Arena JSON input file read hardening fixtures, not performance evidence."""
 
-# ruff: file-ignore[assert,private-member-access]
 
 from __future__ import annotations
 

@@ -32,7 +32,6 @@
 
 """Test logical CSV record delimiters without materializing CSV fields."""
 
-# ruff: file-ignore[assert]
 
 from __future__ import annotations
 

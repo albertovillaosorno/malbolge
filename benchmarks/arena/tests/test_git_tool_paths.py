@@ -32,13 +32,12 @@
 
 """A caller-controlled PATH cannot impersonate Git source revision evidence."""
 
-# ruff: file-ignore[assert,private-member-access]
 
 from __future__ import annotations
 
 import os
 import shutil
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 from pathlib import Path
 
 import pytest

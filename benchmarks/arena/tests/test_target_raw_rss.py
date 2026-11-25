@@ -32,7 +32,6 @@
 
 """Retained raw GNU time stage readings and independent classic admission."""
 
-# ruff: file-ignore[assert,private-member-access]
 
 from __future__ import annotations
 

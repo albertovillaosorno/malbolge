@@ -32,7 +32,6 @@
 
 """Challenge bundle preflight tests, not compiler performance claims."""
 
-# ruff: file-ignore[assert]
 
 from __future__ import annotations
 
@@ -1581,7 +1580,7 @@ def test_challenge_native_dict_constructor_cannot_admit_foreign_map(
     with pytest.raises(
         challenge_bundles.ChallengeBundleError, match="challenge"
     ):
-        challenge_bundles._bounded_case(  # ruff: ignore[private-member-access]
+        challenge_bundles._bounded_case(
             foreign
         )
 
@@ -1598,7 +1597,7 @@ def test_challenge_native_integer_identity_cannot_admit_boolean_case(
     with pytest.raises(
         challenge_bundles.ChallengeBundleError, match="challenge"
     ):
-        challenge_bundles._bounded_case(  # ruff: ignore[private-member-access]
+        challenge_bundles._bounded_case(
             case
         )
 

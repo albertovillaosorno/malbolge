@@ -33,7 +33,6 @@
 
 """Auditable three-stage RSS receipts for optional v6 target experiments."""
 
-# ruff: file-ignore[assert,private-member-access]
 
 from __future__ import annotations
 

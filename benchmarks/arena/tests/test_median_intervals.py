@@ -32,7 +32,6 @@
 
 """Independent combinatorial checks of opt-in median uncertainty bounds."""
 
-# ruff: file-ignore[assert]
 
 from __future__ import annotations
 

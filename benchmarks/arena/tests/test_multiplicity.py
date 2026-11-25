@@ -32,7 +32,6 @@
 
 """Synthetic regression checks for exact Holm family-wise adjustment."""
 
-# ruff: file-ignore[assert]
 
 from __future__ import annotations
 

@@ -32,7 +32,6 @@
 
 """Real bounded target RSS measurements with fail-closed evidence checks."""
 
-# ruff: file-ignore[assert,private-member-access]
 
 from __future__ import annotations
 

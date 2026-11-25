@@ -33,7 +33,6 @@
 """Synthetic-only checks of canonical arena raw measurements."""
 
 # Tests intentionally assert on failure behavior.
-# ruff: file-ignore[assert]
 
 from __future__ import annotations
 

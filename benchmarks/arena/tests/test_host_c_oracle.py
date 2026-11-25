@@ -32,7 +32,7 @@
 
 """Host-C oracle replay tests, not Malbolge candidate certification."""
 
-# ruff: file-ignore[assert,private-member-access,import-private-name]
+# ruff: file-ignore[import-private-name]
 
 from __future__ import annotations
 
@@ -1647,7 +1647,7 @@ def test_host_direct_timeout_retry_requires_native_void_kill_receipt(
     receipt: object,
 ) -> None:
     """A fake direct-kill acknowledgement cannot certify a reaped child."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level,suspicious-subprocess-import]
+    import subprocess as sp  # ruff: ignore[import-outside-top-level]
 
     events: list[str] = []
 
@@ -1685,7 +1685,7 @@ def test_host_foreign_wait_timeout_cannot_certify_cleanup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A forged timeout still triggers a bounded reap but cannot certify exit."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level,suspicious-subprocess-import]
+    import subprocess as sp  # ruff: ignore[import-outside-top-level]
 
     class ForeignWaitTimeout(sp.TimeoutExpired):
         def __str__(self) -> str:
@@ -1729,7 +1729,7 @@ def test_host_cleanup_reaps_direct_child_when_group_signal_refused(
     timeout: bool,
 ) -> None:
     """Denied group termination cannot hide timeouts or abandon direct reaps."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level,suspicious-subprocess-import]
+    import subprocess as sp  # ruff: ignore[import-outside-top-level]
     from typing import cast  # ruff: ignore[import-outside-top-level]
 
     events: list[str] = []
@@ -1766,7 +1766,7 @@ def test_host_cleanup_reaps_direct_child_when_group_signal_refused(
         host_c_oracle.HostOracleError,
         match="timed out" if timeout else "cleanup failed",
     ) as error:
-        host_c_oracle._wait_child(  # ruff: ignore[private-member-access]
+        host_c_oracle._wait_child(
             cast("sp.Popen[bytes]", ChildProbe()), "O0 compile"
         )
     assert events == ["communicate", "poll", "kill", "wait"]
@@ -1783,7 +1783,7 @@ def test_host_cleanup_retries_direct_reap_after_group_signal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A killed process group never authorizes an unbounded direct wait."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level,suspicious-subprocess-import]
+    import subprocess as sp  # ruff: ignore[import-outside-top-level]
     from typing import cast  # ruff: ignore[import-outside-top-level]
 
     events: list[str] = []
@@ -1813,7 +1813,7 @@ def test_host_cleanup_retries_direct_reap_after_group_signal(
         "_kill_child_group",
         lambda _child: events.append("group"),
     )
-    host_c_oracle._wait_child(  # ruff: ignore[private-member-access]
+    host_c_oracle._wait_child(
         cast("sp.Popen[bytes]", ChildProbe()), "O0 compile"
     )
     assert events == ["communicate", "group", "wait", "kill", "wait"]
@@ -3045,7 +3045,7 @@ def test_host_c_child_cleanup_note_preserves_timeout_with_foreign_native_argumen
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Malformed owned cleanup error cannot conceal the primary timeout."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level,suspicious-subprocess-import]
+    import subprocess as sp  # ruff: ignore[import-outside-top-level]
 
     class ChildProbe:
         def communicate(self, *, timeout: int) -> None:
@@ -3069,7 +3069,7 @@ def test_host_c_child_cleanup_note_never_formats_foreign_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A hostile child cleanup formatter cannot erase a timeout diagnosis."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level,suspicious-subprocess-import]
+    import subprocess as sp  # ruff: ignore[import-outside-top-level]
 
     class ForeignCleanupError(host_c_oracle.HostOracleError):
         def __str__(self) -> str:
@@ -3154,7 +3154,7 @@ def test_host_c_native_child_cleanup_note_retains_message(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Native typed cleanup diagnostics remain useful to the caller."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level,suspicious-subprocess-import]
+    import subprocess as sp  # ruff: ignore[import-outside-top-level]
 
     class ChildProbe:
         def communicate(self, *, timeout: int) -> None:

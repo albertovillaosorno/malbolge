@@ -32,7 +32,6 @@
 
 """Independent source-stable arena budget-unit semantics."""
 
-# ruff: file-ignore[assert]
 
 from __future__ import annotations
 

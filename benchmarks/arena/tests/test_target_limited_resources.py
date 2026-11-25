@@ -32,7 +32,6 @@
 
 """Run physically limited real classic study and verify exact audit policy."""
 
-# ruff: file-ignore[assert,private-member-access]
 
 from __future__ import annotations
 

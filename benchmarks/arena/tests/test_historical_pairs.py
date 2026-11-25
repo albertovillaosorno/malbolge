@@ -33,7 +33,6 @@
 """Checks historical source-reported timing pairs without new measurements."""
 
 # Test assertions intentionally use pytest policy.
-# ruff: file-ignore[assert,private-member-access]
 
 from __future__ import annotations
 

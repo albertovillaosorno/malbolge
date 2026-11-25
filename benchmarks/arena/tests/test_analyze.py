@@ -33,7 +33,6 @@
 """Synthetic, never performance-authoritative arena analysis regressions."""
 
 # Test assertions are intentional (equivalent to tests/**/*.py Ruff policy).
-# ruff: file-ignore[assert]
 
 from __future__ import annotations
 

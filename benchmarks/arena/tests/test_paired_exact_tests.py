@@ -32,7 +32,6 @@
 
 """Exact combinatorial reference tests for paired binomial sign tests."""
 
-# ruff: file-ignore[assert]
 
 from __future__ import annotations
 

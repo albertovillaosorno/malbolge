@@ -32,7 +32,6 @@
 
 """Bounded real host-C pilot studies, not Malbolge candidate measurements."""
 
-# ruff: file-ignore[assert]
 
 from __future__ import annotations
 
@@ -100,7 +99,7 @@ def test_host_reference_quoted_provenance_rejects_forged_json_provider(
             reference_study.ReferenceStudyError,
             match="JSON quote serializer disagrees with source",
         ):
-            _ = reference_study._quote(source)  # ruff: ignore[private-member-access]
+            _ = reference_study._quote(source)
 
 
 JSON_QUOTE_WRITER = "_quote"
@@ -229,7 +228,7 @@ def test_host_reference_quoted_provenance_rejects_foreign_receipt(
             reference_study.ReferenceStudyError,
             match="JSON quote serializer disagrees with source",
         ):
-            _ = reference_study._quote("actual-commit")  # ruff: ignore[private-member-access]
+            _ = reference_study._quote("actual-commit")
 
 
 def test_host_reference_quoted_provenance_contains_writer_failure(
@@ -247,7 +246,7 @@ def test_host_reference_quoted_provenance_contains_writer_failure(
             reference_study.ReferenceStudyError,
             match="JSON quote serializer failed: RuntimeError",
         ) as caught:
-            _ = reference_study._quote("actual-commit")  # ruff: ignore[private-member-access]
+            _ = reference_study._quote("actual-commit")
         assert caught.value.__cause__ is failure
 
 
@@ -266,7 +265,7 @@ def test_host_reference_quoted_provenance_accepts_equivalent_json_encoder(
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONEncoder", EquivalentEncoder)
         patch.setattr(json, "dumps", lambda *a, **kw: native_dumps(*a, **kw))
-        assert reference_study._quote(text) == expected  # ruff: ignore[private-member-access]
+        assert reference_study._quote(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -282,7 +281,7 @@ def test_host_reference_quoted_provenance_preserves_exact_text(
     text: str,
 ) -> None:
     """Canonical TOML quote bytes retain all escaped source characters."""
-    quoted = reference_study._quote(text)  # ruff: ignore[private-member-access]
+    quoted = reference_study._quote(text)
     assert json.loads(quoted) == text
 
 
@@ -291,12 +290,12 @@ def test_host_reference_quoted_provenance_accepts_equivalent_cached_encoder(
 ) -> None:
     """An equivalent cached default encoder retains native TOML quoting."""
     text = 'commit\nwith "quotes"'
-    expected = reference_study._quote(text)  # ruff: ignore[private-member-access]
+    expected = reference_study._quote(text)
     with monkeypatch.context() as patch:
         patch.setattr(
             json, "_default_encoder", json.JSONEncoder(ensure_ascii=True)
         )
-        assert reference_study._quote(text) == expected  # ruff: ignore[private-member-access]
+        assert reference_study._quote(text) == expected
 
 
 def _is_retained_json_payload(payload: object, filename: str) -> bool:
@@ -359,7 +358,7 @@ def test_host_reference_retained_json_rejects_forged_evidence(
             reference_study.ReferenceStudyError,
             match="retained JSON serializer disagrees with source",
         ):
-            _ = reference_study._run_study(  # ruff: ignore[private-member-access]
+            _ = reference_study._run_study(
                 root,
                 reference_study.StudyPlan(FAMILY, (4,), 7, 1),
                 commit="a" * 40,
@@ -386,7 +385,7 @@ def test_host_reference_retained_json_rejects_writer_mutating_report(
             reference_study.ReferenceStudyError,
             match="retained JSON serializer disagrees with source",
         ):
-            _ = reference_study._retained_json_text(payload)  # ruff: ignore[private-member-access]
+            _ = reference_study._retained_json_text(payload)
     assert json.dumps(payload, sort_keys=True, indent=2) != before
 
 
@@ -405,7 +404,7 @@ def test_host_reference_retained_json_types_writer_failure(
             reference_study.ReferenceStudyError,
             match="retained JSON serializer failed: RuntimeError",
         ) as caught:
-            _ = reference_study._retained_json_text({"report": "actual"})  # ruff: ignore[private-member-access]
+            _ = reference_study._retained_json_text({"report": "actual"})
         assert caught.value.__cause__ is failure
 
 
@@ -422,7 +421,7 @@ def test_host_reference_retained_json_accepts_equivalent_public_encoder(
 
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONEncoder", EquivalentEncoder)
-        assert reference_study._retained_json_text(payload) == expected  # ruff: ignore[private-member-access]
+        assert reference_study._retained_json_text(payload) == expected
 
 
 class _UnexpectedHostFault(IndexError):
@@ -472,7 +471,7 @@ def test_reference_host_identity_rejects_invalid_platform_receipt_before_measure
     with pytest.raises(
         reference_study.ReferenceStudyError, match="host identity"
     ):
-        reference_study._run_study(  # ruff: ignore[private-member-access]
+        reference_study._run_study(
             root, reference_study.StudyPlan(FAMILY, (4,), 7, 1), commit="a" * 40
         )
 
@@ -484,7 +483,7 @@ def test_reference_host_identity_preserves_valid_native_components(
     monkeypatch.setattr(reference_study.platform, "system", lambda: "Linux")
     monkeypatch.setattr(reference_study.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(reference_study.platform, "node", lambda: "build-host")
-    observed = reference_study._host_identity()  # ruff: ignore[private-member-access]
+    observed = reference_study._host_identity()
     assert observed == "Linux-x86_64-build-host"
 
 
@@ -512,7 +511,7 @@ def test_reference_host_identity_types_unexpected_platform_failure(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="host identity"
     ) as caught:
-        reference_study._run_study(  # ruff: ignore[private-member-access]
+        reference_study._run_study(
             root, reference_study.StudyPlan(FAMILY, (4,), 7, 1), commit="a" * 40
         )
     assert caught.value.__cause__ is fault
@@ -526,7 +525,7 @@ def _pilot() -> tuple[Path, dict[str, Any]]:
 
 
 @pytest.mark.skipif(
-    not host_c_oracle._PINNED_CLANG.is_file(),  # ruff: ignore[private-member-access]
+    not host_c_oracle._PINNED_CLANG.is_file(),
     reason="repository pinned native Clang is unavailable",
 )
 def test_real_host_c_reference_pilot_links_all_trial_evidence() -> None:
@@ -548,11 +547,11 @@ def test_real_host_c_reference_pilot_links_all_trial_evidence() -> None:
         assert len(report["capacity_curve"]) == CAPACITY_POINTS
         linked = evidence.validate_links(
             analyze.parse_document(json.dumps(document)),
-            reference_study._ROOT,  # ruff: ignore[private-member-access]
+            reference_study._ROOT,
             policy=evidence.EvidencePolicy(
                 require_trial_run_identity=True,
                 require_budget_agreement=True,
-                challenge_root=f"{path.relative_to(reference_study._ROOT)}/bundles",  # ruff: ignore[private-member-access]
+                challenge_root=f"{path.relative_to(reference_study._ROOT)}/bundles",
                 require_host_c_challenge_oracle=True,
             ),
         )
@@ -563,7 +562,7 @@ def test_real_host_c_reference_pilot_links_all_trial_evidence() -> None:
         artifacts = json.loads((path / "artifacts.json").read_text())
         assert len(artifacts) == EXPECTED_ROWS
         for artifact in artifacts.values():
-            executable = reference_study._ROOT / artifact["path"]  # ruff: ignore[private-member-access]
+            executable = reference_study._ROOT / artifact["path"]
             assert (
                 sha256(executable.read_bytes()).hexdigest()
                 == artifact["sha256"]
@@ -612,7 +611,7 @@ def test_reference_retained_sidecars_reject_incomplete_write_acknowledgement(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="write count"
     ):
-        _ = reference_study._run_study(  # ruff: ignore[private-member-access]
+        _ = reference_study._run_study(
             root,
             reference_study.StudyPlan(FAMILY, (4,), 7, 1),
             commit="0" * 40,
@@ -655,11 +654,11 @@ def test_retained_host_c_writer_errors_are_typed_and_preserve_causes(
         reference_study.ReferenceStudyError, match="write failed"
     ) as caught:
         if kind == "binary":
-            reference_study._write_retained_bytes(  # ruff: ignore[private-member-access]
+            reference_study._write_retained_bytes(
                 path, b"binary evidence"
             )
         else:
-            reference_study._write_retained_text(  # ruff: ignore[private-member-access]
+            reference_study._write_retained_text(
                 path, "text evidence"
             )
     assert caught.value.__cause__ is fault
@@ -706,11 +705,11 @@ def test_retained_writer_does_not_trust_complete_count_without_matching_file(
         monkeypatch.setattr(type(tmp_path), "write_text", fake_text)
     with pytest.raises(reference_study.ReferenceStudyError, match="retained"):
         if kind == "binary":
-            reference_study._write_retained_bytes(  # ruff: ignore[private-member-access]
+            reference_study._write_retained_bytes(
                 path, cast("bytes", payload)
             )
         else:
-            reference_study._write_retained_text(  # ruff: ignore[private-member-access]
+            reference_study._write_retained_text(
                 path, cast("str", payload)
             )
 
@@ -808,12 +807,12 @@ def test_retained_writer_accepts_exact_file_bytes(
     """A real completed write remains usable, including non-ASCII UTF-8."""
     path = tmp_path / "study.json"
     if kind == "binary":
-        reference_study._write_retained_bytes(  # ruff: ignore[private-member-access]
+        reference_study._write_retained_bytes(
             path, b"\x00\xff completed artifact"
         )
         assert path.read_bytes() == b"\x00\xff completed artifact"
     else:
-        reference_study._write_retained_text(  # ruff: ignore[private-member-access]
+        reference_study._write_retained_text(
             path, "completed Ω 🦉 record"
         )
         assert path.read_bytes() == "completed Ω 🦉 record".encode()
@@ -858,7 +857,7 @@ def test_host_c_study_never_completes_after_forged_sidecar_write_count(
         reference_study, "check_retained_failures", lambda *_: 0
     )
     with pytest.raises(reference_study.ReferenceStudyError, match="retained"):
-        _ = reference_study._run_study(  # ruff: ignore[private-member-access]
+        _ = reference_study._run_study(
             root,
             reference_study.StudyPlan(FAMILY, (4,), 7, 1),
             commit="0" * 40,
@@ -879,7 +878,7 @@ def test_retained_host_c_writer_bounds_native_diagnostic_text(
 
     monkeypatch.setattr(reference_study.Path, "write_bytes", fail_write)
     with pytest.raises(reference_study.ReferenceStudyError) as caught:
-        reference_study._write_retained_bytes(  # ruff: ignore[private-member-access]
+        reference_study._write_retained_bytes(
             path, b"bounded evidence"
         )
     message = str(caught.value)
@@ -1116,7 +1115,7 @@ def test_reference_git_resolver_rejects_invalid_executable_before_launch(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="Git executable"
     ):
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
 
 
 @pytest.mark.parametrize(
@@ -1149,7 +1148,7 @@ def test_reference_git_rejects_nonphysical_executable_before_launch(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="Git executable"
     ) as error:
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
     if kind == "missing":
         assert isinstance(error.value.__cause__, FileNotFoundError)
 
@@ -1178,7 +1177,7 @@ def test_reference_git_requires_native_positive_executable_access(
                 command, 0, stdout="a" * 40 + "\n", stderr=""
             ),
         )
-        assert reference_study._commit() == "a" * 40  # ruff: ignore[private-member-access]
+        assert reference_study._commit() == "a" * 40
     else:
 
         def forbidden(*args: object, **kwargs: object) -> object:
@@ -1189,7 +1188,7 @@ def test_reference_git_requires_native_positive_executable_access(
         with pytest.raises(
             reference_study.ReferenceStudyError, match="Git executable"
         ):
-            reference_study._commit()  # ruff: ignore[private-member-access]
+            reference_study._commit()
 
 
 @pytest.mark.parametrize(
@@ -1236,7 +1235,7 @@ def test_reference_git_physical_preflight_faults_are_typed(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="Git executable"
     ) as caught:
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
     assert type(caught.value.__cause__) is fault_type
 
 
@@ -1265,7 +1264,7 @@ def test_reference_git_resolver_fault_preserves_typed_source_error(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="Git lookup"
     ) as captured:
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
     assert type(captured.value.__cause__) is failure_type
 
 
@@ -1309,7 +1308,7 @@ def test_reference_git_environment_admission_precedes_child_launch(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="Git environment"
     ) as caught:
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
     if scenario == "read-fault":
         assert caught.value.__cause__ is fault
 
@@ -1338,7 +1337,7 @@ def test_reference_git_environment_sanitizer_preserves_native_values(
     )
     monkeypatch.setattr(reference_study.os, "environ", NativeEnvironment())
     monkeypatch.setattr(reference_study.sp, "run", fake_git)
-    assert reference_study._commit() == "a" * 40  # ruff: ignore[private-member-access]
+    assert reference_study._commit() == "a" * 40
 
 
 @pytest.mark.parametrize("bad_output", [None, True, b"0" * 40, "missing"])
@@ -1357,7 +1356,7 @@ def test_reference_git_rejects_nontext_revision_receipts(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="source commit"
     ):
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
 
 
 @pytest.mark.parametrize(
@@ -1381,7 +1380,7 @@ def test_reference_git_rejects_malformed_or_failed_exit_receipts(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="source commit exit"
     ):
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
 
 
 def test_reference_git_accepts_exact_zero_exit_and_revision(
@@ -1398,7 +1397,7 @@ def test_reference_git_accepts_exact_zero_exit_and_revision(
         )
 
     monkeypatch.setattr(reference_study.sp, "run", fake_run)
-    assert reference_study._commit() == expected  # ruff: ignore[private-member-access]
+    assert reference_study._commit() == expected
 
 
 def test_reference_git_rejects_copied_successful_command_receipt(
@@ -1415,7 +1414,7 @@ def test_reference_git_rejects_copied_successful_command_receipt(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="Git completion"
     ):
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
 
 
 class _HostileGitArgumentList(list[str]):
@@ -1476,7 +1475,7 @@ def test_reference_git_rejects_forged_process_completion(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="Git completion"
     ):
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
 
 
 @pytest.mark.parametrize(
@@ -1498,7 +1497,7 @@ def test_reference_git_rejects_noncanonical_revision_line(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="source commit"
     ):
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
 
 
 def test_reference_git_rejects_foreign_file_metadata_before_field_hooks(
@@ -1528,7 +1527,7 @@ def test_reference_git_rejects_foreign_file_metadata_before_field_hooks(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="Git executable"
     ):
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
 
 
 @pytest.mark.parametrize(
@@ -1557,7 +1556,7 @@ def test_reference_git_process_fault_preserves_typed_source_error(
         reference_study.ReferenceStudyError,
         match="cannot identify source commit",
     ) as captured:
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
     assert type(captured.value.__cause__) is failure_type
 
 
@@ -1910,7 +1909,7 @@ def test_host_reference_workspace_failures_are_typed_and_cleanup_own_output(
 
     def faulty_mkdtemp(*, prefix: str, dir: Path) -> str:
         assert prefix == "arena-host-c-study-"
-        assert dir == reference_study._LOCAL  # ruff: ignore[private-member-access]
+        assert dir == reference_study._LOCAL
         if failed_stage == "allocate":
             raise error_type("injected workspace allocation failure")
         original_mkdir(directory)
@@ -2085,7 +2084,7 @@ def test_host_reference_resource_preflight_types_hostile_oracle_error(
 
 
 @pytest.mark.skipif(
-    not host_c_oracle._PINNED_CLANG.is_file(),  # ruff: ignore[private-member-access]
+    not host_c_oracle._PINNED_CLANG.is_file(),
     reason="repository pinned native Clang is unavailable",
 )
 def test_failed_reference_arm_retains_failure_not_fabricated_cost(
@@ -2141,7 +2140,7 @@ def _tamper_record(
     *,
     manifest: str,
 ) -> None:
-    executable = reference_study._ROOT / reference["path"]  # ruff: ignore[private-member-access]
+    executable = reference_study._ROOT / reference["path"]
     if tamper == TAMPER_BYTES:
         original = executable.read_bytes()
         _ = executable.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
@@ -2354,7 +2353,7 @@ def test_retained_failures_reject_duplicate_failure_manifests() -> None:
 
 
 @pytest.mark.skipif(
-    not host_c_oracle._PINNED_CLANG.is_file(),  # ruff: ignore[private-member-access]
+    not host_c_oracle._PINNED_CLANG.is_file(),
     reason="repository pinned native Clang is unavailable",
 )
 @pytest.mark.parametrize(
@@ -2583,7 +2582,7 @@ def _fake_study_for_stdout(
     """
     _ = plan
     return (
-        reference_study._ROOT / ".temp" / "host-c-output-probe",  # ruff: ignore[private-member-access]
+        reference_study._ROOT / ".temp" / "host-c-output-probe",
         {"observations": [{"trial": 0}, {"trial": 1}]},
     )
 
@@ -2655,7 +2654,7 @@ def test_reference_resource_admission_types_unexpected_dependency_fault(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="child limits"
     ) as caught:
-        reference_study._validate_plan(  # ruff: ignore[private-member-access]
+        reference_study._validate_plan(
             reference_study.StudyPlan(FAMILY, (4,), 7, 1)
         )
     assert caught.value.__cause__ is fault
@@ -3069,7 +3068,7 @@ def test_reference_study_git_rejects_mutated_launch_command(
     with pytest.raises(
         reference_study.ReferenceStudyError, match="Git completion receipt"
     ):
-        reference_study._commit()  # ruff: ignore[private-member-access]
+        reference_study._commit()
     assert len(launched) == 1
     assert launched[0][1] in ("rev-parse", "cat-file")
 
