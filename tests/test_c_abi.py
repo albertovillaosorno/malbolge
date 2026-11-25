@@ -52,12 +52,16 @@ ROOT = Path(__file__).resolve().parents[1]
 ABI_PATH = ROOT / "docs/technical/specification/c-abi-v1.json"
 PROFILE_PATH = ROOT / "malbolge.json"
 ABI_CONTRACT_DOC = (
-    ROOT / "docs/technical/compiler/c-profile" / "deterministic-c-to-malbolge-abi.md"
+    ROOT
+    / "docs/technical/compiler/c-profile"
+    / "deterministic-c-to-malbolge-abi.md"
 )
 ACCEPTED = ROOT / "tests/tidy/accepted"
 REJECTED = ROOT / "tests/tidy/rejected"
 CLANG_TIDY = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang-tidy.bin"
-VALIDATOR = ROOT / "src/automation/repository/composition/scripts/validate/main.py"
+VALIDATOR = (
+    ROOT / "src/automation/repository/composition/scripts/validate/main.py"
+)
 VALIDATOR_CONFIGURATION_ERROR = 2
 WRONG_TIDY_VERSION = "clang-tidy must report LLVM 22.1.8"
 EXPECTED_REJECTIONS = {
@@ -104,9 +108,9 @@ def test_c_abi_contract_tracks_current_profile_geometry() -> None:
     memory = cast("dict[str, object]", current["memory"])
     semantics = cast("dict[str, object]", current["semantics"])
     contract = ABI_CONTRACT_DOC.read_text(encoding="utf-8")
-    assert f"{word['trits']}-trit Malbolge words" in contract
-    assert f"{memory['words']:,} words" in contract
-    assert f"EOF word {semantics['eof_word']:,}" in contract
+    assert f"{word["trits"]}-trit Malbolge words" in contract
+    assert f"{memory["words"]:,} words" in contract
+    assert f"EOF word {semantics["eof_word"]:,}" in contract
 
 
 def test_duplicate_abi_keys_fail_closed() -> None:
@@ -120,7 +124,9 @@ def test_unknown_abi_key_fails_closed() -> None:
     document = c_abi.loads_document(_canonical_text())
     document["host_pointer_bits"] = 64
     changed = json.dumps(document)
-    with pytest.raises(c_abi.CAbiValidationError, match=r"unknown=.*host_pointer_bits"):
+    with pytest.raises(
+        c_abi.CAbiValidationError, match=r"unknown=.*host_pointer_bits"
+    ):
         _ = c_abi.validate_text(changed)
 
 
@@ -139,7 +145,8 @@ def test_c_abi_parser_rejects_substituted_native_receipt(
     original_loads = json.loads
     forged = original_loads(canonical)
     assert (
-        c_abi.validate_document(cast("c_abi.JsonObject", forged)).abi_id == c_abi.ABI_ID
+        c_abi.validate_document(cast("c_abi.JsonObject", forged)).abi_id
+        == c_abi.ABI_ID
     )
 
     def substituted(_text: str, *, object_pairs_hook: object) -> object:
@@ -148,7 +155,8 @@ def test_c_abi_parser_rejects_substituted_native_receipt(
 
     monkeypatch.setattr(json, "loads", substituted)
     with pytest.raises(
-        c_abi.CAbiValidationError, match="JSON decoder provider differs from source"
+        c_abi.CAbiValidationError,
+        match="JSON decoder provider differs from source",
     ):
         if entrypoint == "parser":
             _ = c_abi.loads_document(changed)
@@ -182,7 +190,8 @@ def test_c_abi_parser_rejects_self_restoring_forged_decoder(
 
     monkeypatch.setattr(json, "loads", self_restoring)
     with pytest.raises(
-        c_abi.CAbiValidationError, match="JSON decoder provider differs from source"
+        c_abi.CAbiValidationError,
+        match="JSON decoder provider differs from source",
     ):
         if entrypoint == "parser":
             _ = c_abi.loads_document(changed)
@@ -216,7 +225,10 @@ def test_c_abi_parser_returns_source_owned_nested_data(
     assert parsed["frontend_projection"] is not forged["frontend_projection"]
     projection = cast("dict[str, object]", forged["frontend_projection"])
     projection["llvm_data_layout"] = "forged-layout"
-    assert c_abi.validate_document(parsed).llvm_data_layout == c_abi.LLVM_DATA_LAYOUT
+    assert (
+        c_abi.validate_document(parsed).llvm_data_layout
+        == c_abi.LLVM_DATA_LAYOUT
+    )
 
 
 @pytest.mark.parametrize(
@@ -252,7 +264,8 @@ def test_c_abi_parser_corroborates_nested_array_values(
     forged = native_loads(canonical)
     monkeypatch.setattr(json, "loads", lambda _text, **_kwargs: forged)
     with pytest.raises(
-        c_abi.CAbiValidationError, match="JSON decoder provider differs from source"
+        c_abi.CAbiValidationError,
+        match="JSON decoder provider differs from source",
     ):
         _ = c_abi.validate_text(changed)
 
@@ -305,7 +318,8 @@ def test_c_abi_parser_allows_equivalent_delegating_loader(
         return original_loads(
             text,
             object_pairs_hook=cast(
-                "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                "Callable[[list[tuple[str, object]]], object]",
+                object_pairs_hook,
             ),
         )
 
@@ -372,7 +386,9 @@ def test_c_abi_parser_rejects_foreign_nested_key_without_equality(
     forged["pointer"] = pointer
     monkeypatch.setattr(json, "loads", lambda _text, **_kwargs: forged)
 
-    with pytest.raises(c_abi.CAbiValidationError, match="non-native string key"):
+    with pytest.raises(
+        c_abi.CAbiValidationError, match="non-native string key"
+    ):
         _ = c_abi.loads_document(source)
 
 
@@ -466,7 +482,9 @@ def test_rejected_abi_fixtures_have_source_located_codes() -> None:
         assert EXPECTED_REJECTIONS[source.name] in {
             diagnostic.code for diagnostic in diagnostics
         }
-        assert all(diagnostic.path == source.resolve() for diagnostic in diagnostics)
+        assert all(
+            diagnostic.path == source.resolve() for diagnostic in diagnostics
+        )
         assert all(diagnostic.line > 0 for diagnostic in diagnostics)
         assert all(diagnostic.column > 0 for diagnostic in diagnostics)
 
@@ -475,7 +493,11 @@ def test_imported_forbidden_alias_is_diagnosed_at_source_use() -> None:
     """Included forbidden types are reported at the selected source use."""
     _require_llvm()
     source = (
-        ROOT / "tests" / "tidy" / "plugin-rejected" / "abi_imported_forbidden_alias.c"
+        ROOT
+        / "tests"
+        / "tidy"
+        / "plugin-rejected"
+        / "abi_imported_forbidden_alias.c"
     )
 
     diagnostics = c_abi_source.analyze_source(source)
@@ -525,7 +547,9 @@ def test_invalid_guest_source_utf8_fails_closed(tmp_path: Path) -> None:
     _require_llvm()
     source = tmp_path / "invalid.c"
     _ = source.write_bytes(bytes((0x69, 0x6E, 0x74, 0x20, 0xFF, 0x3B)))
-    with pytest.raises(c_abi_source.SourceAnalysisError, match="invalid guest-C UTF-8"):
+    with pytest.raises(
+        c_abi_source.SourceAnalysisError, match="invalid guest-C UTF-8"
+    ):
         _ = c_abi_source.analyze_source(source)
 
 
@@ -569,7 +593,9 @@ def test_missing_abi_manifest_fails_closed(tmp_path: Path) -> None:
         _ = c_abi.load_document(missing)
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 @pytest.mark.parametrize(
     "operation",
     (
@@ -609,7 +635,9 @@ def test_c_abi_document_host_file_faults_are_typed(
     }:
         target = source.parent if operation.startswith("parent_") else source
         original = (
-            Path.is_symlink if operation.endswith("symlink") else Path.is_junction
+            Path.is_symlink
+            if operation.endswith("symlink")
+            else Path.is_junction
         )
 
         def fail_redirect(path: Path) -> bool:
@@ -647,7 +675,9 @@ def test_c_abi_document_host_file_faults_are_typed(
         _ = c_abi.load_document(source)
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_c_abi_fdopen_failure_closes_owned_descriptor(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -838,7 +868,9 @@ def test_missing_guest_source_fails_closed(tmp_path: Path) -> None:
         _ = c_abi_source.analyze_source(missing)
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 @pytest.mark.parametrize(
     "operation", ("lstat", "open", "fdopen", "fstat", "read", "post_lstat")
 )
@@ -897,7 +929,9 @@ def test_guest_source_host_file_faults_are_typed(
         _ = c_abi_source._source_snapshot(source)
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_guest_source_fdopen_failure_closes_owned_descriptor(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -927,7 +961,9 @@ def test_guest_source_fdopen_failure_closes_owned_descriptor(
         _ = os.fstat(opened[0])
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 @pytest.mark.parametrize("location", ["source", "clang"])
 def test_guest_source_resolve_host_faults_are_typed(
     tmp_path: Path,
@@ -1000,7 +1036,9 @@ def test_guest_source_clang_transport_faults_are_typed(
     if query == "version":
         operation = lambda: c_abi_source._clang_identity(source)
     else:
-        monkeypatch.setattr(c_abi_source, "_require_ast_inputs", lambda *_: None)
+        monkeypatch.setattr(
+            c_abi_source, "_require_ast_inputs", lambda *_: None
+        )
         operation = lambda: c_abi_source._run_ast(source, source, "target")
     with pytest.raises(c_abi_source.SourceAnalysisError, match="Clang"):
         _ = operation()
@@ -1027,7 +1065,9 @@ def test_guest_source_clang_nontext_receipts_fail_closed(
     if query == "version":
         operation = lambda: c_abi_source._clang_identity(source)
     else:
-        monkeypatch.setattr(c_abi_source, "_require_ast_inputs", lambda *_: None)
+        monkeypatch.setattr(
+            c_abi_source, "_require_ast_inputs", lambda *_: None
+        )
         operation = lambda: c_abi_source._run_ast(source, source, "target")
     with pytest.raises(c_abi_source.SourceAnalysisError, match="Clang"):
         _ = operation()
@@ -1090,21 +1130,31 @@ def test_guest_source_clang_rejects_forged_process_receipts(
         receipt = constructor(
             ["clang"],
             status,
-            stdout=ForeignText("valid") if receipt_kind == "foreign_stdout" else "",
-            stderr=ForeignText("invalid") if receipt_kind == "foreign_stderr" else "",
+            stdout=ForeignText("valid")
+            if receipt_kind == "foreign_stdout"
+            else "",
+            stderr=ForeignText("invalid")
+            if receipt_kind == "foreign_stderr"
+            else "",
         )
     monkeypatch.setattr(c_abi_source.sp, "run", lambda *_a, **_kw: receipt)
     if query == "version":
         operation = lambda: c_abi_source._clang_identity(source)
     else:
-        monkeypatch.setattr(c_abi_source, "_require_ast_inputs", lambda *_: None)
+        monkeypatch.setattr(
+            c_abi_source, "_require_ast_inputs", lambda *_: None
+        )
         operation = lambda: c_abi_source._run_ast(source, source, "target")
-    with pytest.raises(c_abi_source.SourceAnalysisError, match="malformed Clang"):
+    with pytest.raises(
+        c_abi_source.SourceAnalysisError, match="malformed Clang"
+    ):
         _ = operation()
 
 
 @pytest.mark.parametrize("query", ["version", "ast"])
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_guest_source_clang_foreign_host_errors_never_format(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1129,9 +1179,13 @@ def test_guest_source_clang_foreign_host_errors_never_format(
     if query == "version":
         operation = lambda: c_abi_source._clang_identity(source)
     else:
-        monkeypatch.setattr(c_abi_source, "_require_ast_inputs", lambda *_: None)
+        monkeypatch.setattr(
+            c_abi_source, "_require_ast_inputs", lambda *_: None
+        )
         operation = lambda: c_abi_source._run_ast(source, source, "target")
-    with pytest.raises(c_abi_source.SourceAnalysisError, match="Clang") as error:
+    with pytest.raises(
+        c_abi_source.SourceAnalysisError, match="Clang"
+    ) as error:
         _ = operation()
     assert error.value.__cause__ is fault
 
@@ -1221,7 +1275,9 @@ def test_guest_source_rejects_non_native_read_bytes(
 
         with pytest.raises(c_abi_source.SourceAnalysisError, match="bytes"):
             _ = c_abi_source._snapshot_open_source(
-                cast("BinaryIO", cast("object", ForgedRead())), source, source.lstat()
+                cast("BinaryIO", cast("object", ForgedRead())),
+                source,
+                source.lstat(),
             )
 
 
@@ -1333,7 +1389,9 @@ def test_guest_source_utf8_failure_retains_native_decoder_cause(
     """Rejected source text exposes the decoder as trusted failure evidence."""
     source = tmp_path / "invalid.c"
     _ = source.write_bytes(b"\xff")
-    with pytest.raises(c_abi_source.SourceAnalysisError, match="UTF-8") as error:
+    with pytest.raises(
+        c_abi_source.SourceAnalysisError, match="UTF-8"
+    ) as error:
         _ = c_abi_source.analyze_source(source)
     assert type(error.value.__cause__) is UnicodeDecodeError
 
@@ -1390,7 +1448,9 @@ def test_abi_document_rejects_symlinked_directory(tmp_path: Path) -> None:
     """ABI authority cannot be borrowed through a linked parent directory."""
     external = tmp_path / "outside"
     external.mkdir()
-    _ = (external / "c-abi-v1.json").write_text(_canonical_text(), encoding="utf-8")
+    _ = (external / "c-abi-v1.json").write_text(
+        _canonical_text(), encoding="utf-8"
+    )
     alias = tmp_path / "alias"
     alias.symlink_to(external, target_is_directory=True)
     with pytest.raises(c_abi.CAbiValidationError, match="redirect"):
@@ -1406,7 +1466,9 @@ def test_abi_document_rejects_oversized_regular_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("redirect", ("source", "directory", "root"))
-def test_manual_doom_discovery_rejects_redirects(redirect: str, tmp_path: Path) -> None:
+def test_manual_doom_discovery_rejects_redirects(
+    redirect: str, tmp_path: Path
+) -> None:
     """Explicit recursive doom scanning must not accept redirected inputs."""
     doom = tmp_path / "doom"
     doom.mkdir()
@@ -1433,7 +1495,9 @@ def test_manual_doom_accepts_physical_nesting_and_explicit_alias(
     nested.mkdir(parents=True)
     source = nested / "example.c"
     _ = source.write_text("int example;\n", encoding="utf-8")
-    assert manual_validator._validated_files([str(tmp_path / "doom")]) == (source,)  # pyright: ignore[reportPrivateUsage]
+    assert manual_validator._validated_files([str(tmp_path / "doom")]) == (
+        source,
+    )  # pyright: ignore[reportPrivateUsage]
     alias = tmp_path / "alias.c"
     alias.symlink_to(source)
     assert manual_validator._validated_files([str(alias)]) == (source,)  # pyright: ignore[reportPrivateUsage]
@@ -1449,7 +1513,9 @@ def test_c_abi_foreign_host_failure_never_formats_exception(
         del self
         raise AssertionError("foreign ABI disk failure formatter executed")
 
-    foreign = type("ForeignAbiDiskFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignAbiDiskFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("disk denied")
 
     def fail_read(_path: Path) -> bytes:
@@ -1479,7 +1545,9 @@ def test_c_abi_foreign_json_parser_failure_never_formats_exception(
         raise fault
 
     monkeypatch.setattr(c_abi.json, "loads", fail_decode)
-    with pytest.raises(c_abi.CAbiValidationError, match="invalid JSON") as caught:
+    with pytest.raises(
+        c_abi.CAbiValidationError, match="invalid JSON"
+    ) as caught:
         _ = c_abi.loads_document("{}")
     assert caught.value.__cause__ is fault
     assert "ForeignJsonFault" in str(caught.value)
@@ -1514,7 +1582,8 @@ def test_c_abi_cli_never_formats_foreign_errors(
 
 
 @pytest.mark.parametrize(
-    "case", ("partial", "foreign-count", "write-fault", "flush-fault", "foreign-flush")
+    "case",
+    ("partial", "foreign-count", "write-fault", "flush-fault", "foreign-flush"),
 )
 def test_c_abi_cli_requires_delivered_summary(
     monkeypatch: pytest.MonkeyPatch,
@@ -1541,7 +1610,9 @@ def test_c_abi_cli_requires_delivered_summary(
 
     projection = c_abi.canonical_projection()
     monkeypatch.setattr(c_abi, "canonical_projection", lambda: projection)
-    monkeypatch.setattr(sys, "stdout", cast("TextIO", cast("object", FakeOutput())))
+    monkeypatch.setattr(
+        sys, "stdout", cast("TextIO", cast("object", FakeOutput()))
+    )
     assert c_abi.main() == 1
 
 
@@ -1589,7 +1660,9 @@ def test_c_abi_cli_failed_stderr_retains_failed_status(
         raise c_abi.CAbiValidationError("invalid ABI")
 
     monkeypatch.setattr(c_abi, "canonical_projection", rejected_projection)
-    monkeypatch.setattr(sys, "stderr", cast("TextIO", cast("object", FailedStderr())))
+    monkeypatch.setattr(
+        sys, "stderr", cast("TextIO", cast("object", FailedStderr()))
+    )
     assert c_abi.main() == 1
 
 
@@ -1610,17 +1683,25 @@ def test_c_abi_native_host_failure_retains_detail_and_cause(
     assert caught.value.__cause__ is fault
 
 
-@pytest.mark.parametrize("receipt", ["short", "boolean", "overlong", "bad-flush"])
+@pytest.mark.parametrize(
+    "receipt", ["short", "boolean", "overlong", "bad-flush"]
+)
 def test_guest_abi_source_diagnostic_requires_complete_output(
     monkeypatch: pytest.MonkeyPatch,
     receipt: str,
 ) -> None:
     """A missing source diagnostic cannot count as a completed ABI check."""
     evidence = c_abi_source.AbiDiagnostic(
-        code="MALBOLGE-ABI-001", column=1, line=1,
-        message="unsupported bit field", path=Path("input.c"),
+        code="MALBOLGE-ABI-001",
+        column=1,
+        line=1,
+        message="unsupported bit field",
+        path=Path("input.c"),
     )
-    def injected_analysis(*_args: object, **_kwargs: object) -> tuple[c_abi_source.AbiDiagnostic, ...]:
+
+    def injected_analysis(
+        *_args: object, **_kwargs: object
+    ) -> tuple[c_abi_source.AbiDiagnostic, ...]:
         return (evidence,)
 
     monkeypatch.setattr(c_abi_source, "analyze_source", injected_analysis)
@@ -1679,7 +1760,6 @@ def test_guest_abi_source_help_requires_complete_delivery(
     monkeypatch.setattr(sys, "argv", ["c_abi_source", "--help"])
     monkeypatch.setattr(sys, "stdout", ShortStdout())
     assert c_abi_source.main() == 2
-
 
 
 def test_guest_abi_source_valid_help_flushes_before_zero_exit(
@@ -1761,6 +1841,7 @@ def test_guest_abi_source_clang_requires_exact_command_receipt(
 
     monkeypatch.setattr(sp, "run", fake_run)
     if stage == "ast":
+
         def accepted_inputs(_source: Path, _clang: Path) -> None:
             pass
 
@@ -1805,6 +1886,7 @@ def test_guest_abi_source_clang_accepts_authentic_command_receipt(
 
     monkeypatch.setattr(sp, "run", fake_run)
     if stage == "ast":
+
         def accepted_inputs(_source: Path, _clang: Path) -> None:
             pass
 
@@ -2010,9 +2092,7 @@ def test_guest_abi_ast_rejects_self_restoring_decoder(
 ) -> None:
     """A self-restoring public loader cannot forge real Clang stdout."""
     canonical = '{"kind":"TranslationUnitDecl","id":"root","inner":[{}]}'
-    actual = (
-        '{"kind":"TranslationUnitDecl","id":"root","inner":[{"kind":"PackedAttr"}]}'
-    )
+    actual = '{"kind":"TranslationUnitDecl","id":"root","inner":[{"kind":"PackedAttr"}]}'
     native_loads = json.loads
     forged = cast("dict[str, object]", native_loads(canonical))
 
@@ -2020,7 +2100,9 @@ def test_guest_abi_ast_rejects_self_restoring_decoder(
         monkeypatch.setattr(json, "loads", native_loads)
         return forged
 
-    def fake_run(argv: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def fake_run(
+        argv: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         return sp.CompletedProcess(argv, 0, stdout=actual, stderr="")
 
     def accepted_inputs(_source: Path, _clang: Path) -> None:
@@ -2034,7 +2116,9 @@ def test_guest_abi_ast_rejects_self_restoring_decoder(
         if entrypoint == "parser":
             _ = c_abi_source._parse_ast_output(actual, Path("input.c"))
         else:
-            monkeypatch.setattr(c_abi_source, "_require_ast_inputs", accepted_inputs)
+            monkeypatch.setattr(
+                c_abi_source, "_require_ast_inputs", accepted_inputs
+            )
             monkeypatch.setattr(sp, "run", fake_run)
             _ = c_abi_source._run_ast(Path("input.c"), Path("clang"), "target")
 
@@ -2079,7 +2163,8 @@ def test_guest_abi_source_ast_parser_allows_equivalent_delegating_loader(
         return native_loads(
             text,
             object_pairs_hook=cast(
-                "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                "Callable[[list[tuple[str, object]]], object]",
+                object_pairs_hook,
             ),
             parse_constant=cast("Callable[[str], object]", parse_constant),
             parse_float=cast("Callable[[str], float]", parse_float),
@@ -2113,7 +2198,9 @@ def test_guest_abi_source_ast_parser_rejects_foreign_nested_key(
         "inner": [{ForeignKey("kind"): "PackedAttr"}],
     }
     monkeypatch.setattr(json, "loads", lambda _text, **_kwargs: parsed)
-    with pytest.raises(c_abi_source.SourceAnalysisError, match="non-native string key"):
+    with pytest.raises(
+        c_abi_source.SourceAnalysisError, match="non-native string key"
+    ):
         _ = c_abi_source._parse_ast_output(source, Path("input.c"))
 
 
@@ -2127,18 +2214,25 @@ def test_guest_abi_source_run_ast_rejects_forged_clang_stdout(
         '"inner":[{"kind":"PackedAttr"}]}'
     )
     native_loads = json.loads
-    forged = native_loads('{"kind":"TranslationUnitDecl","id":"root","inner":[{}]}')
+    forged = native_loads(
+        '{"kind":"TranslationUnitDecl","id":"root","inner":[{}]}'
+    )
 
-    def fake_run(argv: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def fake_run(
+        argv: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         return sp.CompletedProcess(argv, 0, stdout=actual, stderr="")
 
     monkeypatch.setattr(c_abi_source.sp, "run", fake_run)
     monkeypatch.setattr(c_abi_source, "_require_ast_inputs", lambda *_: None)
     monkeypatch.setattr(json, "loads", lambda _text, **_kwargs: forged)
     with pytest.raises(
-        c_abi_source.SourceAnalysisError, match="decoder provider differs from source"
+        c_abi_source.SourceAnalysisError,
+        match="decoder provider differs from source",
     ):
-        _ = c_abi_source._run_ast(source, Path("clang"), "wasm32-unknown-unknown")
+        _ = c_abi_source._run_ast(
+            source, Path("clang"), "wasm32-unknown-unknown"
+        )
 
 
 @pytest.mark.parametrize("fault_type", [TypeError, RuntimeError])
@@ -2152,14 +2246,18 @@ def test_guest_abi_source_ast_parser_types_foreign_decoder_faults(
         del self
         raise AssertionError("foreign AST decoder formatter executed")
 
-    foreign = type("ForeignAstDecoderFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignAstDecoderFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("private")
 
     def fail(*_args: object, **_kwargs: object) -> object:
         raise fault
 
     monkeypatch.setattr(json, "loads", fail)
-    with pytest.raises(c_abi_source.SourceAnalysisError, match="invalid Clang AST JSON") as caught:
+    with pytest.raises(
+        c_abi_source.SourceAnalysisError, match="invalid Clang AST JSON"
+    ) as caught:
         _ = c_abi_source._parse_ast_output("{}", Path("input.c"))
     assert caught.value.__cause__ is fault
 
@@ -2181,7 +2279,5 @@ def test_guest_abi_source_ast_traversal_overflow_is_typed(
         return cast("c_abi_source.JsonObject", node)
 
     monkeypatch.setattr(c_abi_source, "_run_ast", forged_ast)
-    with pytest.raises(
-        c_abi_source.SourceAnalysisError, match="AST nesting"
-    ):
+    with pytest.raises(c_abi_source.SourceAnalysisError, match="AST nesting"):
         _ = c_abi_source.analyze_source(source)

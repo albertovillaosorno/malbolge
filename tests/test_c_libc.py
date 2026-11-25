@@ -79,7 +79,9 @@ HARNESS = ROOT / "tests/tidy/libc/guest_libc_harness.c"
 CLANG = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 LLD_LINK = ROOT / ".dependencies/llvm/22.1.8/bin/lld-link.exe"
 LLVM_NM = ROOT / ".dependencies/llvm/22.1.8/bin/llvm-nm.exe"
-VALIDATOR = ROOT / "src/automation/repository/composition/scripts/validate/main.py"
+VALIDATOR = (
+    ROOT / "src/automation/repository/composition/scripts/validate/main.py"
+)
 WINDOWS_OS_NAME = "nt"
 LOADER_SYMLINK = "symlink"
 LOADER_DIRECTORY = "directory"
@@ -96,50 +98,44 @@ WINDOWS_ABI_TARGETS = (
     ("aarch64-pc-windows-msvc", frozenset[str]()),
 )
 WASM_TARGET_MACHINERY = frozenset({"__stack_pointer"})
-EXPECTED_AVAILABLE = frozenset(
-    {
-        "ceil",
-        "cos",
-        "fabs",
-        "floor",
-        "memcmp",
-        "memcpy",
-        "memmove",
-        "memset",
-        "strcat",
-        "strcmp",
-        "strcpy",
-        "strlen",
-        "strncpy",
-        "sin",
-        "sqrt",
-        "trunc",
-    }
-)
-EXPECTED_UNAVAILABLE = frozenset(
-    {
-        "atan2",
-        "calloc",
-        "free",
-        "getchar",
-        "malloc",
-        "putchar",
-        "realloc",
-        "snprintf",
-        "vsnprintf",
-    }
-)
-EXPECTED_FORBIDDEN = frozenset(
-    {
-        "fopen",
-        "getenv",
-        "setlocale",
-        "signal",
-        "system",
-        "time",
-        "tmpfile",
-    }
-)
+EXPECTED_AVAILABLE = frozenset({
+    "ceil",
+    "cos",
+    "fabs",
+    "floor",
+    "memcmp",
+    "memcpy",
+    "memmove",
+    "memset",
+    "strcat",
+    "strcmp",
+    "strcpy",
+    "strlen",
+    "strncpy",
+    "sin",
+    "sqrt",
+    "trunc",
+})
+EXPECTED_UNAVAILABLE = frozenset({
+    "atan2",
+    "calloc",
+    "free",
+    "getchar",
+    "malloc",
+    "putchar",
+    "realloc",
+    "snprintf",
+    "vsnprintf",
+})
+EXPECTED_FORBIDDEN = frozenset({
+    "fopen",
+    "getenv",
+    "setlocale",
+    "signal",
+    "system",
+    "time",
+    "tmpfile",
+})
 SOURCE_REJECTIONS = (
     (
         "libc_malloc_unavailable.c",
@@ -263,6 +259,7 @@ def test_libc_json_parser_rejects_substituted_native_routine_semantics(
     first["signature"] = "void foreign_libc_implementation(void)"
     # The changed native document is otherwise admissible to schema checks.
     _ = c_libc.validate_document(forged)
+
     def forged_loads(_text: str, **_kwargs: object) -> object:
         return forged
 
@@ -335,10 +332,14 @@ def test_libc_equivalent_json_decoder_does_not_share_mutable_data(
     assert admitted == receipts[0]
     assert admitted is not receipts[0]
     foreign = cast("c_libc.JsonObject", receipts[0])
-    foreign_routines = cast("list[c_libc.JsonValue]", foreign["available_routines"])
+    foreign_routines = cast(
+        "list[c_libc.JsonValue]", foreign["available_routines"]
+    )
     foreign_first = cast("dict[str, c_libc.JsonValue]", foreign_routines[0])
     foreign_first["signature"] = "void forged_libc(void)"
-    retained_routines = cast("list[c_libc.JsonValue]", admitted["available_routines"])
+    retained_routines = cast(
+        "list[c_libc.JsonValue]", admitted["available_routines"]
+    )
     retained_first = cast("dict[str, c_libc.JsonValue]", retained_routines[0])
     assert retained_first["signature"] != foreign_first["signature"]
 
@@ -348,11 +349,14 @@ def test_libc_json_parser_corroborates_syntax_despite_forged_document(
 ) -> None:
     """The source parser must reject invalid source even when a shim lies."""
     forged = _document()
+
     def forged_loads(_text: str, **_kwargs: object) -> object:
         return forged
 
     monkeypatch.setattr(json, "loads", forged_loads)
-    with pytest.raises(c_libc.CLibcValidationError, match="invalid C libc JSON"):
+    with pytest.raises(
+        c_libc.CLibcValidationError, match="invalid C libc JSON"
+    ):
         _ = c_libc.loads_document('{"schema_version": 1,,}')
 
 
@@ -426,7 +430,10 @@ def test_libc_json_parser_allows_equivalent_delegating_decoder(
         )
 
     monkeypatch.setattr(json, "loads", delegated)
-    assert c_libc.loads_document(LIBC_PATH.read_text(encoding="utf-8")) == _document()
+    assert (
+        c_libc.loads_document(LIBC_PATH.read_text(encoding="utf-8"))
+        == _document()
+    )
 
 
 def test_libc_json_parser_rejects_foreign_key_without_equality_hook(
@@ -448,11 +455,14 @@ def test_libc_json_parser_rejects_foreign_key_without_equality_hook(
     failure = cast("dict[str, c_libc.JsonValue]", forged["failure"])
     value = failure.pop("host_library_fallback")
     failure[ForeignKey("host_library_fallback")] = value
+
     def forged_loads(_text: str, **_kwargs: object) -> object:
         return forged
 
     monkeypatch.setattr(json, "loads", forged_loads)
-    with pytest.raises(c_libc.CLibcValidationError, match="non-native string key"):
+    with pytest.raises(
+        c_libc.CLibcValidationError, match="non-native string key"
+    ):
         _ = c_libc.loads_document(LIBC_PATH.read_text(encoding="utf-8"))
 
 
@@ -582,7 +592,9 @@ def test_guest_libc_host_inspection_errors_are_typed(
     original_junction = Path.is_junction
     stat_calls = 0
 
-    def failing_lstat(candidate: Path, *args: object, **kwargs: object) -> object:
+    def failing_lstat(
+        candidate: Path, *args: object, **kwargs: object
+    ) -> object:
         nonlocal stat_calls
         if candidate == path:
             stat_calls += 1
@@ -617,7 +629,9 @@ def test_guest_libc_host_inspection_errors_are_typed(
         monkeypatch.setattr(os, "open", failing_open)
     else:
         monkeypatch.setattr(os, "fstat", failing_fstat)
-    with pytest.raises(c_libc.CLibcValidationError, match="read C libc") as error:
+    with pytest.raises(
+        c_libc.CLibcValidationError, match="read C libc"
+    ) as error:
         _ = c_libc.load_document(path)
     assert type(error.value.__cause__) is fault
 
@@ -667,7 +681,9 @@ def test_guest_libc_fdopen_failure_releases_owned_descriptor(
     assert not leaked
 
 
-def _descriptor_open(descriptor: int, fstat: Callable[[int], os.stat_result]) -> bool:
+def _descriptor_open(
+    descriptor: int, fstat: Callable[[int], os.stat_result]
+) -> bool:
     """Inspect an owned descriptor with the unpatched host stat operation."""
     try:
         _ = fstat(descriptor)
@@ -698,7 +714,9 @@ def test_guest_libc_loader_rejects_same_byte_path_swap_during_read(
         return inspected
 
     monkeypatch.setattr(os, "fstat", replacing_fstat)
-    with pytest.raises(c_libc.CLibcValidationError, match="stable regular file"):
+    with pytest.raises(
+        c_libc.CLibcValidationError, match="stable regular file"
+    ):
         _ = c_libc.load_document(path)
     assert inspections >= 2
 
@@ -726,7 +744,9 @@ def test_guest_libc_loader_rejects_parent_redirection_during_read(
         return inspected
 
     monkeypatch.setattr(os, "fstat", redirecting_fstat)
-    with pytest.raises(c_libc.CLibcValidationError, match="path must not redirect"):
+    with pytest.raises(
+        c_libc.CLibcValidationError, match="path must not redirect"
+    ):
         _ = c_libc.load_document(path)
     assert inspections >= 2
 
@@ -972,12 +992,16 @@ def test_libc_ast_decoder_rejects_self_restoring_forgery(
     if entrypoint == "process":
         monkeypatch.setattr(c_libc_source, "_require_clang", lambda _p: None)
 
-        def run(command: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+        def run(
+            command: list[str], **_kwargs: object
+        ) -> sp.CompletedProcess[str]:
             return sp.CompletedProcess(command, 0, stdout=actual, stderr="")
 
         monkeypatch.setattr(sp, "run", run)
 
-    with pytest.raises(c_libc_source.LibcSourceError, match="JSON decoder differs"):
+    with pytest.raises(
+        c_libc_source.LibcSourceError, match="JSON decoder differs"
+    ):
         if entrypoint == "direct":
             _ = c_libc_source._parse_ast(  # pyright: ignore[reportPrivateUsage]
                 actual, ACCEPTED
@@ -989,7 +1013,9 @@ def test_libc_ast_decoder_rejects_self_restoring_forgery(
 
 
 @pytest.mark.parametrize("entrypoint", ("direct", "process"))
-@pytest.mark.parametrize("providers", ("decoder-only", "joint", "self-restoring"))
+@pytest.mark.parametrize(
+    "providers", ("decoder-only", "joint", "self-restoring")
+)
 def test_libc_ast_public_json_decoder_cannot_erase_clang_calls(
     monkeypatch: pytest.MonkeyPatch,
     entrypoint: str,
@@ -1032,7 +1058,9 @@ def test_libc_ast_public_json_decoder_cannot_erase_clang_calls(
                 return sp.CompletedProcess(command, 0, stdout=source, stderr="")
 
             patch.setattr(sp, "run", native_run)
-        with pytest.raises(c_libc_source.LibcSourceError, match="JSON decoder differs"):
+        with pytest.raises(
+            c_libc_source.LibcSourceError, match="JSON decoder differs"
+        ):
             if entrypoint == "direct":
                 _ = c_libc_source._parse_ast(  # pyright: ignore[reportPrivateUsage]
                     source, ACCEPTED
@@ -1075,7 +1103,9 @@ def test_libc_ast_source_equivalent_public_json_decoder_is_admitted(
     native_decoder = json.JSONDecoder
 
     class DelegatingDecoder:
-        def __init__(self, *, object_pairs_hook: object, parse_constant: object) -> None:
+        def __init__(
+            self, *, object_pairs_hook: object, parse_constant: object
+        ) -> None:
             self.decoder = native_decoder(
                 object_pairs_hook=cast(
                     "Callable[[list[tuple[str, object]]], object]",
@@ -1103,13 +1133,16 @@ def test_libc_ast_decoder_equivalent_adapter_cannot_mutate_returned_root(
     native = json.loads
     captured: list[object] = []
 
-    def delegated(text: str, *, object_pairs_hook: object, parse_constant: object) -> object:
+    def delegated(
+        text: str, *, object_pairs_hook: object, parse_constant: object
+    ) -> object:
         parsed = cast(
             "object",
             native(
                 text,
                 object_pairs_hook=cast(
-                    "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                    "Callable[[list[tuple[str, object]]], object]",
+                    object_pairs_hook,
                 ),
                 parse_constant=cast("Callable[[str], object]", parse_constant),
             ),
@@ -1223,7 +1256,8 @@ def test_libc_clang_ast_foreign_nested_key_never_runs_equality(
 
 @pytest.mark.parametrize("stage", ["public", "corroboration"])
 @pytest.mark.parametrize(
-    "fault_type", [TypeError, AttributeError, IndexError, OverflowError, RuntimeError]
+    "fault_type",
+    [TypeError, AttributeError, IndexError, OverflowError, RuntimeError],
 )
 def test_libc_clang_ast_unexpected_decoder_faults_stay_typed(
     monkeypatch: pytest.MonkeyPatch,
@@ -1253,7 +1287,9 @@ def test_libc_clang_ast_unexpected_decoder_faults_stay_typed(
                         "Callable[[list[tuple[str, object]]], object]",
                         object_pairs_hook,
                     ),
-                    parse_constant=cast("Callable[[str], object]", parse_constant),
+                    parse_constant=cast(
+                        "Callable[[str], object]", parse_constant
+                    ),
                 ),
             )
 
@@ -1265,7 +1301,9 @@ def test_libc_clang_ast_unexpected_decoder_faults_stay_typed(
                 raise failure
 
         monkeypatch.setattr(json, "loads", delegated)
-        monkeypatch.setattr(c_libc_source, "_NATIVE_AST_JSON_DECODER", FailingDecoder)
+        monkeypatch.setattr(
+            c_libc_source, "_NATIVE_AST_JSON_DECODER", FailingDecoder
+        )
     with pytest.raises(
         c_libc_source.LibcSourceError, match="invalid Clang AST JSON"
     ) as caught:
@@ -1306,7 +1344,10 @@ def test_libc_clang_ast_empty_receipt_cannot_admit_forbidden_calls(
 ) -> None:
     """A zero-exit process returning {} is not evidence of a clean C source."""
     monkeypatch.setattr(c_libc_source, "_require_clang", lambda _: None)
-    def empty_ast(command: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+
+    def empty_ast(
+        command: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         return sp.CompletedProcess(command, 0, stdout="{}", stderr="")
 
     monkeypatch.setattr(sp, "run", empty_ast)
@@ -1582,7 +1623,9 @@ def test_libc_macro_expansion_rejects_forbidden_call_at_invocation(
     _require_clang()
     source = tmp_path / "macro-system.c"
     if header_contents is not None:
-        _ = (tmp_path / "macro-system.h").write_text(header_contents, encoding="utf-8")
+        _ = (tmp_path / "macro-system.h").write_text(
+            header_contents, encoding="utf-8"
+        )
     text = (
         "extern int system(const char *command);\n"
         + macro
@@ -1732,7 +1775,9 @@ def _undefined_symbols(object_file: Path) -> frozenset[str]:
     completed = _run([str(LLVM_NM), "-u", str(object_file)], ROOT)
     assert completed.returncode == 0, completed.stderr
     return frozenset(
-        line.split()[-1] for line in completed.stdout.splitlines() if line.split()
+        line.split()[-1]
+        for line in completed.stdout.splitlines()
+        if line.split()
     )
 
 
@@ -1976,7 +2021,9 @@ def test_libc_source_native_open_descriptor_rejects_foreign_receipts(
         return original_open(path, flags)
 
     monkeypatch.setattr(os, "open", forged_open)
-    with pytest.raises(c_libc_source.LibcSourceError, match="native descriptor"):
+    with pytest.raises(
+        c_libc_source.LibcSourceError, match="native descriptor"
+    ):
         _ = c_libc_source._source_snapshot(source)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -2000,7 +2047,9 @@ class _LibcSourceForgedStream:
     def fileno(self) -> int:
         return cast(
             "int",
-            self.descriptor if self.descriptor is not None else self.stream.fileno(),
+            self.descriptor
+            if self.descriptor is not None
+            else self.stream.fileno(),
         )
 
     def read(self) -> bytes:
@@ -2070,7 +2119,9 @@ def test_libc_source_rejects_native_stream_of_duplicate_fd(
 
     monkeypatch.setattr(os, "fdopen", fake_fdopen)
     try:
-        with pytest.raises(c_libc_source.LibcSourceError, match="native stream"):
+        with pytest.raises(
+            c_libc_source.LibcSourceError, match="native stream"
+        ):
             _ = c_libc_source._source_snapshot(path)  # pyright: ignore[reportPrivateUsage]
         with pytest.raises(OSError):
             _ = os.fstat(originals[0])
@@ -2110,12 +2161,15 @@ def test_libc_source_native_stream_bytes_reject_foreign_receipts(
         stream = cast("BinaryIO", original_fdopen(os.dup(fd), mode))
         borrowed.append(stream)
         return cast(
-            "BinaryIO", cast("object", _LibcSourceForgedStream(stream, payloads[kind]))
+            "BinaryIO",
+            cast("object", _LibcSourceForgedStream(stream, payloads[kind])),
         )
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
     try:
-        with pytest.raises(c_libc_source.LibcSourceError, match="native stream"):
+        with pytest.raises(
+            c_libc_source.LibcSourceError, match="native stream"
+        ):
             _ = c_libc_source._source_snapshot(source)  # pyright: ignore[reportPrivateUsage]
     finally:
         for stream in borrowed:
@@ -2137,12 +2191,15 @@ def test_libc_source_native_stream_descriptor_rejects_foreign_receipts(
         stream = cast("BinaryIO", original_fdopen(os.dup(fd), mode))
         borrowed.append(stream)
         return cast(
-            "BinaryIO", cast("object", _LibcSourceForgedStream(stream, raw, receipt))
+            "BinaryIO",
+            cast("object", _LibcSourceForgedStream(stream, raw, receipt)),
         )
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
     try:
-        with pytest.raises(c_libc_source.LibcSourceError, match="native stream"):
+        with pytest.raises(
+            c_libc_source.LibcSourceError, match="native stream"
+        ):
             _ = c_libc_source._source_snapshot(source)  # pyright: ignore[reportPrivateUsage]
     finally:
         for stream in borrowed:
@@ -2186,7 +2243,9 @@ def test_libc_clang_status_rejects_foreign_boolean_receipts(
 
     class ForeignVerdict:
         def __bool__(self) -> bool:
-            raise AssertionError("foreign Clang status truthiness hook executed")
+            raise AssertionError(
+                "foreign Clang status truthiness hook executed"
+            )
 
     verdict = ForeignVerdict() if type(receipt) is object else receipt
 
@@ -2223,7 +2282,11 @@ def test_libc_stream_descriptor_after_read_requires_native_int(
         @override
         def fileno(self) -> int:
             self.calls += 1
-            return cast("int", receipt) if self.calls == 2 else self.stream.fileno()
+            return (
+                cast("int", receipt)
+                if self.calls == 2
+                else self.stream.fileno()
+            )
 
     def forged_fdopen(fd: int, mode: str) -> BinaryIO:
         stream = cast("BinaryIO", original_fdopen(os.dup(fd), mode))
@@ -2232,7 +2295,9 @@ def test_libc_stream_descriptor_after_read_requires_native_int(
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
     try:
-        with pytest.raises(c_libc_source.LibcSourceError, match="native stream"):
+        with pytest.raises(
+            c_libc_source.LibcSourceError, match="native stream"
+        ):
             _ = c_libc_source._source_snapshot(source)  # pyright: ignore[reportPrivateUsage]
     finally:
         for stream in borrowed:
@@ -2284,7 +2349,8 @@ def test_libc_authority_foreign_stat_receipts_never_execute_hooks(
 
 
 @pytest.mark.parametrize(
-    "phase", ["parent_symlink", "parent_junction", "leaf_symlink", "leaf_junction"]
+    "phase",
+    ["parent_symlink", "parent_junction", "leaf_symlink", "leaf_junction"],
 )
 @pytest.mark.parametrize("receipt", [0, 1, object()])
 def test_libc_authority_foreign_redirect_receipts_rejected(
@@ -2299,7 +2365,9 @@ def test_libc_authority_foreign_redirect_receipts_rejected(
 
     class ForeignVerdict:
         def __bool__(self) -> bool:
-            raise AssertionError("foreign libc redirect truthiness hook executed")
+            raise AssertionError(
+                "foreign libc redirect truthiness hook executed"
+            )
 
     verdict = ForeignVerdict() if type(receipt) is object else receipt
 
@@ -2351,7 +2419,9 @@ def test_libc_authority_foreign_stream_descriptor_rejected_before_stat(
 
     def forged_fdopen(fd: int, mode: str) -> BinaryIO:
         stream = cast("BinaryIO", native_fdopen(fd, mode))
-        return cast("BinaryIO", cast("object", ForgedFileno(stream, b"{}", receipt)))
+        return cast(
+            "BinaryIO", cast("object", ForgedFileno(stream, b"{}", receipt))
+        )
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
     with pytest.raises(c_libc.CLibcValidationError, match="native descriptor"):
@@ -2382,7 +2452,8 @@ def test_libc_authority_cli_does_not_format_foreign_error_subclasses(
 
 
 @pytest.mark.parametrize(
-    "case", ("partial", "foreign-count", "write-fault", "flush-fault", "foreign-flush")
+    "case",
+    ("partial", "foreign-count", "write-fault", "flush-fault", "foreign-flush"),
 )
 def test_libc_authority_cli_requires_delivered_summary(
     monkeypatch: pytest.MonkeyPatch,
@@ -2409,7 +2480,9 @@ def test_libc_authority_cli_requires_delivered_summary(
 
     projection = c_libc.canonical_projection()
     monkeypatch.setattr(c_libc, "canonical_projection", lambda: projection)
-    monkeypatch.setattr(sys, "stdout", cast("TextIO", cast("object", FakeOutput())))
+    monkeypatch.setattr(
+        sys, "stdout", cast("TextIO", cast("object", FakeOutput()))
+    )
     assert c_libc.main() == 1
 
 
@@ -2457,7 +2530,9 @@ def test_libc_authority_cli_failed_stderr_retains_failure(
         raise c_libc.CLibcValidationError("invalid libc")
 
     monkeypatch.setattr(c_libc, "canonical_projection", rejected_contract)
-    monkeypatch.setattr(sys, "stderr", cast("TextIO", cast("object", FailingStderr())))
+    monkeypatch.setattr(
+        sys, "stderr", cast("TextIO", cast("object", FailingStderr()))
+    )
     assert c_libc.main() == 1
 
 
@@ -2510,7 +2585,9 @@ def test_libc_authority_stream_descriptor_must_match_owned_open(
 
     def forged_fdopen(fd: int, mode: str) -> BinaryIO:
         wrapped = cast("BinaryIO", native_fdopen(fd, mode))
-        return cast("BinaryIO", cast("object", SwappedDescriptorStream(wrapped)))
+        return cast(
+            "BinaryIO", cast("object", SwappedDescriptorStream(wrapped))
+        )
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
     with pytest.raises(c_libc.CLibcValidationError, match="stream descriptor"):
@@ -2531,7 +2608,9 @@ def test_libc_authority_does_not_format_foreign_utf8_decoder_error(
 
     class ForeignBytes(bytes):
         @override
-        def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        def decode(
+            self, encoding: str = "utf-8", errors: str = "strict"
+        ) -> str:
             del encoding, errors
             raise fault
 
