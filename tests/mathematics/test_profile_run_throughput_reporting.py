@@ -60,30 +60,29 @@ class _SyntheticPlan:
     resources: _SyntheticResources = _SyntheticResources()
 
 
+class _SyntheticAdapter:
+    def __init__(self, _geometry: object) -> None:
+        pass
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, _type: object, _error: object, _trace: object) -> None:
+        pass
+
+    def capability(self) -> AcceleratorCapability:
+        return AcceleratorCapability(
+            backend_id="cuda-synthetic",
+            device_arch="sm-test",
+            device_name="synthetic-device",
+        )
+
+    def plan(self, _requests: object) -> _SyntheticPlan:
+        return _SyntheticPlan()
+
+
 def _synthetic_profile_run(monkeypatch: pytest.MonkeyPatch) -> None:
     """Replace CUDA work with synthetic timing and capacity observations."""
-
-    class SyntheticAdapter:
-        def __init__(self, _geometry: object) -> None:
-            pass
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(
-            self, _type: object, _error: object, _trace: object
-        ) -> None:
-            pass
-
-        def capability(self) -> AcceleratorCapability:
-            return AcceleratorCapability(
-                backend_id="cuda-synthetic",
-                device_arch="sm-test",
-                device_name="synthetic-device",
-            )
-
-        def plan(self, _requests: object) -> _SyntheticPlan:
-            return _SyntheticPlan()
 
     def synthetic_request() -> object:
         return object()
@@ -104,7 +103,7 @@ def _synthetic_profile_run(monkeypatch: pytest.MonkeyPatch) -> None:
             vm_steps_per_second_at_median=throughput * workload.STEP_BUDGET,
         )
 
-    monkeypatch.setattr(run, "CudaProfileRunAdapter", SyntheticAdapter)
+    monkeypatch.setattr(run, "CudaProfileRunAdapter", _SyntheticAdapter)
     monkeypatch.setattr(run, "profile_noop_request", synthetic_request)
     monkeypatch.setattr(run, "_measure", synthetic_measure)
 
@@ -130,10 +129,13 @@ def test_throughput_report_rejects_forged_resource_and_sample_rows(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in {"encoder", "joint"}:
-            patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in {"writer", "joint"}:
-            patch.setattr(json, "dumps", forged_writer)
+        replacements = {
+            "writer": (("dumps", forged_writer),),
+            "encoder": (("JSONEncoder", ForgedEncoder),),
+            "joint": (("JSONEncoder", ForgedEncoder), ("dumps", forged_writer)),
+        }
+        for name, replacement in replacements[provider]:
+            patch.setattr(json, name, replacement)
         with pytest.raises(
             ValueError, match="profile run JSON writer differs from source"
         ):

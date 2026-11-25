@@ -64,30 +64,29 @@ class _SyntheticPlan:
     resources: _SyntheticResources = _SyntheticResources()
 
 
+class _SyntheticAdapter:
+    def __init__(self) -> None:
+        pass
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, _type: object, _error: object, _trace: object) -> None:
+        pass
+
+    def capability(self) -> AcceleratorCapability:
+        return AcceleratorCapability(
+            backend_id="cuda-synthetic",
+            device_arch="sm-test",
+            device_name="synthetic-device",
+        )
+
+    def plan(self, _requests: object) -> _SyntheticPlan:
+        return _SyntheticPlan()
+
+
 def _synthetic_classic_run(monkeypatch: pytest.MonkeyPatch) -> None:
     """Publish both benchmark reports using no-CUDA synthetic observations."""
-
-    class SyntheticAdapter:
-        def __init__(self) -> None:
-            pass
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(
-            self, _type: object, _error: object, _trace: object
-        ) -> None:
-            pass
-
-        def capability(self) -> AcceleratorCapability:
-            return AcceleratorCapability(
-                backend_id="cuda-synthetic",
-                device_arch="sm-test",
-                device_name="synthetic-device",
-            )
-
-        def plan(self, _requests: object) -> _SyntheticPlan:
-            return _SyntheticPlan()
 
     def synthetic_request() -> object:
         return object()
@@ -136,8 +135,8 @@ def _synthetic_classic_run(monkeypatch: pytest.MonkeyPatch) -> None:
         )
         return summary, (observation,) * phase.SAMPLE_COUNT
 
-    monkeypatch.setattr(throughput, "CudaClassicRunAdapter", SyntheticAdapter)
-    monkeypatch.setattr(phase, "CudaClassicRunAdapter", SyntheticAdapter)
+    monkeypatch.setattr(throughput, "CudaClassicRunAdapter", _SyntheticAdapter)
+    monkeypatch.setattr(phase, "CudaClassicRunAdapter", _SyntheticAdapter)
     monkeypatch.setattr(throughput, "classic_noop_request", synthetic_request)
     monkeypatch.setattr(phase, "classic_noop_request", synthetic_request)
     monkeypatch.setattr(throughput, "_measure", synthetic_timing)
@@ -171,10 +170,13 @@ def test_classic_report_rejects_forged_device_and_timing_rows(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in {"encoder", "joint"}:
-            patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in {"writer", "joint"}:
-            patch.setattr(json, "dumps", forged_writer)
+        replacements = {
+            "writer": (("dumps", forged_writer),),
+            "encoder": (("JSONEncoder", ForgedEncoder),),
+            "joint": (("JSONEncoder", ForgedEncoder), ("dumps", forged_writer)),
+        }
+        for name, replacement in replacements[provider]:
+            patch.setattr(json, name, replacement)
         with pytest.raises(
             ValueError, match=r"classic .* JSON writer differs from source"
         ):

@@ -57,33 +57,35 @@ class _SyntheticWorkload:
     verifier: object = object()
 
 
+class _SyntheticPrimitive:
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, _type: object, _error: object, _trace: object) -> None:
+        pass
+
+    def capability(self) -> AcceleratorCapability:
+        return AcceleratorCapability(
+            backend_id="cuda-synthetic",
+            device_arch="sm-test",
+            device_name="synthetic-device",
+        )
+
+
+def _synthetic_workload() -> _SyntheticWorkload:
+    return _SyntheticWorkload()
+
+
+def _synthetic_cpu() -> object:
+    return object()
+
+
+def _synthetic_cuda(_primitive: object) -> object:
+    return object()
+
+
 def _synthetic_search_run(monkeypatch: pytest.MonkeyPatch) -> None:
     """Use fixed CPU/CUDA observations without executing real search or CUDA."""
-
-    class SyntheticPrimitive:
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(
-            self, _type: object, _error: object, _trace: object
-        ) -> None:
-            pass
-
-        def capability(self) -> AcceleratorCapability:
-            return AcceleratorCapability(
-                backend_id="cuda-synthetic",
-                device_arch="sm-test",
-                device_name="synthetic-device",
-            )
-
-    def synthetic_workload() -> _SyntheticWorkload:
-        return _SyntheticWorkload()
-
-    def synthetic_cpu() -> object:
-        return object()
-
-    def synthetic_cuda(_primitive: object) -> object:
-        return object()
 
     def synthetic_pair(
         _cpu: object, _cuda: object, _request: object, *, verifier: object
@@ -125,16 +127,16 @@ def _synthetic_search_run(monkeypatch: pytest.MonkeyPatch) -> None:
 
     for module in (throughput, phase):
         monkeypatch.setattr(
-            module, "CudaExactPrimitiveAdapter", SyntheticPrimitive
+            module, "CudaExactPrimitiveAdapter", _SyntheticPrimitive
         )
         monkeypatch.setattr(
-            module, "full_domain_rotate_target_workload", synthetic_workload
+            module, "full_domain_rotate_target_workload", _synthetic_workload
         )
         monkeypatch.setattr(
-            module, "cpu_rotate_target_search_adapter", synthetic_cpu
+            module, "cpu_rotate_target_search_adapter", _synthetic_cpu
         )
         monkeypatch.setattr(
-            module, "rotate_target_search_adapter", synthetic_cuda
+            module, "rotate_target_search_adapter", _synthetic_cuda
         )
     monkeypatch.setattr(throughput, "_measure_pair", synthetic_pair)
     monkeypatch.setattr(phase, "_measure", synthetic_phases)
@@ -167,10 +169,13 @@ def test_search_report_rejects_forged_speedup_phases_and_device(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in {"encoder", "joint"}:
-            patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in {"writer", "joint"}:
-            patch.setattr(json, "dumps", forged_writer)
+        replacements = {
+            "writer": (("dumps", forged_writer),),
+            "encoder": (("JSONEncoder", ForgedEncoder),),
+            "joint": (("JSONEncoder", ForgedEncoder), ("dumps", forged_writer)),
+        }
+        for name, replacement in replacements[provider]:
+            patch.setattr(json, name, replacement)
         with pytest.raises(
             ValueError, match=r"search .* JSON writer differs from source"
         ):

@@ -66,30 +66,29 @@ class _SyntheticPlan:
     resources: _SyntheticResources = _SyntheticResources()
 
 
+class _SyntheticAdapter:
+    def __init__(self, _geometry: object) -> None:
+        pass
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, _type: object, _error: object, _trace: object) -> None:
+        pass
+
+    def capability(self) -> AcceleratorCapability:
+        return AcceleratorCapability(
+            backend_id="cuda-synthetic",
+            device_arch="sm-test",
+            device_name="synthetic-device",
+        )
+
+    def plan(self, _requests: object) -> _SyntheticPlan:
+        return _SyntheticPlan()
+
+
 def _synthetic_profile_phases(monkeypatch: pytest.MonkeyPatch) -> None:
     """Generate canonical full-run and resident snapshot rows without CUDA."""
-
-    class SyntheticAdapter:
-        def __init__(self, _geometry: object) -> None:
-            pass
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(
-            self, _type: object, _error: object, _trace: object
-        ) -> None:
-            pass
-
-        def capability(self) -> AcceleratorCapability:
-            return AcceleratorCapability(
-                backend_id="cuda-synthetic",
-                device_arch="sm-test",
-                device_name="synthetic-device",
-            )
-
-        def plan(self, _requests: object) -> _SyntheticPlan:
-            return _SyntheticPlan()
 
     def synthetic_request() -> object:
         return object()
@@ -153,8 +152,8 @@ def _synthetic_profile_phases(monkeypatch: pytest.MonkeyPatch) -> None:
             total=timing,
         )
 
-    monkeypatch.setattr(phase, "CudaProfileRunAdapter", SyntheticAdapter)
-    monkeypatch.setattr(snapshot, "CudaProfileRunAdapter", SyntheticAdapter)
+    monkeypatch.setattr(phase, "CudaProfileRunAdapter", _SyntheticAdapter)
+    monkeypatch.setattr(snapshot, "CudaProfileRunAdapter", _SyntheticAdapter)
     monkeypatch.setattr(phase, "profile_noop_request", synthetic_request)
     monkeypatch.setattr(snapshot, "profile_noop_request", synthetic_request)
     monkeypatch.setattr(phase, "_measure", run_measure)
@@ -188,10 +187,13 @@ def test_profile_phase_report_rejects_forged_device_timing_and_coverage(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in {"encoder", "joint"}:
-            patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in {"writer", "joint"}:
-            patch.setattr(json, "dumps", forged_writer)
+        replacements = {
+            "writer": (("dumps", forged_writer),),
+            "encoder": (("JSONEncoder", ForgedEncoder),),
+            "joint": (("JSONEncoder", ForgedEncoder), ("dumps", forged_writer)),
+        }
+        for name, replacement in replacements[provider]:
+            patch.setattr(json, name, replacement)
         with pytest.raises(
             ValueError, match=r"profile .* JSON writer differs from source"
         ):

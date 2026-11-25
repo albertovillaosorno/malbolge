@@ -155,27 +155,28 @@ def test_crazy_width_benchmark_rejects_n15() -> None:
         _ = benchmark.profile_width_crazy_geometry(UNREVIEWED_WIDTH)
 
 
+class _SyntheticAdapter:
+    def __init__(self, _geometry: ProfileRunGeometry) -> None:
+        pass
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self, _error_type: object, _error: object, _traceback: object
+    ) -> None:
+        pass
+
+    def capability(self) -> AcceleratorCapability:
+        return AcceleratorCapability(
+            backend_id="cuda-synthetic",
+            device_arch="sm-test",
+            device_name="synthetic-device",
+        )
+
+
 def _synthetic_reporting_run(monkeypatch: pytest.MonkeyPatch) -> None:
     """Run the full report publisher with deterministic no-CUDA samples."""
-
-    class SyntheticAdapter:
-        def __init__(self, _geometry: ProfileRunGeometry) -> None:
-            pass
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(
-            self, _error_type: object, _error: object, _traceback: object
-        ) -> None:
-            pass
-
-        def capability(self) -> AcceleratorCapability:
-            return AcceleratorCapability(
-                backend_id="cuda-synthetic",
-                device_arch="sm-test",
-                device_name="synthetic-device",
-            )
 
     def measure(
         _adapter: object,
@@ -202,7 +203,7 @@ def _synthetic_reporting_run(monkeypatch: pytest.MonkeyPatch) -> None:
             word_trits=geometry.word_trits,
         )
 
-    monkeypatch.setattr(benchmark, "CudaProfileRunAdapter", SyntheticAdapter)
+    monkeypatch.setattr(benchmark, "CudaProfileRunAdapter", _SyntheticAdapter)
 
     def synthetic_request(_word_trits: int) -> object:
         return object()
@@ -240,10 +241,13 @@ def test_crazy_width_report_rejects_forged_timing_and_device(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in {"encoder", "joint"}:
-            patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in {"writer", "joint"}:
-            patch.setattr(json, "dumps", forged_writer)
+        replacements = {
+            "writer": (("dumps", forged_writer),),
+            "encoder": (("JSONEncoder", ForgedEncoder),),
+            "joint": (("JSONEncoder", ForgedEncoder), ("dumps", forged_writer)),
+        }
+        for name, replacement in replacements[provider]:
+            patch.setattr(json, name, replacement)
         with pytest.raises(
             ValueError, match="crazy width JSON writer differs from source"
         ):

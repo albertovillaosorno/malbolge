@@ -53,27 +53,26 @@ from benchmarks.accelerator import profile_workload
 KINDS = ("classic", "profile")
 
 
+class _SyntheticAdapter:
+    def __init__(self, *_args: object) -> None:
+        pass
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, _type: object, _error: object, _trace: object) -> None:
+        pass
+
+    def capability(self) -> AcceleratorCapability:
+        return AcceleratorCapability(
+            backend_id="cuda-synthetic",
+            device_arch="sm-test",
+            device_name="synthetic-device",
+        )
+
+
 def _synthetic_resident_run(monkeypatch: pytest.MonkeyPatch) -> None:
     """Use deterministic resident timing without starting CUDA contexts."""
-
-    class SyntheticAdapter:
-        def __init__(self, *_args: object) -> None:
-            pass
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(
-            self, _type: object, _error: object, _trace: object
-        ) -> None:
-            pass
-
-        def capability(self) -> AcceleratorCapability:
-            return AcceleratorCapability(
-                backend_id="cuda-synthetic",
-                device_arch="sm-test",
-                device_name="synthetic-device",
-            )
 
     def synthetic_request(*, step_budget: int, prepared_steps: int) -> object:
         assert step_budget == classic.SEGMENT_STEPS
@@ -108,8 +107,8 @@ def _synthetic_resident_run(monkeypatch: pytest.MonkeyPatch) -> None:
             vm_steps_per_second=segments * profile.SEGMENT_STEPS,
         )
 
-    monkeypatch.setattr(classic, "CudaClassicRunAdapter", SyntheticAdapter)
-    monkeypatch.setattr(profile, "CudaProfileRunAdapter", SyntheticAdapter)
+    monkeypatch.setattr(classic, "CudaClassicRunAdapter", _SyntheticAdapter)
+    monkeypatch.setattr(profile, "CudaProfileRunAdapter", _SyntheticAdapter)
     monkeypatch.setattr(classic, "classic_noop_request", synthetic_request)
     monkeypatch.setattr(profile, "profile_noop_request", synthetic_request)
     monkeypatch.setattr(classic, "_measure", classic_measure)
@@ -143,10 +142,13 @@ def test_resident_session_report_rejects_forged_timings_and_device(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in {"encoder", "joint"}:
-            patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in {"writer", "joint"}:
-            patch.setattr(json, "dumps", forged_writer)
+        replacements = {
+            "writer": (("dumps", forged_writer),),
+            "encoder": (("JSONEncoder", ForgedEncoder),),
+            "joint": (("JSONEncoder", ForgedEncoder), ("dumps", forged_writer)),
+        }
+        for name, replacement in replacements[provider]:
+            patch.setattr(json, name, replacement)
         with pytest.raises(
             ValueError, match=r"resident .* JSON writer differs from source"
         ):
