@@ -35,9 +35,9 @@
 from __future__ import annotations
 
 import builtins
-import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
+import hashlib
 from types import MemberDescriptorType
 from typing import cast
 
@@ -93,8 +93,7 @@ class AnchorPolicy:
     def __post_init__(self) -> None:
         """Reject unusable anchor parameters.
 
-        Raises:
-            FingerprintPolicyError: A configured integer is not positive.
+        Invalid parameter values raise FingerprintPolicyError.
 
         """
         window_bytes, selection_modulus = _policy_fields(self)
@@ -152,8 +151,7 @@ class StableAnchor:
     def __post_init__(self) -> None:
         """Require one exact SHA-256 digest and non-negative byte offset.
 
-        Raises:
-            FingerprintPolicyError: Digest or offset metadata is invalid.
+        Invalid digest or offset metadata raises FingerprintPolicyError.
 
         """
         digest, offset = _anchor_fields(self)
@@ -267,7 +265,7 @@ _COVERAGE_INIT = cast(
     "Callable[[AnchorCoverage, int, int, float], None]",
     AnchorCoverage.__dict__["__init__"],
 )
-# Native class identities remain authoritative after consumer module alias edits.
+# Native class identities remain authoritative after consumer alias edits.
 _NATIVE_ANCHOR_POLICY = AnchorPolicy
 _NATIVE_STABLE_ANCHOR = StableAnchor
 _NATIVE_ANCHOR_COVERAGE = AnchorCoverage
@@ -282,14 +280,24 @@ def _coverage_fields(coverage: AnchorCoverage) -> tuple[int, int, float]:
 
 
 def _new_anchor(digest: bytes, offset: int) -> StableAnchor:
-    """Construct internal evidence without late class allocation/init hooks."""
+    """Construct evidence without late class allocation or init hooks.
+
+    Returns:
+        The validated native stable anchor.
+
+    """
     anchor = _NATIVE_OBJECT_NEW(_NATIVE_STABLE_ANCHOR)
     _ANCHOR_INIT(anchor, digest, offset)
     return anchor
 
 
 def _new_coverage(matched: int, total: int, ratio: float) -> AnchorCoverage:
-    """Keep computed lineage coverage independent of late class constructors."""
+    """Keep computed lineage coverage independent of late constructors.
+
+    Returns:
+        The validated native anchor coverage.
+
+    """
     coverage = _NATIVE_OBJECT_NEW(_NATIVE_ANCHOR_COVERAGE)
     _COVERAGE_INIT(coverage, matched, total, ratio)
     return coverage
@@ -376,11 +384,10 @@ def stable_anchors(
     and final digest. If no window is selected, the minimum rolling-hash window
     becomes a deterministic fallback.
 
+    Invalid input bytes or policy metadata raise FingerprintPolicyError.
+
     Returns:
         Unique selected SHA-256 digests ordered by authoring offset.
-
-    Raises:
-        FingerprintPolicyError: Input bytes or policy metadata is invalid.
 
     """
     if _NATIVE_TYPE(data) is not _NATIVE_BYTES:
@@ -417,11 +424,10 @@ def anchor_coverage(
 ) -> AnchorCoverage:
     """Measure how many unique reference anchor digests survive in a candidate.
 
+    Anchor collections containing foreign records raise FingerprintPolicyError.
+
     Returns:
         Matched count, reference count, and matched/reference ratio.
-
-    Raises:
-        FingerprintPolicyError: Anchor collections contain foreign records.
 
     """
     reference_type = _NATIVE_TYPE(reference)

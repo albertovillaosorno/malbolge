@@ -39,11 +39,14 @@ import builtins
 import ctypes
 import errno
 import os
+from pathlib import Path
+from pathlib import PurePath
 import stat
 import sys
-from pathlib import Path, PurePath
 from types import MemberDescriptorType
-from typing import Final, Protocol, cast
+from typing import Final
+from typing import Protocol
+from typing import cast
 
 _WINDOWS_OS_NAME: Final = "nt"
 _LINUX_PLATFORM: Final = "linux"
@@ -180,7 +183,12 @@ class _RenameAt2(Protocol):
 
 
 def _native_posix_path_string(path: Path) -> str:
-    """Normalize original POSIX raw parts without mutable os.fspath hooks."""
+    """Normalize original POSIX raw parts without mutable os.fspath hooks.
+
+    Returns:
+        The normalized native POSIX path spelling.
+
+    """
     parts = _NATIVE_PATH_RAW_SLOT.__get__(path, PurePath)
     if _NATIVE_TYPE(parts) is not _NATIVE_LIST_TYPE:
         raise _NATIVE_OS_ERROR(
@@ -210,7 +218,12 @@ def _native_posix_path_string(path: Path) -> str:
 
 
 def _native_path_string(path: Path) -> str:
-    """Read a native Path spelling without late Python class or os path hooks."""
+    """Read a native Path spelling without late class or os path hooks.
+
+    Returns:
+        The native path spelling.
+
+    """
     if _NATIVE_ANY(
         path_class.__dict__.get(name) is not original
         for path_class, hooks in _NATIVE_PATH_CLASS_HOOKS
@@ -378,8 +391,10 @@ def _require_fs_encodable_path(path: Path) -> None:
 def _require_staging_directory(staging: Path) -> tuple[int, int]:
     """Reject non-directory payloads before a no-replace filesystem rename.
 
-    Raises:
-        OSError: Staging is missing or not a real directory.
+    Missing or non-directory staging raises OSError.
+
+    Returns:
+        The native device and inode identifiers of the staging directory.
 
     """
     try:
@@ -514,9 +529,8 @@ def publish_directory_no_replace(
 ) -> None:
     """Atomically publish one directory without replacing an existing target.
 
-    Raises:
-        OSError: The target exists or atomic no-replace publication is
-            unavailable.
+    An existing target or unavailable atomic no-replace operation raises
+    OSError.
 
     """
     staging, destination, os_name, platform, identity = (
