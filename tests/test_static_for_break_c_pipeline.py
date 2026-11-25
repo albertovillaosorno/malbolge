@@ -106,7 +106,7 @@ def guest_or_explicit_eof_refusal(
     # allowing any compiler success. A byte-only backend's apparent success
     # on full input streams is insufficient to publish an executable.
     vectors = (b"", b"\x00", b"\xff", b"\x00\x80")
-    clang = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+    clang = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = str(ROOT / ".dependencies/llvm/22.1.8/lib")
     with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:

@@ -115,7 +115,7 @@ CASES = (
 )
 NATIVE_TOOL_ROOT = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin"
 FRONTEND = NATIVE_TOOL_ROOT / "malbolge-c-frontend"
-CLANG = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"

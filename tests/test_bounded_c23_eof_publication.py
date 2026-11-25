@@ -43,7 +43,7 @@ STRIDE_SOURCE: Final = (
     ROOT / "tests/compiler/c-frontend/accepted/unsigned_stride_conditional_live_input.c"
 )
 DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
 )

@@ -45,7 +45,7 @@ SHA256: Final = "5b394b2594d443796dbe4469b7e5b9e7a4561678349b9b961cfc3459c6fbc90
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
 )
-CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 ADAPTER: Final = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
 DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"

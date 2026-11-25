@@ -84,7 +84,7 @@ class UnsignedCharCastCPipelineTests(unittest.TestCase):
             )
             # Native C23 establishes EOF=0xff at -O0 and -O2 independently
             # of whether the guest compiler can publish this source yet.
-            clang = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+            clang = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
             entry = root / "entry.c"
             entry.write_text(
                 '#include "cast.c"\nint main(void) { stream(); return 0; }\n',

@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from subprocess import CompletedProcess
 
 ROOT: Final = Path(__file__).resolve().parents[1]
-CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 LLVM_LIB: Final = ROOT / ".dependencies/llvm/22.1.8/lib"
 UNSIGNED_SOURCE: Final = r"""
 #include <stdio.h>

@@ -59,7 +59,7 @@ FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
 )
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
-CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 VECTORS: Final = (b"", b"\x00", b"\xff", b"\x00\x80\xff")
 
 

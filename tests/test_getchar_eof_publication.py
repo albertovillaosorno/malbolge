@@ -37,7 +37,7 @@ from typing import Final, final
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
 )

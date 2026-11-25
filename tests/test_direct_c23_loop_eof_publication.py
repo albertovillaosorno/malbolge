@@ -37,7 +37,7 @@ from typing import Final, final
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 SOURCE: Final = ROOT / "tests/compiler/c-frontend/accepted/input_unsigned_loop.c"
-CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
 SAMPLES: Final = (b"", b"A", b"\x00\xff", b"\x05\x80\xff", b"\x00\xff\x80A")

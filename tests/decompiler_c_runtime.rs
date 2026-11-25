@@ -381,7 +381,7 @@ fn compile_generated_program(
     fs::write(&c_path, c_source).map_err(|error| error.to_string())?;
     let executable = directory.join("generated-runner");
     let clang = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(".dependencies/llvm/22.1.8/bin/clang");
+        .join(".dependencies/llvm/22.1.8/jig-bin/clang.bin");
     let compiled = Command::new(&clang)
         .args(["-std=c23", "-Wall", "-Wextra", "-Werror"])
         .arg(&c_path)

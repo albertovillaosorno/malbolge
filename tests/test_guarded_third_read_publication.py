@@ -43,7 +43,7 @@ NORMALIZED: Final = (
     ROOT / "tests/compiler/c-frontend/golden/guarded_third_read_current.json"
 )
 SOURCE_SHA: Final = "65c93f567b3460dfaa2588a1a4355312abfc469fa519b1d3bc697319a26ecd14"
-CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
 )

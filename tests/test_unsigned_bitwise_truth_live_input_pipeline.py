@@ -43,7 +43,7 @@ SOURCE = ROOT / "tests/compiler/c-frontend/accepted/unsigned_bitwise_truth_live_
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
-CLANG = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 RUST_BIN = ROOT / ".cache/rust/target/debug"
 
 

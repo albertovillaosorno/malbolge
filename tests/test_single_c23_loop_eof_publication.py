@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Final, final
 
 ROOT: Final = Path(__file__).resolve().parents[1]
-CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
 SOURCE: Final = """#include <stdio.h>
