@@ -49,7 +49,16 @@ from contextlib import suppress
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO, Never, Self, TextIO, cast, final, override
+from typing import (
+    TYPE_CHECKING,
+    BinaryIO,
+    Never,
+    Self,
+    TextIO,
+    cast,
+    final,
+    override,
+)
 
 import pytest
 import tomllib
@@ -82,8 +91,8 @@ RUST_LINTS_CHANNEL = "1.97.1"
 RUST_NIGHTLY_CHANNEL = "nightly-2026-07-14"
 RUST_CARGO_BYTES = b"cargo-1.98.1"
 RUST_LINUX_CARGO_WRAPPER_BYTES = (
-    '#!/bin/sh\n'
-    'tool_dir=${0%/*}\n'
+    "#!/bin/sh\n"
+    "tool_dir=${0%/*}\n"
     'export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$tool_dir/cc"\n'
     'exec "$tool_dir/cargo" "$@"\n'
 ).encode("ascii")
@@ -307,7 +316,7 @@ def test_bootstrap_toml_rejects_malformed_source_with_forged_decoder(
     version_dir = tmp_path / ".jig/settings"
     version_dir.mkdir(parents=True)
     _ = (version_dir / "versions.toml").write_text(
-        '[authority.git]\ncurrent = ,\n', encoding="utf-8"
+        "[authority.git]\ncurrent = ,\n", encoding="utf-8"
     )
 
     def fabricated(_text: str) -> object:
@@ -355,7 +364,9 @@ def test_checkout_bootstrap_json_reference_rejects_forged_selection(
 ) -> None:
     """Public JSONDecoder must not change bootstrap manifest index bytes."""
     path = tmp_path / "authority.json"
-    _ = path.write_text('{"nested":{"manifest":"source.json"}}', encoding="utf-8")
+    _ = path.write_text(
+        '{"nested":{"manifest":"source.json"}}', encoding="utf-8"
+    )
     forged: dict[str, object] = {"nested": {"manifest": "foreign.json"}}
     native_decoder = json.JSONDecoder
 
@@ -375,7 +386,8 @@ def test_checkout_bootstrap_json_reference_rejects_forged_selection(
         if providers == "joint":
             patch.setattr(json, "loads", forged_loads)
         with pytest.raises(
-            project.InitializationError, match="JSON decoder differs from source"
+            project.InitializationError,
+            match="JSON decoder differs from source",
         ):
             _ = project._json_document(  # pyright: ignore[reportPrivateUsage]
                 path, "test authority"
@@ -394,13 +406,17 @@ def test_bootstrap_decoder_rejects_self_restoring_forgery(
         forged: dict[str, object] = {"nested": {"value": "foreign"}}
         with monkeypatch.context() as context:
 
-            def restore_json(_text: str, *, object_pairs_hook: object) -> object:
+            def restore_json(
+                _text: str, *, object_pairs_hook: object
+            ) -> object:
                 del object_pairs_hook
                 context.setattr(json, "loads", native)
                 return forged
 
             context.setattr(json, "loads", restore_json)
-            with pytest.raises(project.InitializationError, match="JSON decoder differs"):
+            with pytest.raises(
+                project.InitializationError, match="JSON decoder differs"
+            ):
                 _ = project._json_document(path, "test authority")  # pyright: ignore[reportPrivateUsage]
     else:
         path = tmp_path / "authority.toml"
@@ -414,7 +430,9 @@ def test_bootstrap_decoder_rejects_self_restoring_forgery(
                 return forged
 
             context.setattr(tomllib, "loads", restore_toml)
-            with pytest.raises(project.InitializationError, match="TOML decoder differs"):
+            with pytest.raises(
+                project.InitializationError, match="TOML decoder differs"
+            ):
                 _ = project._toml_document(path, "test authority")  # pyright: ignore[reportPrivateUsage]
 
 
@@ -489,9 +507,9 @@ def test_bootstrap_source_equivalent_decoder_wrapper_is_compatible(
             )
 
         monkeypatch.setattr(json, "loads", delegated_json)
-        assert project.cuda_toolchain_manifest_path(tmp_path, WINDOWS_PLATFORM) == (
-            index.parent / "toolchain.json"
-        )
+        assert project.cuda_toolchain_manifest_path(
+            tmp_path, WINDOWS_PLATFORM
+        ) == (index.parent / "toolchain.json")
     else:
         version_dir = tmp_path / ".jig/settings"
         version_dir.mkdir(parents=True)
@@ -544,7 +562,9 @@ def _write_rust_lints_authority(
     settings = root / ".jig/settings"
     settings.mkdir(parents=True, exist_ok=True)
     path = settings / "versions.toml"
-    contents = f'[authority.rustc-lints]\ncurrent = "{current}"\nstable = "{stable}"\n'
+    contents = (
+        f'[authority.rustc-lints]\ncurrent = "{current}"\nstable = "{stable}"\n'
+    )
     _ = path.write_text(contents, encoding="utf-8", newline="\n")
     return path
 
@@ -739,7 +759,9 @@ def test_uv_manifest_rejects_nonnative_read_bytes(
     def fake_open(descriptor: int) -> ProxyStream:
         return ProxyStream(descriptor)
 
-    monkeypatch.setattr(python_validation, "_open_owned_binary_stream", fake_open)
+    monkeypatch.setattr(
+        python_validation, "_open_owned_binary_stream", fake_open
+    )
     with pytest.raises(python_validation.ProvisionError, match="native bytes"):
         _ = python_validation.uv_artifact(WINDOWS_PLATFORM, manifest)
 
@@ -1076,7 +1098,9 @@ def test_uv_download_bounds_response_body_before_hashing(
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     if oversized:
-        with pytest.raises(python_validation.ProvisionError, match="byte limit"):
+        with pytest.raises(
+            python_validation.ProvisionError, match="byte limit"
+        ):
             _ = python_validation._download_uv_archive(artifact)
     else:
         assert python_validation._download_uv_archive(artifact) == payload
@@ -1175,7 +1199,8 @@ def test_uv_download_normalizes_host_faults_without_foreign_formatting(
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(
-        python_validation.ProvisionError, match="cannot download pinned uv artifact"
+        python_validation.ProvisionError,
+        match="cannot download pinned uv artifact",
     ) as raised:
         _ = python_validation._download_uv_archive(artifact)
     assert raised.value.__cause__ is failure
@@ -1191,14 +1216,14 @@ def test_uv_selected_executable_has_bounded_uncompressed_size(
 ) -> None:
     """An authenticated compressed archive cannot expand without a bound."""
     limit = 8
-    monkeypatch.setattr(
-        python_validation, "MAX_UV_BINARY_BYTES", limit
-    )
+    monkeypatch.setattr(python_validation, "MAX_UV_BINARY_BYTES", limit)
     member_name = "uv"
     payload = b"0123456789" if oversized else b"native"
     content = io.BytesIO()
     if archive_kind == "zip":
-        with zipfile.ZipFile(content, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        with zipfile.ZipFile(
+            content, "w", compression=zipfile.ZIP_DEFLATED
+        ) as z:
             z.writestr(member_name, payload)
         artifact = replace(
             python_validation.uv_artifact(WINDOWS_PLATFORM),
@@ -1214,10 +1239,15 @@ def test_uv_selected_executable_has_bounded_uncompressed_size(
             member=member_name,
         )
     if oversized:
-        with pytest.raises(python_validation.ProvisionError, match="byte limit"):
+        with pytest.raises(
+            python_validation.ProvisionError, match="byte limit"
+        ):
             _ = python_validation._uv_member_bytes(content.getvalue(), artifact)
     else:
-        assert python_validation._uv_member_bytes(content.getvalue(), artifact) == payload
+        assert (
+            python_validation._uv_member_bytes(content.getvalue(), artifact)
+            == payload
+        )
 
 
 def test_uv_tar_member_rejects_link_to_another_archive_file() -> None:
@@ -1236,7 +1266,9 @@ def test_uv_tar_member_rejects_link_to_another_archive_file() -> None:
         python_validation.uv_artifact(LINUX_PLATFORM), member="uv"
     )
     with pytest.raises(python_validation.ProvisionError, match="not a file"):
-        _ = python_validation._uv_member_bytes(archive_bytes.getvalue(), artifact)
+        _ = python_validation._uv_member_bytes(
+            archive_bytes.getvalue(), artifact
+        )
 
 
 def test_uv_zip_member_rejects_directory_entry() -> None:
@@ -1248,7 +1280,9 @@ def test_uv_zip_member_rejects_directory_entry() -> None:
         python_validation.uv_artifact(WINDOWS_PLATFORM), member="uv/"
     )
     with pytest.raises(python_validation.ProvisionError, match="regular file"):
-        _ = python_validation._uv_member_bytes(archive_bytes.getvalue(), artifact)
+        _ = python_validation._uv_member_bytes(
+            archive_bytes.getvalue(), artifact
+        )
 
 
 def test_uv_member_extraction_does_not_format_host_errors(
@@ -1724,11 +1758,14 @@ def test_optional_project_tool_failure_does_not_format_foreign_exception(
         pass
 
     class ForeignLlvmDevelopment(
-        NoHostFormatting, llvm_development_validation.LlvmDevelopmentProvisionError
+        NoHostFormatting,
+        llvm_development_validation.LlvmDevelopmentProvisionError,
     ):
         pass
 
-    class ForeignCudaProvision(NoHostFormatting, cuda_validation.CudaProvisionError):
+    class ForeignCudaProvision(
+        NoHostFormatting, cuda_validation.CudaProvisionError
+    ):
         pass
 
     if component == "llvm":
@@ -1754,7 +1791,9 @@ def test_optional_project_tool_failure_does_not_format_foreign_exception(
             project.InitializationError, match="pinned LLVM dev unavailable"
         ) as caught:
             project.provision_llvm_development_if_requested(
-                tmp_path, LINUX_PLATFORM, requested=True,
+                tmp_path,
+                LINUX_PLATFORM,
+                requested=True,
                 provisioner=failing_development,
             )
     else:
@@ -1768,7 +1807,10 @@ def test_optional_project_tool_failure_does_not_format_foreign_exception(
             project.InitializationError, match="pinned CUDA unavailable"
         ) as caught:
             project.provision_cuda_if_requested(
-                tmp_path, LINUX_PLATFORM, requested=True, provisioner=failing_cuda
+                tmp_path,
+                LINUX_PLATFORM,
+                requested=True,
+                provisioner=failing_cuda,
             )
     assert caught.value.__cause__ is fault
 
@@ -1780,7 +1822,9 @@ def test_native_exception_detail_ignores_foreign_attribute_hooks() -> None:
         @override
         def __getattribute__(self, name: str) -> object:
             if name == "args":
-                raise AssertionError("foreign exception args getter was invoked")
+                raise AssertionError(
+                    "foreign exception args getter was invoked"
+                )
             return super().__getattribute__(name)
 
         @override
@@ -1808,7 +1852,9 @@ def test_native_exception_detail_bypasses_hostile_metaclass_name_hook(
     class HostileErrorMeta(type):
         def __getattribute__(cls, name: str) -> object:
             if name == "__name__":
-                raise AssertionError("foreign metaclass name getter was invoked")
+                raise AssertionError(
+                    "foreign metaclass name getter was invoked"
+                )
             return super().__getattribute__(name)
 
     class HostFailure(OSError, metaclass=HostileErrorMeta):
@@ -1838,7 +1884,9 @@ def test_initialize_project_provisions_python_at_requested_root(
 
     monkeypatch.setattr(project, "validate_repository", admit_repository)
     monkeypatch.setattr(python_validation, "initialize", capture_python_root)
-    with pytest.raises(project.InitializationError, match="captured requested Python root"):
+    with pytest.raises(
+        project.InitializationError, match="captured requested Python root"
+    ):
         _ = project.initialize_project(tmp_path)
     assert observed == [tmp_path]
 
@@ -1867,7 +1915,9 @@ def test_initialize_project_pins_relative_root_across_callbacks(
         raise project.InitializationError("captured canonical checkout root")
 
     monkeypatch.setattr(project, "validate_repository", admit_repository)
-    monkeypatch.setattr(project, "initialize_local_directories", change_directory)
+    monkeypatch.setattr(
+        project, "initialize_local_directories", change_directory
+    )
     monkeypatch.setattr(python_validation, "validation_layout", capture_layout)
     with pytest.raises(project.InitializationError, match="captured canonical"):
         _ = project.initialize_project(Path("selected"), provision_python=False)
@@ -1900,7 +1950,9 @@ def test_project_report_distinguishes_verified_and_skipped_python(
     def empty_directories(_root: Path) -> tuple[Path, ...]:
         return ()
 
-    def layout_for_root(_root: Path) -> python_validation.ValidationEnvironmentLayout:
+    def layout_for_root(
+        _root: Path,
+    ) -> python_validation.ValidationEnvironmentLayout:
         return layout
 
     def local_platform() -> str:
@@ -1919,11 +1971,15 @@ def test_project_report_distinguishes_verified_and_skipped_python(
         return optional
 
     monkeypatch.setattr(project, "validate_repository", noop_root)
-    monkeypatch.setattr(project, "initialize_local_directories", empty_directories)
+    monkeypatch.setattr(
+        project, "initialize_local_directories", empty_directories
+    )
     monkeypatch.setattr(python_validation, "initialize", provision)
     monkeypatch.setattr(python_validation, "validation_layout", layout_for_root)
     monkeypatch.setattr(project, "host_platform_id", local_platform)
-    monkeypatch.setattr(project, "provision_llvm_development_if_requested", no_optional)
+    monkeypatch.setattr(
+        project, "provision_llvm_development_if_requested", no_optional
+    )
     monkeypatch.setattr(project, "provision_cuda_if_requested", no_optional)
     monkeypatch.setattr(project, "observe_host_git", no_host_git)
     monkeypatch.setattr(project, "import_host_rust_toolchains", no_rust)
@@ -1936,7 +1992,9 @@ def test_project_report_distinguishes_verified_and_skipped_python(
     ):
         monkeypatch.setattr(project, method, missing)
 
-    report = project.initialize_project(tmp_path, provision_python=provision_python)
+    report = project.initialize_project(
+        tmp_path, provision_python=provision_python
+    )
     assert report.python_provisioned is provision_python
     assert observed == ([tmp_path] if provision_python else [])
     python_line = project.render_report(report).splitlines()[1]
@@ -1955,7 +2013,9 @@ def test_python_initializer_routes_layout_to_requested_root(
     created: list[python_validation.ValidationEnvironmentLayout] = []
     verified: list[python_validation.ValidationEnvironmentLayout] = []
 
-    def provision(layout: python_validation.ValidationEnvironmentLayout, *, root: Path) -> None:
+    def provision(
+        layout: python_validation.ValidationEnvironmentLayout, *, root: Path
+    ) -> None:
         assert root == tmp_path
         created.append(layout)
 
@@ -1985,7 +2045,9 @@ def test_python_provisioner_selects_uv_for_requested_root(
 
     monkeypatch.setattr(python_validation, "ensure_uv", capture_uv)
     layout = python_validation.validation_layout(tmp_path)
-    with pytest.raises(python_validation.ProvisionError, match="captured uv root"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="captured uv root"
+    ):
         python_validation._provision(  # pyright: ignore[reportPrivateUsage]
             layout, root=tmp_path
         )
@@ -2022,7 +2084,9 @@ def test_bootstrap_cli_ignores_hostile_exception_metaclass(
     class HostileErrorMeta(type):
         def __getattribute__(cls, name: str) -> object:
             if name == "__name__":
-                raise AssertionError("foreign metaclass name getter was invoked")
+                raise AssertionError(
+                    "foreign metaclass name getter was invoked"
+                )
             return super().__getattribute__(name)
 
     class HostFailure(OSError, metaclass=HostileErrorMeta):
@@ -2071,8 +2135,12 @@ def test_bootstrap_cli_requires_complete_native_stdout_receipt(
     with monkeypatch.context() as isolated:
         isolated.setattr(project, "initialize_project", initialize)
         isolated.setattr(project, "render_report", render)
-        isolated.setattr(project.sys, "stdout", cast("TextIO", cast("object", Output())))
-        isolated.setattr(project.sys, "stderr", cast("TextIO", cast("object", ErrorOutput())))
+        isolated.setattr(
+            project.sys, "stdout", cast("TextIO", cast("object", Output()))
+        )
+        isolated.setattr(
+            project.sys, "stderr", cast("TextIO", cast("object", ErrorOutput()))
+        )
         status = project.main(["--skip-python"])
     assert status == 1
     assert writes == [body]
@@ -2114,8 +2182,12 @@ def test_bootstrap_cli_fails_on_report_delivery_host_fault(
     with monkeypatch.context() as isolated:
         isolated.setattr(project, "initialize_project", initialize)
         isolated.setattr(project, "render_report", lambda _report: "ready\n")
-        isolated.setattr(project.sys, "stdout", cast("TextIO", cast("object", Output())))
-        isolated.setattr(project.sys, "stderr", cast("TextIO", cast("object", ErrorOutput())))
+        isolated.setattr(
+            project.sys, "stdout", cast("TextIO", cast("object", Output()))
+        )
+        isolated.setattr(
+            project.sys, "stderr", cast("TextIO", cast("object", ErrorOutput()))
+        )
         status = project.main(["--skip-python"])
     assert status == 1
     assert errors == ["error: cannot write bootstrap report\n"]
@@ -2143,7 +2215,9 @@ def test_bootstrap_cli_flushes_complete_native_stdout_report(
     with monkeypatch.context() as isolated:
         isolated.setattr(project, "initialize_project", initialize)
         isolated.setattr(project, "render_report", lambda _report: body)
-        isolated.setattr(project.sys, "stdout", cast("TextIO", cast("object", Output())))
+        isolated.setattr(
+            project.sys, "stdout", cast("TextIO", cast("object", Output()))
+        )
         status = project.main(["--skip-python"])
     assert status == 0
     assert writes == [body]
@@ -2441,11 +2515,15 @@ def test_bootstrap_authority_rejects_foreign_parent_lstat(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "lstat", fake_lstat)
-        with pytest.raises(project.InitializationError, match="native|redirect"):
+        with pytest.raises(
+            project.InitializationError, match="native|redirect"
+        ):
             _ = inspect()
 
 
-@pytest.mark.parametrize("authority", ["rust", "cuda-manifest", "cuda-index", "git"])
+@pytest.mark.parametrize(
+    "authority", ["rust", "cuda-manifest", "cuda-index", "git"]
+)
 def test_bootstrap_authority_rejects_external_hardlink(
     tmp_path: Path, authority: str
 ) -> None:
@@ -2477,7 +2555,9 @@ def test_bootstrap_authority_rejects_external_hardlink(
         os.link(selected, outside)
     except (OSError, NotImplementedError) as error:
         pytest.skip(f"hardlinks unavailable: {error}")
-    with pytest.raises(project.InitializationError, match="single-link|hardlink"):
+    with pytest.raises(
+        project.InitializationError, match="single-link|hardlink"
+    ):
         _ = inspect()
     assert outside.read_bytes() == selected.read_bytes()
 
@@ -2502,7 +2582,9 @@ def test_bootstrap_authority_rejects_hardlink_added_after_open(
         return current
 
     monkeypatch.setattr(os, "fstat", add_link_before_final_fstat)
-    with pytest.raises(project.InitializationError, match="single-link|hardlink"):
+    with pytest.raises(
+        project.InitializationError, match="single-link|hardlink"
+    ):
         _ = project.inspect_rust(tmp_path, WINDOWS_PLATFORM)
     assert observed >= 2
     assert outside.read_bytes() == selected.read_bytes()
@@ -2756,11 +2838,15 @@ def test_bootstrap_authority_rejects_forged_host_stream_bytes(
 
     def forged_fdopen(descriptor: int, mode: str) -> object:
         # The wrapper owns its own duplicate; the reader closes only its fd.
-        return ForgedStream(cast("BinaryIO", real_fdopen(os.dup(descriptor), mode)))
+        return ForgedStream(
+            cast("BinaryIO", real_fdopen(os.dup(descriptor), mode))
+        )
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "fdopen", forged_fdopen)
-        with pytest.raises(project.InitializationError, match="native buffered stream"):
+        with pytest.raises(
+            project.InitializationError, match="native buffered stream"
+        ):
             _ = project.inspect_rust(tmp_path, WINDOWS_PLATFORM)
     assert manifest.read_bytes() == corrupted
 
@@ -2800,15 +2886,22 @@ def test_bootstrap_authority_rejects_nonnative_stream_read(
             }[form]()
 
     def replaced_authority_stream(descriptor: int) -> BinaryIO:
-        return cast("BinaryIO", cast("object", ReplacedRead(real_fdopen(descriptor, "rb"))))
+        return cast(
+            "BinaryIO",
+            cast("object", ReplacedRead(real_fdopen(descriptor, "rb"))),
+        )
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(project, "_open_authority_stream", replaced_authority_stream)
+        isolated.setattr(
+            project, "_open_authority_stream", replaced_authority_stream
+        )
         with pytest.raises(project.InitializationError, match="native bytes"):
             _ = project.inspect_rust(tmp_path, WINDOWS_PLATFORM)
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_bootstrap_authority_preserves_stream_read_fault(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2837,10 +2930,18 @@ def test_bootstrap_authority_preserves_stream_read_fault(
             raise fault
 
     def failing_authority_stream(descriptor: int) -> BinaryIO:
-        return cast("BinaryIO", cast("object", FailingRead(cast("BinaryIO", real_fdopen(descriptor, "rb")))))
+        return cast(
+            "BinaryIO",
+            cast(
+                "object",
+                FailingRead(cast("BinaryIO", real_fdopen(descriptor, "rb"))),
+            ),
+        )
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(project, "_open_authority_stream", failing_authority_stream)
+        isolated.setattr(
+            project, "_open_authority_stream", failing_authority_stream
+        )
         with pytest.raises(
             project.InitializationError, match="cannot read bootstrap authority"
         ) as caught:
@@ -2870,7 +2971,9 @@ def test_bootstrap_authority_rejects_foreign_lstat_receipt(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "lstat", forged_lstat)
-        with pytest.raises(project.InitializationError, match="native file status"):
+        with pytest.raises(
+            project.InitializationError, match="native file status"
+        ):
             _ = project.inspect_rust(tmp_path, WINDOWS_PLATFORM)
 
 
@@ -2893,11 +2996,15 @@ def test_bootstrap_authority_rejects_invalid_open_descriptor(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "open", invalid_open)
         isolated.setattr(os, "fdopen", forbidden_fdopen)
-        with pytest.raises(project.InitializationError, match="native descriptor"):
+        with pytest.raises(
+            project.InitializationError, match="native descriptor"
+        ):
             _ = project.inspect_rust(tmp_path, WINDOWS_PLATFORM)
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_bootstrap_authority_preserves_host_open_fault(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3083,7 +3190,13 @@ def test_cuda_manifest_rejects_noncanonical_toolkit_root(
 
 @pytest.mark.parametrize(
     "library",
-    [".", "./lib/libnvrtc.so.13", "lib/./libnvrtc.so.13", "lib//libnvrtc.so.13", "lib/"],
+    [
+        ".",
+        "./lib/libnvrtc.so.13",
+        "lib/./libnvrtc.so.13",
+        "lib//libnvrtc.so.13",
+        "lib/",
+    ],
 )
 def test_cuda_index_rejects_noncanonical_nvrtc_path(
     tmp_path: Path, library: str
@@ -3187,7 +3300,9 @@ def test_cuda_index_rejects_windows_reserved_manifest_name(
     data = json.loads(index.read_text(encoding="utf-8"))
     data["platforms"][LINUX_PLATFORM]["manifest"] = manifest_name
     _ = index.write_text(json.dumps(data), encoding="utf-8")
-    with pytest.raises(project.InitializationError, match="one repository-local"):
+    with pytest.raises(
+        project.InitializationError, match="one repository-local"
+    ):
         _ = project.cuda_toolchain_manifest_path(tmp_path, LINUX_PLATFORM)
 
 
@@ -3367,7 +3482,9 @@ def test_rust_adapter_writer_rejects_published_mutation_after_parent_close(
         isolated.setattr(
             project, "_close_local_state_parent", overwrite_after_close
         )
-        with pytest.raises(project.InitializationError, match="adapter.*changed"):
+        with pytest.raises(
+            project.InitializationError, match="adapter.*changed"
+        ):
             _ = project.write_rust_linker_adapters(
                 (root,), LINUX_PLATFORM, linker=linker
             )
@@ -3412,7 +3529,9 @@ def test_rust_adapter_writer_rejects_same_byte_leaf_swap_after_root_close(
         isolated.setattr(
             project, "_close_local_state_parent", replace_after_root_close
         )
-        with pytest.raises(project.InitializationError, match="adapter.*changed"):
+        with pytest.raises(
+            project.InitializationError, match="adapter.*changed"
+        ):
             _ = project.write_rust_linker_adapters(
                 (root,), LINUX_PLATFORM, linker=linker
             )
@@ -3460,13 +3579,17 @@ def test_rust_adapter_writer_preserves_foreign_tree_on_postclose_swap(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(project, "_close_local_state_parent", swap_after_close)
-        with pytest.raises(project.InitializationError, match="adapter.*changed"):
+        with pytest.raises(
+            project.InitializationError, match="adapter.*changed"
+        ):
             _ = project.write_rust_linker_adapters(
                 (root,), LINUX_PLATFORM, linker=linker
             )
     assert swapped
     if closing == "root":
-        assert (root / project.RUST_LINUX_ADAPTER_MARKER).read_bytes() == sentinel
+        assert (
+            root / project.RUST_LINUX_ADAPTER_MARKER
+        ).read_bytes() == sentinel
         assert (parked / project.RUST_LINUX_ADAPTER_MARKER).exists()
     else:
         assert (root / "bin/cc").read_bytes() == sentinel
@@ -3491,7 +3614,9 @@ def test_rust_adapter_writer_rejects_linked_cc_target(tmp_path: Path) -> None:
     assert not (root / project.RUST_LINUX_ADAPTER_MARKER).exists()
 
 
-@pytest.mark.parametrize("target", ["bin/cc", project.RUST_LINUX_ADAPTER_MARKER])
+@pytest.mark.parametrize(
+    "target", ["bin/cc", project.RUST_LINUX_ADAPTER_MARKER]
+)
 def test_rust_adapter_writer_rejects_hardlinked_output(
     tmp_path: Path, target: str
 ) -> None:
@@ -3586,7 +3711,9 @@ def test_rust_adapter_marker_requires_complete_staging_write(
             _ = original_write(descriptor, data[:1])
             return cast("int", bad_write_count)
 
-        _patch_rust_adapter_publisher(monkeypatch, marker, writer=incomplete_write)
+        _patch_rust_adapter_publisher(
+            monkeypatch, marker, writer=incomplete_write
+        )
     else:
         original_write = Path.write_bytes
 
@@ -3625,7 +3752,9 @@ def test_rust_adapter_scripts_require_complete_character_writes(
             _ = original_write(descriptor, data[:1])
             return cast("int", bad_write_count)
 
-        _patch_rust_adapter_publisher(monkeypatch, target, writer=incomplete_write)
+        _patch_rust_adapter_publisher(
+            monkeypatch, target, writer=incomplete_write
+        )
     else:
         original_write = Path.write_text
 
@@ -3637,7 +3766,9 @@ def test_rust_adapter_scripts_require_complete_character_writes(
             newline: str | None = None,
         ) -> int:
             selected = data[:1] if path == target else data
-            _ = original_write(path, selected, encoding=encoding, newline=newline)
+            _ = original_write(
+                path, selected, encoding=encoding, newline=newline
+            )
             return cast("int", bad_write_count) if path == target else len(data)
 
         monkeypatch.setattr(Path, "write_text", incomplete_write_legacy)
@@ -3686,7 +3817,9 @@ def test_rust_adapter_script_rejects_complete_count_with_corrupt_bytes(
             return len(content)
 
         monkeypatch.setattr(Path, "write_text", corrupt_write_legacy)
-    with pytest.raises(project.InitializationError, match="(script|marker) content"):
+    with pytest.raises(
+        project.InitializationError, match="(script|marker) content"
+    ):
         _ = project.write_rust_linker_adapters(
             (root,), LINUX_PLATFORM, linker=linker
         )
@@ -3763,7 +3896,9 @@ def test_rust_adapter_writer_rejects_linked_bin_directory(
     assert not (relocated / "cc").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("redirect", ["symlink", "physical"])
 def test_rust_adapter_writer_rejects_bin_parent_swap_before_script_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, redirect: str
@@ -3800,7 +3935,9 @@ def test_rust_adapter_writer_rejects_bin_parent_swap_before_script_write(
     assert not (parked / "cc").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("redirect", ["symlink", "physical"])
 def test_rust_adapter_writer_rejects_root_swap_before_marker_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, redirect: str
@@ -3833,11 +3970,15 @@ def test_rust_adapter_writer_rejects_root_swap_before_marker_write(
             )
     assert swapped
     injected = foreign if redirect == "symlink" else root
-    assert (injected / project.RUST_LINUX_ADAPTER_MARKER).read_bytes() == original
+    assert (
+        injected / project.RUST_LINUX_ADAPTER_MARKER
+    ).read_bytes() == original
     assert not (parked / project.RUST_LINUX_ADAPTER_MARKER).exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("parent_kind", ["root", "bin"])
 def test_rust_adapter_writer_pins_initial_parent_before_admission(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, parent_kind: str
@@ -3856,7 +3997,9 @@ def test_rust_adapter_writer_pins_initial_parent_before_admission(
     original_admit = project._admit_rust_adapter_write_target
     swapped = False
 
-    def swap_during_admission(path: Path, *, allow_hardlink: bool = False) -> None:
+    def swap_during_admission(
+        path: Path, *, allow_hardlink: bool = False
+    ) -> None:
         nonlocal swapped
         if path == bin_dir / "cc" and not swapped:
             parent.rename(parked)
@@ -3877,7 +4020,9 @@ def test_rust_adapter_writer_pins_initial_parent_before_admission(
     assert destination.read_bytes() == expected
 
 
-def test_rust_adapter_writer_replaces_owned_shims_on_rerun(tmp_path: Path) -> None:
+def test_rust_adapter_writer_replaces_owned_shims_on_rerun(
+    tmp_path: Path,
+) -> None:
     """A second host linker selection updates scripts without touching cargo."""
     root, linker = _linux_adapter_writer_tree(tmp_path)
     first = project.write_rust_linker_adapters(
@@ -3902,7 +4047,9 @@ def test_rust_adapter_writer_replaces_owned_shims_on_rerun(tmp_path: Path) -> No
     )
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX file descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX file descriptors"
+)
 def test_rust_adapter_writer_chmod_fault_cleans_up_open_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4017,8 +4164,10 @@ def test_rust_toolchain_import_aliases_windows_compiler(
 @pytest.mark.parametrize("injection", ["symlink", "hardlink"])
 @pytest.mark.parametrize("link_error", ["exists", "unavailable"])
 def test_portable_rust_import_rejects_late_alias_leaf_collision(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    injection: str, link_error: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    injection: str,
+    link_error: str,
 ) -> None:
     """A copy fallback cannot write through an alias created during hardlink."""
     source = tmp_path / "host-rust"
@@ -4059,7 +4208,6 @@ def test_portable_rust_import_rejects_late_alias_leaf_collision(
     assert collision
     assert external.read_bytes() == sentinel
     assert not project.rust_toolchain_import_complete(destination)
-
 
 
 def test_portable_rust_import_copy_fallback_preserves_executable_mode(
@@ -4111,7 +4259,8 @@ def test_portable_import_copy_rejects_in_place_source_change(
     native = destination / "bin/cargo"
     original_link = os.link
     original_copy = cast(
-        "Callable[[int, int], None]", vars(project)["_write_import_file_payload"]
+        "Callable[[int, int], None]",
+        vars(project)["_write_import_file_payload"],
     )
     mutated = False
 
@@ -4130,7 +4279,8 @@ def test_portable_import_copy_rejects_in_place_source_change(
             before = native.stat()
             _ = native.write_bytes(b"X" * len(RUST_CARGO_BYTES))
             mtime = (
-                before.st_mtime_ns if restored_mtime
+                before.st_mtime_ns
+                if restored_mtime
                 else before.st_mtime_ns + 1_000_000_000
             )
             os.utime(native, ns=(before.st_atime_ns, mtime))
@@ -4169,7 +4319,9 @@ def test_rust_import_rejects_preexisting_physical_host_alias(
             project, "_supports_pinned_local_state_directories", lambda: False
         )
 
-    with pytest.raises(project.InitializationError, match="alias.*already exists"):
+    with pytest.raises(
+        project.InitializationError, match="alias.*already exists"
+    ):
         _ = project.import_rust_toolchain(
             source, destination, tool_ids=("cargo",), windows=False
         )
@@ -4214,7 +4366,9 @@ def test_rust_import_never_admits_linked_native_alias_or_parent(
     assert not project.rust_toolchain_import_complete(destination)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_rust_import_alias_creation_rejects_exchanged_bin_parent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4240,7 +4394,9 @@ def test_rust_import_alias_creation_rejects_exchanged_bin_parent(
         follow_symlinks: bool = True,
     ) -> None:
         nonlocal swapped
-        if not swapped and (dst == "cargo.bin" or Path(dst) == bin_dir / "cargo.bin"):
+        if not swapped and (
+            dst == "cargo.bin" or Path(dst) == bin_dir / "cargo.bin"
+        ):
             bin_dir.rename(parked)
             foreign.rename(bin_dir)
             swapped = True
@@ -4263,7 +4419,9 @@ def test_rust_import_alias_creation_rejects_exchanged_bin_parent(
     assert not project.rust_toolchain_import_complete(destination)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_rust_import_alias_copy_fallback_keeps_original_tool_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4336,7 +4494,10 @@ def test_rust_import_alias_copy_fallback_rejects_corrupted_bytes(
         if dst == "cargo.bin" and src_dir_fd is not None:
             raise OSError("hardlinks unavailable for alias")
         native_link(
-            src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd,
+            src,
+            dst,
+            src_dir_fd=src_dir_fd,
+            dst_dir_fd=dst_dir_fd,
             follow_symlinks=follow_symlinks,
         )
 
@@ -4359,7 +4520,8 @@ def test_rust_import_alias_copy_fallback_rejects_corrupted_bytes(
             opened = os.fstat(descriptor)
             named = alias.stat()
             is_alias = (opened.st_dev, opened.st_ino) == (
-                named.st_dev, named.st_ino
+                named.st_dev,
+                named.st_ino,
             )
         native_close(descriptor)
         if injection == "close-restored-mtime" and is_alias:
@@ -4400,7 +4562,10 @@ def test_rust_import_alias_hardlink_rejects_preserved_mtime_rewrite(
     ) -> None:
         nonlocal mutated
         original_link(
-            src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd,
+            src,
+            dst,
+            src_dir_fd=src_dir_fd,
+            dst_dir_fd=dst_dir_fd,
             follow_symlinks=follow_symlinks,
         )
         if dst == "cargo.bin" and dst_dir_fd is not None and not mutated:
@@ -4421,7 +4586,8 @@ def test_rust_import_alias_hardlink_rejects_preserved_mtime_rewrite(
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX import alias identity")
 @pytest.mark.parametrize(
-    "transport", ["hardlink", "hardlink-restored-mtime", "copy", "copy-restored-mtime"]
+    "transport",
+    ["hardlink", "hardlink-restored-mtime", "copy", "copy-restored-mtime"],
 )
 def test_rust_import_alias_rejects_same_inode_native_tool_mutation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transport: str
@@ -4451,8 +4617,11 @@ def test_rust_import_alias_rejects_same_inode_native_tool_mutation(
         if transport.startswith("copy") and destination_path == "cargo.bin":
             raise OSError("hardlink refused for neutral alias")
         original_link(
-            source_path, destination_path, src_dir_fd=src_dir_fd,
-            dst_dir_fd=dst_dir_fd, follow_symlinks=follow_symlinks,
+            source_path,
+            destination_path,
+            src_dir_fd=src_dir_fd,
+            dst_dir_fd=dst_dir_fd,
+            follow_symlinks=follow_symlinks,
         )
 
     def change_after_alias_observation(
@@ -4464,7 +4633,8 @@ def test_rust_import_alias_rejects_same_inode_native_tool_mutation(
             before = native.stat()
             _ = native.write_bytes(b"X" * len(RUST_CARGO_BYTES))
             changed_mtime = (
-                before.st_mtime_ns if transport.endswith("restored-mtime")
+                before.st_mtime_ns
+                if transport.endswith("restored-mtime")
                 else before.st_mtime_ns + 1_000_000_000
             )
             os.utime(native, ns=(before.st_atime_ns, changed_mtime))
@@ -4484,7 +4654,9 @@ def test_rust_import_alias_rejects_same_inode_native_tool_mutation(
     assert not project.rust_toolchain_import_complete(destination)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_rust_import_rejects_native_leaf_replaced_before_hardlink(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4532,7 +4704,9 @@ def test_rust_import_rejects_native_leaf_replaced_before_hardlink(
     assert not project.rust_toolchain_import_complete(destination)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_rust_import_rejects_alias_replaced_after_hardlink(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4626,7 +4800,9 @@ def test_rustup_resolver_never_queries_uninstalled_channel(
     assert queried == [RUST_CHANNEL]
 
 
-@pytest.mark.parametrize("receipt", [None, False, 1, [RUST_CHANNEL], "foreign-tuple", "foreign-item"])
+@pytest.mark.parametrize(
+    "receipt", [None, False, 1, [RUST_CHANNEL], "foreign-tuple", "foreign-item"]
+)
 def test_rustup_installed_channels_reject_foreign_inventory(
     receipt: object,
 ) -> None:
@@ -4651,7 +4827,9 @@ def test_rustup_installed_channels_reject_foreign_inventory(
     )
 
 
-@pytest.mark.parametrize("receipt", [None, False, 1, [RUST_CHANNEL], "foreign-tuple", "foreign-item"])
+@pytest.mark.parametrize(
+    "receipt", [None, False, 1, [RUST_CHANNEL], "foreign-tuple", "foreign-item"]
+)
 def test_rustup_resolver_does_not_probe_foreign_installed_channels(
     tmp_path: Path, receipt: object
 ) -> None:
@@ -4683,7 +4861,9 @@ def test_rustup_resolver_does_not_probe_foreign_installed_channels(
     assert resolver(RUST_CHANNEL) is None
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_rustup_resolver_tolerates_host_list_fault(
     tmp_path: Path, fault_type: type[Exception]
 ) -> None:
@@ -4756,7 +4936,8 @@ def test_rustup_toolchain_root_requires_existing_cargo_path(
 
 
 @pytest.mark.parametrize(
-    "case", ["wrong-name", "wrong-parent", "relative", "linked-cargo", "linked-bin"]
+    "case",
+    ["wrong-name", "wrong-parent", "relative", "linked-cargo", "linked-bin"],
 )
 def test_rustup_toolchain_root_rejects_noncanonical_cargo_path(
     tmp_path: Path, case: str
@@ -4789,7 +4970,9 @@ def test_rustup_toolchain_root_rejects_noncanonical_cargo_path(
         return str(candidate)
 
     assert (
-        project.rustup_toolchain_root(tmp_path / "rustup", RUST_CHANNEL, runner=runner)
+        project.rustup_toolchain_root(
+            tmp_path / "rustup", RUST_CHANNEL, runner=runner
+        )
         is None
     )
 
@@ -4803,11 +4986,14 @@ def test_rustup_toolchain_root_rejects_hidden_ancestor_controls(
     cargo = tmp_path / f"host{control}toolchain" / "bin" / "cargo"
     cargo.parent.mkdir(parents=True)
     _ = cargo.write_bytes(RUST_CARGO_BYTES)
-    assert project.rustup_toolchain_root(
-        tmp_path / "rustup",
-        RUST_CHANNEL,
-        runner=lambda _rustup, _channel: str(cargo),
-    ) is None
+    assert (
+        project.rustup_toolchain_root(
+            tmp_path / "rustup",
+            RUST_CHANNEL,
+            runner=lambda _rustup, _channel: str(cargo),
+        )
+        is None
+    )
 
 
 def test_rustup_toolchain_root_accepts_native_windows_cargo_name(
@@ -4822,7 +5008,9 @@ def test_rustup_toolchain_root_accepts_native_windows_cargo_name(
         return str(cargo)
 
     assert (
-        project.rustup_toolchain_root(tmp_path / "rustup", RUST_CHANNEL, runner=runner)
+        project.rustup_toolchain_root(
+            tmp_path / "rustup", RUST_CHANNEL, runner=runner
+        )
         == cargo.parent.parent
     )
 
@@ -4837,14 +5025,20 @@ def test_optional_host_executable_resolver_admits_native_path(
     resolved.touch()
     monkeypatch.setattr(project, "which", lambda _name: str(resolved))
     if probe == "git":
-        monkeypatch.setattr(project, "_run_git_version", lambda _tool: "git version 2.55.0")
-        monkeypatch.setattr(project, "_run_git_exec_path", lambda _tool: tmp_path)
+        monkeypatch.setattr(
+            project, "_run_git_version", lambda _tool: "git version 2.55.0"
+        )
+        monkeypatch.setattr(
+            project, "_run_git_exec_path", lambda _tool: tmp_path
+        )
         observation = project.observe_host_git(LINUX_PLATFORM)
         assert observation is not None
         assert observation.executable == resolved
         assert observation.exec_path == tmp_path
     else:
-        assert project.rustup_executable(LINUX_PLATFORM, home=tmp_path) == resolved
+        assert (
+            project.rustup_executable(LINUX_PLATFORM, home=tmp_path) == resolved
+        )
 
 
 def test_rustup_explicit_relative_home_is_pinned_to_initial_cwd(
@@ -4855,9 +5049,12 @@ def test_rustup_explicit_relative_home_is_pinned_to_initial_cwd(
     expected.parent.mkdir(parents=True)
     _ = expected.write_bytes(b"host rustup")
     monkeypatch.chdir(tmp_path)
-    assert project.rustup_executable(
-        LINUX_PLATFORM, home=Path("home"), search_path=False
-    ) == expected
+    assert (
+        project.rustup_executable(
+            LINUX_PLATFORM, home=Path("home"), search_path=False
+        )
+        == expected
+    )
 
 
 @pytest.mark.parametrize("probe", ["git", "rustup"])
@@ -4875,8 +5072,12 @@ def test_optional_host_executable_rejects_unstable_which_path(
     )
     monkeypatch.setattr(project, "which", lambda _name: candidate)
     if probe == "git":
-        monkeypatch.setattr(project, "_run_git_version", lambda _tool: "git version 2.55.0")
-        monkeypatch.setattr(project, "_run_git_exec_path", lambda _tool: tmp_path)
+        monkeypatch.setattr(
+            project, "_run_git_version", lambda _tool: "git version 2.55.0"
+        )
+        monkeypatch.setattr(
+            project, "_run_git_exec_path", lambda _tool: tmp_path
+        )
         assert project.observe_host_git(LINUX_PLATFORM) is None
     else:
         assert project.rustup_executable(LINUX_PLATFORM, home=tmp_path) is None
@@ -4900,14 +5101,13 @@ def test_optional_host_executable_resolver_requires_native_path(
     if probe == "git":
         assert project.observe_host_git(LINUX_PLATFORM) is None
     else:
-        assert (
-            project.rustup_executable(LINUX_PLATFORM, home=tmp_path)
-            is None
-        )
+        assert project.rustup_executable(LINUX_PLATFORM, home=tmp_path) is None
 
 
 @pytest.mark.parametrize("probe", ["git", "rustup"])
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_optional_host_executable_resolver_tolerates_host_fault(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -4927,7 +5127,9 @@ def test_optional_host_executable_resolver_tolerates_host_fault(
         assert project.rustup_executable(LINUX_PLATFORM, home=tmp_path) is None
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_rustup_executable_tolerates_home_status_fault(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -4944,9 +5146,12 @@ def test_rustup_executable_tolerates_home_status_fault(
         return original(path)
 
     monkeypatch.setattr(Path, "is_file", failing_status)
-    assert project.rustup_executable(
-        LINUX_PLATFORM, home=tmp_path, search_path=False
-    ) is None
+    assert (
+        project.rustup_executable(
+            LINUX_PLATFORM, home=tmp_path, search_path=False
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize("receipt", [None, 0, 1, "", "subclass"])
@@ -4963,12 +5168,17 @@ def test_rustup_executable_requires_native_home_status(
         return original(path)
 
     monkeypatch.setattr(Path, "is_file", status)
-    assert project.rustup_executable(
-        LINUX_PLATFORM, home=tmp_path, search_path=False
-    ) is None
+    assert (
+        project.rustup_executable(
+            LINUX_PLATFORM, home=tmp_path, search_path=False
+        )
+        is None
+    )
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_rustup_toolchain_resolver_tolerates_host_fault(
     tmp_path: Path, fault_type: type[Exception]
 ) -> None:
@@ -4978,9 +5188,12 @@ def test_rustup_toolchain_resolver_tolerates_host_fault(
     def failing_runner(_rustup: Path, _channel: str) -> Never:
         raise fault
 
-    assert project.rustup_toolchain_root(
-        tmp_path / "rustup", RUST_CHANNEL, runner=failing_runner
-    ) is None
+    assert (
+        project.rustup_toolchain_root(
+            tmp_path / "rustup", RUST_CHANNEL, runner=failing_runner
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize("receipt", [False, 1, "", "subclass", object()])
@@ -5059,9 +5272,13 @@ def test_rust_lints_channel_requires_current_and_stable_versions(
 ) -> None:
     """Both version fields must be present even when they differ."""
     _ = _write_rust_manifest(tmp_path)
-    _ = _write_rust_lints_authority(tmp_path, current="", stable=RUST_LINTS_CHANNEL)
+    _ = _write_rust_lints_authority(
+        tmp_path, current="", stable=RUST_LINTS_CHANNEL
+    )
 
-    with pytest.raises(project.InitializationError, match="rustc-lints.current"):
+    with pytest.raises(
+        project.InitializationError, match="rustc-lints.current"
+    ):
         _ = project._rust_lints_channel(  # pyright: ignore[reportPrivateUsage]
             tmp_path
         )
@@ -5072,7 +5289,9 @@ def test_rust_lints_channel_rejects_path_traversal(tmp_path: Path) -> None:
     _ = _write_rust_manifest(tmp_path)
     _ = _write_rust_lints_authority(tmp_path, stable="../escape")
 
-    with pytest.raises(project.InitializationError, match="repository-local path segment"):
+    with pytest.raises(
+        project.InitializationError, match="repository-local path segment"
+    ):
         _ = project._rust_lints_channel(  # pyright: ignore[reportPrivateUsage]
             tmp_path
         )
@@ -5503,7 +5722,9 @@ def test_rust_inspection_rejects_foreign_cargo_lstat(
     )
 
 
-def test_rust_inspection_accepts_hardlinked_native_cargo(tmp_path: Path) -> None:
+def test_rust_inspection_accepts_hardlinked_native_cargo(
+    tmp_path: Path,
+) -> None:
     """The copied Rust import may hardlink its neutral and native executables."""
     toolchain = _linux_rust_inspection_tree(tmp_path)
     cargo = toolchain / "bin/cargo.bin"
@@ -5770,16 +5991,16 @@ def test_rust_inspection_rejects_embedded_linker_commands(
 @pytest.mark.parametrize(
     "command",
     [
-        '/usr/bin/cc; touch /tmp/hijack',
-        '/usr/bin/cc && touch /tmp/hijack',
-        '$(touch /tmp/hijack)',
-        '/usr/bin/cc $(touch /tmp/hijack)',
-        '/usr/bin/cc | tee /tmp/hijack',
-        '/usr/bin/cc > /tmp/hijack',
-        '/usr/bin/cc # harmless-looking comment',
-        '/usr/bin/cc\\evil',
-        '/usr/bin/cc ;',
-        'sh -c hacked',
+        "/usr/bin/cc; touch /tmp/hijack",
+        "/usr/bin/cc && touch /tmp/hijack",
+        "$(touch /tmp/hijack)",
+        "/usr/bin/cc $(touch /tmp/hijack)",
+        "/usr/bin/cc | tee /tmp/hijack",
+        "/usr/bin/cc > /tmp/hijack",
+        "/usr/bin/cc # harmless-looking comment",
+        "/usr/bin/cc\\evil",
+        "/usr/bin/cc ;",
+        "sh -c hacked",
     ],
 )
 def test_rust_inspection_rejects_shell_linker_injection(
@@ -5796,7 +6017,7 @@ def test_rust_inspection_rejects_shell_linker_injection(
 
 
 def test_rust_inspection_accepts_canonically_quoted_linker_path(
-    tmp_path: Path
+    tmp_path: Path,
 ) -> None:
     """Generated linker shims may safely quote an absolute path with spaces."""
     toolchain = _linux_rust_inspection_tree(tmp_path)
@@ -5848,7 +6069,9 @@ def test_host_git_version_rejects_unpinned_distribution_suffix(
 
 def test_host_git_version_accepts_later_windows_distribution_revision() -> None:
     """A Windows-specific packaging revision keeps the same upstream Git pin."""
-    assert project.git_version_line_matches(GIT_VERSION, "git version 2.55.0.windows.17")
+    assert project.git_version_line_matches(
+        GIT_VERSION, "git version 2.55.0.windows.17"
+    )
 
 
 @pytest.mark.parametrize(
@@ -5906,7 +6129,9 @@ def test_host_git_import_requires_matching_version_and_exec_path(
     assert project.git_import_complete(expected.parent.parent)
 
 
-@pytest.mark.parametrize("mutation", ["alias-link", "bin-link", "forged-is-file"])
+@pytest.mark.parametrize(
+    "mutation", ["alias-link", "bin-link", "forged-is-file"]
+)
 def test_completed_git_import_rejects_unowned_alias(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -5951,7 +6176,9 @@ def test_completed_git_import_rejects_unowned_alias(
         exec_path=tmp_path,
         version_line="git version 2.55.0",
     )
-    with pytest.raises(project.InitializationError, match="incomplete Git import"):
+    with pytest.raises(
+        project.InitializationError, match="incomplete Git import"
+    ):
         _ = project.import_host_git(tmp_path, LINUX_PLATFORM, observation)
     assert external.read_bytes() == GIT_BYTES
 
@@ -5987,7 +6214,9 @@ def test_completed_git_import_requires_physical_helper_tree(
         exec_path=tmp_path,
         version_line=f"git version {GIT_VERSION}",
     )
-    with pytest.raises(project.InitializationError, match="incomplete Git import"):
+    with pytest.raises(
+        project.InitializationError, match="incomplete Git import"
+    ):
         _ = project.import_host_git(tmp_path, platform_id, observation)
 
 
@@ -6015,9 +6244,13 @@ def test_completed_git_import_rejects_nonexecutable_posix_alias(
         version_line=f"git version {GIT_VERSION}",
     )
     if platform_id == WINDOWS_PLATFORM:
-        assert project.import_host_git(tmp_path, platform_id, observation) == alias
+        assert (
+            project.import_host_git(tmp_path, platform_id, observation) == alias
+        )
     else:
-        with pytest.raises(project.InitializationError, match="incomplete Git import"):
+        with pytest.raises(
+            project.InitializationError, match="incomplete Git import"
+        ):
             _ = project.import_host_git(tmp_path, platform_id, observation)
 
 
@@ -6061,8 +6294,8 @@ def test_portable_import_link_or_copy_rejects_forged_successful_link(
         isolated.setattr(os, "link", substitute_link)
         with pytest.raises(project.InitializationError, match="link receipt"):
             _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
-            str(source), str(target)
-        )
+                str(source), str(target)
+            )
     assert injected
     assert target.read_bytes() == b"untrusted"
     assert source.read_bytes() == GIT_BYTES
@@ -6158,7 +6391,9 @@ def test_git_import_link_rejects_digest_close_rewrite(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "close", mutate_after_second_source_close)
-        with pytest.raises(project.InitializationError, match="changed|digest|link"):
+        with pytest.raises(
+            project.InitializationError, match="changed|digest|link"
+        ):
             if pathway == "portable":
                 _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
                     str(source), str(target)
@@ -6176,7 +6411,9 @@ def test_git_import_link_rejects_digest_close_rewrite(
     assert source.read_bytes() == b"X" * len(GIT_BYTES)
 
 
-@pytest.mark.skipif(os.name != POSIX_NAME, reason="requires POSIX write descriptors")
+@pytest.mark.skipif(
+    os.name != POSIX_NAME, reason="requires POSIX write descriptors"
+)
 @pytest.mark.parametrize("pathway", ["portable", "posix"])
 def test_git_import_copy_rejects_corrupted_complete_output(
     tmp_path: Path,
@@ -6201,8 +6438,12 @@ def test_git_import_copy_rejects_corrupted_complete_output(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "link", deny_link)
-        isolated.setattr(project, "_write_import_file_payload", copy_then_corrupt)
-        with pytest.raises(project.InitializationError, match="changed|content|digest"):
+        isolated.setattr(
+            project, "_write_import_file_payload", copy_then_corrupt
+        )
+        with pytest.raises(
+            project.InitializationError, match="changed|content|digest"
+        ):
             if pathway == "portable":
                 _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
                     str(source), str(target)
@@ -6351,7 +6592,9 @@ def test_native_toolchain_import_rejects_marker_drift_during_root_close(
     """A root-descriptor close callback cannot complete a corrupt import."""
     destination = tmp_path / "installed" / component
     name = (
-        project.GIT_IMPORT_MARKER if component == "git" else project.RUST_IMPORT_MARKER
+        project.GIT_IMPORT_MARKER
+        if component == "git"
+        else project.RUST_IMPORT_MARKER
     )
     marker = destination / name
     native_close = project._close_local_state_parent
@@ -6384,7 +6627,9 @@ def test_native_toolchain_import_rejects_marker_drift_during_root_close(
         isolated.setattr(
             project, "_close_local_state_parent", change_marker_on_root_close
         )
-        with pytest.raises(project.InitializationError, match="marker.*changed"):
+        with pytest.raises(
+            project.InitializationError, match="marker.*changed"
+        ):
             if component == "git":
                 _ = project.import_git_installation(
                     source, helpers, destination, windows=False
@@ -6402,14 +6647,19 @@ def test_native_toolchain_import_rejects_marker_drift_during_root_close(
 @pytest.mark.parametrize("leaf", ("native", "alias"))
 @pytest.mark.parametrize("mutation", ("rewrite", "same-bytes-swap"))
 def test_native_toolchain_import_rejects_tool_mutation_after_root_close(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    component: str, leaf: str, mutation: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    component: str,
+    leaf: str,
+    mutation: str,
 ) -> None:
     """The original imported tool and neutral alias must both stay stable."""
     destination = tmp_path / "installed" / component
     tool_name = "git" if component == "git" else "cargo"
-    tool = destination / "bin" / (
-        tool_name if leaf == "native" else f"{tool_name}.bin"
+    tool = (
+        destination
+        / "bin"
+        / (tool_name if leaf == "native" else f"{tool_name}.bin")
     )
     marker = destination / (
         project.GIT_IMPORT_MARKER
@@ -6451,7 +6701,9 @@ def test_native_toolchain_import_rejects_tool_mutation_after_root_close(
         source = _make_rust_import_source(tmp_path)
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(project, "_close_local_state_parent", corrupt_after_close)
+        isolated.setattr(
+            project, "_close_local_state_parent", corrupt_after_close
+        )
         with pytest.raises(project.InitializationError, match="tool.*changed"):
             if component == "git":
                 _ = project.import_git_installation(
@@ -6648,7 +6900,9 @@ def test_git_import_rejects_occupied_root_with_masked_exists(
         return False if path == destination else native_exists(path)
 
     monkeypatch.setattr(Path, "exists", masked_exists)
-    with pytest.raises(project.InitializationError, match="destination already exists"):
+    with pytest.raises(
+        project.InitializationError, match="destination already exists"
+    ):
         _ = project.import_git_installation(
             source, helpers, destination, windows=False
         )
@@ -6751,7 +7005,9 @@ def test_import_marker_writer_rejects_post_parent_close_mutation(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "open", record_parent_open)
         isolated.setattr(os, "close", change_marker_on_parent_close)
-        with pytest.raises(project.InitializationError, match="marker.*changed"):
+        with pytest.raises(
+            project.InitializationError, match="marker.*changed"
+        ):
             project._write_import_completion_marker(  # pyright: ignore[reportPrivateUsage]
                 marker, content.decode("ascii")
             )
@@ -6879,7 +7135,9 @@ def test_import_marker_writer_rejects_complete_count_with_wrong_bytes(
 
 
 @pytest.mark.parametrize("alias_kind", ["symlink", "hardlink"])
-@pytest.mark.parametrize("marker_name", [project.GIT_IMPORT_MARKER, project.RUST_IMPORT_MARKER])
+@pytest.mark.parametrize(
+    "marker_name", [project.GIT_IMPORT_MARKER, project.RUST_IMPORT_MARKER]
+)
 def test_import_marker_writer_never_overwrites_linked_foreign_file(
     tmp_path: Path, marker_name: str, alias_kind: str
 ) -> None:
@@ -6990,7 +7248,9 @@ def test_import_marker_writer_rejects_parent_swap_during_payload(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "write", swap_before_write)
-        with pytest.raises(project.InitializationError, match="import marker parent"):
+        with pytest.raises(
+            project.InitializationError, match="import marker parent"
+        ):
             project._write_import_completion_marker(  # pyright: ignore[reportPrivateUsage]
                 marker, "malbolge-git-import/v1\n"
             )
@@ -7033,7 +7293,9 @@ def test_import_marker_writer_preserves_original_fault_after_parent_close(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "open", tracked_open)
         isolated.setattr(os, "close", failing_close)
-        with pytest.raises(project.InitializationError, match="requires native text"):
+        with pytest.raises(
+            project.InitializationError, match="requires native text"
+        ):
             project._write_import_completion_marker(  # pyright: ignore[reportPrivateUsage]
                 marker, cast("str", cast("object", 42))
             )
@@ -7076,7 +7338,8 @@ def test_import_marker_writer_types_parent_close_fault(
         isolated.setattr(os, "open", tracked_open)
         isolated.setattr(os, "close", failing_close)
         with pytest.raises(
-            project.InitializationError, match="import marker parent close failed"
+            project.InitializationError,
+            match="import marker parent close failed",
         ) as caught:
             project._write_import_completion_marker(  # pyright: ignore[reportPrivateUsage]
                 marker, "malbolge-git-import/v1\n"
@@ -7126,7 +7389,9 @@ def test_import_marker_writer_rejects_nonempty_created_descriptor_before_write(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "open", forged_open)
         isolated.setattr(os, "write", tracked_write)
-        with pytest.raises(project.InitializationError, match="marker descriptor"):
+        with pytest.raises(
+            project.InitializationError, match="marker descriptor"
+        ):
             project._write_import_completion_marker(  # pyright: ignore[reportPrivateUsage]
                 marker, "malbolge-git-import/v1\n"
             )
@@ -7231,7 +7496,9 @@ def test_import_marker_writer_rejects_leaf_swap_during_write(
     assert foreign.read_bytes() == original
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_import_marker_writer_removes_partial_file_on_write_fault(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -7273,8 +7540,11 @@ def test_import_marker_writer_rejects_forged_open_file_status(
             return cast("object", getattr(self.native, name))
 
     def tracked_open(
-        path: str | os.PathLike[str], flags: int, mode: int = 0o777,
-        *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        flags: int,
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> int:
         descriptor = real_open(path, flags, mode, dir_fd=dir_fd)
         if path in (marker, marker.name):
@@ -7311,8 +7581,11 @@ def test_import_marker_writer_close_fault_invalidates_marker(
     marker_descriptor: int | None = None
 
     def tracked_open(
-        path: str | os.PathLike[str], flags: int, mode: int = 0o777,
-        *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        flags: int,
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> int:
         nonlocal marker_descriptor
         descriptor = native_open(path, flags, mode, dir_fd=dir_fd)
@@ -7406,7 +7679,9 @@ def test_local_directory_initialization_rejects_linked_state_root(
         linked.symlink_to(external, target_is_directory=True)
     except (OSError, NotImplementedError) as error:
         pytest.skip(f"directory symlinks unavailable: {error}")
-    with pytest.raises(project.InitializationError, match="local state directory"):
+    with pytest.raises(
+        project.InitializationError, match="local state directory"
+    ):
         _ = project.initialize_local_directories(tmp_path)
     assert list(external.iterdir()) == []
 
@@ -7423,7 +7698,9 @@ def test_local_directory_initialization_rejects_linked_cargo_home(
         cargo_home.symlink_to(external, target_is_directory=True)
     except (OSError, NotImplementedError) as error:
         pytest.skip(f"directory symlinks unavailable: {error}")
-    with pytest.raises(project.InitializationError, match="local state directory"):
+    with pytest.raises(
+        project.InitializationError, match="local state directory"
+    ):
         _ = project.initialize_local_directories(tmp_path)
     assert list(external.iterdir()) == []
 
@@ -7531,7 +7808,9 @@ def test_local_directory_initialization_does_not_create_in_swapped_cargo_home_pa
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "mkdir", swap_on_cargo_home_mkdir)
-        with pytest.raises(project.InitializationError, match="local state directory"):
+        with pytest.raises(
+            project.InitializationError, match="local state directory"
+        ):
             _ = project.initialize_local_directories(tmp_path)
     assert swapped
     assert not (parked / "cargo-home").is_symlink()
@@ -7569,7 +7848,9 @@ def test_local_directory_initialization_rejects_swap_before_cargo_home_parent_op
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "open", replace_before_open)
-        with pytest.raises(project.InitializationError, match="local state directory"):
+        with pytest.raises(
+            project.InitializationError, match="local state directory"
+        ):
             _ = project.initialize_local_directories(tmp_path)
     assert swapped
     assert (dependencies / "sentinel").read_text(encoding="ascii") == "foreign"
@@ -7604,12 +7885,15 @@ def test_local_directory_initialization_rejects_checkout_swap_before_root_open(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "open", replace_root_before_open)
-        with pytest.raises(project.InitializationError, match="local state directory"):
+        with pytest.raises(
+            project.InitializationError, match="local state directory"
+        ):
             _ = project.initialize_local_directories(tmp_path)
     assert swapped
     assert (tmp_path / "sentinel").read_text(encoding="ascii") == "foreign"
-    assert not any((tmp_path / name).exists() for name in project.LOCAL_DIRECTORIES)
-
+    assert not any(
+        (tmp_path / name).exists() for name in project.LOCAL_DIRECTORIES
+    )
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires directory descriptors")
@@ -7661,7 +7945,9 @@ def test_local_state_parent_cleanup_preserves_admission_error_on_close_fault(
         isolated.setattr(os, "open", record_root_open)
         isolated.setattr(Path, "lstat", replaced_root_status)
         isolated.setattr(os, "close", fail_cleanup_close)
-        with pytest.raises(project.InitializationError, match="local state directory"):
+        with pytest.raises(
+            project.InitializationError, match="local state directory"
+        ):
             _ = project.initialize_local_directories(tmp_path)
     assert closed
     assert root_descriptor is not None
@@ -8415,7 +8701,9 @@ def test_python_bootstrap_rejects_foreign_command_receipts(
             else "uv 0.12.20\n"
         )
         stderr = (
-            cast("str", cast("object", True)) if receipt == "foreign-stderr" else ""
+            cast("str", cast("object", True))
+            if receipt == "foreign-stderr"
+            else ""
         )
         if receipt == "foreign-completion":
             return ForeignCompletion(
@@ -8426,7 +8714,9 @@ def test_python_bootstrap_rejects_foreign_command_receipts(
         )
 
     monkeypatch.setattr(sp, "run", run)
-    with pytest.raises(python_validation.ProvisionError, match="process receipt"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="process receipt"
+    ):
         _ = python_validation._run(command)  # pyright: ignore[reportPrivateUsage]
     assert command == ["uv", "--version"]
 
@@ -8456,7 +8746,9 @@ def test_python_bootstrap_converts_launch_failures_to_typed_errors(
     class ForeignOSError(PermissionError):
         @override
         def __str__(self) -> str:
-            raise AssertionError("foreign bootstrap exception formatter executed")
+            raise AssertionError(
+                "foreign bootstrap exception formatter executed"
+            )
 
     errors: dict[str, Exception] = {
         "os": OSError("launch failed"),
@@ -8539,9 +8831,12 @@ def test_host_git_probe_accepts_canonical_version_line_end(
         )
 
     monkeypatch.setattr(sp, "run", run)
-    assert project._run_git_version(  # pyright: ignore[reportPrivateUsage]
-        Path("git")
-    ) == f"git version {GIT_VERSION}"
+    assert (
+        project._run_git_version(  # pyright: ignore[reportPrivateUsage]
+            Path("git")
+        )
+        == f"git version {GIT_VERSION}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -8561,7 +8856,7 @@ def test_optional_host_probes_reject_success_with_stderr(
         "git-version": "git version 2.55.0\n",
         "git-exec": f"{tmp_path}\n",
         "rustup-list": "1.98.1 (default)\n",
-        "rustup-which": f"{tmp_path / 'bin/cargo'}\n",
+        "rustup-which": f"{tmp_path / "bin/cargo"}\n",
     }[probe]
 
     def run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
@@ -8607,10 +8902,12 @@ def test_rustup_inventory_rejects_hidden_or_padded_members(
 
 
 def test_rustup_inventory_accepts_native_multiline_crlf(
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Normal Windows line endings preserve exact installed toolchain names."""
-    output = "1.98.1-x86_64-unknown-linux-gnu (default)\r\nnightly-2026-07-14\r\n"
+    output = (
+        "1.98.1-x86_64-unknown-linux-gnu (default)\r\nnightly-2026-07-14\r\n"
+    )
 
     def run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
         return sp.CompletedProcess(args, 0, stdout=output, stderr="")
@@ -8619,7 +8916,10 @@ def test_rustup_inventory_accepts_native_multiline_crlf(
     inventory = project._run_rustup_list(  # pyright: ignore[reportPrivateUsage]
         Path("rustup")
     )
-    assert inventory == ("1.98.1-x86_64-unknown-linux-gnu", RUST_NIGHTLY_CHANNEL)
+    assert inventory == (
+        "1.98.1-x86_64-unknown-linux-gnu",
+        RUST_NIGHTLY_CHANNEL,
+    )
 
 
 @pytest.mark.parametrize(
@@ -8627,7 +8927,13 @@ def test_rustup_inventory_accepts_native_multiline_crlf(
 )
 @pytest.mark.parametrize(
     "mutation",
-    ("wrong-argv", "mutated-argv", "false-status", "binary-output", "foreign-receipt"),
+    (
+        "wrong-argv",
+        "mutated-argv",
+        "false-status",
+        "binary-output",
+        "foreign-receipt",
+    ),
 )
 def test_optional_host_probes_reject_forged_process_evidence(
     tmp_path: Path,
@@ -8644,7 +8950,7 @@ def test_optional_host_probes_reject_forged_process_evidence(
         "git-version": "git version 2.55.0\n",
         "git-exec": f"{tmp_path}\n",
         "rustup-list": "1.98.1-x86_64-unknown-linux-gnu (default)\n",
-        "rustup-which": f"{tmp_path / 'bin/cargo'}\n",
+        "rustup-which": f"{tmp_path / "bin/cargo"}\n",
     }[probe]
 
     def run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
@@ -8691,7 +8997,10 @@ def test_optional_host_probes_admit_native_output(
             "1.98.1 (default)\nnightly-2026-07-14\n",
             ("1.98.1", "nightly-2026-07-14"),
         ),
-        "rustup-which": (f"{tool_root / 'bin/cargo'}\n", str(tool_root / "bin/cargo")),
+        "rustup-which": (
+            f"{tool_root / "bin/cargo"}\n",
+            str(tool_root / "bin/cargo"),
+        ),
     }
 
     def run(args: list[str], **kwargs: object) -> sp.CompletedProcess[str]:
@@ -8773,9 +9082,12 @@ def test_host_git_exec_path_rejects_ambiguous_directory_receipt(
         return sp.CompletedProcess(args, 0, stdout=f"{target}\n", stderr="")
 
     monkeypatch.setattr(sp, "run", run)
-    assert project._run_git_exec_path(  # pyright: ignore[reportPrivateUsage]
-        Path("git")
-    ) is None
+    assert (
+        project._run_git_exec_path(  # pyright: ignore[reportPrivateUsage]
+            Path("git")
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize("probe", ("git-helper", "rustup-cargo"))
@@ -8792,7 +9104,9 @@ def test_optional_host_tool_paths_require_native_status_receipts(
         def __bool__(self) -> Never:
             raise AssertionError("foreign host path truthiness executed")
 
-    candidate = tmp_path / ("git-core" if probe == "git-helper" else "bin/cargo")
+    candidate = tmp_path / (
+        "git-core" if probe == "git-helper" else "bin/cargo"
+    )
     fake: object = ForeignBool() if receipt == "foreign-bool" else receipt
     method = "is_dir" if probe == "git-helper" else "is_file"
     original = getattr(Path, method)
@@ -8802,20 +9116,27 @@ def test_optional_host_tool_paths_require_native_status_receipts(
 
     monkeypatch.setattr(Path, method, fake_status)
     if probe == "git-helper":
+
         def helper_output(_argv: list[str]) -> str:
             return str(candidate)
 
-        monkeypatch.setattr(project, "_optional_host_command_output", helper_output)
+        monkeypatch.setattr(
+            project, "_optional_host_command_output", helper_output
+        )
         result: object = project._run_git_exec_path(Path("git"))  # pyright: ignore[reportPrivateUsage]
     else:
         result = project.rustup_toolchain_root(
-            Path("rustup"), RUST_CHANNEL, runner=lambda _tool, _channel: str(candidate)
+            Path("rustup"),
+            RUST_CHANNEL,
+            runner=lambda _tool, _channel: str(candidate),
         )
     assert result is None
 
 
 @pytest.mark.parametrize("probe", ("git-helper", "rustup-cargo"))
-@pytest.mark.parametrize("fault_type", (OSError, ValueError, TypeError, RuntimeError))
+@pytest.mark.parametrize(
+    "fault_type", (OSError, ValueError, TypeError, RuntimeError)
+)
 def test_optional_host_tool_paths_treat_native_stat_failures_as_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -8823,7 +9144,9 @@ def test_optional_host_tool_paths_treat_native_stat_failures_as_missing(
     fault_type: type[Exception],
 ) -> None:
     """Optional host path inspection errors do not crash the checkout."""
-    candidate = tmp_path / ("git-core" if probe == "git-helper" else "bin/cargo")
+    candidate = tmp_path / (
+        "git-core" if probe == "git-helper" else "bin/cargo"
+    )
     method = "is_dir" if probe == "git-helper" else "is_file"
     original = getattr(Path, method)
     fault = fault_type("bad host path receipt")
@@ -8835,14 +9158,19 @@ def test_optional_host_tool_paths_treat_native_stat_failures_as_missing(
 
     monkeypatch.setattr(Path, method, fail_status)
     if probe == "git-helper":
+
         def helper_output(_argv: list[str]) -> str:
             return str(candidate)
 
-        monkeypatch.setattr(project, "_optional_host_command_output", helper_output)
+        monkeypatch.setattr(
+            project, "_optional_host_command_output", helper_output
+        )
         result: object = project._run_git_exec_path(Path("git"))  # pyright: ignore[reportPrivateUsage]
     else:
         result = project.rustup_toolchain_root(
-            Path("rustup"), RUST_CHANNEL, runner=lambda _tool, _channel: str(candidate)
+            Path("rustup"),
+            RUST_CHANNEL,
+            runner=lambda _tool, _channel: str(candidate),
         )
     assert result is None
 
@@ -8929,7 +9257,9 @@ def test_jig_observation_rejects_foreign_path_receipts(
     )
 
 
-@pytest.mark.parametrize("path_text", ["bin/jig", "../jig", "/tmp/jig\n", "/tmp/jig\t"])
+@pytest.mark.parametrize(
+    "path_text", ["bin/jig", "../jig", "/tmp/jig\n", "/tmp/jig\t"]
+)
 def test_jig_observation_rejects_unstable_launcher_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path_text: str
 ) -> None:
@@ -8940,7 +9270,9 @@ def test_jig_observation_rejects_unstable_launcher_path(
     assert status.path is None
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_jig_observation_tolerates_optional_discovery_faults(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -9323,7 +9655,9 @@ def test_rust_import_file_copy_fallback_and_source_links(
 
 
 @pytest.mark.skipif(os.name != POSIX_NAME, reason="POSIX import file identity")
-@pytest.mark.parametrize("transport", ["hardlink", "copy", "copy-restored-mtime"])
+@pytest.mark.parametrize(
+    "transport", ["hardlink", "copy", "copy-restored-mtime"]
+)
 def test_rust_import_rejects_same_inode_source_byte_mutation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -9335,7 +9669,8 @@ def test_rust_import_rejects_same_inode_source_byte_mutation(
     destination = tmp_path / ".dependencies/rust" / GIT_VERSION
     original_link = os.link
     original_copy = cast(
-        "Callable[[int, int], None]", vars(project)["_write_import_file_payload"]
+        "Callable[[int, int], None]",
+        vars(project)["_write_import_file_payload"],
     )
     mutated = False
 
@@ -9363,14 +9698,20 @@ def test_rust_import_rejects_same_inode_source_byte_mutation(
             if transport.startswith("copy"):
                 raise OSError("hardlink not supported")
             original_link(
-                source_path, target_path, src_dir_fd=src_dir_fd,
-                dst_dir_fd=dst_dir_fd, follow_symlinks=follow_symlinks,
+                source_path,
+                target_path,
+                src_dir_fd=src_dir_fd,
+                dst_dir_fd=dst_dir_fd,
+                follow_symlinks=follow_symlinks,
             )
             mutate_cargo()
             return
         original_link(
-            source_path, target_path, src_dir_fd=src_dir_fd,
-            dst_dir_fd=dst_dir_fd, follow_symlinks=follow_symlinks,
+            source_path,
+            target_path,
+            src_dir_fd=src_dir_fd,
+            dst_dir_fd=dst_dir_fd,
+            follow_symlinks=follow_symlinks,
         )
 
     def copy_then_rewrite(input_fd: int, output_fd: int) -> None:
@@ -9380,8 +9721,12 @@ def test_rust_import_rejects_same_inode_source_byte_mutation(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "link", link_or_rewrite)
-        isolated.setattr(project, "_write_import_file_payload", copy_then_rewrite)
-        with pytest.raises(project.InitializationError, match="changed during copy"):
+        isolated.setattr(
+            project, "_write_import_file_payload", copy_then_rewrite
+        )
+        with pytest.raises(
+            project.InitializationError, match="changed during copy"
+        ):
             _ = project.import_rust_toolchain(
                 source, destination, tool_ids=("cargo",), windows=False
             )
@@ -9589,7 +9934,9 @@ def test_import_tree_copy_rejects_suppressed_source_iterator_failure(
 
             def __iter__(self) -> Iterator[os.DirEntry[str]]:
                 yield first
-                raise project.InitializationError("injected source traversal fault")
+                raise project.InitializationError(
+                    "injected source traversal fault"
+                )
 
             def __exit__(
                 self, exception: object, value: object, traceback: object
@@ -9606,7 +9953,9 @@ def test_import_tree_copy_rejects_suppressed_source_iterator_failure(
 
         with monkeypatch.context() as context:
             context.setattr(os, "scandir", fake_scandir)
-            with pytest.raises(project.InitializationError, match="source tree|scan"):
+            with pytest.raises(
+                project.InitializationError, match="source tree|scan"
+            ):
                 project._copy_import_members_at_parent(  # pyright: ignore[reportPrivateUsage]
                     source_fd, destination, destination_fd
                 )
@@ -9652,7 +10001,10 @@ def test_bootstrap_authority_rejects_suppressed_stream_failure(
             return result
 
     def inject_stream(descriptor: int) -> BinaryIO:
-        return cast("BinaryIO", cast("object", SuppressingStream(native_open(descriptor))))
+        return cast(
+            "BinaryIO",
+            cast("object", SuppressingStream(native_open(descriptor))),
+        )
 
     with monkeypatch.context() as isolated:
         isolated.setattr(project, "_open_authority_stream", inject_stream)
@@ -9690,8 +10042,11 @@ def test_portable_import_copy_rejects_suppressed_transfer_failure(
     ) -> BinaryIO:
         stream = cast("BinaryIO", native_open(path, mode, *args, **kwargs))  # pyright: ignore[reportCallIssue, reportArgumentType]
         if (
-            (path == source and mode == "rb" and suppress in ("source", "both"))
-            or (path == target and mode == "xb" and suppress in ("destination", "both"))
+            path == source and mode == "rb" and suppress in ("source", "both")
+        ) or (
+            path == target
+            and mode == "xb"
+            and suppress in ("destination", "both")
         ):
             return cast("BinaryIO", cast("object", SuppressingStream(stream)))
         return stream
@@ -9708,7 +10063,9 @@ def test_portable_import_copy_rejects_suppressed_transfer_failure(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "link", deny_link)
         isolated.setattr(Path, "open", wrapped_open)
-        isolated.setattr(project, "_write_import_file_payload", fail_after_partial_write)
+        isolated.setattr(
+            project, "_write_import_file_payload", fail_after_partial_write
+        )
         with pytest.raises(project.InitializationError):
             _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
                 str(source), str(target)

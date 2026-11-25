@@ -62,7 +62,9 @@ FOREIGN_TOOL_BYTES = b"untrusted host tool"
 HOST_CLANG_KIND = "clang"
 DELIVERY_COPY = "copy"
 HOST_POSIX = "posix"
-WINDOWS_MARKER_BYTES = f"llvm={LLVM_VERSION}\nplatform={WINDOWS_PLATFORM}\n".encode()
+WINDOWS_MARKER_BYTES = (
+    f"llvm={LLVM_VERSION}\nplatform={WINDOWS_PLATFORM}\n".encode()
+)
 WRAPPER_LIBRARY_PATH = "LD_LIBRARY_PATH"
 WRAPPER_CLANG_EXEC = 'exec "$ROOT/bin/clang" "$@"'
 
@@ -74,7 +76,7 @@ def _copy_target_is_file(target: BufferedRandom, path: Path) -> bool:
         try:
             opened = os.fstat(name)
             named = path.lstat()
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return False
         return (opened.st_dev, opened.st_ino) == (named.st_dev, named.st_ino)
     return type(name) is str and Path(name) == path
@@ -248,8 +250,16 @@ def test_linux_import_refuses_late_staged_content_mutation_before_publish(
 ) -> None:
     """Marker creation cannot certify late changes to an earlier file."""
     observed = _host_observation(tmp_path)
-    host = observed.clang if member == "clang" else observed.resource_dir / "stddef.h"
-    local = Path("bin/clang") if member == "clang" else Path("lib/clang/22/stddef.h")
+    host = (
+        observed.clang
+        if member == "clang"
+        else observed.resource_dir / "stddef.h"
+    )
+    local = (
+        Path("bin/clang")
+        if member == "clang"
+        else Path("lib/clang/22/stddef.h")
+    )
     previous = host.read_bytes()
     amended = b"y" * len(previous)
     admitted = host.stat()
@@ -267,10 +277,14 @@ def test_linux_import_refuses_late_staged_content_mutation_before_publish(
         if mutation == "host":
             os.utime(target, ns=(admitted.st_atime_ns, admitted.st_mtime_ns))
         mutated.append(target)
-        marker_writer(stage, platform_id, expected_parent_inode=expected_parent_inode)
+        marker_writer(
+            stage, platform_id, expected_parent_inode=expected_parent_inode
+        )
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(llvm_validation, "_write_import_marker", corrupt_during_marker)
+        isolated.setattr(
+            llvm_validation, "_write_import_marker", corrupt_during_marker
+        )
         with pytest.raises(
             llvm_validation.LlvmImportError, match="source|resource|staged"
         ):
@@ -328,16 +342,22 @@ def test_linux_import_rejects_drift_after_staging_cleanup(
         elif mutation == "remove-header":
             (destination / "lib/clang/22/stddef.h").unlink()
         elif mutation == "add-header":
-            _ = (destination / "lib/clang/22/injected.h").write_bytes(b"foreign")
+            _ = (destination / "lib/clang/22/injected.h").write_bytes(
+                b"foreign"
+            )
         else:
             marker.rename(destination / "parked-original-marker")
             _ = marker.write_bytes(b"foreign marker")
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            llvm_validation, "_cleanup_owned_linux_staging", mutate_after_cleanup
+            llvm_validation,
+            "_cleanup_owned_linux_staging",
+            mutate_after_cleanup,
         )
-        with pytest.raises(llvm_validation.LlvmImportError, match="published|drift"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="published|drift"
+        ):
             _ = llvm_validation.import_linux_llvm(tmp_path, observed)
     assert altered
     if mutation == "replace-marker":
@@ -379,7 +399,9 @@ def test_linux_import_rejects_digest_stream_postclose_mutation(
         isolated.setattr(
             llvm_validation, "_open_pinned_import_source", mutate_after_close
         )
-        with pytest.raises(llvm_validation.LlvmImportError, match="source|published"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="source|published"
+        ):
             _ = llvm_validation.import_linux_llvm(tmp_path, observed)
     assert changed
     assert not marker.exists()
@@ -387,7 +409,8 @@ def test_linux_import_rejects_digest_stream_postclose_mutation(
 
 
 @pytest.mark.parametrize(
-    "mutation", ("wrapper-after-write", "wrapper-after-marker", "marker-after-write")
+    "mutation",
+    ("wrapper-after-write", "wrapper-after-marker", "marker-after-write"),
 )
 def test_linux_import_does_not_certify_invalid_wrapper_or_marker_baseline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
@@ -416,7 +439,9 @@ def test_linux_import_does_not_certify_invalid_wrapper_or_marker_baseline(
         *,
         expected_parent_inode: tuple[int, int] | None = None,
     ) -> None:
-        native_marker(staged, platform_id, expected_parent_inode=expected_parent_inode)
+        native_marker(
+            staged, platform_id, expected_parent_inode=expected_parent_inode
+        )
         if mutation == "marker-after-write":
             corrupt(staged / llvm_validation.LLVM_IMPORT_MARKER)
         else:
@@ -425,13 +450,19 @@ def test_linux_import_does_not_certify_invalid_wrapper_or_marker_baseline(
     with monkeypatch.context() as isolated:
         if mutation == "wrapper-after-write":
             isolated.setattr(
-                llvm_validation, "_write_linux_aliases", write_and_corrupt_aliases
+                llvm_validation,
+                "_write_linux_aliases",
+                write_and_corrupt_aliases,
             )
         else:
             isolated.setattr(
-                llvm_validation, "_write_import_marker", write_and_corrupt_marker
+                llvm_validation,
+                "_write_import_marker",
+                write_and_corrupt_marker,
             )
-        with pytest.raises(llvm_validation.LlvmImportError, match="wrapper|marker"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="wrapper|marker"
+        ):
             _ = llvm_validation.import_linux_llvm(tmp_path, observed)
     assert altered
     assert not destination.exists()
@@ -656,7 +687,9 @@ def test_llvm_marker_rejects_physical_parent_replacement_before_open(
         return native_open(path, flags, mode, dir_fd=dir_fd)
 
     monkeypatch.setattr(os, "open", swap_before_parent_open)
-    with pytest.raises(llvm_validation.LlvmImportError, match="parent descriptor"):
+    with pytest.raises(
+        llvm_validation.LlvmImportError, match="parent descriptor"
+    ):
         llvm_validation._write_import_marker(  # pyright: ignore[reportPrivateUsage]
             root, LINUX_PLATFORM
         )
@@ -732,9 +765,9 @@ def test_llvm_marker_writer_rejects_noninteger_open_receipt(
         *,
         dir_fd: int | None = None,
     ) -> int:
-        if (path == llvm_validation.LLVM_IMPORT_MARKER and dir_fd is not None) or (
-            Path(path) == root / llvm_validation.LLVM_IMPORT_MARKER
-        ):
+        if (
+            path == llvm_validation.LLVM_IMPORT_MARKER and dir_fd is not None
+        ) or (Path(path) == root / llvm_validation.LLVM_IMPORT_MARKER):
             return cast("int", invalid_descriptor)
         opened = native_open(path, flags, mode, dir_fd=dir_fd)
         if Path(path) == root:
@@ -894,7 +927,9 @@ def test_llvm_marker_writer_rejects_false_full_write_acknowledgement(
     assert not marker.exists()
 
 
-@pytest.mark.parametrize("fault", (OSError, ValueError, RuntimeError, TypeError))
+@pytest.mark.parametrize(
+    "fault", (OSError, ValueError, RuntimeError, TypeError)
+)
 def test_llvm_marker_fdopen_failure_closes_owned_descriptor(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -924,11 +959,15 @@ def test_llvm_marker_reader_rejects_nonnative_open_descriptor(
     invalid_descriptor: object,
 ) -> None:
     """A false marker-open receipt cannot wrap or close another descriptor."""
-    root = llvm_validation.import_linux_llvm(tmp_path, _host_observation(tmp_path))
+    root = llvm_validation.import_linux_llvm(
+        tmp_path, _host_observation(tmp_path)
+    )
     marker = root / llvm_validation.LLVM_IMPORT_MARKER
     native_open = os.open
 
-    def false_open(path: str | os.PathLike[str], flags: int, mode: int = 0o777) -> int:
+    def false_open(
+        path: str | os.PathLike[str], flags: int, mode: int = 0o777
+    ) -> int:
         if Path(path) == marker:
             return cast("int", invalid_descriptor)
         return native_open(path, flags, mode)
@@ -1065,7 +1104,9 @@ def test_llvm_marker_reader_rejects_different_native_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A native stream from another inode cannot certify an import marker."""
-    root = llvm_validation.import_linux_llvm(tmp_path, _host_observation(tmp_path))
+    root = llvm_validation.import_linux_llvm(
+        tmp_path, _host_observation(tmp_path)
+    )
     marker = root / llvm_validation.LLVM_IMPORT_MARKER
     outside = tmp_path / "borrowed-marker-stream"
     _ = outside.write_bytes(marker.read_bytes())
@@ -1102,7 +1143,9 @@ def test_llvm_marker_rejects_nonnative_stream_bytes(
     kind: str,
 ) -> None:
     """An injected stream cannot certify marker bytes, even when exact."""
-    root = llvm_validation.import_linux_llvm(tmp_path, _host_observation(tmp_path))
+    root = llvm_validation.import_linux_llvm(
+        tmp_path, _host_observation(tmp_path)
+    )
     marker = root / llvm_validation.LLVM_IMPORT_MARKER
     original = os.fdopen
     raw = marker.read_bytes()
@@ -1141,7 +1184,9 @@ def test_llvm_marker_rejects_foreign_status_proxy(
     kind: str,
 ) -> None:
     """Matching numeric attributes on a proxy are not native inode evidence."""
-    root = llvm_validation.import_linux_llvm(tmp_path, _host_observation(tmp_path))
+    root = llvm_validation.import_linux_llvm(
+        tmp_path, _host_observation(tmp_path)
+    )
     marker = root / llvm_validation.LLVM_IMPORT_MARKER
     native = marker.lstat()
 
@@ -1192,7 +1237,9 @@ def test_linux_import_rejects_untrusted_staging_before_copy(
         except (OSError, NotImplementedError) as error:
             pytest.skip(f"directory links unsupported: {error}")
     elif staging_fault == "nondirectory-root":
-        _ = temporary_root.write_text("foreign temporary root", encoding="utf-8")
+        _ = temporary_root.write_text(
+            "foreign temporary root", encoding="utf-8"
+        )
     else:
         temporary_root.mkdir()
         try:
@@ -1207,7 +1254,9 @@ def test_linux_import_rejects_untrusted_staging_before_copy(
     assert not tuple(outside.iterdir())
 
 
-def test_linux_import_preserves_occupied_staging_directory(tmp_path: Path) -> None:
+def test_linux_import_preserves_occupied_staging_directory(
+    tmp_path: Path,
+) -> None:
     """A prior unrelated staging tree has no ownership receipt for deletion."""
     observation = _host_observation(tmp_path)
     staging = tmp_path / ".temp/llvm-import-linux-x86_64"
@@ -1271,7 +1320,9 @@ def test_linux_import_does_not_publish_through_late_parent_swap(
             _ = parent.rename(parked)
             _ = parent.symlink_to(outside, target_is_directory=True)
             swapped = True
-        native_rename(source, destination, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+        native_rename(
+            source, destination, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd
+        )
 
     monkeypatch.setattr(
         llvm_validation, "_rename_linux_import_no_replace", swapping_replace
@@ -1332,7 +1383,9 @@ def test_linux_import_does_not_overwrite_late_occupied_destination(
         return parent
 
     monkeypatch.setattr(
-        llvm_validation, "_ensure_physical_import_parent", occupy_after_parent_creation
+        llvm_validation,
+        "_ensure_physical_import_parent",
+        occupy_after_parent_creation,
     )
     with pytest.raises(llvm_validation.LlvmImportError, match="destination"):
         _ = llvm_validation.import_linux_llvm(tmp_path, observation)
@@ -1343,7 +1396,12 @@ def test_linux_import_does_not_overwrite_late_occupied_destination(
 
 @pytest.mark.parametrize(
     "mutation",
-    ("overwrite-tool", "overwrite-header-restored-time", "remove-header", "add-header"),
+    (
+        "overwrite-tool",
+        "overwrite-header-restored-time",
+        "remove-header",
+        "add-header",
+    ),
 )
 def test_linux_import_rejects_staged_content_change_during_destination_setup(
     tmp_path: Path,
@@ -1379,7 +1437,9 @@ def test_linux_import_rejects_staged_content_change_during_destination_setup(
             elif mutation == "remove-header":
                 (staged / "lib/clang/22/stddef.h").unlink()
             else:
-                _ = (staged / "lib/clang/22/unadmitted.h").write_bytes(b"foreign")
+                _ = (staged / "lib/clang/22/unadmitted.h").write_bytes(
+                    b"foreign"
+                )
         return parent
 
     with monkeypatch.context() as isolated:
@@ -1388,13 +1448,17 @@ def test_linux_import_rejects_staged_content_change_during_destination_setup(
             "_ensure_physical_import_parent",
             mutate_after_parent_creation,
         )
-        with pytest.raises(llvm_validation.LlvmImportError, match="staged|stage"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="staged|stage"
+        ):
             _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert mutated
     assert not destination.exists()
 
 
-@pytest.mark.parametrize("mutation", ("overwrite-tool", "remove-header", "add-header"))
+@pytest.mark.parametrize(
+    "mutation", ("overwrite-tool", "remove-header", "add-header")
+)
 def test_linux_import_rejects_content_change_during_staging_recheck(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1410,7 +1474,10 @@ def test_linux_import_rejects_content_change_during_staging_recheck(
     def mutate_after_stage(root: Path, staging: Path) -> None:
         nonlocal mutated
         native_admit(root, staging)
-        if mutated or not (staged / llvm_validation.LLVM_IMPORT_MARKER).exists():
+        if (
+            mutated
+            or not (staged / llvm_validation.LLVM_IMPORT_MARKER).exists()
+        ):
             return
         mutated = True
         if mutation == "overwrite-tool":
@@ -1426,7 +1493,9 @@ def test_linux_import_rejects_content_change_during_staging_recheck(
         isolated.setattr(
             llvm_validation, "_admit_linux_import_staging", mutate_after_stage
         )
-        with pytest.raises(llvm_validation.LlvmImportError, match="staged|stage"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="staged|stage"
+        ):
             _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert mutated
     assert not destination.exists()
@@ -1454,7 +1523,9 @@ def test_linux_import_rejects_replaced_staging_without_deleting_foreign_tree(
         *,
         expected_staged_inode: tuple[int, int] | None = None,
     ) -> None:
-        native_stage(staged, observed, expected_staged_inode=expected_staged_inode)
+        native_stage(
+            staged, observed, expected_staged_inode=expected_staged_inode
+        )
         replacement = staging if target == "staging" else staged
         replacement.rename(parked)
         foreign.rename(replacement)
@@ -1515,7 +1586,9 @@ def test_windows_aliases_reject_mutation_during_marker_publication(
         expected_parent_inode: tuple[int, int] | None = None,
     ) -> None:
         nonlocal changed
-        original_marker(path, platform_id, expected_parent_inode=expected_parent_inode)
+        original_marker(
+            path, platform_id, expected_parent_inode=expected_parent_inode
+        )
         changed = True
         if mutation == "remove-alias":
             (root / "jig-bin/clang.bin").unlink()
@@ -1529,8 +1602,12 @@ def test_windows_aliases_reject_mutation_during_marker_publication(
             _ = marker.write_bytes(b"!" + original[1:])
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(llvm_validation, "_write_import_marker", mutate_after_marker)
-        with pytest.raises(llvm_validation.LlvmImportError, match="Windows LLVM"):
+        isolated.setattr(
+            llvm_validation, "_write_import_marker", mutate_after_marker
+        )
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="Windows LLVM"
+        ):
             _ = llvm_validation.write_windows_llvm_aliases(root)
     assert changed
 
@@ -1579,22 +1656,30 @@ def test_windows_aliases_reject_original_pe_mutation_before_marker(
         *,
         expected_parent_inode: tuple[int, int] | None = None,
     ) -> None:
-        native_copy(original, target, expected_parent_inode=expected_parent_inode)
+        native_copy(
+            original, target, expected_parent_inode=expected_parent_inode
+        )
         if phase == "alias-copy" and original == source and not mutated:
             mutate_source()
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            llvm_validation, "_create_physical_import_directory", after_directory
+            llvm_validation,
+            "_create_physical_import_directory",
+            after_directory,
         )
         isolated.setattr(llvm_validation, "_copy_file", after_copy)
-        with pytest.raises(llvm_validation.LlvmImportError, match="Windows LLVM"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="Windows LLVM"
+        ):
             _ = llvm_validation.write_windows_llvm_aliases(root)
     assert mutated
     assert source.read_bytes() != CLANG_BYTES
 
 
-@pytest.mark.parametrize("mutation", ("wrong-size", "same-size", "external-link"))
+@pytest.mark.parametrize(
+    "mutation", ("wrong-size", "same-size", "external-link")
+)
 def test_windows_inspection_rejects_corrupted_fallback_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
@@ -1683,7 +1768,9 @@ def test_linux_wrapper_writer_rejects_leaf_inserted_at_exclusive_open(
         dir_fd: int | None = None,
     ) -> int:
         nonlocal inserted
-        if Path(path) == wrapper or (path == wrapper.name and dir_fd is not None):
+        if Path(path) == wrapper or (
+            path == wrapper.name and dir_fd is not None
+        ):
             inserted = True
             try:
                 _ = wrapper.symlink_to(external)
@@ -1725,7 +1812,8 @@ def test_linux_wrapper_writer_does_not_follow_late_parent_swap(
     ) -> int:
         nonlocal swapped
         if not swapped and (
-            Path(path) == wrapper or (path == wrapper.name and dir_fd is not None)
+            Path(path) == wrapper
+            or (path == wrapper.name and dir_fd is not None)
         ):
             _ = parent.rename(parked)
             _ = parent.symlink_to(outside, target_is_directory=True)
@@ -1778,7 +1866,9 @@ def test_linux_wrapper_rejects_replaced_physical_parent_at_open(
             wrapper, "#!/bin/sh\n"
         )
     assert replaced
-    assert (parent / sentinel.name).read_bytes() == b"foreign directory must survive"
+    assert (
+        parent / sentinel.name
+    ).read_bytes() == b"foreign directory must survive"
     assert not wrapper.exists()
 
 
@@ -1807,7 +1897,9 @@ def test_linux_wrapper_rejects_foreign_parent_descriptor(
         return native_open(path, flags, mode, dir_fd=dir_fd)
 
     monkeypatch.setattr(os, "open", substitute_parent)
-    with pytest.raises(llvm_validation.LlvmImportError, match="parent descriptor"):
+    with pytest.raises(
+        llvm_validation.LlvmImportError, match="parent descriptor"
+    ):
         llvm_validation._write_linux_alias(  # pyright: ignore[reportPrivateUsage]
             wrapper, "#!/bin/sh\n"
         )
@@ -1919,7 +2011,9 @@ def test_linux_wrapper_rejects_foreign_open_descriptor(
         *,
         dir_fd: int | None = None,
     ) -> int:
-        if Path(path) == wrapper or (path == wrapper.name and dir_fd is not None):
+        if Path(path) == wrapper or (
+            path == wrapper.name and dir_fd is not None
+        ):
             return native_open(outside, os.O_WRONLY)
         return native_open(path, flags, mode, dir_fd=dir_fd)
 
@@ -2034,7 +2128,9 @@ def test_linux_wrapper_rejects_newly_hardlinked_descriptor(
         dir_fd: int | None = None,
     ) -> int:
         fd = native_open(path, flags, mode, dir_fd=dir_fd)
-        if Path(path) == wrapper or (path == wrapper.name and dir_fd is not None):
+        if Path(path) == wrapper or (
+            path == wrapper.name and dir_fd is not None
+        ):
             os.link(wrapper, outside)
         return fd
 
@@ -2185,10 +2281,14 @@ def test_relative_linux_import_does_not_follow_changing_cwd(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            llvm_validation, "_validate_observation", change_cwd_after_validation
+            llvm_validation,
+            "_validate_observation",
+            change_cwd_after_validation,
         )
         try:
-            imported = llvm_validation.import_linux_llvm(Path("checkout"), observation)
+            imported = llvm_validation.import_linux_llvm(
+                Path("checkout"), observation
+            )
         finally:
             os.chdir(tmp_path)
 
@@ -2228,7 +2328,9 @@ def test_relative_linux_host_observation_pins_sources_before_callbacks(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            llvm_validation, "_validate_observation", change_cwd_after_host_preflight
+            llvm_validation,
+            "_validate_observation",
+            change_cwd_after_host_preflight,
         )
         try:
             imported = llvm_validation.import_linux_llvm(checkout, relative)
@@ -2259,9 +2361,13 @@ def test_relative_llvm_inspection_pins_reported_path(
         return ready
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(llvm_validation, "_runtime_ready", change_cwd_after_readiness)
+        isolated.setattr(
+            llvm_validation, "_runtime_ready", change_cwd_after_readiness
+        )
         try:
-            inspected = llvm_validation.inspect_llvm(Path("checkout"), LINUX_PLATFORM)
+            inspected = llvm_validation.inspect_llvm(
+                Path("checkout"), LINUX_PLATFORM
+            )
         finally:
             os.chdir(tmp_path)
 
@@ -2281,13 +2387,17 @@ def test_inspection_requires_completed_neutral_aliases(tmp_path: Path) -> None:
     assert ready.path == root / "jig-bin/clang.bin"
 
 
-@pytest.mark.skipif(os.name != HOST_POSIX, reason="requires POSIX resource leaves")
+@pytest.mark.skipif(
+    os.name != HOST_POSIX, reason="requires POSIX resource leaves"
+)
 @pytest.mark.parametrize("kind", ("file-link", "directory-link", "fifo"))
 def test_llvm_inspection_rejects_nonphysical_resource_members(
     tmp_path: Path, kind: str
 ) -> None:
     """A valid marker must not authorize redirected or special headers later."""
-    root = llvm_validation.import_linux_llvm(tmp_path, _host_observation(tmp_path))
+    root = llvm_validation.import_linux_llvm(
+        tmp_path, _host_observation(tmp_path)
+    )
     resources = root / "lib/clang/22"
     assert llvm_validation.inspect_llvm(tmp_path, LINUX_PLATFORM).ready
     member = resources / "foreign-resource"
@@ -2300,7 +2410,9 @@ def test_llvm_inspection_rejects_nonphysical_resource_members(
         else:
             _ = outside.write_bytes(b"foreign header")
         try:
-            _ = member.symlink_to(outside, target_is_directory=kind == "directory-link")
+            _ = member.symlink_to(
+                outside, target_is_directory=kind == "directory-link"
+            )
         except (OSError, NotImplementedError) as error:
             pytest.skip(f"resource symlinks unavailable: {error}")
     assert not llvm_validation.inspect_llvm(tmp_path, LINUX_PLATFORM).ready
@@ -2335,7 +2447,9 @@ def test_llvm_resource_scan_rejects_unreadable_nested_directory(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "scandir", fail_nested_scan)
         if phase == "readiness":
-            assert not llvm_validation.inspect_llvm(tmp_path, LINUX_PLATFORM).ready
+            assert not llvm_validation.inspect_llvm(
+                tmp_path, LINUX_PLATFORM
+            ).ready
         else:
             with pytest.raises(llvm_validation.LlvmImportError) as raised:
                 llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
@@ -2348,7 +2462,9 @@ def test_llvm_inspection_rejects_resource_traversal_fault(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Readiness treats failed native directory scans as missing evidence."""
-    root = llvm_validation.import_linux_llvm(tmp_path, _host_observation(tmp_path))
+    root = llvm_validation.import_linux_llvm(
+        tmp_path, _host_observation(tmp_path)
+    )
     resources = root / "lib/clang/22"
     native_walk = Path.walk
 
@@ -2366,7 +2482,9 @@ def test_llvm_inspection_rejects_modified_linux_wrapper(
     tmp_path: Path, mutation: str
 ) -> None:
     """A published marker does not authorize drifted executable launchers."""
-    root = llvm_validation.import_linux_llvm(tmp_path, _host_observation(tmp_path))
+    root = llvm_validation.import_linux_llvm(
+        tmp_path, _host_observation(tmp_path)
+    )
     wrapper = root / "jig-bin/clang.bin"
     assert llvm_validation.inspect_llvm(tmp_path, LINUX_PLATFORM).ready
     if mutation == "bytes":
@@ -2399,7 +2517,9 @@ def test_llvm_inspection_host_status_faults_are_not_ready(
 ) -> None:
     """Bad host status adapters must not turn readiness into a traceback."""
     operation, fault_type = failure
-    root = llvm_validation.import_linux_llvm(tmp_path, _host_observation(tmp_path))
+    root = llvm_validation.import_linux_llvm(
+        tmp_path, _host_observation(tmp_path)
+    )
     target = {
         "marker": root / llvm_validation.LLVM_IMPORT_MARKER,
         "runtime": root / "jig-bin/clang.bin",
@@ -2435,13 +2555,17 @@ def test_llvm_inspection_rejects_foreign_link_status(
     target_kind: str,
 ) -> None:
     """Falsy nonboolean link results cannot attest an imported LLVM file."""
-    root = llvm_validation.import_linux_llvm(tmp_path, _host_observation(tmp_path))
+    root = llvm_validation.import_linux_llvm(
+        tmp_path, _host_observation(tmp_path)
+    )
     target = {
         "marker": root / llvm_validation.LLVM_IMPORT_MARKER,
         "alias": root / "jig-bin/clang.bin",
         "resource": root / "lib/clang/22",
     }[target_kind]
-    original = Path.is_symlink if operation == "is_symlink" else Path.is_junction
+    original = (
+        Path.is_symlink if operation == "is_symlink" else Path.is_junction
+    )
 
     def fake_link_status(path: Path) -> object:
         return foreign if path == target else original(path)
@@ -2461,7 +2585,9 @@ def test_linux_import_rejects_foreign_resource_member_status(
     """Resource members require genuine native link decisions before copying."""
     observation = _host_observation(tmp_path)
     member = observation.resource_dir / "stddef.h"
-    original = Path.is_symlink if operation == "is_symlink" else Path.is_junction
+    original = (
+        Path.is_symlink if operation == "is_symlink" else Path.is_junction
+    )
 
     def fake_link_status(path: Path) -> object:
         return foreign if path == member else original(path)
@@ -2527,7 +2653,9 @@ def test_llvm_resource_scan_rejects_correlated_walk_and_iterdir_omission(
     observation = _host_observation(tmp_path)
     if member_kind == "subdirectory":
         (observation.resource_dir / "include").mkdir()
-        _ = (observation.resource_dir / "include/hidden.h").write_bytes(b"hidden")
+        _ = (observation.resource_dir / "include/hidden.h").write_bytes(
+            b"hidden"
+        )
     if phase == "readiness":
         root = llvm_validation.import_linux_llvm(tmp_path, observation)
         resources = root / "lib/clang/22"
@@ -2559,9 +2687,13 @@ def test_llvm_resource_scan_rejects_correlated_walk_and_iterdir_omission(
         isolated.setattr(Path, "walk", incomplete_walk)
         isolated.setattr(Path, "iterdir", incomplete_iterdir)
         if phase == "readiness":
-            assert not llvm_validation.inspect_llvm(tmp_path, LINUX_PLATFORM).ready
+            assert not llvm_validation.inspect_llvm(
+                tmp_path, LINUX_PLATFORM
+            ).ready
         else:
-            with pytest.raises(llvm_validation.LlvmImportError, match="resource"):
+            with pytest.raises(
+                llvm_validation.LlvmImportError, match="resource"
+            ):
                 _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     if phase == "preflight":
         assert not (tmp_path / llvm_validation.LLVM_ROOT).exists()
@@ -2573,7 +2705,9 @@ def test_linux_resource_copy_rejects_late_same_size_corruption(
 ) -> None:
     """An earlier detached header must remain exact after later copying."""
     observation = _host_observation(tmp_path)
-    _ = (observation.resource_dir / "additional.h").write_bytes(b"other header bytes")
+    _ = (observation.resource_dir / "additional.h").write_bytes(
+        b"other header bytes"
+    )
     native_link = os.link
     native_copy = llvm_validation._link_or_copy  # pyright: ignore[reportPrivateUsage]
     copied: list[Path] = []
@@ -2612,7 +2746,9 @@ def test_linux_resource_copy_rejects_late_same_size_corruption(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "link", force_resource_copy)
-        isolated.setattr(llvm_validation, "_link_or_copy", corrupt_previous_resource)
+        isolated.setattr(
+            llvm_validation, "_link_or_copy", corrupt_previous_resource
+        )
         with pytest.raises(llvm_validation.LlvmImportError, match="resource"):
             _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert corrupted
@@ -2783,8 +2919,12 @@ def test_llvm_inspection_rejects_forged_runtime_lstat(
     kind: str,
 ) -> None:
     """Native-looking mode values on a proxy cannot replace runtime files."""
-    root = llvm_validation.import_linux_llvm(tmp_path, _host_observation(tmp_path))
-    target = root / "bin/clang" if kind == "missing-bin" else root / "lib/clang/22"
+    root = llvm_validation.import_linux_llvm(
+        tmp_path, _host_observation(tmp_path)
+    )
+    target = (
+        root / "bin/clang" if kind == "missing-bin" else root / "lib/clang/22"
+    )
     mode = target.lstat().st_mode
     if kind == "missing-bin":
         target.unlink()
@@ -3011,7 +3151,9 @@ def test_windows_alias_readiness_never_blocks_on_late_fifo_swap(
             os.mkfifo(alias)
             swapped = True
             if not flags & os.O_NONBLOCK:
-                raise AssertionError("LLVM readiness attempted blocking FIFO open")
+                raise AssertionError(
+                    "LLVM readiness attempted blocking FIFO open"
+                )
         return native_open(path, flags, mode, dir_fd=dir_fd)
 
     with monkeypatch.context() as isolated:
@@ -3115,7 +3257,9 @@ def test_windows_aliases_reject_masked_symlink_destinations(
     with pytest.raises(llvm_validation.LlvmImportError, match="alias"):
         _ = llvm_validation.write_windows_llvm_aliases(root)
     assert sentinel.read_bytes() == (
-        b"outside-alias-bytes" if target_kind == "alias" else b"outside-directory-bytes"
+        b"outside-alias-bytes"
+        if target_kind == "alias"
+        else b"outside-directory-bytes"
     )
 
 
@@ -3150,7 +3294,9 @@ def test_windows_alias_copy_rejects_symlink_inserted_before_fallback(
     assert not (root / llvm_validation.LLVM_IMPORT_MARKER).exists()
 
 
-@pytest.mark.parametrize("forgery", ("missing", "wrong-inode", "foreign-receipt"))
+@pytest.mark.parametrize(
+    "forgery", ("missing", "wrong-inode", "foreign-receipt")
+)
 def test_windows_aliases_reject_forged_hardlink_publication(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3352,7 +3498,9 @@ def test_llvm_import_hardlink_does_not_follow_late_destination_parent_swap(
         )
     assert swapped
     foreign_tree = foreign if replacement == "symlink" else parent
-    assert (foreign_tree / sentinel.name).read_bytes() == b"unrelated foreign data"
+    assert (
+        foreign_tree / sentinel.name
+    ).read_bytes() == b"unrelated foreign data"
     assert not (foreign_tree / destination.name).exists()
 
 
@@ -3429,7 +3577,9 @@ def test_llvm_copy_file_preserves_initial_parent_identity_across_reopen(
         return native_open_parent(path, label)
 
     monkeypatch.setattr(
-        llvm_validation, "_open_physical_import_parent", swap_before_directory_reopen
+        llvm_validation,
+        "_open_physical_import_parent",
+        swap_before_directory_reopen,
     )
     with pytest.raises(llvm_validation.LlvmImportError, match="parent"):
         llvm_validation._copy_file(  # pyright: ignore[reportPrivateUsage]
@@ -3535,7 +3685,9 @@ def test_llvm_import_fallback_copy_does_not_write_to_swapped_parent(
     assert not (foreign_tree / destination.name).exists()
 
 
-@pytest.mark.skipif(os.name != HOST_POSIX, reason="requires directory descriptor")
+@pytest.mark.skipif(
+    os.name != HOST_POSIX, reason="requires directory descriptor"
+)
 @pytest.mark.parametrize("mutation", ("overwrite", "replace"))
 def test_llvm_copy_file_rejects_destination_mutation_on_parent_close(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
@@ -3578,7 +3730,9 @@ def test_llvm_copy_file_rejects_destination_mutation_on_parent_close(
                 if mutation == "overwrite":
                     before = destination.stat()
                     _ = destination.write_bytes(b"!" + content[1:])
-                    os.utime(destination, ns=(before.st_atime_ns, before.st_mtime_ns))
+                    os.utime(
+                        destination, ns=(before.st_atime_ns, before.st_mtime_ns)
+                    )
                 else:
                     destination.rename(parked)
                     _ = destination.write_bytes(b"foreign destination")
@@ -3587,7 +3741,9 @@ def test_llvm_copy_file_rejects_destination_mutation_on_parent_close(
         isolated.setattr(os, "link", no_hardlinks)
         isolated.setattr(os, "open", track_open)
         isolated.setattr(os, "close", mutate_close)
-        with pytest.raises(llvm_validation.LlvmImportError, match="destination|copy"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="destination|copy"
+        ):
             llvm_validation._copy_file(  # pyright: ignore[reportPrivateUsage]
                 source, destination
             )
@@ -3629,15 +3785,21 @@ def test_llvm_copy_file_rejects_output_stream_close_mutation(
             if mutation == "overwrite":
                 previous = destination.stat()
                 _ = destination.write_bytes(b"!" + content[1:])
-                os.utime(destination, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+                os.utime(
+                    destination, ns=(previous.st_atime_ns, previous.st_mtime_ns)
+                )
             else:
                 destination.rename(parked)
                 _ = destination.write_bytes(b"foreign copied payload")
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "link", no_hardlinks)
-        isolated.setattr(llvm_validation, "_exclusive_import_target", alter_after_close)
-        with pytest.raises(llvm_validation.LlvmImportError, match="destination"):
+        isolated.setattr(
+            llvm_validation, "_exclusive_import_target", alter_after_close
+        )
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="destination"
+        ):
             llvm_validation._copy_file(  # pyright: ignore[reportPrivateUsage]
                 source, destination
             )
@@ -3700,7 +3862,9 @@ def test_llvm_resource_byte_verification_rejects_postclose_drift(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "open", track_open)
         isolated.setattr(os, "close", mutate_close)
-        with pytest.raises(llvm_validation.LlvmImportError, match="resource|close"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="resource|close"
+        ):
             llvm_validation._require_matching_resource_bytes(  # pyright: ignore[reportPrivateUsage]
                 source, target, receipt_source, receipt_target
             )
@@ -3735,7 +3899,9 @@ def test_llvm_resource_byte_comparison_pins_identity_before_final_receipt(
                 if mutation == "overwrite":
                     before = target.stat()
                     _ = target.write_bytes(b"!" + original[1:])
-                    os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns))
+                    os.utime(
+                        target, ns=(before.st_atime_ns, before.st_mtime_ns)
+                    )
                 else:
                     target.rename(parked)
                     _ = target.write_bytes(b"foreign resource content")
@@ -3747,7 +3913,9 @@ def test_llvm_resource_byte_comparison_pins_identity_before_final_receipt(
         isolated.setattr(
             llvm_validation, "_resource_member_receipt", mutate_on_final_receipt
         )
-        with pytest.raises(llvm_validation.LlvmImportError, match="resource|identity"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="resource|identity"
+        ):
             llvm_validation._require_matching_resource_bytes(  # pyright: ignore[reportPrivateUsage]
                 source, target, source_receipt, target_receipt
             )
@@ -3775,7 +3943,9 @@ def test_llvm_import_fallback_reads_native_source_not_foreign_path_stream(
     ) -> None:
         raise OSError("cross-device")
 
-    def foreign_stream(path: Path, mode: str = "r", *args: object, **kwargs: object):
+    def foreign_stream(
+        path: Path, mode: str = "r", *args: object, **kwargs: object
+    ):
         if path == source and mode == "rb":
             diverted.append(path)
             return BytesIO(FOREIGN_TOOL_BYTES)
@@ -3791,7 +3961,9 @@ def test_llvm_import_fallback_reads_native_source_not_foreign_path_stream(
     assert target.read_bytes() == CLANG_BYTES
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX source descriptor boundary")
+@pytest.mark.skipif(
+    os.name != "posix", reason="POSIX source descriptor boundary"
+)
 def test_llvm_import_fallback_rejects_redirected_source_descriptor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3812,7 +3984,10 @@ def test_llvm_import_fallback_rejects_redirected_source_descriptor(
         raise OSError("cross-device")
 
     def redirected_open(
-        path: str | os.PathLike[str], flags: int, *args: object, **kwargs: object
+        path: str | os.PathLike[str],
+        flags: int,
+        *args: object,
+        **kwargs: object,
     ) -> int:
         if Path(path) == source:
             diverted.append(source)
@@ -3822,7 +3997,9 @@ def test_llvm_import_fallback_rejects_redirected_source_descriptor(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "link", no_hardlinks)
         isolated.setattr(os, "open", redirected_open)
-        with pytest.raises(llvm_validation.LlvmImportError, match="fallback copy"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="fallback copy"
+        ):
             _ = llvm_validation._link_or_copy(  # pyright: ignore[reportPrivateUsage]
                 str(source), str(target)
             )
@@ -3836,7 +4013,11 @@ def test_linux_import_cross_device_fallback_keeps_runtime_executable(
 ) -> None:
     """Verified fallback copies must retain Linux tool bytes and execute bits."""
     observation = _host_observation(tmp_path)
-    for tool in (observation.clang, observation.clang_tidy, observation.clang_format):
+    for tool in (
+        observation.clang,
+        observation.clang_tidy,
+        observation.clang_format,
+    ):
         tool.chmod(0o755)
 
     def no_hardlinks(
@@ -3859,7 +4040,9 @@ def test_windows_aliases_reject_existing_drift(tmp_path: Path) -> None:
     alias = root / "jig-bin/clang.bin"
     alias.parent.mkdir()
     _ = alias.write_bytes(FORGED_ALIAS_BYTES)
-    with pytest.raises(llvm_validation.LlvmImportError, match=r"alias|mismatch"):
+    with pytest.raises(
+        llvm_validation.LlvmImportError, match=r"alias|mismatch"
+    ):
         _ = llvm_validation.write_windows_llvm_aliases(root)
     assert not (root / llvm_validation.LLVM_IMPORT_MARKER).exists()
     assert alias.read_bytes() == FORGED_ALIAS_BYTES
@@ -3874,7 +4057,9 @@ def test_windows_aliases_reject_linked_existing_alias(tmp_path: Path) -> None:
         _ = alias.symlink_to(root / "bin/clang.exe")
     except OSError as error:
         pytest.skip(f"symlinks unavailable: {error}")
-    with pytest.raises(llvm_validation.LlvmImportError, match=r"alias|redirect"):
+    with pytest.raises(
+        llvm_validation.LlvmImportError, match=r"alias|redirect"
+    ):
         _ = llvm_validation.write_windows_llvm_aliases(root)
     assert not (root / llvm_validation.LLVM_IMPORT_MARKER).exists()
 
@@ -3990,7 +4175,9 @@ def test_windows_aliases_cannot_follow_marker_inserted_during_create(
         return original(path, flags, mode, dir_fd=dir_fd)
 
     monkeypatch.setattr(os, "open", racing_open)
-    with pytest.raises(llvm_validation.LlvmImportError, match="exclusive creation"):
+    with pytest.raises(
+        llvm_validation.LlvmImportError, match="exclusive creation"
+    ):
         _ = llvm_validation.write_windows_llvm_aliases(root)
     assert sentinel.read_bytes() == b"outside-bytes"
     assert marker.is_symlink()
@@ -4000,7 +4187,9 @@ def test_llvm_inspection_rejects_hardlinked_import_marker(
     tmp_path: Path,
 ) -> None:
     """A borrowed marker inode cannot attest local LLVM readiness."""
-    root = llvm_validation.import_linux_llvm(tmp_path, _host_observation(tmp_path))
+    root = llvm_validation.import_linux_llvm(
+        tmp_path, _host_observation(tmp_path)
+    )
     marker = root / llvm_validation.LLVM_IMPORT_MARKER
     outside = tmp_path / "borrowed-linux-marker"
     _ = marker.replace(outside)
@@ -4071,7 +4260,9 @@ def test_linux_import_rejects_linked_resource_member(tmp_path: Path) -> None:
         _ = alias.symlink_to(observation.clang)
     except OSError as error:
         pytest.skip(f"symlinks unavailable: {error}")
-    with pytest.raises(llvm_validation.LlvmImportError, match=r"resource|redirect"):
+    with pytest.raises(
+        llvm_validation.LlvmImportError, match=r"resource|redirect"
+    ):
         _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert not (tmp_path / llvm_validation.LLVM_ROOT).exists()
 
@@ -4086,7 +4277,9 @@ def test_linux_import_rejects_linked_resource_directory(tmp_path: Path) -> None:
         _ = resource.symlink_to(real, target_is_directory=True)
     except OSError as error:
         pytest.skip(f"symlinks unavailable: {error}")
-    with pytest.raises(llvm_validation.LlvmImportError, match=r"resource|redirect"):
+    with pytest.raises(
+        llvm_validation.LlvmImportError, match=r"resource|redirect"
+    ):
         _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert not (tmp_path / llvm_validation.LLVM_ROOT).exists()
 
@@ -4116,7 +4309,9 @@ def test_windows_aliases_reject_linked_alias_directory(tmp_path: Path) -> None:
         _ = linked.symlink_to(outside, target_is_directory=True)
     except OSError as error:
         pytest.skip(f"symlinks unavailable: {error}")
-    with pytest.raises(llvm_validation.LlvmImportError, match="alias directory"):
+    with pytest.raises(
+        llvm_validation.LlvmImportError, match="alias directory"
+    ):
         _ = llvm_validation.write_windows_llvm_aliases(root)
     assert list(outside.iterdir()) == []
     assert not (root / llvm_validation.LLVM_IMPORT_MARKER).exists()
@@ -4529,7 +4724,9 @@ def test_llvm_ldd_rejects_noncanonical_duplicate_soname_lines(
     other = tmp_path / "another-library"
     _ = other.write_bytes(b"foreign library")
     soname = "libLLVM.so.22.1"
-    output = f"{soname} => {library} (0x1234)\n{soname}{separator}{other} (0x5678)"
+    output = (
+        f"{soname} => {library} (0x1234)\n{soname}{separator}{other} (0x5678)"
+    )
 
     def capture(args: list[str]) -> str:
         assert args == ["ldd", str(tmp_path / "clang")]
@@ -4642,7 +4839,9 @@ def test_llvm_host_resource_receipt_does_not_trim_ambiguous_output(
         )
 
     monkeypatch.setattr(sp, "run", run)
-    monkeypatch.setattr(llvm_validation, "_ldd_library", lambda _clang, _name: library)
+    monkeypatch.setattr(
+        llvm_validation, "_ldd_library", lambda _clang, _name: library
+    )
     assert llvm_validation._linux_runtime_paths(clang) is None  # pyright: ignore[reportPrivateUsage]
 
 
@@ -4655,8 +4854,12 @@ def test_llvm_host_resource_receipt_requires_absolute_path(
     library = tmp_path / "libLLVM.so.22.1"
     _ = library.write_bytes(LLVM_BYTES)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(llvm_validation, "_capture", lambda _args: resource.name)
-    monkeypatch.setattr(llvm_validation, "_ldd_library", lambda _clang, _name: library)
+    monkeypatch.setattr(
+        llvm_validation, "_capture", lambda _args: resource.name
+    )
+    monkeypatch.setattr(
+        llvm_validation, "_ldd_library", lambda _clang, _name: library
+    )
     assert (
         llvm_validation._linux_runtime_paths(  # pyright: ignore[reportPrivateUsage]
             tmp_path / "clang"
@@ -4678,10 +4881,14 @@ def test_llvm_host_resource_receipt_accepts_canonical_line_endings(
 
     def run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
         assert args == [str(clang), "-print-resource-dir"]
-        return sp.CompletedProcess(args, 0, stdout=f"{resource}{terminator}", stderr="")
+        return sp.CompletedProcess(
+            args, 0, stdout=f"{resource}{terminator}", stderr=""
+        )
 
     monkeypatch.setattr(sp, "run", run)
-    monkeypatch.setattr(llvm_validation, "_ldd_library", lambda _clang, _name: library)
+    monkeypatch.setattr(
+        llvm_validation, "_ldd_library", lambda _clang, _name: library
+    )
     assert llvm_validation._linux_runtime_paths(clang) == (  # pyright: ignore[reportPrivateUsage]
         resource,
         library,
@@ -4738,7 +4945,9 @@ def test_llvm_host_capture_rejects_foreign_process_receipts(
     class ForeignCompletion(sp.CompletedProcess[str]):
         pass
 
-    def fake_run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def fake_run(
+        args: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         command_args: object = args
         status: object = 0
         stdout: object = "clang version 22.1.8"
@@ -4780,21 +4989,27 @@ def test_llvm_host_capture_rejects_mutated_launch_arguments(
     """Mutable launcher argv cannot rewrite the pinned command expectation."""
     command = ["clang", "--version"]
 
-    def fake_run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def fake_run(
+        args: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         if mutation == "executable":
             args[0] = "/foreign/clang"
         elif mutation == "flag":
             args[1] = "--help"
         else:
             args.append("--unexpected")
-        return sp.CompletedProcess(args, 0, stdout="clang version 22.1.8", stderr="")
+        return sp.CompletedProcess(
+            args, 0, stdout="clang version 22.1.8", stderr=""
+        )
 
     monkeypatch.setattr(sp, "run", fake_run)
     assert llvm_validation._capture(command) is None  # pyright: ignore[reportPrivateUsage]
     assert command == ["clang", "--version"]
 
 
-@pytest.mark.parametrize("fault", ("os", "foreign-os", "value", "type", "runtime"))
+@pytest.mark.parametrize(
+    "fault", ("os", "foreign-os", "value", "type", "runtime")
+)
 def test_llvm_host_capture_treats_host_launch_faults_as_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     fault: str,
@@ -4868,7 +5083,9 @@ def test_linux_llvm_configuration_disabled_probe_preserves_bad_padding(
     command = ["/host/clang", "--no-default-config", "--version"]
     receipt = "clang version 22.1.8\n\n"
 
-    def fake_run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def fake_run(
+        args: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         return sp.CompletedProcess(args, 0, stdout=receipt, stderr="")
 
     monkeypatch.setattr(sp, "run", fake_run)
@@ -4893,7 +5110,9 @@ def test_llvm_host_version_probe_preserves_untrusted_whitespace(
     """Subprocess capture cannot trim forged whitespace into a pinned version."""
     command = ["/usr/bin/clang", "--version"]
 
-    def fake_run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def fake_run(
+        args: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         return sp.CompletedProcess(args, 0, stdout=banner, stderr="")
 
     monkeypatch.setattr(sp, "run", fake_run)
@@ -4910,7 +5129,9 @@ def test_llvm_host_capture_accepts_native_text_receipts(
     """Successful version probes return authentic text; failing probes do not."""
     command = ["clang", "--version"]
 
-    def fake_run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def fake_run(
+        args: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         return sp.CompletedProcess(
             args, status, stdout="clang version 22.1.8\n", stderr=""
         )
@@ -4954,7 +5175,9 @@ def test_llvm_host_capture_rejects_oversized_native_output(
     """Optional host probe output may not be arbitrarily large."""
     command = ["clang", "--version"]
 
-    def fake_run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def fake_run(
+        args: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         output = "x" * 16_385
         return sp.CompletedProcess(
             args,
@@ -4995,14 +5218,21 @@ def test_llvm_host_capture_binds_probe_deadline(
 
     def fake_run(args: list[str], **kwargs: object) -> sp.CompletedProcess[str]:
         seen.append(kwargs.get("timeout"))
-        return sp.CompletedProcess(args, 0, stdout="clang version 22.1.8", stderr="")
+        return sp.CompletedProcess(
+            args, 0, stdout="clang version 22.1.8", stderr=""
+        )
 
     monkeypatch.setattr(sp, "run", fake_run)
-    assert llvm_validation._capture(["clang", "--version"]) == "clang version 22.1.8"  # pyright: ignore[reportPrivateUsage]
+    assert (
+        llvm_validation._capture(["clang", "--version"])
+        == "clang version 22.1.8"
+    )  # pyright: ignore[reportPrivateUsage]
     assert seen == [15]
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("fault", [OSError, RuntimeError])
 def test_llvm_publish_types_destination_parent_close_fault(
     tmp_path: Path,
@@ -5040,7 +5270,8 @@ def test_llvm_publish_types_destination_parent_close_fault(
         isolated.setattr(os, "open", track_open)
         isolated.setattr(os, "close", fail_parent_close)
         with pytest.raises(
-            llvm_validation.LlvmImportError, match="destination parent close failed"
+            llvm_validation.LlvmImportError,
+            match="destination parent close failed",
         ) as caught:
             llvm_validation._publish_linux_import(  # pyright: ignore[reportPrivateUsage]
                 tmp_path, staged, destination
@@ -5051,7 +5282,9 @@ def test_llvm_publish_types_destination_parent_close_fault(
     assert not staged.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_llvm_publish_rejects_physical_parent_replaced_during_rename(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -5081,7 +5314,9 @@ def test_llvm_publish_rejects_physical_parent_replaced_during_rename(
             _ = parent.rename(parked)
             _ = foreign.rename(parent)
             swapped = True
-        native_rename(source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+        native_rename(
+            source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd
+        )
 
     monkeypatch.setattr(
         llvm_validation, "_rename_linux_import_no_replace", swap_during_rename
@@ -5130,7 +5365,9 @@ def test_llvm_publish_rejects_false_success_without_source_move(
     assert not destination.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires Linux directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires Linux directory descriptors"
+)
 @pytest.mark.parametrize("occupant", ["directory", "file", "symlink"])
 def test_llvm_publish_never_overwrites_destination_inserted_after_stat(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, occupant: str
@@ -5154,7 +5391,9 @@ def test_llvm_publish_never_overwrites_destination_inserted_after_stat(
     ) -> os.stat_result:
         nonlocal inserted_inode
         try:
-            result = native_stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+            result = native_stat(
+                path, dir_fd=dir_fd, follow_symlinks=follow_symlinks
+            )
         except FileNotFoundError:
             if path == destination.name and dir_fd is not None:
                 if occupant == "directory":
@@ -5162,7 +5401,9 @@ def test_llvm_publish_never_overwrites_destination_inserted_after_stat(
                 elif occupant == "file":
                     _ = destination.write_bytes(b"reserved")
                 else:
-                    _ = destination.symlink_to(foreign, target_is_directory=True)
+                    _ = destination.symlink_to(
+                        foreign, target_is_directory=True
+                    )
                 status = destination.lstat()
                 inserted_inode = (status.st_dev, status.st_ino)
             raise
@@ -5170,7 +5411,9 @@ def test_llvm_publish_never_overwrites_destination_inserted_after_stat(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "stat", insert_after_absence_check)
-        with pytest.raises(llvm_validation.LlvmImportError, match="destination"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="destination"
+        ):
             llvm_validation._publish_linux_import(  # pyright: ignore[reportPrivateUsage]
                 tmp_path, staged, destination
             )
@@ -5205,7 +5448,9 @@ def test_llvm_publish_refuses_host_without_atomic_noreplace_rename(
     assert not destination.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires Linux directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires Linux directory descriptors"
+)
 @pytest.mark.parametrize("replacement", ["physical", "symlink"])
 def test_llvm_publish_does_not_move_substituted_staging_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
@@ -5238,23 +5483,31 @@ def test_llvm_publish_does_not_move_substituted_staging_source(
             else:
                 _ = foreign.rename(staging)
             swapped = True
-        original_rename(source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+        original_rename(
+            source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd
+        )
 
     monkeypatch.setattr(
         llvm_validation, "_rename_linux_import_no_replace", substitute_source
     )
-    with pytest.raises(llvm_validation.LlvmImportError, match="staging|publication"):
+    with pytest.raises(
+        llvm_validation.LlvmImportError, match="staging|publication"
+    ):
         llvm_validation._publish_linux_import(  # pyright: ignore[reportPrivateUsage]
             tmp_path, staged, destination
         )
     assert swapped
     foreign_tree = foreign if replacement == "symlink" else staging
-    assert (foreign_tree / "llvm/sentinel").read_bytes() == b"foreign staging data"
+    assert (
+        foreign_tree / "llvm/sentinel"
+    ).read_bytes() == b"foreign staging data"
     assert (parked / "llvm/owned").read_bytes() == b"owned staging data"
     assert not destination.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires Linux directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires Linux directory descriptors"
+)
 @pytest.mark.parametrize("fault", [OSError, RuntimeError])
 def test_llvm_publish_types_staging_parent_close_fault(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: type[Exception]
@@ -5313,7 +5566,9 @@ def test_llvm_publish_types_staging_parent_close_fault(
     assert not staged.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires physical directory pinning")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires physical directory pinning"
+)
 @pytest.mark.parametrize("replacement", ["physical", "symlink"])
 def test_linux_import_does_not_create_stage_in_swapped_temp_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
@@ -5356,7 +5611,9 @@ def test_linux_import_does_not_create_stage_in_swapped_temp_root(
     assert not (tmp_path / llvm_validation.LLVM_ROOT).exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires physical directory pinning")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires physical directory pinning"
+)
 @pytest.mark.parametrize("replacement", ["physical", "symlink"])
 def test_linux_import_does_not_create_child_in_swapped_staging_parent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
@@ -5402,7 +5659,9 @@ def test_linux_import_does_not_create_child_in_swapped_staging_parent(
     assert not (tmp_path / llvm_validation.LLVM_ROOT).exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires Linux directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires Linux directory descriptors"
+)
 @pytest.mark.parametrize("replacement", ["physical", "symlink"])
 def test_linux_import_does_not_create_aliases_in_swapped_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
@@ -5426,7 +5685,9 @@ def test_linux_import_does_not_create_aliases_in_swapped_stage(
         dir_fd: int | None = None,
     ) -> None:
         nonlocal replaced
-        if (Path(path) == alias_root or path == alias_root.name) and not replaced:
+        if (
+            Path(path) == alias_root or path == alias_root.name
+        ) and not replaced:
             _ = staged.rename(parked)
             if replacement == "symlink":
                 _ = staged.symlink_to(foreign, target_is_directory=True)
@@ -5436,7 +5697,9 @@ def test_linux_import_does_not_create_aliases_in_swapped_stage(
         native_mkdir(path, mode=mode, dir_fd=dir_fd)
 
     monkeypatch.setattr(os, "mkdir", swap_at_alias_directory_creation)
-    with pytest.raises(llvm_validation.LlvmImportError, match="staging|alias|parent"):
+    with pytest.raises(
+        llvm_validation.LlvmImportError, match="staging|alias|parent"
+    ):
         _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert replaced
     foreign_tree = foreign if replacement == "symlink" else staged
@@ -5445,7 +5708,9 @@ def test_linux_import_does_not_create_aliases_in_swapped_stage(
     assert not (tmp_path / llvm_validation.LLVM_ROOT).exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires physical directory pinning")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires physical directory pinning"
+)
 @pytest.mark.parametrize("replacement", ["physical", "symlink"])
 def test_linux_staging_root_creation_does_not_write_to_swapped_checkout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
@@ -5488,7 +5753,9 @@ def test_linux_staging_root_creation_does_not_write_to_swapped_checkout(
     assert not (foreign_root / ".temp").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires physical directory pinning")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires physical directory pinning"
+)
 @pytest.mark.parametrize("replacement", ["physical", "symlink"])
 @pytest.mark.parametrize("component", [".dependencies", "llvm"])
 def test_linux_destination_parent_creation_does_not_write_to_swapped_ancestor(
@@ -5518,7 +5785,9 @@ def test_linux_destination_parent_creation_does_not_write_to_swapped_ancestor(
         dir_fd: int | None = None,
     ) -> None:
         nonlocal swapped
-        if not swapped and (Path(path) == ancestor / component or path == component):
+        if not swapped and (
+            Path(path) == ancestor / component or path == component
+        ):
             _ = ancestor.rename(parked)
             if replacement == "symlink":
                 _ = ancestor.symlink_to(foreign, target_is_directory=True)
@@ -5581,7 +5850,9 @@ def test_llvm_resource_copy_rejects_source_swapped_after_preflight(
             )
     assert swapped
     foreign_path = foreign if replacement == "symlink" else source
-    assert (foreign_path / "sentinel").read_bytes() == b"unrelated host resource"
+    assert (
+        foreign_path / "sentinel"
+    ).read_bytes() == b"unrelated host resource"
     assert not destination.exists()
 
 
@@ -5673,7 +5944,9 @@ def test_llvm_resource_preflight_rejects_forged_recursive_members(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "walk", forged_walk)
-        with pytest.raises(llvm_validation.LlvmImportError, match="resource member"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="resource member"
+        ):
             llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
                 root
             )
@@ -5698,10 +5971,14 @@ def test_llvm_resource_preflight_rejects_suppressed_walk_member(
             for directory, folders, files in native_walk(path, **kwargs):  # type: ignore[arg-type]
                 if directory == root:
                     if hidden == "file":
-                        files[:] = [file for file in files if file != hidden_file.name]
+                        files[:] = [
+                            file for file in files if file != hidden_file.name
+                        ]
                     else:
                         folders[:] = [
-                            folder for folder in folders if folder != hidden_dir.name
+                            folder
+                            for folder in folders
+                            if folder != hidden_dir.name
                         ]
                 yield directory, folders, files
         else:
@@ -5709,7 +5986,9 @@ def test_llvm_resource_preflight_rejects_suppressed_walk_member(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "walk", suppress_member)
-        with pytest.raises(llvm_validation.LlvmImportError, match="resource member"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="resource member"
+        ):
             llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
                 root
             )
@@ -5737,7 +6016,9 @@ def test_llvm_resource_preflight_rejects_directory_misclassified_as_file(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "walk", misclassified_walk)
-        with pytest.raises(llvm_validation.LlvmImportError, match="resource member"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="resource member"
+        ):
             llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
                 root
             )
@@ -5769,7 +6050,9 @@ def test_llvm_resource_preflight_rejects_missing_directory_visit(
     assert header.read_bytes() == RESOURCE_BYTES
 
 
-@pytest.mark.parametrize("kind", ["file", "directory", "foreign-type", "dotdot"])
+@pytest.mark.parametrize(
+    "kind", ["file", "directory", "foreign-type", "dotdot"]
+)
 def test_llvm_resource_copy_refuses_foreign_iterator_members(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -5801,7 +6084,9 @@ def test_llvm_resource_copy_refuses_foreign_iterator_members(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "iterdir", forged_iterdir)
-        with pytest.raises(llvm_validation.LlvmImportError, match="resource member"):
+        with pytest.raises(
+            llvm_validation.LlvmImportError, match="resource member"
+        ):
             llvm_validation._copy_resource_tree(  # pyright: ignore[reportPrivateUsage]
                 source, destination
             )
@@ -5907,7 +6192,9 @@ def test_llvm_resource_copy_rejects_late_source_directory_swap(
     assert not (destination / "include/malicious.h").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires physical directory pinning")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires physical directory pinning"
+)
 @pytest.mark.parametrize("replacement", ["physical", "symlink"])
 @pytest.mark.parametrize("depth", ["root", "nested"])
 def test_llvm_resource_copy_does_not_populate_swapped_destination_parent(
@@ -5957,11 +6244,15 @@ def test_llvm_resource_copy_does_not_populate_swapped_destination_parent(
             )
     assert swapped
     foreign_parent = foreign if replacement == "symlink" else swapped_parent
-    assert (foreign_parent / "sentinel").read_bytes() == b"unrelated resource directory"
+    assert (
+        foreign_parent / "sentinel"
+    ).read_bytes() == b"unrelated resource directory"
     assert not (foreign_parent / created.name).exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires physical directory pinning")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires physical directory pinning"
+)
 @pytest.mark.parametrize("replacement", ["physical", "symlink"])
 def test_llvm_copy_file_does_not_create_missing_parent_in_swapped_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
@@ -6007,7 +6298,9 @@ def test_llvm_copy_file_does_not_create_missing_parent_in_swapped_stage(
     assert not (foreign_stage / "bin").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires physical directory pinning")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires physical directory pinning"
+)
 @pytest.mark.parametrize("replacement", ["physical", "symlink"])
 def test_llvm_aliases_reject_parent_swapped_between_directory_and_wrapper(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
@@ -6040,11 +6333,15 @@ def test_llvm_aliases_reject_parent_swapped_between_directory_and_wrapper(
         if expected_parent_inode is None:
             original_write(path, content)
         else:
-            original_write(path, content, expected_parent_inode=expected_parent_inode)
+            original_write(
+                path, content, expected_parent_inode=expected_parent_inode
+            )
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            llvm_validation, "_write_linux_alias", substitute_before_first_wrapper
+            llvm_validation,
+            "_write_linux_alias",
+            substitute_before_first_wrapper,
         )
         with pytest.raises(llvm_validation.LlvmImportError, match="parent"):
             llvm_validation._write_linux_aliases(  # pyright: ignore[reportPrivateUsage]
@@ -6052,11 +6349,15 @@ def test_llvm_aliases_reject_parent_swapped_between_directory_and_wrapper(
             )
     assert swapped
     foreign_root = foreign if replacement == "symlink" else alias_root
-    assert (foreign_root / "sentinel").read_bytes() == b"foreign alias directory"
+    assert (
+        foreign_root / "sentinel"
+    ).read_bytes() == b"foreign alias directory"
     assert not (foreign_root / "clang.bin").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires physical directory pinning")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires physical directory pinning"
+)
 @pytest.mark.parametrize("replacement", ["physical", "symlink"])
 def test_linux_import_does_not_write_marker_to_substituted_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
@@ -6072,7 +6373,9 @@ def test_linux_import_does_not_write_marker_to_substituted_stage(
     original_marker = llvm_validation._write_import_marker  # pyright: ignore[reportPrivateUsage]
     swapped = False
 
-    def replace_before_marker(root: Path, platform_id: str, **kwargs: object) -> None:
+    def replace_before_marker(
+        root: Path, platform_id: str, **kwargs: object
+    ) -> None:
         nonlocal swapped
         if root == staged and not swapped:
             _ = staged.rename(parked)
@@ -6084,12 +6387,16 @@ def test_linux_import_does_not_write_marker_to_substituted_stage(
         original_marker(root, platform_id, **kwargs)
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(llvm_validation, "_write_import_marker", replace_before_marker)
+        isolated.setattr(
+            llvm_validation, "_write_import_marker", replace_before_marker
+        )
         with pytest.raises(llvm_validation.LlvmImportError):
             _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert swapped
     foreign_stage = foreign if replacement == "symlink" else staged
-    assert (foreign_stage / "sentinel").read_bytes() == b"unrelated foreign bytes"
+    assert (
+        foreign_stage / "sentinel"
+    ).read_bytes() == b"unrelated foreign bytes"
     assert not (foreign_stage / llvm_validation.LLVM_IMPORT_MARKER).exists()
     assert not (tmp_path / llvm_validation.LLVM_ROOT).exists()
 
@@ -6108,7 +6415,9 @@ def test_linux_import_does_not_write_marker_to_substituted_stage(
         "LLVM (http://llvm.org/):\n  LLVM version 22.1.8\n  Optimized build.\nInjected",
     ),
 )
-def test_llvm_host_version_rejects_appended_foreign_banner_text(banner: str) -> None:
+def test_llvm_host_version_rejects_appended_foreign_banner_text(
+    banner: str,
+) -> None:
     """A pinned release cannot mask arbitrary appended version report content."""
     assert not llvm_validation.llvm_version_matches(banner)
 
@@ -6131,7 +6440,9 @@ def test_llvm_host_version_rejects_nonprintable_banner_receipts(
     assert not llvm_validation.llvm_version_matches(banner)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires physical directory pinning")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires physical directory pinning"
+)
 @pytest.mark.parametrize("fault", [OSError, RuntimeError])
 def test_llvm_staging_marker_parent_stat_failure_is_typed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: type[Exception]
@@ -6157,7 +6468,9 @@ def test_llvm_staging_marker_parent_stat_failure_is_typed(
         return native_fstat(descriptor)
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(llvm_validation, "_open_physical_import_parent", track_parent)
+        isolated.setattr(
+            llvm_validation, "_open_physical_import_parent", track_parent
+        )
         isolated.setattr(os, "fstat", fail_parent_receipt)
         with pytest.raises(
             llvm_validation.LlvmImportError, match="parent status"
@@ -6178,7 +6491,10 @@ def test_llvm_staging_marker_parent_stat_failure_is_typed(
 @pytest.mark.parametrize("replacement", ("symlink", "physical"))
 @pytest.mark.parametrize("target", ("root", "alias"))
 def test_windows_aliases_never_create_under_swapped_parent(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str, target: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    replacement: str,
+    target: str,
 ) -> None:
     """A late root or alias-directory swap must not populate foreign trees."""
     root = _windows_tool_bundle(tmp_path)
@@ -6200,7 +6516,8 @@ def test_windows_aliases_never_create_under_swapped_parent(
     ) -> None:
         nonlocal swapped
         if not swapped and (
-            Path(path) == alias_root or (path == "jig-bin" and dir_fd is not None)
+            Path(path) == alias_root
+            or (path == "jig-bin" and dir_fd is not None)
         ):
             selected.rename(parked)
             if replacement == "symlink":
@@ -6261,7 +6578,9 @@ def test_windows_aliases_reject_root_swapped_before_marker(
     assert (parked / "jig-bin/clang.bin").read_bytes() == CLANG_BYTES
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory pinning")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory pinning"
+)
 def test_windows_aliases_reject_unowned_directory_inserted_during_mkdir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -6279,7 +6598,8 @@ def test_windows_aliases_reject_unowned_directory_inserted_during_mkdir(
     ) -> None:
         nonlocal inserted
         if not inserted and (
-            Path(path) == alias_root or (path == "jig-bin" and dir_fd is not None)
+            Path(path) == alias_root
+            or (path == "jig-bin" and dir_fd is not None)
         ):
             native_mkdir(alias_root)
             inserted = True
@@ -6338,7 +6658,9 @@ def test_linux_import_cleanup_never_deletes_swapped_staging(
         *,
         expected_staged_inode: tuple[int, int] | None = None,
     ) -> None:
-        original_stage(staged, observed, expected_staged_inode=expected_staged_inode)
+        original_stage(
+            staged, observed, expected_staged_inode=expected_staged_inode
+        )
         raise llvm_validation.LlvmImportError("intentional staging failure")
 
     with monkeypatch.context() as isolated:
@@ -6346,7 +6668,9 @@ def test_linux_import_cleanup_never_deletes_swapped_staging(
             llvm_validation, "_owned_staging_safe_to_clean", swap_after_check
         )
         if phase == "failure":
-            isolated.setattr(llvm_validation, "_stage_linux_llvm", fail_after_staging)
+            isolated.setattr(
+                llvm_validation, "_stage_linux_llvm", fail_after_staging
+            )
         with pytest.raises(llvm_validation.LlvmImportError):
             _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert swapped
@@ -6382,7 +6706,9 @@ def test_linux_import_cleanup_pins_stage_before_recursive_child_removal(
         *,
         expected_staged_inode: tuple[int, int] | None = None,
     ) -> None:
-        original_stage(staged, observed, expected_staged_inode=expected_staged_inode)
+        original_stage(
+            staged, observed, expected_staged_inode=expected_staged_inode
+        )
         raise llvm_validation.LlvmImportError("expected staging error")
 
     def swap_during_remove(
@@ -6416,7 +6742,9 @@ def test_linux_import_cleanup_pins_stage_before_recursive_child_removal(
         return original_open(path, flags, mode, dir_fd=dir_fd)
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(llvm_validation, "_stage_linux_llvm", fail_after_staging)
+        isolated.setattr(
+            llvm_validation, "_stage_linux_llvm", fail_after_staging
+        )
         isolated.setattr(shutil, "rmtree", swap_during_remove)
         isolated.setattr(os, "open", swap_before_nested_open)
         with pytest.raises(llvm_validation.LlvmImportError):
@@ -6440,7 +6768,9 @@ def test_linux_import_rejects_false_successful_staging_cleanup(
         path: str | os.PathLike[str], *, dir_fd: int | None = None
     ) -> object:
         nonlocal suppressed
-        if Path(path) == staging or (path == staging.name and dir_fd is not None):
+        if Path(path) == staging or (
+            path == staging.name and dir_fd is not None
+        ):
             suppressed = True
             return False
         return native_rmdir(path, dir_fd=dir_fd)
@@ -6476,7 +6806,9 @@ def test_linux_import_cleanup_rejects_child_swapped_after_status(
         *,
         expected_staged_inode: tuple[int, int] | None = None,
     ) -> None:
-        original_stage(staged, observed, expected_staged_inode=expected_staged_inode)
+        original_stage(
+            staged, observed, expected_staged_inode=expected_staged_inode
+        )
         raise llvm_validation.LlvmImportError("expected staging error")
 
     def swap_after_child_stat(
@@ -6486,7 +6818,9 @@ def test_linux_import_cleanup_rejects_child_swapped_after_status(
         follow_symlinks: bool = True,
     ) -> os.stat_result:
         nonlocal swapped
-        result = original_stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+        result = original_stat(
+            path, dir_fd=dir_fd, follow_symlinks=follow_symlinks
+        )
         if not swapped and path == child.name and dir_fd is not None:
             child.rename(parked)
             if replacement == "physical":
@@ -6497,7 +6831,9 @@ def test_linux_import_cleanup_rejects_child_swapped_after_status(
         return result
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(llvm_validation, "_stage_linux_llvm", fail_after_staging)
+        isolated.setattr(
+            llvm_validation, "_stage_linux_llvm", fail_after_staging
+        )
         isolated.setattr(os, "stat", swap_after_child_stat)
         with pytest.raises(llvm_validation.LlvmImportError):
             _ = llvm_validation.import_linux_llvm(tmp_path, observation)
@@ -6507,7 +6843,9 @@ def test_linux_import_cleanup_rejects_child_swapped_after_status(
     assert (parked / "bin/clang").read_bytes() == CLANG_BYTES
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory handles")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory handles"
+)
 @pytest.mark.parametrize("replacement", ("physical", "symlink"))
 def test_linux_import_cleanup_preserves_swapped_nested_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
@@ -6530,7 +6868,9 @@ def test_linux_import_cleanup_preserves_swapped_nested_directory(
         *,
         expected_staged_inode: tuple[int, int] | None = None,
     ) -> None:
-        original_stage(staged, observed, expected_staged_inode=expected_staged_inode)
+        original_stage(
+            staged, observed, expected_staged_inode=expected_staged_inode
+        )
         raise llvm_validation.LlvmImportError("expected staging error")
 
     def swap_bin() -> None:
@@ -6561,7 +6901,9 @@ def test_linux_import_cleanup_preserves_swapped_nested_directory(
         return native_open(path, flags, mode, dir_fd=dir_fd)
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(llvm_validation, "_stage_linux_llvm", fail_after_staging)
+        isolated.setattr(
+            llvm_validation, "_stage_linux_llvm", fail_after_staging
+        )
         isolated.setattr(shutil, "rmtree", swap_before_rmtree)
         isolated.setattr(os, "open", swap_before_open)
         with pytest.raises(llvm_validation.LlvmImportError):
@@ -6572,7 +6914,9 @@ def test_linux_import_cleanup_preserves_swapped_nested_directory(
     assert (parked / "clang").read_bytes() == CLANG_BYTES
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory handles")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory handles"
+)
 @pytest.mark.parametrize("replacement", ("physical", "symlink"))
 def test_linux_import_cleanup_preserves_nested_directory_swapped_after_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
@@ -6594,7 +6938,9 @@ def test_linux_import_cleanup_preserves_nested_directory_swapped_after_open(
         *,
         expected_staged_inode: tuple[int, int] | None = None,
     ) -> None:
-        original_stage(staged, observed, expected_staged_inode=expected_staged_inode)
+        original_stage(
+            staged, observed, expected_staged_inode=expected_staged_inode
+        )
         raise llvm_validation.LlvmImportError("expected staging error")
 
     def swap_before_scandir(
@@ -6614,7 +6960,9 @@ def test_linux_import_cleanup_preserves_nested_directory_swapped_after_open(
         return native_scandir(path)
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(llvm_validation, "_stage_linux_llvm", fail_after_staging)
+        isolated.setattr(
+            llvm_validation, "_stage_linux_llvm", fail_after_staging
+        )
         isolated.setattr(os, "scandir", swap_before_scandir)
         with pytest.raises(llvm_validation.LlvmImportError):
             _ = llvm_validation.import_linux_llvm(tmp_path, observation)
@@ -6623,7 +6971,9 @@ def test_linux_import_cleanup_preserves_nested_directory_swapped_after_open(
     assert (outside / "preserve").read_bytes() == b"foreign-after-open"
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory handles")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory handles"
+)
 @pytest.mark.parametrize(
     "forgery",
     [
@@ -6672,7 +7022,9 @@ def test_linux_staging_cleanup_scandir_cannot_suppress_invalid_members(
     descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
     try:
         with monkeypatch.context() as isolated:
-            isolated.setattr(llvm_validation.os, "scandir", lambda _fd: ForgedScan())
+            isolated.setattr(
+                llvm_validation.os, "scandir", lambda _fd: ForgedScan()
+            )
             with pytest.raises(
                 llvm_validation.LlvmImportError, match="cleanup"
             ) as caught:
@@ -6681,10 +7033,14 @@ def test_linux_staging_cleanup_scandir_cannot_suppress_invalid_members(
         os.close(descriptor)
     assert closed == ["closed"]
     if forgery == "body-close-fault":
-        assert any("scan close also failed" in note for note in caught.value.__notes__)
+        assert any(
+            "scan close also failed" in note for note in caught.value.__notes__
+        )
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory handles")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory handles"
+)
 @pytest.mark.parametrize("kind", ("file", "directory"))
 def test_linux_cleanup_rejects_foreign_scandir_members(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
@@ -6730,7 +7086,9 @@ def test_linux_cleanup_rejects_foreign_scandir_members(
         *,
         expected_staged_inode: tuple[int, int] | None = None,
     ) -> None:
-        native_stage(staged, observed, expected_staged_inode=expected_staged_inode)
+        native_stage(
+            staged, observed, expected_staged_inode=expected_staged_inode
+        )
         raise llvm_validation.LlvmImportError("expected staging failure")
 
     def foreign_scandir(path: str | os.PathLike[str] | int) -> object:

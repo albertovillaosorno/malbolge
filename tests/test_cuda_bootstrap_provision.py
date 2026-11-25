@@ -66,8 +66,7 @@ TOOLKIT_ROOT = ".dependencies/cuda/13.3.1/toolkit"
 PACKAGE_NAME = "cuda_nvrtc"
 PACKAGE_VERSION = "13.3.33"
 PACKAGE_PATH = (
-    "cuda_nvrtc/linux-x86_64/"
-    "cuda_nvrtc-linux-x86_64-13.3.33-archive.tar.xz"
+    "cuda_nvrtc/linux-x86_64/cuda_nvrtc-linux-x86_64-13.3.33-archive.tar.xz"
 )
 ARCHIVE_ROOT = "cuda_nvrtc-linux-x86_64-13.3.33-archive"
 NVRTC_MEMBER = f"{ARCHIVE_ROOT}/lib64/libnvrtc.so.13"
@@ -132,6 +131,7 @@ def _download_fixture(payload: bytes) -> Callable[[str], bytes]:
         A downloader restricted to the expected NVIDIA package URL.
 
     """
+
     def download(url: str) -> bytes:
         assert url == cuda_validation.NVIDIA_CUDA_REDIST_BASE + PACKAGE_PATH
         return payload
@@ -196,7 +196,9 @@ def test_cuda_authority_stream_close_fault_remains_typed(
         raise failure
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(cuda_validation, "_open_owned_manifest_stream", fail_after_close)
+        isolated.setattr(
+            cuda_validation, "_open_owned_manifest_stream", fail_after_close
+        )
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="source stream close"
         ) as caught:
@@ -239,8 +241,12 @@ def test_cuda_overlay_reader_rechecks_after_stream_close(
     directory = os.open(tmp_path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     try:
         with monkeypatch.context() as isolated:
-            isolated.setattr(cuda_validation, "_open_owned_manifest_stream", alter_on_close)
-            with pytest.raises(cuda_validation.CudaProvisionError, match="close") as caught:
+            isolated.setattr(
+                cuda_validation, "_open_owned_manifest_stream", alter_on_close
+            )
+            with pytest.raises(
+                cuda_validation.CudaProvisionError, match="close"
+            ) as caught:
                 _ = cuda_validation._read_cuda_overlay_file(  # pyright: ignore[reportPrivateUsage]
                     directory, path.name
                 )
@@ -311,7 +317,8 @@ def test_cuda_relative_root_manifest_identity_is_cwd_invariant(
     with monkeypatch.context() as isolated:
         isolated.chdir(tmp_path)
         manifest = cuda_validation.load_cuda_provision_manifest(
-            Path("repository"), Path("repository") / manifest_path.name,
+            Path("repository"),
+            Path("repository") / manifest_path.name,
             LINUX_PLATFORM,
         )
         isolated.chdir(other)
@@ -342,8 +349,10 @@ def test_cuda_relative_root_provisions_under_original_cwd_after_download(
             return payload
 
         toolkit = cuda_validation.provision_cuda_manifest(
-            Path("repository"), Path("repository") / manifest_path.name,
-            LINUX_PLATFORM, downloader=download,
+            Path("repository"),
+            Path("repository") / manifest_path.name,
+            LINUX_PLATFORM,
+            downloader=download,
         )
     assert calls == 1
     assert toolkit == root / TOOLKIT_ROOT
@@ -383,7 +392,9 @@ def test_cuda_manifest_decoder_cannot_forge_package_digest(
     """A substituted JSON loader cannot pair forged packages with real hashes."""
     manifest = _manifest(tmp_path, _payload())
     observed = cast("dict[str, object]", json.loads(manifest.read_text()))
-    package = cast("dict[str, object]", cast("list[object]", observed["packages"])[0])
+    package = cast(
+        "dict[str, object]", cast("list[object]", observed["packages"])[0]
+    )
     assert package["sha256"] != "0" * 64
     package["sha256"] = "0" * 64
 
@@ -397,7 +408,9 @@ def test_cuda_manifest_decoder_cannot_forge_package_digest(
         match="CUDA JSON decoder provider differs from source",
     ):
         if entrypoint == "document":
-            _ = cuda_validation._read_document(manifest, "CUDA provision manifest")
+            _ = cuda_validation._read_document(
+                manifest, "CUDA provision manifest"
+            )
         else:
             _ = cuda_validation.load_cuda_provision_manifest(
                 tmp_path, manifest, LINUX_PLATFORM
@@ -414,7 +427,9 @@ def test_cuda_manifest_decoder_rejects_self_restoring_forgery(
     manifest = _manifest(tmp_path, _payload())
     native = json.loads
     forged = cast("dict[str, object]", native(manifest.read_text()))
-    package = cast("dict[str, object]", cast("list[object]", forged["packages"])[0])
+    package = cast(
+        "dict[str, object]", cast("list[object]", forged["packages"])[0]
+    )
     package["sha256"] = "0" * 64
 
     def restore_and_forge(_text: str, *, object_pairs_hook: object) -> object:
@@ -428,7 +443,9 @@ def test_cuda_manifest_decoder_rejects_self_restoring_forgery(
         match="CUDA JSON decoder provider differs from source",
     ):
         if entrypoint == "document":
-            _ = cuda_validation._read_document(manifest, "CUDA provision manifest")
+            _ = cuda_validation._read_document(
+                manifest, "CUDA provision manifest"
+            )
         else:
             _ = cuda_validation.load_cuda_provision_manifest(
                 tmp_path, manifest, LINUX_PLATFORM
@@ -444,7 +461,9 @@ def test_cuda_manifest_json_reference_rejects_forged_package_digest(
     """Mutable public JSONDecoder must not rewrite a pinned package SHA."""
     manifest = _manifest(tmp_path, _payload())
     forged = cast("dict[str, object]", json.loads(manifest.read_text()))
-    package = cast("dict[str, object]", cast("list[object]", forged["packages"])[0])
+    package = cast(
+        "dict[str, object]", cast("list[object]", forged["packages"])[0]
+    )
     package["sha256"] = "0" * 64
     native_decoder = json.JSONDecoder
 
@@ -467,7 +486,9 @@ def test_cuda_manifest_json_reference_rejects_forged_package_digest(
             cuda_validation.CudaProvisionError,
             match="CUDA JSON decoder provider differs from source",
         ):
-            _ = cuda_validation._read_document(manifest, "CUDA provision manifest")
+            _ = cuda_validation._read_document(
+                manifest, "CUDA provision manifest"
+            )
 
 
 def test_cuda_manifest_decoder_returns_independent_source_tree(
@@ -485,7 +506,8 @@ def test_cuda_manifest_decoder_returns_independent_source_tree(
             native(
                 text,
                 object_pairs_hook=cast(
-                    "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                    "Callable[[list[tuple[str, object]]], object]",
+                    object_pairs_hook,
                 ),
             ),
         )
@@ -493,7 +515,9 @@ def test_cuda_manifest_decoder_returns_independent_source_tree(
         return parsed
 
     monkeypatch.setattr(json, "loads", delegated)
-    admitted, _ = cuda_validation._read_document(manifest, "CUDA provision manifest")
+    admitted, _ = cuda_validation._read_document(
+        manifest, "CUDA provision manifest"
+    )
     assert admitted == receipts[0]
     assert admitted is not receipts[0]
     forged = cast("dict[str, object]", receipts[0])
@@ -519,7 +543,8 @@ def test_cuda_manifest_decoder_accepts_equivalent_adapter(
         return native(
             text,
             object_pairs_hook=cast(
-                "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                "Callable[[list[tuple[str, object]]], object]",
+                object_pairs_hook,
             ),
         )
 
@@ -544,7 +569,9 @@ def test_cuda_manifest_decoder_cannot_hide_invalid_source(
         return forged
 
     monkeypatch.setattr(json, "loads", injected)
-    with pytest.raises(cuda_validation.CudaProvisionError, match="cannot read") as caught:
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="cannot read"
+    ) as caught:
         _ = cuda_validation.load_cuda_provision_manifest(
             tmp_path, manifest, LINUX_PLATFORM
         )
@@ -569,7 +596,9 @@ def test_cuda_manifest_decoder_rejects_foreign_nested_key_without_equality(
 
     manifest = _manifest(tmp_path, _payload())
     forged = cast("dict[str, object]", json.loads(manifest.read_text()))
-    package = cast("dict[str, object]", cast("list[object]", forged["packages"])[0])
+    package = cast(
+        "dict[str, object]", cast("list[object]", forged["packages"])[0]
+    )
     digest = package.pop("sha256")
     package[ForeignKey("sha256")] = digest
 
@@ -595,11 +624,16 @@ def test_cuda_provision_manifest_rejects_host_dependent_paths(
     """CUDA packages use one portable pathname on Linux and Windows."""
     payload = _payload()
     if field == "relative_path":
-        archive_alias = PACKAGE_PATH.replace("-archive.tar.xz", r"\archive.tar.xz")
+        archive_alias = PACKAGE_PATH.replace(
+            "-archive.tar.xz", r"\archive.tar.xz"
+        )
         manifest = _manifest(tmp_path, payload, {field: archive_alias})
     else:
         manifest = _manifest(tmp_path, payload)
-        document = cast("dict[str, object]", json.loads(manifest.read_text(encoding="utf-8")))
+        document = cast(
+            "dict[str, object]",
+            json.loads(manifest.read_text(encoding="utf-8")),
+        )
         document[field] = TOOLKIT_ROOT.replace("/", "\\")
         _ = manifest.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(
@@ -633,7 +667,9 @@ def test_cuda_manifest_rejects_windows_reserved_path_components(
     else:
         document[field] = value
     _ = manifest.write_text(json.dumps(document))
-    with pytest.raises(cuda_validation.CudaProvisionError, match="Windows-reserved"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="Windows-reserved"
+    ):
         _ = cuda_validation.load_cuda_provision_manifest(
             tmp_path, manifest, LINUX_PLATFORM
         )
@@ -728,7 +764,8 @@ class _UnsafeNetworkError(RuntimeError):
 
 @pytest.mark.parametrize("phase", ["open", "read"])
 @pytest.mark.parametrize(
-    "fault_type", [OSError, TypeError, ValueError, RuntimeError, _UnsafeNetworkError]
+    "fault_type",
+    [OSError, TypeError, ValueError, RuntimeError, _UnsafeNetworkError],
 )
 def test_cuda_download_types_network_host_failures(
     monkeypatch: pytest.MonkeyPatch,
@@ -897,7 +934,9 @@ def test_cuda_directory_fault_does_not_read_foreign_exception_metaclass(
     assert caught.value.__cause__ is failure
 
 
-@pytest.mark.parametrize("foreign", [None, "not bytes", bytearray(b"data"), memoryview(b"data")])
+@pytest.mark.parametrize(
+    "foreign", [None, "not bytes", bytearray(b"data"), memoryview(b"data")]
+)
 def test_cuda_download_rejects_foreign_network_body(
     monkeypatch: pytest.MonkeyPatch,
     foreign: object,
@@ -913,7 +952,9 @@ def test_cuda_download_rejects_foreign_network_body(
         return response
 
     monkeypatch.setattr(cuda_validation.urllib.request, "urlopen", open_url)
-    with pytest.raises(cuda_validation.CudaProvisionError, match="native bytes"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="native bytes"
+    ):
         _ = cuda_validation._download_cuda_package(url)
     assert response.closed
 
@@ -930,7 +971,9 @@ def test_cuda_tracked_windows_nvrtc_download_admits_pinned_size(
     manifest = cuda_validation.load_cuda_provision_manifest(
         repository, source, "windows-x86_64"
     )
-    package = next(item for item in manifest.packages if item.name == PACKAGE_NAME)
+    package = next(
+        item for item in manifest.packages if item.name == PACKAGE_NAME
+    )
     assert package.size == 312_126_196
     observed_limits: list[int] = []
 
@@ -964,7 +1007,9 @@ def test_cuda_tracked_windows_nvrtc_download_admits_pinned_size(
     assert observed_limits == [package.size + 1]
 
 
-def test_cuda_rejects_manifest_package_over_download_limit(tmp_path: Path) -> None:
+def test_cuda_rejects_manifest_package_over_download_limit(
+    tmp_path: Path,
+) -> None:
     """An arbitrary giant manifest size must fail before network allocation."""
     too_big = cuda_validation._MAX_CUDA_DOWNLOAD_BYTES + 1
     manifest = _manifest(tmp_path, _payload(), {"size": too_big})
@@ -978,7 +1023,9 @@ def test_cuda_large_archive_members_have_separate_expansion_cap() -> None:
     """Large Windows DLLs fit expansion, but oversized members fail closed."""
     mib = 1024 * 1024
     cuda_validation._validate_cuda_archive_expansion((256 * mib,))
-    with pytest.raises(cuda_validation.CudaProvisionError, match="member byte limit"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="member byte limit"
+    ):
         cuda_validation._validate_cuda_archive_expansion((1024 * mib,))
 
 
@@ -1005,7 +1052,9 @@ class _BytesSubclass(bytes):
     """A digest-matching value with a foreign runtime type."""
 
 
-@pytest.mark.parametrize("kind", ["mutable", "subclass", "buffer", "string", "missing"])
+@pytest.mark.parametrize(
+    "kind", ["mutable", "subclass", "buffer", "string", "missing"]
+)
 def test_cuda_package_rejects_foreign_byte_values(
     tmp_path: Path,
     kind: str,
@@ -1022,8 +1071,12 @@ def test_cuda_package_rejects_foreign_byte_values(
         "string": "x" * len(payload),
         "missing": None,
     }
-    with pytest.raises(cuda_validation.CudaProvisionError, match="native bytes"):
-        cuda_validation.verify_cuda_package(cast("bytes", values[kind]), package)
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="native bytes"
+    ):
+        cuda_validation.verify_cuda_package(
+            cast("bytes", values[kind]), package
+        )
 
 
 @pytest.mark.parametrize("kind", ["mutable", "subclass", "buffer"])
@@ -1044,7 +1097,9 @@ def test_cuda_provision_rejects_foreign_download_bytes(
         assert url == cuda_validation.NVIDIA_CUDA_REDIST_BASE + PACKAGE_PATH
         return cast("bytes", values[kind])
 
-    with pytest.raises(cuda_validation.CudaProvisionError, match="native bytes"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="native bytes"
+    ):
         _ = cuda_validation.provision_cuda_manifest(
             tmp_path, manifest, LINUX_PLATFORM, downloader=download
         )
@@ -1150,12 +1205,15 @@ def test_cuda_failed_direct_extract_cleans_package_stage_for_retry(
         malicious = _tar_xz({f"{ARCHIVE_ROOT}/../../escape": b"forged"})
         relative_path = PACKAGE_PATH
     malicious_package = cuda_validation.load_cuda_provision_manifest(
-        tmp_path, _manifest(tmp_path, malicious, {"relative_path": relative_path}),
+        tmp_path,
+        _manifest(tmp_path, malicious, {"relative_path": relative_path}),
         LINUX_PLATFORM,
     ).packages[0]
     stage = tmp_path / "packages"
     destination = tmp_path / "toolkit"
-    with pytest.raises(cuda_validation.CudaProvisionError, match="archive member escapes"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="archive member escapes"
+    ):
         cuda_validation.extract_cuda_package(
             malicious, malicious_package, destination, staging=stage
         )
@@ -1164,10 +1222,13 @@ def test_cuda_failed_direct_extract_cleans_package_stage_for_retry(
 
     valid = _zip_payload() if archive_format == "zip" else _payload()
     valid_package = cuda_validation.load_cuda_provision_manifest(
-        tmp_path, _manifest(tmp_path, valid, {"relative_path": relative_path}),
+        tmp_path,
+        _manifest(tmp_path, valid, {"relative_path": relative_path}),
         LINUX_PLATFORM,
     ).packages[0]
-    cuda_validation.extract_cuda_package(valid, valid_package, destination, staging=stage)
+    cuda_validation.extract_cuda_package(
+        valid, valid_package, destination, staging=stage
+    )
     assert (destination / "lib64/libnvrtc.so.13").read_bytes() == NVRTC_BYTES
     assert not (stage / PACKAGE_NAME).exists()
 
@@ -1272,7 +1333,8 @@ def test_tar_extraction_admits_contained_hardlink(tmp_path: Path) -> None:
 
 
 def test_cuda_tar_hardlink_chain_does_not_lookup_each_member_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Archive-local chain resolution must not repeatedly search the TAR index."""
     output = io.BytesIO()
@@ -1291,7 +1353,9 @@ def test_cuda_tar_hardlink_chain_does_not_lookup_each_member_again(
             previous = name
     payload = output.getvalue()
     package = cuda_validation.load_cuda_provision_manifest(
-        tmp_path, _manifest(tmp_path, payload), LINUX_PLATFORM,
+        tmp_path,
+        _manifest(tmp_path, payload),
+        LINUX_PLATFORM,
     ).packages[0]
 
     def reject_repeated_lookup(_archive: tarfile.TarFile, _name: str) -> None:
@@ -1299,14 +1363,18 @@ def test_cuda_tar_hardlink_chain_does_not_lookup_each_member_again(
 
     monkeypatch.setattr(tarfile.TarFile, "getmember", reject_repeated_lookup)
     cuda_validation.extract_cuda_package(
-        payload, package, tmp_path / "toolkit", staging=tmp_path / "stage",
+        payload,
+        package,
+        tmp_path / "toolkit",
+        staging=tmp_path / "stage",
     )
     if (tmp_path / "toolkit/lib64/alias-199.so").read_bytes() != NVRTC_BYTES:
         pytest.fail("TAR hardlink did not preserve its source bytes")
 
 
 def test_cuda_tar_hardlink_copies_count_toward_expansion_limit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Every copied link consumes its source bytes in the expansion budget."""
     output = io.BytesIO()
@@ -1322,16 +1390,23 @@ def test_cuda_tar_hardlink_copies_count_toward_expansion_limit(
         archive.addfile(alias)
     payload = output.getvalue()
     package = cuda_validation.load_cuda_provision_manifest(
-        tmp_path, _manifest(tmp_path, payload), LINUX_PLATFORM,
+        tmp_path,
+        _manifest(tmp_path, payload),
+        LINUX_PLATFORM,
     ).packages[0]
     monkeypatch.setattr(
         cuda_validation,
         "_MAX_CUDA_EXTRACTED_BYTES",
         len(NVRTC_BYTES) + len(BUILTINS_BYTES),
     )
-    with pytest.raises(cuda_validation.CudaProvisionError, match="expanded byte limit"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="expanded byte limit"
+    ):
         cuda_validation.extract_cuda_package(
-            payload, package, tmp_path / "toolkit", staging=tmp_path / "stage",
+            payload,
+            package,
+            tmp_path / "toolkit",
+            staging=tmp_path / "stage",
         )
     if (tmp_path / "toolkit").exists():
         pytest.fail("over-expanded TAR published a toolkit")
@@ -1349,7 +1424,9 @@ def test_cuda_archive_rejects_windows_drive_members(member: str) -> None:
         _ = cuda_validation._archive_member_path(member)
 
 
-def test_cuda_archive_extraction_rejects_windows_drive_root(tmp_path: Path) -> None:
+def test_cuda_archive_extraction_rejects_windows_drive_root(
+    tmp_path: Path,
+) -> None:
     """A forged drive-root archive cannot claim a repository toolkit."""
     payload = _tar_xz({"C:/escape.txt": b"forged"})
     package = cuda_validation.load_cuda_provision_manifest(
@@ -1516,7 +1593,9 @@ def test_cuda_cleanup_preserves_foreign_staging_replacement(
         _ = sentinel.write_bytes(foreign_bytes)
         raise RuntimeError("download was canceled")
 
-    with pytest.raises(cuda_validation.CudaProvisionError, match="staging.*changed"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="staging.*changed"
+    ):
         _ = cuda_validation.provision_cuda_manifest(
             tmp_path,
             manifest_path,
@@ -1541,7 +1620,9 @@ def test_cuda_never_publishes_swapped_staging_toolkit(
     native_writer = cuda_validation._write_staged_file_exclusively
     inserted = False
 
-    def replace_after_marker(path: Path, content: bytes, label: str) -> tuple[int, int]:
+    def replace_after_marker(
+        path: Path, content: bytes, label: str
+    ) -> tuple[int, int]:
         nonlocal inserted
         receipt = native_writer(path, content, label)
         if label != "CUDA completion marker":
@@ -1550,17 +1631,21 @@ def test_cuda_never_publishes_swapped_staging_toolkit(
         foreign_toolkit = staging / "toolkit"
         foreign_toolkit.mkdir(parents=True)
         _ = (foreign_toolkit / "forged.so").write_bytes(foreign_bytes)
-        _ = (foreign_toolkit / cuda_validation.CUDA_PROVISION_MARKER).write_bytes(
-            content
-        )
+        _ = (
+            foreign_toolkit / cuda_validation.CUDA_PROVISION_MARKER
+        ).write_bytes(content)
         inserted = True
         return receipt
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            cuda_validation, "_write_staged_file_exclusively", replace_after_marker
+            cuda_validation,
+            "_write_staged_file_exclusively",
+            replace_after_marker,
         )
-        with pytest.raises(cuda_validation.CudaProvisionError, match="staging.*changed"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="staging.*changed"
+        ):
             _ = cuda_validation.provision_cuda_manifest(
                 tmp_path,
                 manifest_path,
@@ -1586,25 +1671,33 @@ def test_cuda_never_publishes_swapped_toolkit_leaf(
     native_writer = cuda_validation._write_staged_file_exclusively
     injected = False
 
-    def replace_after_marker(path: Path, content: bytes, label: str) -> tuple[int, int]:
+    def replace_after_marker(
+        path: Path, content: bytes, label: str
+    ) -> tuple[int, int]:
         nonlocal injected
         receipt = native_writer(path, content, label)
         if label != "CUDA completion marker":
             return receipt
         staged_toolkit.rename(parked)
         staged_toolkit.mkdir()
-        _ = (staged_toolkit / "forged.so").write_bytes(b"not a verified library")
-        _ = (staged_toolkit / cuda_validation.CUDA_PROVISION_MARKER).write_bytes(
-            content
+        _ = (staged_toolkit / "forged.so").write_bytes(
+            b"not a verified library"
         )
+        _ = (
+            staged_toolkit / cuda_validation.CUDA_PROVISION_MARKER
+        ).write_bytes(content)
         injected = True
         return receipt
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            cuda_validation, "_write_staged_file_exclusively", replace_after_marker
+            cuda_validation,
+            "_write_staged_file_exclusively",
+            replace_after_marker,
         )
-        with pytest.raises(cuda_validation.CudaProvisionError, match="staging.*changed"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="staging.*changed"
+        ):
             _ = cuda_validation.provision_cuda_manifest(
                 tmp_path,
                 manifest_path,
@@ -1625,7 +1718,9 @@ def test_cuda_never_publishes_modified_completion_marker(
     original_writer = cuda_validation._write_staged_file_exclusively
     tampered = False
 
-    def mutate_after_write(path: Path, content: bytes, label: str) -> tuple[int, int]:
+    def mutate_after_write(
+        path: Path, content: bytes, label: str
+    ) -> tuple[int, int]:
         nonlocal tampered
         receipt = original_writer(path, content, label)
         if label == "CUDA completion marker":
@@ -1636,11 +1731,16 @@ def test_cuda_never_publishes_modified_completion_marker(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            cuda_validation, "_write_staged_file_exclusively", mutate_after_write
+            cuda_validation,
+            "_write_staged_file_exclusively",
+            mutate_after_write,
         )
         with pytest.raises(cuda_validation.CudaProvisionError, match="marker"):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                tmp_path,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert tampered
     assert not (tmp_path / TOOLKIT_ROOT).exists()
@@ -1657,7 +1757,9 @@ def test_cuda_never_publishes_hardlinked_completion_marker(
     original_writer = cuda_validation._write_staged_file_exclusively
     linked = False
 
-    def link_after_write(path: Path, content: bytes, label: str) -> tuple[int, int]:
+    def link_after_write(
+        path: Path, content: bytes, label: str
+    ) -> tuple[int, int]:
         nonlocal linked
         receipt = original_writer(path, content, label)
         if label == "CUDA completion marker":
@@ -1671,10 +1773,15 @@ def test_cuda_never_publishes_hardlinked_completion_marker(
         return receipt
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(cuda_validation, "_write_staged_file_exclusively", link_after_write)
+        isolated.setattr(
+            cuda_validation, "_write_staged_file_exclusively", link_after_write
+        )
         with pytest.raises(cuda_validation.CudaProvisionError, match="marker"):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                tmp_path,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert linked
     assert not (tmp_path / TOOLKIT_ROOT).exists()
@@ -1692,7 +1799,9 @@ def test_cuda_never_replaces_late_occupied_toolkit_destination(
     native_writer = cuda_validation._write_staged_file_exclusively
     occupied = False
 
-    def occupy_destination(path: Path, data: bytes, label: str) -> tuple[int, int]:
+    def occupy_destination(
+        path: Path, data: bytes, label: str
+    ) -> tuple[int, int]:
         nonlocal occupied
         receipt = native_writer(path, data, label)
         if label == "CUDA completion marker":
@@ -1702,11 +1811,17 @@ def test_cuda_never_replaces_late_occupied_toolkit_destination(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            cuda_validation, "_write_staged_file_exclusively", occupy_destination
+            cuda_validation,
+            "_write_staged_file_exclusively",
+            occupy_destination,
         )
-        with pytest.raises(cuda_validation.CudaProvisionError, match="destination"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="destination"
+        ):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest_path, LINUX_PLATFORM,
+                tmp_path,
+                manifest_path,
+                LINUX_PLATFORM,
                 downloader=_download_fixture(payload),
             )
     assert occupied
@@ -1744,7 +1859,9 @@ def test_cuda_publication_does_not_follow_late_parent_swap(
             _ = parent.rename(parked)
             _ = parent.symlink_to(outside, target_is_directory=True)
             swapped = True
-        native_rename(source, destination, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+        native_rename(
+            source, destination, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd
+        )
 
     monkeypatch.setattr(
         cuda_validation, "_rename_cuda_toolkit_no_replace", race_final_rename
@@ -1814,7 +1931,9 @@ def test_cuda_never_publishes_same_content_marker_inode_swap(
     original_writer = cuda_validation._write_staged_file_exclusively
     substituted = False
 
-    def replace_marker(path: Path, content: bytes, label: str) -> tuple[int, int]:
+    def replace_marker(
+        path: Path, content: bytes, label: str
+    ) -> tuple[int, int]:
         nonlocal substituted
         receipt = original_writer(path, content, label)
         if label == "CUDA completion marker":
@@ -1824,10 +1943,15 @@ def test_cuda_never_publishes_same_content_marker_inode_swap(
         return receipt
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(cuda_validation, "_write_staged_file_exclusively", replace_marker)
+        isolated.setattr(
+            cuda_validation, "_write_staged_file_exclusively", replace_marker
+        )
         with pytest.raises(cuda_validation.CudaProvisionError, match="marker"):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                tmp_path,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert substituted
     assert not (tmp_path / TOOLKIT_ROOT).exists()
@@ -1853,14 +1977,19 @@ def test_cuda_rejects_oversized_completion_marker_before_download(
     manifest = cuda_validation.load_cuda_provision_manifest(
         tmp_path, manifest_path, LINUX_PLATFORM
     )
-    assert len(cuda_validation._marker_bytes(manifest)) > cuda_validation._MAX_MARKER_BYTES
+    assert (
+        len(cuda_validation._marker_bytes(manifest))
+        > cuda_validation._MAX_MARKER_BYTES
+    )
     contacted: list[str] = []
 
     def download(url: str) -> bytes:
         contacted.append(url)
         return _payload()
 
-    with pytest.raises(cuda_validation.CudaProvisionError, match="marker exceeds byte limit"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="marker exceeds byte limit"
+    ):
         _ = cuda_validation.provision_cuda_manifest(
             tmp_path, manifest_path, LINUX_PLATFORM, downloader=download
         )
@@ -2215,7 +2344,6 @@ def test_cuda_authority_status_host_faults_are_typed(
     assert caught.value.__cause__ is failure
 
 
-
 @pytest.mark.parametrize(
     "phase", ["staging-root", "package-root", "destination-parent"]
 )
@@ -2362,7 +2490,9 @@ def test_cuda_source_fdopen_fault_closes_owned_descriptor(
                 )
             else:
                 _ = cuda_validation.provision_cuda_manifest(
-                    tmp_path, manifest, LINUX_PLATFORM,
+                    tmp_path,
+                    manifest,
+                    LINUX_PLATFORM,
                     downloader=_download_fixture(payload),
                 )
         if source_kind == "manifest":
@@ -2370,9 +2500,13 @@ def test_cuda_source_fdopen_fault_closes_owned_descriptor(
             assert "host stream wrapper failed" in str(caught.value)
             assert caught.value.__cause__ is fault
         else:
-            assert "exists without the exact provision marker" in str(caught.value)
+            assert "exists without the exact provision marker" in str(
+                caught.value
+            )
         assert len(descriptors) == 1
-        with pytest.raises(OSError, match=r"Bad file descriptor|Invalid handle"):
+        with pytest.raises(
+            OSError, match=r"Bad file descriptor|Invalid handle"
+        ):
             _ = os.fstat(descriptors[0])
     finally:
         for descriptor in descriptors:
@@ -2480,7 +2614,6 @@ def _zip_payload() -> bytes:
     return stream.getvalue()
 
 
-
 def test_cuda_tar_rejects_excess_member_count_before_link_resolution(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2502,8 +2635,12 @@ def test_cuda_tar_rejects_excess_member_count_before_link_resolution(
     def reject_unbounded_inventory(_archive: tarfile.TarFile) -> None:
         raise AssertionError
 
-    monkeypatch.setattr(tarfile.TarFile, "getmembers", reject_unbounded_inventory)
-    with pytest.raises(cuda_validation.CudaProvisionError, match="member count"):
+    monkeypatch.setattr(
+        tarfile.TarFile, "getmembers", reject_unbounded_inventory
+    )
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="member count"
+    ):
         cuda_validation.extract_cuda_package(
             payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
         )
@@ -2520,7 +2657,9 @@ def test_cuda_tar_rejects_excess_member_count_before_link_resolution(
     ],
 )
 def test_cuda_tar_rejects_cross_platform_path_aliases(
-    tmp_path: Path, first: str, second: str,
+    tmp_path: Path,
+    first: str,
+    second: str,
 ) -> None:
     """TAR member spellings cannot collide when installed on Windows."""
     output = io.BytesIO()
@@ -2531,13 +2670,19 @@ def test_cuda_tar_rejects_cross_platform_path_aliases(
             archive.addfile(member, io.BytesIO(NVRTC_BYTES))
     payload = output.getvalue()
     package = cuda_validation.load_cuda_provision_manifest(
-        tmp_path, _manifest(tmp_path, payload), LINUX_PLATFORM,
+        tmp_path,
+        _manifest(tmp_path, payload),
+        LINUX_PLATFORM,
     ).packages[0]
     with pytest.raises(
-        cuda_validation.CudaProvisionError, match="TAR member path alias",
+        cuda_validation.CudaProvisionError,
+        match="TAR member path alias",
     ):
         cuda_validation.extract_cuda_package(
-            payload, package, tmp_path / "toolkit", staging=tmp_path / "stage",
+            payload,
+            package,
+            tmp_path / "toolkit",
+            staging=tmp_path / "stage",
         )
     if (tmp_path / "toolkit").exists():
         pytest.fail("aliased TAR members published a toolkit")
@@ -2561,11 +2706,15 @@ def test_cuda_zip_rejects_cross_platform_path_aliases(
         archive.writestr(f"{ARCHIVE_ROOT}/lib64/{first}", b"one")
         archive.writestr(f"{ARCHIVE_ROOT}/lib64/{second}", b"two")
     payload = stream.getvalue()
-    manifest = _manifest(tmp_path, payload, {"relative_path": _ZIP_PACKAGE_PATH})
+    manifest = _manifest(
+        tmp_path, payload, {"relative_path": _ZIP_PACKAGE_PATH}
+    )
     package = cuda_validation.load_cuda_provision_manifest(
         tmp_path, manifest, LINUX_PLATFORM
     ).packages[0]
-    with pytest.raises(cuda_validation.CudaProvisionError, match="ZIP member path alias"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="ZIP member path alias"
+    ):
         cuda_validation.extract_cuda_package(
             payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
         )
@@ -2592,13 +2741,19 @@ def test_cuda_zip_rejects_special_or_conflicting_member_types(
     entry.create_system = create_system
     entry.external_attr = external_attr
     with zipfile.ZipFile(payload_stream, mode="w") as archive:
-        archive.writestr(entry, b"" if name_suffix.endswith("/") else b"unsafe member")
+        archive.writestr(
+            entry, b"" if name_suffix.endswith("/") else b"unsafe member"
+        )
     payload = payload_stream.getvalue()
-    manifest = _manifest(tmp_path, payload, {"relative_path": _ZIP_PACKAGE_PATH})
+    manifest = _manifest(
+        tmp_path, payload, {"relative_path": _ZIP_PACKAGE_PATH}
+    )
     package = cuda_validation.load_cuda_provision_manifest(
         tmp_path, manifest, LINUX_PLATFORM
     ).packages[0]
-    with pytest.raises(cuda_validation.CudaProvisionError, match="ZIP member type"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="ZIP member type"
+    ):
         cuda_validation.extract_cuda_package(
             payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
         )
@@ -2627,7 +2782,9 @@ def test_cuda_archive_rejects_windows_reserved_member_names(
     package = cuda_validation.load_cuda_provision_manifest(
         tmp_path, manifest, LINUX_PLATFORM
     ).packages[0]
-    with pytest.raises(cuda_validation.CudaProvisionError, match="Windows-reserved"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="Windows-reserved"
+    ):
         cuda_validation.extract_cuda_package(
             payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
         )
@@ -2669,8 +2826,10 @@ def test_cuda_archive_host_fault_does_not_render_foreign_error(
         native_mkdir(path, mode=mode, parents=parents, exist_ok=exist_ok)
 
     def fault_os_mkdir(
-        path: str | os.PathLike[str], mode: int = 0o777,
-        *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> None:
         nonlocal injected
         if os.name == "posix" and path == "lib64" and dir_fd is not None:
@@ -2682,7 +2841,8 @@ def test_cuda_archive_host_fault_does_not_render_foreign_error(
         isolated.setattr(Path, "mkdir", fault_mkdir)
         isolated.setattr(os, "mkdir", fault_os_mkdir)
         with pytest.raises(
-            cuda_validation.CudaProvisionError, match="destination parent creation"
+            cuda_validation.CudaProvisionError,
+            match="destination parent creation",
         ) as caught:
             cuda_validation.extract_cuda_package(
                 payload,
@@ -2776,7 +2936,8 @@ def test_cuda_archive_member_race_does_not_overwrite_external_file(
     is_zip = archive_format == _ZIP_FORMAT
     payload = _zip_payload() if is_zip else _payload()
     manifest = _manifest(
-        tmp_path, payload,
+        tmp_path,
+        payload,
         {"relative_path": _ZIP_PACKAGE_PATH if is_zip else PACKAGE_PATH},
     )
     package = cuda_validation.load_cuda_provision_manifest(
@@ -2802,10 +2963,15 @@ def test_cuda_archive_member_race_does_not_overwrite_external_file(
         native_write(path, content)
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(cuda_validation, "_write_verified_bytes", link_before_write)
+        isolated.setattr(
+            cuda_validation, "_write_verified_bytes", link_before_write
+        )
         with pytest.raises(cuda_validation.CudaProvisionError):
             cuda_validation.extract_cuda_package(
-                payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
+                payload,
+                package,
+                tmp_path / "toolkit",
+                staging=tmp_path / "stage",
             )
     assert inserted
     assert outside.read_bytes() == sentinel
@@ -2840,7 +3006,9 @@ def test_cuda_marker_race_never_overwrites_external_file(
         inserted = True
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(cuda_validation, "_require_new_completion_marker", insert_link)
+        isolated.setattr(
+            cuda_validation, "_require_new_completion_marker", insert_link
+        )
         with pytest.raises(cuda_validation.CudaProvisionError):
             _ = cuda_validation.provision_cuda_manifest(
                 tmp_path,
@@ -2882,7 +3050,9 @@ def test_cuda_publication_rejects_false_full_write_with_corrupt_bytes(
         return native_write(descriptor, content)
 
     monkeypatch.setattr(os, "write", corrupt_write)
-    with pytest.raises(cuda_validation.CudaProvisionError, match="content mismatch"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="content mismatch"
+    ):
         _ = cuda_validation.provision_cuda_manifest(
             tmp_path,
             manifest,
@@ -2925,16 +3095,28 @@ def test_cuda_cleanup_cannot_certify_mutated_published_toolkit(
         mutated = True
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(cuda_validation, "_cleanup_owned_staging", cleanup_then_mutate)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="published toolkit"):
+        isolated.setattr(
+            cuda_validation, "_cleanup_owned_staging", cleanup_then_mutate
+        )
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="published toolkit"
+        ):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                tmp_path,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert mutated
     assert destination.is_dir()
-    with pytest.raises(cuda_validation.CudaProvisionError, match="without the exact"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="without the exact"
+    ):
         _ = cuda_validation.provision_cuda_manifest(
-            tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+            tmp_path,
+            manifest,
+            LINUX_PLATFORM,
+            downloader=_download_fixture(payload),
         )
     if mutation == "extra":
         assert (destination / "lib64/untrusted.so").read_bytes() == b"foreign"
@@ -2955,7 +3137,9 @@ def test_cuda_cleanup_revocation_preserves_substituted_foreign_marker(
     native_cleanup = cuda_validation._cleanup_owned_staging  # pyright: ignore[reportPrivateUsage]
     substituted = False
 
-    def swap_marker_after_cleanup(path: Path, identity: tuple[int, int]) -> None:
+    def swap_marker_after_cleanup(
+        path: Path, identity: tuple[int, int]
+    ) -> None:
         nonlocal substituted
         native_cleanup(path, identity)
         if path == stage and marker.exists():
@@ -2967,10 +3151,17 @@ def test_cuda_cleanup_revocation_preserves_substituted_foreign_marker(
             substituted = True
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(cuda_validation, "_cleanup_owned_staging", swap_marker_after_cleanup)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="published toolkit"):
+        isolated.setattr(
+            cuda_validation, "_cleanup_owned_staging", swap_marker_after_cleanup
+        )
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="published toolkit"
+        ):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                tmp_path,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert substituted
     assert marker.read_bytes() == sentinel
@@ -3007,13 +3198,19 @@ def test_cuda_cleanup_revocation_rejects_false_unlink_success(
         native_unlink(path, dir_fd=dir_fd)
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(cuda_validation, "_cleanup_owned_staging", corrupt_after_cleanup)
+        isolated.setattr(
+            cuda_validation, "_cleanup_owned_staging", corrupt_after_cleanup
+        )
         isolated.setattr(os, "unlink", suppress_marker_unlink)
         with pytest.raises(
-            cuda_validation.CudaProvisionError, match="revocation did not remove"
+            cuda_validation.CudaProvisionError,
+            match="revocation did not remove",
         ):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                tmp_path,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert suppressed
     assert (toolkit / cuda_validation.CUDA_PROVISION_MARKER).is_file()
@@ -3029,7 +3226,9 @@ def test_cuda_publication_rejects_toolkit_mutation_during_marker_write(
     native_write = cuda_validation._write_staged_file_exclusively
     mutated = False
 
-    def write_and_mutate(path: Path, content: bytes, label: str) -> tuple[int, int]:
+    def write_and_mutate(
+        path: Path, content: bytes, label: str
+    ) -> tuple[int, int]:
         nonlocal mutated
         receipt = native_write(path, content, label)
         if label == "CUDA completion marker":
@@ -3037,7 +3236,9 @@ def test_cuda_publication_rejects_toolkit_mutation_during_marker_write(
             if mutation == "overwrite":
                 original = member.stat()
                 _ = member.write_bytes(b"!" * len(NVRTC_BYTES))
-                os.utime(member, ns=(original.st_atime_ns, original.st_mtime_ns))
+                os.utime(
+                    member, ns=(original.st_atime_ns, original.st_mtime_ns)
+                )
             elif mutation == "remove":
                 member.unlink()
             else:
@@ -3051,14 +3252,19 @@ def test_cuda_publication_rejects_toolkit_mutation_during_marker_write(
         )
         with pytest.raises(cuda_validation.CudaProvisionError, match="toolkit"):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                tmp_path,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert mutated
     assert not (tmp_path / TOOLKIT_ROOT).exists()
     assert not (tmp_path / f".temp/cuda-provision-{LINUX_PLATFORM}").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires descriptor directory listing")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires descriptor directory listing"
+)
 def test_cuda_publication_does_not_trust_omitted_path_iterator_member(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3070,7 +3276,9 @@ def test_cuda_publication_does_not_trust_omitted_path_iterator_member(
     injected = False
     hidden = False
 
-    def inject_after_marker(path: Path, content: bytes, label: str) -> tuple[int, int]:
+    def inject_after_marker(
+        path: Path, content: bytes, label: str
+    ) -> tuple[int, int]:
         nonlocal injected
         receipt = native_write(path, content, label)
         if label == "CUDA completion marker":
@@ -3088,12 +3296,19 @@ def test_cuda_publication_does_not_trust_omitted_path_iterator_member(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            cuda_validation, "_write_staged_file_exclusively", inject_after_marker
+            cuda_validation,
+            "_write_staged_file_exclusively",
+            inject_after_marker,
         )
         isolated.setattr(Path, "iterdir", hide_unlisted)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="enumeration"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="enumeration"
+        ):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                tmp_path,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert injected
     assert hidden
@@ -3116,7 +3331,8 @@ def test_cuda_publication_rejects_staged_mutation_during_destination_preparation
         if path != (tmp_path / TOOLKIT_ROOT).parent:
             return
         member = (
-            tmp_path / f".temp/cuda-provision-{LINUX_PLATFORM}/toolkit"
+            tmp_path
+            / f".temp/cuda-provision-{LINUX_PLATFORM}/toolkit"
             / "lib64/libnvrtc.so.13"
         )
         assert member.is_file()
@@ -3132,17 +3348,24 @@ def test_cuda_publication_rejects_staged_mutation_during_destination_preparation
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            cuda_validation, "_ensure_toolkit_destination_parent", prepare_and_mutate
+            cuda_validation,
+            "_ensure_toolkit_destination_parent",
+            prepare_and_mutate,
         )
         with pytest.raises(cuda_validation.CudaProvisionError, match="toolkit"):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                tmp_path,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert mutated
     assert not (tmp_path / TOOLKIT_ROOT).exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires pinned staging descriptor")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires pinned staging descriptor"
+)
 @pytest.mark.parametrize("mutation", ("overwrite", "remove", "extra", "marker"))
 def test_cuda_publication_rejects_staged_mutation_during_source_parent_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
@@ -3158,9 +3381,13 @@ def test_cuda_publication_rejects_staged_mutation_during_source_parent_open(
     def open_and_mutate(path: Path) -> int | None:
         nonlocal mutated
         descriptor = native_open_parent(path)
-        if path == stage_parent and not mutated and (
-            staged_toolkit / cuda_validation.CUDA_PROVISION_MARKER
-        ).is_file():
+        if (
+            path == stage_parent
+            and not mutated
+            and (
+                staged_toolkit / cuda_validation.CUDA_PROVISION_MARKER
+            ).is_file()
+        ):
             member = staged_toolkit / "lib64/libnvrtc.so.13"
             if mutation == "overwrite":
                 before = member.stat()
@@ -3178,10 +3405,17 @@ def test_cuda_publication_rejects_staged_mutation_during_source_parent_open(
         return descriptor
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(cuda_validation, "_open_staging_parent", open_and_mutate)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="staged toolkit"):
+        isolated.setattr(
+            cuda_validation, "_open_staging_parent", open_and_mutate
+        )
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="staged toolkit"
+        ):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                tmp_path,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert mutated
     assert not (tmp_path / TOOLKIT_ROOT).exists()
@@ -3206,7 +3440,10 @@ def test_cuda_tar_preserves_contained_symlink(tmp_path: Path) -> None:
     payload = _tar_symlink_payload()
     manifest = _manifest(tmp_path, payload)
     toolkit = cuda_validation.provision_cuda_manifest(
-        tmp_path, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+        tmp_path,
+        manifest,
+        LINUX_PLATFORM,
+        downloader=_download_fixture(payload),
     )
     library = toolkit / "lib64/libnvrtc.so.13"
     assert library.is_symlink()
@@ -3242,7 +3479,9 @@ def test_cuda_tar_rejects_substituted_symlink_after_creation(
                 native_symlink(outside, dst, dir_fd=dir_fd)
             else:
                 descriptor = os.open(
-                    dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600,
+                    dst,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                    0o600,
                     dir_fd=dir_fd,
                 )
                 try:
@@ -3268,7 +3507,9 @@ def test_cuda_tar_rejects_substituted_symlink_after_creation(
     assert outside.read_bytes() == b"do not import this external library"
 
 
-@pytest.mark.parametrize("marker_kind", ["regular", "symlink", "dangling-symlink"])
+@pytest.mark.parametrize(
+    "marker_kind", ["regular", "symlink", "dangling-symlink"]
+)
 def test_provision_rejects_package_owned_completion_marker(
     tmp_path: Path,
     marker_kind: str,
@@ -3330,7 +3571,9 @@ def test_provision_rejects_zip_package_owned_completion_marker(
     )
 
     def download(url: str) -> bytes:
-        assert url == cuda_validation.NVIDIA_CUDA_REDIST_BASE + _ZIP_PACKAGE_PATH
+        assert (
+            url == cuda_validation.NVIDIA_CUDA_REDIST_BASE + _ZIP_PACKAGE_PATH
+        )
         return payload
 
     with pytest.raises(cuda_validation.CudaProvisionError, match="marker"):
@@ -3463,7 +3706,9 @@ def test_cuda_directory_types_host_stat_failure(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "lstat", status)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="status") as caught:
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="status"
+        ) as caught:
             cuda_validation._require_physical_directories(root, "staging")
     assert caught.value.__cause__ is failure
 
@@ -3488,7 +3733,9 @@ def test_cuda_manifest_rejects_masked_linked_parent(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "is_symlink", hidden)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="redirect"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="redirect"
+        ):
             _ = cuda_validation.load_cuda_provision_manifest(
                 tmp_path, alias / source.name, LINUX_PLATFORM
             )
@@ -3567,7 +3814,10 @@ def test_cuda_authority_rejects_forged_native_stream_content(
     )
     if source_kind == "marker":
         root = cuda_validation.provision_cuda_manifest(
-            tmp_path, source, LINUX_PLATFORM, downloader=_download_fixture(payload)
+            tmp_path,
+            source,
+            LINUX_PLATFORM,
+            downloader=_download_fixture(payload),
         )
         authority = root / cuda_validation.CUDA_PROVISION_MARKER
     else:
@@ -3628,7 +3878,10 @@ def test_cuda_authority_rejects_native_stream_on_different_descriptor(
     )
     if source_kind == "marker":
         _ = cuda_validation.provision_cuda_manifest(
-            tmp_path, source, LINUX_PLATFORM, downloader=_download_fixture(payload)
+            tmp_path,
+            source,
+            LINUX_PLATFORM,
+            downloader=_download_fixture(payload),
         )
     native_fdopen = os.fdopen
     opened_descriptors: list[int] = []
@@ -3636,7 +3889,9 @@ def test_cuda_authority_rejects_native_stream_on_different_descriptor(
 
     def wrap_duplicate(descriptor: int, mode: str) -> io.BufferedReader:
         opened_descriptors.append(descriptor)
-        stream = cast("io.BufferedReader", native_fdopen(os.dup(descriptor), mode))
+        stream = cast(
+            "io.BufferedReader", native_fdopen(os.dup(descriptor), mode)
+        )
         redirected.append(stream)
         return stream
 
@@ -3645,7 +3900,8 @@ def test_cuda_authority_rejects_native_stream_on_different_descriptor(
             isolated.setattr(os, "fdopen", wrap_duplicate)
             if source_kind == "manifest":
                 with pytest.raises(
-                    cuda_validation.CudaProvisionError, match="native.*descriptor"
+                    cuda_validation.CudaProvisionError,
+                    match="native.*descriptor",
                 ):
                     _ = cuda_validation.load_cuda_provision_manifest(
                         tmp_path, source, LINUX_PLATFORM
@@ -3653,7 +3909,9 @@ def test_cuda_authority_rejects_native_stream_on_different_descriptor(
             else:
                 assert not cuda_validation._completed_toolkit_matches(manifest)
         assert len(opened_descriptors) == 1
-        with pytest.raises(OSError, match=r"Bad file descriptor|Invalid handle"):
+        with pytest.raises(
+            OSError, match=r"Bad file descriptor|Invalid handle"
+        ):
             _ = os.fstat(opened_descriptors[0])
         assert all(stream.closed for stream in redirected)
     finally:
@@ -3702,7 +3960,9 @@ def test_cuda_authority_rejects_non_file_stream_without_descriptor_leak(
                     tmp_path, source, LINUX_PLATFORM
                 )
         assert len(opened_descriptors) == 1
-        with pytest.raises(OSError, match=r"Bad file descriptor|Invalid handle"):
+        with pytest.raises(
+            OSError, match=r"Bad file descriptor|Invalid handle"
+        ):
             _ = os.fstat(opened_descriptors[0])
         assert all(stream.closed for stream in extra_streams)
     finally:
@@ -3716,7 +3976,9 @@ def test_cuda_authority_rejects_non_file_stream_without_descriptor_leak(
 
 
 @pytest.mark.parametrize("source_kind", ["manifest", "marker"])
-@pytest.mark.parametrize("value_kind", ["mutable", "subclass", "string", "missing"])
+@pytest.mark.parametrize(
+    "value_kind", ["mutable", "subclass", "string", "missing"]
+)
 def test_cuda_source_rejects_foreign_stream_read_bytes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3731,9 +3993,14 @@ def test_cuda_source_rejects_foreign_stream_read_bytes(
     )
     if source_kind == "marker":
         _ = cuda_validation.provision_cuda_manifest(
-            tmp_path, source, LINUX_PLATFORM, downloader=_download_fixture(payload)
+            tmp_path,
+            source,
+            LINUX_PLATFORM,
+            downloader=_download_fixture(payload),
         )
-        raw = (manifest.toolkit_root / cuda_validation.CUDA_PROVISION_MARKER).read_bytes()
+        raw = (
+            manifest.toolkit_root / cuda_validation.CUDA_PROVISION_MARKER
+        ).read_bytes()
     else:
         raw = source.read_bytes()
     foreign: dict[str, object] = {
@@ -3757,7 +4024,9 @@ def test_cuda_source_rejects_foreign_stream_read_bytes(
         isolated.setattr(os, "fdopen", capture_fdopen)
         isolated.setattr(cuda_validation, "_read_source_bytes", return_foreign)
         if source_kind == "manifest":
-            with pytest.raises(cuda_validation.CudaProvisionError, match="native bytes"):
+            with pytest.raises(
+                cuda_validation.CudaProvisionError, match="native bytes"
+            ):
                 _ = cuda_validation.load_cuda_provision_manifest(
                     tmp_path, source, LINUX_PLATFORM
                 )
@@ -3782,7 +4051,10 @@ def test_cuda_source_read_types_host_faults(
     source = _manifest(tmp_path, payload)
     if source_kind == "marker":
         installed = cuda_validation.provision_cuda_manifest(
-            tmp_path, source, LINUX_PLATFORM, downloader=_download_fixture(payload)
+            tmp_path,
+            source,
+            LINUX_PLATFORM,
+            downloader=_download_fixture(payload),
         )
         subject = installed / cuda_validation.CUDA_PROVISION_MARKER
     else:
@@ -3842,8 +4114,12 @@ def test_cuda_source_rejects_foreign_open_descriptor(
         isolated.setattr(os, "open", fake_open)
         isolated.setattr(os, "fdopen", fake_fdopen)
         isolated.setattr(os, "close", fake_close)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="native descriptor"):
-            _ = cuda_validation._read_manifest_source(source, "CUDA provision manifest")
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="native descriptor"
+        ):
+            _ = cuda_validation._read_manifest_source(
+                source, "CUDA provision manifest"
+            )
     assert not wrapped
     assert not closed
 
@@ -3870,7 +4146,9 @@ def test_cuda_source_open_types_host_faults(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="host open failed"
         ) as caught:
-            _ = cuda_validation._read_manifest_source(source, "CUDA provision manifest")
+            _ = cuda_validation._read_manifest_source(
+                source, "CUDA provision manifest"
+            )
     assert caught.value.__cause__ is failure
 
 
@@ -3905,14 +4183,19 @@ def test_cuda_network_download_bounded_to_pinned_package_size(
 
     def open_url(request: object, *, timeout: int) -> _BoundedResponse:
         assert isinstance(request, cuda_validation.urllib.request.Request)
-        assert request.full_url == cuda_validation.NVIDIA_CUDA_REDIST_BASE + PACKAGE_PATH
+        assert (
+            request.full_url
+            == cuda_validation.NVIDIA_CUDA_REDIST_BASE + PACKAGE_PATH
+        )
         assert timeout == 120
         return _BoundedResponse()
 
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation.urllib.request, "urlopen", open_url)
         if overflow:
-            with pytest.raises(cuda_validation.CudaProvisionError, match="byte limit"):
+            with pytest.raises(
+                cuda_validation.CudaProvisionError, match="byte limit"
+            ):
                 _ = cuda_validation.provision_cuda_manifest(
                     tmp_path, manifest, LINUX_PLATFORM
                 )
@@ -3926,7 +4209,9 @@ def test_cuda_network_download_bounded_to_pinned_package_size(
     assert response_closed
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_cuda_staged_file_does_not_follow_late_parent_swap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3972,7 +4257,9 @@ def test_cuda_staged_file_does_not_follow_late_parent_swap(
     assert not (outside / target.name).exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_cuda_staged_file_rejects_replaced_physical_parent_at_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4012,7 +4299,9 @@ def test_cuda_staged_file_rejects_replaced_physical_parent_at_open(
     assert not target.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_cuda_staged_file_rejects_foreign_parent_descriptor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4051,7 +4340,9 @@ def test_cuda_staged_file_rejects_foreign_parent_descriptor(
     assert not target.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_cuda_staged_file_types_parent_close_fault(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4099,7 +4390,9 @@ def test_cuda_staged_file_types_parent_close_fault(
     assert target.read_bytes() == b"trusted-payload"
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize(
     "fault_type", [UnprintableHostOSError, UnprintableHostRuntimeError]
 )
@@ -4142,7 +4435,8 @@ def test_cuda_staged_file_rejects_writable_descriptor_close_failure(
         isolated.setattr(os, "open", capture_writable)
         isolated.setattr(os, "close", fail_writable_close)
         with pytest.raises(
-            cuda_validation.CudaProvisionError, match="staging payload close failed"
+            cuda_validation.CudaProvisionError,
+            match="staging payload close failed",
         ) as caught:
             _ = cuda_validation._write_staged_file_exclusively(  # pyright: ignore[reportPrivateUsage]
                 target, b"trusted-payload", "CUDA staging payload"
@@ -4152,7 +4446,9 @@ def test_cuda_staged_file_rejects_writable_descriptor_close_failure(
     assert not target.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_cuda_staging_mkdir_does_not_follow_late_parent_swap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4178,7 +4474,9 @@ def test_cuda_staging_mkdir_does_not_follow_late_parent_swap(
             swapped = True
 
     def path_mkdir(
-        path: Path, mode: int = 0o777, parents: bool = False,
+        path: Path,
+        mode: int = 0o777,
+        parents: bool = False,
         exist_ok: bool = False,
     ) -> None:
         nonlocal foreign_created
@@ -4188,7 +4486,9 @@ def test_cuda_staging_mkdir_does_not_follow_late_parent_swap(
         foreign_created |= (outside / stage.name).exists()
 
     def os_mkdir(
-        path: str | os.PathLike[str], mode: int = 0o777, *,
+        path: str | os.PathLike[str],
+        mode: int = 0o777,
+        *,
         dir_fd: int | None = None,
     ) -> None:
         nonlocal foreign_created
@@ -4208,7 +4508,9 @@ def test_cuda_staging_mkdir_does_not_follow_late_parent_swap(
     assert not (outside / stage.name).exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_cuda_staging_mkdir_rejects_replaced_parent_at_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4225,8 +4527,11 @@ def test_cuda_staging_mkdir_rejects_replaced_parent_at_open(
     swapped = False
 
     def race_parent_open(
-        path: str | os.PathLike[str], flags: int,
-        mode: int = 0o777, *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        flags: int,
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> int:
         nonlocal swapped
         if Path(path) == parent and not swapped:
@@ -4243,7 +4548,9 @@ def test_cuda_staging_mkdir_rejects_replaced_parent_at_open(
     assert not stage.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_cuda_staging_mkdir_rejects_late_physical_parent_swap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4260,7 +4567,9 @@ def test_cuda_staging_mkdir_rejects_late_physical_parent_swap(
     swapped = False
 
     def replace_at_mkdir(
-        path: str | os.PathLike[str], mode: int = 0o777, *,
+        path: str | os.PathLike[str],
+        mode: int = 0o777,
+        *,
         dir_fd: int | None = None,
     ) -> None:
         nonlocal swapped
@@ -4279,7 +4588,9 @@ def test_cuda_staging_mkdir_rejects_late_physical_parent_swap(
     assert (parked / stage.name).is_dir()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_cuda_staging_mkdir_rejects_forged_success_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4291,7 +4602,9 @@ def test_cuda_staging_mkdir_rejects_forged_success_receipt(
     forged = False
 
     def false_success(
-        path: str | os.PathLike[str], mode: int = 0o777, *,
+        path: str | os.PathLike[str],
+        mode: int = 0o777,
+        *,
         dir_fd: int | None = None,
     ) -> None:
         nonlocal forged
@@ -4308,7 +4621,13 @@ def test_cuda_staging_mkdir_rejects_forged_success_receipt(
 
 
 @pytest.mark.parametrize(
-    "fault", [UnprintableHostOSError, UnprintableHostRuntimeError, ValueError, TypeError]
+    "fault",
+    [
+        UnprintableHostOSError,
+        UnprintableHostRuntimeError,
+        ValueError,
+        TypeError,
+    ],
 )
 def test_cuda_manifest_json_reader_does_not_render_host_fault(
     tmp_path: Path,
@@ -4324,8 +4643,12 @@ def test_cuda_manifest_json_reader_does_not_render_host_fault(
         raise failure
 
     monkeypatch.setattr(cuda_validation.json, "loads", fail_parse)
-    with pytest.raises(cuda_validation.CudaProvisionError, match="cannot read") as caught:
-        _ = cuda_validation.load_cuda_provision_manifest(tmp_path, source, LINUX_PLATFORM)
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="cannot read"
+    ) as caught:
+        _ = cuda_validation.load_cuda_provision_manifest(
+            tmp_path, source, LINUX_PLATFORM
+        )
     assert caught.value.__cause__ is failure
 
 
@@ -4347,14 +4670,19 @@ def test_cuda_marker_inspection_does_not_render_host_fault(
 
     monkeypatch.setattr(Path, "lstat", fail_marker)
     with pytest.raises(
-        cuda_validation.CudaProvisionError, match="cannot inspect CUDA completion marker"
+        cuda_validation.CudaProvisionError,
+        match="cannot inspect CUDA completion marker",
     ) as caught:
         cuda_validation._require_new_completion_marker(marker)  # pyright: ignore[reportPrivateUsage]
     assert caught.value.__cause__ is failure
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
-@pytest.mark.parametrize("fault", [UnprintableHostOSError, UnprintableHostRuntimeError])
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
+@pytest.mark.parametrize(
+    "fault", [UnprintableHostOSError, UnprintableHostRuntimeError]
+)
 def test_cuda_publication_types_destination_parent_close_fault(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -4373,8 +4701,11 @@ def test_cuda_publication_types_destination_parent_close_fault(
     failure = fault("foreign directory close failure")
 
     def capture_open(
-        path: str | os.PathLike[str], flags: int, mode: int = 0o777,
-        *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        flags: int,
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> int:
         nonlocal opened_parent
         descriptor = native_open(path, flags, mode, dir_fd=dir_fd)
@@ -4441,7 +4772,9 @@ def test_cuda_publication_rejects_false_successful_rename(
         isolated.setattr(
             cuda_validation, "_rename_cuda_toolkit_no_replace", fake_success
         )
-        with pytest.raises(cuda_validation.CudaProvisionError, match="publication"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="publication"
+        ):
             cuda_validation._publish_cuda_toolkit(  # pyright: ignore[reportPrivateUsage]
                 staged, destination
             )
@@ -4487,7 +4820,9 @@ def test_cuda_publication_does_not_replace_occupant_after_final_absence_check(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "stat", occupy_after_absence)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="occupied"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="occupied"
+        ):
             cuda_validation._publish_cuda_toolkit(  # pyright: ignore[reportPrivateUsage]
                 staged, destination
             )
@@ -4534,8 +4869,10 @@ def test_cuda_darwin_publication_uses_exclusive_rename(
                 )
             except FileNotFoundError:
                 os.rename(
-                    source, destination,
-                    src_dir_fd=source_fd, dst_dir_fd=target_fd,
+                    source,
+                    destination,
+                    src_dir_fd=source_fd,
+                    dst_dir_fd=target_fd,
                 )
                 return 0
             ctypes.set_errno(errno.EEXIST)
@@ -4557,8 +4894,10 @@ def test_cuda_darwin_publication_uses_exclusive_rename(
             )
         except FileNotFoundError:
             if (
-                late_occupant and path == target.name
-                and dir_fd is not None and not occupied
+                late_occupant
+                and path == target.name
+                and dir_fd is not None
+                and not occupied
             ):
                 target.mkdir()
                 occupied = True
@@ -4572,13 +4911,9 @@ def test_cuda_darwin_publication_uses_exclusive_rename(
             with pytest.raises(
                 cuda_validation.CudaProvisionError, match="occupied"
             ):
-                cuda_validation._publish_cuda_toolkit(
-                    staged, target
-                )
+                cuda_validation._publish_cuda_toolkit(staged, target)
         else:
-            cuda_validation._publish_cuda_toolkit(
-                staged, target
-            )
+            cuda_validation._publish_cuda_toolkit(staged, target)
     assert called and occupied == late_occupant
     if late_occupant:
         assert target.is_dir() and not tuple(target.iterdir())
@@ -4647,23 +4982,31 @@ def test_cuda_publication_rejects_staging_parent_swap_during_rename(
         _ = source_parent.rename(parked)
         _ = outside.rename(source_parent)
         swapped = True
-        native_rename(source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+        native_rename(
+            source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd
+        )
 
     monkeypatch.setattr(
         cuda_validation, "_rename_cuda_toolkit_no_replace", replace_named_source
     )
-    with pytest.raises(cuda_validation.CudaProvisionError, match="staging parent"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="staging parent"
+    ):
         cuda_validation._publish_cuda_toolkit(  # pyright: ignore[reportPrivateUsage]
             staged, destination
         )
     assert swapped
-    assert (source_parent / "toolkit/foreign.bin").read_bytes() == b"foreign toolkit"
+    assert (
+        source_parent / "toolkit/foreign.bin"
+    ).read_bytes() == b"foreign toolkit"
     assert not (source_parent / "toolkit/trusted.bin").exists()
     assert (destination / "trusted.bin").read_bytes() == b"trusted toolkit"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="requires Linux renameat2")
-@pytest.mark.parametrize("fault", [UnprintableHostOSError, UnprintableHostRuntimeError])
+@pytest.mark.parametrize(
+    "fault", [UnprintableHostOSError, UnprintableHostRuntimeError]
+)
 def test_cuda_publication_types_staging_source_parent_close_fault(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -4706,7 +5049,8 @@ def test_cuda_publication_types_staging_source_parent_close_fault(
         isolated.setattr(os, "open", capture_source)
         isolated.setattr(os, "close", fail_source_close)
         with pytest.raises(
-            cuda_validation.CudaProvisionError, match="staging source parent close"
+            cuda_validation.CudaProvisionError,
+            match="staging source parent close",
         ) as caught:
             cuda_validation._publish_cuda_toolkit(  # pyright: ignore[reportPrivateUsage]
                 staged, destination
@@ -4717,7 +5061,9 @@ def test_cuda_publication_types_staging_source_parent_close_fault(
     assert not staged.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("swap_kind", ["symlink", "physical"])
 def test_cuda_destination_parent_mkdir_does_not_follow_late_swap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap_kind: str
@@ -4738,8 +5084,10 @@ def test_cuda_destination_parent_mkdir_does_not_follow_late_swap(
     swapped = False
 
     def race_parent_creation(
-        path: str | os.PathLike[str], mode: int = 0o777,
-        *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> None:
         nonlocal swapped
         if not swapped and (
@@ -4756,9 +5104,14 @@ def test_cuda_destination_parent_mkdir_does_not_follow_late_swap(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "mkdir", race_parent_creation)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="destination"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="destination"
+        ):
             cuda_validation.provision_cuda_manifest(
-                root, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                root,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert swapped
     foreign_parent = outside if swap_kind == "symlink" else dependencies
@@ -4768,7 +5121,9 @@ def test_cuda_destination_parent_mkdir_does_not_follow_late_swap(
     assert not (root / TOOLKIT_ROOT).exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_cuda_destination_parent_rejects_replaced_physical_directory_at_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4788,8 +5143,11 @@ def test_cuda_destination_parent_rejects_replaced_physical_directory_at_open(
     swapped = False
 
     def swap_before_parent_open(
-        path: str | os.PathLike[str], flags: int, mode: int = 0o777,
-        *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        flags: int,
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> int:
         nonlocal swapped
         if not swapped and Path(path) == dependencies:
@@ -4800,9 +5158,14 @@ def test_cuda_destination_parent_rejects_replaced_physical_directory_at_open(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "open", swap_before_parent_open)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="destination"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="destination"
+        ):
             cuda_validation.provision_cuda_manifest(
-                root, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                root,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert swapped
     assert (dependencies / "sentinel.txt").read_bytes() == b"foreign contents"
@@ -4810,7 +5173,9 @@ def test_cuda_destination_parent_rejects_replaced_physical_directory_at_open(
     assert not (root / TOOLKIT_ROOT).exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_cuda_destination_parent_rejects_forged_mkdir_success(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -4823,8 +5188,10 @@ def test_cuda_destination_parent_rejects_forged_mkdir_success(
     forged = False
 
     def report_false_success(
-        path: str | os.PathLike[str], mode: int = 0o777,
-        *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> None:
         nonlocal forged
         if path == "cuda" and dir_fd is not None:
@@ -4834,15 +5201,22 @@ def test_cuda_destination_parent_rejects_forged_mkdir_success(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "mkdir", report_false_success)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="destination"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="destination"
+        ):
             cuda_validation.provision_cuda_manifest(
-                root, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                root,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=_download_fixture(payload),
             )
     assert forged
     assert not (root / TOOLKIT_ROOT).exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("swap_kind", ["symlink", "physical"])
 def test_cuda_extract_destination_mkdir_rejects_late_parent_swap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap_kind: str
@@ -4866,8 +5240,10 @@ def test_cuda_extract_destination_mkdir_rejects_late_parent_swap(
     swapped = False
 
     def race_destination_mkdir(
-        path: str | os.PathLike[str], mode: int = 0o777,
-        *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> None:
         nonlocal swapped
         if not swapped and (
@@ -4884,9 +5260,14 @@ def test_cuda_extract_destination_mkdir_rejects_late_parent_swap(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "mkdir", race_destination_mkdir)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="destination"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="destination"
+        ):
             cuda_validation.extract_cuda_package(
-                package_data, package, destination, staging=root / "package-stage"
+                package_data,
+                package,
+                destination,
+                staging=root / "package-stage",
             )
     assert swapped
     foreign_parent = outside if swap_kind == "symlink" else parent
@@ -4895,7 +5276,9 @@ def test_cuda_extract_destination_mkdir_rejects_late_parent_swap(
     assert not (root / "toolkit").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("archive_format", [_TAR_FORMAT, _ZIP_FORMAT])
 @pytest.mark.parametrize("swap_kind", ["symlink", "physical"])
 def test_cuda_archive_member_mkdir_does_not_follow_late_parent_swap(
@@ -4911,8 +5294,13 @@ def test_cuda_archive_member_mkdir_does_not_follow_late_parent_swap(
     package = cuda_validation.load_cuda_provision_manifest(
         root,
         _manifest(
-            root, payload,
-            {"relative_path": PACKAGE_PATH if archive_format == _TAR_FORMAT else _ZIP_PACKAGE_PATH},
+            root,
+            payload,
+            {
+                "relative_path": PACKAGE_PATH
+                if archive_format == _TAR_FORMAT
+                else _ZIP_PACKAGE_PATH
+            },
         ),
         LINUX_PLATFORM,
     ).packages[0]
@@ -4926,13 +5314,19 @@ def test_cuda_archive_member_mkdir_does_not_follow_late_parent_swap(
     swapped = False
 
     def swap_before_member_mkdir(
-        path: str | os.PathLike[str], mode: int = 0o777,
-        *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> None:
         nonlocal swapped
-        if not swapped and archive_parent.is_dir() and (
-            (Path(path) == target and dir_fd is None)
-            or (path == target.name and dir_fd is not None)
+        if (
+            not swapped
+            and archive_parent.is_dir()
+            and (
+                (Path(path) == target and dir_fd is None)
+                or (path == target.name and dir_fd is not None)
+            )
         ):
             _ = archive_parent.rename(parked)
             if swap_kind == "symlink":
@@ -4955,7 +5349,9 @@ def test_cuda_archive_member_mkdir_does_not_follow_late_parent_swap(
     assert not (root / "toolkit").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("swap_kind", ["symlink", "physical"])
 def test_cuda_overlay_copy_does_not_write_through_swapped_parent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap_kind: str
@@ -4979,9 +5375,15 @@ def test_cuda_overlay_copy_does_not_write_through_swapped_parent(
     native_scandir = os.scandir
     swapped = False
 
-    def swap_during_copy_iteration(path: str | os.PathLike[str] | int) -> object:
+    def swap_during_copy_iteration(
+        path: str | os.PathLike[str] | int,
+    ) -> object:
         nonlocal swapped
-        if not swapped and isinstance(path, (str, os.PathLike)) and Path(path) == extraction_root:
+        if (
+            not swapped
+            and isinstance(path, (str, os.PathLike))
+            and Path(path) == extraction_root
+        ):
             _ = parent.rename(parked)
             if swap_kind == "symlink":
                 _ = parent.symlink_to(outside, target_is_directory=True)
@@ -5003,7 +5405,9 @@ def test_cuda_overlay_copy_does_not_write_through_swapped_parent(
     assert not (root / "toolkit").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("swap_kind", ["symlink", "physical"])
 def test_cuda_overlay_copy_does_not_write_into_swapped_nested_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap_kind: str
@@ -5024,12 +5428,19 @@ def test_cuda_overlay_copy_does_not_write_into_swapped_nested_root(
     swapped = False
 
     def swap_before_nested_mkdir(
-        path: str | os.PathLike[str], mode: int = 0o777,
-        *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> None:
         nonlocal swapped
-        if not swapped and destination.is_dir() and (
-            path == "lib64" or (Path(path) == destination / "lib64" and dir_fd is None)
+        if (
+            not swapped
+            and destination.is_dir()
+            and (
+                path == "lib64"
+                or (Path(path) == destination / "lib64" and dir_fd is None)
+            )
         ):
             _ = destination.rename(parked)
             if swap_kind == "symlink":
@@ -5106,7 +5517,9 @@ def test_cuda_overlay_copy_allows_identical_existing_verified_members(
             payload, package, destination, staging=tmp_path / "stage"
         )
     assert (destination / "lib64/libnvrtc.so.13").read_bytes() == NVRTC_BYTES
-    assert (destination / "lib64/libnvrtc-builtins.so.13.3").read_bytes() == BUILTINS_BYTES
+    assert (
+        destination / "lib64/libnvrtc-builtins.so.13.3"
+    ).read_bytes() == BUILTINS_BYTES
 
 
 def test_cuda_overlay_copy_rejects_mismatched_existing_member(
@@ -5130,8 +5543,12 @@ def test_cuda_overlay_copy_rejects_mismatched_existing_member(
     assert library.read_bytes() == b"different toolkit contents"
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
-@pytest.mark.parametrize("fault", [UnprintableHostOSError, UnprintableHostRuntimeError])
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
+@pytest.mark.parametrize(
+    "fault", [UnprintableHostOSError, UnprintableHostRuntimeError]
+)
 def test_cuda_overlay_copy_types_child_directory_open_fault(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: type[Exception]
 ) -> None:
@@ -5174,7 +5591,9 @@ def test_cuda_overlay_copy_types_child_directory_open_fault(
     assert not (destination / "lib64/libnvrtc.so.13").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("source_level", ["root", "nested"])
 def test_cuda_overlay_copy_rejects_replaced_archive_source_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_level: str
@@ -5199,7 +5618,9 @@ def test_cuda_overlay_copy_rejects_replaced_archive_source_directory(
     native_scandir = os.scandir
     swapped = False
 
-    def swap_during_source_listing(path: str | os.PathLike[str] | int) -> object:
+    def swap_during_source_listing(
+        path: str | os.PathLike[str] | int,
+    ) -> object:
         nonlocal swapped
         if not swapped and not isinstance(path, int) and Path(path) == source:
             _ = source.rename(parked)
@@ -5217,7 +5638,9 @@ def test_cuda_overlay_copy_rejects_replaced_archive_source_directory(
     assert not (destination / "lib64/untrusted.so").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 def test_cuda_overlay_copy_rejects_source_directory_swapped_at_member_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -5255,10 +5678,14 @@ def test_cuda_overlay_copy_rejects_source_directory_swapped_at_member_status(
             )
     assert swapped
     observed = destination / "lib64/libnvrtc.so.13"
-    assert not observed.exists() or observed.read_bytes() != b"untrusted library"
+    assert (
+        not observed.exists() or observed.read_bytes() != b"untrusted library"
+    )
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("swap_kind", ["physical", "symlink"])
 def test_cuda_tar_symlink_creation_rejects_swapped_archive_parent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap_kind: str
@@ -5293,7 +5720,9 @@ def test_cuda_tar_symlink_creation_rejects_swapped_archive_parent(
                 _ = parent.symlink_to(foreign, target_is_directory=True)
             else:
                 _ = foreign.rename(parent)
-        native_symlink(src, dst, target_is_directory=target_is_directory, dir_fd=dir_fd)
+        native_symlink(
+            src, dst, target_is_directory=target_is_directory, dir_fd=dir_fd
+        )
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "symlink", swap_at_symlink)
@@ -5309,7 +5738,8 @@ def test_cuda_tar_symlink_creation_rejects_swapped_archive_parent(
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX symlink fixture")
 def test_cuda_nonposix_overlay_rejects_linked_destination_directory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The Windows fallback may not copy through existing linked toolkit paths."""
     source = tmp_path / "source"
@@ -5330,15 +5760,23 @@ def test_cuda_nonposix_overlay_rejects_linked_destination_directory(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
-        with pytest.raises(cuda_validation.CudaProvisionError, match="redirect"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="redirect"
+        ):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
-                source, destination, (status.st_dev, status.st_ino),
+                source,
+                destination,
+                (status.st_dev, status.st_ino),
             )
     if (foreign / "nvrtc.dll").exists():
-        pytest.fail("non-POSIX overlay copied bytes through a destination symlink")
+        pytest.fail(
+            "non-POSIX overlay copied bytes through a destination symlink"
+        )
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires test host link fixtures")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires test host link fixtures"
+)
 @pytest.mark.parametrize("link_kind", ("file", "directory", "hardlink"))
 def test_cuda_nonposix_overlay_rejects_foreign_source_member(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link_kind: str
@@ -5369,7 +5807,9 @@ def test_cuda_nonposix_overlay_rejects_foreign_source_member(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
-        with pytest.raises(cuda_validation.CudaProvisionError, match="source member"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="source member"
+        ):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
                 source, destination, (status.st_dev, status.st_ino)
             )
@@ -5377,7 +5817,9 @@ def test_cuda_nonposix_overlay_rejects_foreign_source_member(
     assert not (destination / "lib64" / "unexpected").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX symlink fixtures")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX symlink fixtures"
+)
 @pytest.mark.parametrize("link_kind", ("file", "directory"))
 def test_cuda_nonposix_overlay_preserves_contained_source_symlink(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link_kind: str
@@ -5454,7 +5896,9 @@ def test_cuda_nonposix_overlay_does_not_write_through_late_file_link(
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
         isolated.setattr(shutil, "copytree", late_link)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="collision"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="collision"
+        ):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
                 source, destination, (status.st_dev, status.st_ino)
             )
@@ -5491,11 +5935,15 @@ def test_cuda_nonposix_overlay_does_not_rewrite_identical_existing_file(
     assert target.read_bytes() == b"matching"
     after = target.stat()
     assert (after.st_dev, after.st_ino, after.st_mtime_ns) == (
-        original.st_dev, original.st_ino, original.st_mtime_ns
+        original.st_dev,
+        original.st_ino,
+        original.st_mtime_ns,
     )
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX symlink fixtures")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX symlink fixtures"
+)
 @pytest.mark.parametrize("link_kind", ("file", "directory"))
 def test_cuda_nonposix_overlay_rejects_source_link_swapped_during_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link_kind: str
@@ -5544,7 +5992,9 @@ def test_cuda_nonposix_overlay_rejects_source_link_swapped_during_copy(
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
         isolated.setattr(shutil, "copytree", exchange_source)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="source member"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="source member"
+        ):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
                 source, destination, (status.st_dev, status.st_ino)
             )
@@ -5586,7 +6036,9 @@ def test_cuda_nonposix_overlay_rejects_same_byte_source_inode_swap(
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
         isolated.setattr(shutil, "copytree", swap_source)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="source member"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="source member"
+        ):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
                 source, destination, (identity.st_dev, identity.st_ino)
             )
@@ -5625,9 +6077,13 @@ def test_cuda_nonposix_overlay_rejects_member_added_during_copy(
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
         isolated.setattr(shutil, "copytree", add_member)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="source members changed"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="source members changed"
+        ):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
-                source, destination, (source_identity.st_dev, source_identity.st_ino)
+                source,
+                destination,
+                (source_identity.st_dev, source_identity.st_ino),
             )
     assert added
 
@@ -5652,13 +6108,13 @@ def test_cuda_nonposix_overlay_rejects_suppressed_directory_scan_failure(
             return getattr(os, name)
 
     def unreadable_nested(path: Path) -> Iterator[os.DirEntry[str]]:
-        if Path(path) == source / "lib64" and (scan_phase == "preflight" or copied):
+        if Path(path) == source / "lib64" and (
+            scan_phase == "preflight" or copied
+        ):
             raise PermissionError("nested package enumeration denied")
         return native_scandir(path)
 
-    def copy_during_scan(
-        _src: Path, _dst: Path, **_kwargs: object
-    ) -> Path:
+    def copy_during_scan(_src: Path, _dst: Path, **_kwargs: object) -> Path:
         nonlocal copied
         copied = True
         return destination
@@ -5685,7 +6141,9 @@ def test_cuda_nonposix_overlay_rejects_matching_omitted_walk_and_copy(
     (source / "lib64").mkdir(parents=True)
     (source / "bin").mkdir()
     _ = (source / "lib64/verified.dll").write_bytes(b"verified library")
-    _ = (source / "bin/omitted.dll").write_bytes(b"hidden but valid package member")
+    _ = (source / "bin/omitted.dll").write_bytes(
+        b"hidden but valid package member"
+    )
     destination = tmp_path / "destination"
     destination.mkdir()
     status = source.stat()
@@ -5699,7 +6157,9 @@ def test_cuda_nonposix_overlay_rejects_matching_omitted_walk_and_copy(
             return getattr(os, name)
 
     def omit_subtree(
-        path: Path, *, follow_symlinks: bool = False,
+        path: Path,
+        *,
+        follow_symlinks: bool = False,
         on_error: Callable[[OSError], object] | None = None,
     ) -> Iterator[tuple[Path, list[str], list[str]]]:
         nonlocal suppressed
@@ -5722,7 +6182,9 @@ def test_cuda_nonposix_overlay_rejects_matching_omitted_walk_and_copy(
                 source, destination, (status.st_dev, status.st_ino)
             )
     assert suppressed
-    assert (destination / "lib64/verified.dll").read_bytes() == b"verified library"
+    assert (
+        destination / "lib64/verified.dll"
+    ).read_bytes() == b"verified library"
     assert not (destination / "bin/omitted.dll").exists()
 
 
@@ -5803,7 +6265,9 @@ def test_cuda_nonposix_overlay_rejects_wrong_copied_symlink_target(
     assert (destination / "lib64" / "alias.dll").is_symlink()
 
 
-@pytest.mark.parametrize("forgery", ("parent_dir", "parent_entry", "nested_entry"))
+@pytest.mark.parametrize(
+    "forgery", ("parent_dir", "parent_entry", "nested_entry")
+)
 def test_cuda_nonposix_overlay_rejects_forged_walk_members_before_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, forgery: str
 ) -> None:
@@ -5823,7 +6287,9 @@ def test_cuda_nonposix_overlay_rejects_forged_walk_members_before_copy(
             return getattr(os, name)
 
     def forged_walk(
-        path: Path, *, follow_symlinks: bool = False,
+        path: Path,
+        *,
+        follow_symlinks: bool = False,
         on_error: Callable[[OSError], object] | None = None,
     ) -> Iterator[tuple[Path, list[str], list[str]]]:
         assert path == source
@@ -5895,7 +6361,8 @@ def test_cuda_nonposix_overlay_rejects_unlisted_destination_addition(
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
         isolated.setattr(shutil, "copytree", add_unauthorized_member)
         with pytest.raises(
-            cuda_validation.CudaProvisionError, match="unexpected destination member"
+            cuda_validation.CudaProvisionError,
+            match="unexpected destination member",
         ):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
                 source, destination, (status.st_dev, status.st_ino)
@@ -5906,7 +6373,8 @@ def test_cuda_nonposix_overlay_rejects_unlisted_destination_addition(
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX descriptors")
 def test_cuda_posix_overlay_rejects_omitted_source_listing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A changed source listing cannot silently omit a verified member."""
     source = tmp_path / "source"
@@ -5932,7 +6400,9 @@ def test_cuda_posix_overlay_rejects_omitted_source_listing(
         isolated.setattr(Path, "iterdir", omit_once)
         with pytest.raises(cuda_validation.CudaProvisionError, match="overlay"):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
-                source, destination, (status.st_dev, status.st_ino),
+                source,
+                destination,
+                (status.st_dev, status.st_ino),
             )
     assert omitted
     assert not (destination / "verified.bin").exists()
@@ -5940,7 +6410,8 @@ def test_cuda_posix_overlay_rejects_omitted_source_listing(
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX descriptors")
 def test_cuda_posix_overlay_rechecks_earlier_new_member_after_later_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A late callback cannot corrupt the first newly copied source member."""
     source = tmp_path / "source"
@@ -5959,7 +6430,10 @@ def test_cuda_posix_overlay_rechecks_earlier_new_member_after_later_copy(
         return iter(sorted(members)) if path == source else members
 
     def mutate_after_first(
-        path: Path, payload: bytes, label: str, parent_descriptor: int | None,
+        path: Path,
+        payload: bytes,
+        label: str,
+        parent_descriptor: int | None,
     ) -> tuple[int, int]:
         nonlocal swapped
         if path == destination / "later.bin":
@@ -5971,10 +6445,14 @@ def test_cuda_posix_overlay_rechecks_earlier_new_member_after_later_copy(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "iterdir", ordered_source)
-        isolated.setattr(cuda_validation, "_write_staged_file_at_parent", mutate_after_first)
+        isolated.setattr(
+            cuda_validation, "_write_staged_file_at_parent", mutate_after_first
+        )
         with pytest.raises(cuda_validation.CudaProvisionError, match="overlay"):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
-                source, destination, (status.st_dev, status.st_ino),
+                source,
+                destination,
+                (status.st_dev, status.st_ino),
             )
     assert swapped
 
@@ -5982,7 +6460,9 @@ def test_cuda_posix_overlay_rechecks_earlier_new_member_after_later_copy(
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX descriptors")
 @pytest.mark.parametrize("tamper", ("delete", "overwrite", "inject"))
 def test_cuda_posix_overlay_rejects_prior_member_and_unlisted_changes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tamper: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tamper: str,
 ) -> None:
     """POSIX copies cannot silently mutate earlier packages or add new leaves."""
     source = tmp_path / "source"
@@ -6007,14 +6487,20 @@ def test_cuda_posix_overlay_rejects_prior_member_and_unlisted_changes(
             elif tamper == "overwrite":
                 _ = retained.write_bytes(b"altered older package")
             else:
-                _ = (destination / "bin" / "unlisted.bin").write_bytes(b"unverified")
+                _ = (destination / "bin" / "unlisted.bin").write_bytes(
+                    b"unverified"
+                )
         return original_write(path, payload, label, parent_descriptor)
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(cuda_validation, "_write_staged_file_at_parent", mutate_on_copy)
+        isolated.setattr(
+            cuda_validation, "_write_staged_file_at_parent", mutate_on_copy
+        )
         with pytest.raises(cuda_validation.CudaProvisionError, match="overlay"):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
-                source, destination, (status.st_dev, status.st_ino),
+                source,
+                destination,
+                (status.st_dev, status.st_ino),
             )
     assert touched
 
@@ -6053,10 +6539,15 @@ def test_cuda_two_verified_packages_publish_both_member_trees(
         return second_bytes
 
     toolkit = cuda_validation.provision_cuda_manifest(
-        tmp_path, manifest, LINUX_PLATFORM, downloader=download,
+        tmp_path,
+        manifest,
+        LINUX_PLATFORM,
+        downloader=download,
     )
     assert (toolkit / "lib64/libnvrtc.so.13").read_bytes() == NVRTC_BYTES
-    assert (toolkit / "lib64/libnvrtc-builtins.so.13.3").read_bytes() == BUILTINS_BYTES
+    assert (
+        toolkit / "lib64/libnvrtc-builtins.so.13.3"
+    ).read_bytes() == BUILTINS_BYTES
     assert (toolkit / "bin/cudart.dll").read_bytes() == b"new runtime"
     assert (toolkit / cuda_validation.CUDA_PROVISION_MARKER).is_file()
     assert len(fetched) == 2
@@ -6120,7 +6611,8 @@ def test_cuda_second_package_download_cannot_modify_verified_first_package(
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX descriptors")
 def test_cuda_second_package_cannot_publish_modified_first_package(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A later package must not publish a marker after corrupting prior bytes."""
     first_bytes = _payload()
@@ -6150,7 +6642,11 @@ def test_cuda_second_package_cannot_publish_modified_first_package(
         path: Path, payload: bytes, label: str, parent_descriptor: int | None
     ) -> tuple[int, int]:
         nonlocal corrupted
-        if not corrupted and path.name == "cudart.dll" and label == "CUDA staged overlay member":
+        if (
+            not corrupted
+            and path.name == "cudart.dll"
+            and label == "CUDA staged overlay member"
+        ):
             corrupted = True
             prior = path.parent.parent / "lib64" / "libnvrtc.so.13"
             _ = prior.write_bytes(b"unverified replacement")
@@ -6163,10 +6659,17 @@ def test_cuda_second_package_cannot_publish_modified_first_package(
         return second_bytes
 
     with monkeypatch.context() as isolated:
-        isolated.setattr(cuda_validation, "_write_staged_file_at_parent", corrupt_prior)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="prior package member"):
+        isolated.setattr(
+            cuda_validation, "_write_staged_file_at_parent", corrupt_prior
+        )
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="prior package member"
+        ):
             _ = cuda_validation.provision_cuda_manifest(
-                tmp_path, manifest, LINUX_PLATFORM, downloader=download,
+                tmp_path,
+                manifest,
+                LINUX_PLATFORM,
+                downloader=download,
             )
     assert corrupted
     assert not (tmp_path / TOOLKIT_ROOT).exists()
@@ -6175,7 +6678,9 @@ def test_cuda_second_package_cannot_publish_modified_first_package(
 
 @pytest.mark.parametrize("tamper", ("delete", "overwrite", "replace-link"))
 def test_cuda_nonposix_overlay_rejects_changes_to_prior_package_members(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tamper: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tamper: str,
 ) -> None:
     """Copying a later package cannot silently remove or corrupt earlier bytes."""
     source = tmp_path / "source"
@@ -6216,16 +6721,21 @@ def test_cuda_nonposix_overlay_rejects_changes_to_prior_package_members(
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
         isolated.setattr(shutil, "copytree", mutate_old_member)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="prior.*member"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="prior.*member"
+        ):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
-                source, destination, (status.st_dev, status.st_ino),
+                source,
+                destination,
+                (status.st_dev, status.st_ino),
             )
     assert copied
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires symlink fixture")
 def test_cuda_nonposix_overlay_preserves_prior_package_symlinks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A previously verified relative link is allowed to survive an overlay."""
     source = tmp_path / "source"
@@ -6247,7 +6757,9 @@ def test_cuda_nonposix_overlay_preserves_prior_package_symlinks(
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
         cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
-            source, destination, (status.st_dev, status.st_ino),
+            source,
+            destination,
+            (status.st_dev, status.st_ino),
         )
     assert os.readlink(retained) == "prior.dll"
     assert retained.read_bytes() == b"prior verified package"
@@ -6256,7 +6768,9 @@ def test_cuda_nonposix_overlay_preserves_prior_package_symlinks(
 
 @pytest.mark.parametrize("existing", [b"matching", b"different"])
 def test_cuda_nonposix_overlay_preserves_existing_file_bytes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: bytes,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    existing: bytes,
 ) -> None:
     """Windows-compatible overlays can merge only byte-identical files."""
     source = tmp_path / "source"
@@ -6277,20 +6791,28 @@ def test_cuda_nonposix_overlay_preserves_existing_file_bytes(
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
         if existing != b"matching":
-            with pytest.raises(cuda_validation.CudaProvisionError, match="collision"):
+            with pytest.raises(
+                cuda_validation.CudaProvisionError, match="collision"
+            ):
                 cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
-                    source, destination, (status.st_dev, status.st_ino),
+                    source,
+                    destination,
+                    (status.st_dev, status.st_ino),
                 )
         else:
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
-                source, destination, (status.st_dev, status.st_ino),
+                source,
+                destination,
+                (status.st_dev, status.st_ino),
             )
     expected = existing
     if target.read_bytes() != expected:
         pytest.fail("non-POSIX overlay changed an existing incompatible file")
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("cleanup_kind", ["package", "provision"])
 @pytest.mark.parametrize("swap_kind", ["physical", "symlink"])
 def test_cuda_cleanup_does_not_delete_replaced_staging_directory(
@@ -6320,8 +6842,11 @@ def test_cuda_cleanup_does_not_delete_replaced_staging_directory(
     swapped = False
 
     def swap_at_cleanup_open(
-        path: str | os.PathLike[str], flags: int, mode: int = 0o777,
-        *, dir_fd: int | None = None,
+        path: str | os.PathLike[str],
+        flags: int,
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
     ) -> int:
         nonlocal swapped
         ready = (
@@ -6347,11 +6872,16 @@ def test_cuda_cleanup_does_not_delete_replaced_staging_directory(
                 )
             else:
                 cuda_validation.provision_cuda_manifest(
-                    root, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                    root,
+                    manifest,
+                    LINUX_PLATFORM,
+                    downloader=_download_fixture(payload),
                 )
     assert swapped
     replacement = stage if swap_kind == "physical" else foreign
-    assert (replacement / "sentinel").read_bytes() == b"foreign content survives"
+    assert (
+        replacement / "sentinel"
+    ).read_bytes() == b"foreign content survives"
 
 
 @pytest.mark.parametrize("cleanup_kind", ["package", "provision"])
@@ -6374,7 +6904,9 @@ def test_cuda_cleanup_rejects_false_success_without_removing_owned_stage(
     native_rmtree = shutil.rmtree
     suppressed = False
 
-    def false_success(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
+    def false_success(
+        path: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         nonlocal suppressed
         if Path(path) == stage:
             suppressed = True
@@ -6383,14 +6915,19 @@ def test_cuda_cleanup_rejects_false_success_without_removing_owned_stage(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(shutil, "rmtree", false_success)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="cleanup did not remove"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="cleanup did not remove"
+        ):
             if cleanup_kind == "package":
                 cuda_validation.extract_cuda_package(
                     payload, package, root / "toolkit", staging=root / "stage"
                 )
             else:
                 cuda_validation.provision_cuda_manifest(
-                    root, manifest, LINUX_PLATFORM, downloader=_download_fixture(payload)
+                    root,
+                    manifest,
+                    LINUX_PLATFORM,
+                    downloader=_download_fixture(payload),
                 )
     assert suppressed
     assert stage.is_dir()
@@ -6449,7 +6986,6 @@ def test_cuda_nonposix_publication_requires_staged_inode_receipt(
         assert (parked / "trusted.bin").read_bytes() == b"trusted"
 
 
-
 @pytest.mark.parametrize("mutation", ("overwrite", "remove", "extra"))
 def test_cuda_nonposix_publication_rejects_late_staged_mutation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
@@ -6489,12 +7025,17 @@ def test_cuda_nonposix_publication_rejects_late_staged_mutation(
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", NonPosixHost())
         isolated.setattr(
-            cuda_validation, "_require_unoccupied_toolkit_destination",
+            cuda_validation,
+            "_require_unoccupied_toolkit_destination",
             check_and_mutate,
         )
-        with pytest.raises(cuda_validation.CudaProvisionError, match="staged toolkit"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="staged toolkit"
+        ):
             cuda_validation._publish_cuda_toolkit(  # pyright: ignore[reportPrivateUsage]
-                staged, target, expected_members=expected,
+                staged,
+                target,
+                expected_members=expected,
             )
     assert destination_checks == 2
     assert not target.exists()
@@ -6524,13 +7065,16 @@ def test_cuda_nonposix_publication_admits_exact_renamed_toolkit(
         )
     published = destination.stat()
     assert (published.st_dev, published.st_ino) == (
-        original.st_dev, original.st_ino
+        original.st_dev,
+        original.st_ino,
     )
     assert (destination / "trusted.bin").read_bytes() == b"trusted"
     assert not staged.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("swap_kind", ["physical", "symlink"])
 def test_cuda_nonlinux_publication_never_moves_substituted_source_tree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap_kind: str
@@ -6604,14 +7148,17 @@ def test_cuda_nonlinux_posix_publication_preserves_exact_staged_tree(
         source: str, destination: str, *, src_dir_fd: int, dst_dir_fd: int
     ) -> None:
         os.rename(
-            source, destination,
-            src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd,
+            source,
+            destination,
+            src_dir_fd=src_dir_fd,
+            dst_dir_fd=dst_dir_fd,
         )
 
     with monkeypatch.context() as isolated:
         isolated.setattr(sys, "platform", "darwin")
         isolated.setattr(
-            cuda_validation, "_rename_cuda_toolkit_no_replace",
+            cuda_validation,
+            "_rename_cuda_toolkit_no_replace",
             rename_without_occupant,
         )
         cuda_validation._publish_cuda_toolkit(  # pyright: ignore[reportPrivateUsage]
@@ -6631,7 +7178,8 @@ def test_cuda_rejects_oversized_declared_archive_member_before_read(
     is_zip = archive_format == _ZIP_FORMAT
     payload = _zip_payload() if is_zip else _payload()
     manifest = _manifest(
-        tmp_path, payload,
+        tmp_path,
+        payload,
         {"relative_path": _ZIP_PACKAGE_PATH if is_zip else PACKAGE_PATH},
     )
     package = cuda_validation.load_cuda_provision_manifest(
@@ -6649,14 +7197,18 @@ def test_cuda_rejects_oversized_declared_archive_member_before_read(
     else:
         original_tar = tarfile.TarFile.__iter__
 
-        def oversized_tar(archive: tarfile.TarFile) -> Iterator[tarfile.TarInfo]:
+        def oversized_tar(
+            archive: tarfile.TarFile,
+        ) -> Iterator[tarfile.TarInfo]:
             for member in original_tar(archive):
                 if member.name == NVRTC_MEMBER:
                     member.size = 1024 * 1024 * 1024
                 yield member
 
         monkeypatch.setattr(tarfile.TarFile, "__iter__", oversized_tar)
-    with pytest.raises(cuda_validation.CudaProvisionError, match="member byte limit"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="member byte limit"
+    ):
         cuda_validation.extract_cuda_package(
             payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
         )
@@ -6671,7 +7223,8 @@ def test_cuda_rejects_excessive_combined_archive_expansion(
     is_zip = archive_format == _ZIP_FORMAT
     payload = _zip_payload() if is_zip else _payload()
     manifest = _manifest(
-        tmp_path, payload,
+        tmp_path,
+        payload,
         {"relative_path": _ZIP_PACKAGE_PATH if is_zip else PACKAGE_PATH},
     )
     package = cuda_validation.load_cuda_provision_manifest(
@@ -6701,7 +7254,9 @@ def test_cuda_rejects_excessive_combined_archive_expansion(
                 yield extra
 
         monkeypatch.setattr(tarfile.TarFile, "__iter__", many_tar)
-    with pytest.raises(cuda_validation.CudaProvisionError, match="expanded byte limit"):
+    with pytest.raises(
+        cuda_validation.CudaProvisionError, match="expanded byte limit"
+    ):
         cuda_validation.extract_cuda_package(
             payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
         )
@@ -6836,7 +7391,8 @@ def test_cuda_archive_member_open_faults_remain_typed(
     is_zip = archive_format == _ZIP_FORMAT
     payload = _zip_payload() if is_zip else _payload()
     manifest = _manifest(
-        tmp_path, payload,
+        tmp_path,
+        payload,
         {"relative_path": _ZIP_PACKAGE_PATH if is_zip else PACKAGE_PATH},
     )
     package = cuda_validation.load_cuda_provision_manifest(
@@ -6854,10 +7410,14 @@ def test_cuda_archive_member_open_faults_remain_typed(
             isolated.setattr(tarfile.TarFile, "extractfile", reject_open)
         kind = "zip" if is_zip else "tar"
         with pytest.raises(
-            cuda_validation.CudaProvisionError, match=f"cannot extract CUDA {kind} archive"
+            cuda_validation.CudaProvisionError,
+            match=f"cannot extract CUDA {kind} archive",
         ) as caught:
             cuda_validation.extract_cuda_package(
-                payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
+                payload,
+                package,
+                tmp_path / "toolkit",
+                staging=tmp_path / "stage",
             )
     assert caught.value.__cause__ is failure
     assert not (tmp_path / "toolkit/lib64/libnvrtc.so.13").exists()
@@ -6943,7 +7503,10 @@ def test_cuda_archive_member_context_cannot_suppress_rejection(
             cuda_validation.CudaProvisionError, match=expected
         ) as caught:
             cuda_validation.extract_cuda_package(
-                payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
+                payload,
+                package,
+                tmp_path / "toolkit",
+                staging=tmp_path / "stage",
             )
     assert stream_closed == ["close"]
     assert context_exited == []
@@ -6951,15 +7514,24 @@ def test_cuda_archive_member_context_cannot_suppress_rejection(
     if forgery == "close-fault":
         assert caught.value.__cause__ is close_error
     elif forgery == "body-close-fault":
-        assert any("close also failed" in note for note in caught.value.__notes__)
+        assert any(
+            "close also failed" in note for note in caught.value.__notes__
+        )
 
 
 @pytest.mark.parametrize(
     "forgery",
-    ("read-fault", "close-fault", "close-receipt", "body-close-fault", "bad-body"),
+    (
+        "read-fault",
+        "close-fault",
+        "close-receipt",
+        "body-close-fault",
+        "bad-body",
+    ),
 )
 def test_cuda_download_response_context_cannot_suppress_failure(
-    monkeypatch: pytest.MonkeyPatch, forgery: str,
+    monkeypatch: pytest.MonkeyPatch,
+    forgery: str,
 ) -> None:
     """The response exit hook cannot suppress failures or skip a close receipt."""
     url = cuda_validation.NVIDIA_CUDA_REDIST_BASE + PACKAGE_PATH
@@ -7014,7 +7586,9 @@ def test_cuda_download_response_context_cannot_suppress_failure(
     elif forgery == "close-fault":
         assert caught.value.__cause__ is close_error
     if forgery == "body-close-fault":
-        assert any("close also failed" in note for note in caught.value.__notes__)
+        assert any(
+            "close also failed" in note for note in caught.value.__notes__
+        )
 
 
 @pytest.mark.parametrize("archive_format", ("tar", "zip"))
@@ -7025,7 +7599,8 @@ def test_cuda_archive_top_level_context_cannot_redirect_verified_bytes(
     is_zip = archive_format == "zip"
     payload = _zip_payload() if is_zip else _payload()
     manifest = _manifest(
-        tmp_path, payload,
+        tmp_path,
+        payload,
         {"relative_path": _ZIP_PACKAGE_PATH if is_zip else PACKAGE_PATH},
     )
     package = cuda_validation.load_cuda_provision_manifest(
@@ -7040,12 +7615,10 @@ def test_cuda_archive_top_level_context_cannot_redirect_verified_bytes(
     else:
         foreign = tarfile.open(  # noqa: SIM115
             fileobj=io.BytesIO(
-                _tar_xz(
-                    {
-                        NVRTC_MEMBER: b"foreign-library",
-                        BUILTINS_MEMBER: BUILTINS_BYTES,
-                    }
-                )
+                _tar_xz({
+                    NVRTC_MEMBER: b"foreign-library",
+                    BUILTINS_MEMBER: BUILTINS_BYTES,
+                })
             ),
             mode="r:xz",
         )
@@ -7062,12 +7635,17 @@ def test_cuda_archive_top_level_context_cannot_redirect_verified_bytes(
             else:
                 isolated.setattr(tarfile.TarFile, "__enter__", redirect_enter)
             cuda_validation.extract_cuda_package(
-                payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
+                payload,
+                package,
+                tmp_path / "toolkit",
+                staging=tmp_path / "stage",
             )
     finally:
         foreign.close()
     assert redirected == []
-    assert (tmp_path / "toolkit/lib64/libnvrtc.so.13").read_bytes() == NVRTC_BYTES
+    assert (
+        tmp_path / "toolkit/lib64/libnvrtc.so.13"
+    ).read_bytes() == NVRTC_BYTES
 
 
 @pytest.mark.parametrize("archive_format", ("tar", "zip"))
@@ -7090,11 +7668,15 @@ def test_cuda_archive_top_level_context_cannot_suppress_inventory_rejection(
     with monkeypatch.context() as isolated:
         if is_zip:
             isolated.setattr(zipfile.ZipFile, "__exit__", suppress_exit)
-            isolated.setattr(cuda_validation, "_extract_zip_archive", reject_inventory)
+            isolated.setattr(
+                cuda_validation, "_extract_zip_archive", reject_inventory
+            )
             extract = cuda_validation._safe_zip_extract
         else:
             isolated.setattr(tarfile.TarFile, "__exit__", suppress_exit)
-            isolated.setattr(cuda_validation, "_extract_tar_archive", reject_inventory)
+            isolated.setattr(
+                cuda_validation, "_extract_tar_archive", reject_inventory
+            )
             extract = cuda_validation._safe_tar_extract
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="inventory rejected"
@@ -7118,7 +7700,9 @@ def test_cuda_archive_top_level_close_receipts_are_required(
     archive_type = zipfile.ZipFile if is_zip else tarfile.TarFile
     native_zip_close = zipfile.ZipFile.close
     native_tar_close = tarfile.TarFile.close
-    scan_error = cuda_validation.CudaProvisionError("archive inventory rejected")
+    scan_error = cuda_validation.CudaProvisionError(
+        "archive inventory rejected"
+    )
     close_error = OSError("foreign archive close failed")
     closes: list[str] = []
 
@@ -7150,7 +7734,9 @@ def test_cuda_archive_top_level_close_receipts_are_required(
                     cuda_validation, "_extract_tar_archive", reject_inventory
                 )
         expected = (
-            "inventory rejected" if forgery == "body-close-fault" else "close receipt"
+            "inventory rejected"
+            if forgery == "body-close-fault"
+            else "close receipt"
         )
         with pytest.raises(
             cuda_validation.CudaProvisionError, match=expected
@@ -7159,7 +7745,9 @@ def test_cuda_archive_top_level_close_receipts_are_required(
     assert closes == ["close"]
     if forgery == "body-close-fault":
         assert caught.value is scan_error
-        assert any("close also failed" in note for note in caught.value.__notes__)
+        assert any(
+            "close also failed" in note for note in caught.value.__notes__
+        )
 
 
 @pytest.mark.parametrize("archive_format", ("tar", "zip"))
@@ -7210,7 +7798,10 @@ def test_cuda_archive_inventory_cannot_replace_verified_members(
             match="archive member inventory|TAR member inventory|ZIP member inventory",
         ):
             cuda_validation.extract_cuda_package(
-                payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
+                payload,
+                package,
+                tmp_path / "toolkit",
+                staging=tmp_path / "stage",
             )
     assert visited == [archive_format]
     assert not (tmp_path / "toolkit/lib64/libnvrtc.so.13").exists()
@@ -7222,7 +7813,9 @@ def test_cuda_zip_inventory_requires_bounded_native_list(
 ) -> None:
     """A ZIP inventory cannot grow through an unbounded foreign iterator."""
     payload = _zip_payload()
-    manifest = _manifest(tmp_path, payload, {"relative_path": _ZIP_PACKAGE_PATH})
+    manifest = _manifest(
+        tmp_path, payload, {"relative_path": _ZIP_PACKAGE_PATH}
+    )
     package = cuda_validation.load_cuda_provision_manifest(
         tmp_path, manifest, LINUX_PLATFORM
     ).packages[0]
@@ -7245,9 +7838,14 @@ def test_cuda_zip_inventory_requires_bounded_native_list(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(zipfile.ZipFile, "infolist", forged_inventory)
-        with pytest.raises(cuda_validation.CudaProvisionError, match="native list"):
+        with pytest.raises(
+            cuda_validation.CudaProvisionError, match="native list"
+        ):
             cuda_validation.extract_cuda_package(
-                payload, package, tmp_path / "toolkit", staging=tmp_path / "stage"
+                payload,
+                package,
+                tmp_path / "toolkit",
+                staging=tmp_path / "stage",
             )
     assert iterated == []
     assert not (tmp_path / "toolkit/lib64/libnvrtc.so.13").exists()

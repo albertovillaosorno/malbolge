@@ -140,7 +140,9 @@ def test_llvm_completion_marker_accepts_equivalent_json_encoder(
         assert llvm_development_validation._marker_bytes(identity) == original
 
 
-@pytest.mark.parametrize("name", [r"nested\clang-devel.rpm", r"nested\..\clang-devel.rpm"])
+@pytest.mark.parametrize(
+    "name", [r"nested\clang-devel.rpm", r"nested\..\clang-devel.rpm"]
+)
 def test_development_rpm_filename_rejects_windows_path_components(
     tmp_path: Path,
     name: str,
@@ -213,9 +215,7 @@ def test_package_verification_rejects_size_and_sha_drift() -> None:
 )
 def test_cpio_filter_matches_normalized_includes(member: str) -> None:
     """GNU CPIO admits both normalized and Fedora dotted header members."""
-    assert fnmatchcase(
-        member, llvm_development_validation.CPIO_INCLUDE_PATTERN
-    )
+    assert fnmatchcase(member, llvm_development_validation.CPIO_INCLUDE_PATTERN)
     assert not fnmatchcase(
         "usr/lib/libLLVM.so", llvm_development_validation.CPIO_INCLUDE_PATTERN
     )
@@ -223,18 +223,35 @@ def test_cpio_filter_matches_normalized_includes(member: str) -> None:
         "./" + member, llvm_development_validation.CPIO_DOTTED_INCLUDE_PATTERN
     )
     assert not fnmatchcase(
-        "./usr/lib/libLLVM.so", llvm_development_validation.CPIO_DOTTED_INCLUDE_PATTERN
+        "./usr/lib/libLLVM.so",
+        llvm_development_validation.CPIO_DOTTED_INCLUDE_PATTERN,
     )
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires GNU CPIO on POSIX")
-def test_native_cpio_extracts_dotted_include_members_only(tmp_path: Path) -> None:
+def test_native_cpio_extracts_dotted_include_members_only(
+    tmp_path: Path,
+) -> None:
     """Actual Fedora RPMs preserve ./usr/include names in newc records."""
 
     def member(name: str, contents: bytes) -> bytes:
         encoded = name.encode("utf-8") + b"\0"
         # POSIX newc: fixed ASCII hexadecimal fields and 4-byte padding.
-        fields = (1, 0o100644, 0, 0, 1, 0, len(contents), 0, 0, 0, 0, len(encoded), 0)
+        fields = (
+            1,
+            0o100644,
+            0,
+            0,
+            1,
+            0,
+            len(contents),
+            0,
+            0,
+            0,
+            0,
+            len(encoded),
+            0,
+        )
         header = b"070701" + b"".join(
             f"{field:08x}".encode("ascii") for field in fields
         )
@@ -247,13 +264,11 @@ def test_native_cpio_extracts_dotted_include_members_only(tmp_path: Path) -> Non
         )
 
     content = b"struct ASTContext;\n"
-    payload = b"".join(
-        (
-            member("./usr/include/clang/AST/AST.h", content),
-            member("./usr/lib/libLLVM.so", b"non-header"),
-            member("TRAILER!!!", b""),
-        )
-    )
+    payload = b"".join((
+        member("./usr/include/clang/AST/AST.h", content),
+        member("./usr/lib/libLLVM.so", b"non-header"),
+        member("TRAILER!!!", b""),
+    ))
     listed = llvm_development_validation._cpio_members(payload)  # pyright: ignore[reportPrivateUsage]
     assert listed[0] == "./usr/include/clang/AST/AST.h"
     staged = tmp_path / "stage"
@@ -297,9 +312,11 @@ def test_rpm_member_validation_rejects_normalized_duplicate_names(
 
 def test_rpm_member_validation_accepts_distinct_cpio_names() -> None:
     """CPIO may contain separate directory and header entries."""
-    llvm_development_validation.validate_rpm_members(
-        ("./usr/include", "usr/include/clang/AST.h", "usr/include/llvm/Module.h")
-    )
+    llvm_development_validation.validate_rpm_members((
+        "./usr/include",
+        "usr/include/clang/AST.h",
+        "usr/include/llvm/Module.h",
+    ))
 
 
 @pytest.mark.parametrize(
@@ -311,7 +328,9 @@ def test_rpm_member_validation_accepts_distinct_cpio_names() -> None:
         "usr/include/name\u2028.h",
     ],
 )
-def test_rpm_member_validation_rejects_hidden_path_characters(member: str) -> None:
+def test_rpm_member_validation_rejects_hidden_path_characters(
+    member: str,
+) -> None:
     """An RPM CPIO name cannot hide controls or display-order overrides."""
     with pytest.raises(
         llvm_development_validation.LlvmDevelopmentProvisionError,
@@ -404,10 +423,7 @@ def test_rpm_duplicate_member_listing_rejects_before_extraction(
 ) -> None:
     """Ambiguous names cannot reach an extractor or published header tree."""
     identity = _identity(tmp_path)
-    listing = (
-        b"usr/include/clang/AST/AST.h\0"
-        b"./usr/include/clang/AST/AST.h\0"
-    )
+    listing = b"usr/include/clang/AST/AST.h\0./usr/include/clang/AST/AST.h\0"
 
     def synthetic_list(argv: list[str], **_kwargs: object) -> bytes:
         assert argv == ["cpio", "-it", "--quiet", "--null"]
@@ -554,7 +570,10 @@ def test_development_provision_rejects_unlisted_staged_hardlink(
         match="hardlink|physical member",
     ):
         _ = llvm_development_validation.provision_development_identity(
-            tmp_path, identity, downloader=_downloader([]), extractor=hardlinked_extractor
+            tmp_path,
+            identity,
+            downloader=_downloader([]),
+            extractor=hardlinked_extractor,
         )
     assert outside.read_bytes() == FOREIGN_CONTENT_BYTES
     assert not identity.development_root.exists()
@@ -582,14 +601,19 @@ def test_development_rejects_header_hardlinked_after_marker(
             linked = True
 
     monkeypatch.setattr(
-        llvm_development_validation, "_write_verified_staging_bytes", link_after_marker
+        llvm_development_validation,
+        "_write_verified_staging_bytes",
+        link_after_marker,
     )
     with pytest.raises(
         llvm_development_validation.LlvmDevelopmentProvisionError,
         match="hardlink",
     ):
         _ = llvm_development_validation.provision_development_identity(
-            tmp_path, identity, downloader=_downloader([]), extractor=_extract_headers
+            tmp_path,
+            identity,
+            downloader=_downloader([]),
+            extractor=_extract_headers,
         )
     assert linked
     assert outside.read_bytes() == HEADER_BYTES
@@ -653,7 +677,9 @@ def test_rpm_copy_rejects_header_swapped_to_link(
         isolated.setattr(
             llvm_development_validation, "_cpio_members", synthetic_members
         )
-        isolated.setattr(llvm_development_validation, "_command_bytes", synthetic_cpio)
+        isolated.setattr(
+            llvm_development_validation, "_command_bytes", synthetic_cpio
+        )
         isolated.setattr(shutil, "copytree", swapped_copytree)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
@@ -841,9 +867,7 @@ def test_rpm_extraction_requires_empty_stdout(
     staging = tmp_path / "package"
     staging.mkdir()
 
-    def synthetic_command(
-        argv: list[str], **_options: object
-    ) -> bytes:
+    def synthetic_command(argv: list[str], **_options: object) -> bytes:
         assert argv[:2] == ["cpio", "-idm"]
         return stdout
 
@@ -958,8 +982,12 @@ def test_rpm_overlay_rejects_false_successful_copy_receipt(
     _ = retained.write_bytes(FOREIGN_CONTENT_BYTES)
     native_copytree = shutil.copytree
 
-    def false_success(src: Path, dst: Path, *args: object, **kwargs: object) -> Path:
-        copied = cast("Callable[..., Path]", native_copytree)(src, dst, *args, **kwargs)
+    def false_success(
+        src: Path, dst: Path, *args: object, **kwargs: object
+    ) -> Path:
+        copied = cast("Callable[..., Path]", native_copytree)(
+            src, dst, *args, **kwargs
+        )
         if src != source.parent.parent:
             return copied
         if change == "omit":
@@ -1002,7 +1030,9 @@ def test_rpm_overlay_uses_pinned_native_header_reads(
     ) -> BinaryIO:
         if path in (incoming, destination):
             pytest.fail("header overlay used a replaceable pathname stream")
-        return cast("Callable[..., BinaryIO]", native_open)(path, *args, **kwargs)
+        return cast("Callable[..., BinaryIO]", native_open)(
+            path, *args, **kwargs
+        )
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "open", forbid_pathname_read)
@@ -1013,7 +1043,9 @@ def test_rpm_overlay_uses_pinned_native_header_reads(
     assert destination.read_bytes() == HEADER_BYTES
 
 
-@pytest.mark.skipif(os.name != POSIX_OS_NAME, reason="requires native FIFO flags")
+@pytest.mark.skipif(
+    os.name != POSIX_OS_NAME, reason="requires native FIFO flags"
+)
 @pytest.mark.parametrize("existing", [False, True])
 def test_rpm_overlay_rejects_late_fifo_before_native_open(
     tmp_path: Path,
@@ -1066,8 +1098,12 @@ def test_rpm_overlay_rejects_late_source_header_drift(
     destination = tmp_path / "development/include"
     native_copytree = shutil.copytree
 
-    def drift_source(src: Path, dst: Path, *args: object, **kwargs: object) -> Path:
-        copied = cast("Callable[..., Path]", native_copytree)(src, dst, *args, **kwargs)
+    def drift_source(
+        src: Path, dst: Path, *args: object, **kwargs: object
+    ) -> Path:
+        copied = cast("Callable[..., Path]", native_copytree)(
+            src, dst, *args, **kwargs
+        )
         if src == source.parent.parent:
             _ = source.write_bytes(FOREIGN_CONTENT_BYTES)
         return copied
@@ -1161,14 +1197,18 @@ def test_rpm_extraction_rejects_missing_listed_members(
     )
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            llvm_development_validation, "_cpio_payload", _synthetic_hardlinked_payload
+            llvm_development_validation,
+            "_cpio_payload",
+            _synthetic_hardlinked_payload,
         )
         isolated.setattr(
             llvm_development_validation,
             "_cpio_members",
             lambda _payload: ("usr/include/clang/AST/AST.h", additional),
         )
-        isolated.setattr(llvm_development_validation, "_command_bytes", synthetic_cpio)
+        isolated.setattr(
+            llvm_development_validation, "_command_bytes", synthetic_cpio
+        )
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
             match="missing listed",
@@ -1199,7 +1239,9 @@ def test_rpm_extraction_accepts_listed_optional_members(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            llvm_development_validation, "_cpio_payload", _synthetic_hardlinked_payload
+            llvm_development_validation,
+            "_cpio_payload",
+            _synthetic_hardlinked_payload,
         )
         isolated.setattr(
             llvm_development_validation,
@@ -1210,12 +1252,16 @@ def test_rpm_extraction_accepts_listed_optional_members(
                 "usr/include/empty-dir/",
             ),
         )
-        isolated.setattr(llvm_development_validation, "_command_bytes", synthetic_cpio)
+        isolated.setattr(
+            llvm_development_validation, "_command_bytes", synthetic_cpio
+        )
         published = llvm_development_validation.provision_development_identity(
             tmp_path, identity, downloader=_downloader([])
         )
     assert llvm_development_validation.development_root_matches(identity)
-    assert (published / "include/clang/AST/Optional.h").read_bytes() == FOREIGN_CONTENT_BYTES
+    assert (
+        published / "include/clang/AST/Optional.h"
+    ).read_bytes() == FOREIGN_CONTENT_BYTES
     assert (published / "include/empty-dir").is_dir()
 
 
@@ -1238,14 +1284,18 @@ def test_rpm_extraction_rejects_unlisted_empty_directory(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            llvm_development_validation, "_cpio_payload", _synthetic_hardlinked_payload
+            llvm_development_validation,
+            "_cpio_payload",
+            _synthetic_hardlinked_payload,
         )
         isolated.setattr(
             llvm_development_validation,
             "_cpio_members",
             lambda _payload: ("usr/include/clang/AST/AST.h",),
         )
-        isolated.setattr(llvm_development_validation, "_command_bytes", synthetic_cpio)
+        isolated.setattr(
+            llvm_development_validation, "_command_bytes", synthetic_cpio
+        )
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
             match="unlisted",
@@ -1281,14 +1331,18 @@ def test_rpm_extraction_rejects_unlisted_header_output(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            llvm_development_validation, "_cpio_payload", _synthetic_hardlinked_payload
+            llvm_development_validation,
+            "_cpio_payload",
+            _synthetic_hardlinked_payload,
         )
         isolated.setattr(
             llvm_development_validation,
             "_cpio_members",
             lambda _payload: ("./usr/include/clang/AST/AST.h",),
         )
-        isolated.setattr(llvm_development_validation, "_command_bytes", synthetic_cpio)
+        isolated.setattr(
+            llvm_development_validation, "_command_bytes", synthetic_cpio
+        )
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
             match="unlisted header",
@@ -1316,7 +1370,9 @@ def test_development_provision_rejects_missing_optional_copied_header(
             _ = (include / "Optional.h").write_bytes(HEADER_BYTES)
         return b""
 
-    def omit_optional(src: Path, dst: Path, *args: object, **kwargs: object) -> Path:
+    def omit_optional(
+        src: Path, dst: Path, *args: object, **kwargs: object
+    ) -> Path:
         copied = cast("Callable[..., Path]", native_copytree)(
             src, dst, *args, **kwargs
         )
@@ -1326,7 +1382,9 @@ def test_development_provision_rejects_missing_optional_copied_header(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            llvm_development_validation, "_cpio_payload", _synthetic_hardlinked_payload
+            llvm_development_validation,
+            "_cpio_payload",
+            _synthetic_hardlinked_payload,
         )
         isolated.setattr(
             llvm_development_validation,
@@ -1336,7 +1394,9 @@ def test_development_provision_rejects_missing_optional_copied_header(
                 "usr/include/clang/AST/Optional.h",
             ),
         )
-        isolated.setattr(llvm_development_validation, "_command_bytes", synthetic_cpio)
+        isolated.setattr(
+            llvm_development_validation, "_command_bytes", synthetic_cpio
+        )
         isolated.setattr(shutil, "copytree", omit_optional)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
@@ -1409,7 +1469,9 @@ def test_two_rpm_header_overlays_preserve_shared_byte_identity(
 ) -> None:
     """Two pinned RPMs may share exact headers, not silently replace them."""
     first_asset = _asset()
-    second_asset = replace(first_asset, name="llvm-devel-22.1.8-4.fc44.x86_64.rpm")
+    second_asset = replace(
+        first_asset, name="llvm-devel-22.1.8-4.fc44.x86_64.rpm"
+    )
     identity = replace(
         _identity(tmp_path), development_assets=(first_asset, second_asset)
     )
@@ -1710,7 +1772,9 @@ def test_rpm_cleanup_preserves_swapped_foreign_package_directory(
             "_cpio_members",
             lambda _data: ("./usr/include/clang/AST/AST.h",),
         )
-        isolated.setattr(llvm_development_validation, "_command_bytes", synthetic_cpio)
+        isolated.setattr(
+            llvm_development_validation, "_command_bytes", synthetic_cpio
+        )
         isolated.setattr(shutil, "copytree", swapped_copytree)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
@@ -1789,9 +1853,7 @@ def test_llvm_development_cleanup_host_fault_is_typed(
                 tmp_path,
                 identity,
                 downloader=_downloader([]),
-                extractor=(
-                    None if cleanup == "package" else _extract_headers
-                ),
+                extractor=(None if cleanup == "package" else _extract_headers),
             )
     assert observed.value.__cause__ is fault
     assert identity.development_root.exists() == (cleanup == "staging")
@@ -1875,7 +1937,9 @@ def test_rpm_package_stage_creation_cannot_follow_late_parent_swap(
         dir_fd: int | None = None,
     ) -> None:
         nonlocal swapped
-        if path == package_parent or (path == "packages" and dir_fd is not None):
+        if path == package_parent or (
+            path == "packages" and dir_fd is not None
+        ):
             native_rename(stage_root, parked)
             _ = stage_root.symlink_to(external, target_is_directory=True)
             swapped = True
@@ -2036,7 +2100,9 @@ def test_development_provision_relative_root_survives_cwd_changes(
     assert result == expected
     assert (result / "include/clang/AST/AST.h").read_bytes() == HEADER_BYTES
     assert not (elsewhere / "checkout").exists()
-    assert not (checkout / ".temp/llvm-development-provision-linux-x86_64").exists()
+    assert not (
+        checkout / ".temp/llvm-development-provision-linux-x86_64"
+    ).exists()
 
 
 @pytest.mark.parametrize(
@@ -2188,7 +2254,10 @@ def test_development_staging_parent_creation_stays_inside_pinned_checkout(
             match="staging",
         ):
             _ = llvm_development_validation.provision_development_identity(
-                root, identity, downloader=_downloader([]), extractor=_extract_headers
+                root,
+                identity,
+                downloader=_downloader([]),
+                extractor=_extract_headers,
             )
     assert swapped
     assert list(external.iterdir()) == [sentinel]
@@ -2207,7 +2276,8 @@ def test_development_publication_rejects_late_staged_header_mutation(
     """Neither destination setup nor final rename may publish changed bytes."""
     identity = _identity(tmp_path)
     staged_root = (
-        tmp_path / f".temp/llvm-development-provision-{LINUX_PLATFORM}/development"
+        tmp_path
+        / f".temp/llvm-development-provision-{LINUX_PLATFORM}/development"
     )
     marker = staged_root / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
     header = staged_root / "include/clang/AST/AST.h"
@@ -2227,7 +2297,9 @@ def test_development_publication_rejects_late_staged_header_mutation(
             elif mutation == "remove":
                 header.unlink()
             elif mutation == "add":
-                _ = (header.parent / "Unexpected.h").write_bytes(FOREIGN_CONTENT_BYTES)
+                _ = (header.parent / "Unexpected.h").write_bytes(
+                    FOREIGN_CONTENT_BYTES
+                )
             else:
                 _ = marker.write_bytes(marker.read_bytes()[:-1] + b"!")
             changed = True
@@ -2243,7 +2315,10 @@ def test_development_publication_rejects_late_staged_header_mutation(
             match="staged headers changed|staged marker changed",
         ):
             _ = llvm_development_validation.provision_development_identity(
-                tmp_path, identity, downloader=_downloader([]), extractor=_extract_headers
+                tmp_path,
+                identity,
+                downloader=_downloader([]),
+                extractor=_extract_headers,
             )
     assert changed
     assert not identity.development_root.exists()
@@ -2299,7 +2374,8 @@ def test_development_publication_rejects_late_destination_parent_swap(
     destination_parent = identity.development_root.parent
     parked = destination_parent.with_name("parked-development-parent")
     marker = (
-        root / f".temp/llvm-development-provision-{LINUX_PLATFORM}/development"
+        root
+        / f".temp/llvm-development-provision-{LINUX_PLATFORM}/development"
         / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
     )
     native_validate = llvm_development_validation._reject_include_symlinks
@@ -2314,7 +2390,9 @@ def test_development_publication_rejects_late_destination_parent_swap(
             swapped = True
             destination_parent.rename(parked)
             try:
-                _ = destination_parent.symlink_to(outside, target_is_directory=True)
+                _ = destination_parent.symlink_to(
+                    outside, target_is_directory=True
+                )
             except (OSError, NotImplementedError) as error:
                 pytest.skip(f"directory links unavailable: {error}")
 
@@ -2329,7 +2407,10 @@ def test_development_publication_rejects_late_destination_parent_swap(
             match="destination|parent",
         ):
             _ = llvm_development_validation.provision_development_identity(
-                root, identity, downloader=_downloader([]), extractor=_extract_headers
+                root,
+                identity,
+                downloader=_downloader([]),
+                extractor=_extract_headers,
             )
     assert swapped
     assert list(outside.iterdir()) == [sentinel]
@@ -2351,7 +2432,9 @@ def test_development_publication_uses_pinned_parent_during_final_move(
     destination_parent = identity.development_root.parent
     parked = destination_parent.with_name("parked-development-parent")
     native_rename = os.rename
-    native_publish = llvm_development_validation._rename_linux_development_no_replace
+    native_publish = (
+        llvm_development_validation._rename_linux_development_no_replace
+    )
     attacked = False
 
     def swap_at_rename(
@@ -2366,7 +2449,9 @@ def test_development_publication_uses_pinned_parent_during_final_move(
             native_rename(destination_parent, parked)
             _ = destination_parent.symlink_to(outside, target_is_directory=True)
             attacked = True
-        native_publish(source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+        native_publish(
+            source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd
+        )
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
@@ -2379,7 +2464,10 @@ def test_development_publication_uses_pinned_parent_during_final_move(
             match="destination|parent",
         ):
             _ = llvm_development_validation.provision_development_identity(
-                root, identity, downloader=_downloader([]), extractor=_extract_headers
+                root,
+                identity,
+                downloader=_downloader([]),
+                extractor=_extract_headers,
             )
     assert attacked
     assert list(outside.iterdir()) == [sentinel]
@@ -2408,10 +2496,7 @@ def test_development_publication_rejects_foreign_destination_descriptor(
         *,
         dir_fd: int | None = None,
     ) -> int:
-        if (
-            path == identity.development_root.parent.name
-            and dir_fd is not None
-        ):
+        if path == identity.development_root.parent.name and dir_fd is not None:
             descriptor = native_open(outside, flags)
             wrong_fds.append(descriptor)
             return descriptor
@@ -2427,7 +2512,10 @@ def test_development_publication_rejects_foreign_destination_descriptor(
             ),
         ):
             _ = llvm_development_validation.provision_development_identity(
-                root, identity, downloader=_downloader([]), extractor=_extract_headers
+                root,
+                identity,
+                downloader=_downloader([]),
+                extractor=_extract_headers,
             )
     assert len(wrong_fds) == 1
     with pytest.raises(OSError, match="Bad file descriptor"):
@@ -2492,7 +2580,9 @@ def test_development_publication_parent_close_fault_is_typed(
     if os.name != "posix":
         pytest.skip("POSIX publication descriptor closure")
     identity = _identity(tmp_path)
-    native_publish = llvm_development_validation._rename_linux_development_no_replace
+    native_publish = (
+        llvm_development_validation._rename_linux_development_no_replace
+    )
     native_close = os.close
     closing: set[int] = set()
     fault = OSError("synthetic publication parent close fault")
@@ -2507,7 +2597,9 @@ def test_development_publication_parent_close_fault_is_typed(
         if source == "development" and target == identity.development_root.name:
             selected = src_dir_fd if parent == "staging" else dst_dir_fd
             closing.add(selected)
-        native_publish(source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+        native_publish(
+            source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd
+        )
 
     def fault_final_parent_close(descriptor: int) -> None:
         native_close(descriptor)
@@ -2534,12 +2626,15 @@ def test_development_publication_parent_close_fault_is_typed(
             )
     assert observed.value.__cause__ is fault
     assert not closing
-    assert (identity.development_root / "include/clang/AST/AST.h").read_bytes() == HEADER_BYTES
+    assert (
+        identity.development_root / "include/clang/AST/AST.h"
+    ).read_bytes() == HEADER_BYTES
 
 
 @pytest.mark.parametrize("phase", ["after-rename", "after-cleanup"])
 @pytest.mark.parametrize(
-    "mutation", ["overwrite-header", "remove-header", "insert-header", "rewrite-marker"]
+    "mutation",
+    ["overwrite-header", "remove-header", "insert-header", "rewrite-marker"],
 )
 def test_development_publication_rejects_late_published_content_mutation(
     tmp_path: Path,
@@ -2551,7 +2646,9 @@ def test_development_publication_rejects_late_published_content_mutation(
     if phase == "after-rename" and os.name != "posix":
         pytest.skip("Linux descriptor-relative publication boundary")
     identity = _identity(tmp_path)
-    native_publish = llvm_development_validation._rename_linux_development_no_replace
+    native_publish = (
+        llvm_development_validation._rename_linux_development_no_replace
+    )
     native_rmtree = shutil.rmtree
     stage_name = f"llvm-development-provision-{LINUX_PLATFORM}"
     changed = False
@@ -2579,11 +2676,15 @@ def test_development_publication_rejects_late_published_content_mutation(
         src_dir_fd: int,
         dst_dir_fd: int,
     ) -> None:
-        native_publish(source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+        native_publish(
+            source, target, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd
+        )
         if phase == "after-rename":
             mutate_published_root()
 
-    def mutate_after_cleanup(path: Path, *args: object, **kwargs: object) -> None:
+    def mutate_after_cleanup(
+        path: Path, *args: object, **kwargs: object
+    ) -> None:
         _ = native_rmtree(path, *args, **kwargs)
         if phase == "after-cleanup" and path.name == stage_name:
             mutate_published_root()
@@ -2643,7 +2744,9 @@ def test_development_publication_rejects_late_same_byte_root_replacement(
             )
     assert replaced
     assert (parked / "include/clang/AST/AST.h").read_bytes() == HEADER_BYTES
-    assert (identity.development_root / "include/clang/AST/AST.h").read_bytes() == HEADER_BYTES
+    assert (
+        identity.development_root / "include/clang/AST/AST.h"
+    ).read_bytes() == HEADER_BYTES
 
 
 def test_development_provision_rechecks_destination_after_extraction(
@@ -2724,7 +2827,10 @@ def test_development_host_directory_creation_faults_are_typed(
     ) -> None:
         if dir_fd is not None and (
             (location == "staging" and path == stage.name)
-            or (location == "package" and path == PACKAGE_NAME.removesuffix(".rpm"))
+            or (
+                location == "package"
+                and path == PACKAGE_NAME.removesuffix(".rpm")
+            )
             or (location == "destination" and path == fault_path.name)
         ):
             raise fault
@@ -2742,7 +2848,9 @@ def test_development_host_directory_creation_faults_are_typed(
                 tmp_path,
                 identity,
                 downloader=_downloader([]),
-                extractor=_extract_headers if location == "destination" else None,
+                extractor=_extract_headers
+                if location == "destination"
+                else None,
             )
     assert observed.value.__cause__ is fault
     assert not stage.exists()
@@ -2841,9 +2949,13 @@ def test_development_rejects_swapped_physical_child_stage(
         )
     assert inserted
     assert not identity.development_root.exists()
-    assert (child / "external-sentinel.txt").read_bytes() == FOREIGN_CONTENT_BYTES
+    assert (
+        child / "external-sentinel.txt"
+    ).read_bytes() == FOREIGN_CONTENT_BYTES
     assert parked.is_dir()
-    assert not (child / llvm_development_validation.LLVM_DEVELOPMENT_MARKER).exists()
+    assert not (
+        child / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+    ).exists()
 
 
 @pytest.mark.parametrize("hide_exists", [False, True])
@@ -2871,7 +2983,9 @@ def test_development_rejects_late_occupied_final_destination(
     native_exists = Path.exists
 
     def hidden_exists(path: Path) -> bool:
-        return False if path == identity.development_root else native_exists(path)
+        return (
+            False if path == identity.development_root else native_exists(path)
+        )
 
     with monkeypatch.context() as isolated:
         if hide_exists:
@@ -3027,13 +3141,18 @@ def test_development_readiness_rejects_suppressed_directory_scan_failure(
     fault = PermissionError("synthetic unreadable LLVM header directory")
 
     def fail_scandir(path: object) -> object:
-        if isinstance(path, (str, bytes, os.PathLike)) and Path(path) == inaccessible:
+        if (
+            isinstance(path, (str, bytes, os.PathLike))
+            and Path(path) == inaccessible
+        ):
             raise fault
         return native_scandir(path)
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "scandir", fail_scandir)
-        assert not llvm_development_validation.development_root_matches(identity)
+        assert not llvm_development_validation.development_root_matches(
+            identity
+        )
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
             match="scan",
@@ -3106,7 +3225,10 @@ def test_development_marker_rejects_linked_leaf(tmp_path: Path) -> None:
 def test_development_marker_rejects_hardlinked_leaf(tmp_path: Path) -> None:
     """An externally reachable marker inode cannot attest local ownership."""
     identity = _provisioned_identity(tmp_path)
-    marker = identity.development_root / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+    marker = (
+        identity.development_root
+        / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+    )
     outside = tmp_path / "outside-marker"
     try:
         os.link(marker, outside)
@@ -3186,7 +3308,10 @@ def test_development_provision_rejects_hardlinked_staged_header(
         match="missing|physical",
     ):
         _ = llvm_development_validation.provision_development_identity(
-            tmp_path, identity, downloader=_downloader([]), extractor=linked_extractor
+            tmp_path,
+            identity,
+            downloader=_downloader([]),
+            extractor=linked_extractor,
         )
     assert outside.read_bytes() == HEADER_BYTES
     assert not identity.development_root.exists()
@@ -3231,7 +3356,9 @@ def test_development_readiness_rejects_masked_linked_ancestor(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "is_symlink", hidden_link)
-        assert not llvm_development_validation.development_root_matches(identity)
+        assert not llvm_development_validation.development_root_matches(
+            identity
+        )
     assert alias.is_symlink()
 
 
@@ -3255,7 +3382,9 @@ def test_development_readiness_rejects_foreign_ancestor_lstat(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "lstat", foreign_lstat)
-        assert not llvm_development_validation.development_root_matches(identity)
+        assert not llvm_development_validation.development_root_matches(
+            identity
+        )
 
 
 def test_development_marker_rejects_same_byte_inode_replacement(
@@ -3286,7 +3415,10 @@ def test_development_marker_rejects_forged_native_bytes_from_foreign_stream(
 ) -> None:
     """An injected stream must not forge readiness for altered disk bytes."""
     identity = _provisioned_identity(tmp_path)
-    marker = identity.development_root / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+    marker = (
+        identity.development_root
+        / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+    )
     expected = marker.read_bytes()
     altered = bytes([expected[0] ^ 1]) + expected[1:]
     _ = marker.write_bytes(altered)
@@ -3321,7 +3453,9 @@ def test_development_marker_rejects_forged_native_bytes_from_foreign_stream(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "fdopen", forged_fdopen)
-        assert not llvm_development_validation.development_root_matches(identity)
+        assert not llvm_development_validation.development_root_matches(
+            identity
+        )
     assert marker.read_bytes() == altered
 
 
@@ -3368,7 +3502,9 @@ def test_development_marker_rejects_foreign_stream_read_receipt(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "fdopen", foreign_fdopen)
-        assert not llvm_development_validation.development_root_matches(identity)
+        assert not llvm_development_validation.development_root_matches(
+            identity
+        )
 
 
 def test_development_marker_rejects_foreign_descriptor_stat(
@@ -3377,7 +3513,10 @@ def test_development_marker_rejects_foreign_descriptor_stat(
     """A duck-typed matching fstat cannot supply readiness evidence."""
     identity = _provisioned_identity(tmp_path)
     native_fstat = os.fstat
-    marker = identity.development_root / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+    marker = (
+        identity.development_root
+        / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+    )
     admitted = marker.lstat()
     native_open = os.open
     opened: list[int] = []
@@ -3403,7 +3542,9 @@ def test_development_marker_rejects_foreign_descriptor_stat(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "open", capture_open)
         isolated.setattr(os, "fstat", foreign_fstat)
-        assert not llvm_development_validation.development_root_matches(identity)
+        assert not llvm_development_validation.development_root_matches(
+            identity
+        )
 
 
 @pytest.mark.parametrize("invalid", [None, False, True, 1.5, -1])
@@ -3412,7 +3553,10 @@ def test_development_marker_rejects_non_native_open_descriptor(
 ) -> None:
     """A forged open receipt must not reach fdopen or close a borrowed fd."""
     identity = _provisioned_identity(tmp_path)
-    marker = identity.development_root / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+    marker = (
+        identity.development_root
+        / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+    )
     native_open = os.open
     native_close = os.close
     fdopen_calls: list[int] = []
@@ -3435,7 +3579,9 @@ def test_development_marker_rejects_non_native_open_descriptor(
         isolated.setattr(os, "open", forged_open)
         isolated.setattr(os, "fdopen", unexpected_fdopen)
         isolated.setattr(os, "close", protected_close)
-        assert not llvm_development_validation.development_root_matches(identity)
+        assert not llvm_development_validation.development_root_matches(
+            identity
+        )
     assert not fdopen_calls
 
 
@@ -3476,7 +3622,9 @@ def test_development_marker_rejects_foreign_stream_fileno(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "fdopen", foreign_fdopen)
-        assert not llvm_development_validation.development_root_matches(identity)
+        assert not llvm_development_validation.development_root_matches(
+            identity
+        )
 
 
 def _inject_marker_stream_fault(
@@ -3752,7 +3900,9 @@ def test_rpm_command_rejects_mutated_subprocess_argv(
     """A launcher cannot alter both the borrowed command and its own receipt."""
     expected = ["cpio", "-it", "--quiet"]
 
-    def mutate_run(argv: list[str], **_kwargs: object) -> sp.CompletedProcess[bytes]:
+    def mutate_run(
+        argv: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[bytes]:
         if mutation == "executable":
             argv[0] = "foreign-cpio"
         elif mutation == "argument":
@@ -3846,7 +3996,9 @@ def test_rpm_command_rejects_non_native_process_receipts(
                 pass
 
             stderr = ForeignBytes(b"")
-        return sp.CompletedProcess(returned_argv, cast("int", status), stdout, stderr)
+        return sp.CompletedProcess(
+            returned_argv, cast("int", status), stdout, stderr
+        )
 
     monkeypatch.setattr(llvm_development_validation.sp, "run", forged_run)
     with pytest.raises(
@@ -3862,7 +4014,9 @@ def test_rpm_command_accepts_native_binary_receipt(
     """An actual RPM2CPIO/CPIO invocation still returns its binary payload."""
     expected = ["cpio", "-it", "--quiet"]
 
-    def native_run(argv: list[str], **_kwargs: object) -> sp.CompletedProcess[bytes]:
+    def native_run(
+        argv: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[bytes]:
         return sp.CompletedProcess(argv, 0, b"verified", b"")
 
     monkeypatch.setattr(llvm_development_validation.sp, "run", native_run)
@@ -3902,7 +4056,9 @@ def test_rpm_command_rejects_native_tool_failure(
 ) -> None:
     """A real CPIO diagnostic remains available on nonzero process exit."""
 
-    def failing_run(argv: list[str], **_kwargs: object) -> sp.CompletedProcess[bytes]:
+    def failing_run(
+        argv: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[bytes]:
         return sp.CompletedProcess(argv, 2, b"", b"corrupt archive\n")
 
     monkeypatch.setattr(llvm_development_validation.sp, "run", failing_run)
@@ -3913,7 +4069,9 @@ def test_rpm_command_rejects_native_tool_failure(
         llvm_development_validation._command_bytes(["cpio", "-it"])
 
 
-@pytest.mark.parametrize("failure", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_rpm_command_wraps_host_launch_failure(
     monkeypatch: pytest.MonkeyPatch,
     failure: type[Exception],
@@ -4078,7 +4236,9 @@ def test_development_readiness_rejects_foreign_path_decisions(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, operation, foreign_decision)
-        assert not llvm_development_validation.development_root_matches(identity)
+        assert not llvm_development_validation.development_root_matches(
+            identity
+        )
 
 
 @pytest.mark.parametrize("target_kind", ["marker", "header"])
@@ -4090,7 +4250,8 @@ def test_development_readiness_rejects_foreign_lstat_object(
     """A duck-typed stat result cannot certify a marker or required header."""
     identity = _provisioned_identity(tmp_path)
     target = (
-        identity.development_root / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+        identity.development_root
+        / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
         if target_kind == "marker"
         else identity.development_root / identity.required_development_files[0]
     )
@@ -4111,7 +4272,9 @@ def test_development_readiness_rejects_foreign_lstat_object(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "lstat", foreign_lstat)
-        assert not llvm_development_validation.development_root_matches(identity)
+        assert not llvm_development_validation.development_root_matches(
+            identity
+        )
 
 
 @pytest.mark.parametrize("extra_mode_bits", [1 << 32, 1 << 40])
@@ -4135,10 +4298,14 @@ def test_development_readiness_rejects_out_of_range_native_stat_mode(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "lstat", forged_lstat)
-        assert not llvm_development_validation.development_root_matches(identity)
+        assert not llvm_development_validation.development_root_matches(
+            identity
+        )
 
 
-@pytest.mark.parametrize("operation", ["is_symlink", "is_junction", "exists", "is_dir"])
+@pytest.mark.parametrize(
+    "operation", ["is_symlink", "is_junction", "exists", "is_dir"]
+)
 @pytest.mark.parametrize("foreign", [None, 0, "", 0.0])
 def test_development_staging_rejects_foreign_path_status(
     tmp_path: Path,
@@ -4187,8 +4354,12 @@ def test_development_destination_rejects_foreign_leaf_status(
             llvm_development_validation._require_development_destination(target)
 
 
-@pytest.mark.parametrize("operation", ["is_symlink", "is_junction", "exists", "is_dir"])
-@pytest.mark.parametrize("failure", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "operation", ["is_symlink", "is_junction", "exists", "is_dir"]
+)
+@pytest.mark.parametrize(
+    "failure", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_development_preflight_wraps_native_host_status_errors(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -4397,7 +4568,9 @@ def test_development_marker_staging_rejects_foreign_file_alias(
         staging: Path,
     ) -> None:
         _extract_headers(data, asset, destination, staging=staging)
-        marker = destination / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+        marker = (
+            destination / llvm_development_validation.LLVM_DEVELOPMENT_MARKER
+        )
         try:
             if alias_kind == "symlink":
                 _ = marker.symlink_to(sentinel)
@@ -4735,7 +4908,9 @@ def test_development_staging_write_requires_unused_leaf(tmp_path: Path) -> None:
         llvm_development_validation.LlvmDevelopmentProvisionError,
         match="staging",
     ):
-        llvm_development_validation._write_verified_staging_bytes(target, b"new")
+        llvm_development_validation._write_verified_staging_bytes(
+            target, b"new"
+        )
     assert target.read_bytes() == original
 
 
@@ -4798,7 +4973,9 @@ def test_development_provision_rejects_linked_required_header(
             alias = parent
             target = external
         try:
-            _ = alias.symlink_to(target, target_is_directory=(alias_kind == "parent"))
+            _ = alias.symlink_to(
+                target, target_is_directory=(alias_kind == "parent")
+            )
         except (OSError, NotImplementedError) as error:
             pytest.skip(f"file aliases unavailable: {error}")
 
@@ -5023,7 +5200,9 @@ def test_rpm_include_tree_rejects_fifo_member(tmp_path: Path) -> None:
         llvm_development_validation._reject_include_symlinks(include_root)
 
 
-def test_rpm_include_tree_accepts_physical_regular_members(tmp_path: Path) -> None:
+def test_rpm_include_tree_accepts_physical_regular_members(
+    tmp_path: Path,
+) -> None:
     """Native CPIO include roots and regular members still pass inspection."""
     include_root = tmp_path / "usr/include"
     header = include_root / "clang/AST/AST.h"
@@ -5042,7 +5221,9 @@ def test_default_development_download_rejects_unbounded_size(
         pytest.fail("unbounded RPM size reached network access")
 
     monkeypatch.setattr(
-        llvm_development_validation.urllib.request, "urlopen", unexpected_urlopen
+        llvm_development_validation.urllib.request,
+        "urlopen",
+        unexpected_urlopen,
     )
     with pytest.raises(
         llvm_development_validation.LlvmDevelopmentProvisionError,
@@ -5065,7 +5246,9 @@ def test_default_development_download_bounds_read_to_pinned_asset_size(
         def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, _kind: object, _error: object, _trace: object) -> bool:
+        def __exit__(
+            self, _kind: object, _error: object, _trace: object
+        ) -> bool:
             return False
 
         def read(self, limit: int = -1) -> bytes:
@@ -5099,7 +5282,9 @@ def test_default_development_download_admits_exact_pinned_size(
         def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, _kind: object, _error: object, _trace: object) -> bool:
+        def __exit__(
+            self, _kind: object, _error: object, _trace: object
+        ) -> bool:
             return False
 
         def read(self, limit: int = -1) -> bytes:
@@ -5130,7 +5315,9 @@ def test_llvm_development_download_rejects_foreign_binary_receipt(
         def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, _kind: object, _error: object, _trace: object) -> bool:
+        def __exit__(
+            self, _kind: object, _error: object, _trace: object
+        ) -> bool:
             return False
 
         def read(self, _limit: int) -> object:
@@ -5151,7 +5338,9 @@ def test_llvm_development_download_rejects_foreign_binary_receipt(
         )
 
 
-@pytest.mark.parametrize("failure", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_llvm_development_download_preserves_native_host_error(
     monkeypatch: pytest.MonkeyPatch,
     failure: type[Exception],
@@ -5188,7 +5377,9 @@ def test_llvm_development_download_normalizes_truncated_http_response(
         def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, _kind: object, _error: object, _trace: object) -> bool:
+        def __exit__(
+            self, _kind: object, _error: object, _trace: object
+        ) -> bool:
             return False
 
         def read(self, _limit: int) -> bytes:
@@ -5250,7 +5441,9 @@ def test_llvm_development_download_accepts_native_bytes(
         def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, _kind: object, _error: object, _trace: object) -> bool:
+        def __exit__(
+            self, _kind: object, _error: object, _trace: object
+        ) -> bool:
             return False
 
         def read(self, _limit: int) -> bytes:
@@ -5333,7 +5526,9 @@ def test_development_provision_rejects_foreign_downloader_payload(
     assert not identity.development_root.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires Linux directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires Linux directory descriptors"
+)
 def test_development_final_rename_preserves_late_empty_destination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -5355,7 +5550,9 @@ def test_development_final_rename_preserves_late_empty_destination(
     ) -> os.stat_result:
         nonlocal inserted
         try:
-            return native_stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+            return native_stat(
+                path, dir_fd=dir_fd, follow_symlinks=follow_symlinks
+            )
         except FileNotFoundError:
             if (
                 path == destination.name
@@ -5376,7 +5573,9 @@ def test_development_final_rename_preserves_late_empty_destination(
             match="destination.*occupied",
         ):
             llvm_development_validation._publish_development_root(  # pyright: ignore[reportPrivateUsage]
-                staged, destination, (original.st_dev, original.st_ino),
+                staged,
+                destination,
+                (original.st_dev, original.st_ino),
                 attest=lambda: None,
             )
     assert inserted is not None
@@ -5398,13 +5597,18 @@ def test_development_provision_rejects_identity_from_other_checkout(
     identity = _identity(foreign)
     if previously_provisioned:
         _ = llvm_development_validation.provision_development_identity(
-            foreign, identity, downloader=_downloader([]), extractor=_extract_headers
+            foreign,
+            identity,
+            downloader=_downloader([]),
+            extractor=_extract_headers,
         )
     if via_parent_traversal:
         identity = replace(
             identity,
             development_root=(
-                checkout / ".." / foreign.name
+                checkout
+                / ".."
+                / foreign.name
                 / identity.development_root.relative_to(foreign)
             ),
         )
@@ -5425,7 +5629,9 @@ def test_development_provision_rejects_identity_from_other_checkout(
         assert not identity.development_root.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX directory descriptors"
+)
 @pytest.mark.parametrize("close_before_fault", [False, True])
 def test_development_parent_walk_close_fault_closes_new_child(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, close_before_fault: bool
@@ -5580,7 +5786,10 @@ def test_development_destination_parent_mkdir_stays_on_owned_checkout(
             match="destination",
         ):
             _ = llvm_development_validation.provision_development_identity(
-                root, identity, downloader=_downloader([]), extractor=_extract_headers
+                root,
+                identity,
+                downloader=_downloader([]),
+                extractor=_extract_headers,
             )
     assert swapped
     foreign_root = foreign if replacement == "symlink" else dependencies
@@ -5591,7 +5800,9 @@ def test_development_destination_parent_mkdir_stays_on_owned_checkout(
     assert not identity.development_root.exists()
 
 
-@pytest.mark.skipif(os.name != POSIX_OS_NAME, reason="requires POSIX archive hardlinks")
+@pytest.mark.skipif(
+    os.name != POSIX_OS_NAME, reason="requires POSIX archive hardlinks"
+)
 @pytest.mark.parametrize("extra_link", ["none", "external", "unlisted"])
 def test_rpm_internal_hardlinks_are_detached_only_when_fully_listed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra_link: str
@@ -5626,7 +5837,9 @@ def test_rpm_internal_hardlinks_are_detached_only_when_fully_listed(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
-            llvm_development_validation, "_cpio_payload", _synthetic_hardlinked_payload
+            llvm_development_validation,
+            "_cpio_payload",
+            _synthetic_hardlinked_payload,
         )
         isolated.setattr(
             llvm_development_validation,
@@ -5636,10 +5849,14 @@ def test_rpm_internal_hardlinks_are_detached_only_when_fully_listed(
                 "./usr/include/clang/AST/Alias.h",
             ),
         )
-        isolated.setattr(llvm_development_validation, "_command_bytes", synthetic_cpio)
+        isolated.setattr(
+            llvm_development_validation, "_command_bytes", synthetic_cpio
+        )
         if extra_link == "none":
-            published = llvm_development_validation.provision_development_identity(
-                tmp_path, identity, downloader=_downloader([])
+            published = (
+                llvm_development_validation.provision_development_identity(
+                    tmp_path, identity, downloader=_downloader([])
+                )
             )
         else:
             with pytest.raises(

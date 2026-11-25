@@ -122,7 +122,9 @@ def test_uv_relative_root_stays_pinned_when_callback_changes_directory(
             python_validation, "_download_uv_archive", change_during_download
         )
     monkeypatch.chdir(tmp_path)
-    result = python_validation.ensure_uv(Path("checkout"), platform_id=PLATFORM_ID)
+    result = python_validation.ensure_uv(
+        Path("checkout"), platform_id=PLATFORM_ID
+    )
     assert result == expected
     assert expected.read_bytes() == BINARY
     assert not (outside / "checkout").exists()
@@ -189,7 +191,9 @@ def test_uv_does_not_create_directories_through_late_parent_alias(
         return result
 
     monkeypatch.setattr(
-        python_validation, "_admit_uv_provision_path", redirect_after_first_check
+        python_validation,
+        "_admit_uv_provision_path",
+        redirect_after_first_check,
     )
     with pytest.raises(python_validation.ProvisionError):
         _ = python_validation.ensure_uv(root, platform_id=PLATFORM_ID)
@@ -317,7 +321,8 @@ def test_uv_rejects_forged_physical_parent_descriptor(
 
     monkeypatch.setattr(os, "open", forged_parent_open)
     with pytest.raises(
-        python_validation.ProvisionError, match="parent descriptor does not match"
+        python_validation.ProvisionError,
+        match="parent descriptor does not match",
     ):
         _ = python_validation.ensure_uv(root, platform_id=PLATFORM_ID)
     assert len(injected) == 1
@@ -573,7 +578,9 @@ def test_uv_rejects_foreign_installed_file_metadata(
     def forged(path: Path) -> os.stat_result:
         observed = original(path)
         if path == executable:
-            return cast("os.stat_result", cast("object", _ForeignUvStatus(observed)))
+            return cast(
+                "os.stat_result", cast("object", _ForeignUvStatus(observed))
+            )
         return observed
 
     monkeypatch.setattr(Path, "lstat", forged)
@@ -595,7 +602,9 @@ def test_uv_rejects_forged_staging_file_metadata(
     def forged(path: Path) -> os.stat_result:
         observed = original(path)
         if path == stage:
-            return cast("os.stat_result", cast("object", _ForeignUvStatus(observed)))
+            return cast(
+                "os.stat_result", cast("object", _ForeignUvStatus(observed))
+            )
         return observed
 
     monkeypatch.setattr(Path, "lstat", forged)
@@ -621,12 +630,16 @@ def test_uv_types_provision_directory_status_fault(
         return original(path)
 
     monkeypatch.setattr(Path, "lstat", fault)
-    with pytest.raises(python_validation.ProvisionError, match="inspect") as raised:
+    with pytest.raises(
+        python_validation.ProvisionError, match="inspect"
+    ) as raised:
         _ = python_validation.ensure_uv(root, platform_id=PLATFORM_ID)
     assert raised.value.__cause__ is failure
 
 
-@pytest.mark.parametrize("status_kind", ["proxy", "foreign-device", "foreign-mode"])
+@pytest.mark.parametrize(
+    "status_kind", ["proxy", "foreign-device", "foreign-mode"]
+)
 def test_uv_rejects_nonphysical_new_stage_descriptor_status(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -643,7 +656,9 @@ def test_uv_rejects_nonphysical_new_stage_descriptor_status(
             return observed
         observed_fds.append(descriptor)
         if status_kind == "proxy":
-            return cast("os.stat_result", cast("object", _ForeignUvStatus(observed)))
+            return cast(
+                "os.stat_result", cast("object", _ForeignUvStatus(observed))
+            )
         if status_kind == "foreign-device":
             proxy = _ForeignUvStatus(observed)
             proxy.st_dev = cast("int", cast("object", False))
@@ -685,6 +700,7 @@ def test_uv_staging_rejects_foreign_executable_bytes_before_file_creation(
             stage, cast("bytes", payload), windows=True
         )
     assert not stage.exists()
+
 
 def test_uv_rejects_forged_complete_stage_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -795,9 +811,10 @@ def test_uv_rejects_executable_change_during_version_probe(
             previous = executable.stat()
             with executable.open("r+b") as stream:
                 assert stream.write(b"!") == 1
-            os.utime(executable, ns=(
-                previous.st_atime_ns, previous.st_mtime_ns + 1_000_000_000
-            ))
+            os.utime(
+                executable,
+                ns=(previous.st_atime_ns, previous.st_mtime_ns + 1_000_000_000),
+            )
         return f"uv {artifact.version}"
 
     monkeypatch.setattr(python_validation, "_run", mutate_during_probe)
@@ -812,7 +829,9 @@ def test_uv_rejects_executable_change_during_version_probe(
         assert executable.read_bytes() != BINARY
 
 
-@pytest.mark.parametrize("member_type", [stat.S_IFLNK, stat.S_IFDIR, stat.S_IFIFO])
+@pytest.mark.parametrize(
+    "member_type", [stat.S_IFLNK, stat.S_IFDIR, stat.S_IFIFO]
+)
 def test_uv_zip_rejects_nonregular_member_with_file_name(
     member_type: int,
 ) -> None:
@@ -824,12 +843,15 @@ def test_uv_zip_rejects_nonregular_member_with_file_name(
         member.external_attr = (member_type | 0o755) << 16
         archive.writestr(member, BINARY)
     with pytest.raises(
-        python_validation.ProvisionError, match="uv zip member must be a regular file"
+        python_validation.ProvisionError,
+        match="uv zip member must be a regular file",
     ):
         _ = python_validation._zip_member_bytes(output.getvalue(), "uv.exe")
 
 
-def test_uv_zip_rejects_dos_directory_attribute_without_trailing_slash() -> None:
+def test_uv_zip_rejects_dos_directory_attribute_without_trailing_slash() -> (
+    None
+):
     """A DOS ZIP directory is not regular merely because its name is a file."""
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as archive:
@@ -838,7 +860,8 @@ def test_uv_zip_rejects_dos_directory_attribute_without_trailing_slash() -> None
         member.external_attr = 0x10
         archive.writestr(member, BINARY)
     with pytest.raises(
-        python_validation.ProvisionError, match="uv zip member must be a regular file"
+        python_validation.ProvisionError,
+        match="uv zip member must be a regular file",
     ):
         _ = python_validation._zip_member_bytes(output.getvalue(), "uv.exe")
 
@@ -879,10 +902,14 @@ def test_uv_download_normalizes_incomplete_http_response(
         def read(self, _limit: int) -> bytes:
             raise failure
 
-    def incomplete_urlopen(*_args: object, **_kwargs: object) -> IncompleteResponse:
+    def incomplete_urlopen(
+        *_args: object, **_kwargs: object
+    ) -> IncompleteResponse:
         return IncompleteResponse()
 
-    monkeypatch.setattr(python_validation.urllib.request, "urlopen", incomplete_urlopen)
+    monkeypatch.setattr(
+        python_validation.urllib.request, "urlopen", incomplete_urlopen
+    )
     with pytest.raises(
         python_validation.ProvisionError,
         match="cannot download pinned uv artifact: IncompleteRead",
@@ -911,9 +938,12 @@ def test_uv_download_does_not_accept_suppressed_response_failure(
     def fake_urlopen(*_args: object, **_kwargs: object) -> SuppressingResponse:
         return SuppressingResponse()
 
-    monkeypatch.setattr(python_validation.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        python_validation.urllib.request, "urlopen", fake_urlopen
+    )
     with pytest.raises(
-        python_validation.ProvisionError, match="cannot download pinned uv artifact"
+        python_validation.ProvisionError,
+        match="cannot download pinned uv artifact",
     ) as rejected:
         _ = python_validation._download_uv_archive(artifact)
     assert rejected.value.__cause__ is failure
@@ -1047,7 +1077,10 @@ def test_uv_zip_member_uses_opened_stream_not_substituted_enter(
     monkeypatch.setattr(
         zipfile.ZipExtFile, "__enter__", lambda *_args: io.BytesIO(foreign)
     )
-    assert python_validation._zip_member_bytes(output.getvalue(), "uv.exe") == BINARY
+    assert (
+        python_validation._zip_member_bytes(output.getvalue(), "uv.exe")
+        == BINARY
+    )
 
 
 def test_uv_zip_rejects_hidden_duplicate_in_substituted_inventory(
@@ -1065,7 +1098,9 @@ def test_uv_zip_rejects_hidden_duplicate_in_substituted_inventory(
         return archive.filelist[:1]
 
     monkeypatch.setattr(zipfile.ZipFile, "infolist", concealed_inventory)
-    with pytest.raises(python_validation.ProvisionError, match="duplicate uv zip"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="duplicate uv zip"
+    ):
         _ = python_validation._zip_member_bytes(output.getvalue(), "uv.exe")
 
 
@@ -1078,11 +1113,16 @@ def test_uv_zip_ignores_substituted_getinfo_selection(
         archive.writestr("uv.exe", BINARY)
         archive.writestr("other.txt", b"foreign-bytes")
 
-    def substituted_info(archive: zipfile.ZipFile, _name: str) -> zipfile.ZipInfo:
+    def substituted_info(
+        archive: zipfile.ZipFile, _name: str
+    ) -> zipfile.ZipInfo:
         return archive.filelist[1]
 
     monkeypatch.setattr(zipfile.ZipFile, "getinfo", substituted_info)
-    assert python_validation._zip_member_bytes(output.getvalue(), "uv.exe") == BINARY
+    assert (
+        python_validation._zip_member_bytes(output.getvalue(), "uv.exe")
+        == BINARY
+    )
 
 
 @pytest.mark.parametrize("forgery", ["object", "subclass"])
@@ -1109,11 +1149,15 @@ def test_uv_zip_rejects_foreign_inventory_entry_before_name_access(
     replacement = Trap() if forgery == "object" else ZipInfoTrap("unused")
 
     def injected_enter(archive: zipfile.ZipFile) -> zipfile.ZipFile:
-        archive.filelist.append(cast("zipfile.ZipInfo", cast("object", replacement)))
+        archive.filelist.append(
+            cast("zipfile.ZipInfo", cast("object", replacement))
+        )
         return archive
 
     monkeypatch.setattr(zipfile.ZipFile, "__enter__", injected_enter)
-    with pytest.raises(python_validation.ProvisionError, match="native.*metadata"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="native.*metadata"
+    ):
         _ = python_validation._zip_member_bytes(output.getvalue(), "uv.exe")
 
 
@@ -1131,7 +1175,9 @@ def test_uv_zip_rejects_duplicate_selected_executable() -> None:
         _ = python_validation._zip_member_bytes(output.getvalue(), "uv.exe")
 
 
-@pytest.mark.parametrize("compression", [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED])
+@pytest.mark.parametrize(
+    "compression", [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED]
+)
 def test_uv_zip_rejects_short_member_with_forged_declared_length(
     compression: int,
 ) -> None:
@@ -1145,7 +1191,6 @@ def test_uv_zip_rejects_short_member_with_forged_declared_length(
 
     with pytest.raises(python_validation.ProvisionError, match="size|length"):
         _ = python_validation._zip_member_bytes(bytes(encoded), "uv.exe")
-
 
 
 @pytest.mark.parametrize("forgery", ["object", "subclass"])
@@ -1183,8 +1228,12 @@ def test_uv_tar_rejects_foreign_candidate_before_name_access(
         return replacement
 
     monkeypatch.setattr(tarfile.TarFile, "next", injected_next)
-    with pytest.raises(python_validation.ProvisionError, match="native size metadata"):
-        _ = python_validation._tar_member_bytes(output.getvalue(), "uv-release/uv")
+    with pytest.raises(
+        python_validation.ProvisionError, match="native size metadata"
+    ):
+        _ = python_validation._tar_member_bytes(
+            output.getvalue(), "uv-release/uv"
+        )
     assert called > 1
 
 
@@ -1463,7 +1512,8 @@ def test_uv_parent_swap_during_link_cannot_publish_outside_checkout(
         _ = (foreign / "uv.tmp").write_bytes(PRESERVED)
         if src_dir_fd is not None and dst_dir_fd is not None:
             native_link(
-                source, destination,
+                source,
+                destination,
                 src_dir_fd=src_dir_fd,
                 dst_dir_fd=dst_dir_fd,
                 follow_symlinks=follow_symlinks,
@@ -1504,12 +1554,16 @@ def test_uv_rejects_staging_swap_during_atomic_publication(
         dst_dir_fd: int | None = None,
     ) -> None:
         assert os.fspath(source) in (os.fspath(stage), stage.name)
-        assert os.fspath(destination) in (os.fspath(executable), executable.name)
+        assert os.fspath(destination) in (
+            os.fspath(executable),
+            executable.name,
+        )
         _ = stage.replace(retained)
         _symlink(stage, foreign, directory=False)
         if src_dir_fd is not None and dst_dir_fd is not None:
             native_link(
-                source, destination,
+                source,
+                destination,
                 src_dir_fd=src_dir_fd,
                 dst_dir_fd=dst_dir_fd,
                 follow_symlinks=follow_symlinks,
@@ -1552,7 +1606,8 @@ def test_uv_rejects_mutation_after_atomic_publication_link(
     ) -> None:
         if src_dir_fd is not None and dst_dir_fd is not None:
             native_link(
-                source, destination,
+                source,
+                destination,
                 src_dir_fd=src_dir_fd,
                 dst_dir_fd=dst_dir_fd,
                 follow_symlinks=follow_symlinks,
@@ -1580,7 +1635,9 @@ def test_uv_successful_atomic_publication_is_single_link(
     executable = python_validation.uv_executable(
         python_validation.uv_artifact(PLATFORM_ID), root
     )
-    assert python_validation.ensure_uv(root, platform_id=PLATFORM_ID) == executable
+    assert (
+        python_validation.ensure_uv(root, platform_id=PLATFORM_ID) == executable
+    )
     assert executable.read_bytes() == BINARY
     assert executable.lstat().st_nlink == 1
     assert not executable.with_name(f"{executable.name}.tmp").exists()
@@ -1610,13 +1667,17 @@ def test_uv_manifest_json_provider_cannot_substitute_pinned_release(
         match="uv JSON decoder provider differs from source",
     ):
         if entrypoint == "document":
-            _ = python_validation._uv_manifest_document(python_validation.UV_MANIFEST)
+            _ = python_validation._uv_manifest_document(
+                python_validation.UV_MANIFEST
+            )
         else:
             _ = python_validation.uv_artifact(PLATFORM_ID)
 
 
 @pytest.mark.parametrize("entrypoint", ("document", "artifact"))
-@pytest.mark.parametrize("providers", ("decoder-only", "joint", "self-restoring"))
+@pytest.mark.parametrize(
+    "providers", ("decoder-only", "joint", "self-restoring")
+)
 def test_uv_manifest_public_decoder_cannot_forge_release(
     monkeypatch: pytest.MonkeyPatch, entrypoint: str, providers: str
 ) -> None:
@@ -1673,7 +1734,9 @@ def test_uv_manifest_public_decoder_cannot_mask_invalid_syntax(
 
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONDecoder", ForgedDecoder)
-        with pytest.raises(python_validation.ProvisionError, match="cannot read") as caught:
+        with pytest.raises(
+            python_validation.ProvisionError, match="cannot read"
+        ) as caught:
             _ = python_validation.uv_artifact(PLATFORM_ID, invalid)
     assert type(caught.value.__cause__) is json.JSONDecodeError
 
@@ -1711,7 +1774,8 @@ def test_uv_manifest_json_provider_accepts_equivalent_adapter(
         return native(
             text,
             object_pairs_hook=cast(
-                "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                "Callable[[list[tuple[str, object]]], object]",
+                object_pairs_hook,
             ),
         )
 
@@ -1727,12 +1791,16 @@ def test_uv_manifest_decoder_rejects_self_restoring_forgery(
     original_loads = json.loads
     forged = cast(
         "dict[str, object]",
-        original_loads(python_validation.UV_MANIFEST.read_text(encoding="utf-8")),
+        original_loads(
+            python_validation.UV_MANIFEST.read_text(encoding="utf-8")
+        ),
     )
     forged["version"] = "0.99.99"
     with monkeypatch.context() as context:
 
-        def restore_and_forge(_text: str, *, object_pairs_hook: object) -> object:
+        def restore_and_forge(
+            _text: str, *, object_pairs_hook: object
+        ) -> object:
             del object_pairs_hook
             context.setattr(json, "loads", original_loads)
             return forged
@@ -1743,7 +1811,9 @@ def test_uv_manifest_decoder_rejects_self_restoring_forgery(
             match="uv JSON decoder provider differs from source",
         ):
             if entrypoint == "document":
-                _ = python_validation._uv_manifest_document(python_validation.UV_MANIFEST)
+                _ = python_validation._uv_manifest_document(
+                    python_validation.UV_MANIFEST
+                )
             else:
                 _ = python_validation.uv_artifact(PLATFORM_ID)
 
@@ -1770,7 +1840,9 @@ def test_uv_manifest_equivalent_adapter_cannot_mutate_source_evidence(
         return parsed
 
     monkeypatch.setattr(json, "loads", equivalent)
-    admitted = python_validation._uv_manifest_document(python_validation.UV_MANIFEST)
+    admitted = python_validation._uv_manifest_document(
+        python_validation.UV_MANIFEST
+    )
     assert admitted == returned[0]
     assert admitted is not returned[0]
     external = cast("dict[str, object]", returned[0])
@@ -1789,14 +1861,19 @@ def test_uv_manifest_json_provider_cannot_hide_invalid_syntax(
     """The trusted parser must read original malformed manifest syntax."""
     path = tmp_path / "invalid.json"
     _ = path.write_text('{"schema_version":1,,}', encoding="utf-8")
-    forged = cast("dict[str, object]", json.loads(python_validation.UV_MANIFEST.read_text()))
+    forged = cast(
+        "dict[str, object]",
+        json.loads(python_validation.UV_MANIFEST.read_text()),
+    )
 
     def substituted(_text: str, *, object_pairs_hook: object) -> object:
         del object_pairs_hook
         return forged
 
     monkeypatch.setattr(json, "loads", substituted)
-    with pytest.raises(python_validation.ProvisionError, match="cannot read") as caught:
+    with pytest.raises(
+        python_validation.ProvisionError, match="cannot read"
+    ) as caught:
         _ = python_validation.uv_artifact(PLATFORM_ID, path)
     assert type(caught.value.__cause__) is json.JSONDecodeError
 
@@ -1814,7 +1891,10 @@ def test_uv_manifest_json_provider_rejects_foreign_nested_key_before_equality(
             del other
             raise AssertionError("foreign uv manifest equality executed")
 
-    forged = cast("dict[str, object]", json.loads(python_validation.UV_MANIFEST.read_text()))
+    forged = cast(
+        "dict[str, object]",
+        json.loads(python_validation.UV_MANIFEST.read_text()),
+    )
     artifacts = cast("dict[str, object]", forged["artifacts"])
     target = cast("dict[str, object]", artifacts[PLATFORM_ID])
     sha = target.pop("sha256")
@@ -1844,7 +1924,8 @@ def test_uv_manifest_rejects_hardlinked_external_authority(
     except OSError as error:
         pytest.skip(f"hardlinks unavailable: {error}")
     with pytest.raises(
-        python_validation.ProvisionError, match="uv toolchain manifest.*single-link"
+        python_validation.ProvisionError,
+        match="uv toolchain manifest.*single-link",
     ):
         _ = python_validation.uv_artifact(PLATFORM_ID, linked)
     assert external.read_bytes() == python_validation.UV_MANIFEST.read_bytes()
@@ -1882,7 +1963,8 @@ def test_uv_manifest_rejects_suppressed_authority_failure(
 
     def injected_stream(descriptor: int) -> BinaryIO:
         return cast(
-            "BinaryIO", cast("object", SuppressingStream(native_open(descriptor)))
+            "BinaryIO",
+            cast("object", SuppressingStream(native_open(descriptor))),
         )
 
     monkeypatch.setattr(
@@ -1928,7 +2010,8 @@ def test_uv_manifest_uses_owned_stream_not_substituted_enter(
 
     def injected_stream(descriptor: int) -> BinaryIO:
         return cast(
-            "BinaryIO", cast("object", RedirectingStream(native_open(descriptor)))
+            "BinaryIO",
+            cast("object", RedirectingStream(native_open(descriptor))),
         )
 
     monkeypatch.setattr(
@@ -1969,7 +2052,8 @@ def test_jig_source_rejects_suppressed_authority_failure(
 
     def injected_stream(descriptor: int) -> BinaryIO:
         return cast(
-            "BinaryIO", cast("object", SuppressingStream(native_open(descriptor)))
+            "BinaryIO",
+            cast("object", SuppressingStream(native_open(descriptor))),
         )
 
     monkeypatch.setattr(
@@ -2015,7 +2099,8 @@ def test_jig_source_uses_owned_stream_not_substituted_enter(
 
     def injected_stream(descriptor: int) -> BinaryIO:
         return cast(
-            "BinaryIO", cast("object", RedirectingStream(native_open(descriptor)))
+            "BinaryIO",
+            cast("object", RedirectingStream(native_open(descriptor))),
         )
 
     monkeypatch.setattr(
@@ -2052,10 +2137,14 @@ def test_jig_alias_writer_uses_owned_stream_not_substituted_enter(
             return self.stream.fileno()
 
     with foreign_path.open("r+b") as foreign:
+
         def injected_writer(descriptor: int) -> BinaryIO:
             return cast(
                 "BinaryIO",
-                cast("object", RedirectingWriter(native_open(descriptor), foreign)),
+                cast(
+                    "object",
+                    RedirectingWriter(native_open(descriptor), foreign),
+                ),
             )
 
         monkeypatch.setattr(
@@ -2094,7 +2183,10 @@ def test_jig_alias_writer_rejects_suppressed_chmod_failure(
 
     def injected_writer(descriptor: int) -> BinaryIO:
         watched.add(descriptor)
-        return cast("BinaryIO", cast("object", SuppressingWriter(native_open(descriptor))))
+        return cast(
+            "BinaryIO",
+            cast("object", SuppressingWriter(native_open(descriptor))),
+        )
 
     def deny_chmod(descriptor: int, mode: int) -> None:
         if descriptor in watched:
@@ -2145,7 +2237,9 @@ def test_binary_authority_rejects_forged_fdopen_content(
             return genuine
 
     def forged_fdopen(descriptor: int, mode: str) -> object:
-        forged = ForgedStream(cast("BinaryIO", real_fdopen(os.dup(descriptor), mode)))
+        forged = ForgedStream(
+            cast("BinaryIO", real_fdopen(os.dup(descriptor), mode))
+        )
         opened_streams.append(forged)
         return forged
 
@@ -2204,7 +2298,9 @@ def test_binary_authority_rejects_native_stream_on_duplicated_descriptor(
                         path
                     )
         assert len(original_descriptors) == 1
-        with pytest.raises(OSError, match=r"Bad file descriptor|Invalid handle"):
+        with pytest.raises(
+            OSError, match=r"Bad file descriptor|Invalid handle"
+        ):
             _ = os.fstat(original_descriptors[0])
     finally:
         for descriptor in original_descriptors:
@@ -2221,10 +2317,21 @@ def test_binary_authority_rejects_native_stream_on_duplicated_descriptor(
 @pytest.mark.parametrize(
     "unsafe_segment",
     [
-        "NUL", "COM1.exe", "release.", "release ",
-        "uv|foreign", "uv:stream", ".. ",
-        "uv%2Fother", "uv%5cother", "uv%2e%2e", "uv%252fother",
-        "uv#fragment", "uv;params", "uv@host", "uv\u202eother",
+        "NUL",
+        "COM1.exe",
+        "release.",
+        "release ",
+        "uv|foreign",
+        "uv:stream",
+        ".. ",
+        "uv%2Fother",
+        "uv%5cother",
+        "uv%2e%2e",
+        "uv%252fother",
+        "uv#fragment",
+        "uv;params",
+        "uv@host",
+        "uv\u202eother",
     ],
 )
 def test_uv_manifest_rejects_nonportable_path_segments(
@@ -2261,7 +2368,9 @@ class _UnprintableUvCloseError(OSError):
         raise AssertionError("untrusted close failure was formatted")
 
 
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX stage descriptors")
+@pytest.mark.skipif(
+    os.name != "posix", reason="requires POSIX stage descriptors"
+)
 def test_uv_rejects_writable_stage_close_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2298,7 +2407,9 @@ def test_uv_rejects_writable_stage_close_failure(
             raise fault
         native_close(descriptor)
 
-    monkeypatch.setattr(python_validation, "_write_uv_stage_descriptor", track_write)
+    monkeypatch.setattr(
+        python_validation, "_write_uv_stage_descriptor", track_write
+    )
     monkeypatch.setattr(os, "close", fail_written_close)
     with pytest.raises(
         python_validation.ProvisionError, match="uv staging descriptor close"
@@ -2336,7 +2447,10 @@ def test_uv_types_provision_parent_close_fault(
             and executable.parent.exists()
             and not stage.exists()
             and (status.st_dev, status.st_ino)
-            == (executable.parent.stat().st_dev, executable.parent.stat().st_ino)
+            == (
+                executable.parent.stat().st_dev,
+                executable.parent.stat().st_ino,
+            )
         ):
             triggered = True
             native_close(descriptor)
@@ -2383,7 +2497,10 @@ def test_uv_types_staging_parent_close_fault_without_leaking_stage(
             descriptor = native_open(path, flags, mode, dir_fd=dir_fd)
         else:
             descriptor = native_open(path, flags, mode)
-        if os.fspath(path) in (stage.name, os.fspath(stage)) and flags & os.O_EXCL:
+        if (
+            os.fspath(path) in (stage.name, os.fspath(stage))
+            and flags & os.O_EXCL
+        ):
             opened.append(descriptor)
         return descriptor
 
@@ -2441,7 +2558,10 @@ def test_uv_types_publication_parent_close_fault(
             and executable.exists()
             and not stage.exists()
             and (status.st_dev, status.st_ino)
-            == (executable.parent.stat().st_dev, executable.parent.stat().st_ino)
+            == (
+                executable.parent.stat().st_dev,
+                executable.parent.stat().st_ino,
+            )
         ):
             triggered = True
             native_close(descriptor)
@@ -2493,7 +2613,9 @@ def test_uv_rejects_final_executable_mutation_during_publication_parent_close(
     monkeypatch.setattr(
         python_validation, "_close_uv_parent_descriptor", mutate_on_close
     )
-    monkeypatch.setattr(python_validation, "_run", do_not_execute_unattested_binary)
+    monkeypatch.setattr(
+        python_validation, "_run", do_not_execute_unattested_binary
+    )
     with pytest.raises(
         python_validation.ProvisionError, match="published executable changed"
     ):
@@ -2539,7 +2661,8 @@ def test_uv_parent_walk_close_failure_does_not_leak_new_child(
         if (
             opened_children
             and not failed
-            and (status.st_dev, status.st_ino) == (previous.st_dev, previous.st_ino)
+            and (status.st_dev, status.st_ino)
+            == (previous.st_dev, previous.st_ino)
         ):
             failed = True
             native_close(descriptor)
@@ -2587,7 +2710,9 @@ def test_uv_rejects_noncanonical_version_banner(
     executable.parent.mkdir(parents=True)
     _ = executable.write_bytes(BINARY)
     monkeypatch.setattr(python_validation, "_run", lambda _command: output)
-    with pytest.raises(python_validation.ProvisionError, match="unexpected uv version"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="unexpected uv version"
+    ):
         _ = python_validation.ensure_uv(root, platform_id=PLATFORM_ID)
     assert executable.read_bytes() == BINARY
 
@@ -2608,7 +2733,9 @@ def test_uv_accepts_canonical_target_triple_banner(
     """The selected native artifact's real release format remains admitted."""
     artifact = python_validation.uv_artifact(platform_id)
     assert python_validation._uv_version_matches(banner, artifact)
-    assert python_validation._uv_version_matches(f"uv {artifact.version}", artifact)
+    assert python_validation._uv_version_matches(
+        f"uv {artifact.version}", artifact
+    )
 
 
 class _ForeignUvVersionOutput(str):
