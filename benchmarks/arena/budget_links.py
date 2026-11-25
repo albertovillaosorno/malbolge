@@ -35,9 +35,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Never
-
 import tomllib
+from typing import Never
 
 # Preserve a source parser independent of the mutable public module entrypoint.
 _SOURCE_TOML_LOADS = tomllib.loads
@@ -114,17 +113,7 @@ _SOURCE_ADMIT_TEXT = _admit_text
 _SOURCE_POSITIVE_INTEGER = _positive_integer
 
 
-def parse_run_budgets(text: str) -> RunBudgets:
-    """Read optional strict arena budget links from experiment-run TOML.
-
-    Returns:
-        Exact declared limit values after deterministic unit conversion.
-
-    Raises:
-        BudgetLinkError: The run lacks the required declared resource limits.
-
-    """
-    _SOURCE_ADMIT_TEXT(text)
+def _provider_budget(text: str) -> tuple[int, int]:
     try:
         document = tomllib.loads(text)
     except _SOURCE_EXCEPTION as error:
@@ -132,6 +121,10 @@ def parse_run_budgets(text: str) -> RunBudgets:
         # Preserve the cause without invoking foreign exception formatters.
         message = "invalid experiment run budget TOML"
         raise _SOURCE_BUDGET_LINK_ERROR(message) from error
+    return _SOURCE_PROVIDER_FIELDS(document)
+
+
+def _provider_fields(document: object) -> tuple[int, int]:
     if _SOURCE_TYPE(document) is not _SOURCE_DICT:
         _SOURCE_FAIL("invalid experiment run budget TOML root")
     if _SOURCE_ANY(_SOURCE_TYPE(key) is not _SOURCE_STR for key in document):
@@ -141,8 +134,26 @@ def parse_run_budgets(text: str) -> RunBudgets:
         _SOURCE_FAIL("experiment run budget table is missing")
     if _SOURCE_ANY(_SOURCE_TYPE(key) is not _SOURCE_STR for key in budget):
         _SOURCE_FAIL("experiment run budget table requires native string keys")
-    seconds = _SOURCE_POSITIVE_INTEGER(budget, "seconds")
-    memory_mib = _SOURCE_POSITIVE_INTEGER(budget, "memory_mib")
+    return (
+        _SOURCE_POSITIVE_INTEGER(budget, "seconds"),
+        _SOURCE_POSITIVE_INTEGER(budget, "memory_mib"),
+    )
+
+
+_SOURCE_PROVIDER_FIELDS = _provider_fields
+_SOURCE_PROVIDER_BUDGET = _provider_budget
+
+
+def _integer_matches(table: dict[str, object], key: str, expected: int) -> bool:
+    return (
+        _SOURCE_TYPE(table.get(key)) is _SOURCE_INT and table[key] == expected
+    )
+
+
+_SOURCE_INTEGER_MATCHES = _integer_matches
+
+
+def _confirm_source(text: str, seconds: int, memory_mib: int) -> None:
     # A substituted decoder can return a perfectly native but fabricated
     # budget. Compare the admitted fields with an import-time bound parser of
     # the actual source, not another invocation through the mutable module.
@@ -154,12 +165,27 @@ def parse_run_budgets(text: str) -> RunBudgets:
     source_budget = source.get("budget")
     if (
         _SOURCE_TYPE(source_budget) is not _SOURCE_DICT
-        or _SOURCE_TYPE(source_budget.get("seconds")) is not _SOURCE_INT
-        or source_budget["seconds"] != seconds
-        or _SOURCE_TYPE(source_budget.get("memory_mib")) is not _SOURCE_INT
-        or source_budget["memory_mib"] != memory_mib
+        or not _SOURCE_INTEGER_MATCHES(source_budget, "seconds", seconds)
+        or not _SOURCE_INTEGER_MATCHES(source_budget, "memory_mib", memory_mib)
     ):
         _SOURCE_FAIL("experiment run budget differs from source TOML")
+
+
+_SOURCE_CONFIRM_SOURCE = _confirm_source
+
+
+def parse_run_budgets(text: str) -> RunBudgets:
+    """Read optional strict arena budget links from experiment-run TOML.
+
+    Missing required limits raise the source-bound BudgetLinkError.
+
+    Returns:
+        Exact declared limit values after deterministic unit conversion.
+
+    """
+    _SOURCE_ADMIT_TEXT(text)
+    seconds, memory_mib = _SOURCE_PROVIDER_BUDGET(text)
+    _SOURCE_CONFIRM_SOURCE(text, seconds, memory_mib)
     return _SOURCE_RUN_BUDGETS(
         time_ns=seconds * _SOURCE_NANOSECONDS_PER_SECOND,
         memory_bytes=memory_mib * _SOURCE_BYTES_PER_MIB,

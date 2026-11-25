@@ -35,9 +35,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Never
-
 import tomllib
+from typing import Never
 
 from benchmarks.arena import analyze
 
@@ -126,17 +125,7 @@ _SOURCE_ADMIT_TEXT = _admit_text
 _SOURCE_DIGEST = _digest
 
 
-def parse_trial_run(text: str) -> TrialRun:
-    """Parse the arena extension without replacing the core run validator.
-
-    Returns:
-        A versioned trial index and lowercase raw-file fingerprint.
-
-    Raises:
-        TrialRunError: The arena extension is malformed or missing.
-
-    """
-    _SOURCE_ADMIT_TEXT(text)
+def _read_provider_table(text: str) -> dict[str, object]:
     try:
         document = tomllib.loads(text)
     except _SOURCE_EXCEPTION as error:
@@ -144,6 +133,10 @@ def parse_trial_run(text: str) -> TrialRun:
         # Preserve the cause without invoking foreign exception formatters.
         message = "invalid per-trial manifest TOML"
         raise _SOURCE_TRIAL_RUN_ERROR(message) from error
+    return _SOURCE_PROVIDER_TABLE(document)
+
+
+def _provider_table(document: object) -> dict[str, object]:
     if _SOURCE_TYPE(document) is not _SOURCE_DICT:
         _SOURCE_FAIL("invalid per-trial manifest TOML root")
     if _SOURCE_ANY(_SOURCE_TYPE(key) is not _SOURCE_STR for key in document):
@@ -155,15 +148,61 @@ def parse_trial_run(text: str) -> TrialRun:
         or _SOURCE_SET(table) != _SOURCE_EXTENSION_FIELDS
     ):
         _SOURCE_FAIL(
-            "arena_trial requires exact schema_version/trial/raw_sha256 and native string keys"
+            "arena_trial requires exact schema_version/trial/raw_sha256 "
+            "and native string keys"
         )
+    return table
+
+
+_SOURCE_PROVIDER_TABLE = _provider_table
+_SOURCE_READ_PROVIDER_TABLE = _read_provider_table
+
+
+def _provider_fields(table: dict[str, object]) -> tuple[int, int, str]:
     version = table["schema_version"]
-    if _SOURCE_TYPE(version) is not _SOURCE_INT or version != _SOURCE_SCHEMA_VERSION:
+    if (
+        _SOURCE_TYPE(version) is not _SOURCE_INT
+        or version != _SOURCE_SCHEMA_VERSION
+    ):
         _SOURCE_FAIL("arena_trial requires schema_version = 1")
     trial = table["trial"]
     if _SOURCE_TYPE(trial) is not _SOURCE_INT or trial < 0:
         _SOURCE_FAIL("arena_trial requires nonnegative integer trial")
     digest = _SOURCE_DIGEST(table["raw_sha256"])
+    return version, trial, digest
+
+
+_SOURCE_PROVIDER_FIELDS = _provider_fields
+
+
+def _field_matches(
+    table: dict[str, object], key: str, expected: int | str
+) -> bool:
+    return (
+        _SOURCE_TYPE(table.get(key)) is _SOURCE_TYPE(expected)
+        and table[key] == expected
+    )
+
+
+_SOURCE_FIELD_MATCHES = _field_matches
+
+
+def _fields_match(
+    table: dict[str, object], *, version: int, trial: int, digest: str
+) -> bool:
+    return (
+        _SOURCE_FIELD_MATCHES(table, "schema_version", version)
+        and _SOURCE_FIELD_MATCHES(table, "trial", trial)
+        and _SOURCE_FIELD_MATCHES(table, "raw_sha256", digest)
+    )
+
+
+_SOURCE_FIELDS_MATCH = _fields_match
+
+
+def _confirm_source(
+    text: str, *, version: int, trial: int, digest: str
+) -> None:
     # The native shape of a returned mapping does not prove that its values
     # were parsed from this manifest. Compare against the retained source
     # parser before binding a trial number or raw-file hash.
@@ -176,12 +215,27 @@ def parse_trial_run(text: str) -> TrialRun:
     if (
         _SOURCE_TYPE(source_table) is not _SOURCE_DICT
         or _SOURCE_SET(source_table) != _SOURCE_EXTENSION_FIELDS
-        or _SOURCE_TYPE(source_table.get("schema_version")) is not _SOURCE_INT
-        or source_table["schema_version"] != version
-        or _SOURCE_TYPE(source_table.get("trial")) is not _SOURCE_INT
-        or source_table["trial"] != trial
-        or _SOURCE_TYPE(source_table.get("raw_sha256")) is not _SOURCE_STR
-        or source_table["raw_sha256"] != digest
+        or not _SOURCE_FIELDS_MATCH(
+            source_table, version=version, trial=trial, digest=digest
+        )
     ):
         _SOURCE_FAIL("per-trial manifest identity differs from source TOML")
+
+
+_SOURCE_CONFIRM_SOURCE = _confirm_source
+
+
+def parse_trial_run(text: str) -> TrialRun:
+    """Parse the arena extension without replacing the core run validator.
+
+    Malformed or missing extensions raise the source-bound TrialRunError.
+
+    Returns:
+        A versioned trial index and lowercase raw-file fingerprint.
+
+    """
+    _SOURCE_ADMIT_TEXT(text)
+    table = _SOURCE_READ_PROVIDER_TABLE(text)
+    version, trial, digest = _SOURCE_PROVIDER_FIELDS(table)
+    _SOURCE_CONFIRM_SOURCE(text, version=version, trial=trial, digest=digest)
     return _SOURCE_TRIAL_RUN(trial=trial, raw_sha256=digest)
