@@ -34,10 +34,16 @@
 
 from __future__ import annotations
 
+# These regression tests intentionally exercise private validator boundaries.
+# pyright: reportPrivateUsage=false
+from contextlib import suppress
+import errno
+from functools import partial
 import os
 from pathlib import Path
 import subprocess as sp
 import sys
+import tempfile
 from typing import IO
 from typing import Self
 from typing import TYPE_CHECKING
@@ -92,6 +98,119 @@ def _relative_documents() -> tuple[str, ...]:
     )
 
 
+def _patch_math_lstat_fault(
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: Exception,
+    *,
+    observation: int = 1,
+) -> None:
+    original = Path.lstat
+    observations = 0
+
+    def fail(path: Path) -> os.stat_result:
+        nonlocal observations
+        if path == source:
+            observations += 1
+            if observations >= observation:
+                raise fault
+        return original(path)
+
+    monkeypatch.setattr(Path, "lstat", fail)
+
+
+def _patch_math_redirect_fault(
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: Exception,
+    *,
+    method: str = "is_junction",
+) -> None:
+    original = {"is_junction": Path.is_junction, "is_symlink": Path.is_symlink}[
+        method
+    ]
+
+    def fail(path: Path) -> bool:
+        if path == source:
+            raise fault
+        return original(path)
+
+    monkeypatch.setattr(Path, method, fail)
+
+
+def _patch_math_open_fault(
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: Exception,
+) -> None:
+    original = os.open
+
+    def fail(path: Path, flags: int) -> int:
+        if path == source:
+            raise fault
+        return original(path, flags)
+
+    monkeypatch.setattr(os, "open", fail)
+
+
+def _patch_math_fdopen_fault(
+    _source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: Exception,
+) -> None:
+    def fail(_descriptor: int, _mode: str) -> object:
+        raise fault
+
+    monkeypatch.setattr(os, "fdopen", fail)
+
+
+def _patch_math_fstat_fault(
+    _source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: Exception,
+) -> None:
+    def fail(_descriptor: int) -> os.stat_result:
+        raise fault
+
+    monkeypatch.setattr(os, "fstat", fail)
+
+
+@final
+class _BadMathReadStream:
+    """A borrowed foreign stream whose read hook must not run."""
+
+    def __init__(self, stream: IO[bytes], fault: Exception) -> None:
+        self.stream = stream
+        self.fault = fault
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.stream.close()
+
+    def fileno(self) -> int:
+        return self.stream.fileno()
+
+    def read(self, _size: int) -> bytes:
+        raise self.fault
+
+
+def _patch_math_read_fault(
+    monkeypatch: pytest.MonkeyPatch,
+    fault: Exception,
+    borrowed: list[IO[bytes]],
+) -> None:
+    original = os.fdopen
+
+    def fail(descriptor: int, _mode: str) -> _BadMathReadStream:
+        stream = cast("IO[bytes]", original(os.dup(descriptor), "rb"))
+        borrowed.append(stream)
+        return _BadMathReadStream(stream, fault)
+
+    monkeypatch.setattr(os, "fdopen", fail)
+
+
 @pytest.mark.parametrize("fault_type", [OSError, ValueError, RuntimeError])
 @pytest.mark.parametrize(
     "operation",
@@ -105,84 +224,67 @@ def test_math_tex_source_host_faults_are_typed(
 ) -> None:
     """TeX source inspection and transport reject unexpected host failures."""
     source = _snapshot_fixture(tmp_path, monkeypatch)
-    borrowed_streams: list[IO[bytes]] = []
-    if operation in {"lstat", "post_lstat"}:
-        original_lstat = Path.lstat
-        observations = 0
-
-        def fail_lstat(path: Path) -> os.stat_result:
-            nonlocal observations
-            if path == source:
-                observations += 1
-                if operation == "lstat" or observations >= 3:
-                    raise fault_type("injected math lstat failure")
-            return original_lstat(path)
-
-        monkeypatch.setattr(Path, "lstat", fail_lstat)
-    elif operation == "junction":
-        original_junction = Path.is_junction
-
-        def fail_junction(path: Path) -> bool:
-            if path == source:
-                raise fault_type("injected math junction failure")
-            return original_junction(path)
-
-        monkeypatch.setattr(Path, "is_junction", fail_junction)
-    elif operation == "open":
-        original_open = os.open
-
-        def fail_open(path: Path, flags: int) -> int:
-            if path == source:
-                raise fault_type("injected math open failure")
-            return original_open(path, flags)
-
-        monkeypatch.setattr(os, "open", fail_open)
-    elif operation == "fdopen":
-
-        def fail_fdopen(_descriptor: int, _mode: str) -> object:
-            raise fault_type("injected math fdopen failure")
-
-        monkeypatch.setattr(os, "fdopen", fail_fdopen)
-    elif operation == "fstat":
-
-        def fail_fstat(_descriptor: int) -> os.stat_result:
-            raise fault_type("injected math fstat failure")
-
-        monkeypatch.setattr(os, "fstat", fail_fstat)
+    borrowed: list[IO[bytes]] = []
+    fault = fault_type(f"injected math {operation} failure")
+    patches = {
+        "lstat": _patch_math_lstat_fault,
+        "post_lstat": partial(_patch_math_lstat_fault, observation=3),
+        "junction": _patch_math_redirect_fault,
+        "open": _patch_math_open_fault,
+        "fdopen": _patch_math_fdopen_fault,
+        "fstat": _patch_math_fstat_fault,
+    }
+    if operation == "read":
+        _patch_math_read_fault(monkeypatch, fault, borrowed)
     else:
-        original_fdopen = os.fdopen
-
-        class BadReadStream:
-            def __init__(self, descriptor: int) -> None:
-                self._stream = cast(
-                    "IO[bytes]", original_fdopen(os.dup(descriptor), "rb")
-                )
-                borrowed_streams.append(self._stream)
-
-            def __enter__(self) -> Self:
-                return self
-
-            def __exit__(self, *_args: object) -> None:
-                self._stream.close()
-
-            def fileno(self) -> int:
-                return self._stream.fileno()
-
-            def read(self, _size: int) -> bytes:
-                raise fault_type("injected math read failure")
-
-        monkeypatch.setattr(
-            os, "fdopen", lambda descriptor, _mode: BadReadStream(descriptor)
-        )
+        patches[operation](source, monkeypatch, fault)
+    expected = "native stream" if operation == "read" else "mathematics source"
     try:
         with pytest.raises(
-            validator.MathSpecificationError, match="mathematics source"
-        ):
+            validator.MathSpecificationError, match=expected
+        ) as caught:
             _ = validator._read_tex(source)
+        if operation != "read":
+            assert caught.value.__cause__ is fault
     finally:
-        if operation == "read":
-            for stream in borrowed_streams:
-                stream.close()
+        for stream in borrowed:
+            stream.close()
+
+
+def test_math_native_tex_read_failure_retains_cause(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A physically admitted native reader can still fail during transport."""
+    source = _snapshot_fixture(tmp_path, monkeypatch)
+    payload = source.read_bytes()
+    native_open = os.open
+    native_fdopen = os.fdopen
+    streams: list[IO[bytes]] = []
+
+    def open_write_only(path: Path, flags: int) -> int:
+        if path == source:
+            return native_open(path, flags | os.O_WRONLY)
+        return native_open(path, flags)
+
+    def track_fdopen(descriptor: int, mode: str) -> IO[bytes]:
+        stream = cast("IO[bytes]", native_fdopen(descriptor, mode))
+        streams.append(stream)
+        return stream
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", open_write_only)
+        patch.setattr(os, "fdopen", track_fdopen)
+        with pytest.raises(
+            validator.MathSpecificationError, match="source read failed"
+        ) as caught:
+            _ = validator._read_tex(source)
+    cause = caught.value.__cause__
+    assert isinstance(cause, OSError)
+    assert cause.errno == errno.EBADF
+    assert len(streams) == 1
+    assert streams[0].closed
+    assert source.read_bytes() == payload
 
 
 @pytest.mark.parametrize("fault_type", [OSError, ValueError, RuntimeError])
@@ -207,10 +309,13 @@ def test_math_tex_fdopen_failure_closes_owned_descriptor(
 
     monkeypatch.setattr(os, "open", track_open)
     monkeypatch.setattr(os, "fdopen", fail_fdopen)
-    with pytest.raises(validator.MathSpecificationError):
+    with pytest.raises(
+        validator.MathSpecificationError, match="mathematics source"
+    ) as caught:
         _ = validator._read_tex(source)
+    assert type(caught.value.__cause__) is fault_type
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -260,11 +365,13 @@ def test_math_source_preflight_host_faults_are_typed(
         return original_lstat(path)
 
     monkeypatch.setattr(Path, "lstat", fail_lstat)
+    validate = (
+        validator.document_sources
+        if source_kind == "root"
+        else validator._validate_notation
+    )
     with pytest.raises(validator.MathSpecificationError, match="mathematics"):
-        if source_kind == "root":
-            _ = validator.document_sources()
-        else:
-            validator._validate_notation()
+        _ = validate()
 
 
 def test_all_math_documents_share_one_notation_framework() -> None:
@@ -623,24 +730,13 @@ def test_math_cache_parent_host_status_faults_are_typed(
     """Cache parent status failures cannot redirect build log publication."""
     _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
+    fault = fault_type(f"injected log parent {operation} failure")
     if operation == "lstat":
-        original_lstat = Path.lstat
-
-        def fail_lstat(path: Path) -> os.stat_result:
-            if path == log.parent:
-                raise fault_type("injected log parent lstat failure")
-            return original_lstat(path)
-
-        monkeypatch.setattr(Path, "lstat", fail_lstat)
+        _patch_math_lstat_fault(log.parent, monkeypatch, fault)
     else:
-        original_junction = Path.is_junction
-
-        def fail_junction(path: Path) -> bool:
-            if path == log.parent:
-                raise fault_type("injected log parent junction failure")
-            return original_junction(path)
-
-        monkeypatch.setattr(Path, "is_junction", fail_junction)
+        _patch_math_redirect_fault(
+            log.parent, monkeypatch, fault, method=f"is_{operation}"
+        )
     with pytest.raises(validator.MathSpecificationError, match="cache"):
         validator._write_math_build_log(log, COMPILED_LOG_TEXT)
     assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
@@ -657,25 +753,13 @@ def test_math_log_leaf_host_status_faults_are_typed(
     """A broken retained-log leaf stat or redirect probe rejects publication."""
     _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
+    fault = fault_type(f"injected log leaf {operation} failure")
     if operation == "lstat":
-        original_lstat = Path.lstat
-
-        def fail_lstat(path: Path) -> os.stat_result:
-            if path == log:
-                raise fault_type("injected log leaf lstat failure")
-            return original_lstat(path)
-
-        monkeypatch.setattr(Path, "lstat", fail_lstat)
+        _patch_math_lstat_fault(log, monkeypatch, fault)
     else:
-        method = "is_symlink" if operation == "symlink" else "is_junction"
-        original_status = getattr(Path, method)
-
-        def fail_status(path: Path) -> bool:
-            if path == log:
-                raise fault_type("injected log leaf redirect failure")
-            return original_status(path)
-
-        monkeypatch.setattr(Path, method, fail_status)
+        _patch_math_redirect_fault(
+            log, monkeypatch, fault, method=f"is_{operation}"
+        )
     with pytest.raises(validator.MathSpecificationError, match="log"):
         validator._write_math_build_log(log, COMPILED_LOG_TEXT)
     assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
@@ -694,7 +778,7 @@ def test_math_log_temporary_creation_host_faults_are_typed(
     def fail_mkstemp(*_args: object, **_kwargs: object) -> tuple[int, str]:
         raise fault_type("injected mkstemp failure")
 
-    monkeypatch.setattr(validator.tempfile, "mkstemp", fail_mkstemp)
+    monkeypatch.setattr(tempfile, "mkstemp", fail_mkstemp)
     with pytest.raises(validator.MathSpecificationError, match="log"):
         validator._write_math_build_log(log, COMPILED_LOG_TEXT)
     assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
@@ -724,22 +808,24 @@ def test_math_log_rejects_forged_temporary_path_receipt(
     )
     foreign.parent.mkdir(parents=True, exist_ok=True)
     _ = foreign.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
-    original_mkstemp = validator.tempfile.mkstemp
+    original_mkstemp = tempfile.mkstemp
     allocated: list[tuple[int, Path]] = []
 
-    def forged_mkstemp(*, dir: Path, prefix: str) -> tuple[int, str]:
-        descriptor, stage = original_mkstemp(dir=dir, prefix=prefix)
+    def forged_mkstemp(*, prefix: str, **kwargs: Path) -> tuple[int, str]:
+        descriptor, stage = original_mkstemp(dir=kwargs["dir"], prefix=prefix)
         allocated.append((descriptor, Path(stage)))
         return descriptor, str(foreign)
 
-    monkeypatch.setattr(validator.tempfile, "mkstemp", forged_mkstemp)
+    monkeypatch.setattr(tempfile, "mkstemp", forged_mkstemp)
     try:
         with pytest.raises(
             validator.MathSpecificationError, match="temporary path"
         ):
             validator._write_math_build_log(log, COMPILED_LOG_TEXT)
         for descriptor, _ in allocated:
-            with pytest.raises(OSError):
+            with pytest.raises(
+                OSError, check=lambda error: error.errno == errno.EBADF
+            ):
                 _ = os.fstat(descriptor)
         assert foreign.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
         assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
@@ -762,7 +848,7 @@ def test_math_log_does_not_unlink_replaced_staging_inode(
         foreign = path.parent / "foreign-owned-file.txt"
         _ = foreign.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
         path.unlink()
-        foreign.rename(path)
+        _ = foreign.rename(path)
         replaced.append(path)
         original_check(path, identity)
 
@@ -799,10 +885,81 @@ def test_math_log_wrapper_failure_releases_owned_descriptor(
     with pytest.raises(validator.MathSpecificationError, match="log"):
         validator._write_math_build_log(log, COMPILED_LOG_TEXT)
     assert len(owned) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(owned[0])
     assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
     assert tuple(log.parent.iterdir()) == (log,)
+
+
+class _MathLogStream:
+    """Delegate descriptor ownership to a native text stream."""
+
+    def __init__(self, stream: IO[str]) -> None:
+        self.stream: IO[str] = stream
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.stream.close()
+
+    def fileno(self) -> int:
+        return self.stream.fileno()
+
+    def write(self, text: str, /) -> object:
+        return self.stream.write(text)
+
+    def flush(self) -> None:
+        self.stream.flush()
+
+
+@final
+class _FailingWriteStream(_MathLogStream):
+    def __init__(self, stream: IO[str], fault: Exception) -> None:
+        super().__init__(stream)
+        self.fault = fault
+
+    @override
+    def write(self, _text: str, /) -> int:
+        raise self.fault
+
+
+@final
+class _ForgedWriteStream(_MathLogStream):
+    def __init__(self, stream: IO[str], reported: object) -> None:
+        super().__init__(stream)
+        self.reported = reported
+
+    @override
+    def write(self, _text: str, /) -> object:
+        return self.reported
+
+
+@final
+class _FailingFlushStream(_MathLogStream):
+    def __init__(self, stream: IO[str], fault: Exception) -> None:
+        super().__init__(stream)
+        self.fault = fault
+
+    @override
+    def flush(self) -> None:
+        raise self.fault
+
+
+def _patch_math_log_stream(
+    monkeypatch: pytest.MonkeyPatch,
+    factory: Callable[[IO[str]], _MathLogStream],
+) -> None:
+    native_fdopen = os.fdopen
+
+    def wrap(
+        descriptor: int, *_args: object, **_kwargs: object
+    ) -> _MathLogStream:
+        return factory(
+            native_fdopen(descriptor, "w", encoding="utf-8", newline="\n")
+        )
+
+    monkeypatch.setattr(os, "fdopen", wrap)
 
 
 @pytest.mark.parametrize("fault_type", [OSError, ValueError, RuntimeError])
@@ -814,36 +971,15 @@ def test_math_log_write_failure_preserves_prior_output(
     """Stream writes that fail do not replace the previous build log."""
     _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
-    original_fdopen = os.fdopen
-
-    class FailingWriteStream:
-        def __init__(self, descriptor: int) -> None:
-            self.stream = original_fdopen(
-                descriptor, "w", encoding="utf-8", newline="\n"
-            )
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            self.stream.close()
-
-        def fileno(self) -> int:
-            return self.stream.fileno()
-
-        def write(self, _text: str) -> int:
-            raise fault_type("injected math log write failure")
-
-        def flush(self) -> None:
-            self.stream.flush()
-
-    monkeypatch.setattr(
-        os,
-        "fdopen",
-        lambda descriptor, *_args, **_kwargs: FailingWriteStream(descriptor),
+    fault = fault_type("injected math log write failure")
+    _patch_math_log_stream(
+        monkeypatch, partial(_FailingWriteStream, fault=fault)
     )
-    with pytest.raises(validator.MathSpecificationError, match="log"):
+    with pytest.raises(
+        validator.MathSpecificationError, match="log write failed"
+    ) as caught:
         validator._write_math_build_log(log, COMPILED_LOG_TEXT)
+    assert caught.value.__cause__ is fault
     assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
     assert tuple(log.parent.iterdir()) == (log,)
 
@@ -857,35 +993,13 @@ def test_math_log_rejects_noninteger_write_receipts(
     """A forged length receipt cannot publish an empty or truncated log."""
     _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
-    original_fdopen = os.fdopen
-
-    class ForgedWriteStream:
-        def __init__(self, descriptor: int) -> None:
-            self.stream = original_fdopen(
-                descriptor, "w", encoding="utf-8", newline="\n"
-            )
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            self.stream.close()
-
-        def fileno(self) -> int:
-            return self.stream.fileno()
-
-        def write(self, _text: str) -> object:
-            return reported
-
-        def flush(self) -> None:
-            self.stream.flush()
-
-    monkeypatch.setattr(
-        os,
-        "fdopen",
-        lambda descriptor, *_args, **_kwargs: ForgedWriteStream(descriptor),
+    _patch_math_log_stream(
+        monkeypatch, partial(_ForgedWriteStream, reported=reported)
     )
-    with pytest.raises(validator.MathSpecificationError, match="log"):
+    with pytest.raises(
+        validator.MathSpecificationError,
+        match="incomplete LaTeX build log write",
+    ):
         validator._write_math_build_log(log, "x")
     assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
     assert tuple(log.parent.iterdir()) == (log,)
@@ -900,36 +1014,15 @@ def test_math_log_flush_failure_preserves_prior_output(
     """A failed explicit flush cannot publish an unpersisted build receipt."""
     _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
-    original_fdopen = os.fdopen
-
-    class FailingFlushStream:
-        def __init__(self, descriptor: int) -> None:
-            self.stream = original_fdopen(
-                descriptor, "w", encoding="utf-8", newline="\n"
-            )
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            self.stream.close()
-
-        def fileno(self) -> int:
-            return self.stream.fileno()
-
-        def write(self, text: str) -> int:
-            return self.stream.write(text)
-
-        def flush(self) -> None:
-            raise fault_type("injected math log flush failure")
-
-    monkeypatch.setattr(
-        os,
-        "fdopen",
-        lambda descriptor, *_args, **_kwargs: FailingFlushStream(descriptor),
+    fault = fault_type("injected math log flush failure")
+    _patch_math_log_stream(
+        monkeypatch, partial(_FailingFlushStream, fault=fault)
     )
-    with pytest.raises(validator.MathSpecificationError, match="log"):
+    with pytest.raises(
+        validator.MathSpecificationError, match="log write failed"
+    ) as caught:
         validator._write_math_build_log(log, COMPILED_LOG_TEXT)
+    assert caught.value.__cause__ is fault
     assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
     assert tuple(log.parent.iterdir()) == (log,)
 
@@ -964,16 +1057,18 @@ def test_math_latex_malformed_process_receipts_fail_closed(
     source, log = _math_log_fixture(tmp_path, monkeypatch)
     parts: dict[str, object] = {"returncode": 0, "stdout": "ok", "stderr": ""}
     parts[field] = malformed
-    monkeypatch.setattr(
-        sp,
-        "run",
-        lambda command, **_kwargs: sp.CompletedProcess(
+
+    def malformed_run(
+        command: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[object]:
+        return sp.CompletedProcess(
             args=command,
             returncode=cast("int", parts["returncode"]),
             stdout=parts["stdout"],
             stderr=parts["stderr"],
-        ),
-    )
+        )
+
+    monkeypatch.setattr(sp, "run", malformed_run)
     with pytest.raises(validator.MathSpecificationError, match="LaTeX"):
         _compile_math_source(source)
     assert not log.exists()
@@ -994,8 +1089,6 @@ def test_math_latex_compiler_lookup_host_faults_are_typed(
 
 def test_math_latex_compiler_accepts_existing_absolute_executable() -> None:
     """A validated absolute executable retains its PATH resolver identity."""
-    import sys
-
     assert (
         validator.latex_compiler(lambda _name: sys.executable) == sys.executable
     )
@@ -1016,13 +1109,15 @@ def test_math_latex_nonzero_exit_retains_diagnostics(
 ) -> None:
     """A real integer failure status publishes only its failure diagnostics."""
     source, log = _math_log_fixture(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        sp,
-        "run",
-        lambda command, **_kwargs: sp.CompletedProcess(
+
+    def failed_run(
+        command: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
+        return sp.CompletedProcess(
             args=command, returncode=12, stdout="failure out", stderr=" ERR"
-        ),
-    )
+        )
+
+    monkeypatch.setattr(sp, "run", failed_run)
     with pytest.raises(validator.MathSpecificationError, match="exit=12"):
         _compile_math_source(source)
     assert log.read_text(encoding="utf-8") == "failure out ERR"
@@ -1160,6 +1255,80 @@ def test_math_log_failed_atomic_replace_preserves_original(
     assert tuple(log.parent.iterdir()) == (log,)
 
 
+def _patch_math_walk_fault(
+    monkeypatch: pytest.MonkeyPatch,
+    fault: Exception,
+    *,
+    callback: bool,
+) -> None:
+    def fail(
+        path: Path, *, on_error: Callable[[OSError], object] | None = None
+    ) -> object:
+        del path
+        if callback:
+            assert on_error is not None
+            _ = on_error(cast("OSError", cast("object", fault)))
+            return iter(())
+        raise fault
+
+    monkeypatch.setattr(Path, "walk", fail)
+
+
+def _patch_foreign_math_status(
+    monkeypatch: pytest.MonkeyPatch,
+    source: Path,
+    log: Path,
+    boundary: str,
+    fault: Exception,
+) -> None:
+    affected = {
+        "source-status": source,
+        "root-status": source.parent,
+        "notation-status": source,
+        "cache-status": log.parent,
+        "log-status": log,
+    }[boundary]
+    if boundary == "log-status":
+        _ = log.write_text("previous", encoding="utf-8")
+    if boundary == "notation-status":
+        monkeypatch.setattr(validator, "NOTATION", source)
+    _patch_math_lstat_fault(affected, monkeypatch, fault)
+
+
+def _patch_foreign_math_fault(
+    monkeypatch: pytest.MonkeyPatch,
+    source: Path,
+    log: Path,
+    boundary: str,
+    fault: Exception,
+) -> None:
+    def fail(*_args: object, **_kwargs: object) -> object:
+        raise fault
+
+    patches = {
+        "source-redirect": partial(
+            _patch_math_redirect_fault, source, monkeypatch, fault
+        ),
+        "source-read": partial(
+            _patch_math_open_fault, source, monkeypatch, fault
+        ),
+        "source-scan": partial(
+            _patch_math_walk_fault, monkeypatch, fault, callback=False
+        ),
+        "source-walk-callback": partial(
+            _patch_math_walk_fault, monkeypatch, fault, callback=True
+        ),
+        "log-create": partial(monkeypatch.setattr, tempfile, "mkstemp", fail),
+        "latex-run": partial(monkeypatch.setattr, sp, "run", fail),
+        "latex-status": partial(monkeypatch.setattr, os, "access", fail),
+        "latex-lookup": lambda: None,
+    }
+    if boundary in patches:
+        patches[boundary]()
+    else:
+        _patch_foreign_math_status(monkeypatch, source, log, boundary, fault)
+
+
 @pytest.mark.parametrize(
     "boundary",
     (
@@ -1199,100 +1368,41 @@ def test_math_host_failures_do_not_format_foreign_exceptions(
     fault = foreign("host failure")
     real_latex_compiler = validator.latex_compiler
     source, log = _math_log_fixture(tmp_path, monkeypatch)
-    original_lstat = Path.lstat
-    original_junction = Path.is_junction
-    if boundary in {
-        "source-status",
-        "root-status",
-        "notation-status",
-        "cache-status",
-        "log-status",
-    }:
-        affected = {
-            "source-status": source,
-            "root-status": source.parent,
-            "notation-status": source,
-            "cache-status": log.parent,
-            "log-status": log,
-        }[boundary]
-        if boundary == "log-status":
-            _ = log.write_text("previous", encoding="utf-8")
-        if boundary == "notation-status":
-            monkeypatch.setattr(validator, "NOTATION", source)
+    _patch_foreign_math_fault(monkeypatch, source, log, boundary, fault)
 
-        def failing_lstat(path: Path) -> os.stat_result:
-            if path == affected:
-                raise fault
-            return original_lstat(path)
+    def fail_lookup(_name: str) -> str | None:
+        raise fault
 
-        monkeypatch.setattr(Path, "lstat", failing_lstat)
-    elif boundary == "source-redirect":
-
-        def failing_junction(path: Path) -> bool:
-            if path == source:
-                raise fault
-            return original_junction(path)
-
-        monkeypatch.setattr(Path, "is_junction", failing_junction)
-    elif boundary == "source-read":
-        original_open = os.open
-
-        def failing_open(path: Path, flags: int) -> int:
-            if path == source:
-                raise fault
-            return original_open(path, flags)
-
-        monkeypatch.setattr(os, "open", failing_open)
-    elif boundary in {"source-scan", "source-walk-callback"}:
-
-        def failing_walk(
-            path: Path, *, on_error: Callable[[OSError], object] | None = None
-        ) -> object:
-            del path
-            if boundary == "source-walk-callback":
-                assert on_error is not None
-                on_error(cast("OSError", cast("object", fault)))
-                return iter(())
-            raise fault
-
-        monkeypatch.setattr(Path, "walk", failing_walk)
-    elif boundary == "log-create":
-        monkeypatch.setattr(
-            validator.tempfile,
-            "mkstemp",
-            lambda **_kwargs: (_ for _ in ()).throw(fault),
-        )
-    elif boundary == "latex-run":
-        monkeypatch.setattr(
-            sp, "run", lambda *_args, **_kwargs: (_ for _ in ()).throw(fault)
-        )
-    elif boundary == "latex-status":
-        import sys
-
-        def failing_access(_path: str, _mode: int) -> bool:
-            raise fault
-
-        monkeypatch.setattr(os, "access", failing_access)
-        with pytest.raises(validator.MathSpecificationError) as caught:
-            _ = real_latex_compiler(lambda _name: sys.executable)
-        assert caught.value.__cause__ is fault
-        return
-
-    with pytest.raises(validator.MathSpecificationError) as caught:
-        if boundary in {"source-status", "source-redirect", "source-read"}:
-            _ = validator._read_tex(source)
-        elif boundary in {"source-scan", "source-walk-callback"}:
-            _ = validator._discovered_tex_paths()
-        elif boundary == "root-status":
-            _ = validator.document_sources()
-        elif boundary == "notation-status":
-            validator._validate_notation()
-        elif boundary in {"cache-status", "log-status", "log-create"}:
-            validator._write_math_build_log(log, "new data")
-        elif boundary == "latex-run":
-            _compile_math_source(source)
-        else:
-            _ = real_latex_compiler(lambda _name: (_ for _ in ()).throw(fault))
+    read = partial(validator._read_tex, source)
+    scan = validator._discovered_tex_paths
+    publish = partial(validator._write_math_build_log, log, "new data")
+    actions: dict[str, tuple[Callable[[], object], str]] = {
+        "source-status": (read, "source status failed"),
+        "source-redirect": (read, "source redirect status failed"),
+        "source-read": (read, "source read failed"),
+        "source-scan": (scan, "source scan failed"),
+        "source-walk-callback": (scan, "source scan failed"),
+        "root-status": (validator.document_sources, "root status failed"),
+        "notation-status": (
+            validator._validate_notation,
+            "notation status failed",
+        ),
+        "cache-status": (publish, "cache status failed"),
+        "log-status": (publish, "cache log status failed"),
+        "log-create": (publish, "temporary creation failed"),
+        "latex-run": (partial(_compile_math_source, source), "LaTeX"),
+        "latex-lookup": (
+            partial(real_latex_compiler, fail_lookup),
+            "lookup failed",
+        ),
+        "latex-status": (
+            partial(real_latex_compiler, lambda _name: sys.executable),
+            "status failed",
+        ),
+    }
+    action, match = actions[boundary]
+    with pytest.raises(validator.MathSpecificationError, match=match) as caught:
+        _ = action()
     assert caught.value.__cause__ is fault
 
 
@@ -1354,6 +1464,20 @@ def test_math_log_foreign_replace_failure_is_typed(
     assert tuple(log.parent.iterdir()) == (log,)
 
 
+class ForeignCleanupError(OSError):
+    """Foreign cleanup failure with an unusable formatter."""
+
+    @override
+    def __str__(self) -> str:
+        raise AssertionError("foreign mathematics cleanup formatter executed")
+
+
+def _remove_math_log_stages(log: Path) -> None:
+    for artifact in log.parent.iterdir():
+        if artifact.name.startswith(".build.stdout."):
+            artifact.unlink()
+
+
 def test_math_log_cleanup_failure_does_not_mask_primary_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1361,12 +1485,6 @@ def test_math_log_cleanup_failure_does_not_mask_primary_error(
     _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     primary = PermissionError("replace rejected")
-
-    class ForeignCleanupError(OSError):
-        def __str__(self) -> str:
-            raise AssertionError(
-                "foreign mathematics cleanup formatter executed"
-            )
 
     cleanup = ForeignCleanupError("cleanup rejected")
     original_unlink = Path.unlink
@@ -1396,9 +1514,7 @@ def test_math_log_cleanup_failure_does_not_mask_primary_error(
         assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
     finally:
         monkeypatch.setattr(Path, "unlink", original_unlink)
-        for artifact in log.parent.iterdir():
-            if artifact.name.startswith(".build.stdout."):
-                artifact.unlink()
+        _remove_math_log_stages(log)
 
 
 def test_math_log_cleanup_only_failure_is_typed(
@@ -1408,6 +1524,7 @@ def test_math_log_cleanup_only_failure_is_typed(
     _, log = _math_log_fixture(tmp_path, monkeypatch)
 
     class ForeignCleanupError(RuntimeError):
+        @override
         def __str__(self) -> str:
             raise AssertionError(
                 "foreign mathematics cleanup formatter executed"
@@ -1430,6 +1547,39 @@ def test_math_log_cleanup_only_failure_is_typed(
     assert log.read_text(encoding="utf-8") == "new data"
 
 
+class _ForeignMathBytes(bytes):
+    @override
+    def __len__(self) -> int:
+        raise AssertionError("foreign TeX byte length hook executed")
+
+
+@final
+class _ForeignMathReadStream:
+    def __init__(
+        self, stream: IO[bytes], source: Path, payload_kind: str
+    ) -> None:
+        self.stream = stream
+        self.source = source
+        self.payload_kind = payload_kind
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.stream.close()
+
+    def fileno(self) -> int:
+        return self.stream.fileno()
+
+    def read(self, _size: int) -> object:
+        data = self.source.read_bytes()
+        if self.payload_kind == "foreign-bytes":
+            return _ForeignMathBytes(data)
+        if self.payload_kind == "bytearray":
+            return bytearray(data)
+        return memoryview(data)
+
+
 @pytest.mark.parametrize(
     "payload_kind", ["foreign-bytes", "bytearray", "memoryview"]
 )
@@ -1439,47 +1589,41 @@ def test_math_tex_read_rejects_foreign_byte_receipts(
     """Foreign reader byte hooks never run before native stream admission."""
     source = _snapshot_fixture(tmp_path, monkeypatch)
     original_fdopen = os.fdopen
-    borrowed_streams: list[IO[bytes]] = []
+    borrowed: list[IO[bytes]] = []
 
-    class ForeignBytes(bytes):
-        def __len__(self) -> int:
-            raise AssertionError("foreign TeX byte length hook executed")
+    def wrap(descriptor: int, _mode: str) -> _ForeignMathReadStream:
+        stream = cast("IO[bytes]", original_fdopen(os.dup(descriptor), "rb"))
+        borrowed.append(stream)
+        return _ForeignMathReadStream(stream, source, payload_kind)
 
-    class ForeignStream:
-        def __init__(self, descriptor: int) -> None:
-            self.stream = cast(
-                "IO[bytes]", original_fdopen(os.dup(descriptor), "rb")
-            )
-            borrowed_streams.append(self.stream)
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            self.stream.close()
-
-        def fileno(self) -> int:
-            return self.stream.fileno()
-
-        def read(self, _size: int) -> object:
-            data = source.read_bytes()
-            if payload_kind == "foreign-bytes":
-                return ForeignBytes(data)
-            if payload_kind == "bytearray":
-                return bytearray(data)
-            return memoryview(data)
-
-    monkeypatch.setattr(
-        os, "fdopen", lambda descriptor, _mode: ForeignStream(descriptor)
-    )
+    monkeypatch.setattr(os, "fdopen", wrap)
     try:
         with pytest.raises(
             validator.MathSpecificationError, match="native stream"
         ):
             _ = validator._read_tex(source)
     finally:
-        for stream in borrowed_streams:
+        for stream in borrowed:
             stream.close()
+
+
+# Native str subclass admission is the subject of this test.
+class ForeignText(str):  # ruff: ignore[subclass-builtin]
+    __slots__: tuple[str, ...] = ()
+
+    @override
+    def __add__(self, _other: object) -> str:
+        raise AssertionError("foreign LaTeX stdout formatter executed")
+
+    @override
+    def __len__(self) -> int:
+        raise AssertionError("foreign LaTeX text length hook executed")
+
+
+class ForeignResult:
+    @override
+    def __getattribute__(self, _name: str) -> object:
+        raise AssertionError("foreign LaTeX process receipt hook executed")
 
 
 @pytest.mark.parametrize(
@@ -1490,17 +1634,6 @@ def test_math_latex_rejects_foreign_process_receipts(
 ) -> None:
     """Untrusted process results and strings have no execution hooks."""
     source, log = _math_log_fixture(tmp_path, monkeypatch)
-
-    class ForeignText(str):
-        def __add__(self, _other: object) -> str:
-            raise AssertionError("foreign LaTeX stdout formatter executed")
-
-        def __len__(self) -> int:
-            raise AssertionError("foreign LaTeX text length hook executed")
-
-    class ForeignResult:
-        def __getattribute__(self, _name: str) -> object:
-            raise AssertionError("foreign LaTeX process receipt hook executed")
 
     forged: object
     if receipt_kind == "foreign-result":
@@ -1516,7 +1649,11 @@ def test_math_latex_rejects_foreign_process_receipts(
             if receipt_kind == "foreign-stderr"
             else "",
         )
-    monkeypatch.setattr(sp, "run", lambda *_args, **_kwargs: forged)
+
+    def forged_run(*_args: object, **_kwargs: object) -> object:
+        return forged
+
+    monkeypatch.setattr(sp, "run", forged_run)
     with pytest.raises(
         validator.MathSpecificationError, match="malformed LaTeX"
     ):
@@ -1531,7 +1668,11 @@ def test_math_log_rejects_foreign_text_before_writing(
     _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
 
-    class ForeignText(str):
+    # Native str subclass admission is the subject of this test.
+    class ForeignText(str):  # ruff: ignore[subclass-builtin]
+        __slots__: tuple[str, ...] = ()
+
+        @override
         def __len__(self) -> int:
             raise AssertionError("foreign mathematics log length hook executed")
 
@@ -1562,6 +1703,7 @@ def test_math_tex_rejects_foreign_unicode_formatter(
     """A foreign Unicode failure cannot execute hostile text formatters."""
 
     class ForeignUnicodeError(UnicodeDecodeError):
+        @override
         def __str__(self) -> str:
             raise AssertionError(
                 "foreign mathematics decoder formatter executed"
@@ -1570,17 +1712,17 @@ def test_math_tex_rejects_foreign_unicode_formatter(
     fault = ForeignUnicodeError("utf-8", b"\xff", 0, 1, "decoder failure")
 
     class FaultyBytes(bytes):
+        @override
         def decode(
             self, encoding: str = "utf-8", errors: str = "strict"
         ) -> str:
             del encoding, errors
             raise fault
 
-    monkeypatch.setattr(
-        validator,
-        "_stable_tex_source_bytes",
-        lambda _path: FaultyBytes(b"data"),
-    )
+    def faulty_bytes(_path: Path) -> bytes:
+        return FaultyBytes(b"data")
+
+    monkeypatch.setattr(validator, "_stable_tex_source_bytes", faulty_bytes)
     with pytest.raises(
         validator.MathSpecificationError,
         match="invalid mathematics source UTF-8",
@@ -1618,6 +1760,28 @@ def test_math_cli_never_formats_foreign_errors(
     assert not output.out
 
 
+@final
+class _IncompleteMathOutput:
+    def __init__(self, case: str) -> None:
+        self.case = case
+
+    def write(self, text: str) -> object:
+        if self.case == "partial":
+            return len(text) - 1
+        if self.case == "foreign-count":
+            return True
+        if self.case == "write-fault":
+            raise OSError("simulated output fault")
+        return len(text)
+
+    def flush(self) -> object:
+        if self.case == "flush-fault":
+            raise OSError("simulated flush fault")
+        if self.case == "foreign-flush":
+            return False
+        return None
+
+
 @pytest.mark.parametrize(
     "case",
     ("partial", "foreign-count", "write-fault", "flush-fault", "foreign-flush"),
@@ -1627,27 +1791,11 @@ def test_math_cli_requires_complete_output_delivery(
     case: str,
 ) -> None:
     """A built document set cannot certify CLI success without output."""
-
-    class FakeOutput:
-        def write(self, text: str) -> object:
-            if case == "partial":
-                return len(text) - 1
-            if case == "foreign-count":
-                return True
-            if case == "write-fault":
-                raise OSError("simulated output fault")
-            return len(text)
-
-        def flush(self) -> object:
-            if case == "flush-fault":
-                raise OSError("simulated flush fault")
-            if case == "foreign-flush":
-                return False
-            return None
-
     monkeypatch.setattr(validator, "build_documents", lambda: (Path("ok.tex"),))
     monkeypatch.setattr(
-        sys, "stdout", cast("TextIO", cast("object", FakeOutput()))
+        sys,
+        "stdout",
+        cast("TextIO", cast("object", _IncompleteMathOutput(case))),
     )
     assert validator.main() == 1
 
@@ -2223,10 +2371,8 @@ class _ForgedMathStream:
 
     def close(self) -> None:
         if self.duplicate_descriptor is not None:
-            try:
+            with suppress(OSError):
                 os.close(self.duplicate_descriptor)
-            except OSError:
-                pass
             self.duplicate_descriptor = None
         self.wrapped.close()
 
@@ -2276,6 +2422,30 @@ def _forge_math_fdopen(
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
 
 
+@final
+class _SameLengthMathStream:
+    def __init__(
+        self, descriptor: int, substitute: bytes, hooks: list[str]
+    ) -> None:
+        self.descriptor = descriptor
+        self.substitute = substitute
+        self.hooks = hooks
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        os.close(self.descriptor)
+
+    def fileno(self) -> int:
+        self.hooks.append("fileno")
+        return self.descriptor
+
+    def read(self, _size: int) -> bytes:
+        self.hooks.append("read")
+        return self.substitute
+
+
 def test_math_source_rejects_forged_same_length_stream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2287,29 +2457,10 @@ def test_math_source_rejects_forged_same_length_stream(
     opened: list[int] = []
     hooks: list[str] = []
 
-    @final
-    class FakeStream:
-        def __init__(self, descriptor: int) -> None:
-            self.descriptor = descriptor
-            opened.append(descriptor)
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            os.close(self.descriptor)
-
-        def fileno(self) -> int:
-            hooks.append("fileno")
-            return self.descriptor
-
-        def read(self, _size: int) -> bytes:
-            hooks.append("read")
-            return substitute
-
     def fake_fdopen(descriptor: int, mode: str) -> object:
         if mode == "rb":
-            return FakeStream(descriptor)
+            opened.append(descriptor)
+            return _SameLengthMathStream(descriptor, substitute, hooks)
         return native_fdopen(descriptor, mode)
 
     monkeypatch.setattr(os, "fdopen", fake_fdopen)
@@ -2317,7 +2468,7 @@ def test_math_source_rejects_forged_same_length_stream(
         _ = _read_math_snapshot(source)
     assert not hooks
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -2344,16 +2495,16 @@ def test_math_source_rejects_native_stream_of_different_descriptor(
         ):
             _ = _read_math_snapshot(source)
         assert len(opened) == 1
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(opened[0])
     finally:
         for stream in reversed(borrowed):
             stream.close()
         for descriptor in opened:
-            try:
+            with suppress(OSError):
                 native_close(descriptor)
-            except OSError:
-                pass
 
 
 @pytest.mark.parametrize("receipt", [True, -1, object()])
@@ -2553,5 +2704,5 @@ def test_math_latex_rejects_inplace_mutated_launch_command(
     with pytest.raises(
         validator.MathSpecificationError, match="command receipt"
     ):
-        _ = validator._run_latex_process(command, tmp_path)  # pyright: ignore[reportPrivateUsage]
+        _ = validator._run_latex_process(command, tmp_path)
     assert command == ["pdflatex", "-halt-on-error", "proof.tex"]
