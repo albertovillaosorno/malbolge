@@ -32,7 +32,6 @@
 
 """Actual classic Malbolge VM target-echo research pilot tests."""
 
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -71,7 +70,7 @@ TARGET_STUDY = "study"
 def _quoted_manifest_inputs(
     tmp_path: Path,
 ) -> tuple[dict[str, Any], target_echo_reference._Context]:
-    """Provide structurally valid synthetic target provenance with no VM work."""
+    """Provide valid synthetic target provenance without VM work."""
     document = target_profile.load_document(
         Path(__file__).resolve().parents[3] / "malbolge.json"
     )
@@ -304,7 +303,7 @@ def _synthetic_target_context(
 def _synthetic_study_producer(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> target_echo_reference._Context:
-    """Isolate the final study receipt from subprocess and audit dependencies."""
+    """Isolate the final study receipt from subprocess and audit."""
     context = _synthetic_target_context(tmp_path, site=TARGET_STUDY)
     monkeypatch.setattr(
         target_echo_reference, "_prepare_context", lambda *_: context
@@ -810,7 +809,7 @@ def test_target_retained_output_rejects_false_full_write_receipts(
 def test_target_retained_writer_rejects_foreign_readback_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    """Only exact file bytes can complete the retained source acknowledgement."""
+    """Only exact bytes can complete source acknowledgement."""
     monkeypatch.setattr(
         target_echo_reference.evidence,
         "read_bounded_regular",
@@ -983,7 +982,7 @@ def test_target_echo_commit_types_git_transport_errors(
     monkeypatch: pytest.MonkeyPatch,
     failure: type[Exception],
 ) -> None:
-    """A trusted executable still cannot leak malformed host subprocess faults."""
+    """A trusted executable cannot leak malformed subprocess faults."""
 
     def broken(*_args: object, **_kwargs: object) -> None:
         raise failure("Git subprocess unavailable")
@@ -1085,7 +1084,7 @@ def test_target_echo_commit_rejects_noncanonical_git_receipts(
 def test_target_echo_commit_rejects_noncanonical_revision_line(
     monkeypatch: pytest.MonkeyPatch, stdout: str
 ) -> None:
-    """Whitespace-normalized lookalikes cannot identify a real Git HEAD receipt."""
+    """Normalized whitespace cannot prove a real Git HEAD receipt."""
 
     def forged(
         command: list[str], **_kwargs: object
@@ -1130,7 +1129,7 @@ class _HostileGitReceipt(str):
 def test_target_echo_commit_rejects_forged_git_completion_receipts(
     monkeypatch: pytest.MonkeyPatch, argument_kind: str, stderr_receipt: object
 ) -> None:
-    """Revision evidence requires the exact launched command and clean text stderr."""
+    """Revision proof needs the exact command and clean text stderr."""
 
     class _ForeignArgumentList(list[str]):
         def __eq__(self, other: object) -> bool:
@@ -1162,7 +1161,7 @@ def test_target_echo_commit_rejects_forged_git_completion_receipts(
 def test_target_echo_commit_rejects_copied_successful_git_completion_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An equal but copied argv cannot attest the actual source revision child."""
+    """A copied argv cannot attest the actual source revision child."""
 
     def forged(
         command: list[str], **_kwargs: object
@@ -1209,7 +1208,7 @@ class _HostileGitEnvName(str):
 def test_target_echo_commit_rejects_foreign_git_environment_before_launch(
     monkeypatch: pytest.MonkeyPatch, environment: dict[object, object]
 ) -> None:
-    """Untrusted environment names and values cannot reach revision processes."""
+    """Untrusted environment entries cannot reach revision processes."""
     monkeypatch.setattr(target_echo_reference.os, "environ", environment)
 
     def forbidden(*_args: object, **_kwargs: object) -> None:
@@ -1226,7 +1225,7 @@ def test_target_echo_commit_rejects_foreign_git_environment_before_launch(
 def test_target_echo_commit_types_environment_iteration_failure(
     monkeypatch: pytest.MonkeyPatch, fault_type: type[Exception]
 ) -> None:
-    """OS environment iteration errors are typed without formatting foreign faults."""
+    """Type environment iteration errors without formatting foreign faults."""
     fault = fault_type("malformed Git environment")
 
     class _BrokenEnvironment:
@@ -1377,7 +1376,7 @@ def test_target_echo_refuses_unowned_workspace_before_writes_or_cleanup(
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
 ) -> None:
-    """An allocator's forged result must not cause writes or recursive delete."""
+    """Forged allocator results cannot cause writes or recursive deletion."""
     emitter, runner = tmp_path / "emitter", tmp_path / "runner"
     emitter.write_bytes(b"test emitter")
     runner.write_bytes(b"test runner")
@@ -1710,7 +1709,7 @@ def _prepare_target_host_identity_test(
 def test_target_echo_platform_host_lookup_failure_is_typed_before_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: type[Exception]
 ) -> None:
-    """An unanticipated host identity lookup never escapes producer preflight."""
+    """Unexpected host identity faults stay in producer preflight."""
     _prepare_target_host_identity_test(tmp_path, monkeypatch)
 
     class ForeignPlatformFailure(kind):
@@ -1755,7 +1754,7 @@ def test_target_echo_platform_host_rejects_noncanonical_labels_before_output(
 def test_target_echo_platform_host_never_calls_foreign_string_hooks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A string subclass cannot execute its hooks during provenance admission."""
+    """String subclasses cannot run hooks during provenance admission."""
     _prepare_target_host_identity_test(tmp_path, monkeypatch)
 
     class ForeignHostLabel(str):
@@ -2715,7 +2714,7 @@ def test_target_child_receipts_must_match_launched_command(
 def test_target_emitter_rejects_mutated_invocation_argv(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A child transport mutating its argv cannot rewrite the expected command."""
+    """A child mutating argv cannot rewrite the expected command."""
     path = tmp_path / "candidate.malbolge"
     _ = path.write_bytes(b"!")
     context = _synthetic_target_context(tmp_path, site="raw")
@@ -2855,7 +2854,7 @@ def test_target_measured_child_requires_exact_vm_suffix(
 def test_target_emitter_rejects_hostile_completion_before_stdout_hooks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A dependency result cannot claim emission via foreign stdout truthiness."""
+    """Foreign stdout truthiness cannot establish dependency emission."""
 
     class ForeignBytes(bytes):
         def __bool__(self) -> bool:
@@ -2996,7 +2995,7 @@ def test_emitter_rejects_foreign_source_receipt_before_graphical_check(
 def test_timed_source_verifier_rejects_reader_receipt_before_auditor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalid: object
 ) -> None:
-    """A malformed source receipt cannot be passed to independent verification."""
+    """Malformed source receipts cannot reach independent verification."""
     monkeypatch.setattr(target_echo_reference, "_ROOT", tmp_path)
     monkeypatch.setattr(
         evidence,
@@ -3180,7 +3179,7 @@ def test_retained_study_hash_provider_cannot_override_audited_byte_identity(
     monkeypatch: pytest.MonkeyPatch,
     receipt: str,
 ) -> None:
-    """Audited bytes and re-read bytes must agree despite forged hash receipts."""
+    """Audited and re-read bytes must agree despite forged hash receipts."""
     original = sample_study(tmp_path)
     claimed = sha256(json.dumps(original).encode("utf-8")).hexdigest()
     changed = json.loads(json.dumps(original))
@@ -4314,7 +4313,7 @@ def test_target_reference_cli_contains_unexpected_dependency_faults(
     stage: str,
     failure: Exception,
 ) -> None:
-    """Unexpected source and publisher faults remain nonzero and non-forgeable."""
+    """Unexpected source and publisher faults stay nonzero and unforgeable."""
 
     def reject(*args: object, **kwargs: object) -> None:
         del args, kwargs
@@ -4395,7 +4394,7 @@ def test_target_echo_setup_cleanup_bypasses_hostile_primary_note(
     monkeypatch: pytest.MonkeyPatch,
     kind: type[Exception],
 ) -> None:
-    """A foreign setup exception cannot replace the typed workspace rejection."""
+    """Foreign setup exceptions cannot replace typed workspace rejection."""
 
     class HostilePrimary(kind):
         def add_note(self, note: str) -> None:
@@ -4760,7 +4759,7 @@ def test_target_echo_study_error_alias_preserves_valid_source_quote(
 def test_tool_fingerprint_native_rejection_survives_public_error_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: object
 ) -> None:
-    """A late public class alias cannot rewrite an owned descriptor rejection."""
+    """Late class aliases cannot rewrite owned descriptor rejection."""
     emitter = tmp_path / "emitter"
     runner = tmp_path / "runner"
     emitter.write_bytes(b"emitter")
@@ -4890,7 +4889,7 @@ def test_optional_verifier_rejects_foreign_fault_matching_public_error_alias(
 def test_retained_audit_native_error_survives_public_error_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: object
 ) -> None:
-    """Retained study admission preserves source diagnostics after alias drift."""
+    """Study admission preserves source diagnostics after alias drift."""
     fault = target_echo_audit.TargetEchoAuditError("source candidate invalid")
     original = target_echo_reference.TargetEchoStudyError
 
@@ -5063,7 +5062,7 @@ def test_tool_fingerprint_requires_original_native_file_mode(
 def test_target_tool_mode_predicates_do_not_reject_native_executable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """True native tool identity survives public stat type/mode alias changes."""
+    """Native tool identity survives public stat type or mode alias drift."""
     executable = tmp_path / "executable"
     executable.write_bytes(b"valid executable")
     with monkeypatch.context() as patched:
@@ -5150,7 +5149,7 @@ class _ForgedNativeCompletion:
 def test_target_child_completion_uses_original_native_class_after_alias_change(
     monkeypatch: pytest.MonkeyPatch, replacement: str
 ) -> None:
-    """A public factory replacement cannot replace native guest child evidence."""
+    """Public factories cannot replace native guest child evidence."""
     command = ["/native/emitter", "--fixed"]
     original = sp.CompletedProcess(command, 0, b"exact stdout", b"")
     foreign = _ForgedNativeCompletion(command, 0, b"exact stdout", b"")
@@ -5177,7 +5176,7 @@ def test_target_child_completion_uses_original_native_class_after_alias_change(
 def test_target_git_completion_uses_original_native_class_after_alias_change(
     monkeypatch: pytest.MonkeyPatch, replacement: str
 ) -> None:
-    """A substituted public process class cannot certify a foreign Git result."""
+    """Substituted process classes cannot certify foreign Git results."""
     original_completed_process = sp.CompletedProcess
 
     def producer(command: list[str], **_kwargs: object) -> object:
