@@ -28,7 +28,7 @@
 
 from __future__ import annotations
 
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - synthetic receipts only.
+import subprocess  # synthetic receipts only.
 from pathlib import Path
 
 import pytest
@@ -192,7 +192,7 @@ def test_python_version_probe_rejects_success_with_stderr(
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     with pytest.raises(python_validation.ProvisionError, match="stderr"):
-        _ = python_validation._run(command)  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+        _ = python_validation._run(command)  # pyright: ignore[reportPrivateUsage]
 
 
 def test_python_provision_command_allows_informational_stderr(
@@ -213,7 +213,7 @@ def test_python_provision_command_allows_informational_stderr(
         )
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    output = python_validation._run(command)  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+    output = python_validation._run(command)  # pyright: ignore[reportPrivateUsage]
     assert output == expected
 
 
@@ -228,7 +228,7 @@ def test_python_fast_jig_alias_rejects_unsafe_version_characters(
     version_line = f"pytest 9.1.1{suffix}"
     pv = python_validation
     with pytest.raises(pv.ProvisionError, match="shell-literal safe"):
-        _ = pv._posix_jig_tool_alias_text(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+        _ = pv._posix_jig_tool_alias_text(  # pyright: ignore[reportPrivateUsage]
             "pytest", version_line
         )
 
@@ -242,7 +242,7 @@ def test_python_fast_jig_alias_rejects_blank_or_padded_version(
     """Fast version aliases cannot certify blank or padded authorities."""
     pv = python_validation
     with pytest.raises(pv.ProvisionError, match="shell-literal safe"):
-        _ = pv._posix_jig_tool_alias_text(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+        _ = pv._posix_jig_tool_alias_text(  # pyright: ignore[reportPrivateUsage]
             "pytest", version_line
         )
 
@@ -276,7 +276,7 @@ def test_python_version_probe_rejects_trimmed_stdout(
     monkeypatch.setattr(subprocess, "run", fake_run)
     pv = python_validation
     with pytest.raises(pv.ProvisionError, match="stdout"):
-        _ = pv._run(command)  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+        _ = pv._run(command)  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.parametrize(
@@ -300,7 +300,7 @@ def test_python_version_probe_accepts_single_native_line_ending(
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     pv = python_validation
-    output = pv._run(command)  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+    output = pv._run(command)  # pyright: ignore[reportPrivateUsage]
     assert output == expected
 
 
@@ -329,4 +329,4 @@ def test_python_command_error_does_not_read_foreign_metaclass_name(
     monkeypatch.setattr(subprocess, "run", fake_run)
     pv = python_validation
     with pytest.raises(pv.ProvisionError, match="HostileCommandError"):
-        _ = pv._run(["tool", "--version"])  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+        _ = pv._run(["tool", "--version"])  # pyright: ignore[reportPrivateUsage]

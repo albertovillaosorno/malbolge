@@ -16831,7 +16831,7 @@ def test_progress_link_probe_host_fault_preserves_typed_admission(
 @pytest.mark.skipif(
     os.name == progress.WINDOWS_PLATFORM, reason="POSIX parent publication race"
 )
-def test_pointer_parent_link_swap(  # ruff: ignore[too-many-statements]
+def test_pointer_parent_link_swap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A late parent alias must not overwrite a foreign progress pointer."""
@@ -16876,7 +16876,7 @@ def test_pointer_parent_link_swap(  # ruff: ignore[too-many-statements]
 @pytest.mark.skipif(
     os.name == progress.WINDOWS_PLATFORM, reason="POSIX parent publication race"
 )
-def test_pointer_parent_exchange(  # ruff: ignore[too-many-statements]
+def test_pointer_parent_exchange(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Replace must act on the verified original directory descriptor."""

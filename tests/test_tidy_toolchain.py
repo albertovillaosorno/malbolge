@@ -1300,7 +1300,7 @@ def test_llvm_version_probe_rejects_foreign_process_receipts(
     with pytest.raises(
         tidy_toolchain.ToolchainError, match="invalid LLVM version"
     ):
-        _ = tidy_toolchain._tool_output(Path("clang"))  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+        _ = tidy_toolchain._tool_output(Path("clang"))  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.parametrize(
@@ -1322,7 +1322,7 @@ def test_llvm_version_probe_wraps_host_failures(
     with pytest.raises(
         tidy_toolchain.ToolchainError, match="failed to execute"
     ) as caught:
-        _ = tidy_toolchain._tool_output(Path("clang"))  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+        _ = tidy_toolchain._tool_output(Path("clang"))  # pyright: ignore[reportPrivateUsage]
     assert caught.value.__cause__ is fault
 
 
@@ -1334,7 +1334,7 @@ def test_llvm_version_probe_keeps_native_output(
         ["clang", "--version"], 0, "clang version 22.1.8", "warning"
     )
     _mock_version_run(monkeypatch, receipt)
-    output = tidy_toolchain._tool_output(Path("clang"))  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+    output = tidy_toolchain._tool_output(Path("clang"))  # pyright: ignore[reportPrivateUsage]
     assert output == EXPECTED_LLVM_PROBE
 
 
@@ -1589,7 +1589,7 @@ def test_tidy_source_host_failure_preserves_safe_cause(
 class ForeignLLVMStreamWrapper:
     """A forged os.fdopen return object must not own a source descriptor."""
 
-    def fileno(self) -> int:  # ruff: ignore[no-self-use]
+    def fileno(self) -> int:
         """Reject inspection of a foreign descriptor hook.
 
         Raises:
@@ -1741,7 +1741,7 @@ def test_llvm_version_probe_rejects_wrong_command_receipts(
     with pytest.raises(
         tidy_toolchain.ToolchainError, match="invalid LLVM version"
     ):
-        _ = tidy_toolchain._tool_output(Path("clang"))  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+        _ = tidy_toolchain._tool_output(Path("clang"))  # pyright: ignore[reportPrivateUsage]
 
 
 class ForeignLLVMFileStatus:
@@ -1760,7 +1760,7 @@ class ForeignLLVMFileStatus:
 
 def _require_llvm_fixture(root: Path, relative: Path) -> None:
     """Run the pinned required-runtime-file admission for one test path."""
-    tidy_toolchain._require_files(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+    tidy_toolchain._require_files(  # pyright: ignore[reportPrivateUsage]
         root, (relative,), "LLVM runtime"
     )
 
@@ -1901,7 +1901,7 @@ def test_llvm_version_probe_bounds_unresponsive_host(
     with pytest.raises(
         tidy_toolchain.ToolchainError, match="TimeoutExpired"
     ) as caught:
-        _ = tidy_toolchain._tool_output(Path("clang"))  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+        _ = tidy_toolchain._tool_output(Path("clang"))  # pyright: ignore[reportPrivateUsage]
     assert caught.value.__cause__ is fault
 
 
@@ -2046,4 +2046,4 @@ def test_llvm_version_probe_rejects_mutating_launch_wrapper(
 
     monkeypatch.setattr(sp, "run", run)
     with pytest.raises(tidy_toolchain.ToolchainError, match="process receipt"):
-        _ = tidy_toolchain._tool_output(Path("clang"))  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage]
+        _ = tidy_toolchain._tool_output(Path("clang"))  # pyright: ignore[reportPrivateUsage]

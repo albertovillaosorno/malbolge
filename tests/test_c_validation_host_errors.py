@@ -30,9 +30,9 @@ from __future__ import annotations
 import io
 import sys
 # Directly exercises the validator's private subprocess admission functions.
-# ruff: file-ignore[private-member-access]
+
 # pyright: reportPrivateUsage=false
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - patched only; no processes run.
+import subprocess  # patched only; no processes run.
 from pathlib import Path
 from typing import Never, cast, override
 

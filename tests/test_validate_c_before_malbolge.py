@@ -36,7 +36,7 @@
 
 from __future__ import annotations
 
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from pathlib import Path
 from typing import Callable, cast
@@ -62,7 +62,7 @@ NOT_FOUND = "file not found"
 def _run(source: Path) -> sp.CompletedProcess[str]:
     if not PINNED_CLANG.is_file():
         pytest.skip("repository-pinned Clang is unavailable")
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         [sys.executable, str(SCRIPT), "--preflight-only", str(source)],
         cwd=ROOT,
         check=False,
@@ -170,7 +170,7 @@ def test_recursive_doom_cli_reports_configuration_error(
     outside = tmp_path / "outside.c"
     _ = outside.write_text("int outside;\n", encoding="utf-8")
     (doom / "alias.c").symlink_to(outside)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true] - exact validator argv.
+    completed = sp.run(  # exact validator argv.
         [sys.executable, str(SCRIPT), "--preflight-only", str(doom)],
         cwd=ROOT,
         check=False,

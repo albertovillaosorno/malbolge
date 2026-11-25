@@ -35,7 +35,7 @@
 from __future__ import annotations
 
 import os
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import] - Git-only fixture.
+import subprocess as sp  # Git-only fixture.
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -605,7 +605,7 @@ def test_mirror_git_probe_rejects_nonprocess_receipts(
 
     monkeypatch.setattr(sp, "run", forged_run)
     with pytest.raises(validator.ResearchMirrorError, match="malformed Git"):
-        # ruff: ignore[private-member-access]
+
         _ = validator._out_is_ignored(entry)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -630,7 +630,7 @@ def test_mirror_git_probe_rejects_noninteger_exit_receipts(
 
     monkeypatch.setattr(sp, "run", forged_run)
     with pytest.raises(validator.ResearchMirrorError, match="malformed Git"):
-        # ruff: ignore[private-member-access]
+
         _ = validator._out_is_ignored(entry)  # pyright: ignore[reportPrivateUsage]
 
 
