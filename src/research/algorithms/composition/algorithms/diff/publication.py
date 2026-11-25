@@ -43,10 +43,13 @@ from pathlib import Path
 from pathlib import PurePath
 import stat
 import sys
-from types import MemberDescriptorType
 from typing import Final
 from typing import Protocol
+from typing import TYPE_CHECKING
 from typing import cast
+
+if TYPE_CHECKING:
+    from types import MemberDescriptorType
 
 _WINDOWS_OS_NAME: Final = "nt"
 _LINUX_PLATFORM: Final = "linux"
@@ -55,6 +58,7 @@ _HOST_PLATFORM: Final = sys.platform
 _AT_FDCWD: Final = -100
 _RENAME_NOREPLACE: Final = 1
 _NUL: Final = "\x00"
+_DOT_COMPONENT: Final = "."
 # Admission must not trust process-global builtins replaced by consumers.
 _NATIVE_TYPE: Final = builtins.type
 _NATIVE_ANY: Final = builtins.any
@@ -182,6 +186,14 @@ class _RenameAt2(Protocol):
         ...
 
 
+def _join_native_posix_part(joined: str, part: str) -> str:
+    if part.startswith("/"):
+        return part
+    if joined and not joined.endswith("/"):
+        return joined + "/" + part
+    return joined + part
+
+
 def _native_posix_path_string(path: Path) -> str:
     """Normalize original POSIX raw parts without mutable os.fspath hooks.
 
@@ -189,23 +201,18 @@ def _native_posix_path_string(path: Path) -> str:
         The normalized native POSIX path spelling.
 
     """
-    parts = _NATIVE_PATH_RAW_SLOT.__get__(path, PurePath)
+    parts = cast("object", _NATIVE_PATH_RAW_SLOT.__get__(path, PurePath))
     if _NATIVE_TYPE(parts) is not _NATIVE_LIST_TYPE:
         raise _NATIVE_OS_ERROR(
             errno.EINVAL, "directory publication requires native path parts"
         )
     joined = ""
-    for part in parts:
+    for part in cast("list[object]", parts):
         if _NATIVE_TYPE(part) is not _NATIVE_STR_TYPE:
             raise _NATIVE_OS_ERROR(
                 errno.EINVAL, "directory publication requires native path parts"
             )
-        if part.startswith("/"):
-            joined = part
-        elif joined and not joined.endswith("/"):
-            joined += "/" + part
-        else:
-            joined += part
+        joined = _join_native_posix_part(joined, part)
     prefix = (
         "//"
         if joined.startswith("//") and not joined.startswith("///")
@@ -213,8 +220,10 @@ def _native_posix_path_string(path: Path) -> str:
         if joined.startswith("/")
         else ""
     )
-    tail = "/".join(part for part in joined.split("/") if part and part != ".")
-    return prefix + tail or "."
+    tail = "/".join(
+        part for part in joined.split("/") if part and part != _DOT_COMPONENT
+    )
+    return prefix + tail or _DOT_COMPONENT
 
 
 def _native_path_string(path: Path) -> str:
@@ -283,26 +292,57 @@ _NATIVE_PATH_RENAME: Final = _native_path_rename
 
 def _require_native_cdll_dispatch(destination: Path) -> None:
     """Fail closed when late ctypes class hooks could redirect renameat2."""
-    if (
+    changed = (
         _NATIVE_TYPE(sys.platform) is not _NATIVE_STR_TYPE
         or sys.platform != _HOST_PLATFORM
-        or builtins.isinstance is not _NATIVE_ISINSTANCE
-        or builtins.setattr is not _NATIVE_SETATTR
-        or builtins.int is not _NATIVE_INT_TYPE
-        or builtins.__build_class__ is not _NATIVE_BUILD_CLASS
-        or _NATIVE_ANY(
+    )
+    if not changed:
+        changed = (
+            builtins.isinstance is not _NATIVE_ISINSTANCE
+            or builtins.setattr is not _NATIVE_SETATTR
+        )
+    if not changed:
+        changed = (
+            builtins.int is not _NATIVE_INT_TYPE
+            or builtins.__build_class__ is not _NATIVE_BUILD_CLASS
+        )
+    if not changed:
+        changed = _NATIVE_ANY(
             cdll_class.__dict__.get(name) is not original
             for cdll_class, hooks in _NATIVE_CDLL_CLASS_HOOKS
             for name, original in hooks
-        )
-        or _NATIVE_ANY(
+        ) or _NATIVE_ANY(
             ctypes.__dict__.get(name) is not original
             for name, original in _NATIVE_CTYPES_CDLL_GLOBALS
         )
-    ):
+    if changed:
+        prefix = "Linux renameat2(RENAME_NOREPLACE) is unavailable:"
+        message = f"{prefix} native loader changed"
+        raise _NATIVE_OS_ERROR(errno.ENOTSUP, message, destination)
+
+
+def _require_native_rename_result(result: int, destination: Path) -> None:
+    if _NATIVE_TYPE(result) is not _NATIVE_INT_TYPE:
         raise _NATIVE_OS_ERROR(
-            errno.ENOTSUP,
-            "Linux renameat2(RENAME_NOREPLACE) is unavailable: native loader changed",
+            errno.EINVAL,
+            "Linux renameat2 returned an invalid status",
+            destination,
+        )
+    if result != 0:
+        error_number = _NATIVE_GET_ERRNO()
+        if (
+            _NATIVE_TYPE(error_number) is not _NATIVE_INT_TYPE
+            or error_number < 1
+            or error_number > _MAX_LINUX_ERRNO
+        ):
+            raise _NATIVE_OS_ERROR(
+                errno.EIO,
+                "Linux renameat2 returned an invalid errno status",
+                destination,
+            )
+        raise _NATIVE_OS_ERROR(
+            error_number,
+            _NATIVE_STRERROR(error_number),
             destination,
         )
 
@@ -352,29 +392,7 @@ def _linux_rename_noreplace(source: Path, destination: Path) -> None:
             "Linux renameat2 invocation failed",
             destination,
         ) from error
-    if _NATIVE_TYPE(result) is not _NATIVE_INT_TYPE:
-        raise _NATIVE_OS_ERROR(
-            errno.EINVAL,
-            "Linux renameat2 returned an invalid status",
-            destination,
-        )
-    if result != 0:
-        error_number = _NATIVE_GET_ERRNO()
-        if (
-            _NATIVE_TYPE(error_number) is not _NATIVE_INT_TYPE
-            or error_number < 1
-            or error_number > _MAX_LINUX_ERRNO
-        ):
-            raise _NATIVE_OS_ERROR(
-                errno.EIO,
-                "Linux renameat2 returned an invalid errno status",
-                destination,
-            )
-        raise _NATIVE_OS_ERROR(
-            error_number,
-            _NATIVE_STRERROR(error_number),
-            destination,
-        )
+    _require_native_rename_result(result, destination)
 
 
 def _require_fs_encodable_path(path: Path) -> None:
