@@ -588,7 +588,8 @@ class ProgressWriteLimiter:
             except ProgressSidecarCommittedError as clock_error:
                 BaseException.add_note(
                     error,
-                    f"limiter clock also failed: {_host_error_detail(clock_error)}",
+                    "limiter clock also failed: "
+                    f"{_host_error_detail(clock_error)}",
                 )
             raise
         committed_path = self._admit_writer_path(destination, validated)
@@ -818,7 +819,8 @@ def _admit_filesystem_path(text: str, context: str) -> str:
         _ = os.fsencode(text)
     except UnicodeEncodeError as error:
         _fail(
-            f"{context} cannot be encoded for filesystem access: {_host_error_detail(error)}"
+            f"{context} cannot be encoded for filesystem"
+            f" access: {_host_error_detail(error)}"
         )
     return text
 
@@ -1260,7 +1262,8 @@ def _timestamp(value: object, context: str) -> datetime:
         parsed = datetime.fromisoformat(text.removesuffix("Z") + "+00:00")
     except ValueError as error:
         _fail(
-            f"{context} is not a valid UTC timestamp: {_host_error_detail(error)}"
+            f"{context} is not a valid UTC "
+            f"timestamp: {_host_error_detail(error)}"
         )
     if parsed.tzinfo != UTC:
         _fail(f"{context} must be UTC")
@@ -2016,7 +2019,8 @@ def _verify_opened_read_identity(
         current = _admit_native_stat(path.stat(follow_symlinks=False), context)
     except OSError as error:
         _fail(
-            f"{context} path identity cannot be verified: {_host_error_detail(error)}"
+            f"{context} path identity cannot be "
+            f"verified: {_host_error_detail(error)}"
         )
     if (
         not stat.S_ISREG(current.st_mode)
@@ -2031,7 +2035,8 @@ def _verify_opened_read_identity(
             opened_path = os.readlink(f"/proc/self/fd/{descriptor}")
         except OSError as error:
             _fail_with_source(
-                f"{context} opened path cannot be verified: {_host_error_detail(error)}",
+                f"{context} opened path cannot be "
+                f"verified: {_host_error_detail(error)}",
                 error,
             )
         # Do not dispatch a foreign string subclass's comparison methods at
@@ -2191,7 +2196,8 @@ def _read_stream_preserving_primary(
             if primary_error is not None:
                 BaseException.add_note(
                     primary_error,
-                    f"read stream close also failed: {_host_error_detail(error)}",
+                    "read stream close also failed:"
+                    f" {_host_error_detail(error)}",
                 )
             else:
                 raise
@@ -2284,10 +2290,14 @@ def _flush_parent(path: Path, *, platform: str = os.name) -> None:
             if sync_error is not None:
                 BaseException.add_note(
                     sync_error,
-                    f"directory descriptor close also failed: {_host_error_detail(error)}",
+                    "directory descriptor close also "
+                    f"failed: {_host_error_detail(error)}",
                 )
             else:
-                message = f"directory descriptor close failed: {_host_error_detail(error)}"
+                message = (
+                    "directory descriptor close failed:"
+                    f" {_host_error_detail(error)}"
+                )
                 raise _DirectoryCloseAfterSyncError(message) from error
 
 
@@ -2435,7 +2445,8 @@ def _open_writer_lock_stream(lock_path: Path) -> _LockStream:
         raise
     except Exception as error:
         _fail_with_source(
-            f"progress writer lock cannot be opened: {_host_error_detail(error)}",
+            "progress writer lock cannot be "
+            f"opened: {_host_error_detail(error)}",
             error,
         )
 
@@ -2447,7 +2458,8 @@ def _release_writer_lock(release: Callable[[], None]) -> None:
         raise
     except Exception as error:
         _fail_with_source(
-            f"progress writer lock cannot be released: {_host_error_detail(error)}",
+            "progress writer lock cannot be "
+            f"released: {_host_error_detail(error)}",
             error,
         )
 
@@ -2459,7 +2471,8 @@ def _close_writer_lock_stream(stream: _LockStream) -> None:
         raise
     except Exception as error:
         _fail_with_source(
-            f"progress writer lock cannot be closed: {_host_error_detail(error)}",
+            "progress writer lock cannot be "
+            f"closed: {_host_error_detail(error)}",
             error,
         )
 
@@ -2509,7 +2522,8 @@ def _verify_acquired_writer_lock(lock_path: Path, stream: _LockStream) -> None:
         raise
     except Exception as error:
         _fail_with_source(
-            f"progress writer lock identity cannot be verified: {_host_error_detail(error)}",
+            "progress writer lock identity cannot be"
+            f" verified: {_host_error_detail(error)}",
             error,
         )
     if not stat.S_ISREG(opened.st_mode):
@@ -2534,7 +2548,8 @@ def _writer_lock(destination: Path) -> Generator[_LockStream]:
             raise
         except Exception as error:
             _fail_with_source(
-                f"progress writer lock cannot be acquired: {_host_error_detail(error)}",
+                "progress writer lock cannot be "
+                f"acquired: {_host_error_detail(error)}",
                 error,
             )
         try:
@@ -2636,7 +2651,8 @@ def _cleanup_mutable_temporary(
         if primary_error is not None:
             BaseException.add_note(
                 primary_error,
-                f"mutable temporary cleanup also failed: {_host_error_detail(error)}",
+                "mutable temporary cleanup also "
+                f"failed: {_host_error_detail(error)}",
             )
             return
         raise
@@ -2662,7 +2678,8 @@ def _temporary_descriptor_identity(descriptor: int) -> tuple[int, int]:
     except Exception as error:
         _close_unadmitted_temporary(descriptor, error)
         _fail_with_source(
-            f"progress temporary descriptor cannot be inspected: {_host_error_detail(error)}",
+            "progress temporary descriptor cannot be"
+            f" inspected: {_host_error_detail(error)}",
             error,
         )
     if not stat.S_ISREG(opened.st_mode):
@@ -2827,11 +2844,13 @@ def _close_staged_reader(descriptor: int) -> None:
         if primary_error is not None:
             BaseException.add_note(
                 primary_error,
-                f"progress temporary descriptor close also failed: {_host_error_detail(error)}",
+                "progress temporary descriptor close "
+                f"also failed: {_host_error_detail(error)}",
             )
         else:
             _fail_with_source(
-                f"progress temporary descriptor close failed: {_host_error_detail(error)}",
+                "progress temporary descriptor close"
+                f" failed: {_host_error_detail(error)}",
                 error,
             )
 
@@ -2855,7 +2874,8 @@ def _open_staged_reader(temporary: Path) -> int:
         raise
     except Exception as error:
         _fail_with_source(
-            f"progress temporary cannot be verified: {_host_error_detail(error)}",
+            "progress temporary cannot be "
+            f"verified: {_host_error_detail(error)}",
             error,
         )
 
@@ -2869,7 +2889,8 @@ def _admit_temporary_path(
         current = temporary.stat(follow_symlinks=False)
     except Exception as error:
         _fail_with_source(
-            f"progress temporary identity cannot be verified: {_host_error_detail(error)}",
+            "progress temporary identity cannot be"
+            f" verified: {_host_error_detail(error)}",
             error,
         )
     _admit_temporary_inode(current, identity, expected_size)
@@ -2898,7 +2919,8 @@ def _verify_written_temporary(
             raise
         except Exception as error:
             _fail_with_source(
-                f"progress temporary verification failed: {_host_error_detail(error)}",
+                "progress temporary verification "
+                f"failed: {_host_error_detail(error)}",
                 error,
             )
     finally:
@@ -3259,7 +3281,8 @@ def _write_payload_descriptor(descriptor: int, payload: bytes) -> None:
             if primary_error is not None:
                 BaseException.add_note(
                     primary_error,
-                    f"payload descriptor close also failed: {_host_error_detail(error)}",
+                    "payload descriptor close also "
+                    f"failed: {_host_error_detail(error)}",
                 )
             else:
                 raise
@@ -3442,7 +3465,8 @@ def _admit_existing_immutable(
         final = _admit_collided_immutable_inode(destination)
     except OSError as error:
         _fail(
-            f"immutable progress payload publication failed: {_host_error_detail(error)}"
+            "immutable progress payload publication"
+            f" failed: {_host_error_detail(error)}"
         )
     if (initial.st_dev, initial.st_ino) != (final.st_dev, final.st_ino):
         _fail("immutable progress payload collision inode changed")
@@ -3465,7 +3489,8 @@ def _publish_immutable_payload(
         if type(error) is FileExistsError:
             return _admit_existing_immutable(destination, payload)
         _fail(
-            f"immutable progress payload publication failed: {_host_error_detail(error)}"
+            "immutable progress payload publication"
+            f" failed: {_host_error_detail(error)}"
         )
     return None
 
@@ -3486,7 +3511,8 @@ def _cleanup_immutable_temporary(
         if primary_error is not None:
             BaseException.add_note(
                 primary_error,
-                f"immutable temporary cleanup also failed: {_host_error_detail(error)}",
+                "immutable temporary cleanup also "
+                f"failed: {_host_error_detail(error)}",
             )
             return
         if durable:
@@ -3768,7 +3794,8 @@ def write_atomic(sidecar: ProgressSidecar) -> Path:
             raise
         except Exception as error:
             _fail(
-                f"progress sidecar publication failed: {_host_error_detail(error)}"
+                "progress sidecar publication "
+                f"failed: {_host_error_detail(error)}"
             )
 
 
@@ -3840,7 +3867,8 @@ def _raise_generation_publication_failure(
     if isinstance(error, ProgressSidecarError):
         raise error
     _fail(
-        f"immutable progress payload publication failed: {_host_error_detail(error)}"
+        "immutable progress payload publication"
+        f" failed: {_host_error_detail(error)}"
     )
 
 
@@ -4120,13 +4148,15 @@ def _write_binary_stdout(payload: bytes) -> None:
             _fail("portable checkpoint extraction wrote incomplete stdout")
         if stream.flush() is not None:
             _fail(
-                "portable checkpoint extraction stdout noncanonical flush completion"
+                "portable checkpoint extraction "
+                "stdout noncanonical flush completion"
             )
     except ProgressSidecarError:
         raise
     except Exception as error:
         _fail_with_source(
-            f"portable checkpoint extraction stdout failed: {_host_error_detail(error)}",
+            "portable checkpoint extraction stdout"
+            f" failed: {_host_error_detail(error)}",
             error,
         )
 
@@ -4196,7 +4226,10 @@ def _checkpoint_info_path(path: Path) -> int:
         )
         _write_operator_text(render_checkpoint_metadata(metadata))
     except _OPERATOR_ERRORS as error:
-        message = f"portable checkpoint inspection failed: {_host_error_detail(error)}\n"
+        message = (
+            "portable checkpoint inspection "
+            f"failed: {_host_error_detail(error)}\n"
+        )
         _write_error_diagnostic(message)
         return 1
     return 0
@@ -4207,7 +4240,10 @@ def _extract_checkpoint_path(path: Path, state_codec: str) -> int:
         payload = _portable_payload_from_path(path, state_codec)
         _write_binary_stdout(payload)
     except _OPERATOR_ERRORS as error:
-        message = f"portable checkpoint extraction failed: {_host_error_detail(error)}\n"
+        message = (
+            "portable checkpoint extraction "
+            f"failed: {_host_error_detail(error)}\n"
+        )
         _write_error_diagnostic(message)
         return 1
     return 0
