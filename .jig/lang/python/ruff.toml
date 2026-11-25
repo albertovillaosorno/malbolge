@@ -104,6 +104,23 @@ ignore = [
   "undocumented-public-method",
   "undocumented-public-function",
 ]
+# Test modules retain framework-driven signatures and test-double methods.
+# The number of unittest test methods is not a production class API budget.
+# Pytest accepts both lists and tuples for independent parameter cases.
+"tests/**/test_*.py" = [
+  "no-self-use",
+  "too-many-public-methods",
+  "too-many-arguments",
+  "too-many-positional-arguments",
+  "pytest-parametrize-values-wrong-type",
+]
+"benchmarks/**/tests/**/test_*.py" = [
+  "no-self-use",
+  "too-many-public-methods",
+  "too-many-arguments",
+  "too-many-positional-arguments",
+  "pytest-parametrize-values-wrong-type",
+]
 # Operational scripts may raise precise diagnostics at the failure site.
 # Keep their subprocess, trust-boundary, and complexity checks enabled.
 "tools/**/*.py" = [

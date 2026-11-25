@@ -22,7 +22,14 @@ Framework callbacks may deliberately accept unused arguments.
 These exceptions do not require authors to remove useful named constants,
 doc strings or private-state boundaries. They admit both direct and structured
 test expressions without enforcing one style at the expense of clarity.
-Structural complexity budgets remain in force for now.
+Test modules may use framework-driven argument lists and instance methods
+that do not read instance state, such as test doubles. The number of methods
+in a unittest suite is not an application programming interface budget.
+Lists and tuples are both valid parameter case containers.
+
+Control-flow, statement, local-variable and nesting budgets remain active.
+The signature and class-method exceptions apply only to test modules, not
+shared test utilities or production classes.
 
 Subprocess imports and ordinary non-shell calls are permitted in these test
 scopes because they are intrinsic to verifying pinned compilers and tools.
