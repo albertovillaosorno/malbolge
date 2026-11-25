@@ -34,19 +34,23 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
+from dataclasses import replace
+from fnmatch import fnmatchcase
 import hashlib
 import http.client
 import io
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess as sp
-from contextlib import suppress
-from dataclasses import replace
-from fnmatch import fnmatchcase
-from pathlib import Path
-from types import SimpleNamespace, TracebackType
-from typing import TYPE_CHECKING, Self, cast, override
+from types import SimpleNamespace
+from types import TracebackType
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 import pytest
 from scripts.bootstrap import llvm_development_validation
@@ -54,7 +58,8 @@ from scripts.bootstrap import llvm_development_validation
 from scripts.validate import tidy_toolchain
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
+    from collections.abc import Iterator
     from typing import BinaryIO
 
 LINUX_PLATFORM = "linux-x86_64"

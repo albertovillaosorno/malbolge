@@ -34,16 +34,23 @@
 
 from __future__ import annotations
 
-import os
-import shutil
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import Callable
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextlib import suppress
 from dataclasses import replace
-from io import BufferedRandom, BufferedReader, BytesIO
+from io import BufferedRandom
+from io import BufferedReader
+from io import BytesIO
+import os
 from pathlib import Path
+import shutil
 from stat import S_ISREG
-from typing import Self, cast, final, override
+import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+from typing import Self
+from typing import cast
+from typing import final
+from typing import override
 
 import pytest
 from scripts.bootstrap import llvm_validation

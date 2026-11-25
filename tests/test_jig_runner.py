@@ -36,11 +36,12 @@ from __future__ import annotations
 
 import io
 import os
+from pathlib import Path
 import shutil
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
-from pathlib import Path
-from typing import cast, override
+from typing import cast
+from typing import override
 
 import pytest
 
@@ -126,7 +127,9 @@ def test_external_tool_bin_rejects_ambiguous_paths(
         )
 
 
-@pytest.mark.parametrize("forgery", ["null", "foreign-string", "foreign-pathlike"])
+@pytest.mark.parametrize(
+    "forgery", ["null", "foreign-string", "foreign-pathlike"]
+)
 def test_external_tool_bin_requires_native_present_value(
     tmp_path: Path,
     forgery: str,
@@ -142,7 +145,9 @@ def test_external_tool_bin_requires_native_present_value(
     class ForeignString(str):
         @override
         def __str__(self) -> str:
-            raise AssertionError("foreign environment string formatter executed")
+            raise AssertionError(
+                "foreign environment string formatter executed"
+            )
 
     class ForeignPathLike(os.PathLike[str]):
         @override
@@ -336,7 +341,9 @@ def test_pinned_launcher_status_fault_is_typed(
         _inject_launcher_status_fault(
             isolated, launcher, operation=operation, fault=fault
         )
-        with pytest.raises(jig_runner.JigRunnerError, match="Jig validation tool"):
+        with pytest.raises(
+            jig_runner.JigRunnerError, match="Jig validation tool"
+        ):
             _ = jig_runner.jig_environment(tmp_path, {"PATH": "/usr/bin"})
 
 
@@ -372,7 +379,9 @@ def test_external_launcher_status_fault_is_typed(
         _inject_launcher_status_fault(
             isolated, target, operation=operation, fault=fault
         )
-        with pytest.raises(jig_runner.JigRunnerError, match=r"external.*directory"):
+        with pytest.raises(
+            jig_runner.JigRunnerError, match=r"external.*directory"
+        ):
             _ = jig_runner.jig_environment(
                 tmp_path,
                 {jig_runner.EXTERNAL_TOOL_BIN_VARIABLE: str(external)},
@@ -399,14 +408,12 @@ def test_runner_keeps_exact_jig_command_and_status(
         **options: object,
     ) -> sp.CompletedProcess[str]:
         environment = cast("dict[str, str]", options["env"])
-        observed.append(
-            (
-                args,
-                options["cwd"],
-                environment["PATH"],
-                options["shell"],
-            )
-        )
+        observed.append((
+            args,
+            options["cwd"],
+            environment["PATH"],
+            options["shell"],
+        ))
         assert options["check"] is False
         return sp.CompletedProcess(args, exit_code)
 
@@ -475,7 +482,9 @@ def test_runner_rejects_foreign_command_before_comparison(
         if command == "foreign-string"
         else cast("str", cast("object", ForeignObject()))
     )
-    with pytest.raises(jig_runner.JigRunnerError, match="unsupported Jig command"):
+    with pytest.raises(
+        jig_runner.JigRunnerError, match="unsupported Jig command"
+    ):
         _ = jig_runner.run_jig(untrusted, root=tmp_path)
 
 
@@ -581,11 +590,15 @@ def test_runner_rejects_malformed_child_exit_status(
         "scripts.validate.jig_runner.shutil.which", _resolve_fixture_jig
     )
 
-    def execute(args: list[str], **_options: object) -> sp.CompletedProcess[str]:
+    def execute(
+        args: list[str], **_options: object
+    ) -> sp.CompletedProcess[str]:
         return sp.CompletedProcess(args, cast("int", invalid_status))
 
     monkeypatch.setattr("scripts.validate.jig_runner.sp.run", execute)
-    with pytest.raises(jig_runner.JigRunnerError, match="invalid process completion"):
+    with pytest.raises(
+        jig_runner.JigRunnerError, match="invalid process completion"
+    ):
         _ = jig_runner.run_jig("check", root=tmp_path)
 
 
@@ -605,7 +618,9 @@ def test_runner_rejects_foreign_child_completion(
         return result
 
     monkeypatch.setattr("scripts.validate.jig_runner.sp.run", execute)
-    with pytest.raises(jig_runner.JigRunnerError, match="invalid process completion"):
+    with pytest.raises(
+        jig_runner.JigRunnerError, match="invalid process completion"
+    ):
         _ = jig_runner.run_jig("check", root=tmp_path)
 
 
@@ -648,8 +663,12 @@ def test_runner_types_executable_discovery_faults(
     def fail_resolve(_name: str) -> None:
         raise fault
 
-    monkeypatch.setattr("scripts.validate.jig_runner.shutil.which", fail_resolve)
-    with pytest.raises(jig_runner.JigRunnerError, match="discovery failed") as caught:
+    monkeypatch.setattr(
+        "scripts.validate.jig_runner.shutil.which", fail_resolve
+    )
+    with pytest.raises(
+        jig_runner.JigRunnerError, match="discovery failed"
+    ) as caught:
         _ = jig_runner.run_jig("check")
     assert caught.value.__cause__ is fault
 
@@ -714,7 +733,9 @@ def test_runner_rejects_forged_uncaptured_process_evidence(
         def __str__(self) -> str:
             raise AssertionError("foreign output formatting executed")
 
-    def execute(args: list[str], **_options: object) -> sp.CompletedProcess[str]:
+    def execute(
+        args: list[str], **_options: object
+    ) -> sp.CompletedProcess[str]:
         receipt_args: object = args
         stdout: object = None
         stderr: object = None
@@ -742,7 +763,9 @@ def test_runner_rejects_forged_uncaptured_process_evidence(
         )
 
     monkeypatch.setattr(jig_runner.sp, "run", execute)
-    with pytest.raises(jig_runner.JigRunnerError, match="invalid process completion"):
+    with pytest.raises(
+        jig_runner.JigRunnerError, match="invalid process completion"
+    ):
         _ = jig_runner.run_jig("check", root=tmp_path)
 
 
@@ -792,7 +815,9 @@ def test_runner_rejects_non_native_executable_status(
 
         with monkeypatch.context() as isolated:
             isolated.setattr(Path, "lstat", forged_lstat)
-            with pytest.raises(jig_runner.JigRunnerError, match="missing executable"):
+            with pytest.raises(
+                jig_runner.JigRunnerError, match="missing executable"
+            ):
                 _ = jig_runner.jig_environment(tmp_path, {})
     else:
         native_access = os.access
@@ -802,12 +827,16 @@ def test_runner_rejects_non_native_executable_status(
 
         with monkeypatch.context() as isolated:
             isolated.setattr(os, "access", forged_access)
-            with pytest.raises(jig_runner.JigRunnerError, match="missing executable"):
+            with pytest.raises(
+                jig_runner.JigRunnerError, match="missing executable"
+            ):
                 _ = jig_runner.jig_environment(tmp_path, {})
 
 
 @pytest.mark.parametrize("external", [False, True])
-@pytest.mark.parametrize("mode", ["foreign", "boolean", "negative", "oversized"])
+@pytest.mark.parametrize(
+    "mode", ["foreign", "boolean", "negative", "oversized"]
+)
 def test_runner_rejects_invalid_native_file_mode_without_host_hooks(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -846,7 +875,10 @@ def test_runner_rejects_invalid_native_file_mode_without_host_hooks(
         status = native_lstat(path)
         if path == target:
             return os.stat_result(
-                cast("tuple[float, ...]", cast("object", (invalid, *tuple(status)[1:])))
+                cast(
+                    "tuple[float, ...]",
+                    cast("object", (invalid, *tuple(status)[1:])),
+                )
             )
         return status
 
@@ -922,7 +954,9 @@ def test_external_runner_rejects_non_native_directory_receipts(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "is_dir", forged_is_dir)
-        with pytest.raises(jig_runner.JigRunnerError, match="external.*directory"):
+        with pytest.raises(
+            jig_runner.JigRunnerError, match="external.*directory"
+        ):
             _ = jig_runner.jig_environment(
                 tmp_path,
                 {jig_runner.EXTERNAL_TOOL_BIN_VARIABLE: str(external)},
@@ -954,7 +988,9 @@ def test_external_runner_rejects_foreign_resolved_directory(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "resolve", forged_resolve)
-        with pytest.raises(jig_runner.JigRunnerError, match="external.*directory"):
+        with pytest.raises(
+            jig_runner.JigRunnerError, match="external.*directory"
+        ):
             _ = jig_runner.jig_environment(
                 tmp_path,
                 {jig_runner.EXTERNAL_TOOL_BIN_VARIABLE: str(external)},

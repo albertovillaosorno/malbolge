@@ -28,8 +28,8 @@
 
 from __future__ import annotations
 
-import subprocess  # synthetic receipts only.
 from pathlib import Path
+import subprocess  # synthetic receipts only.
 
 import pytest
 from scripts.bootstrap import python_validation

@@ -29,8 +29,8 @@
 from __future__ import annotations
 
 import os
-import tempfile
 from pathlib import Path
+import tempfile
 from typing import cast
 
 import pytest
@@ -62,7 +62,9 @@ def test_jig_source_rejects_masked_linked_parent(
         return native(path)
 
     monkeypatch.setattr(Path, "is_symlink", masked_symlink)
-    with pytest.raises(python_validation.ProvisionError, match="redirect|native"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="redirect|native"
+    ):
         _ = python_validation._read_jig_binary_source(  # pyright: ignore[reportPrivateUsage]
             alias / "tool.bin"
         )
@@ -94,7 +96,9 @@ def test_jig_source_rejects_foreign_leaf_metadata(
     def forged_status(path: Path) -> os.stat_result:
         observed = native(path)
         if path == source:
-            return cast("os.stat_result", cast("object", ForeignStatus(observed)))
+            return cast(
+                "os.stat_result", cast("object", ForeignStatus(observed))
+            )
         return observed
 
     monkeypatch.setattr(Path, "lstat", forged_status)
@@ -150,7 +154,9 @@ def test_jig_source_types_host_lstat_failure(
         return native(path)
 
     monkeypatch.setattr(Path, "lstat", denied_status)
-    with pytest.raises(python_validation.ProvisionError, match="inspect") as caught:
+    with pytest.raises(
+        python_validation.ProvisionError, match="inspect"
+    ) as caught:
         _ = python_validation._read_jig_binary_source(  # pyright: ignore[reportPrivateUsage]
             source
         )
@@ -169,7 +175,9 @@ def test_jig_alias_stage_rejects_foreign_ownership_receipt(
 
     def forged_status(path: Path) -> os.stat_result:
         if path == stage:
-            return cast("os.stat_result", cast("object", ForeignStatus(recorded)))
+            return cast(
+                "os.stat_result", cast("object", ForeignStatus(recorded))
+            )
         return native(path)
 
     monkeypatch.setattr(Path, "lstat", forged_status)
@@ -228,7 +236,9 @@ def test_jig_alias_swap_with_forged_stage_status_preserves_target(
         isolated.setattr(tempfile, "mkstemp", capture_mkstemp)
         isolated.setattr(os, "fchmod", swapping_chmod)
         isolated.setattr(Path, "lstat", spoofing_lstat)
-        with pytest.raises(python_validation.ProvisionError, match="temporary changed"):
+        with pytest.raises(
+            python_validation.ProvisionError, match="temporary changed"
+        ):
             python_validation._publish_jig_tool_alias(  # pyright: ignore[reportPrivateUsage]
                 target, BINARY, windows=False
             )
@@ -254,20 +264,26 @@ def test_jig_alias_temporary_rejects_foreign_status_receipt(
     def forged_fstat(fd: int) -> os.stat_result:
         observed = native_fstat(fd)
         if fd == descriptor and receipt in ("descriptor", "both"):
-            return cast("os.stat_result", cast("object", ForeignStatus(observed)))
+            return cast(
+                "os.stat_result", cast("object", ForeignStatus(observed))
+            )
         return observed
 
     def forged_lstat(path: Path) -> os.stat_result:
         observed = native_lstat(path)
         if path == temporary and receipt in ("path", "both"):
-            return cast("os.stat_result", cast("object", ForeignStatus(observed)))
+            return cast(
+                "os.stat_result", cast("object", ForeignStatus(observed))
+            )
         return observed
 
     try:
         with monkeypatch.context() as isolated:
             isolated.setattr(os, "fstat", forged_fstat)
             isolated.setattr(Path, "lstat", forged_lstat)
-            with pytest.raises(python_validation.ProvisionError, match="native"):
+            with pytest.raises(
+                python_validation.ProvisionError, match="native"
+            ):
                 _ = python_validation._admit_jig_alias_temporary(  # pyright: ignore[reportPrivateUsage]
                     descriptor, name, alias_root=tmp_path, prefix=".ruff."
                 )
@@ -369,7 +385,8 @@ def test_jig_alias_rejects_nonnative_temporary_handle_without_closing_it(
     monkeypatch.setattr(tempfile, "mkstemp", forged_mkstemp)
     monkeypatch.setattr(os, "close", watch_close)
     with pytest.raises(
-        python_validation.ProvisionError, match="Jig alias temporary.*descriptor"
+        python_validation.ProvisionError,
+        match="Jig alias temporary.*descriptor",
     ):
         python_validation._publish_jig_tool_alias(  # pyright: ignore[reportPrivateUsage]
             target, BINARY, windows=True
@@ -383,7 +400,9 @@ class _ForeignJigPayload(bytes):
     """A byte subclass is not an admitted immutable native alias payload."""
 
 
-@pytest.mark.parametrize("payload", [bytearray(BINARY), _ForeignJigPayload(BINARY)])
+@pytest.mark.parametrize(
+    "payload", [bytearray(BINARY), _ForeignJigPayload(BINARY)]
+)
 def test_jig_alias_rejects_nonnative_payload_before_staging(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -427,7 +446,9 @@ def test_jig_alias_rejects_oversized_payload_before_staging(
     assert list(alias_root.iterdir()) == []
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX directory descriptor race")
+@pytest.mark.skipif(
+    os.name != "posix", reason="POSIX directory descriptor race"
+)
 def test_jig_alias_rejects_symlinked_parent_swapped_after_stage_check(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -473,7 +494,9 @@ def test_jig_alias_rejects_symlinked_parent_swapped_after_stage_check(
     assert (retained / "ruff.bin").read_bytes() == owned
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX directory descriptor race")
+@pytest.mark.skipif(
+    os.name != "posix", reason="POSIX directory descriptor race"
+)
 def test_jig_alias_parent_swap_during_replace_preserves_foreign_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -551,7 +574,9 @@ def test_jig_alias_rejects_stage_exchanged_after_byte_verification(
             swapped = True
 
     monkeypatch.setattr(
-        python_validation, "_verify_jig_alias_stage_bytes", substitute_after_check
+        python_validation,
+        "_verify_jig_alias_stage_bytes",
+        substitute_after_check,
     )
     with pytest.raises(python_validation.ProvisionError, match="stage changed"):
         python_validation._publish_jig_tool_alias(  # pyright: ignore[reportPrivateUsage]
@@ -604,7 +629,9 @@ def test_jig_alias_rejects_published_mutation_during_final_stage_cleanup(
         return owned
 
     monkeypatch.setattr(
-        python_validation, "_jig_alias_stage_is_owned", mutate_after_verification
+        python_validation,
+        "_jig_alias_stage_is_owned",
+        mutate_after_verification,
     )
     with pytest.raises(python_validation.ProvisionError, match="Jig alias"):
         python_validation._publish_jig_tool_alias(  # pyright: ignore[reportPrivateUsage]

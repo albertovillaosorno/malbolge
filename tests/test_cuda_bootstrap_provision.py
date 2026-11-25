@@ -34,6 +34,8 @@
 
 from __future__ import annotations
 
+from compression import zstd
+from contextlib import contextmanager
 import ctypes
 import errno
 import hashlib
@@ -42,22 +44,26 @@ import io
 import json
 import lzma
 import os
+from pathlib import Path
 import shutil
 import sys
 import tarfile
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 import zipfile
 import zlib
-from contextlib import contextmanager
-from pathlib import Path
-from typing import TYPE_CHECKING, Self, cast, override
 
 import pytest
-from compression import zstd
-from scripts.bootstrap import cuda_validation, project
+from scripts.bootstrap import cuda_validation
+from scripts.bootstrap import project
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-    from typing import IO, BinaryIO
+    from collections.abc import Callable
+    from collections.abc import Iterator
+    from typing import BinaryIO
+    from typing import IO
 
 LINUX_PLATFORM = "linux-x86_64"
 FILE_REDIRECT = "file"

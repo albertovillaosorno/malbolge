@@ -31,11 +31,14 @@ from __future__ import annotations
 # ruff: file-ignore[private-member-access]
 # pyright: reportPrivateUsage=false
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import] - patched; no processes run.
-from typing import Never, cast, override
+from typing import Never
+from typing import cast
+from typing import override
 
 import pytest
 
-from scripts.validate import c_frontend_build_linux, tidy_build_linux
+from scripts.validate import c_frontend_build_linux
+from scripts.validate import tidy_build_linux
 
 NATIVE_DETAIL = "synthetic native build failure"
 FOREIGN_DETAIL = "ForeignNativeBuildError"
@@ -120,7 +123,9 @@ def test_frontend_tool_discovery_preserves_trusted_native_build_errors(
     def fail_tool_discovery() -> Never:
         raise fault
 
-    monkeypatch.setattr(tidy_build_linux, "linux_build_tools", fail_tool_discovery)
+    monkeypatch.setattr(
+        tidy_build_linux, "linux_build_tools", fail_tool_discovery
+    )
     with pytest.raises(
         c_frontend_build_linux.LinuxFrontendBuildError,
         match=r"native|Foreign",
@@ -171,7 +176,9 @@ def test_linux_native_builder_rejects_foreign_output_hooks(
             raise AssertionError("foreign Linux build output hook executed")
 
         def strip(self, *_args: object) -> str:
-            raise AssertionError("foreign Linux build output strip hook executed")
+            raise AssertionError(
+                "foreign Linux build output strip hook executed"
+            )
 
     completed = sp.CompletedProcess(
         args=["cmake", "--version"], returncode=0, stdout="ok", stderr=""

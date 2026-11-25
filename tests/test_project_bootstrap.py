@@ -34,41 +34,37 @@
 
 from __future__ import annotations
 
-import hashlib
-import io
-import json
-import os
-import stat
-import subprocess as sp
-import tarfile
-import tempfile
-import urllib.request
-import zipfile
 from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import replace
 from functools import partial
+import hashlib
+import io
+import json
+import os
 from pathlib import Path
-from typing import (
-    TYPE_CHECKING,
-    BinaryIO,
-    Never,
-    Self,
-    TextIO,
-    cast,
-    final,
-    override,
-)
+import stat
+import subprocess as sp
+import tarfile
+import tempfile
+import tomllib
+from typing import BinaryIO
+from typing import Never
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import TextIO
+from typing import cast
+from typing import final
+from typing import override
+import urllib.request
+import zipfile
 
 import pytest
-import tomllib
-from scripts.bootstrap import (
-    cuda_validation,
-    llvm_development_validation,
-    llvm_validation,
-    project,
-    python_validation,
-)
+from scripts.bootstrap import cuda_validation
+from scripts.bootstrap import llvm_development_validation
+from scripts.bootstrap import llvm_validation
+from scripts.bootstrap import project
+from scripts.bootstrap import python_validation
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -28,13 +28,15 @@
 from __future__ import annotations
 
 import io
-import sys
-# Directly exercises the validator's private subprocess admission functions.
+from pathlib import Path
 
+# Directly exercises the validator's private subprocess admission functions.
 # pyright: reportPrivateUsage=false
 import subprocess  # patched only; no processes run.
-from pathlib import Path
-from typing import Never, cast, override
+import sys
+from typing import Never
+from typing import cast
+from typing import override
 
 import pytest
 
@@ -66,7 +68,9 @@ def _execute_probe(probe: str, executable: Path) -> None:
     if probe == PROBE_VERSION:
         _ = validator._tool_version_output(executable, "Clang")
     elif probe == PROBE_REGISTRATION:
-        validator._require_plugin_registration(executable, Path("/synthetic/plugin"))
+        validator._require_plugin_registration(
+            executable, Path("/synthetic/plugin")
+        )
     else:
         _ = validator._run([str(executable), "--version"])
 
@@ -131,7 +135,11 @@ def test_manual_c_probe_timeout_stays_typed(
         raise AssertionError("foreign timeout formatter executed")
 
     timeout_type = (
-        type("ForeignTimeout", (subprocess.TimeoutExpired,), {"__str__": unsafe_str})
+        type(
+            "ForeignTimeout",
+            (subprocess.TimeoutExpired,),
+            {"__str__": unsafe_str},
+        )
         if hostile
         else subprocess.TimeoutExpired
     )
@@ -249,7 +257,9 @@ def test_manual_c_validator_rejects_forged_captured_output(
             stdout = b""
         elif receipt_kind == "missing_stderr":
             stderr = None
-        return subprocess.CompletedProcess(args, 0, stdout=stdout, stderr=stderr)
+        return subprocess.CompletedProcess(
+            args, 0, stdout=stdout, stderr=stderr
+        )
 
     monkeypatch.setattr(subprocess, "run", forged_run)
     with pytest.raises(validator.InputError, match="invalid.*process receipt"):
@@ -359,9 +369,13 @@ def test_manual_c_validator_native_process_receipts_keep_legacy_behavior(
     monkeypatch.setattr(subprocess, "run", native_run)
     executable = Path("/synthetic/clang")
     if probe == "version":
-        assert "version 22.1.8" in validator._tool_version_output(executable, "Clang")
+        assert "version 22.1.8" in validator._tool_version_output(
+            executable, "Clang"
+        )
     elif probe == "registration":
-        validator._require_plugin_registration(executable, Path("/synthetic/plugin"))
+        validator._require_plugin_registration(
+            executable, Path("/synthetic/plugin")
+        )
     else:
         assert validator._run([str(executable), "--version"]) == 7
 
@@ -373,7 +387,9 @@ def test_manual_c_validator_foreign_contract_failure_preserves_safe_cause(
 
     class ForeignContractFailure(ValueError):
         def __str__(self) -> str:
-            raise AssertionError("foreign canonical contract formatter executed")
+            raise AssertionError(
+                "foreign canonical contract formatter executed"
+            )
 
     fault = ForeignContractFailure("private manifest detail")
 
@@ -384,14 +400,17 @@ def test_manual_c_validator_foreign_contract_failure_preserves_safe_cause(
     monkeypatch.setattr(validator, "_require_llvm_version", lambda *_args: None)
     monkeypatch.setattr(validator, "_default_plugin", lambda *_args: None)
     monkeypatch.setattr(validator.c_abi, "canonical_projection", reject_abi)
-    with pytest.raises(validator.InputError, match="ForeignContractFailure") as caught:
+    with pytest.raises(
+        validator.InputError, match="ForeignContractFailure"
+    ) as caught:
         _ = validator._configuration(validator._Arguments())
     assert "private manifest detail" not in str(caught.value)
     assert caught.value.__cause__ is fault
 
 
 @pytest.mark.parametrize(
-    "boundary", ("required-tool", "default-host", "default-library", "default-plugin")
+    "boundary",
+    ("required-tool", "default-host", "default-library", "default-plugin"),
 )
 @pytest.mark.parametrize(
     "receipt_kind", ("missing", "falsey", "truthy", "text", "hostile")
@@ -409,7 +428,9 @@ def test_manual_c_tool_admission_requires_native_file_receipts(
     _ = library.write_text("plugin", encoding="utf-8")
     monkeypatch.setattr(validator, "PLUGIN_HOST", host)
     monkeypatch.setattr(validator, "PLUGIN_LIBRARY", library)
-    target = library if boundary in ("default-library", "default-plugin") else host
+    target = (
+        library if boundary in ("default-library", "default-plugin") else host
+    )
     native = Path.is_file
 
     class ForeignVerdict:
@@ -461,7 +482,14 @@ def test_manual_c_tool_admission_preserves_native_default_selection(
 
 @pytest.mark.parametrize(
     "boundary",
-    ("clang-tidy", "clang", "profile", "plugin", "default-host", "default-plugin"),
+    (
+        "clang-tidy",
+        "clang",
+        "profile",
+        "plugin",
+        "default-host",
+        "default-plugin",
+    ),
 )
 @pytest.mark.parametrize("receipt_kind", ("opaque", "text", "hostile"))
 def test_manual_c_tool_resolution_requires_native_path_receipts(

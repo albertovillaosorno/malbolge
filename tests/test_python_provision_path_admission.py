@@ -28,11 +28,11 @@
 
 from __future__ import annotations
 
-import os
-import venv
 from dataclasses import replace
+import os
 from pathlib import Path
 from typing import Never
+import venv
 
 import pytest
 from scripts.bootstrap import python_validation
@@ -148,7 +148,9 @@ def test_python_initialize_keeps_relative_checkout_identity(
         verified.append(layout.environment)
 
     monkeypatch.setattr(python_validation, "_check_host_python", lambda: None)
-    monkeypatch.setattr(python_validation, "_provision", change_during_provision)
+    monkeypatch.setattr(
+        python_validation, "_provision", change_during_provision
+    )
     monkeypatch.setattr(python_validation, "_verify", verify)
     monkeypatch.chdir(tmp_path)
     result = python_validation.initialize(Path("checkout"))
@@ -159,7 +161,12 @@ def test_python_initialize_keeps_relative_checkout_identity(
 
 @pytest.mark.parametrize(
     "mutation",
-    ["linked_interpreter", "hardlinked_interpreter", "new_interpreter", "linked_bin"],
+    [
+        "linked_interpreter",
+        "hardlinked_interpreter",
+        "new_interpreter",
+        "linked_bin",
+    ],
 )
 def test_python_provision_rechecks_interpreter_after_uv_callback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
@@ -198,7 +205,9 @@ def test_python_provision_rechecks_interpreter_after_uv_callback(
 
     monkeypatch.setattr(python_validation, "ensure_uv", mutate_during_uv)
     monkeypatch.setattr(python_validation, "_run", reject_pip)
-    with pytest.raises(python_validation.ProvisionError, match="interpreter|redirect"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="interpreter|redirect"
+    ):
         python_validation._provision(layout, root=root)  # pyright: ignore[reportPrivateUsage]
     assert pip_commands == []
     assert external_python.read_bytes() == PAYLOAD
@@ -233,7 +242,9 @@ def test_python_provision_rechecks_interpreter_between_pip_commands(
 
     monkeypatch.setattr(python_validation, "ensure_uv", _local_uv)
     monkeypatch.setattr(python_validation, "_run", sync_then_substitute)
-    with pytest.raises(python_validation.ProvisionError, match="interpreter|redirect"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="interpreter|redirect"
+    ):
         python_validation._provision(layout, root=root)  # pyright: ignore[reportPrivateUsage]
     assert len(pip_commands) == 1
     assert pip_commands[0][1:3] == ["pip", "sync"]
@@ -307,11 +318,14 @@ def test_python_provision_rechecks_after_pip_uninstall_before_launchers(
 
     monkeypatch.setattr(python_validation, "ensure_uv", _local_uv)
     monkeypatch.setattr(python_validation, "_run", change_after_uninstall)
-    monkeypatch.setattr(python_validation, "write_launchers", forbidden_launchers)
+    monkeypatch.setattr(
+        python_validation, "write_launchers", forbidden_launchers
+    )
     with pytest.raises(python_validation.ProvisionError, match="redirect"):
         python_validation._provision(layout, root=root)  # pyright: ignore[reportPrivateUsage]
     assert [command[1:3] for command in commands] == [
-        ["pip", "sync"], ["pip", "uninstall"]
+        ["pip", "sync"],
+        ["pip", "uninstall"],
     ]
     assert not launched
     assert foreign.read_bytes() == PAYLOAD
@@ -363,12 +377,16 @@ def test_python_provision_rechecks_interpreter_after_publication_callbacks(
     monkeypatch.setattr(python_validation, "ensure_uv", _local_uv)
     monkeypatch.setattr(python_validation, "_run", fake_command)
     monkeypatch.setattr(python_validation, "write_launchers", write_launchers)
-    monkeypatch.setattr(python_validation, "write_jig_tool_aliases", write_aliases)
+    monkeypatch.setattr(
+        python_validation, "write_jig_tool_aliases", write_aliases
+    )
     with pytest.raises(python_validation.ProvisionError, match="redirect"):
         python_validation._provision(  # pyright: ignore[reportPrivateUsage]
             layout, root=root
         )
-    expected = ["launchers"] if stage == "launchers" else ["launchers", "aliases"]
+    expected = (
+        ["launchers"] if stage == "launchers" else ["launchers", "aliases"]
+    )
     assert invocations == expected
     assert outside.read_bytes() == PAYLOAD
 
@@ -401,7 +419,9 @@ def test_python_provision_rejects_late_installed_interpreter_before_builder(
 
     monkeypatch.setattr(python_validation, "ensure_uv", late_link)
     monkeypatch.setattr(venv, "EnvBuilder", ForbiddenBuilder)
-    with pytest.raises(python_validation.ProvisionError, match="interpreter|redirect"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="interpreter|redirect"
+    ):
         python_validation._provision(layout, root=root)  # pyright: ignore[reportPrivateUsage]
     assert not builder_created
     assert foreign.read_bytes() == PAYLOAD
@@ -436,7 +456,9 @@ def test_python_provision_rejects_redirected_environment_before_pip(
         redirected = layout.environment.parent
         target = outside
     try:
-        _ = redirected.symlink_to(target, target_is_directory=link != "interpreter")
+        _ = redirected.symlink_to(
+            target, target_is_directory=link != "interpreter"
+        )
     except (OSError, NotImplementedError) as error:
         pytest.skip(f"symlink creation unsupported: {error}")
     commands = _prepare_provision_stub(monkeypatch, root)
@@ -446,7 +468,11 @@ def test_python_provision_rejects_redirected_environment_before_pip(
     assert (
         target / "bin" / "python"
         if link == "environment"
-        else (target / "3.14.7" / "bin" / "python" if link == "ancestor" else target)
+        else (
+            target / "3.14.7" / "bin" / "python"
+            if link == "ancestor"
+            else target
+        )
     ).read_bytes() == PAYLOAD
     assert redirected.is_symlink()
 
@@ -500,7 +526,9 @@ def test_python_provision_rejects_nondirectory_venv_before_pip(
     layout.environment.parent.mkdir(parents=True)
     _ = layout.environment.write_bytes(PAYLOAD)
     commands = _prepare_provision_stub(monkeypatch, root)
-    with pytest.raises(python_validation.ProvisionError, match="physical regular"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="physical regular"
+    ):
         python_validation._provision(layout, root=root)
     assert commands == []
     assert layout.environment.read_bytes() == PAYLOAD
@@ -553,7 +581,9 @@ def test_python_provision_rejects_builder_missing_interpreter_before_pip(
             layout.scripts.mkdir(parents=True)
 
     monkeypatch.setattr(venv, "EnvBuilder", IncompleteBuilder)
-    with pytest.raises(python_validation.ProvisionError, match="interpreter|missing"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="interpreter|missing"
+    ):
         python_validation._provision(layout, root=root)  # pyright: ignore[reportPrivateUsage]
     assert created == [layout.environment]
     assert not commands
@@ -582,7 +612,9 @@ def test_python_provision_rejects_linked_requirements_before_pip(
         pytest.skip(f"{link_kind} unavailable: {error}")
     monkeypatch.setattr(python_validation, "REQUIREMENTS", requirements)
     commands = _prepare_provision_stub(monkeypatch, root)
-    with pytest.raises(python_validation.ProvisionError, match="redirect|single-link"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="redirect|single-link"
+    ):
         python_validation._provision(layout, root=root)
     assert not commands
     assert foreign.read_text(encoding="utf-8") == "foreign-package==1.0\n"
@@ -645,7 +677,9 @@ def test_python_provision_rejects_requirements_mutation_during_pip_sync(
 
     monkeypatch.setattr(python_validation, "ensure_uv", _local_uv)
     monkeypatch.setattr(python_validation, "_run", sync_and_modify)
-    with pytest.raises(python_validation.ProvisionError, match="requirements changed"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="requirements changed"
+    ):
         python_validation._provision(layout, root=root)
     assert len(commands) == 1
     assert commands[0][1:3] == ["pip", "sync"]
@@ -698,7 +732,9 @@ def test_python_provision_rejects_layout_from_other_checkout_or_authority(
     layout.scripts.mkdir(parents=True)
     _ = layout.python.write_bytes(PAYLOAD)
     commands = _prepare_provision_stub(monkeypatch, root)
-    with pytest.raises(python_validation.ProvisionError, match="selected checkout"):
+    with pytest.raises(
+        python_validation.ProvisionError, match="selected checkout"
+    ):
         python_validation._provision(layout, root=root)
     assert commands == []
     assert layout.python.read_bytes() == PAYLOAD
