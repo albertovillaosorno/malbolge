@@ -34,13 +34,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import sys
-from dataclasses import dataclass
-from typing import Self, cast
+from typing import Self
+from typing import cast
 
-import pytest
 from accelerator.exact_primitives import AcceleratorCapability
+import pytest
 
 from benchmarks.accelerator import search_phase_profile as phase
 from benchmarks.accelerator import search_throughput as throughput
@@ -171,7 +172,7 @@ def test_search_report_rejects_forged_speedup_phases_and_device(
         if provider in ("writer", "joint"):
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
-            ValueError, match="search .* JSON writer differs from source"
+            ValueError, match=r"search .* JSON writer differs from source"
         ):
             _ = _run(kind)
         assert capsys.readouterr().out == ""
@@ -201,7 +202,7 @@ def test_search_report_rejects_partial_stdout_write(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
         with pytest.raises(
-            ValueError, match="search .* stdout write incomplete"
+            ValueError, match=r"search .* stdout write incomplete"
         ):
             _ = _run(kind)
     assert not output.flushed
@@ -227,7 +228,7 @@ def test_search_report_rejects_nonvoid_stdout_flush(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", BadFlush())
         with pytest.raises(
-            ValueError, match="search .* stdout flush incomplete"
+            ValueError, match=r"search .* stdout flush incomplete"
         ):
             _ = _run(kind)
 
@@ -295,7 +296,7 @@ def test_search_report_json_fault_preserves_cause(
         else:
             patch.setattr(json, "JSONEncoder", FailingEncoder)
         with pytest.raises(
-            ValueError, match="search .* JSON writer failed: RuntimeError"
+            ValueError, match=r"search .* JSON writer failed: RuntimeError"
         ) as caught:
             _ = _run(kind)
         assert caught.value.__cause__ is fault
@@ -362,7 +363,7 @@ def test_search_report_rejects_subclassed_integer_stdout_receipt(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
         with pytest.raises(
-            ValueError, match="search .* stdout write incomplete"
+            ValueError, match=r"search .* stdout write incomplete"
         ):
             _ = _run(kind)
     assert not output.flushed

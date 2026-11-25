@@ -34,22 +34,23 @@
 
 from __future__ import annotations
 
-import json
-import sys
 from array import array
 from dataclasses import replace
-from typing import Self, cast
+import json
+import sys
+from typing import Self
+from typing import cast
 
-import pytest
-from accelerator.classic_run import RunError, RunStatus
+from accelerator.classic_run import RunError
+from accelerator.classic_run import RunStatus
 from accelerator.classic_step import StepTermination
-from accelerator.cuda.classic_step import XLAT1, XLAT2
+from accelerator.cuda.classic_step import XLAT1
+from accelerator.cuda.classic_step import XLAT2
 from accelerator.exact_primitives import AcceleratorCapability
-from accelerator.profile_run import (
-    ProfileMemoryImage,
-    ProfileRunGeometry,
-    ProfileRunResult,
-)
+from accelerator.profile_run import ProfileMemoryImage
+from accelerator.profile_run import ProfileRunGeometry
+from accelerator.profile_run import ProfileRunResult
+import pytest
 
 from benchmarks.accelerator import profile_width_crazy_throughput as benchmark
 

@@ -39,9 +39,9 @@ import json
 import sys
 from typing import cast
 
-import pytest
 from accelerator.cuda.resident_kernel import ResidentCrazyGeometry
 from accelerator.exact_primitives import AcceleratorCapability
+import pytest
 
 from benchmarks.accelerator import (
     profile_width_crazy_geometry_throughput as geom,

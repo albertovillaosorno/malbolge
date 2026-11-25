@@ -34,15 +34,15 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import sys
-from dataclasses import dataclass
 from typing import cast
 
-import pytest
 from accelerator.cpu import CpuPreparedPrimitiveStats
 from accelerator.cuda import CudaPreparedPrimitiveStats
 from accelerator.exact_primitives import AcceleratorCapability
+import pytest
 
 from benchmarks.accelerator import search_prepared_phase_profile as phase
 from benchmarks.accelerator import search_prepared_throughput as throughput
@@ -201,7 +201,7 @@ def test_prepared_search_report_rejects_forged_speedups_and_proofs(
         if provider in ("writer", "joint"):
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
-            ValueError, match="prepared .* JSON writer differs from source"
+            ValueError, match=r"prepared .* JSON writer differs from source"
         ):
             _ = _run(kind)
         assert capsys.readouterr().out == ""
@@ -231,7 +231,7 @@ def test_prepared_search_report_rejects_nonexact_stdout_write(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
         with pytest.raises(
-            ValueError, match="prepared .* stdout write incomplete"
+            ValueError, match=r"prepared .* stdout write incomplete"
         ):
             _ = _run(kind)
     assert not output.flushed
@@ -257,7 +257,7 @@ def test_prepared_search_report_rejects_forged_flush_receipt(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", BadFlush())
         with pytest.raises(
-            ValueError, match="prepared .* stdout flush incomplete"
+            ValueError, match=r"prepared .* stdout flush incomplete"
         ):
             _ = _run(kind)
 
@@ -335,7 +335,7 @@ def test_prepared_search_report_json_fault_preserves_cause(
         else:
             patch.setattr(json, "JSONEncoder", FailingEncoder)
         with pytest.raises(
-            ValueError, match="prepared .* JSON writer failed: RuntimeError"
+            ValueError, match=r"prepared .* JSON writer failed: RuntimeError"
         ) as caught:
             _ = _run(kind)
         assert caught.value.__cause__ is fault
@@ -402,7 +402,7 @@ def test_prepared_search_report_rejects_subclassed_write_receipt(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
         with pytest.raises(
-            ValueError, match="prepared .* stdout write incomplete"
+            ValueError, match=r"prepared .* stdout write incomplete"
         ):
             _ = _run(kind)
     assert not output.flushed

@@ -36,10 +36,11 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Self, cast
+from typing import Self
+from typing import cast
 
-import pytest
 from accelerator.exact_primitives import AcceleratorCapability
+import pytest
 
 from benchmarks.accelerator import (
     classic_resident_session_throughput as classic,
@@ -147,7 +148,7 @@ def test_resident_session_report_rejects_forged_timings_and_device(
         if provider in ("writer", "joint"):
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
-            ValueError, match="resident .* JSON writer differs from source"
+            ValueError, match=r"resident .* JSON writer differs from source"
         ):
             _ = _run(kind)
         assert capsys.readouterr().out == ""
@@ -177,7 +178,7 @@ def test_resident_session_report_rejects_incomplete_stdout_write(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
         with pytest.raises(
-            ValueError, match="resident .* stdout write incomplete"
+            ValueError, match=r"resident .* stdout write incomplete"
         ):
             _ = _run(kind)
     assert not output.flushed
@@ -203,7 +204,7 @@ def test_resident_session_report_rejects_nonvoid_stdout_flush(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", BadFlush())
         with pytest.raises(
-            ValueError, match="resident .* stdout flush incomplete"
+            ValueError, match=r"resident .* stdout flush incomplete"
         ):
             _ = _run(kind)
 
@@ -263,7 +264,7 @@ def test_resident_session_report_json_fault_preserves_cause(
         else:
             patch.setattr(json, "JSONEncoder", FailingEncoder)
         with pytest.raises(
-            ValueError, match="resident .* JSON writer failed: RuntimeError"
+            ValueError, match=r"resident .* JSON writer failed: RuntimeError"
         ) as caught:
             _ = _run(kind)
         assert caught.value.__cause__ is fault
@@ -330,7 +331,7 @@ def test_resident_session_report_rejects_foreign_integer_receipt(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
         with pytest.raises(
-            ValueError, match="resident .* stdout write incomplete"
+            ValueError, match=r"resident .* stdout write incomplete"
         ):
             _ = _run(kind)
     assert not output.flushed

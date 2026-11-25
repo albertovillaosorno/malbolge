@@ -38,9 +38,9 @@ import json
 import sys
 from typing import cast
 
-import pytest
 from accelerator.classic_run import STATE_WORDS
 from accelerator.cuda.profile_run import cuda_profile_resident_footprint
+import pytest
 
 from benchmarks.accelerator import profile_width_crazy_geometry_resources as res
 from benchmarks.accelerator import (

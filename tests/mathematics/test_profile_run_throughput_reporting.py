@@ -34,13 +34,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import sys
-from dataclasses import dataclass
-from typing import Self, cast
+from typing import Self
+from typing import cast
 
-import pytest
 from accelerator.exact_primitives import AcceleratorCapability
+import pytest
 
 from benchmarks.accelerator import profile_run_throughput as run
 from benchmarks.accelerator import profile_workload as workload

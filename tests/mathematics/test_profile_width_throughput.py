@@ -36,12 +36,14 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Self, cast
+from typing import Self
+from typing import cast
 
-import pytest
 from accelerator.cuda.classic_step import XLAT1
 from accelerator.exact_primitives import AcceleratorCapability
-from accelerator.profile_run import ProfileMemoryImage, ProfileRunGeometry
+from accelerator.profile_run import ProfileMemoryImage
+from accelerator.profile_run import ProfileRunGeometry
+import pytest
 
 from benchmarks.accelerator import profile_width_throughput as benchmark
 from scripts.validate import target_profile
