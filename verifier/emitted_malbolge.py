@@ -533,9 +533,7 @@ class BoundedWorklistTerminalStateSourceMap:
     """Status-labeled source endpoints for all exact explored terminals."""
 
     status: str
-    state_source_contexts: tuple[
-        BoundedWorklistTerminalStateSourceContext, ...
-    ]
+    state_source_contexts: tuple[BoundedWorklistTerminalStateSourceContext, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -640,9 +638,9 @@ class StaticImageReport:
     bounded_worklist_initial_encryption_input_observation_source_contexts: (
         tuple[BoundedWorklistInitialValueObservationSourceContext, ...]
     )
-    bounded_worklist_changed_encryption_input_value_source_map: (
-        tuple[BoundedWorklistValueSourceContext, ...]
-    )
+    bounded_worklist_changed_encryption_input_value_source_map: tuple[
+        BoundedWorklistValueSourceContext, ...
+    ]
     bounded_worklist_changed_encryption_input_observation_source_contexts: (
         tuple[
             BoundedWorklistChangedEncryptionInputObservationSourceContext, ...
@@ -801,11 +799,7 @@ def _transition_limit(value: object) -> int:
 def _worklist_state_limit(value: object) -> int | None:
     if value is None:
         return None
-    if (
-        type(value) is not int
-        or value < 1
-        or value > _MAX_WORKLIST_STATE_LIMIT
-    ):
+    if type(value) is not int or value < 1 or value > _MAX_WORKLIST_STATE_LIMIT:
         message = (
             "worklist state limit must be an exact integer from 1 through "
             f"{_MAX_WORKLIST_STATE_LIMIT}"
@@ -999,9 +993,7 @@ def _analyze_admitted_cells(
         continuations = ()
         exact_cycle = None
     elif continuation_limit == 0:
-        state_snapshots = (
-            prefix_transfer.StateSnapshot(1, 0, 0, 0, ()),
-        )
+        state_snapshots = (prefix_transfer.StateSnapshot(1, 0, 0, 0, ()),)
         continuations = ()
         exact_cycle = None
     else:
@@ -1401,9 +1393,10 @@ def _entry_accesses(
     if transition.decoded_byte in _DATA_READING_INSTRUCTIONS:
         accesses.append((_ACCESS_DATA_READ, transition.data_address))
     if transition.planned_data_write_address is not None:
-        accesses.append(
-            (_ACCESS_DATA_WRITE, transition.planned_data_write_address)
-        )
+        accesses.append((
+            _ACCESS_DATA_WRITE,
+            transition.planned_data_write_address,
+        ))
     if transition.encryption_address is not None:
         accesses.append((_ACCESS_ENCRYPTION, transition.encryption_address))
     return tuple(accesses)
@@ -1418,9 +1411,10 @@ def _prefix_accesses(
     if transition.decoded_byte in _DATA_READING_INSTRUCTIONS:
         accesses.append((_ACCESS_DATA_READ, transition.data_address))
     if transition.planned_data_write_address is not None:
-        accesses.append(
-            (_ACCESS_DATA_WRITE, transition.planned_data_write_address)
-        )
+        accesses.append((
+            _ACCESS_DATA_WRITE,
+            transition.planned_data_write_address,
+        ))
     if transition.encryption_address is not None:
         accesses.append((_ACCESS_ENCRYPTION, transition.encryption_address))
     return tuple(accesses)
@@ -2603,8 +2597,7 @@ def analyze_source(
                 ()
                 if worklist is None
                 else (
-                    worklist
-                    .explored_initial_value_encryption_input_observations
+                    worklist.explored_initial_value_encryption_input_observations
                 ),
                 prefix.cells,
             )
@@ -2858,8 +2851,7 @@ def analyze_source(
             if worklist is None
             else _worklist_cycle_component_source_maps(
                 worklist.known_graph_cyclic_components,
-                worklist.
-                known_graph_cyclic_component_minimum_entry_path_state_counts,
+                worklist.known_graph_cyclic_component_minimum_entry_path_state_counts,
                 prefix.cells,
             )
             or ()
@@ -2869,8 +2861,7 @@ def analyze_source(
             if worklist is None
             else _worklist_cycle_component_source_maps(
                 worklist.closed_recurrent_components,
-                worklist.
-                closed_recurrent_component_minimum_entry_path_state_counts,
+                worklist.closed_recurrent_component_minimum_entry_path_state_counts,
                 prefix.cells,
             )
         ),
@@ -2948,6 +2939,9 @@ def render_report(report: StaticImageReport) -> str:
     Returns:
         Canonical single-line JSON with one trailing newline.
 
+    Raises:
+        ValueError: A serializer fails or disagrees with the source.
+
     """
     document = asdict(report)
     try:
@@ -2958,7 +2952,9 @@ def render_report(report: StaticImageReport) -> str:
         ).encode(document)
         observed = json.dumps(document, sort_keys=True, separators=(",", ":"))
     except Exception as error:
-        message = f"static analyzer JSON serializer failed: {type(error).__name__}"
+        message = (
+            f"static analyzer JSON serializer failed: {type(error).__name__}"
+        )
         raise ValueError(message) from error
     if type(observed) is not str or observed != source_text:
         message = "static analyzer JSON serializer disagrees with source"
@@ -2990,9 +2986,8 @@ def _bounded_prefix_accepted(report: StaticImageReport) -> bool:
     entry = report.entry_transition
     if not report.admitted_initial_image or entry is None or not entry.accepted:
         return False
-    if (
-        report.bounded_exact_cycle is not None
-        or not _bounded_worklist_accepted(report)
+    if report.bounded_exact_cycle is not None or not _bounded_worklist_accepted(
+        report
     ):
         return False
     return (
