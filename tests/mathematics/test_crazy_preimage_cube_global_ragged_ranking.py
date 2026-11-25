@@ -210,10 +210,12 @@ def _s4_count(ambiguity: int) -> int:
         _fixed_count((1,) * 2 + (2,) + (4,) * 3, ambiguity),
     )
     weights = (1, 6, 3, 8, 6)
-    return sum(
-        weight * value
-        for weight, value in zip(weights, fixed, strict=True)
-    ) // 24
+    return (
+        sum(
+            weight * value for weight, value in zip(weights, fixed, strict=True)
+        )
+        // 24
+    )
 
 
 def test_generic_ragged_rank_exhausts_synthetic_small_domains() -> None:

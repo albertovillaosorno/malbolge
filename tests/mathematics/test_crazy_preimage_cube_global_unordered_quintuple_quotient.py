@@ -242,7 +242,8 @@ def test_global_unordered_quintuple_quotient_has_exact_closed_count() -> None:
             _RAW_GLOBAL_LOCAL_MASS,
             trit_count,
         )
-    assert _closed_global_fixed_counts(
-        _MAXIMUM_TRITS
-    ) == _WIDTH_FOURTEEN_FIXED_COUNTS
+    assert (
+        _closed_global_fixed_counts(_MAXIMUM_TRITS)
+        == _WIDTH_FOURTEEN_FIXED_COUNTS
+    )
     assert _closed_global_count(_MAXIMUM_TRITS) == _WIDTH_FOURTEEN_COUNT

@@ -66,8 +66,7 @@ def _local_block_size(residual: int) -> int:
 
 def _local_prefix(dimension: int, n00: int) -> int:
     return sum(
-        _local_block_size(dimension - earlier_n00)
-        for earlier_n00 in range(n00)
+        _local_block_size(dimension - earlier_n00) for earlier_n00 in range(n00)
     )
 
 
@@ -78,10 +77,7 @@ def _local_rank(counts: tuple[int, int, int, int]) -> int | None:
     dimension = sum(counts)
     residual = dimension - n00
     return (
-        _local_prefix(dimension, n00)
-        + n01 * (residual - n01 + 2)
-        + n10
-        - n01
+        _local_prefix(dimension, n00) + n01 * (residual - n01 + 2) + n10 - n01
     )
 
 

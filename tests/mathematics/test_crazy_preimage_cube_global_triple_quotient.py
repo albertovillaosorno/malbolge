@@ -144,9 +144,9 @@ def test_small_widths_match_independent_fixed_pair_enumeration() -> None:
 def test_global_ordered_triple_quotient_has_exact_closed_count() -> None:
     """Ambiguity-class summation equals the closed triple-quotient count."""
     for trit_count in range(1, _MAXIMUM_TRITS + 1):
-        assert _direct_canonical_count(
+        assert _direct_canonical_count(trit_count) == _closed_canonical_count(
             trit_count
-        ) == _closed_canonical_count(trit_count)
+        )
         raw = sum(
             _fixed_pair_class_count(trit_count, dimension)
             * _integer_power(_TRIPLE_PATTERN_COUNT, dimension)

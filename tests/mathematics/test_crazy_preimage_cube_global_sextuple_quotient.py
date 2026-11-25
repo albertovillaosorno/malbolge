@@ -274,12 +274,14 @@ def test_global_sextuple_quotients_have_exact_closed_counts() -> None:
         assert ordered == _closed_ordered_count(trit_count)
         assert unordered == _closed_unordered_count(trit_count)
         assert unordered <= ordered <= raw
-    assert _closed_ordered_count(
-        _MAXIMUM_TRITS
-    ) == _WIDTH_FOURTEEN_ORDERED_COUNT
-    assert _closed_unordered_count(
-        _MAXIMUM_TRITS
-    ) == _WIDTH_FOURTEEN_UNORDERED_COUNT
-    assert _closed_global_fixed_counts(
-        _MAXIMUM_TRITS
-    ) == _WIDTH_FOURTEEN_FIXED_COUNTS
+    assert (
+        _closed_ordered_count(_MAXIMUM_TRITS) == _WIDTH_FOURTEEN_ORDERED_COUNT
+    )
+    assert (
+        _closed_unordered_count(_MAXIMUM_TRITS)
+        == _WIDTH_FOURTEEN_UNORDERED_COUNT
+    )
+    assert (
+        _closed_global_fixed_counts(_MAXIMUM_TRITS)
+        == _WIDTH_FOURTEEN_FIXED_COUNTS
+    )

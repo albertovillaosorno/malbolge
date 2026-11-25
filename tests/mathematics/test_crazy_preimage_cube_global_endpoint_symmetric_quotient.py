@@ -128,19 +128,15 @@ def _closed_swap_fixed_count(trit_count: int) -> int:
         _integer_power(7, trit_count + 1)
         + _integer_power(3, trit_count)
         + 20 * trit_count * _integer_power(7, trit_count - 1)
-        + 8
-        * trit_count
-        * (trit_count - 1)
-        * _integer_power(7, trit_count - 2)
+        + 8 * trit_count * (trit_count - 1) * _integer_power(7, trit_count - 2)
     )
     assert numerator % 8 == 0
     return numerator // 8
 
 
 def _closed_endpoint_count(trit_count: int) -> int:
-    total = (
-        _closed_ordered_count(trit_count)
-        + _closed_swap_fixed_count(trit_count)
+    total = _closed_ordered_count(trit_count) + _closed_swap_fixed_count(
+        trit_count
     )
     assert total % 2 == 0
     return total // 2

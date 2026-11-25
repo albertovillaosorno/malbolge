@@ -151,8 +151,7 @@ def _inverse_linear_power(
     degree: int,
 ) -> list[int]:
     return [
-        comb(index + exponent - 1, exponent - 1)
-        * _integer_power(scale, index)
+        comb(index + exponent - 1, exponent - 1) * _integer_power(scale, index)
         for index in range(degree + 1)
     ]
 
@@ -232,9 +231,9 @@ def test_small_widths_match_independent_fixed_pair_enumeration() -> None:
 def test_global_unordered_triple_quotient_has_exact_closed_count() -> None:
     """Burnside sums equal independent transformed generating functions."""
     for trit_count in range(1, _MAXIMUM_TRITS + 1):
-        assert _direct_global_count(
+        assert _direct_global_count(trit_count) == _closed_global_count(
             trit_count
-        ) == _closed_global_count(trit_count)
+        )
         assert _closed_global_count(trit_count) <= _integer_power(
             _RAW_GLOBAL_LOCAL_MASS,
             trit_count,
