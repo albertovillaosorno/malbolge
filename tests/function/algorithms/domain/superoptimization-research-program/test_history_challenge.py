@@ -32,12 +32,13 @@
 
 """Exact evidence for the frozen history-residue challenge corpus."""
 
+from hashlib import sha256
 import importlib.util
 import json
-import sys
-from hashlib import sha256
 from pathlib import Path
-from typing import Protocol, cast
+import sys
+from typing import Protocol
+from typing import cast
 
 import pytest
 

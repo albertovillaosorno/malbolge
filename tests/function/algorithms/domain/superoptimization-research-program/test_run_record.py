@@ -34,14 +34,16 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from dataclasses import replace
 import importlib.util
 import json
-import sys
-from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
-
+import sys
 import tomllib
+from typing import Protocol
+from typing import TYPE_CHECKING
+from typing import cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -69,9 +71,7 @@ _EVALUATIONS = 10_000
 _WALL_NANOSECONDS = 60_000_000_000
 _CANDIDATE_COUNT = 8_836
 _COMMIT = "a" * 40
-_WORKLOAD = (
-    "eb739238b375fde435e3948896f385e6be9ab5002078b242c2826153ce1810fc"
-)
+_WORKLOAD = "eb739238b375fde435e3948896f385e6be9ab5002078b242c2826153ce1810fc"
 _OTHER_WORKLOAD = "b" * 64
 _RAW_OUTPUT = "algorithms/superoptimization-research-program/out/run.json"
 _ENUMERATION_ID = "deterministic-enumeration-v1"
@@ -374,7 +374,9 @@ def test_run_record_rejects_forged_toml_budget(
 
     monkeypatch.setattr(tomllib, "loads", changed_budget)
     result = replace(_result(), evaluation_budget=_EVALUATIONS + 1)
-    with pytest.raises(_RUN_RECORD_MODULE.RunRecordError, match="parser.*source"):
+    with pytest.raises(
+        _RUN_RECORD_MODULE.RunRecordError, match="parser.*source"
+    ):
         _ = _RUN_RECORD_MODULE.render_run_manifest(
             _PLAN.read_text(encoding="utf-8"), _provenance(), result
         )
@@ -394,7 +396,9 @@ def test_run_record_rejects_forged_toml_measurement_repetitions(
 
     monkeypatch.setattr(tomllib, "loads", changed_repetitions)
     series = replace(_series(), repetitions=(_result(),) * (_REPETITIONS + 1))
-    with pytest.raises(_RUN_RECORD_MODULE.RunRecordError, match="parser.*source"):
+    with pytest.raises(
+        _RUN_RECORD_MODULE.RunRecordError, match="parser.*source"
+    ):
         _ = _RUN_RECORD_MODULE.render_measurement_run_manifest(
             _PLAN.read_text(encoding="utf-8"), _provenance(), series
         )
@@ -408,7 +412,9 @@ def test_run_record_rejects_forged_invalid_toml_source(
     valid = _PLAN.read_text(encoding="utf-8")
     forged = cast("dict[str, object]", original_loads(valid))
     monkeypatch.setattr(tomllib, "loads", lambda _text: forged)
-    with pytest.raises(_RUN_RECORD_MODULE.RunRecordError, match="invalid.*TOML"):
+    with pytest.raises(
+        _RUN_RECORD_MODULE.RunRecordError, match="invalid.*TOML"
+    ):
         _ = _RUN_RECORD_MODULE.render_run_manifest(
             valid + "\n[invalid\n", _provenance(), _result()
         )
@@ -436,7 +442,9 @@ def test_run_record_rejects_foreign_toml_budget_table(
         return parsed
 
     monkeypatch.setattr(tomllib, "loads", foreign_budget)
-    with pytest.raises(_RUN_RECORD_MODULE.RunRecordError, match="parser.*source"):
+    with pytest.raises(
+        _RUN_RECORD_MODULE.RunRecordError, match="parser.*source"
+    ):
         _ = _RUN_RECORD_MODULE.render_run_manifest(
             _PLAN.read_text(encoding="utf-8"), _provenance(), _result()
         )
@@ -454,7 +462,9 @@ def test_run_record_accepts_equivalent_public_toml_decoder(
     assert 'record_kind = "run"' in rendered
 
 
-@pytest.mark.parametrize("error_type", [RuntimeError, AttributeError, OverflowError])
+@pytest.mark.parametrize(
+    "error_type", [RuntimeError, AttributeError, OverflowError]
+)
 def test_run_record_contains_public_toml_provider_failure(
     monkeypatch: pytest.MonkeyPatch,
     error_type: type[Exception],
@@ -544,6 +554,7 @@ def test_run_record_rejects_non_string_json_writer_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A foreign public writer result cannot escape via TOML formatting."""
+
     def foreign_writer(*_args: object, **_kwargs: object) -> object:
         return object()
 

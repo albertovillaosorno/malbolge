@@ -32,14 +32,14 @@
 
 """Exhaustive runner evidence for exact repeated-batch verified-result reuse."""
 
-import json
 from hashlib import sha256
+import json
 from types import SimpleNamespace
 from typing import cast
 
-import pytest
 from algorithms.superoptimization import challenge
 from algorithms.superoptimization import verified_block_reuse_runner as runner
+import pytest
 
 _REQUESTS = 17_672
 _UNIQUE = 8_836
@@ -70,8 +70,7 @@ def test_verified_block_reuse_halves_calls_without_map_drift() -> None:
     assert result.reused.best_verified_quality == _BEST
     assert result.baseline.quality_map == result.reused.quality_map
     assert (
-        result.baseline.quality_map_sha256
-        == result.reused.quality_map_sha256
+        result.baseline.quality_map_sha256 == result.reused.quality_map_sha256
     )
 
 
@@ -110,6 +109,7 @@ def test_reuse_comparison_rejects_stateful_second_pass_drift() -> None:
 @pytest.mark.parametrize("malformed", [-1, True, "1"])
 def test_reuse_runner_rejects_malformed_quality(malformed: object) -> None:
     """Cache storage cannot admit malformed verifier quality values."""
+
     def verifier(candidate: int) -> int | None:
         _ = candidate
         return cast("int | None", malformed)
@@ -135,11 +135,14 @@ def test_reuse_workload_rejects_forged_json_source_identity(
         "request_encoding": "two-complete-lexicographic-passes-v1",
     }
     original_text = json.dumps(
-        original_document, sort_keys=True, separators=(",", ":"),
+        original_document,
+        sort_keys=True,
+        separators=(",", ":"),
     )
-    assert runner.WORKLOAD_SHA256 == sha256(
-        original_text.encode("utf-8")
-    ).hexdigest()
+    assert (
+        runner.WORKLOAD_SHA256
+        == sha256(original_text.encode("utf-8")).hexdigest()
+    )
 
     class ForgedEncoder:
         def __init__(self, **_kwargs: object) -> None:
@@ -156,14 +159,20 @@ def test_reuse_workload_rejects_forged_json_source_identity(
 
     with monkeypatch.context() as patch:
         patch.setattr(
-            challenge, "CLASSIC_BLOCK_SEARCH_CANDIDATE_COUNT", original_count + 1
+            challenge,
+            "CLASSIC_BLOCK_SEARCH_CANDIDATE_COUNT",
+            original_count + 1,
         )
         selected_writer = (
             forged_encoder_writer if provider == "encoder" else forged_writer
         )
         patch.setattr(
-            runner, "json", SimpleNamespace(
-                JSONEncoder=ForgedEncoder if provider != "writer" else json.JSONEncoder,
+            runner,
+            "json",
+            SimpleNamespace(
+                JSONEncoder=ForgedEncoder
+                if provider != "writer"
+                else json.JSONEncoder,
                 dumps=selected_writer,
             ),
         )
