@@ -395,7 +395,7 @@ def test_cuda_manifest_decoder_cannot_forge_package_digest(
     monkeypatch: pytest.MonkeyPatch,
     entrypoint: str,
 ) -> None:
-    """A substituted JSON loader cannot pair forged packages with real hashes."""
+    """A replaced JSON loader cannot pair forged packages with real hashes."""
     manifest = _manifest(tmp_path, _payload())
     observed = cast("dict[str, object]", json.loads(manifest.read_text()))
     package = cast(
@@ -429,7 +429,7 @@ def test_cuda_manifest_decoder_rejects_self_restoring_forgery(
     monkeypatch: pytest.MonkeyPatch,
     entrypoint: str,
 ) -> None:
-    """A replaced decoder may not restore itself mid-call to conceal a digest."""
+    """A decoder cannot restore itself mid-call to conceal a digest."""
     manifest = _manifest(tmp_path, _payload())
     native = json.loads
     forged = cast("dict[str, object]", native(manifest.read_text()))
@@ -588,7 +588,7 @@ def test_cuda_manifest_decoder_rejects_foreign_nested_key_without_equality(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A colliding foreign key cannot run equality during source verification."""
+    """A colliding foreign key cannot invoke equality during verification."""
 
     class ForeignKey(str):
         @override
@@ -664,7 +664,7 @@ def test_cuda_provision_manifest_rejects_host_dependent_paths(
 def test_cuda_manifest_rejects_windows_reserved_path_components(
     tmp_path: Path, field: str, value: str
 ) -> None:
-    """A tracked manifest may not target Windows devices or alternate streams."""
+    """A manifest may not target Windows devices or alternate streams."""
     manifest = _manifest(tmp_path, _payload())
     document = cast("dict[str, object]", json.loads(manifest.read_text()))
     if field == "relative_path":
@@ -804,7 +804,7 @@ def test_cuda_download_types_network_host_failures(
 def test_cuda_download_normalizes_incomplete_http_response(
     monkeypatch: pytest.MonkeyPatch, phase: str
 ) -> None:
-    """A truncated HTTP body is a typed provisioning failure, not a host leak."""
+    """Truncated HTTP bodies raise typed provisioning errors, not host leaks."""
     failure = http.client.IncompleteRead(b"partial", 8)
     response = _NetworkResponse(failure)
     url = cuda_validation.NVIDIA_CUDA_REDIST_BASE + PACKAGE_PATH
@@ -1200,7 +1200,7 @@ def test_tar_extraction_rejects_parent_escape(tmp_path: Path) -> None:
 def test_cuda_failed_direct_extract_cleans_package_stage_for_retry(
     tmp_path: Path, archive_format: str
 ) -> None:
-    """A rejected archive must not block a later valid package with the same name."""
+    """A rejected archive cannot block a valid retry under the same name."""
     if archive_format == "zip":
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, mode="w") as archive:
@@ -1291,7 +1291,7 @@ def test_tar_extraction_rejects_invalid_hardlink_target(
     link_target: str,
     error_match: str,
 ) -> None:
-    """Hardlink references need contained target names and resolvable content."""
+    """Hardlinks require contained targets and resolvable content."""
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w:xz") as archive:
         member = tarfile.TarInfo(f"{ARCHIVE_ROOT}/lib64/alias.so")
@@ -1342,7 +1342,7 @@ def test_cuda_tar_hardlink_chain_does_not_lookup_each_member_again(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Archive-local chain resolution must not repeatedly search the TAR index."""
+    """Archive hardlink chains cannot repeatedly search the TAR index."""
     output = io.BytesIO()
     chain_length = 200
     with tarfile.open(fileobj=output, mode="w:xz") as archive:
@@ -1617,7 +1617,7 @@ def test_cuda_never_publishes_swapped_staging_toolkit(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A foreign root inserted after marker staging cannot become the toolkit."""
+    """A root inserted after marker staging cannot become the toolkit."""
     payload = _payload()
     manifest_path = _manifest(tmp_path, payload)
     staging = tmp_path / ".temp" / f"cuda-provision-{LINUX_PLATFORM}"
@@ -2358,7 +2358,7 @@ def test_cuda_provision_types_directory_creation_host_fault(
     monkeypatch: pytest.MonkeyPatch,
     phase: str,
 ) -> None:
-    """Provisioning reports typed directory-creation faults without host text."""
+    """Provisioning types directory creation faults without host text."""
     payload = _payload()
     manifest = _manifest(tmp_path, payload)
     staging = tmp_path / f".temp/cuda-provision-{LINUX_PLATFORM}"
@@ -2458,7 +2458,7 @@ def test_cuda_source_fdopen_fault_closes_owned_descriptor(
     source_kind: str,
     fault_type: type[Exception],
 ) -> None:
-    """A stream-wrapper fault closes authority and completion-marker descriptors."""
+    """Stream-wrapper faults close source and completion-marker descriptors."""
     payload = _payload()
     manifest = _manifest(tmp_path, payload)
     source = manifest
@@ -2741,7 +2741,7 @@ def test_cuda_zip_rejects_cross_platform_path_aliases(
 def test_cuda_zip_rejects_special_or_conflicting_member_types(
     tmp_path: Path, create_system: int, external_attr: int, name_suffix: str
 ) -> None:
-    """Metadata-signaled links, devices or fake directories fail before writes."""
+    """Metadata-signaled links, devices or fake directories fail prewrite."""
     payload_stream = io.BytesIO()
     entry = zipfile.ZipInfo(f"{ARCHIVE_ROOT}/lib64/{name_suffix}")
     entry.create_system = create_system
@@ -3074,7 +3074,7 @@ def test_cuda_publication_rejects_false_full_write_with_corrupt_bytes(
 def test_cuda_cleanup_cannot_certify_mutated_published_toolkit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
-    """Cleanup after rename must not leave a trusted marker on changed content."""
+    """Cleanup after rename cannot certify mutated toolkit content."""
     payload = _payload()
     manifest = _manifest(tmp_path, payload)
     destination = tmp_path / TOOLKIT_ROOT
@@ -3376,7 +3376,7 @@ def test_cuda_publication_rejects_staged_mutation_during_destination_preparation
 def test_cuda_publication_rejects_staged_mutation_during_source_parent_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
-    """The final source-parent open cannot silently replace verified contents."""
+    """The final source-parent open cannot replace verified contents."""
     payload = _payload()
     manifest = _manifest(tmp_path, payload)
     staged_toolkit = tmp_path / f".temp/cuda-provision-{LINUX_PLATFORM}/toolkit"
@@ -3442,7 +3442,7 @@ def _tar_symlink_payload() -> bytes:
 
 
 def test_cuda_tar_preserves_contained_symlink(tmp_path: Path) -> None:
-    """A legitimate archive symlink stays relative and resolves within the kit."""
+    """An archive symlink stays relative and resolves within the kit."""
     payload = _tar_symlink_payload()
     manifest = _manifest(tmp_path, payload)
     toolkit = cuda_validation.provision_cuda_manifest(
@@ -3520,7 +3520,7 @@ def test_provision_rejects_package_owned_completion_marker(
     tmp_path: Path,
     marker_kind: str,
 ) -> None:
-    """Archive-supplied marker leaves must not authorize or redirect publication."""
+    """Archive-owned markers cannot authorize or redirect publication."""
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w:xz") as archive:
         for name, content in (
@@ -3936,7 +3936,7 @@ def test_cuda_authority_rejects_non_file_stream_without_descriptor_leak(
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
 ) -> None:
-    """Invalid stream wrappers cannot orphan the manifest's opened descriptor."""
+    """Invalid stream wrappers cannot orphan the manifest descriptor."""
     source = _manifest(tmp_path, _payload())
     native_open = os.open
     opened_descriptors: list[int] = []
@@ -3991,7 +3991,7 @@ def test_cuda_source_rejects_foreign_stream_read_bytes(
     source_kind: str,
     value_kind: str,
 ) -> None:
-    """Named marker and manifest authority require exact immutable read bytes."""
+    """Named marker and manifest authority require exact immutable bytes."""
     payload = _payload()
     source = _manifest(tmp_path, payload)
     manifest = cuda_validation.load_cuda_provision_manifest(
@@ -4052,7 +4052,7 @@ def test_cuda_source_read_types_host_faults(
     source_kind: str,
     fault_type: type[Exception],
 ) -> None:
-    """A host read exception preserves its cause and closes the source handle."""
+    """Host read faults preserve their cause and close the source handle."""
     payload = _payload()
     source = _manifest(tmp_path, payload)
     if source_kind == "marker":
@@ -4797,7 +4797,7 @@ def test_cuda_publication_rejects_false_successful_rename(
 def test_cuda_publication_does_not_replace_occupant_after_final_absence_check(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The final rename cannot erase a directory inserted after the last check."""
+    """Final rename cannot erase a directory inserted after preflight."""
     staged = tmp_path / "owned-staging-toolkit"
     staged.mkdir()
     _ = (staged / "verified.bin").write_bytes(b"trusted toolkit")
@@ -5018,7 +5018,7 @@ def test_cuda_publication_types_staging_source_parent_close_fault(
     monkeypatch: pytest.MonkeyPatch,
     fault: type[Exception],
 ) -> None:
-    """An owned source descriptor close fault remains typed after publication."""
+    """Source descriptor close faults stay typed after publication."""
     parent = tmp_path / "staging-parent"
     parent.mkdir()
     staged = parent / "toolkit"
@@ -5293,7 +5293,7 @@ def test_cuda_archive_member_mkdir_does_not_follow_late_parent_swap(
     archive_format: str,
     swap_kind: str,
 ) -> None:
-    """A staged archive member directory cannot escape through parent substitution."""
+    """Staged archive directories cannot escape via parent substitution."""
     root = tmp_path / "repository"
     root.mkdir()
     payload = _payload() if archive_format == _TAR_FORMAT else _zip_payload()
@@ -5418,7 +5418,7 @@ def test_cuda_overlay_copy_does_not_write_through_swapped_parent(
 def test_cuda_overlay_copy_does_not_write_into_swapped_nested_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap_kind: str
 ) -> None:
-    """Nested copy writes remain pinned even when the toolkit root is replaced."""
+    """Nested copy writes stay pinned when the toolkit root is replaced."""
     root = tmp_path / "repository"
     root.mkdir()
     destination = root / "toolkit"
@@ -5558,7 +5558,7 @@ def test_cuda_overlay_copy_rejects_mismatched_existing_member(
 def test_cuda_overlay_copy_types_child_directory_open_fault(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: type[Exception]
 ) -> None:
-    """Overlay child-open failures remain typed without rendering foreign errors."""
+    """Overlay child-open failures stay typed without foreign error text."""
     payload = _payload()
     package = cuda_validation.load_cuda_provision_manifest(
         tmp_path, _manifest(tmp_path, payload), LINUX_PLATFORM
@@ -5604,7 +5604,7 @@ def test_cuda_overlay_copy_types_child_directory_open_fault(
 def test_cuda_overlay_copy_rejects_replaced_archive_source_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_level: str
 ) -> None:
-    """A swapped archive source cannot inject files outside the verified package."""
+    """A swapped archive source cannot inject files outside the package."""
     root = tmp_path / "repository"
     root.mkdir()
     payload = _payload()
@@ -5650,7 +5650,7 @@ def test_cuda_overlay_copy_rejects_replaced_archive_source_directory(
 def test_cuda_overlay_copy_rejects_source_directory_swapped_at_member_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An archive source replaced after listing cannot supply foreign library bytes."""
+    """A source swapped after listing cannot supply foreign library bytes."""
     root = tmp_path / "repository"
     root.mkdir()
     payload = _payload()
@@ -5747,7 +5747,7 @@ def test_cuda_nonposix_overlay_rejects_linked_destination_directory(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The Windows fallback may not copy through existing linked toolkit paths."""
+    """The Windows fallback cannot copy through linked toolkit paths."""
     source = tmp_path / "source"
     (source / "lib64").mkdir(parents=True)
     _ = (source / "lib64" / "nvrtc.dll").write_bytes(b"trusted")
@@ -5787,7 +5787,7 @@ def test_cuda_nonposix_overlay_rejects_linked_destination_directory(
 def test_cuda_nonposix_overlay_rejects_foreign_source_member(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link_kind: str
 ) -> None:
-    """Post-extraction link substitution cannot publish foreign data on Windows."""
+    """Post-extraction link swaps cannot publish foreign Windows data."""
     source = tmp_path / "source"
     (source / "lib64").mkdir(parents=True)
     destination = tmp_path / "destination"
@@ -5868,7 +5868,7 @@ def test_cuda_nonposix_overlay_preserves_contained_source_symlink(
 def test_cuda_nonposix_overlay_does_not_write_through_late_file_link(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link_kind: str
 ) -> None:
-    """Late target links cannot make portable copytree overwrite outside bytes."""
+    """Late target links cannot redirect portable copytree outside the kit."""
     source = tmp_path / "source"
     (source / "lib64").mkdir(parents=True)
     _ = (source / "lib64" / "nvrtc.dll").write_bytes(b"trusted archive")
@@ -5915,7 +5915,7 @@ def test_cuda_nonposix_overlay_does_not_write_through_late_file_link(
 def test_cuda_nonposix_overlay_does_not_rewrite_identical_existing_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Identical archive overlaps must preserve preexisting physical metadata."""
+    """Identical archive overlaps preserve existing physical metadata."""
     source = tmp_path / "source"
     (source / "lib64").mkdir(parents=True)
     _ = (source / "lib64" / "nvrtc.dll").write_bytes(b"matching")
@@ -6277,7 +6277,7 @@ def test_cuda_nonposix_overlay_rejects_wrong_copied_symlink_target(
 def test_cuda_nonposix_overlay_rejects_forged_walk_members_before_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, forgery: str
 ) -> None:
-    """Invented source traversal may not reach outside or skip direct children."""
+    """Forged traversal cannot reach outside or skip direct children."""
     source = tmp_path / "source"
     (source / "lib64").mkdir(parents=True)
     _ = (source / "lib64" / "nvrtc.dll").write_bytes(b"trusted")
@@ -6470,7 +6470,7 @@ def test_cuda_posix_overlay_rejects_prior_member_and_unlisted_changes(
     monkeypatch: pytest.MonkeyPatch,
     tamper: str,
 ) -> None:
-    """POSIX copies cannot silently mutate earlier packages or add new leaves."""
+    """POSIX copies cannot mutate prior packages or add unlisted leaves."""
     source = tmp_path / "source"
     source.mkdir()
     _ = (source / "new.bin").write_bytes(b"verified source")
@@ -6564,7 +6564,7 @@ def test_cuda_two_verified_packages_publish_both_member_trees(
 def test_cuda_second_package_download_cannot_modify_verified_first_package(
     tmp_path: Path, mutation: str
 ) -> None:
-    """A later downloader cannot change prior verified members before overlay."""
+    """A later downloader cannot change verified members before overlay."""
     first_bytes = _payload()
     second_name = "cuda_cudart"
     second_path = (
@@ -6620,7 +6620,7 @@ def test_cuda_second_package_cannot_publish_modified_first_package(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A later package must not publish a marker after corrupting prior bytes."""
+    """A later package cannot certify corrupted earlier bytes."""
     first_bytes = _payload()
     second_name = "cuda_cudart"
     second_path = (
@@ -6688,7 +6688,7 @@ def test_cuda_nonposix_overlay_rejects_changes_to_prior_package_members(
     monkeypatch: pytest.MonkeyPatch,
     tamper: str,
 ) -> None:
-    """Copying a later package cannot silently remove or corrupt earlier bytes."""
+    """Later copies cannot silently remove or corrupt earlier bytes."""
     source = tmp_path / "source"
     (source / "lib64").mkdir(parents=True)
     _ = (source / "lib64" / "new.dll").write_bytes(b"later verified package")
@@ -6827,7 +6827,7 @@ def test_cuda_cleanup_does_not_delete_replaced_staging_directory(
     cleanup_kind: str,
     swap_kind: str,
 ) -> None:
-    """Post-validation cleanup cannot recursively remove an exchanged foreign tree."""
+    """Cleanup cannot recursively delete an exchanged foreign tree."""
     root = tmp_path / "repository"
     root.mkdir()
     payload = _payload()
@@ -6894,7 +6894,7 @@ def test_cuda_cleanup_does_not_delete_replaced_staging_directory(
 def test_cuda_cleanup_rejects_false_success_without_removing_owned_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cleanup_kind: str
 ) -> None:
-    """A host cleanup that reports success must actually remove its owned stage."""
+    """A successful cleanup must actually remove its owned stage."""
     root = tmp_path / "repository"
     root.mkdir()
     payload = _payload()
@@ -6996,7 +6996,7 @@ def test_cuda_nonposix_publication_requires_staged_inode_receipt(
 def test_cuda_nonposix_publication_rejects_late_staged_mutation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
-    """A final Windows-compatible destination preflight cannot alter the stage."""
+    """Final Windows destination preflight cannot alter the stage."""
     staged = tmp_path / "staging" / "toolkit"
     staged.mkdir(parents=True)
     member = staged / "trusted.bin"
@@ -7393,7 +7393,7 @@ def test_cuda_archive_member_open_faults_remain_typed(
     archive_format: str,
     failure_type: type[Exception],
 ) -> None:
-    """Archive stream adapters cannot escape the CUDA provisioning error contract."""
+    """Archive stream faults stay within the CUDA provisioning contract."""
     is_zip = archive_format == _ZIP_FORMAT
     payload = _zip_payload() if is_zip else _payload()
     manifest = _manifest(
@@ -7440,7 +7440,7 @@ def test_cuda_archive_member_context_cannot_suppress_rejection(
     archive_format: str,
     forgery: str,
 ) -> None:
-    """A foreign member stream cannot turn failed extraction into publication."""
+    """A foreign stream cannot turn failed extraction into publication."""
     is_zip = archive_format == "zip"
     payload = _zip_payload() if is_zip else _payload()
     manifest = _manifest(
@@ -7539,7 +7539,7 @@ def test_cuda_download_response_context_cannot_suppress_failure(
     monkeypatch: pytest.MonkeyPatch,
     forgery: str,
 ) -> None:
-    """The response exit hook cannot suppress failures or skip a close receipt."""
+    """Response exit hooks cannot suppress faults or skip close receipts."""
     url = cuda_validation.NVIDIA_CUDA_REDIST_BASE + PACKAGE_PATH
     read_error = OSError("download stream read failed")
     close_error = OSError("download stream close failed")
@@ -7601,7 +7601,7 @@ def test_cuda_download_response_context_cannot_suppress_failure(
 def test_cuda_archive_top_level_context_cannot_redirect_verified_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, archive_format: str
 ) -> None:
-    """Archive __enter__ cannot replace SHA-verified input with foreign bytes."""
+    """Archive __enter__ cannot replace SHA-verified input with foreign data."""
     is_zip = archive_format == "zip"
     payload = _zip_payload() if is_zip else _payload()
     manifest = _manifest(

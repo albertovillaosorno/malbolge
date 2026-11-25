@@ -152,7 +152,7 @@ def test_development_rpm_filename_rejects_windows_path_components(
     tmp_path: Path,
     name: str,
 ) -> None:
-    """Linux asset URLs still require one portable basename, not backslash paths."""
+    """Linux asset URLs require one portable basename, not backslash paths."""
     with pytest.raises(
         llvm_development_validation.LlvmDevelopmentProvisionError,
         match="one RPM filename",
@@ -933,7 +933,7 @@ def test_rpm_overlay_preserves_late_foreign_destination(
     monkeypatch: pytest.MonkeyPatch,
     replacement: str,
 ) -> None:
-    """A destination swapped after comparison must never receive copied bytes."""
+    """A destination swapped after comparison cannot receive copied bytes."""
     source = tmp_path / "package/usr/include/clang/AST.h"
     source.parent.mkdir(parents=True)
     _ = source.write_bytes(HEADER_BYTES)
@@ -1227,7 +1227,7 @@ def test_rpm_extraction_rejects_missing_listed_members(
 def test_rpm_extraction_accepts_listed_optional_members(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Listed optional headers and empty directories remain valid package output."""
+    """Listed optional headers and empty directories are valid RPM output."""
     identity = _identity(tmp_path)
 
     def synthetic_cpio(
@@ -1709,7 +1709,7 @@ def test_rpm_cleanup_preserves_swapped_foreign_package_directory(
     via_provision: bool,
     swap_phase: str,
 ) -> None:
-    """Direct and outer cleanup must preserve a substituted package directory."""
+    """Direct and outer cleanup must preserve a substituted package tree."""
     if via_provision:
         staging = (
             tmp_path / ".temp/llvm-development-provision-linux-x86_64/packages"
@@ -1805,7 +1805,7 @@ def test_llvm_development_cleanup_host_fault_is_typed(
     cleanup: str,
     failure_type: type[Exception],
 ) -> None:
-    """Failed cleanup must retain host cause behind the provisioning boundary."""
+    """Cleanup faults retain the host cause within typed provisioning errors."""
     identity = _identity(tmp_path)
     fault = failure_type("synthetic development cleanup failure")
     native_rmtree = shutil.rmtree
@@ -2369,7 +2369,7 @@ def test_development_publication_rejects_late_destination_parent_swap(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The final move cannot publish into a redirected parent after preflight."""
+    """Final move cannot publish into a parent redirected after preflight."""
     if os.name != "posix":
         pytest.skip("POSIX directory publication boundary")
     root = tmp_path / "repository"
@@ -2581,7 +2581,7 @@ def test_development_publication_parent_close_fault_is_typed(
     monkeypatch: pytest.MonkeyPatch,
     parent: str,
 ) -> None:
-    """A postmove parent close failure retains its host cause and typed error."""
+    """Postmove parent close faults retain typed errors and host causes."""
     if os.name != "posix":
         pytest.skip("POSIX publication descriptor closure")
     identity = _identity(tmp_path)
@@ -2647,7 +2647,7 @@ def test_development_publication_rejects_late_published_content_mutation(
     phase: str,
     mutation: str,
 ) -> None:
-    """A late write cannot turn a changed published kit into a success receipt."""
+    """Late writes cannot certify changed published content."""
     if phase == "after-rename" and os.name != "posix":
         pytest.skip("Linux descriptor-relative publication boundary")
     identity = _identity(tmp_path)
@@ -2718,7 +2718,7 @@ def test_development_publication_rejects_late_same_byte_root_replacement(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A new inode with identical contents cannot inherit a publication receipt."""
+    """A new inode with identical bytes cannot inherit a publication receipt."""
     identity = _identity(tmp_path)
     native_rmtree = shutil.rmtree
     parked = tmp_path / "parked-published-development"
@@ -3108,7 +3108,7 @@ def test_rpm_header_receipt_rejects_incomplete_native_walk(
     monkeypatch: pytest.MonkeyPatch,
     omission: str,
 ) -> None:
-    """Physical RPM headers cannot disappear from the walk used for admission."""
+    """Physical RPM headers cannot vanish from the admission walk."""
     include = tmp_path / "include"
     directory = include / "clang/AST"
     directory.mkdir(parents=True)
@@ -3139,7 +3139,7 @@ def test_development_readiness_rejects_suppressed_directory_scan_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An unreadable header subtree cannot silently disappear from reuse checks."""
+    """Unreadable header subtrees cannot disappear from reuse checks."""
     identity = _provisioned_identity(tmp_path)
     inaccessible = identity.development_root / "include/clang"
     native_scandir = os.scandir
@@ -3341,7 +3341,7 @@ def test_development_marker_rejects_required_header_parent_alias(
 def test_development_readiness_rejects_masked_linked_ancestor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, alias_kind: str
 ) -> None:
-    """False native link answers cannot hide an actual linked header ancestor."""
+    """False link answers cannot hide an actual linked header ancestor."""
     identity = _provisioned_identity(tmp_path)
     alias = (
         identity.development_root
@@ -4081,7 +4081,7 @@ def test_rpm_command_wraps_host_launch_failure(
     monkeypatch: pytest.MonkeyPatch,
     failure: type[Exception],
 ) -> None:
-    """Host subprocess launch failures stay within the typed provision boundary."""
+    """Host launch faults remain within the typed provisioning boundary."""
     fault = failure("host refused launch")
 
     def failing_run(_argv: list[str], **_kwargs: object) -> object:
@@ -4101,7 +4101,7 @@ def test_rpm_command_does_not_format_foreign_host_failure(
     monkeypatch: pytest.MonkeyPatch,
     failure: str,
 ) -> None:
-    """Do not execute custom exception __str__ while rejecting RPM tool faults."""
+    """Reject RPM tool faults without calling custom exception __str__."""
 
     class ForeignOSError(OSError):
         def __str__(self) -> str:
@@ -4558,7 +4558,7 @@ def test_development_marker_staging_rejects_foreign_file_alias(
     tmp_path: Path,
     alias_kind: str,
 ) -> None:
-    """An extractor must not redirect the verified marker write outside staging."""
+    """An extractor cannot redirect marker writes outside verified staging."""
     root = tmp_path / "repository"
     root.mkdir()
     identity = _identity(root)
@@ -5140,7 +5140,7 @@ def test_rpm_include_tree_rejects_masked_symlink_member(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A false link predicate cannot admit physically redirected CPIO content."""
+    """False link predicates cannot admit redirected CPIO content."""
     include_root = tmp_path / "usr/include"
     include_root.mkdir(parents=True)
     outside = tmp_path / "external-header.h"
@@ -5350,7 +5350,7 @@ def test_llvm_development_download_preserves_native_host_error(
     monkeypatch: pytest.MonkeyPatch,
     failure: type[Exception],
 ) -> None:
-    """Network and stream failures do not escape the typed provision boundary."""
+    """Network and stream faults remain within typed provisioning errors."""
     fault = failure("injected URL host fault")
 
     def fail_download(*_args: object, **_kwargs: object) -> object:
@@ -5375,7 +5375,7 @@ def test_llvm_development_download_normalizes_truncated_http_response(
     monkeypatch: pytest.MonkeyPatch,
     phase: str,
 ) -> None:
-    """HTTP framing failures retain their cause inside the typed RPM boundary."""
+    """HTTP framing faults retain their cause in the typed RPM boundary."""
     fault = http.client.IncompleteRead(b"partial", len(PACKAGE_BYTES))
 
     class Response:
@@ -5440,7 +5440,7 @@ def test_llvm_development_download_does_not_format_foreign_host_error(
 def test_llvm_development_download_accepts_native_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An ordinary byte response preserves its exact payload for SHA admission."""
+    """Native byte responses retain exact payloads for SHA admission."""
 
     class Response:
         def __enter__(self) -> Self:
@@ -5812,7 +5812,7 @@ def test_development_destination_parent_mkdir_stays_on_owned_checkout(
 def test_rpm_internal_hardlinks_are_detached_only_when_fully_listed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra_link: str
 ) -> None:
-    """An exact CPIO hardlink group is imported as isolated single-link headers."""
+    """Exact CPIO hardlink groups become isolated single-link headers."""
     identity = _identity(tmp_path)
     outside = tmp_path / "outside-header.h"
 

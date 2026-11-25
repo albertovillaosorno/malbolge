@@ -378,7 +378,7 @@ def test_linux_import_rejects_drift_after_staging_cleanup(
 def test_linux_import_rejects_digest_stream_postclose_mutation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, member: str
 ) -> None:
-    """A digest stream's close callback cannot change accepted published bytes."""
+    """Digest stream close callbacks cannot change admitted output bytes."""
     observed = _host_observation(tmp_path)
     destination = tmp_path / llvm_validation.LLVM_ROOT
     target = (
@@ -422,7 +422,7 @@ def test_linux_import_rejects_digest_stream_postclose_mutation(
 def test_linux_import_does_not_certify_invalid_wrapper_or_marker_baseline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
-    """Published metadata must be canonical before the stage digest is pinned."""
+    """Published metadata must be canonical before pinning the stage digest."""
     observed = _host_observation(tmp_path)
     destination = tmp_path / llvm_validation.LLVM_ROOT
     native_aliases = llvm_validation._write_linux_aliases  # pyright: ignore[reportPrivateUsage]
@@ -877,7 +877,7 @@ def test_llvm_marker_writer_rejects_hardlink_after_open(
 def test_llvm_marker_writer_preserves_foreign_leaf_after_write_swap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, write_fault: bool
 ) -> None:
-    """Verification failure cannot delete an unrelated marker-path replacement."""
+    """Verification failure cannot delete a foreign marker replacement."""
     root = tmp_path / "runtime"
     root.mkdir()
     marker = root / llvm_validation.LLVM_IMPORT_MARKER
@@ -1471,7 +1471,7 @@ def test_linux_import_rejects_content_change_during_staging_recheck(
     monkeypatch: pytest.MonkeyPatch,
     mutation: str,
 ) -> None:
-    """A late stage-admission callback cannot establish a new content baseline."""
+    """Late stage admission cannot establish a new content baseline."""
     observation = _host_observation(tmp_path)
     staged = tmp_path / ".temp/llvm-import-linux-x86_64/llvm"
     destination = tmp_path / llvm_validation.LLVM_ROOT
@@ -1514,7 +1514,7 @@ def test_linux_import_rejects_replaced_staging_without_deleting_foreign_tree(
     monkeypatch: pytest.MonkeyPatch,
     target: str,
 ) -> None:
-    """Only the owned stage and child may be published or recursively deleted."""
+    """Only the owned stage and child may be published or deleted."""
     observation = _host_observation(tmp_path)
     staging = tmp_path / ".temp/llvm-import-linux-x86_64"
     foreign = tmp_path / "foreign-stage"
@@ -2271,7 +2271,7 @@ def test_llvm_physical_predicates_reject_foreign_ancestor_stat(
 def test_relative_linux_import_does_not_follow_changing_cwd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A host callback cannot redirect a relative checkout's LLVM publication."""
+    """Host callbacks cannot redirect relative-checkout LLVM publication."""
     checkout = tmp_path / "checkout"
     foreign = tmp_path / "foreign"
     checkout.mkdir()
@@ -2606,7 +2606,7 @@ def test_linux_import_rejects_foreign_resource_member_status(
 
 
 def test_linux_import_rejects_fifo_resource_member(tmp_path: Path) -> None:
-    """A host resource pipe must not be hardlinked into a published LLVM tree."""
+    """A host resource pipe cannot be hardlinked into the LLVM tree."""
     mkfifo = getattr(os, "mkfifo", None)
     if not callable(mkfifo):
         pytest.skip("FIFO unsupported")
@@ -2788,7 +2788,7 @@ def test_linux_import_types_resource_traversal_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Host filesystem traversal faults become typed, cause-preserving errors."""
+    """Traversal faults become typed errors preserving their cause."""
     observation = _host_observation(tmp_path)
     error = _ResourceTraversalError("untrusted")
     original = Path.walk
@@ -3225,7 +3225,7 @@ def test_windows_aliases_reject_masked_symlink_destinations(
     monkeypatch: pytest.MonkeyPatch,
     target_kind: str,
 ) -> None:
-    """False-looking path statuses cannot route alias writes to an outside tree."""
+    """False path statuses cannot redirect alias writes outside the tree."""
     root = _windows_tool_bundle(tmp_path)
     outside = tmp_path / "unrelated-windows-aliases"
     outside.mkdir()
@@ -3458,7 +3458,7 @@ def test_llvm_import_hardlink_does_not_follow_late_destination_parent_swap(
     monkeypatch: pytest.MonkeyPatch,
     replacement: str,
 ) -> None:
-    """Hardlink import cannot publish into a swapped foreign destination tree."""
+    """Hardlink import cannot publish into a swapped foreign tree."""
     if os.name != "posix":
         pytest.skip("POSIX hardlink directory descriptor boundary")
     source = tmp_path / "host-tool"
@@ -3603,7 +3603,7 @@ def test_llvm_import_fallback_copy_does_not_write_to_swapped_parent(
     monkeypatch: pytest.MonkeyPatch,
     replacement: str,
 ) -> None:
-    """Cross-device import cannot write foreign bytes before ownership checks."""
+    """Cross-device copies cannot write foreign bytes before admission."""
     if os.name != "posix":
         pytest.skip("POSIX import fallback descriptor boundary")
     source = tmp_path / "host-source"
@@ -3936,7 +3936,7 @@ def test_llvm_resource_byte_comparison_pins_identity_before_final_receipt(
 def test_llvm_import_fallback_reads_native_source_not_foreign_path_stream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A substituted Python pathname stream cannot replace physical file bytes."""
+    """A substituted pathname stream cannot replace physical file bytes."""
     source = tmp_path / "host-source"
     _ = source.write_bytes(CLANG_BYTES)
     parent = tmp_path / "staged"
@@ -4018,7 +4018,7 @@ def test_linux_import_cross_device_fallback_keeps_runtime_executable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verified fallback copies must retain Linux tool bytes and execute bits."""
+    """Verified fallback copies retain Linux tool bytes and execute bits."""
     observation = _host_observation(tmp_path)
     for tool in (
         observation.clang,
@@ -4160,7 +4160,7 @@ def test_windows_aliases_cannot_follow_marker_inserted_during_create(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Exclusive publication rejects an inserted symlink, preserving its target."""
+    """Exclusive publication rejects inserted symlinks, preserving targets."""
     root = _windows_tool_bundle(tmp_path)
     marker = root / llvm_validation.LLVM_IMPORT_MARKER
     sentinel = tmp_path / "unrelated-marker-race"
@@ -4211,7 +4211,7 @@ def test_windows_aliases_reuse_marker_without_rewriting(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A valid existing marker is already published and must not be rewritten."""
+    """A valid published marker must not be rewritten."""
     root = _windows_tool_bundle(tmp_path)
     expected = llvm_validation.write_windows_llvm_aliases(root)
     marker = root / llvm_validation.LLVM_IMPORT_MARKER
@@ -4229,7 +4229,7 @@ def test_llvm_marker_writer_closes_descriptor_after_host_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Typed marker write failure cannot leak a descriptor or publish a marker."""
+    """Typed marker write faults cannot leak descriptors or publish markers."""
     root = _windows_tool_bundle(tmp_path)
     marker = root / llvm_validation.LLVM_IMPORT_MARKER
     error = _ResourceTraversalError("marker write failed")
@@ -5114,7 +5114,7 @@ def test_linux_llvm_configuration_disabled_probe_preserves_bad_padding(
 def test_llvm_host_version_probe_preserves_untrusted_whitespace(
     monkeypatch: pytest.MonkeyPatch, banner: str
 ) -> None:
-    """Subprocess capture cannot trim forged whitespace into a pinned version."""
+    """Capture cannot trim forged whitespace into a pinned version."""
     command = ["/usr/bin/clang", "--version"]
 
     def fake_run(
@@ -5133,7 +5133,7 @@ def test_llvm_host_capture_accepts_native_text_receipts(
     monkeypatch: pytest.MonkeyPatch,
     status: int,
 ) -> None:
-    """Successful version probes return authentic text; failing probes do not."""
+    """Successful version probes return authentic text; failures do not."""
     command = ["clang", "--version"]
 
     def fake_run(
@@ -5202,7 +5202,7 @@ def test_llvm_host_capture_treats_timeout_as_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     foreign: bool,
 ) -> None:
-    """A hung optional host probe remains missing, without exception formatting."""
+    """A hung optional probe stays unavailable without formatting errors."""
 
     class ForeignTimeout(sp.TimeoutExpired):
         @override
@@ -5246,7 +5246,7 @@ def test_llvm_publish_types_destination_parent_close_fault(
     monkeypatch: pytest.MonkeyPatch,
     fault: type[Exception],
 ) -> None:
-    """Final import close failures preserve the native cause, not a raw fault."""
+    """Final import close faults preserve the native cause."""
     staged = tmp_path / "staged-llvm"
     staged.mkdir()
     destination = tmp_path / ".dependencies" / "llvm" / LLVM_VERSION
@@ -5343,7 +5343,7 @@ def test_llvm_publish_rejects_physical_parent_replaced_during_rename(
 def test_llvm_publish_rejects_false_success_without_source_move(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt: object
 ) -> None:
-    """A host no-op must not attest an import without moving the staged inode."""
+    """A host no-op cannot attest an import without moving its stage."""
     staged = tmp_path / "staged-llvm"
     staged.mkdir()
     destination = tmp_path / ".dependencies" / "llvm" / LLVM_VERSION
@@ -5462,7 +5462,7 @@ def test_llvm_publish_refuses_host_without_atomic_noreplace_rename(
 def test_llvm_publish_does_not_move_substituted_staging_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
 ) -> None:
-    """Final rename must not move a foreign stage substituted after preflight."""
+    """Final rename cannot move a stage substituted after preflight."""
     staging = tmp_path / "staging"
     staging.mkdir()
     staged = staging / "llvm"
@@ -6425,7 +6425,7 @@ def test_linux_import_does_not_write_marker_to_substituted_stage(
 def test_llvm_host_version_rejects_appended_foreign_banner_text(
     banner: str,
 ) -> None:
-    """A pinned release cannot mask arbitrary appended version report content."""
+    """A pinned release cannot mask appended foreign version text."""
     assert not llvm_validation.llvm_version_matches(banner)
 
 
@@ -6454,7 +6454,7 @@ def test_llvm_host_version_rejects_nonprintable_banner_receipts(
 def test_llvm_staging_marker_parent_stat_failure_is_typed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: type[Exception]
 ) -> None:
-    """A parent descriptor receipt fault cannot escape the typed import boundary."""
+    """Parent descriptor faults cannot escape typed import errors."""
     root = tmp_path / "owned-stage"
     root.mkdir()
     expected = root.lstat()
@@ -6857,7 +6857,7 @@ def test_linux_import_cleanup_rejects_child_swapped_after_status(
 def test_linux_import_cleanup_preserves_swapped_nested_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
 ) -> None:
-    """Late nested directory swaps cannot make recursive cleanup delete foreign data."""
+    """Late nested swaps cannot make cleanup delete foreign data."""
     observation = _host_observation(tmp_path)
     bin_dir = tmp_path / ".temp/llvm-import-linux-x86_64/llvm/bin"
     parked = tmp_path / "parked-nested-cleanup"
@@ -6928,7 +6928,7 @@ def test_linux_import_cleanup_preserves_swapped_nested_directory(
 def test_linux_import_cleanup_preserves_nested_directory_swapped_after_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
 ) -> None:
-    """An opened nested directory remains bound when its pathname is replaced."""
+    """An opened nested directory stays bound after pathname replacement."""
     observation = _host_observation(tmp_path)
     bin_dir = tmp_path / ".temp/llvm-import-linux-x86_64/llvm/bin"
     parked = tmp_path / "parked-open-nested"
@@ -7052,7 +7052,7 @@ def test_linux_staging_cleanup_scandir_cannot_suppress_invalid_members(
 def test_linux_cleanup_rejects_foreign_scandir_members(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    """Foreign directory entries cannot escape cleanup through traversal names."""
+    """Foreign entries cannot escape cleanup via traversal names."""
     observation = _host_observation(tmp_path)
     child = tmp_path / ".temp/llvm-import-linux-x86_64/llvm"
     outside = tmp_path / "foreign-scandir-target"

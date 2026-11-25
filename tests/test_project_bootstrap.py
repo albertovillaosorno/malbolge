@@ -1868,7 +1868,7 @@ def test_native_exception_detail_bypasses_hostile_metaclass_name_hook(
 def test_initialize_project_provisions_python_at_requested_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Project bootstrap must not provision the default checkout for another root."""
+    """Bootstrap provisions Python only in the requested checkout."""
     observed: list[Path] = []
 
     def admit_repository(_root: Path) -> None:
@@ -2147,7 +2147,7 @@ def test_bootstrap_cli_requires_complete_native_stdout_receipt(
 def test_bootstrap_cli_fails_on_report_delivery_host_fault(
     monkeypatch: pytest.MonkeyPatch, fault_site: str
 ) -> None:
-    """A hostile report delivery fault must return nonzero without formatting."""
+    """Host report-delivery faults return nonzero without formatting."""
 
     class ForeignHostOSError(OSError):
         @override
@@ -2523,7 +2523,7 @@ def test_bootstrap_authority_rejects_foreign_parent_lstat(
 def test_bootstrap_authority_rejects_external_hardlink(
     tmp_path: Path, authority: str
 ) -> None:
-    """Authority metadata cannot be shared with an unrelated host inode alias."""
+    """Authority metadata cannot share an unrelated host inode alias."""
     if authority == "rust":
         selected = _write_rust_manifest(tmp_path)
     elif authority == "git":
@@ -2805,7 +2805,7 @@ def test_bootstrap_authority_rejects_native_stream_on_wrong_descriptor(
 def test_bootstrap_authority_rejects_forged_host_stream_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A foreign os.fdopen wrapper cannot forge valid bytes for corrupt input."""
+    """A foreign fdopen wrapper cannot forge bytes for corrupt input."""
     manifest = _write_rust_manifest(tmp_path)
     legitimate = manifest.read_bytes()
     corrupted = b"#" + legitimate[1:]
@@ -2903,7 +2903,7 @@ def test_bootstrap_authority_preserves_stream_read_fault(
     monkeypatch: pytest.MonkeyPatch,
     fault_type: type[Exception],
 ) -> None:
-    """An injected host read failure is a typed error with its original cause."""
+    """Injected host read faults stay typed and preserve their cause."""
     _ = _write_rust_manifest(tmp_path)
     real_fdopen = os.fdopen
     fault = fault_type("host stream read failed")
@@ -2977,7 +2977,7 @@ def test_bootstrap_authority_rejects_foreign_lstat_receipt(
 def test_bootstrap_authority_rejects_invalid_open_descriptor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt: object
 ) -> None:
-    """Nonnative file handles never reach fdopen and unrelated OS descriptors."""
+    """Nonnative handles never reach fdopen or unrelated descriptors."""
     selected = _write_rust_manifest(tmp_path)
     real_open = os.open
 
@@ -3175,7 +3175,7 @@ def test_cuda_bootstrap_rejects_host_dependent_backslash_paths(
 def test_cuda_manifest_rejects_noncanonical_toolkit_root(
     tmp_path: Path, toolkit_root: str
 ) -> None:
-    """Manifest toolkit root must not alias checkout or another path spelling."""
+    """The manifest toolkit root cannot alias the checkout or another path."""
     manifest = _write_cuda_manifest(tmp_path, LINUX_PLATFORM)
     data = json.loads(manifest.read_text(encoding="utf-8"))
     data["toolkit_root"] = toolkit_root
@@ -3640,7 +3640,7 @@ def test_rust_adapter_writer_rejects_hardlinked_output(
 def test_rust_adapter_replaces_native_hardlinked_alias_without_mutating_tool(
     tmp_path: Path,
 ) -> None:
-    """Imported Cargo aliases are removed before the linker wrapper is written."""
+    """Remove imported Cargo aliases before writing the linker wrapper."""
     root, linker = _linux_adapter_writer_tree(tmp_path)
     native = root / "bin/cargo"
     alias = root / "bin/cargo.bin"
@@ -3666,7 +3666,7 @@ def _patch_rust_adapter_publisher(
     before: Callable[[], None] | None = None,
     writer: Callable[[int, bytes], int] | None = None,
 ) -> None:
-    """Inject a selected directory-bound publication without touching other writes."""
+    """Inject one directory-bound publication without touching other writes."""
     original = project._write_import_completion_marker_at_parent
 
     def intercepted(
@@ -3979,7 +3979,7 @@ def test_rust_adapter_writer_rejects_root_swap_before_marker_write(
 def test_rust_adapter_writer_pins_initial_parent_before_admission(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, parent_kind: str
 ) -> None:
-    """An early physical parent exchange cannot replace the admitted toolchain."""
+    """An early parent exchange cannot replace the admitted toolchain."""
     root, linker = _linux_adapter_writer_tree(tmp_path)
     bin_dir = root / "bin"
     parent = root if parent_kind == "root" else bin_dir
@@ -4209,7 +4209,7 @@ def test_portable_rust_import_rejects_late_alias_leaf_collision(
 def test_portable_rust_import_copy_fallback_preserves_executable_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Hardlink-free portable imports retain executable bytes and permissions."""
+    """Hardlink-free imports retain executable bytes and permissions."""
     source = tmp_path / "host-rust"
     (source / "bin").mkdir(parents=True)
     native = source / "bin/cargo"
@@ -4304,7 +4304,7 @@ def test_rust_import_rejects_preexisting_physical_host_alias(
     portable: bool,
     alias_bytes: bytes,
 ) -> None:
-    """Host-provided alias bytes must not become a bootstrap-owned neutral tool."""
+    """Host alias bytes cannot become bootstrap-owned neutral tools."""
     source = tmp_path / "host-rust"
     (source / "bin").mkdir(parents=True)
     _ = (source / "bin/cargo").write_bytes(RUST_CARGO_BYTES)
@@ -4331,7 +4331,7 @@ def test_rust_import_rejects_preexisting_physical_host_alias(
 def test_rust_import_never_admits_linked_native_alias_or_parent(
     tmp_path: Path, alias_source: str
 ) -> None:
-    """Copied toolchain links must not create or approve foreign Cargo aliases."""
+    """Copied links cannot create or admit foreign Cargo aliases."""
     source = tmp_path / "host-rust"
     source.mkdir()
     foreign = tmp_path / "foreign-bin"
@@ -4468,7 +4468,7 @@ def test_rust_import_alias_copy_fallback_keeps_original_tool_mode(
 def test_rust_import_alias_copy_fallback_rejects_corrupted_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, injection: str
 ) -> None:
-    """A same-length rewrite in the copy callback cannot certify a neutral alias."""
+    """A same-length copy rewrite cannot certify a neutral alias."""
     source = tmp_path / "host-rust"
     (source / "bin").mkdir(parents=True)
     _ = (source / "bin/cargo").write_bytes(RUST_CARGO_BYTES)
@@ -4938,7 +4938,7 @@ def test_rustup_toolchain_root_requires_existing_cargo_path(
 def test_rustup_toolchain_root_rejects_noncanonical_cargo_path(
     tmp_path: Path, case: str
 ) -> None:
-    """Rustup output must identify a real Cargo inside a physical toolchain bin."""
+    """Rustup must identify real Cargo in a physical toolchain bin."""
     toolchain = tmp_path / "toolchain"
     native = toolchain / "bin/cargo"
     native.parent.mkdir(parents=True)
@@ -5248,7 +5248,7 @@ def test_rust_lints_channel_uses_stable_authority(tmp_path: Path) -> None:
 
 
 def test_rust_lints_channel_requires_version_authority(tmp_path: Path) -> None:
-    """Bootstrap never substitutes product Rust when lint authority is absent."""
+    """Bootstrap never substitutes product Rust for absent lint authority."""
     _ = _write_rust_manifest(tmp_path)
     authority = tmp_path / ".jig/settings/versions.toml"
     _ = authority.write_text(
@@ -5625,7 +5625,7 @@ def test_rust_inspection_rejects_nonexecutable_cargo_alias(
 def test_rust_inspection_requires_native_cargo_execute_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt: object
 ) -> None:
-    """A false or nonboolean Cargo execute check cannot attest Linux readiness."""
+    """False or nonboolean Cargo execute checks cannot attest readiness."""
     toolchain = _linux_rust_inspection_tree(tmp_path)
     cargo = toolchain / "bin/cargo.bin"
     native_access = os.access
@@ -5721,7 +5721,7 @@ def test_rust_inspection_rejects_foreign_cargo_lstat(
 def test_rust_inspection_accepts_hardlinked_native_cargo(
     tmp_path: Path,
 ) -> None:
-    """The copied Rust import may hardlink its neutral and native executables."""
+    """Rust imports may hardlink neutral and native executables."""
     toolchain = _linux_rust_inspection_tree(tmp_path)
     cargo = toolchain / "bin/cargo.bin"
     try:
@@ -6057,7 +6057,7 @@ def test_git_version_match_accepts_portable_and_windows_distribution() -> None:
 def test_host_git_version_rejects_unpinned_distribution_suffix(
     suffix: str,
 ) -> None:
-    """Only Git for Windows release revisions may extend a pinned Git version."""
+    """Only Git for Windows revisions may extend a pinned Git version."""
     assert not project.git_version_line_matches(
         GIT_VERSION, f"git version {GIT_VERSION}.{suffix}"
     )
@@ -6184,7 +6184,7 @@ def test_completed_git_import_rejects_unowned_alias(
 def test_completed_git_import_requires_physical_helper_tree(
     tmp_path: Path, platform_id: str, mutation: str
 ) -> None:
-    """Marker and alias alone cannot certify a missing or redirected Git runtime."""
+    """Marker and alias alone cannot certify absent or redirected Git."""
     versions = tmp_path / ".jig/settings/versions.toml"
     versions.parent.mkdir(parents=True)
     _ = versions.write_text(
@@ -6718,7 +6718,7 @@ def test_native_toolchain_import_rejects_tool_mutation_after_root_close(
 def test_native_toolchain_import_rejects_same_marker_root_swap_after_close(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, component: str
 ) -> None:
-    """A substituted root with identical marker bytes cannot inherit readiness."""
+    """A replaced root with identical marker bytes cannot inherit readiness."""
     destination = tmp_path / "installed" / component
     parked = tmp_path / "retained-original-import"
     foreign = tmp_path / "substituted-import"
@@ -7402,7 +7402,7 @@ def test_import_marker_writer_rejects_nonempty_created_descriptor_before_write(
 def test_import_marker_writer_refuses_preexisting_empty_leaf(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, marker_name: str
 ) -> None:
-    """Even a forged exclusive-open receipt must not promote an old empty leaf."""
+    """Forged exclusive-open receipts cannot promote old empty leaves."""
     marker = tmp_path / marker_name
     marker.touch()
     native_open = os.open
@@ -7433,7 +7433,7 @@ def test_import_marker_writer_refuses_preexisting_empty_leaf(
 def test_import_marker_preflight_types_foreign_leaf_status_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Unprintable host status faults never invoke formatting or publish markers."""
+    """Unprintable host status faults cannot format or publish markers."""
 
     class ForeignHostOSError(OSError):
         @override
@@ -7857,7 +7857,7 @@ def test_local_directory_initialization_rejects_swap_before_cargo_home_parent_op
 def test_local_directory_initialization_rejects_checkout_swap_before_root_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An inserted checkout root cannot receive the ignored state directories."""
+    """An inserted checkout root cannot receive ignored state directories."""
     parked = tmp_path.with_name(f"{tmp_path.name}-parked")
     external = tmp_path.with_name(f"{tmp_path.name}-foreign")
     external.mkdir()
@@ -9094,7 +9094,7 @@ def test_optional_host_tool_paths_require_native_status_receipts(
     probe: str,
     receipt: object,
 ) -> None:
-    """A fake file/dir truthiness result cannot certify imported host tooling."""
+    """Fake file or directory truthiness cannot certify imported tools."""
 
     class ForeignBool:
         def __bool__(self) -> Never:
