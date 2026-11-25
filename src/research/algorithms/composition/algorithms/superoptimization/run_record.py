@@ -34,13 +34,17 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
-from datetime import date, datetime, time, timezone
-from typing import Final, Never, Protocol, cast
-
+from datetime import date
+from datetime import datetime
+from datetime import time
+from datetime import timezone
+import json
 import tomllib
-from tomllib import loads as _SOURCE_TOML_LOADS
+from typing import Final
+from typing import Never
+from typing import Protocol
+from typing import cast
 
 _NANOSECONDS_PER_SECOND = 1_000_000_000
 _PLAN_KIND = "plan"
@@ -51,6 +55,7 @@ _EXPECTED_COMPARISON_ID = "finite-verifier-gated-dual-bound-comparison-v1"
 RUN_RECORD_FORMAT_ID = "superoptimization-run-record-v1"
 MEASUREMENT_RUN_RECORD_FORMAT_ID = "superoptimization-measurement-run-record-v1"
 _SOURCE_JSON_ENCODER: Final = json.JSONEncoder
+_SOURCE_TOML_LOADS: Final = tomllib.loads
 
 
 class RunRecordError(ValueError):
@@ -143,9 +148,7 @@ def _exact_string(table: dict[str, object], key: str, context: str) -> str:
     return value
 
 
-def _parse_plan(text: str) -> dict[str, object]:
-    if type(text) is not str:
-        _fail("superoptimization plan must use exact string text")
+def _decode_plan(text: str) -> tuple[object, object]:
     try:
         # The plan's literal TOML is the research record. Public decoder
         # substitution cannot rewrite the preregistered identity it contains.
@@ -154,8 +157,18 @@ def _parse_plan(text: str) -> dict[str, object]:
     except tomllib.TOMLDecodeError as error:
         _fail(f"invalid superoptimization plan TOML: {error}")
     except Exception as error:
-        message = f"superoptimization plan TOML decoder failed: {type(error).__name__}"
+        message = (
+            "superoptimization plan TOML decoder failed: "
+            f"{type(error).__name__}"
+        )
         raise RunRecordError(message) from error
+    return source_plan, provider_plan
+
+
+def _parse_plan(text: str) -> dict[str, object]:
+    if type(text) is not str:
+        _fail("superoptimization plan must use exact string text")
+    source_plan, provider_plan = _decode_plan(text)
     if not _native_toml_equal(provider_plan, source_plan):
         _fail("superoptimization plan parser disagrees with source TOML")
     if type(source_plan) is not dict:
@@ -173,52 +186,78 @@ def _native_toml_equal(provider: object, source: object) -> bool:
     pending: list[tuple[object, object]] = [(provider, source)]
     while pending:
         observed, expected = pending.pop()
-        if type(observed) is not type(expected):
-            return False
-        if type(expected) is dict:
-            observed_map = cast("dict[object, object]", observed)
-            source_map = cast("dict[str, object]", expected)
-            if len(observed_map) != len(source_map):
-                return False
-            if any(type(key) is not str for key in observed_map):
-                return False
-            for key, value in source_map.items():
-                if key not in observed_map:
-                    return False
-                pending.append((observed_map[key], value))
-        elif type(expected) is list:
-            observed_list = cast("list[object]", observed)
-            source_list = cast("list[object]", expected)
-            if len(observed_list) != len(source_list):
-                return False
-            pending.extend(zip(observed_list, source_list, strict=True))
-        elif type(expected) is float:
-            if cast("float", observed).hex() != cast("float", expected).hex():
-                return False
-        elif type(expected) is datetime:
-            observed_datetime = cast("datetime", observed)
-            source_datetime = cast("datetime", expected)
-            if (
-                type(observed_datetime.tzinfo) not in {type(None), timezone}
-                or type(source_datetime.tzinfo) not in {type(None), timezone}
-                or repr(observed_datetime) != repr(source_datetime)
-            ):
-                return False
-        elif type(expected) is time:
-            observed_time = cast("time", observed)
-            source_time = cast("time", expected)
-            if (
-                type(observed_time.tzinfo) not in {type(None), timezone}
-                or type(source_time.tzinfo) not in {type(None), timezone}
-                or repr(observed_time) != repr(source_time)
-            ):
-                return False
-        elif type(expected) in {str, int, bool, date}:
-            if observed != expected:
-                return False
-        else:
+        if not _compare_toml_node(observed, expected, pending):
             return False
     return True
+
+
+def _compare_toml_node(
+    observed: object, expected: object, pending: list[tuple[object, object]]
+) -> bool:
+    if type(observed) is not type(expected):
+        return False
+    if type(expected) is dict:
+        return _queue_toml_mapping(
+            observed, cast("dict[str, object]", expected), pending
+        )
+    return _compare_toml_nonmapping(observed, expected, pending)
+
+
+def _queue_toml_mapping(
+    observed: object,
+    expected: dict[str, object],
+    pending: list[tuple[object, object]],
+) -> bool:
+    observed_map = cast("dict[object, object]", observed)
+    if len(observed_map) != len(expected) or any(
+        type(key) is not str for key in observed_map
+    ):
+        return False
+    for key, value in expected.items():
+        if key not in observed_map:
+            return False
+        pending.append((observed_map[key], value))
+    return True
+
+
+def _compare_toml_nonmapping(
+    observed: object, expected: object, pending: list[tuple[object, object]]
+) -> bool:
+    if type(expected) is list:
+        return _queue_toml_sequence(
+            observed, cast("list[object]", expected), pending
+        )
+    if type(expected) is float:
+        return cast("float", observed).hex() == expected.hex()
+    return _same_toml_scalar(observed, expected)
+
+
+def _queue_toml_sequence(
+    observed: object,
+    expected: list[object],
+    pending: list[tuple[object, object]],
+) -> bool:
+    observed_list = cast("list[object]", observed)
+    if len(observed_list) != len(expected):
+        return False
+    pending.extend(zip(observed_list, expected, strict=True))
+    return True
+
+
+def _same_toml_scalar(observed: object, expected: object) -> bool:
+    if type(expected) is datetime or type(expected) is time:
+        return _same_toml_clock(cast("datetime | time", observed), expected)
+    return type(expected) in {str, int, bool, date} and observed == expected
+
+
+def _same_toml_clock(
+    observed: datetime | time, expected: datetime | time
+) -> bool:
+    return (
+        type(observed.tzinfo) in {type(None), timezone}
+        and type(expected.tzinfo) in {type(None), timezone}
+        and repr(observed) == repr(expected)
+    )
 
 
 def _preregistered_plan(plan: dict[str, object]) -> _PreregisteredPlan:
@@ -320,7 +359,9 @@ def _quoted(value: object, label: str) -> str:
         source_text = _SOURCE_JSON_ENCODER(ensure_ascii=True).encode(value)
         rendered = json.dumps(value, ensure_ascii=True)
     except Exception as error:
-        message = f"run record JSON string encoder failed: {type(error).__name__}"
+        message = (
+            f"run record JSON string encoder failed: {type(error).__name__}"
+        )
         raise RunRecordError(message) from error
     if type(rendered) is not str or rendered != source_text:
         _fail("run record JSON writer disagrees with source")
@@ -330,16 +371,16 @@ def _quoted(value: object, label: str) -> str:
 def _run_lines(provenance: RunProvenance) -> list[str]:
     return [
         "[run]",
-        f"commit = {_quoted(provenance.commit, 'run commit')}",
+        f"commit = {_quoted(provenance.commit, "run commit")}",
         (
             "workload_sha256 = "
-            f"{_quoted(provenance.workload_sha256, 'workload hash')}"
+            f"{_quoted(provenance.workload_sha256, "workload hash")}"
         ),
-        f"host = {_quoted(provenance.host, 'run host')}",
-        f"accelerator = {_quoted(provenance.accelerator, 'run accelerator')}",
-        f"toolchain = {_quoted(provenance.toolchain, 'run toolchain')}",
-        f"outcome = {_quoted(provenance.outcome, 'run outcome')}",
-        f"raw_output = {_quoted(provenance.raw_output, 'raw output path')}",
+        f"host = {_quoted(provenance.host, "run host")}",
+        f"accelerator = {_quoted(provenance.accelerator, "run accelerator")}",
+        f"toolchain = {_quoted(provenance.toolchain, "run toolchain")}",
+        f"outcome = {_quoted(provenance.outcome, "run outcome")}",
+        f"raw_output = {_quoted(provenance.raw_output, "raw output path")}",
     ]
 
 
@@ -355,12 +396,12 @@ def _schedule_lines(
     result = run.result
     lines = [
         f"[superoptimization.{table_name}]",
-        f"schedule_id = {_quoted(result.schedule_id, 'schedule id')}",
+        f"schedule_id = {_quoted(result.schedule_id, "schedule id")}",
         f"evaluations = {result.evaluations}",
         f"verified_count = {result.verified_count}",
         f"elapsed_nanoseconds = {run.elapsed_nanoseconds}",
-        f"stop_reason = {_quoted(run.stop_reason, 'stop reason')}",
-        f"outcome = {_quoted(result.outcome, 'schedule outcome')}",
+        f"stop_reason = {_quoted(run.stop_reason, "stop reason")}",
+        f"outcome = {_quoted(result.outcome, "schedule outcome")}",
     ]
     _optional_int(
         lines,
@@ -385,8 +426,8 @@ def _schedule_lines(
 def _extension_lines(result: BoundedComparison) -> list[str]:
     lines = [
         "[superoptimization]",
-        f"format_id = {_quoted(RUN_RECORD_FORMAT_ID, 'run record format')}",
-        f"comparison_id = {_quoted(result.comparison_id, 'comparison id')}",
+        f"format_id = {_quoted(RUN_RECORD_FORMAT_ID, "run record format")}",
+        f"comparison_id = {_quoted(result.comparison_id, "comparison id")}",
         f"candidate_count = {result.candidate_count}",
         f"evaluation_budget = {result.evaluation_budget}",
         (
@@ -410,11 +451,11 @@ def _measurement_extension_lines(
         "[superoptimization_measurement]",
         (
             "format_id = "
-            f"{_quoted(MEASUREMENT_RUN_RECORD_FORMAT_ID, 'measurement format')}"
+            f"{_quoted(MEASUREMENT_RUN_RECORD_FORMAT_ID, "measurement format")}"
         ),
-        f"measurement_series_id = {_quoted(series.format_id, 'series format')}",
+        f"measurement_series_id = {_quoted(series.format_id, "series format")}",
         f"repetitions = {len(series.repetitions)}",
-        f"comparison_id = {_quoted(first.comparison_id, 'comparison id')}",
+        f"comparison_id = {_quoted(first.comparison_id, "comparison id")}",
         f"candidate_count = {first.candidate_count}",
         f"evaluation_budget = {first.evaluation_budget}",
         (
