@@ -38,28 +38,27 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from dataclasses import dataclass
 import json
 import sys
-from dataclasses import asdict, dataclass
 from typing import Final
 
-from optimizer.crazy_target import (
-    CrazyTargetProblem,
-    PreparedCrazyTargetSelection,
-    build_crazy_target_batch,
-    crazy_target_projected_evaluation_id,
-    crazy_target_selection_preparer_id,
-    prepare_crazy_target_selection,
-)
+from optimizer.crazy_target import CrazyTargetProblem
+from optimizer.crazy_target import PreparedCrazyTargetSelection
+from optimizer.crazy_target import build_crazy_target_batch
+from optimizer.crazy_target import crazy_target_projected_evaluation_id
+from optimizer.crazy_target import crazy_target_selection_preparer_id
+from optimizer.crazy_target import prepare_crazy_target_selection
 
-from benchmarks.accelerator.crazy_search_workload import (
-    ACCUMULATOR,
-    CORPUS_SIZE,
-    PREIMAGE_COUNT,
-    full_domain_crazy_target_workload,
-)
+from benchmarks.accelerator.crazy_search_workload import ACCUMULATOR
+from benchmarks.accelerator.crazy_search_workload import CORPUS_SIZE
+from benchmarks.accelerator.crazy_search_workload import PREIMAGE_COUNT
 from benchmarks.accelerator.crazy_search_workload import (
     WORKLOAD_ID as CRAZY_SEARCH_WORKLOAD_ID,
+)
+from benchmarks.accelerator.crazy_search_workload import (
+    full_domain_crazy_target_workload,
 )
 
 BENCHMARK_ID: Final = "cuda-crazy-lookup-address-fanout-v1"
@@ -130,25 +129,46 @@ class CrazyLookupFanoutReportError(ValueError):
 
 
 def _render_report(payload: object) -> str:
-    """Compare public JSON with source-bound native encoding before output."""
+    """Compare public JSON with source-bound native encoding before output.
+
+    Returns:
+        Exact pretty JSON source text with one terminating newline.
+
+    Raises:
+        CrazyLookupFanoutReportError: If serialization fails or differs.
+
+    """
     try:
         source = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(payload)
         observed = json.dumps(payload, indent=2, sort_keys=True)
     except Exception as error:
-        message = f"crazy lookup fanout JSON writer failed: {type(error).__name__}"
+        message = (
+            f"crazy lookup fanout JSON writer failed: {type(error).__name__}"
+        )
         raise CrazyLookupFanoutReportError(message) from error
-    if type(source) is not str or type(observed) is not str or observed != source:
+    if (
+        type(source) is not str
+        or type(observed) is not str
+        or observed != source
+    ):
         message = "crazy lookup fanout JSON writer differs from source"
         raise CrazyLookupFanoutReportError(message)
     return source + "\n"
 
 
 def _publish_report(record: str) -> None:
-    """Require exact native stdout write receipt and a successful flush."""
+    """Require exact native stdout write receipt and a successful flush.
+
+    Raises:
+        CrazyLookupFanoutReportError: If a write or flush receipt is invalid.
+
+    """
     try:
         written = sys.stdout.write(record)
     except Exception as error:
-        message = f"crazy lookup fanout stdout write failed: {type(error).__name__}"
+        message = (
+            f"crazy lookup fanout stdout write failed: {type(error).__name__}"
+        )
         raise CrazyLookupFanoutReportError(message) from error
     if type(written) is not int or written != len(record):
         message = "crazy lookup fanout stdout write incomplete"
@@ -156,7 +176,9 @@ def _publish_report(record: str) -> None:
     try:
         flushed = sys.stdout.flush()
     except Exception as error:
-        message = f"crazy lookup fanout stdout flush failed: {type(error).__name__}"
+        message = (
+            f"crazy lookup fanout stdout flush failed: {type(error).__name__}"
+        )
         raise CrazyLookupFanoutReportError(message) from error
     if flushed is not None:
         message = "crazy lookup fanout stdout flush incomplete"
@@ -235,13 +257,11 @@ def _fanout_row(
 
 def _warp_unique_addresses(data: tuple[int, ...], divisor: int) -> int:
     accumulator_chunk = (ACCUMULATOR // divisor) % CRAZY_CHUNK_VALUES
-    return len(
-        {
-            (((value // divisor) % CRAZY_CHUNK_VALUES) * CRAZY_CHUNK_VALUES)
-            + accumulator_chunk
-            for value in data
-        }
-    )
+    return len({
+        (((value // divisor) % CRAZY_CHUNK_VALUES) * CRAZY_CHUNK_VALUES)
+        + accumulator_chunk
+        for value in data
+    })
 
 
 if __name__ == "__main__":

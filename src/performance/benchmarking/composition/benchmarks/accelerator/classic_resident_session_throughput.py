@@ -34,12 +34,15 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from dataclasses import dataclass
 import json
+from statistics import median
+from statistics import pstdev
 import sys
-from dataclasses import asdict, dataclass
-from statistics import median, pstdev
 from time import perf_counter_ns
-from typing import TYPE_CHECKING, Final
+from typing import Final
+from typing import TYPE_CHECKING
 
 from accelerator.classic_run import RunStatus
 from accelerator.classic_step import StepTermination
@@ -48,7 +51,8 @@ from accelerator.cuda.classic_run import CudaClassicRunAdapter
 from benchmarks.accelerator.classic_workload import classic_noop_request
 
 if TYPE_CHECKING:
-    from accelerator.classic_run import ClassicRunObservation, ClassicRunRequest
+    from accelerator.classic_run import ClassicRunObservation
+    from accelerator.classic_run import ClassicRunRequest
 
 BATCH_SIZES: Final = (1, 8, 32, 128)
 SAMPLE_COUNT: Final = 15
@@ -74,25 +78,44 @@ class ResidentClassicReportError(ValueError):
 
 
 def _render_report(payload: object) -> str:
-    """Require public JSON to match source-bound native encoding."""
+    """Require public JSON to match source-bound native encoding.
+
+    Returns:
+        Exact pretty JSON source text with one terminating newline.
+
+    Raises:
+        ResidentClassicReportError: If serialization fails or differs.
+
+    """
     try:
         source = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(payload)
         observed = json.dumps(payload, indent=2, sort_keys=True)
     except Exception as error:
         message = f"resident classic JSON writer failed: {type(error).__name__}"
         raise ResidentClassicReportError(message) from error
-    if type(source) is not str or type(observed) is not str or observed != source:
+    if (
+        type(source) is not str
+        or type(observed) is not str
+        or observed != source
+    ):
         message = "resident classic JSON writer differs from source"
         raise ResidentClassicReportError(message)
     return source + "\n"
 
 
 def _publish_report(record: str) -> None:
-    """Require an exact stdout write receipt and a successful void flush."""
+    """Require an exact stdout write receipt and a successful void flush.
+
+    Raises:
+        ResidentClassicReportError: If a write or flush receipt is invalid.
+
+    """
     try:
         written = sys.stdout.write(record)
     except Exception as error:
-        message = f"resident classic stdout write failed: {type(error).__name__}"
+        message = (
+            f"resident classic stdout write failed: {type(error).__name__}"
+        )
         raise ResidentClassicReportError(message) from error
     if type(written) is not int or written != len(record):
         message = "resident classic stdout write incomplete"
@@ -100,7 +123,9 @@ def _publish_report(record: str) -> None:
     try:
         flushed = sys.stdout.flush()
     except Exception as error:
-        message = f"resident classic stdout flush failed: {type(error).__name__}"
+        message = (
+            f"resident classic stdout flush failed: {type(error).__name__}"
+        )
         raise ResidentClassicReportError(message) from error
     if flushed is not None:
         message = "resident classic stdout flush incomplete"

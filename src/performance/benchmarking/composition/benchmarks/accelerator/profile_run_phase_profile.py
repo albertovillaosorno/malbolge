@@ -34,22 +34,24 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from dataclasses import dataclass
 import json
-import sys
-from dataclasses import asdict, dataclass
 from statistics import median
-from typing import TYPE_CHECKING, Final
+import sys
+from typing import Final
+from typing import TYPE_CHECKING
 
 from accelerator.cuda.profile_run import CudaProfileRunAdapter
 
+from benchmarks.accelerator.profile_workload import GEOMETRY
+from benchmarks.accelerator.profile_workload import PROFILE_TRITS
+from benchmarks.accelerator.profile_workload import PROFILE_WORDS
+from benchmarks.accelerator.profile_workload import STEP_BUDGET
+from benchmarks.accelerator.profile_workload import WORD_BYTES
+from benchmarks.accelerator.profile_workload import WORKLOAD_DESCRIPTION
+from benchmarks.accelerator.profile_workload import profile_noop_request
 from benchmarks.accelerator.profile_workload import (
-    GEOMETRY,
-    PROFILE_TRITS,
-    PROFILE_WORDS,
-    STEP_BUDGET,
-    WORD_BYTES,
-    WORKLOAD_DESCRIPTION,
-    profile_noop_request,
     validate_profile_noop_results,
 )
 
@@ -83,25 +85,46 @@ class ProfileRunPhaseReportError(ValueError):
 
 
 def _render_report(payload: object) -> str:
-    """Require public JSON to agree with source-bound native encoding."""
+    """Require public JSON to agree with source-bound native encoding.
+
+    Returns:
+        Exact pretty JSON source text with one terminating newline.
+
+    Raises:
+        ProfileRunPhaseReportError: If serialization fails or differs.
+
+    """
     try:
         source = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(payload)
         observed = json.dumps(payload, indent=2, sort_keys=True)
     except Exception as error:
-        message = f"profile run phase JSON writer failed: {type(error).__name__}"
+        message = (
+            f"profile run phase JSON writer failed: {type(error).__name__}"
+        )
         raise ProfileRunPhaseReportError(message) from error
-    if type(source) is not str or type(observed) is not str or observed != source:
+    if (
+        type(source) is not str
+        or type(observed) is not str
+        or observed != source
+    ):
         message = "profile run phase JSON writer differs from source"
         raise ProfileRunPhaseReportError(message)
     return source + "\n"
 
 
 def _publish_report(record: str) -> None:
-    """Require native exact stdout write and complete flush receipts."""
+    """Require native exact stdout write and complete flush receipts.
+
+    Raises:
+        ProfileRunPhaseReportError: If a write or flush receipt is invalid.
+
+    """
     try:
         written = sys.stdout.write(record)
     except Exception as error:
-        message = f"profile run phase stdout write failed: {type(error).__name__}"
+        message = (
+            f"profile run phase stdout write failed: {type(error).__name__}"
+        )
         raise ProfileRunPhaseReportError(message) from error
     if type(written) is not int or written != len(record):
         message = "profile run phase stdout write incomplete"
@@ -109,7 +132,9 @@ def _publish_report(record: str) -> None:
     try:
         flushed = sys.stdout.flush()
     except Exception as error:
-        message = f"profile run phase stdout flush failed: {type(error).__name__}"
+        message = (
+            f"profile run phase stdout flush failed: {type(error).__name__}"
+        )
         raise ProfileRunPhaseReportError(message) from error
     if flushed is not None:
         message = "profile run phase stdout flush incomplete"
@@ -184,7 +209,9 @@ def _summarize(
         batch_size=batch_size,
         decode_ns=_median_values(tuple(item.decode_ns for item in samples)),
         download_ns=_median_values(tuple(item.download_ns for item in samples)),
-        host_build_ns=_median_values(tuple(item.host_build_ns for item in samples)),
+        host_build_ns=_median_values(
+            tuple(item.host_build_ns for item in samples)
+        ),
         kernel_ns=_median_values(tuple(item.kernel_ns for item in samples)),
         release_ns=_median_values(tuple(item.release_ns for item in samples)),
         total_ns=_median_values(tuple(item.total_ns for item in samples)),
