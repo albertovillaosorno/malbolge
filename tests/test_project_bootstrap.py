@@ -4483,7 +4483,7 @@ def test_rust_import_alias_copy_fallback_rejects_corrupted_bytes(
     native_close = os.close
     corrupted = False
 
-    def deny_alias_link(  # ruff: ignore[too-many-arguments]
+    def deny_alias_link(
         src: str | os.PathLike[str],
         dst: str | os.PathLike[str],
         *,
@@ -4552,7 +4552,7 @@ def test_rust_import_alias_hardlink_rejects_preserved_mtime_rewrite(
     original_link = os.link
     mutated = False
 
-    def link_then_rewrite(  # ruff: ignore[too-many-arguments]
+    def link_then_rewrite(
         src: str | os.PathLike[str],
         dst: str | os.PathLike[str],
         *,
@@ -4606,7 +4606,7 @@ def test_rust_import_alias_rejects_same_inode_native_tool_mutation(
     )
     mutated = False
 
-    def link_or_copy(  # ruff: ignore[too-many-arguments]
+    def link_or_copy(
         source_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         destination_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         *,
@@ -9472,7 +9472,7 @@ def test_import_copy_never_writes_to_replaced_destination_root(
     native_link = os.link
     swapped = False
 
-    def exchange_on_copy(  # ruff: ignore[too-many-arguments]
+    def exchange_on_copy(
         source_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         target_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         *,
@@ -9567,7 +9567,7 @@ def test_rust_import_nested_directory_swap_cannot_write_to_foreign_tree(
     native_link = os.link
     swapped = False
 
-    def swap_during_nested_copy(  # ruff: ignore[too-many-arguments]
+    def swap_during_nested_copy(
         source_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         target_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         *,
@@ -9620,7 +9620,7 @@ def test_rust_import_file_copy_fallback_and_source_links(
     original_link = os.link
     blocked: set[str] = set()
 
-    def deny_import_hardlink(  # ruff: ignore[too-many-arguments]
+    def deny_import_hardlink(
         from_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         to_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         *,
@@ -9686,7 +9686,7 @@ def test_rust_import_rejects_same_inode_source_byte_mutation(
         os.utime(cargo, ns=(before.st_atime_ns, changed_mtime))
         mutated = True
 
-    def link_or_rewrite(  # ruff: ignore[too-many-arguments]
+    def link_or_rewrite(
         source_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         target_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         *,
@@ -9750,7 +9750,7 @@ def test_rust_import_rejects_same_size_file_swap_after_hardlink(
     native_link = os.link
     swapped = False
 
-    def swap_after_link(  # ruff: ignore[too-many-arguments]
+    def swap_after_link(
         source_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         destination_path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
         *,

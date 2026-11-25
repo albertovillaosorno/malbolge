@@ -1608,7 +1608,7 @@ def test_rpm_decoder_never_reads_replaced_package_file(
             llvm_development_validation.LlvmDevelopmentProvisionError,
             match="staging content mismatch",
         ):
-            _ = llvm_development_validation._cpio_payload(  # ruff: ignore[private-member-access]
+            _ = llvm_development_validation._cpio_payload(
                 package, PACKAGE_BYTES
             )
     assert seen == [PACKAGE_BYTES]
@@ -1685,7 +1685,7 @@ def test_rpm_extraction_uses_owned_cwd_after_late_package_swap(
             llvm_development_validation.LlvmDevelopmentProvisionError,
             match="staging child identity changed",
         ):
-            llvm_development_validation._extract_rpm_headers(  # ruff: ignore[private-member-access]
+            llvm_development_validation._extract_rpm_headers(
                 PACKAGE_BYTES, _asset(), destination, staging=staging
             )
     assert swaps == [True]

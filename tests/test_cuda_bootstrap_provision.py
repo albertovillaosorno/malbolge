@@ -5463,7 +5463,7 @@ def test_cuda_overlay_copy_does_not_write_into_swapped_nested_root(
 
 
 @pytest.mark.skipif(
-    os.name != "posix",  # ruff: ignore[magic-value-comparison]
+    os.name != "posix",
     reason="requires POSIX directory descriptors",
 )
 def test_cuda_overlay_rejects_forged_parent_enumeration(
@@ -5495,7 +5495,7 @@ def test_cuda_overlay_rejects_forged_parent_enumeration(
             cuda_validation.CudaProvisionError, match="enumeration"
         ):
             # This internal boundary is where untrusted receipts become paths.
-            cuda_validation._copy_cuda_overlay(  # ruff: ignore[private-member-access]
+            cuda_validation._copy_cuda_overlay(
                 source, destination, source_identity
             )
     assert forged
