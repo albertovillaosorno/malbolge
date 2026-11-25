@@ -101,7 +101,12 @@ def _synthetic_width(
     width_index: int,
     word_trits: int,
 ) -> tuple[tuple[geom.CrazyGeometryThroughputRow, ...], AcceleratorCapability]:
-    """Provide fully shaped benchmark timing rows without invoking CUDA."""
+    """Provide fully shaped benchmark timing rows without invoking CUDA.
+
+    Returns:
+        Synthetic throughput rows and accelerator capability metadata.
+
+    """
     memory_words = baseline.profile_width_crazy_geometry(
         word_trits
     ).memory_words
@@ -272,7 +277,7 @@ def test_throughput_report_serializer_failure_preserves_cause(
     capsys: pytest.CaptureFixture[str],
     provider: str,
 ) -> None:
-    """JSON provider failures cannot be mistaken for measured timing evidence."""
+    """JSON provider failures cannot be mistaken for timing evidence."""
     _without_cuda(monkeypatch)
     fault = RuntimeError("synthetic report fault")
 

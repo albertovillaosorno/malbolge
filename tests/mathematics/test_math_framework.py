@@ -35,13 +35,20 @@
 from __future__ import annotations
 
 import os
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
-import sys
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Self, TextIO, cast, final, override
+import subprocess as sp
+import sys
+from typing import IO
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import TextIO
+from typing import cast
+from typing import final
+from typing import override
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
+    from collections.abc import Iterator
 
 import pytest
 
@@ -614,7 +621,7 @@ def test_math_cache_parent_host_status_faults_are_typed(
     operation: str,
 ) -> None:
     """Cache parent status failures cannot redirect build log publication."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     if operation == "lstat":
         original_lstat = Path.lstat
@@ -648,7 +655,7 @@ def test_math_log_leaf_host_status_faults_are_typed(
     operation: str,
 ) -> None:
     """A broken retained-log leaf stat or redirect probe rejects publication."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     if operation == "lstat":
         original_lstat = Path.lstat
@@ -681,7 +688,7 @@ def test_math_log_temporary_creation_host_faults_are_typed(
     fault_type: type[Exception],
 ) -> None:
     """Temporary allocation failure is not an uncaught host exception."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
 
     def fail_mkstemp(*_args: object, **_kwargs: object) -> tuple[int, str]:
@@ -703,7 +710,7 @@ def test_math_log_rejects_forged_temporary_path_receipt(
     forgery: str,
 ) -> None:
     """A forged temporary name cannot replace or remove an unrelated file."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     foreign = (
         tmp_path / "foreign" / ".build.stdout.abcdefgh"
@@ -731,13 +738,13 @@ def test_math_log_rejects_forged_temporary_path_receipt(
             validator.MathSpecificationError, match="temporary path"
         ):
             validator._write_math_build_log(log, COMPILED_LOG_TEXT)
-        for descriptor, _stage in allocated:
+        for descriptor, _ in allocated:
             with pytest.raises(OSError):
                 _ = os.fstat(descriptor)
         assert foreign.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
         assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
     finally:
-        for _descriptor, stage in allocated:
+        for _, stage in allocated:
             stage.unlink(missing_ok=True)
 
 
@@ -746,7 +753,7 @@ def test_math_log_does_not_unlink_replaced_staging_inode(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A changed staging name must not delete a foreign inode in cleanup."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     original_check = validator._check_math_log_temporary_identity
     replaced: list[Path] = []
@@ -778,7 +785,7 @@ def test_math_log_wrapper_failure_releases_owned_descriptor(
     fault_type: type[Exception],
 ) -> None:
     """An unwrapped temporary log descriptor cannot remain owned or linked."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     owned: list[int] = []
 
@@ -805,7 +812,7 @@ def test_math_log_write_failure_preserves_prior_output(
     fault_type: type[Exception],
 ) -> None:
     """Stream writes that fail do not replace the previous build log."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     original_fdopen = os.fdopen
 
@@ -848,7 +855,7 @@ def test_math_log_rejects_noninteger_write_receipts(
     reported: object,
 ) -> None:
     """A forged length receipt cannot publish an empty or truncated log."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     original_fdopen = os.fdopen
 
@@ -891,7 +898,7 @@ def test_math_log_flush_failure_preserves_prior_output(
     fault_type: type[Exception],
 ) -> None:
     """A failed explicit flush cannot publish an unpersisted build receipt."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     original_fdopen = os.fdopen
 
@@ -1319,7 +1326,7 @@ def test_math_log_foreign_replace_failure_is_typed(
     fault_type: type[Exception],
 ) -> None:
     """Failed atomic publication must not invoke a foreign error formatter."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
 
     def unsafe_str(self: Exception) -> str:
@@ -1351,7 +1358,7 @@ def test_math_log_cleanup_failure_does_not_mask_primary_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Cleanup diagnostics cannot supersede a failed atomic replacement."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     primary = PermissionError("replace rejected")
 
@@ -1398,7 +1405,7 @@ def test_math_log_cleanup_only_failure_is_typed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A cleanup fault after publication still has a typed diagnostic."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
 
     class ForeignCleanupError(RuntimeError):
         def __str__(self) -> str:
@@ -1481,7 +1488,7 @@ def test_math_tex_read_rejects_foreign_byte_receipts(
 def test_math_latex_rejects_foreign_process_receipts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt_kind: str
 ) -> None:
-    """Untrusted subprocess result objects and strings have no execution hooks."""
+    """Untrusted process results and strings have no execution hooks."""
     source, log = _math_log_fixture(tmp_path, monkeypatch)
 
     class ForeignText(str):
@@ -1521,7 +1528,7 @@ def test_math_log_rejects_foreign_text_before_writing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Direct log publishing refuses custom text length and writer hooks."""
-    _source, log = _math_log_fixture(tmp_path, monkeypatch)
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
 
     class ForeignText(str):
@@ -2231,7 +2238,12 @@ class _ForgedMathStream:
 
 @pytest.fixture
 def borrowed_math_streams() -> Iterator[list[_ForgedMathStream]]:
-    """Close every borrowed test handle after an early reader rejection."""
+    """Close borrowed test handles after an early reader rejection.
+
+    Yields:
+        A list tracking the borrowed streams for later cleanup.
+
+    """
     handles: list[_ForgedMathStream] = []
     yield handles
     for handle in reversed(handles):
@@ -2523,7 +2535,7 @@ def test_math_latex_rejects_inplace_mutated_launch_command(
     monkeypatch: pytest.MonkeyPatch,
     mutation: str,
 ) -> None:
-    """LaTeX wrappers cannot mutate the expected argv with their own receipts."""
+    """LaTeX wrappers cannot mutate expected argv with their receipts."""
     command = ["pdflatex", "-halt-on-error", "proof.tex"]
 
     def mutating_run(

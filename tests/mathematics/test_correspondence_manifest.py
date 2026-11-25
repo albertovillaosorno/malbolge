@@ -35,17 +35,23 @@
 from __future__ import annotations
 
 # Focused tests intentionally exercise the validator's private admission path.
-# ruff: file-ignore[private-member-access]
 # pyright: reportPrivateUsage=false
 import os
-from collections.abc import Callable
 from pathlib import Path
-from typing import BinaryIO, Self, TextIO, cast, override
+import tomllib
+from typing import BinaryIO
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import TextIO
+from typing import cast
+from typing import override
 
 import pytest
-import tomllib
 
 from scripts.validate import math_correspondence as validator
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 EXPECTED_EQUATIONS = 275
 SOURCE_RECHECK = 3
@@ -105,7 +111,7 @@ def test_correspondence_refuses_substituted_native_toml_provider(
     with monkeypatch.context() as context:
         context.setattr(validator.tomllib, "loads", lambda _text: native)
         with pytest.raises(
-            validator.CorrespondenceError, match="TOML.*provider"
+            validator.CorrespondenceError, match=r"TOML.*provider"
         ):
             _ = validator._parse(source)
     assert validator._parse(validator.MANIFEST.read_text(encoding="utf-8"))
@@ -134,7 +140,7 @@ def test_correspondence_rejects_self_restoring_toml_provider(
 
         context.setattr(tomllib, "loads", restore_and_forge)
         with pytest.raises(
-            validator.CorrespondenceError, match="TOML.*provider"
+            validator.CorrespondenceError, match=r"TOML.*provider"
         ):
             _ = validator._parse(source)
 

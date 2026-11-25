@@ -39,6 +39,7 @@ from dataclasses import replace
 import json
 import sys
 from typing import Self
+from typing import TYPE_CHECKING
 from typing import cast
 
 from accelerator.classic_run import RunError
@@ -48,11 +49,13 @@ from accelerator.cuda.classic_step import XLAT1
 from accelerator.cuda.classic_step import XLAT2
 from accelerator.exact_primitives import AcceleratorCapability
 from accelerator.profile_run import ProfileMemoryImage
-from accelerator.profile_run import ProfileRunGeometry
 from accelerator.profile_run import ProfileRunResult
 import pytest
 
 from benchmarks.accelerator import profile_width_crazy_throughput as benchmark
+
+if TYPE_CHECKING:
+    from accelerator.profile_run import ProfileRunGeometry
 
 EXPECTED_WIDTHS = (10, 11, 12, 13, 14)
 EXPECTED_MEMORY_WORDS = {

@@ -114,7 +114,12 @@ def test_cuda_profile_resident_footprint_matches_exact_buffer_layout() -> None:
 def _synthetic_cuda_width(
     word_trits: int,
 ) -> tuple[tuple[res.CrazyGeometryResourceRow, ...], dict[str, str]]:
-    """Construct full diagnostic rows without requiring a CUDA device."""
+    """Construct full diagnostic rows without requiring a CUDA device.
+
+    Returns:
+        Synthetic resource rows and device identity metadata.
+
+    """
     geometry = baseline.profile_width_crazy_geometry(word_trits)
     request = baseline.profile_width_crazy_request(word_trits)
     footprint = cuda_profile_resident_footprint(geometry, request)
