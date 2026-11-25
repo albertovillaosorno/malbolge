@@ -258,7 +258,9 @@ def initialize_local_directories(root: Path = ROOT) -> tuple[Path, ...]:
         try:
             dependencies_identity: tuple[int, int] | None = None
             for name in LOCAL_DIRECTORIES:
-                identity = _create_local_state_child(root, root_descriptor, name)
+                identity = _create_local_state_child(
+                    root, root_descriptor, name
+                )
                 if name == ".dependencies":
                     dependencies_identity = identity
             if dependencies_identity is None:
@@ -395,14 +397,20 @@ def _admit_local_directory(directory: Path) -> None:
     except InitializationError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise InitializationError("cannot inspect local state directory") from error
+        raise InitializationError(
+            "cannot inspect local state directory"
+        ) from error
     try:
         physical = directory.lstat()
     except FileNotFoundError:
         return
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise InitializationError("cannot inspect local state directory") from error
-    if type(physical) is not os.stat_result or not stat.S_ISDIR(physical.st_mode):
+        raise InitializationError(
+            "cannot inspect local state directory"
+        ) from error
+    if type(physical) is not os.stat_result or not stat.S_ISDIR(
+        physical.st_mode
+    ):
         _fail(f"local state directory must be physical: {directory}")
 
 
@@ -430,7 +438,9 @@ def _require_local_state_parent_identity(parent: Path, descriptor: int) -> None:
             "local state directory parent changed during creation"
         ) from error
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise InitializationError("cannot inspect local state directory") from error
+        raise InitializationError(
+            "cannot inspect local state directory"
+        ) from error
 
 
 def _open_local_state_parent(
@@ -440,13 +450,17 @@ def _open_local_state_parent(
     try:
         _admit_local_directory(parent)
         flags = (
-            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            os.O_RDONLY
+            | getattr(os, "O_DIRECTORY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
         )
         descriptor = os.open(parent, flags)
     except InitializationError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise InitializationError("cannot open local state directory parent") from error
+        raise InitializationError(
+            "cannot open local state directory parent"
+        ) from error
     if type(descriptor) is not int or descriptor < 0:
         _fail("local state directory parent requires native descriptor")
     try:
@@ -486,12 +500,17 @@ def _create_local_state_child(
         except FileExistsError:
             pass
         observed = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
-        if type(observed) is not os.stat_result or not stat.S_ISDIR(observed.st_mode):
+        if type(observed) is not os.stat_result or not stat.S_ISDIR(
+            observed.st_mode
+        ):
             _fail("local state directory must be physical")
         _require_local_state_parent_identity(parent, descriptor)
         _admit_local_directory(child)
         named = child.lstat()
-        if type(named) is not os.stat_result or (named.st_dev, named.st_ino) != (
+        if type(named) is not os.stat_result or (
+            named.st_dev,
+            named.st_ino,
+        ) != (
             observed.st_dev,
             observed.st_ino,
         ):
@@ -502,7 +521,9 @@ def _create_local_state_child(
             "local state directory changed during creation"
         ) from error
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise InitializationError("cannot create local state directory") from error
+        raise InitializationError(
+            "cannot create local state directory"
+        ) from error
 
 
 def _authority_present(path: Path) -> bool:
@@ -575,7 +596,9 @@ def _open_authority_stream(descriptor: int) -> BinaryIO:
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         with suppress(OSError):
             os.close(descriptor)
-        raise InitializationError("cannot inspect native stream descriptor") from error
+        raise InitializationError(
+            "cannot inspect native stream descriptor"
+        ) from error
     if type(wrapped_descriptor) is not int or wrapped_descriptor != descriptor:
         with suppress(OSError):
             os.close(descriptor)
@@ -615,7 +638,9 @@ def _read_authority_bytes(path: Path) -> bytes:
             try:
                 content = stream.read(MAX_AUTHORITY_BYTES + 1)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
-                raise InitializationError("cannot read bootstrap authority") from error
+                raise InitializationError(
+                    "cannot read bootstrap authority"
+                ) from error
             if type(content) is not bytes:
                 _fail("bootstrap authority stream must return native bytes")
             if (
@@ -691,9 +716,9 @@ def _json_document(path: Path, label: str) -> dict[str, object]:
         # a replaced or self-restoring public provider cannot forge authority.
         source = cast(
             "object",
-            _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
-                text
-            ),
+            _NATIVE_JSON_DECODER(
+                object_pairs_hook=_reject_duplicate_pairs
+            ).decode(text),
         )
         if not _same_native_authority(parsed, source):
             _fail(f"bootstrap JSON decoder differs from source: {label}")
@@ -830,18 +855,28 @@ def _cuda_bundle_state(
     try:
         _reject_authority_parent_redirects(toolkit_path)
         physical = toolkit_path.lstat()
-    except (InitializationError, OSError, ValueError, TypeError, RuntimeError) as error:
+    except (
+        InitializationError,
+        OSError,
+        ValueError,
+        TypeError,
+        RuntimeError,
+    ) as error:
         raise InitializationError("cannot inspect CUDA toolkit root") from error
-    if type(physical) is not os.stat_result or not stat.S_ISDIR(physical.st_mode):
+    if type(physical) is not os.stat_result or not stat.S_ISDIR(
+        physical.st_mode
+    ):
         _fail("CUDA toolkit root must be a physical directory")
     nvrtc_relative = cuda_toolchain_nvrtc_relative_path(root, platform_id)
     nvrtc = None if nvrtc_relative is None else toolkit_path / nvrtc_relative
     if nvrtc is not None:
         try:
             resolved = nvrtc.resolve(strict=True)
-            in_toolkit = resolved.is_relative_to(toolkit_path.resolve(strict=True))
+            in_toolkit = resolved.is_relative_to(
+                toolkit_path.resolve(strict=True)
+            )
             native_library = resolved.is_file()
-        except (OSError, ValueError, TypeError, RuntimeError):
+        except OSError, ValueError, TypeError, RuntimeError:
             in_toolkit = False
             native_library = False
         if not in_toolkit or not native_library:
@@ -936,7 +971,8 @@ def _verified_import_file_digest(
         return (
             type(observed) is os.stat_result
             and stat.S_ISREG(observed.st_mode)
-            and (observed.st_dev, observed.st_ino) == (admitted.st_dev, admitted.st_ino)
+            and (observed.st_dev, observed.st_ino)
+            == (admitted.st_dev, admitted.st_ino)
             and observed.st_size == admitted.st_size
             and observed.st_mtime_ns == admitted.st_mtime_ns
             and stat.S_IMODE(observed.st_mode) == stat.S_IMODE(admitted.st_mode)
@@ -973,7 +1009,9 @@ def _verified_import_file_digest(
     except InitializationError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise InitializationError("import physical file digest failed") from error
+        raise InitializationError(
+            "import physical file digest failed"
+        ) from error
     finally:
         if type(descriptor) is int and descriptor >= 0:
             try:
@@ -1005,9 +1043,8 @@ def _link_or_copy(source: str, destination: str) -> str:
         admitted = Path(source).lstat()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         raise InitializationError("import copy source status failed") from error
-    if (
-        type(admitted) is not os.stat_result
-        or not stat.S_ISREG(admitted.st_mode)
+    if type(admitted) is not os.stat_result or not stat.S_ISREG(
+        admitted.st_mode
     ):
         _fail("import copy source must be physical regular file")
     pinned_digest = _verified_import_file_digest(source, admitted)
@@ -1038,7 +1075,10 @@ def _link_or_copy(source: str, destination: str) -> str:
                         named_before = Path(destination).lstat()
                         opened_before = os.fstat(output_stream.fileno())
                     except (
-                        OSError, ValueError, TypeError, RuntimeError
+                        OSError,
+                        ValueError,
+                        TypeError,
+                        RuntimeError,
                     ) as error:
                         raise InitializationError(
                             "import copy fallback output preflight failed"
@@ -1057,7 +1097,9 @@ def _link_or_copy(source: str, destination: str) -> str:
                     _write_import_file_payload(
                         input_stream.fileno(), output_stream.fileno()
                     )
-                    os.fchmod(output_stream.fileno(), stat.S_IMODE(original.st_mode))
+                    os.fchmod(
+                        output_stream.fileno(), stat.S_IMODE(original.st_mode)
+                    )
                     finished = os.fstat(output_stream.fileno())
                     if (
                         type(finished) is not os.stat_result
@@ -1100,12 +1142,15 @@ def _link_or_copy(source: str, destination: str) -> str:
                 if (
                     _verified_import_file_digest(destination, named_output)
                     != pinned_digest
-                    or _verified_import_file_digest(source, admitted) != pinned_digest
+                    or _verified_import_file_digest(source, admitted)
+                    != pinned_digest
                 ):
                     _fail("import copy fallback content changed after write")
                 source_complete = True
             if not source_complete:
-                _fail("import copy fallback source verification was interrupted")
+                _fail(
+                    "import copy fallback source verification was interrupted"
+                )
         except FileExistsError as error:
             raise InitializationError(
                 f"import target already exists: {destination}"
@@ -1137,7 +1182,8 @@ def _link_or_copy(source: str, destination: str) -> str:
                     observed.st_size,
                     observed.st_mtime_ns,
                     stat.S_IMODE(observed.st_mode),
-                ) != expected
+                )
+                != expected
             ):
                 _fail("import link receipt changed source or destination")
         if _verified_import_file_digest(source, admitted) != pinned_digest:
@@ -1166,7 +1212,13 @@ def _optional_host_command_output(command: list[str]) -> str | None:
             text=True,
             timeout=15,
         )
-    except (OSError, ValueError, TypeError, RuntimeError, subprocess.TimeoutExpired):
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        RuntimeError,
+        subprocess.TimeoutExpired,
+    ):
         return None
     if type(completed) is not subprocess.CompletedProcess:
         return None
@@ -1209,7 +1261,7 @@ def _run_git_exec_path(git: Path) -> Path | None:
         return None
     try:
         directory = path.is_dir()
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return None
     return path if type(directory) is bool and directory else None
 
@@ -1287,7 +1339,7 @@ def _git_helper_tree_ready(git_root: Path) -> bool:
     try:
         _reject_authority_parent_redirects(helpers)
         observed = helpers.lstat()
-    except (InitializationError, OSError, ValueError, TypeError, RuntimeError):
+    except InitializationError, OSError, ValueError, TypeError, RuntimeError:
         return False
     return type(observed) is os.stat_result and stat.S_ISDIR(observed.st_mode)
 
@@ -1311,7 +1363,9 @@ def _open_import_marker_parent(marker: Path) -> int:
     try:
         _reject_authority_parent_redirects(marker)
         before = parent.lstat()
-        if type(before) is not os.stat_result or not stat.S_ISDIR(before.st_mode):
+        if type(before) is not os.stat_result or not stat.S_ISDIR(
+            before.st_mode
+        ):
             _fail("import marker parent must be a physical directory")
         return _open_local_state_parent(
             parent, expected_identity=(before.st_dev, before.st_ino)
@@ -1334,7 +1388,9 @@ def _require_import_marker_parent(marker: Path, descriptor: int) -> None:
         ) from error
 
 
-def _import_marker_leaf_status(marker: Path, parent_fd: int | None) -> os.stat_result:
+def _import_marker_leaf_status(
+    marker: Path, parent_fd: int | None
+) -> os.stat_result:
     if parent_fd is None:
         return marker.lstat()
     return os.stat(marker.name, dir_fd=parent_fd, follow_symlinks=False)
@@ -1342,7 +1398,9 @@ def _import_marker_leaf_status(marker: Path, parent_fd: int | None) -> os.stat_r
 
 def _write_import_completion_marker(marker: Path, content: str) -> None:
     """Create a complete physical import marker without following a linked leaf."""
-    parent_fd = _open_import_marker_parent(marker) if os.name == "posix" else None
+    parent_fd = (
+        _open_import_marker_parent(marker) if os.name == "posix" else None
+    )
     try:
         _write_import_completion_marker_at_parent(marker, content, parent_fd)
     except BaseException:
@@ -1354,13 +1412,19 @@ def _write_import_completion_marker(marker: Path, content: str) -> None:
         try:
             os.close(parent_fd)
         except (OSError, ValueError, TypeError, RuntimeError) as error:
-            raise InitializationError("import marker parent close failed") from error
+            raise InitializationError(
+                "import marker parent close failed"
+            ) from error
     if not _import_completion_marker_matches(marker, content.encode("ascii")):
         _fail("import marker changed after parent close")
 
 
 def _write_import_completion_marker_at_parent(
-    marker: Path, content: str, parent_fd: int | None, *, executable: bool = False
+    marker: Path,
+    content: str,
+    parent_fd: int | None,
+    *,
+    executable: bool = False,
 ) -> None:
     """Publish marker bytes through the owned parent descriptor when possible."""
     _reject_authority_parent_redirects(marker)
@@ -1369,7 +1433,9 @@ def _write_import_completion_marker_at_parent(
     try:
         payload = content.encode("ascii")
     except UnicodeEncodeError as error:
-        raise InitializationError("import marker requires ASCII text") from error
+        raise InitializationError(
+            "import marker requires ASCII text"
+        ) from error
     try:
         _ = marker.lstat()
     except FileNotFoundError:
@@ -1409,7 +1475,8 @@ def _write_import_completion_marker_at_parent(
                 or opened.st_nlink != 1
                 or opened.st_size != 0
                 or physical.st_size != 0
-                or (opened.st_dev, opened.st_ino) != (physical.st_dev, physical.st_ino)
+                or (opened.st_dev, opened.st_ino)
+                != (physical.st_dev, physical.st_ino)
             ):
                 _fail("import marker descriptor does not own physical leaf")
             owned = opened.st_dev, opened.st_ino
@@ -1462,7 +1529,7 @@ def _write_import_completion_marker_at_parent(
                             marker.unlink()
                         else:
                             os.unlink(marker.name, dir_fd=parent_fd)
-                except (OSError, ValueError, TypeError, RuntimeError):
+                except OSError, ValueError, TypeError, RuntimeError:
                     pass
 
 
@@ -1538,7 +1605,9 @@ def _pinned_import_root_identity(descriptor: int) -> tuple[int, int]:
     try:
         opened = os.fstat(descriptor)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise InitializationError("import root descriptor status failed") from error
+        raise InitializationError(
+            "import root descriptor status failed"
+        ) from error
     if type(opened) is not os.stat_result or not stat.S_ISDIR(opened.st_mode):
         _fail("import root descriptor must be a native directory")
     return opened.st_dev, opened.st_ino
@@ -1551,8 +1620,16 @@ def _require_import_root_after_close(
     try:
         _reject_authority_parent_redirects(destination)
         current = destination.lstat()
-    except (InitializationError, OSError, ValueError, TypeError, RuntimeError) as error:
-        raise InitializationError("import root changed after directory close") from error
+    except (
+        InitializationError,
+        OSError,
+        ValueError,
+        TypeError,
+        RuntimeError,
+    ) as error:
+        raise InitializationError(
+            "import root changed after directory close"
+        ) from error
     if (
         type(current) is not os.stat_result
         or not stat.S_ISDIR(current.st_mode)
@@ -1561,7 +1638,9 @@ def _require_import_root_after_close(
         _fail("import root changed after directory close")
 
 
-type ImportToolReceipt = tuple[tuple[int, int], tuple[int, int], int, int, bytes]
+type ImportToolReceipt = tuple[
+    tuple[int, int], tuple[int, int], int, int, bytes
+]
 
 
 def _imported_tool_output_receipt(path: Path) -> ImportToolReceipt:
@@ -1574,13 +1653,19 @@ def _imported_tool_output_receipt(path: Path) -> ImportToolReceipt:
     if type(parent) is not os.stat_result or not stat.S_ISDIR(parent.st_mode):
         _fail("imported tool parent must be physical")
     parent_id = parent.st_dev, parent.st_ino
-    parent_fd = _open_local_state_parent(path.parent, expected_identity=parent_id)
+    parent_fd = _open_local_state_parent(
+        path.parent, expected_identity=parent_id
+    )
     try:
         try:
-            observed = os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
+            observed = os.stat(
+                path.name, dir_fd=parent_fd, follow_symlinks=False
+            )
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             raise InitializationError("imported tool status failed") from error
-        if type(observed) is not os.stat_result or not stat.S_ISREG(observed.st_mode):
+        if type(observed) is not os.stat_result or not stat.S_ISREG(
+            observed.st_mode
+        ):
             _fail("imported tool must remain physical")
         digest = _verified_import_file_digest(
             path.name, observed, source_fd=parent_fd
@@ -1693,7 +1778,8 @@ def _verify_import_source_unchanged(
     if (
         type(current) is not os.stat_result
         or not stat.S_ISREG(current.st_mode)
-        or (current.st_dev, current.st_ino) != (original.st_dev, original.st_ino)
+        or (current.st_dev, current.st_ino)
+        != (original.st_dev, original.st_ino)
         or current.st_size != original.st_size
         or current.st_mtime_ns != original.st_mtime_ns
         or stat.S_IMODE(current.st_mode) != stat.S_IMODE(original.st_mode)
@@ -1738,7 +1824,9 @@ def _link_or_copy_import_file(
         original.st_mode
     ):
         _fail("import source file must be physical")
-    pinned_digest = _verified_import_file_digest(source, original, source_fd=source_fd)
+    pinned_digest = _verified_import_file_digest(
+        source, original, source_fd=source_fd
+    )
     copied_inode = original.st_dev, original.st_ino
     hardlinked = True
     try:
@@ -1770,7 +1858,9 @@ def _link_or_copy_import_file(
     ):
         _fail("import file changed during copy")
     if not hardlinked:
-        copied = os.stat(destination.name, dir_fd=parent_fd, follow_symlinks=False)
+        copied = os.stat(
+            destination.name, dir_fd=parent_fd, follow_symlinks=False
+        )
         if (
             type(copied) is not os.stat_result
             or (copied.st_dev, copied.st_ino) != copied_inode
@@ -1999,9 +2089,7 @@ def _copy_posix_git_helpers(
     libexec = destination / "libexec"
     libexec_fd = _open_posix_import_child(destination, root_fd, "libexec")
     try:
-        git_core_fd = _open_posix_import_child(
-            libexec, libexec_fd, "git-core"
-        )
+        git_core_fd = _open_posix_import_child(libexec, libexec_fd, "git-core")
     finally:
         _close_local_state_parent(libexec_fd)
     try:
@@ -2029,7 +2117,9 @@ def _import_posix_git_installation(
         tools = (destination / "bin/git", destination / "bin/git.bin")
         if windows:
             tools = (destination / "bin/git.exe", destination / "bin/git.bin")
-        receipts = tuple((tool, _imported_tool_output_receipt(tool)) for tool in tools)
+        receipts = tuple(
+            (tool, _imported_tool_output_receipt(tool)) for tool in tools
+        )
     finally:
         _close_local_state_parent(root_fd)
     _require_import_root_after_close(destination, expected_root)
@@ -2091,7 +2181,7 @@ def _optional_host_executable(executable_name: str) -> Path | None:
     """Admit only a native nonempty PATH resolver result."""
     try:
         resolved = which(executable_name)
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return None
     if type(resolved) is not str or not resolved or not resolved.isprintable():
         return None
@@ -2238,7 +2328,11 @@ def _write_verified_rust_adapter_script(
         try:
             verified = _read_authority_bytes(path)
         except (
-            InitializationError, OSError, ValueError, TypeError, RuntimeError
+            InitializationError,
+            OSError,
+            ValueError,
+            TypeError,
+            RuntimeError,
         ):
             verified = None
         if verified == script.encode("ascii"):
@@ -2341,14 +2435,18 @@ def _write_verified_rust_adapter_marker(
         )
         return
     written = marker.write_bytes(RUST_LINUX_ADAPTER_CONTENT)
-    complete_count = (
-        type(written) is int and written == len(RUST_LINUX_ADAPTER_CONTENT)
+    complete_count = type(written) is int and written == len(
+        RUST_LINUX_ADAPTER_CONTENT
     )
     if complete_count:
         try:
             verified = _read_authority_bytes(marker)
         except (
-            InitializationError, OSError, ValueError, TypeError, RuntimeError
+            InitializationError,
+            OSError,
+            ValueError,
+            TypeError,
+            RuntimeError,
         ):
             verified = None
         if verified == RUST_LINUX_ADAPTER_CONTENT:
@@ -2371,10 +2469,16 @@ def _rust_adapter_parent_identity(parent: Path) -> tuple[int, int]:
         _admit_local_directory(parent)
         observed = parent.lstat()
     except InitializationError as error:
-        raise InitializationError("Rust adapter parent must not redirect") from error
+        raise InitializationError(
+            "Rust adapter parent must not redirect"
+        ) from error
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise InitializationError("cannot inspect Rust adapter parent") from error
-    if type(observed) is not os.stat_result or not stat.S_ISDIR(observed.st_mode):
+        raise InitializationError(
+            "cannot inspect Rust adapter parent"
+        ) from error
+    if type(observed) is not os.stat_result or not stat.S_ISDIR(
+        observed.st_mode
+    ):
         _fail("Rust adapter parent must be physical")
     return observed.st_dev, observed.st_ino
 
@@ -2386,7 +2490,9 @@ def _owned_import_file_identity(
     try:
         observed = _import_marker_leaf_status(leaf, parent_fd)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise InitializationError("Rust adapter published leaf missing") from error
+        raise InitializationError(
+            "Rust adapter published leaf missing"
+        ) from error
     if (
         type(observed) is not os.stat_result
         or not stat.S_ISREG(observed.st_mode)
@@ -2403,7 +2509,9 @@ def _rust_adapter_outputs_ready(
 ) -> bool:
     """Reattest owned script inodes and bytes after closing both parents."""
     if (
-        not _import_completion_marker_matches(marker, RUST_LINUX_ADAPTER_CONTENT)
+        not _import_completion_marker_matches(
+            marker, RUST_LINUX_ADAPTER_CONTENT
+        )
         or _owned_import_file_identity(marker, None) != owned_marker
     ):
         return False
@@ -2418,7 +2526,7 @@ def _rust_adapter_outputs_ready(
                 or (observed.st_dev, observed.st_ino) != owned
             ):
                 return False
-        except (OSError, ValueError, TypeError, RuntimeError):
+        except OSError, ValueError, TypeError, RuntimeError:
             return False
     return True
 
@@ -2431,7 +2539,9 @@ def _retire_owned_local_marker(
     """Invalidate only the original marker, never a swapped foreign leaf."""
     try:
         parent_fd = (
-            _open_local_state_parent(marker.parent, expected_identity=root_identity)
+            _open_local_state_parent(
+                marker.parent, expected_identity=root_identity
+            )
             if root_identity is not None
             else None
         )
@@ -2452,7 +2562,7 @@ def _retire_owned_local_marker(
         finally:
             if parent_fd is not None:
                 _close_local_state_parent(parent_fd)
-    except (InitializationError, OSError, ValueError, TypeError, RuntimeError):
+    except InitializationError, OSError, ValueError, TypeError, RuntimeError:
         pass
 
 
@@ -2464,17 +2574,28 @@ def _write_rust_toolchain_linker_adapters(
     adapter = toolchain_root / "bin" / "cc"
     marker = toolchain_root / RUST_LINUX_ADAPTER_MARKER
     tool_ids = _rust_validation_tool_ids(toolchain_root)
-    aliases = tuple(toolchain_root / "bin" / f"{tool_id}.bin" for tool_id in tool_ids)
+    aliases = tuple(
+        toolchain_root / "bin" / f"{tool_id}.bin" for tool_id in tool_ids
+    )
     adapter_script = f'#!/bin/sh\nexec {linker_path} "$@"\n'
     generated = ((adapter, adapter_script.encode("ascii")),) + tuple(
-        (alias, _rust_validation_alias_script(tool_id, linker_environment).encode("ascii"))
+        (
+            alias,
+            _rust_validation_alias_script(tool_id, linker_environment).encode(
+                "ascii"
+            ),
+        )
         for tool_id, alias in zip(tool_ids, aliases, strict=True)
     )
     root_identity = (
-        _rust_adapter_parent_identity(toolchain_root) if os.name == "posix" else None
+        _rust_adapter_parent_identity(toolchain_root)
+        if os.name == "posix"
+        else None
     )
     bin_identity = (
-        _rust_adapter_parent_identity(adapter.parent) if os.name == "posix" else None
+        _rust_adapter_parent_identity(adapter.parent)
+        if os.name == "posix"
+        else None
     )
     _admit_rust_adapter_write_target(adapter)
     _admit_rust_adapter_write_target(marker)
@@ -2485,16 +2606,20 @@ def _write_rust_toolchain_linker_adapters(
     # Keep both original directory identities through every adapter write.
     # A physical rename/replacement is not detectable by path checks alone.
     root_fd = (
-        _open_local_state_parent(toolchain_root, expected_identity=root_identity)
+        _open_local_state_parent(
+            toolchain_root, expected_identity=root_identity
+        )
         if root_identity is not None
         else None
     )
     try:
         generated_identities: list[tuple[int, int]] = []
         bin_fd = (
-            _open_local_state_parent(adapter.parent, expected_identity=bin_identity)
+            _open_local_state_parent(
+                adapter.parent, expected_identity=bin_identity
+            )
             if bin_identity is not None
-        else None
+            else None
         )
         try:
             if root_fd is not None:
@@ -2504,17 +2629,23 @@ def _write_rust_toolchain_linker_adapters(
             )
             if bin_fd is None:
                 adapter.chmod(adapter.stat().st_mode | stat.S_IXUSR)
-            generated_identities.append(_owned_import_file_identity(adapter, bin_fd))
+            generated_identities.append(
+                _owned_import_file_identity(adapter, bin_fd)
+            )
             for tool_id in tool_ids:
                 if root_fd is not None:
-                    _require_local_state_parent_identity(toolchain_root, root_fd)
+                    _require_local_state_parent_identity(
+                        toolchain_root, root_fd
+                    )
                 alias = _write_rust_validation_alias(
                     toolchain_root,
                     tool_id,
                     linker_environment,
                     parent_fd=bin_fd,
                 )
-                generated_identities.append(_owned_import_file_identity(alias, bin_fd))
+                generated_identities.append(
+                    _owned_import_file_identity(alias, bin_fd)
+                )
             if root_fd is not None:
                 _require_local_state_parent_identity(toolchain_root, root_fd)
             _write_verified_rust_adapter_marker(marker, parent_fd=root_fd)
@@ -2528,9 +2659,13 @@ def _write_rust_toolchain_linker_adapters(
 
     generated_receipts = tuple(
         (leaf, payload, owned)
-        for (leaf, payload), owned in zip(generated, generated_identities, strict=True)
+        for (leaf, payload), owned in zip(
+            generated, generated_identities, strict=True
+        )
     )
-    stable = _rust_adapter_outputs_ready(marker, owned_marker, generated_receipts)
+    stable = _rust_adapter_outputs_ready(
+        marker, owned_marker, generated_receipts
+    )
     if root_identity is not None:
         try:
             _require_import_root_after_close(toolchain_root, root_identity)
@@ -2582,11 +2717,15 @@ def _admit_rust_import_tool_ids(tool_ids: tuple[str, ...]) -> None:
         _fail("imported Rust tool IDs must be a native tuple")
     for tool_id in tool_ids:
         if type(tool_id) is not str or not tool_id:
-            _fail("imported Rust tool ID must be one repository-local path segment")
+            _fail(
+                "imported Rust tool ID must be one repository-local path segment"
+            )
         _ = _path_segment(tool_id, "imported Rust tool ID")
 
 
-def _rust_import_alias_status(path: Path, parent_fd: int | None) -> os.stat_result:
+def _rust_import_alias_status(
+    path: Path, parent_fd: int | None
+) -> os.stat_result:
     if parent_fd is None:
         return path.lstat()
     return os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
@@ -2635,9 +2774,14 @@ def _create_rust_import_alias_at_parent(
                     or not stat.S_ISREG(opened.st_mode)
                     or (opened.st_dev, opened.st_ino) != expected
                 ):
-                    _fail("imported Rust native tool changed during alias creation")
+                    _fail(
+                        "imported Rust native tool changed during alias creation"
+                    )
                 flags = (
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                    os.O_WRONLY
+                    | os.O_CREAT
+                    | os.O_EXCL
+                    | getattr(os, "O_NOFOLLOW", 0)
                 )
                 target_fd = os.open(alias.name, flags, 0o600, dir_fd=parent_fd)
                 try:
@@ -2648,7 +2792,9 @@ def _create_rust_import_alias_at_parent(
                         while remaining:
                             written = os.write(target_fd, remaining)
                             if type(written) is not int or written <= 0:
-                                _fail("imported Rust alias short or invalid byte count")
+                                _fail(
+                                    "imported Rust alias short or invalid byte count"
+                                )
                             remaining = remaining[written:]
                     os.fchmod(target_fd, opened.st_mode & 0o777)
                     finished = os.fstat(target_fd)
@@ -2665,7 +2811,9 @@ def _create_rust_import_alias_at_parent(
                     or (after_source.st_dev, after_source.st_ino) != expected
                     or after_source.st_size != opened.st_size
                 ):
-                    _fail("imported Rust native tool changed during alias creation")
+                    _fail(
+                        "imported Rust native tool changed during alias creation"
+                    )
             finally:
                 os.close(source_fd)
         if created is None:
@@ -2695,24 +2843,28 @@ def _create_rust_import_alias_at_parent(
         if (
             _verified_import_file_digest(
                 native.name, source_status, source_fd=parent_fd
-            ) != pinned_digest
+            )
+            != pinned_digest
             or _verified_import_file_digest(
                 alias.name, observed, source_fd=parent_fd
-            ) != pinned_digest
+            )
+            != pinned_digest
         ):
             _fail("imported Rust alias content changed during creation")
         complete = True
     except InitializationError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise InitializationError("imported Rust alias creation failed") from error
+        raise InitializationError(
+            "imported Rust alias creation failed"
+        ) from error
     finally:
         if not complete and created is not None:
             try:
                 observed = _rust_import_alias_status(alias, parent_fd)
                 if (observed.st_dev, observed.st_ino) == created:
                     os.unlink(alias.name, dir_fd=parent_fd)
-            except (OSError, ValueError, TypeError, RuntimeError):
+            except OSError, ValueError, TypeError, RuntimeError:
                 pass
 
 
@@ -2811,9 +2963,8 @@ def import_rust_toolchain(
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 detail = "imported Rust bin missing"
                 raise InitializationError(detail) from error
-            if (
-                type(bin_status) is not os.stat_result
-                or not stat.S_ISDIR(bin_status.st_mode)
+            if type(bin_status) is not os.stat_result or not stat.S_ISDIR(
+                bin_status.st_mode
             ):
                 _fail("imported Rust bin must be a physical directory")
             aliases = _ensure_rust_toolchain_aliases(
@@ -2830,10 +2981,13 @@ def import_rust_toolchain(
             marker_owner = _owned_import_file_identity(marker, root_fd)
             suffix = ".exe" if windows else ""
             native_tools = tuple(
-                destination / "bin" / f"{tool_id}{suffix}" for tool_id in tool_ids
+                destination / "bin" / f"{tool_id}{suffix}"
+                for tool_id in tool_ids
             )
             tools = native_tools + aliases
-            receipts = tuple((tool, _imported_tool_output_receipt(tool)) for tool in tools)
+            receipts = tuple(
+                (tool, _imported_tool_output_receipt(tool)) for tool in tools
+            )
         finally:
             _close_local_state_parent(root_fd)
         _require_import_root_after_close(destination, expected_root)
@@ -2903,7 +3057,11 @@ def rustup_channel_is_installed(
 
 def _run_rustup_which(rustup: Path, channel: str) -> str | None:
     return _optional_host_command_output([
-        str(rustup), "which", "--toolchain", channel, "cargo"
+        str(rustup),
+        "which",
+        "--toolchain",
+        channel,
+        "cargo",
     ])
 
 
@@ -2921,7 +3079,7 @@ def rustup_toolchain_root(
     """
     try:
         raw = runner(rustup, channel)
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return None
     if type(raw) is not str or not raw or not raw.isprintable():
         return None
@@ -2936,7 +3094,7 @@ def rustup_toolchain_root(
         _reject_authority_parent_redirects(cargo)
         regular_file = cargo.is_file()
         physical = cargo.lstat()
-    except (InitializationError, OSError, ValueError, TypeError, RuntimeError):
+    except InitializationError, OSError, ValueError, TypeError, RuntimeError:
         return None
     if (
         type(regular_file) is not bool
@@ -2962,7 +3120,7 @@ def rustup_toolchain_resolver(
     """
     try:
         installed = list_runner(rustup)
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         installed = ()
 
     def resolve(channel: str) -> Path | None:
@@ -2991,10 +3149,12 @@ def rustup_executable(
     """
     windows = _platform_family(platform_id, WINDOWS_SYSTEM)
     executable = "rustup.exe" if windows else "rustup"
-    cargo_home = (home or Path.home()).absolute() / ".cargo" / "bin" / executable
+    cargo_home = (
+        (home or Path.home()).absolute() / ".cargo" / "bin" / executable
+    )
     try:
         present = cargo_home.is_file()
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         present = False
     if type(present) is bool and present:
         return cargo_home
@@ -3131,7 +3291,7 @@ def _imported_binary_alias_ready(alias: Path, *, windows: bool) -> bool:
         if not physical.st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH):
             return False
         executable = os.access(alias, os.X_OK)
-    except (InitializationError, OSError, ValueError, TypeError, RuntimeError):
+    except InitializationError, OSError, ValueError, TypeError, RuntimeError:
         return False
     return type(executable) is bool and executable
 
@@ -3149,7 +3309,7 @@ def _canonical_linux_linker_script(content: bytes) -> bool:
     try:
         word = content[len(prefix) : -len(suffix)].decode("ascii")
         tokens = shlex.split(word, posix=True)
-    except (UnicodeDecodeError, ValueError):
+    except UnicodeDecodeError, ValueError:
         return False
     return (
         len(tokens) == 1
@@ -3183,7 +3343,7 @@ def _linux_adapter_script_ready(linker: Path) -> bool:
         ):
             return False
         executable = os.access(linker, os.X_OK)
-    except (InitializationError, OSError, ValueError, TypeError, RuntimeError):
+    except InitializationError, OSError, ValueError, TypeError, RuntimeError:
         return False
     return (
         _canonical_linux_linker_script(content)
@@ -3262,10 +3422,12 @@ def inspect_jig(root: Path, platform_id: str) -> ComponentStatus:
 
     """
     del root
-    executable = "jig.cmd" if _platform_family(platform_id, WINDOWS_SYSTEM) else "jig"
+    executable = (
+        "jig.cmd" if _platform_family(platform_id, WINDOWS_SYSTEM) else "jig"
+    )
     try:
         resolved = which(executable)
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         resolved = None
     if type(resolved) is str and resolved.isprintable():
         path = Path(resolved)
@@ -3408,7 +3570,9 @@ def provision_llvm_development_if_requested(
         return selected(root)
     except llvm_development_validation.LlvmDevelopmentProvisionError as error:
         message = "cannot provision LLVM development kit: "
-        raise InitializationError(message + _native_exception_detail(error)) from error
+        raise InitializationError(
+            message + _native_exception_detail(error)
+        ) from error
 
 
 def provision_cuda_if_requested(
@@ -3503,7 +3667,9 @@ def render_report(report: ProjectInitializationReport) -> str:
 
     """
     python_state = (
-        "ready" if report.python_provisioned else "skipped (--skip-python; not verified)"
+        "ready"
+        if report.python_provisioned
+        else "skipped (--skip-python; not verified)"
     )
     lines = [
         f"project initialized for {report.platform_id}",
@@ -3603,7 +3769,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             sys.stdout.flush()
             error_text = None
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         error_text = "error: cannot write bootstrap report\n"
     if error_text is not None:
         _ = sys.stderr.write(error_text)

@@ -212,7 +212,7 @@ def _open_owned_manifest_stream(descriptor: int, label: str) -> BinaryIO:
         try:
             with stream:
                 pass
-        except (OSError, ValueError, TypeError, RuntimeError, AttributeError):
+        except OSError, ValueError, TypeError, RuntimeError, AttributeError:
             pass
         with suppress(OSError):
             os.close(descriptor)
@@ -307,7 +307,9 @@ def _read_manifest_source(
     try:
         with _open_owned_manifest_stream(descriptor, label) as stream:
             if (
-                _manifest_identity(_source_descriptor_status(stream, label), label)
+                _manifest_identity(
+                    _source_descriptor_status(stream, label), label
+                )
                 != expected
             ):
                 _fail(f"{label} changed before read")
@@ -322,7 +324,9 @@ def _read_manifest_source(
             if len(payload) != admitted.st_size:
                 _fail(f"{label} changed during read or exceeds byte limit")
             if (
-                _manifest_identity(_source_descriptor_status(stream, label), label)
+                _manifest_identity(
+                    _source_descriptor_status(stream, label), label
+                )
                 != expected
                 or _manifest_identity(_source_path_status(path, label), label)
                 != expected
@@ -385,9 +389,9 @@ def _read_document(path: Path, label: str) -> tuple[dict[str, object], bytes]:
         # class to detect joint substitutions and mid-call restoration.
         original = cast(
             "object",
-            _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
-                source_text
-            ),
+            _NATIVE_JSON_DECODER(
+                object_pairs_hook=_reject_duplicate_pairs
+            ).decode(source_text),
         )
         if not _cuda_same_native_json(parsed, original):
             _fail("CUDA JSON decoder provider differs from source")
@@ -395,7 +399,14 @@ def _read_document(path: Path, label: str) -> tuple[dict[str, object], bytes]:
         parsed = original
     except CudaProvisionError:
         raise
-    except (UnicodeDecodeError, json.JSONDecodeError, OSError, TypeError, ValueError, RuntimeError) as error:
+    except (
+        UnicodeDecodeError,
+        json.JSONDecodeError,
+        OSError,
+        TypeError,
+        ValueError,
+        RuntimeError,
+    ) as error:
         raise CudaProvisionError(
             f"cannot read {label}: {_native_error_name(error)}"
         ) from error
@@ -438,7 +449,9 @@ def _archive_relative_path(
     if "\\" in value:
         _fail("CUDA package relative_path must use forward slashes")
     if ntpath.isreserved(value):
-        _fail("CUDA package relative_path contains a Windows-reserved path component")
+        _fail(
+            "CUDA package relative_path contains a Windows-reserved path component"
+        )
     if any(marker in value for marker in URL_SUFFIX_MARKERS):
         _fail("CUDA package relative_path cannot contain URL suffix authority")
     package_prefix = (package_name, platform_id)
@@ -453,7 +466,8 @@ def _archive_relative_path(
     # separators, URI parameters, and noncanonical paths before they can acquire
     # a different identity under a URL parser, proxy, or host filesystem.
     if value != posix.as_posix() or any(
-        not part or any(character not in URL_UNRESERVED_CHARACTERS for character in part)
+        not part
+        or any(character not in URL_UNRESERVED_CHARACTERS for character in part)
         for part in value.split("/")
     ):
         _fail("CUDA package relative_path must be a canonical URL path")
@@ -598,7 +612,8 @@ def _archive_member_path(value: str) -> PurePosixPath:
 def _portable_archive_member_identity(name: str) -> str:
     """Normalize archive member names across supported host filesystems."""
     return unicodedata.normalize(
-        "NFC", _archive_member_path(name).as_posix().casefold(),
+        "NFC",
+        _archive_member_path(name).as_posix().casefold(),
     )
 
 
@@ -618,7 +633,11 @@ def _validate_cuda_archive_expansion(sizes: tuple[int, ...]) -> None:
         _fail("CUDA archive member count exceeds limit")
     total = 0
     for size in sizes:
-        if type(size) is not int or size < 0 or size > _MAX_CUDA_ARCHIVE_MEMBER_BYTES:
+        if (
+            type(size) is not int
+            or size < 0
+            or size > _MAX_CUDA_ARCHIVE_MEMBER_BYTES
+        ):
             _fail("CUDA archive member byte limit exceeded")
         total += size
         if total > _MAX_CUDA_EXTRACTED_BYTES:
@@ -672,7 +691,9 @@ def _tar_resolved_files(
 
 def _tar_members(
     archive: tarfile.TarFile,
-) -> tuple[str, tuple[tarfile.TarInfo, ...], dict[tarfile.TarInfo, tarfile.TarInfo]]:
+) -> tuple[
+    str, tuple[tarfile.TarInfo, ...], dict[tarfile.TarInfo, tarfile.TarInfo]
+]:
     # TarFile.getmembers() reads the entire inventory before returning. Stop
     # while scanning instead so an oversized archive cannot exhaust memory
     # before the member-count admission check.
@@ -726,14 +747,17 @@ def _write_archive_member_from_stream(
 ) -> None:
     """Write one member without delegating rejection to replaceable exit hooks."""
     try:
-        _write_verified_bytes(destination, _read_bounded_archive_member(source, size))
+        _write_verified_bytes(
+            destination, _read_bounded_archive_member(source, size)
+        )
     except BaseException as primary:
         try:
             receipt = cast("object", source.close())
         except Exception as error:  # noqa: BLE001
             BaseException.add_note(
                 primary,
-                "CUDA archive member close also failed: " + type(error).__name__,
+                "CUDA archive member close also failed: "
+                + type(error).__name__,
             )
         else:
             if receipt is not None:
@@ -768,7 +792,9 @@ def _write_tar_member(
                 status = destination.lstat()
                 observed = os.readlink(destination)
             except (OSError, TypeError, ValueError, RuntimeError) as error:
-                raise CudaProvisionError("CUDA archive symlink status failed") from error
+                raise CudaProvisionError(
+                    "CUDA archive symlink status failed"
+                ) from error
         else:
             parent_descriptor = _open_staging_parent(destination.parent)
             if parent_descriptor is None:
@@ -778,24 +804,32 @@ def _write_tar_member(
                     destination.parent, parent_descriptor
                 )
                 try:
-                    os.symlink(target, destination.name, dir_fd=parent_descriptor)
+                    os.symlink(
+                        target, destination.name, dir_fd=parent_descriptor
+                    )
                     _ = _require_staging_parent_unchanged(
                         destination.parent, parent_descriptor
                     )
                     status = os.stat(
-                        destination.name, dir_fd=parent_descriptor,
+                        destination.name,
+                        dir_fd=parent_descriptor,
                         follow_symlinks=False,
                     )
                     named = destination.lstat()
-                    observed = os.readlink(destination.name, dir_fd=parent_descriptor)
+                    observed = os.readlink(
+                        destination.name, dir_fd=parent_descriptor
+                    )
                 except CudaProvisionError:
                     raise
                 except (OSError, TypeError, ValueError, RuntimeError) as error:
-                    raise CudaProvisionError("CUDA archive symlink status failed") from error
+                    raise CudaProvisionError(
+                        "CUDA archive symlink status failed"
+                    ) from error
                 if (
                     type(named) is not os.stat_result
                     or type(status) is not os.stat_result
-                    or (status.st_dev, status.st_ino) != (named.st_dev, named.st_ino)
+                    or (status.st_dev, status.st_ino)
+                    != (named.st_dev, named.st_ino)
                 ):
                     _fail("CUDA archive symlink parent receipt mismatch")
                 _ = _require_staging_parent_unchanged(
@@ -805,7 +839,9 @@ def _write_tar_member(
                 try:
                     os.close(parent_descriptor)
                 except (OSError, TypeError, ValueError, RuntimeError) as error:
-                    raise CudaProvisionError("CUDA archive symlink parent close failed") from error
+                    raise CudaProvisionError(
+                        "CUDA archive symlink parent close failed"
+                    ) from error
         if (
             type(status) is not os.stat_result
             or not S_ISLNK(status.st_mode)
@@ -851,7 +887,9 @@ def _extract_with_archive_close(
             )
         else:
             if receipt is not None:
-                BaseException.add_note(primary, "CUDA archive close receipt invalid")
+                BaseException.add_note(
+                    primary, "CUDA archive close receipt invalid"
+                )
         raise
     try:
         receipt = cast("object", archive.close())
@@ -873,7 +911,9 @@ def _safe_tar_extract(data: bytes, staging: Path) -> Path:
     except CudaProvisionError:
         raise
     except KeyError as error:
-        raise CudaProvisionError("cannot resolve CUDA tar archive hard link") from error
+        raise CudaProvisionError(
+            "cannot resolve CUDA tar archive hard link"
+        ) from error
     except (
         OSError,
         EOFError,
@@ -921,7 +961,8 @@ def _extract_zip_archive(archive: zipfile.ZipFile, staging: Path) -> Path:
     )
     # infolist() may be substituted independently of the actual ZIP filelist.
     if len(infos) != len(archive.filelist) or any(
-        observed is not recorded for observed, recorded in zip(infos, archive.filelist)
+        observed is not recorded
+        for observed, recorded in zip(infos, archive.filelist)
     ):
         _fail("CUDA ZIP member inventory does not match opened archive")
     root_name = _common_archive_root(tuple(info.filename for info in infos))
@@ -991,7 +1032,9 @@ def _require_physical_directories(path: Path, label: str) -> None:
                 f"CUDA {label} junction status failed: {_native_error_name(error)}"
             ) from error
         if type(junction) is not bool:
-            _fail(f"CUDA {label} path requires native junction status: {component}")
+            _fail(
+                f"CUDA {label} path requires native junction status: {component}"
+            )
         if S_ISLNK(status.st_mode) or junction:
             _fail(f"CUDA {label} path must not redirect: {component}")
         if not S_ISDIR(status.st_mode):
@@ -1038,11 +1081,15 @@ def _prepare_staging(path: Path) -> None:
             missing.append(component)
             component = component.parent
         except (OSError, TypeError, ValueError, RuntimeError) as error:
-            raise CudaProvisionError("CUDA staging directory status failed") from error
+            raise CudaProvisionError(
+                "CUDA staging directory status failed"
+            ) from error
         else:
             if component == path:
                 _fail("CUDA staging directory already occupied")
-            if type(status) is not os.stat_result or not S_ISDIR(status.st_mode):
+            if type(status) is not os.stat_result or not S_ISDIR(
+                status.st_mode
+            ):
                 _fail("CUDA staging ancestor requires native directory status")
             break
 
@@ -1058,11 +1105,14 @@ def _prepare_staging(path: Path) -> None:
                 raise CudaProvisionError(
                     "CUDA staging directory creation failed"
                 ) from error
-            _require_staging_parent_unchanged(directory.parent, parent_descriptor)
+            _require_staging_parent_unchanged(
+                directory.parent, parent_descriptor
+            )
             _require_physical_directories(directory, "staging")
             try:
                 created = os.stat(
-                    directory.name, dir_fd=parent_descriptor,
+                    directory.name,
+                    dir_fd=parent_descriptor,
                     follow_symlinks=False,
                 )
                 named = directory.lstat()
@@ -1082,7 +1132,9 @@ def _prepare_staging(path: Path) -> None:
             try:
                 os.close(parent_descriptor)
             except (OSError, TypeError, ValueError, RuntimeError) as error:
-                raise CudaProvisionError("CUDA staging parent close failed") from error
+                raise CudaProvisionError(
+                    "CUDA staging parent close failed"
+                ) from error
     _require_physical_directories(path, "staging")
 
 
@@ -1092,7 +1144,9 @@ def _owned_staging_identity(path: Path) -> tuple[int, int]:
     try:
         status = path.lstat()
     except (OSError, TypeError, ValueError, RuntimeError) as error:
-        raise CudaProvisionError("CUDA staging directory status failed") from error
+        raise CudaProvisionError(
+            "CUDA staging directory status failed"
+        ) from error
     if type(status) is not os.stat_result or not S_ISDIR(status.st_mode):
         _fail("CUDA staging directory requires native directory status")
     return status.st_dev, status.st_ino
@@ -1116,7 +1170,9 @@ def _cleanup_owned_staging(path: Path, identity: tuple[int, int]) -> None:
     except FileNotFoundError:
         return
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise CudaProvisionError("CUDA owned staging cleanup receipt failed") from error
+        raise CudaProvisionError(
+            "CUDA owned staging cleanup receipt failed"
+        ) from error
     _fail("CUDA owned staging cleanup did not remove the named directory")
 
 
@@ -1132,24 +1188,33 @@ def _read_cuda_overlay_file(
     try:
         named = os.stat(name, dir_fd=parent_descriptor, follow_symlinks=False)
         expected = _manifest_identity(named, label)
-        if expected_inode is not None and (named.st_dev, named.st_ino) != expected_inode:
+        if (
+            expected_inode is not None
+            and (named.st_dev, named.st_ino) != expected_inode
+        ):
             _fail("CUDA staged overlay member source changed before read")
         if named.st_size > max_bytes:
             _fail(f"{label} exceeds byte limit")
         flags = (
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
         )
         descriptor = os.open(name, flags, dir_fd=parent_descriptor)
     except CudaProvisionError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise CudaProvisionError("CUDA staged overlay member open failed") from error
+        raise CudaProvisionError(
+            "CUDA staged overlay member open failed"
+        ) from error
     if type(descriptor) is not int or descriptor < 0:
         _fail("CUDA staged overlay member requires native descriptor")
     try:
         with _open_owned_manifest_stream(descriptor, label) as stream:
             if (
-                _manifest_identity(_source_descriptor_status(stream, label), label)
+                _manifest_identity(
+                    _source_descriptor_status(stream, label), label
+                )
                 != expected
             ):
                 _fail("CUDA staged overlay member changed before read")
@@ -1162,14 +1227,18 @@ def _read_cuda_overlay_file(
             if type(content) is not bytes or len(content) != named.st_size:
                 _fail("CUDA staged overlay member changed during read")
             try:
-                after = os.stat(name, dir_fd=parent_descriptor, follow_symlinks=False)
+                after = os.stat(
+                    name, dir_fd=parent_descriptor, follow_symlinks=False
+                )
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 raise CudaProvisionError(
                     "CUDA staged overlay member status failed"
                 ) from error
             if (
                 _manifest_identity(after, label) != expected
-                or _manifest_identity(_source_descriptor_status(stream, label), label)
+                or _manifest_identity(
+                    _source_descriptor_status(stream, label), label
+                )
                 != expected
             ):
                 _fail("CUDA staged overlay member changed during read")
@@ -1190,9 +1259,9 @@ def _read_cuda_overlay_file(
     return content
 
 
-def _cuda_overlay_destination_members(destination: Path) -> dict[
-    Path, tuple[int, int, int, bytes | str | None]
-]:
+def _cuda_overlay_destination_members(
+    destination: Path,
+) -> dict[Path, tuple[int, int, int, bytes | str | None]]:
     """Attest both membership and prior-package bytes across a copy."""
     known: dict[Path, tuple[int, int, int, bytes | str | None]] = {}
     pending = [destination]
@@ -1211,7 +1280,9 @@ def _cuda_overlay_destination_members(destination: Path) -> dict[
                 or child.parent != folder
                 or child.name in {".", ".."}
             ):
-                _fail("CUDA staged overlay destination enumeration escaped root")
+                _fail(
+                    "CUDA staged overlay destination enumeration escaped root"
+                )
             try:
                 relative = child.relative_to(destination)
                 status = child.lstat()
@@ -1224,7 +1295,9 @@ def _cuda_overlay_destination_members(destination: Path) -> dict[
                 or relative.is_absolute()
                 or PARENT_SEGMENT in relative.parts
             ):
-                _fail("CUDA staged overlay destination member has unsafe status")
+                _fail(
+                    "CUDA staged overlay destination member has unsafe status"
+                )
             kind = S_IFMT(status.st_mode)
             content: bytes | str | None = None
             if S_ISDIR(status.st_mode):
@@ -1232,7 +1305,8 @@ def _cuda_overlay_destination_members(destination: Path) -> dict[
             elif S_ISREG(status.st_mode):
                 content = hashlib.sha256(
                     _read_manifest_source(
-                        child, "CUDA staged overlay prior package member",
+                        child,
+                        "CUDA staged overlay prior package member",
                         max_bytes=_MAX_CUDA_ARCHIVE_MEMBER_BYTES,
                     )
                 ).digest()
@@ -1244,7 +1318,9 @@ def _cuda_overlay_destination_members(destination: Path) -> dict[
                         "CUDA staged overlay prior package link read failed"
                     ) from error
                 if type(content) is not str:
-                    _fail("CUDA staged overlay prior package link requires text")
+                    _fail(
+                        "CUDA staged overlay prior package link requires text"
+                    )
                 _ = _archive_member_path(content)
             else:
                 _fail("CUDA staged overlay destination has special member")
@@ -1255,7 +1331,9 @@ def _cuda_overlay_destination_members(destination: Path) -> dict[
         if os.name == "posix":
             descriptor = _open_staging_parent(folder)
             if descriptor is None:
-                _fail("CUDA staged overlay scan requires native directory descriptor")
+                _fail(
+                    "CUDA staged overlay scan requires native directory descriptor"
+                )
             try:
                 names = os.listdir(descriptor)
                 _ = _require_staging_parent_unchanged(folder, descriptor)
@@ -1299,6 +1377,7 @@ def _copy_cuda_overlay(
         # the Windows fallback; POSIX uses descriptor-relative writes below.
         _require_owned_staging(source, source_identity)
         _require_physical_directories(destination, "staged overlay destination")
+
         def admit_source_member(
             path: Path, *, directory: bool
         ) -> tuple[int, int, int, int, int, int, int, str]:
@@ -1306,12 +1385,16 @@ def _copy_cuda_overlay(
             # when the corresponding destination did not exist at preflight.
             status = path.lstat()
             if type(status) is not os.stat_result:
-                _fail("CUDA staged overlay source member requires native status")
+                _fail(
+                    "CUDA staged overlay source member requires native status"
+                )
             target = ""
             if S_ISLNK(status.st_mode):
                 target = os.readlink(path)
                 if type(target) is not str:
-                    _fail("CUDA staged overlay source member link requires text")
+                    _fail(
+                        "CUDA staged overlay source member link requires text"
+                    )
                 try:
                     _ = _archive_member_path(target)
                 except CudaProvisionError as error:
@@ -1320,7 +1403,9 @@ def _copy_cuda_overlay(
                     ) from error
             elif directory:
                 if not S_ISDIR(status.st_mode):
-                    _fail("CUDA staged overlay source member is not a directory")
+                    _fail(
+                        "CUDA staged overlay source member is not a directory"
+                    )
             elif not S_ISREG(status.st_mode) or status.st_nlink != 1:
                 _fail("CUDA staged overlay source member must be singly linked")
             return (
@@ -1341,7 +1426,9 @@ def _copy_cuda_overlay(
 
         def admit_walk_directory(directory: Path) -> Path:
             if type(directory) is not type(source):
-                _fail("CUDA staged overlay source enumeration has foreign paths")
+                _fail(
+                    "CUDA staged overlay source enumeration has foreign paths"
+                )
             try:
                 relative = directory.relative_to(source)
             except ValueError as error:
@@ -1375,27 +1462,30 @@ def _copy_cuda_overlay(
                 follow_symlinks=False, on_error=fail_source_scan
             ):
                 relative_dir = admit_walk_directory(source_dir)
-                _require_physical_directories(source_dir, "staged overlay source")
+                _require_physical_directories(
+                    source_dir, "staged overlay source"
+                )
                 target_dir = destination / relative_dir
-                _require_physical_directories(target_dir, "staged overlay destination")
+                _require_physical_directories(
+                    target_dir, "staged overlay destination"
+                )
                 for name in dirnames:
                     member = admit_walk_member(source_dir, name)
-                    source_inventory[member.relative_to(source)] = admit_source_member(
-                        member, directory=True
+                    source_inventory[member.relative_to(source)] = (
+                        admit_source_member(member, directory=True)
                     )
                 for name in filenames:
                     member = admit_walk_member(source_dir, name)
-                    source_inventory[member.relative_to(source)] = admit_source_member(
-                        member, directory=False
+                    source_inventory[member.relative_to(source)] = (
+                        admit_source_member(member, directory=False)
                     )
                     target = target_dir / name
                     try:
                         status = target.lstat()
                     except FileNotFoundError:
                         continue
-                    if (
-                        type(status) is not os.stat_result
-                        or not S_ISREG(status.st_mode)
+                    if type(status) is not os.stat_result or not S_ISREG(
+                        status.st_mode
                     ):
                         _fail("CUDA staged overlay member collision")
                     original = _read_manifest_source(
@@ -1424,7 +1514,9 @@ def _copy_cuda_overlay(
         ) -> str:
             source_file = Path(source_name)
             target_file = Path(target_name)
-            _require_physical_directories(source_file.parent, "staged overlay source")
+            _require_physical_directories(
+                source_file.parent, "staged overlay source"
+            )
             _require_physical_directories(
                 target_file.parent, "staged overlay destination"
             )
@@ -1448,7 +1540,8 @@ def _copy_cuda_overlay(
                         target_file,
                         "CUDA staged overlay destination",
                         max_bytes=_MAX_CUDA_ARCHIVE_MEMBER_BYTES,
-                    ) != payload
+                    )
+                    != payload
                 ):
                     _fail("CUDA staged overlay member collision")
             _require_physical_directories(
@@ -1467,7 +1560,9 @@ def _copy_cuda_overlay(
         except CudaProvisionError:
             raise
         except (OSError, TypeError, ValueError, RuntimeError) as error:
-            detail = f"CUDA staged overlay copy failed: {_native_error_name(error)}"
+            detail = (
+                f"CUDA staged overlay copy failed: {_native_error_name(error)}"
+            )
             raise CudaProvisionError(detail) from error
         # The copytree implementation can observe a different source after
         # preflight, including a newly substituted symlink that bypasses the
@@ -1480,16 +1575,18 @@ def _copy_cuda_overlay(
                 follow_symlinks=False, on_error=fail_source_scan
             ):
                 _ = admit_walk_directory(source_dir)
-                _require_physical_directories(source_dir, "staged overlay source")
+                _require_physical_directories(
+                    source_dir, "staged overlay source"
+                )
                 for name in dirnames:
                     member = admit_walk_member(source_dir, name)
-                    observed_inventory[member.relative_to(source)] = admit_source_member(
-                        member, directory=True
+                    observed_inventory[member.relative_to(source)] = (
+                        admit_source_member(member, directory=True)
                     )
                 for name in filenames:
                     member = admit_walk_member(source_dir, name)
-                    observed_inventory[member.relative_to(source)] = admit_source_member(
-                        member, directory=False
+                    observed_inventory[member.relative_to(source)] = (
+                        admit_source_member(member, directory=False)
                     )
         except CudaProvisionError:
             raise
@@ -1502,13 +1599,17 @@ def _copy_cuda_overlay(
         # A forged source walk can omit the same subtree in both inventory
         # passes while copytree also omits it. A separate physical inventory
         # must still contain exactly the original source-member names.
-        if _cuda_overlay_destination_members(source).keys() != source_inventory.keys():
+        if (
+            _cuda_overlay_destination_members(source).keys()
+            != source_inventory.keys()
+        ):
             _fail("CUDA staged overlay source physical members were omitted")
         _require_owned_staging(source, source_identity)
         _require_physical_directories(destination, "staged overlay destination")
         destination_after = _cuda_overlay_destination_members(destination)
         unexpected = (
-            destination_after.keys() - destination_before.keys()
+            destination_after.keys()
+            - destination_before.keys()
             - source_inventory.keys()
         )
         if unexpected:
@@ -1517,14 +1618,18 @@ def _copy_cuda_overlay(
             destination_after.get(relative) != receipt
             for relative, receipt in destination_before.items()
         ):
-            _fail("CUDA staged overlay prior package member changed during copy")
+            _fail(
+                "CUDA staged overlay prior package member changed during copy"
+            )
         # shutil.copytree can return without copying every source member. Check
         # the final target contents rather than trusting that success receipt.
         for relative, expected in source_inventory.items():
             if relative.is_absolute() or PARENT_SEGMENT in relative.parts:
                 _fail("CUDA staged overlay source member escaped copy root")
             target = destination / relative
-            _require_physical_directories(target.parent, "staged overlay destination")
+            _require_physical_directories(
+                target.parent, "staged overlay destination"
+            )
             try:
                 status = target.lstat()
             except FileNotFoundError as error:
@@ -1536,9 +1641,13 @@ def _copy_cuda_overlay(
                     "CUDA staged overlay destination copy receipt failed"
                 ) from error
             if type(status) is not os.stat_result:
-                _fail("CUDA staged overlay destination requires native copy receipt")
+                _fail(
+                    "CUDA staged overlay destination requires native copy receipt"
+                )
             if S_ISDIR(expected[2]):
-                _require_physical_directories(target, "staged overlay destination")
+                _require_physical_directories(
+                    target, "staged overlay destination"
+                )
             elif S_ISLNK(expected[2]):
                 try:
                     observed_link = os.readlink(target)
@@ -1552,17 +1661,23 @@ def _copy_cuda_overlay(
                     or type(observed_link) is not str
                     or observed_link != expected[-1]
                 ):
-                    _fail("CUDA staged overlay destination copy receipt mismatch")
-            elif not S_ISREG(status.st_mode) or status.st_nlink != 1 or (
-                _read_manifest_source(
-                    source / relative,
-                    "CUDA staged overlay source",
-                    max_bytes=_MAX_CUDA_ARCHIVE_MEMBER_BYTES,
-                )
-                != _read_manifest_source(
-                    target,
-                    "CUDA staged overlay destination",
-                    max_bytes=_MAX_CUDA_ARCHIVE_MEMBER_BYTES,
+                    _fail(
+                        "CUDA staged overlay destination copy receipt mismatch"
+                    )
+            elif (
+                not S_ISREG(status.st_mode)
+                or status.st_nlink != 1
+                or (
+                    _read_manifest_source(
+                        source / relative,
+                        "CUDA staged overlay source",
+                        max_bytes=_MAX_CUDA_ARCHIVE_MEMBER_BYTES,
+                    )
+                    != _read_manifest_source(
+                        target,
+                        "CUDA staged overlay destination",
+                        max_bytes=_MAX_CUDA_ARCHIVE_MEMBER_BYTES,
+                    )
                 )
             ):
                 _fail("CUDA staged overlay destination copy receipt mismatch")
@@ -1573,7 +1688,11 @@ def _copy_cuda_overlay(
     # complete source and copied destination only after the descriptor copy.
     destination_before = _cuda_overlay_destination_members(destination)
     copied_members: set[Path] = set()
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
 
     def copy_directory(
         src: Path, dst: Path, src_descriptor: int, dst_descriptor: int
@@ -1582,7 +1701,9 @@ def _copy_cuda_overlay(
         try:
             members = tuple(src.iterdir())
         except (OSError, TypeError, ValueError, RuntimeError) as error:
-            raise CudaProvisionError("CUDA staged overlay traversal failed") from error
+            raise CudaProvisionError(
+                "CUDA staged overlay traversal failed"
+            ) from error
         # The listing must contain only direct, native children of the pinned
         # source. A forged `src / ".."` entry otherwise copies its parent into
         # `dst / ".."`, escaping both the admitted package and overlay root.
@@ -1611,7 +1732,8 @@ def _copy_cuda_overlay(
             if (
                 type(status) is not os.stat_result
                 or type(named) is not os.stat_result
-                or (status.st_dev, status.st_ino) != (named.st_dev, named.st_ino)
+                or (status.st_dev, status.st_ino)
+                != (named.st_dev, named.st_ino)
             ):
                 _fail("CUDA staged overlay member source identity mismatch")
             _ = _require_staging_parent_unchanged(src, src_descriptor)
@@ -1621,7 +1743,9 @@ def _copy_cuda_overlay(
             copied_members.add(relative)
             if S_ISDIR(status.st_mode):
                 try:
-                    src_child = os.open(member.name, flags, dir_fd=src_descriptor)
+                    src_child = os.open(
+                        member.name, flags, dir_fd=src_descriptor
+                    )
                 except (OSError, TypeError, ValueError, RuntimeError) as error:
                     raise CudaProvisionError(
                         "CUDA staged overlay source directory open failed"
@@ -1638,19 +1762,33 @@ def _copy_cuda_overlay(
                         or (opened_source.st_dev, opened_source.st_ino)
                         != (status.st_dev, status.st_ino)
                     ):
-                        _fail("CUDA staged overlay source directory receipt mismatch")
+                        _fail(
+                            "CUDA staged overlay source directory receipt mismatch"
+                        )
                     _ = _require_staging_parent_unchanged(member, src_child)
                     try:
                         os.mkdir(member.name, dir_fd=dst_descriptor)
                     except FileExistsError:
                         pass
-                    except (OSError, TypeError, ValueError, RuntimeError) as error:
+                    except (
+                        OSError,
+                        TypeError,
+                        ValueError,
+                        RuntimeError,
+                    ) as error:
                         raise CudaProvisionError(
                             "CUDA staged overlay directory creation failed"
                         ) from error
                     try:
-                        child = os.open(member.name, flags, dir_fd=dst_descriptor)
-                    except (OSError, TypeError, ValueError, RuntimeError) as error:
+                        child = os.open(
+                            member.name, flags, dir_fd=dst_descriptor
+                        )
+                    except (
+                        OSError,
+                        TypeError,
+                        ValueError,
+                        RuntimeError,
+                    ) as error:
                         raise CudaProvisionError(
                             "CUDA staged overlay directory open failed"
                         ) from error
@@ -1661,7 +1799,9 @@ def _copy_cuda_overlay(
                     try:
                         opened = os.fstat(child)
                         named = os.stat(
-                            member.name, dir_fd=dst_descriptor, follow_symlinks=False
+                            member.name,
+                            dir_fd=dst_descriptor,
+                            follow_symlinks=False,
                         )
                         if (
                             type(opened) is not os.stat_result
@@ -1670,44 +1810,71 @@ def _copy_cuda_overlay(
                             or (opened.st_dev, opened.st_ino)
                             != (named.st_dev, named.st_ino)
                         ):
-                            _fail("CUDA staged overlay directory receipt mismatch")
+                            _fail(
+                                "CUDA staged overlay directory receipt mismatch"
+                            )
                         copy_directory(member, target, src_child, child)
                         observed = os.stat(
-                            member.name, dir_fd=dst_descriptor, follow_symlinks=False
+                            member.name,
+                            dir_fd=dst_descriptor,
+                            follow_symlinks=False,
                         )
                         if type(observed) is not os.stat_result or (
                             observed.st_dev,
                             observed.st_ino,
                         ) != (opened.st_dev, opened.st_ino):
-                            _fail("CUDA staged overlay directory changed during copy")
+                            _fail(
+                                "CUDA staged overlay directory changed during copy"
+                            )
                     except CudaProvisionError:
                         raise
-                    except (OSError, TypeError, ValueError, RuntimeError) as error:
+                    except (
+                        OSError,
+                        TypeError,
+                        ValueError,
+                        RuntimeError,
+                    ) as error:
                         raise CudaProvisionError(
                             "CUDA staged overlay directory receipt failed"
                         ) from error
                     finally:
                         try:
                             os.close(child)
-                        except (OSError, TypeError, ValueError, RuntimeError) as error:
+                        except (
+                            OSError,
+                            TypeError,
+                            ValueError,
+                            RuntimeError,
+                        ) as error:
                             raise CudaProvisionError(
                                 "CUDA staged overlay descriptor close failed"
                             ) from error
                 finally:
                     try:
                         os.close(src_child)
-                    except (OSError, TypeError, ValueError, RuntimeError) as error:
+                    except (
+                        OSError,
+                        TypeError,
+                        ValueError,
+                        RuntimeError,
+                    ) as error:
                         raise CudaProvisionError(
                             "CUDA staged overlay source descriptor close failed"
                         ) from error
             elif S_ISLNK(status.st_mode):
                 try:
-                    link_target = os.readlink(member.name, dir_fd=src_descriptor)
+                    link_target = os.readlink(
+                        member.name, dir_fd=src_descriptor
+                    )
                     if type(link_target) is not str:
-                        _fail("CUDA staged overlay symlink must have native target")
+                        _fail(
+                            "CUDA staged overlay symlink must have native target"
+                        )
                     _ = _archive_member_path(link_target)
                     source_link = os.stat(
-                        member.name, dir_fd=src_descriptor, follow_symlinks=False
+                        member.name,
+                        dir_fd=src_descriptor,
+                        follow_symlinks=False,
                     )
                     if (
                         type(source_link) is not os.stat_result
@@ -1719,7 +1886,9 @@ def _copy_cuda_overlay(
                     _ = _require_staging_parent_unchanged(src, src_descriptor)
                     os.symlink(link_target, member.name, dir_fd=dst_descriptor)
                     observed = os.stat(
-                        member.name, dir_fd=dst_descriptor, follow_symlinks=False
+                        member.name,
+                        dir_fd=dst_descriptor,
+                        follow_symlinks=False,
                     )
                     recorded = os.readlink(member.name, dir_fd=dst_descriptor)
                 except CudaProvisionError:
@@ -1737,17 +1906,23 @@ def _copy_cuda_overlay(
                     _fail("CUDA staged overlay symlink receipt mismatch")
             elif S_ISREG(status.st_mode):
                 content = _read_cuda_overlay_file(
-                    src_descriptor, member.name,
+                    src_descriptor,
+                    member.name,
                     expected_inode=(status.st_dev, status.st_ino),
                 )
                 _ = _require_staging_parent_unchanged(src, src_descriptor)
                 try:
                     existing = os.stat(
-                        member.name, dir_fd=dst_descriptor, follow_symlinks=False
+                        member.name,
+                        dir_fd=dst_descriptor,
+                        follow_symlinks=False,
                     )
                 except FileNotFoundError:
                     _ = _write_staged_file_at_parent(
-                        target, content, "CUDA staged overlay member", dst_descriptor
+                        target,
+                        content,
+                        "CUDA staged overlay member",
+                        dst_descriptor,
                     )
                 except (OSError, TypeError, ValueError, RuntimeError) as error:
                     raise CudaProvisionError(
@@ -1792,9 +1967,13 @@ def _copy_cuda_overlay(
                 or destination_after[relative][2:] != source_receipt[2:]
                 for relative, source_receipt in source_after.items()
             ):
-                _fail("CUDA staged overlay copied member changed before publication")
+                _fail(
+                    "CUDA staged overlay copied member changed before publication"
+                )
             unexpected = (
-                destination_after.keys() - destination_before.keys() - copied_members
+                destination_after.keys()
+                - destination_before.keys()
+                - copied_members
             )
             if unexpected:
                 _fail("CUDA staged overlay has unexpected destination member")
@@ -1802,7 +1981,9 @@ def _copy_cuda_overlay(
                 destination_after.get(relative) != receipt
                 for relative, receipt in destination_before.items()
             ):
-                _fail("CUDA staged overlay prior package member changed during copy")
+                _fail(
+                    "CUDA staged overlay prior package member changed during copy"
+                )
         finally:
             try:
                 os.close(descriptor)
@@ -1850,16 +2031,22 @@ def extract_cuda_package(
             package_staging.rmdir()
         except OSError as error:
             if error.errno not in (errno.ENOTEMPTY, errno.EEXIST):
-                raise CudaProvisionError("CUDA empty package staging cleanup failed") from error
+                raise CudaProvisionError(
+                    "CUDA empty package staging cleanup failed"
+                ) from error
         except (TypeError, ValueError, RuntimeError) as error:
-            raise CudaProvisionError("CUDA empty package staging cleanup failed") from error
+            raise CudaProvisionError(
+                "CUDA empty package staging cleanup failed"
+            ) from error
         else:
             try:
                 _ = package_staging.lstat()
             except FileNotFoundError:
                 pass
             except (OSError, TypeError, ValueError, RuntimeError) as error:
-                raise CudaProvisionError("CUDA empty package staging receipt failed") from error
+                raise CudaProvisionError(
+                    "CUDA empty package staging receipt failed"
+                ) from error
             else:
                 _fail("CUDA empty package staging cleanup did not remove stage")
         raise
@@ -1869,7 +2056,10 @@ def extract_cuda_package(
 def _download_cuda_package(
     url: str, *, max_bytes: int = _MAX_CUDA_DOWNLOAD_BYTES
 ) -> bytes:
-    if type(max_bytes) is not int or not 0 < max_bytes <= _MAX_CUDA_DOWNLOAD_BYTES:
+    if (
+        type(max_bytes) is not int
+        or not 0 < max_bytes <= _MAX_CUDA_DOWNLOAD_BYTES
+    ):
         _fail("CUDA network package exceeds pinned byte limit")
     request = urllib.request.Request(  # ruff: ignore[suspicious-url-open-usage]
         url,
@@ -1918,7 +2108,8 @@ def _download_cuda_package(
         except Exception as error:  # noqa: BLE001
             BaseException.add_note(
                 primary,
-                "CUDA network response close also failed: " + type(error).__name__,
+                "CUDA network response close also failed: "
+                + type(error).__name__,
             )
         else:
             if receipt is not None:
@@ -1929,7 +2120,9 @@ def _download_cuda_package(
     try:
         receipt = cast("object", response.close())
     except Exception as error:
-        raise CudaProvisionError("CUDA network response close failed") from error
+        raise CudaProvisionError(
+            "CUDA network response close failed"
+        ) from error
     if receipt is not None:
         _fail("CUDA network response close receipt must be native")
     return data
@@ -1958,9 +2151,15 @@ def _marker_bytes(manifest: CudaProvisionManifest) -> bytes:
         ).encode(document)
         observed = json.dumps(document, sort_keys=True, separators=(",", ":"))
     except Exception as error:
-        message = f"completion marker JSON writer failed: {type(error).__name__}"
+        message = (
+            f"completion marker JSON writer failed: {type(error).__name__}"
+        )
         raise CudaProvisionError(message) from error
-    if type(source_text) is not str or type(observed) is not str or observed != source_text:
+    if (
+        type(source_text) is not str
+        or type(observed) is not str
+        or observed != source_text
+    ):
         _fail("completion marker JSON writer disagrees with source")
     return (source_text + "\n").encode("utf-8")
 
@@ -1971,7 +2170,7 @@ def _completed_toolkit_matches(manifest: CudaProvisionManifest) -> bool:
         observed = _read_manifest_source(
             marker, "CUDA provision marker", max_bytes=_MAX_MARKER_BYTES
         )
-    except (OSError, CudaProvisionError):
+    except OSError, CudaProvisionError:
         return False
     return observed == _marker_bytes(manifest)
 
@@ -1995,7 +2194,9 @@ def _completion_marker_identity(path: Path) -> tuple[int, ...]:
     try:
         status = path.lstat()
     except (OSError, TypeError, ValueError, RuntimeError) as error:
-        raise CudaProvisionError("CUDA completion marker status failed") from error
+        raise CudaProvisionError(
+            "CUDA completion marker status failed"
+        ) from error
     identity = _manifest_identity(status, "CUDA completion marker")
     if status.st_nlink != 1:
         _fail("CUDA completion marker must remain singly linked")
@@ -2030,7 +2231,11 @@ def _open_staging_parent(path: Path) -> int | None:
         before = path.lstat()
         if type(before) is not os.stat_result or not S_ISDIR(before.st_mode):
             _fail("CUDA staging parent requires native directory status")
-        flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        flags = (
+            os.O_RDONLY
+            | getattr(os, "O_DIRECTORY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+        )
         descriptor = os.open(path, flags)
     except CudaProvisionError:
         raise
@@ -2054,7 +2259,9 @@ def _open_staging_parent(path: Path) -> int | None:
             try:
                 os.close(descriptor)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
-                raise CudaProvisionError("CUDA staging parent close failed") from error
+                raise CudaProvisionError(
+                    "CUDA staging parent close failed"
+                ) from error
     return descriptor
 
 
@@ -2084,8 +2291,12 @@ def _ensure_toolkit_destination_parent(path: Path) -> None:
                 "CUDA toolkit destination parent status failed"
             ) from error
         else:
-            if type(status) is not os.stat_result or not S_ISDIR(status.st_mode):
-                _fail("CUDA toolkit destination parent requires native directory")
+            if type(status) is not os.stat_result or not S_ISDIR(
+                status.st_mode
+            ):
+                _fail(
+                    "CUDA toolkit destination parent requires native directory"
+                )
             anchored_identity = (status.st_dev, status.st_ino)
             break
 
@@ -2134,9 +2345,12 @@ def _ensure_toolkit_destination_parent(path: Path) -> None:
                 type(created) is not os.stat_result
                 or type(named) is not os.stat_result
                 or not S_ISDIR(created.st_mode)
-                or (created.st_dev, created.st_ino) != (named.st_dev, named.st_ino)
+                or (created.st_dev, created.st_ino)
+                != (named.st_dev, named.st_ino)
             ):
-                _fail("CUDA toolkit destination parent creation receipt mismatch")
+                _fail(
+                    "CUDA toolkit destination parent creation receipt mismatch"
+                )
             anchored_identity = (created.st_dev, created.st_ino)
         finally:
             try:
@@ -2155,13 +2369,17 @@ def _write_staged_file_exclusively(
     _require_physical_directories(path.parent, "staging")
     parent_descriptor = _open_staging_parent(path.parent)
     try:
-        return _write_staged_file_at_parent(path, payload, label, parent_descriptor)
+        return _write_staged_file_at_parent(
+            path, payload, label, parent_descriptor
+        )
     finally:
         if parent_descriptor is not None:
             try:
                 os.close(parent_descriptor)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
-                raise CudaProvisionError("CUDA staging parent close failed") from error
+                raise CudaProvisionError(
+                    "CUDA staging parent close failed"
+                ) from error
 
 
 def _write_staged_file_at_parent(
@@ -2179,7 +2397,9 @@ def _write_staged_file_at_parent(
         if parent_descriptor is None:
             descriptor = os.open(path, flags, 0o600)
         else:
-            descriptor = os.open(path.name, flags, 0o600, dir_fd=parent_descriptor)
+            descriptor = os.open(
+                path.name, flags, 0o600, dir_fd=parent_descriptor
+            )
     except (OSError, TypeError, ValueError, RuntimeError) as error:
         raise CudaProvisionError(f"cannot create exclusive {label}") from error
     if type(descriptor) is not int or descriptor < 0:
@@ -2218,7 +2438,10 @@ def _write_staged_file_at_parent(
             _fail(f"{label} changed during write")
         if parent_descriptor is not None:
             _require_staging_parent_unchanged(path.parent, parent_descriptor)
-        if _read_manifest_source(path, label, max_bytes=len(payload)) != payload:
+        if (
+            _read_manifest_source(path, label, max_bytes=len(payload))
+            != payload
+        ):
             _fail(f"CUDA staging content mismatch: {path.name}")
         completed = True
     finally:
@@ -2234,7 +2457,9 @@ def _write_staged_file_at_parent(
                     observed = path.lstat()
                 else:
                     observed = os.stat(
-                        path.name, dir_fd=parent_descriptor, follow_symlinks=False
+                        path.name,
+                        dir_fd=parent_descriptor,
+                        follow_symlinks=False,
                     )
                 if (
                     type(observed) is os.stat_result
@@ -2268,7 +2493,13 @@ def _rename_cuda_toolkit_no_replace(
     try:
         libc = ctypes.CDLL(None, use_errno=True)
         rename = getattr(libc, symbol)
-    except (OSError, ValueError, TypeError, RuntimeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        RuntimeError,
+        AttributeError,
+    ) as error:
         raise CudaProvisionError(
             "CUDA toolkit publication requires native POSIX no-replace rename"
         ) from error
@@ -2303,9 +2534,8 @@ def _publish_cuda_toolkit(
     staged: Path,
     destination: Path,
     *,
-    expected_members: dict[
-        Path, tuple[int, int, int, bytes | str | None]
-    ] | None = None,
+    expected_members: dict[Path, tuple[int, int, int, bytes | str | None]]
+    | None = None,
 ) -> None:
     """Pin a POSIX destination directory across the final toolkit rename.
 
@@ -2352,7 +2582,11 @@ def _publish_cuda_toolkit(
             _fail("CUDA toolkit publication receipt changed staged inode")
         return
     staged_identity = _owned_staging_identity(staged)
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
     try:
         descriptor = os.open(parent, flags)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -2373,7 +2607,9 @@ def _publish_cuda_toolkit(
             _fail("CUDA toolkit destination parent descriptor mismatch")
         _require_physical_directories(parent, "toolkit destination")
         try:
-            _ = os.stat(destination.name, dir_fd=descriptor, follow_symlinks=False)
+            _ = os.stat(
+                destination.name, dir_fd=descriptor, follow_symlinks=False
+            )
         except FileNotFoundError:
             pass
         else:
@@ -2388,7 +2624,8 @@ def _publish_cuda_toolkit(
             if (
                 type(source_status) is not os.stat_result
                 or not S_ISDIR(source_status.st_mode)
-                or (source_status.st_dev, source_status.st_ino) != staged_identity
+                or (source_status.st_dev, source_status.st_ino)
+                != staged_identity
             ):
                 _fail("CUDA toolkit staging source changed before publication")
             # Opening the pinned source directory is another host callback
@@ -2396,9 +2633,12 @@ def _publish_cuda_toolkit(
             # new trusted baseline for altered package or marker bytes.
             if (
                 expected_members is not None
-                and _cuda_overlay_destination_members(staged) != expected_members
+                and _cuda_overlay_destination_members(staged)
+                != expected_members
             ):
-                _fail("CUDA staged toolkit changed immediately before publication")
+                _fail(
+                    "CUDA staged toolkit changed immediately before publication"
+                )
             _rename_cuda_toolkit_no_replace(
                 staged.name,
                 destination.name,
@@ -2413,7 +2653,9 @@ def _publish_cuda_toolkit(
                 raise CudaProvisionError(
                     "CUDA toolkit staging source parent close failed"
                 ) from error
-        received = os.stat(destination.name, dir_fd=descriptor, follow_symlinks=False)
+        received = os.stat(
+            destination.name, dir_fd=descriptor, follow_symlinks=False
+        )
         if (
             type(received) is not os.stat_result
             or not S_ISDIR(received.st_mode)
@@ -2422,7 +2664,10 @@ def _publish_cuda_toolkit(
             _fail("CUDA toolkit destination publication receipt mismatch")
         _require_physical_directories(parent, "toolkit destination")
         named = parent.lstat()
-        if type(named) is not os.stat_result or (opened.st_dev, opened.st_ino) != (
+        if type(named) is not os.stat_result or (
+            opened.st_dev,
+            opened.st_ino,
+        ) != (
             named.st_dev,
             named.st_ino,
         ):
@@ -2540,9 +2785,9 @@ def provision_cuda_manifest(
     _prepare_staging(staging)
     staging_identity = _owned_staging_identity(staging)
     package_staging = staging / "packages"
-    verified_toolkit: dict[
-        Path, tuple[int, int, int, bytes | str | None]
-    ] | None = None
+    verified_toolkit: (
+        dict[Path, tuple[int, int, int, bytes | str | None]] | None
+    ) = None
     try:
         for package in manifest.packages:
             _require_owned_staging(staging, staging_identity)
@@ -2571,14 +2816,18 @@ def provision_cuda_manifest(
                 observed_toolkit.get(member) != receipt
                 for member, receipt in verified_toolkit.items()
             ):
-                _fail("CUDA staged toolkit prior package changed during overlay")
+                _fail(
+                    "CUDA staged toolkit prior package changed during overlay"
+                )
             verified_toolkit = observed_toolkit
         _require_owned_staging(staging, staging_identity)
         toolkit_identity = _owned_staging_identity(staged_toolkit)
         # The verified overlay can still be mutated by a later host callback
         # while the bootstrap-owned completion marker is being written.
         # Keep a physical member-and-content receipt across that final gap.
-        toolkit_before_marker = _cuda_overlay_destination_members(staged_toolkit)
+        toolkit_before_marker = _cuda_overlay_destination_members(
+            staged_toolkit
+        )
         if toolkit_before_marker != verified_toolkit:
             _fail("CUDA staged toolkit changed after package verification")
         marker = staged_toolkit / CUDA_PROVISION_MARKER
@@ -2605,20 +2854,28 @@ def provision_cuda_manifest(
             or _completion_marker_identity(marker) != marker_identity
         ):
             _fail("CUDA completion marker changed before publication")
-        toolkit_full_after_marker = _cuda_overlay_destination_members(staged_toolkit)
+        toolkit_full_after_marker = _cuda_overlay_destination_members(
+            staged_toolkit
+        )
         toolkit_after_marker = toolkit_full_after_marker.copy()
         if (
             toolkit_after_marker.pop(Path(CUDA_PROVISION_MARKER), None) is None
             or toolkit_after_marker != toolkit_before_marker
         ):
-            _fail("CUDA staged toolkit members changed during marker publication")
+            _fail(
+                "CUDA staged toolkit members changed during marker publication"
+            )
         _require_toolkit_destination(manifest.toolkit_root)
         _ensure_toolkit_destination_parent(manifest.toolkit_root.parent)
         _require_toolkit_destination(manifest.toolkit_root)
-        if _cuda_overlay_destination_members(staged_toolkit) != toolkit_full_after_marker:
+        if (
+            _cuda_overlay_destination_members(staged_toolkit)
+            != toolkit_full_after_marker
+        ):
             _fail("CUDA staged toolkit changed while preparing publication")
         _publish_cuda_toolkit(
-            staged_toolkit, manifest.toolkit_root,
+            staged_toolkit,
+            manifest.toolkit_root,
             expected_members=toolkit_full_after_marker,
         )
     finally:
@@ -2626,7 +2883,9 @@ def provision_cuda_manifest(
     # Cleanup is itself a host callback after the final atomic rename. Never
     # return a marker that certifies changed bytes or additional members.
     try:
-        published_members = _cuda_overlay_destination_members(manifest.toolkit_root)
+        published_members = _cuda_overlay_destination_members(
+            manifest.toolkit_root
+        )
     except CudaProvisionError:
         _invalidate_published_cuda_marker(
             manifest.toolkit_root, toolkit_identity, marker_written_identity

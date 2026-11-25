@@ -152,7 +152,10 @@ def llvm_version_matches(version_text: str) -> bool:
         lines[0] == "LLVM (http://llvm.org/):"
         and len(lines) in (2, 3)
         and lines[1] == f"  LLVM version {LLVM_VERSION}"
-        and (len(lines) == 2 or lines[2] in ("  Optimized build.", "  Debug build."))
+        and (
+            len(lines) == 2
+            or lines[2] in ("  Optimized build.", "  Debug build.")
+        )
     )
 
 
@@ -171,7 +174,7 @@ def _unlinked_path(path: Path) -> bool:
                 or junction
             ):
                 return False
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return False
     return True
 
@@ -194,7 +197,7 @@ def _physical_file(path: Path) -> bool:
         return type(cast("object", status)) is os.stat_result and S_ISREG(
             status.st_mode
         )
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return False
 
 
@@ -206,7 +209,7 @@ def _physical_directory(path: Path) -> bool:
         return type(cast("object", status)) is os.stat_result and S_ISDIR(
             status.st_mode
         )
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return False
 
 
@@ -243,11 +246,11 @@ def _stable_marker_descriptor(
         return False
     try:
         stream = os.fdopen(descriptor, "rb")
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         # The raw fd remains owned by this caller if wrapper creation fails.
         try:
             os.close(descriptor)
-        except (OSError, ValueError, TypeError, RuntimeError):
+        except OSError, ValueError, TypeError, RuntimeError:
             pass
         raise
     if type(cast("object", stream)) is not BufferedReader:
@@ -255,11 +258,11 @@ def _stable_marker_descriptor(
             # Foreign stream wrappers may own the original descriptor.
             with stream:
                 return False
-        except (OSError, ValueError, TypeError, RuntimeError, AttributeError):
+        except OSError, ValueError, TypeError, RuntimeError, AttributeError:
             # A non-context object never acquired descriptor ownership.
             try:
                 os.close(descriptor)
-            except (OSError, ValueError, TypeError, RuntimeError):
+            except OSError, ValueError, TypeError, RuntimeError:
                 pass
             return False
     with stream:
@@ -270,7 +273,7 @@ def _stable_marker_descriptor(
             # stream, but cannot release our original descriptor.
             try:
                 os.close(descriptor)
-            except (OSError, ValueError, TypeError, RuntimeError):
+            except OSError, ValueError, TypeError, RuntimeError:
                 pass
             return False
         before = _marker_identity(os.fstat(stream_fd))
@@ -300,7 +303,7 @@ def _valid_marker(root: Path, platform_id: str) -> bool:
             and _physical_file(marker)
             and _marker_identity(marker.lstat()) == admitted
         )
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return False
 
 
@@ -317,7 +320,9 @@ def _runtime_ready(root: Path, platform_id: str) -> bool:
         return False
     if not _valid_marker(root, platform_id):
         return False
-    if not all(_physical_file(path) for path in _runtime_files(root, platform_id)):
+    if not all(
+        _physical_file(path) for path in _runtime_files(root, platform_id)
+    ):
         return False
     if platform_id == LINUX_PLATFORM:
         # The marker alone cannot authorize symlinks, junctions or special
@@ -354,7 +359,7 @@ def _matches_open_import_file(
             and (not single_link or opened.st_nlink == 1)
             and _marker_identity(opened) == _marker_identity(named)
         )
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return False
 
 
@@ -371,7 +376,8 @@ def _attest_import_hardlink(source: Path, destination: Path) -> None:
             or not S_ISREG(source_status.st_mode)
             or not S_ISREG(destination_status.st_mode)
             or source_status.st_nlink < 2
-            or _marker_identity(source_status) != _marker_identity(destination_status)
+            or _marker_identity(source_status)
+            != _marker_identity(destination_status)
         ):
             _fail("LLVM import hardlink identity did not match the source")
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -387,7 +393,9 @@ def _exclusive_import_target(
     if parent_descriptor is None:
         return destination.open("x+b")
     flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(destination.name, flags, 0o600, dir_fd=parent_descriptor)
+    descriptor = os.open(
+        destination.name, flags, 0o600, dir_fd=parent_descriptor
+    )
     if type(cast("object", descriptor)) is not int or descriptor < 0:
         _fail("LLVM import fallback destination descriptor must be native")
     try:
@@ -461,11 +469,13 @@ def _open_pinned_import_source(path: Path) -> BufferedReader:
             or type(stream.fileno()) is not int
             or stream.fileno() != descriptor
         ):
-            with suppress(OSError, ValueError, TypeError, RuntimeError, AttributeError):
+            with suppress(
+                OSError, ValueError, TypeError, RuntimeError, AttributeError
+            ):
                 stream.close()
             _fail("LLVM import fallback source stream is not native")
         return stream
-    except (OSError, ValueError, TypeError, RuntimeError, AttributeError):
+    except OSError, ValueError, TypeError, RuntimeError, AttributeError:
         # fdopen may fail without assuming ownership; never leak the raw fd.
         with suppress(OSError, ValueError, TypeError, RuntimeError):
             os.close(descriptor)
@@ -485,11 +495,14 @@ def _link_or_copy(
         _fail("LLVM import destination parent must be physical")
     if (
         expected_parent_inode is not None
-        and _native_directory_inode(destination_path.parent) != expected_parent_inode
+        and _native_directory_inode(destination_path.parent)
+        != expected_parent_inode
     ):
         _fail("LLVM import destination parent changed before opening")
     parent_descriptor = (
-        _open_physical_import_parent(destination_path.parent, "LLVM import destination")
+        _open_physical_import_parent(
+            destination_path.parent, "LLVM import destination"
+        )
         if os.name == "posix"
         else None
     )
@@ -502,7 +515,9 @@ def _link_or_copy(
                     or (opened_parent.st_dev, opened_parent.st_ino)
                     != expected_parent_inode
                 ):
-                    _fail("LLVM import destination parent changed during opening")
+                    _fail(
+                        "LLVM import destination parent changed during opening"
+                    )
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 error_type = type(error).__name__
                 raise LlvmImportError(
@@ -516,7 +531,9 @@ def _link_or_copy(
             if type(named) is not os.stat_result or not _physical_file(
                 destination_path
             ):
-                _fail("LLVM import destination must be physical before parent close")
+                _fail(
+                    "LLVM import destination must be physical before parent close"
+                )
             published_identity = _marker_identity(named)
         except LlvmImportError:
             raise
@@ -566,13 +583,17 @@ def _link_or_copy_in_parent(
                 destination_path, parent_descriptor
             ) as target:
                 target_fd = target.fileno()
-                if type(target_fd) is not int or not _owned_exclusive_descriptor(
+                if type(
+                    target_fd
+                ) is not int or not _owned_exclusive_descriptor(
                     destination_path, target_fd
                 ):
                     _fail("LLVM import fallback copy destination is not owned")
                 target_stat = os.fstat(target_fd)
                 if type(target_stat) is not os.stat_result:
-                    _fail("LLVM import fallback copy destination status is not native")
+                    _fail(
+                        "LLVM import fallback copy destination status is not native"
+                    )
                 owned_inode = (target_stat.st_dev, target_stat.st_ino)
                 with _open_pinned_import_source(source_path) as original:
                     source_fd = original.fileno()
@@ -584,7 +605,9 @@ def _link_or_copy_in_parent(
                             source_path, source_fd, source_stat.st_size
                         )
                     ):
-                        _fail("LLVM import fallback copy source is not physical")
+                        _fail(
+                            "LLVM import fallback copy source is not physical"
+                        )
                     admitted_source = _marker_identity(source_stat)
                     shutil.copyfileobj(original, target)
                     target.flush()
@@ -603,7 +626,9 @@ def _link_or_copy_in_parent(
                             type(target_chunk) is not bytes
                             or target_chunk != source_chunk
                         ):
-                            _fail("LLVM import fallback copy bytes differ from source")
+                            _fail(
+                                "LLVM import fallback copy bytes differ from source"
+                            )
                     if target.read(1) != b"":
                         _fail("LLVM import fallback copy has trailing bytes")
                     if (
@@ -627,19 +652,29 @@ def _link_or_copy_in_parent(
                         source_stat.st_size,
                         single_link=True,
                     ):
-                        _fail("LLVM import fallback copy identity changed after chmod")
-        except (LlvmImportError, OSError, ValueError, TypeError, RuntimeError) as error:
+                        _fail(
+                            "LLVM import fallback copy identity changed after chmod"
+                        )
+        except (
+            LlvmImportError,
+            OSError,
+            ValueError,
+            TypeError,
+            RuntimeError,
+        ) as error:
             if owned_inode is not None:
                 try:
                     _discard_owned_file(destination_path, owned_inode)
-                except (OSError, ValueError, TypeError, RuntimeError):
+                except OSError, ValueError, TypeError, RuntimeError:
                     pass
             raise LlvmImportError(
                 f"LLVM import fallback copy failed: {type(error).__name__}"
             ) from error
     else:
         if linked is not None:
-            _fail("LLVM import hardlink returned a nonnative completion receipt")
+            _fail(
+                "LLVM import hardlink returned a nonnative completion receipt"
+            )
         _attest_import_hardlink(source_path, destination_path)
     if parent_descriptor is not None:
         try:
@@ -681,21 +716,31 @@ def _import_source_identity(path: Path) -> tuple[int, int, int, int, bytes]:
             _fail("LLVM import source status must be a native regular file")
         with _open_pinned_import_source(path) as stream:
             descriptor = stream.fileno()
-            if _marker_identity(os.fstat(descriptor)) != _marker_identity(status):
+            if _marker_identity(os.fstat(descriptor)) != _marker_identity(
+                status
+            ):
                 _fail("LLVM import source changed before digest read")
             digest = hashlib.sha256()
             remaining = status.st_size
             while remaining:
                 chunk = os.read(descriptor, min(65536, remaining))
-                if type(chunk) is not bytes or not chunk or len(chunk) > remaining:
-                    _fail("LLVM import source digest read was truncated or nonnative")
+                if (
+                    type(chunk) is not bytes
+                    or not chunk
+                    or len(chunk) > remaining
+                ):
+                    _fail(
+                        "LLVM import source digest read was truncated or nonnative"
+                    )
                 digest.update(chunk)
                 remaining -= len(chunk)
             trailing = os.read(descriptor, 1)
             if (
                 type(trailing) is not bytes
                 or trailing != b""
-                or not _matches_open_import_file(path, descriptor, status.st_size)
+                or not _matches_open_import_file(
+                    path, descriptor, status.st_size
+                )
                 or _marker_identity(path.lstat()) != _marker_identity(status)
             ):
                 _fail("LLVM import source changed during digest read")
@@ -744,10 +789,13 @@ def _copy_file(
     )
     parent_inode = _native_directory_inode(destination.parent)
     if parent_inode is None or (
-        original_parent_inode is not None and parent_inode != original_parent_inode
+        original_parent_inode is not None
+        and parent_inode != original_parent_inode
     ):
         _fail("LLVM import destination parent changed during mkdir")
-    _ = _link_or_copy(str(source), str(destination), expected_parent_inode=parent_inode)
+    _ = _link_or_copy(
+        str(source), str(destination), expected_parent_inode=parent_inode
+    )
     if _import_source_identity(source) != source_identity:
         _fail("LLVM import source file changed during copying")
     # A cross-device fallback may change only the copied output after its
@@ -847,16 +895,22 @@ def _require_physical_resources(root: Path) -> dict[Path, tuple[int, ...]]:
                     or "/" in name
                     or "\\" in name
                 ):
-                    _fail("host LLVM resource member must be a direct native child")
+                    _fail(
+                        "host LLVM resource member must be a direct native child"
+                    )
                 member = directory / name
                 if member.parent != directory or not (
                     _physical_file(member) or _physical_directory(member)
                 ):
-                    _fail(f"host LLVM resource member must be physical: {member}")
-                if (name in folder_names and not _physical_directory(member)) or (
-                    name in file_names and not _physical_file(member)
-                ):
-                    _fail("host LLVM resource member walk category is incorrect")
+                    _fail(
+                        f"host LLVM resource member must be physical: {member}"
+                    )
+                if (
+                    name in folder_names and not _physical_directory(member)
+                ) or (name in file_names and not _physical_file(member)):
+                    _fail(
+                        "host LLVM resource member walk category is incorrect"
+                    )
                 if name in folder_names:
                     expected_directories.add(member)
                 relative = member.relative_to(root)
@@ -1008,7 +1062,10 @@ def _copy_resource_tree(source: Path, destination: Path) -> None:
             _fail("LLVM resource member directory must be physical")
         try:
             for member in source_directory.iterdir():
-                if _native_directory_inode(source_directory) != expected_source_inode:
+                if (
+                    _native_directory_inode(source_directory)
+                    != expected_source_inode
+                ):
                     _fail("host LLVM resource directory changed during copying")
                 if (
                     type(member) is not type(source_directory)
@@ -1017,22 +1074,30 @@ def _copy_resource_tree(source: Path, destination: Path) -> None:
                     or "/" in member.name
                     or "\\" in member.name
                 ):
-                    _fail("host LLVM resource member must be a direct native child")
+                    _fail(
+                        "host LLVM resource member must be a direct native child"
+                    )
                 target = destination_directory / member.name
                 if _physical_directory(member):
                     child_inode = _native_directory_inode(member)
                     if child_inode is None:
-                        _fail("host LLVM resource child directory must be physical")
+                        _fail(
+                            "host LLVM resource child directory must be physical"
+                        )
                     copy_directory(member, target, child_inode, owned_inode)
                 elif _physical_file(member):
                     identity = _import_source_identity(member)
                     _ = _link_or_copy(
-                        str(member), str(target), expected_parent_inode=owned_inode
+                        str(member),
+                        str(target),
+                        expected_parent_inode=owned_inode,
                     )
                     if _import_source_identity(member) != identity:
                         _fail("host LLVM resource file changed during copying")
                 else:
-                    _fail(f"host LLVM resource member must be physical: {member}")
+                    _fail(
+                        f"host LLVM resource member must be physical: {member}"
+                    )
         except LlvmImportError:
             raise
         except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -1064,15 +1129,13 @@ def _copy_resource_tree(source: Path, destination: Path) -> None:
 
 
 def _linux_wrapper(tool: str) -> str:
-    return "\n".join(
-        (
-            "#!/bin/sh",
-            'ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)',
-            'export LD_LIBRARY_PATH="$ROOT/lib"',
-            f'exec "$ROOT/bin/{tool}" "$@"',
-            "",
-        )
-    )
+    return "\n".join((
+        "#!/bin/sh",
+        'ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)',
+        'export LD_LIBRARY_PATH="$ROOT/lib"',
+        f'exec "$ROOT/bin/{tool}" "$@"',
+        "",
+    ))
 
 
 def _valid_linux_wrapper(path: Path, tool: str) -> bool:
@@ -1098,7 +1161,7 @@ def _valid_linux_wrapper(path: Path, tool: str) -> bool:
             and S_IMODE(current.st_mode) == 0o755
             and _marker_identity(current) == identity
         )
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return False
 
 
@@ -1117,11 +1180,13 @@ def _owned_exclusive_descriptor(path: Path, descriptor: int) -> bool:
             and opened.st_nlink == named.st_nlink == 1
             and opened.st_size == named.st_size == 0
         )
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return False
 
 
-def _verify_linux_alias_bytes(path: Path, descriptor: int, content: bytes) -> None:
+def _verify_linux_alias_bytes(
+    path: Path, descriptor: int, content: bytes
+) -> None:
     """Recheck the owned wrapper inode and its exact on-disk bytes."""
     opened = os.fstat(descriptor)
     named = path.lstat()
@@ -1159,7 +1224,10 @@ def _verify_linux_alias_bytes(path: Path, descriptor: int, content: bytes) -> No
 
 
 def _write_linux_alias(
-    path: Path, text: str, *, expected_parent_inode: tuple[int, int] | None = None
+    path: Path,
+    text: str,
+    *,
+    expected_parent_inode: tuple[int, int] | None = None,
 ) -> None:
     """Publish an executable wrapper against its original physical parent."""
     if not _physical_directory(path.parent):
@@ -1176,12 +1244,15 @@ def _write_linux_alias(
         _fail("LLVM wrapper parent status must be native")
     if (
         expected_parent_inode is not None
-        and (initial_parent.st_dev, initial_parent.st_ino) != expected_parent_inode
+        and (initial_parent.st_dev, initial_parent.st_ino)
+        != expected_parent_inode
     ):
         _fail("LLVM wrapper parent changed before publication")
     content = text.encode("utf-8")
     parent_flags = (
-        os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
     )
     try:
         parent_descriptor = os.open(path.parent, parent_flags)
@@ -1189,7 +1260,10 @@ def _write_linux_alias(
         raise LlvmImportError(
             f"LLVM wrapper parent open failed: {type(error).__name__}"
         ) from error
-    if type(cast("object", parent_descriptor)) is not int or parent_descriptor < 0:
+    if (
+        type(cast("object", parent_descriptor)) is not int
+        or parent_descriptor < 0
+    ):
         _fail("LLVM wrapper parent descriptor must be native")
     try:
         opened = os.fstat(parent_descriptor)
@@ -1208,19 +1282,27 @@ def _write_linux_alias(
             )
         ):
             _fail("LLVM wrapper parent descriptor does not match the path")
-        flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        flags = (
+            os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        )
         try:
-            descriptor = os.open(path.name, flags, 0o600, dir_fd=parent_descriptor)
+            descriptor = os.open(
+                path.name, flags, 0o600, dir_fd=parent_descriptor
+            )
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             raise LlvmImportError(
                 f"LLVM wrapper exclusive creation failed: {type(error).__name__}"
             ) from error
         if type(cast("object", descriptor)) is not int or descriptor < 0:
-            _fail("LLVM wrapper descriptor must be a native nonnegative integer")
+            _fail(
+                "LLVM wrapper descriptor must be a native nonnegative integer"
+            )
         try:
             try:
                 if not _owned_exclusive_descriptor(path, descriptor):
-                    _fail("LLVM wrapper descriptor does not own the physical leaf")
+                    _fail(
+                        "LLVM wrapper descriptor does not own the physical leaf"
+                    )
                 written = os.write(descriptor, content)
                 if type(written) is not int or written != len(content):
                     _fail(f"LLVM wrapper write count mismatch: {path.name}")
@@ -1257,7 +1339,9 @@ def _write_linux_alias(
             or closed.st_nlink != 1
             or S_IMODE(closed.st_mode) != 0o755
             or closed.st_size != len(content)
-            or not _stable_marker_descriptor(path, _marker_identity(closed), content)
+            or not _stable_marker_descriptor(
+                path, _marker_identity(closed), content
+            )
             or _marker_identity(path.lstat()) != _marker_identity(closed)
         ):
             _fail("LLVM wrapper changed after parent close")
@@ -1281,7 +1365,9 @@ def _existing_import_marker(root: Path, platform_id: str) -> bool:
             f"LLVM import marker status failed: {type(error).__name__}"
         ) from error
     if not _valid_marker(root, platform_id):
-        _fail("LLVM import marker already exists without exact physical identity")
+        _fail(
+            "LLVM import marker already exists without exact physical identity"
+        )
     return True
 
 
@@ -1310,7 +1396,9 @@ def _open_physical_import_parent(root: Path, label: str) -> int:
         if type(initial) is not os.stat_result or not S_ISDIR(initial.st_mode):
             _fail(f"{label} parent status must be native")
         flags = (
-            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            os.O_RDONLY
+            | getattr(os, "O_DIRECTORY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
         )
         descriptor = os.open(root, flags)
     except LlvmImportError:
@@ -1330,13 +1418,20 @@ def _open_physical_import_parent(root: Path, label: str) -> int:
             or type(named) is not os.stat_result
             or not S_ISDIR(opened.st_mode)
             or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)
-            or (opened.st_dev, opened.st_ino) != (initial.st_dev, initial.st_ino)
+            or (opened.st_dev, opened.st_ino)
+            != (initial.st_dev, initial.st_ino)
         ):
             _fail(f"{label} parent descriptor does not match the path")
-    except (LlvmImportError, OSError, ValueError, TypeError, RuntimeError) as error:
+    except (
+        LlvmImportError,
+        OSError,
+        ValueError,
+        TypeError,
+        RuntimeError,
+    ) as error:
         try:
             os.close(descriptor)
-        except (OSError, ValueError, TypeError, RuntimeError):
+        except OSError, ValueError, TypeError, RuntimeError:
             pass
         if isinstance(error, LlvmImportError):
             raise
@@ -1389,7 +1484,8 @@ def _write_import_marker(
                         type(parent_status) is not os.stat_result
                         or (parent_status.st_dev, parent_status.st_ino)
                         != expected_parent_inode
-                        or _native_directory_inode(root) != expected_parent_inode
+                        or _native_directory_inode(root)
+                        != expected_parent_inode
                     ):
                         _fail(
                             "LLVM import marker parent changed before exclusive creation"
@@ -1400,7 +1496,9 @@ def _write_import_marker(
                     raise LlvmImportError(
                         f"LLVM import marker parent status failed: {type(error).__name__}"
                     ) from error
-        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+        flags = (
+            os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+        )
         try:
             descriptor = (
                 os.open(marker.name, flags, 0o600, dir_fd=parent_descriptor)
@@ -1433,7 +1531,7 @@ def _write_import_marker(
             if owned_inode is not None:
                 try:
                     _discard_owned_file(marker, owned_inode)
-                except (OSError, ValueError, TypeError, RuntimeError):
+                except OSError, ValueError, TypeError, RuntimeError:
                     pass
             raise LlvmImportError(
                 f"LLVM import marker write failed: {type(error).__name__}"
@@ -1466,7 +1564,10 @@ def _write_import_marker(
     ):
         # A close callback may have rewritten or swapped the marker after its
         # first verified readback. Only retire our unique originally opened leaf.
-        if owned_inode is not None and _native_directory_inode(root) == original_parent:
+        if (
+            owned_inode is not None
+            and _native_directory_inode(root) == original_parent
+        ):
             try:
                 _discard_owned_file(marker, owned_inode)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -1479,7 +1580,9 @@ def _write_import_marker(
 def _write_linux_aliases(root: Path) -> tuple[Path, ...]:
     aliases: list[Path] = []
     alias_root = root / "jig-bin"
-    _create_physical_import_directory(alias_root, label="LLVM import staging aliases")
+    _create_physical_import_directory(
+        alias_root, label="LLVM import staging aliases"
+    )
     alias_inode = _native_directory_inode(alias_root)
     if alias_inode is None:
         _fail("LLVM wrapper alias parent must be physical")
@@ -1495,12 +1598,10 @@ def _write_linux_aliases(root: Path) -> tuple[Path, ...]:
 def _validate_observation(observation: LlvmHostObservation) -> None:
     if observation.version != LLVM_VERSION:
         _fail(
-            "".join(
-                (
-                    "host LLVM version mismatch: ",
-                    f"{observation.version} != {LLVM_VERSION}",
-                )
-            )
+            "".join((
+                "host LLVM version mismatch: ",
+                f"{observation.version} != {LLVM_VERSION}",
+            ))
         )
     files = (
         observation.clang,
@@ -1527,7 +1628,9 @@ def _stage_linux_llvm(
         (Path("lib/libLLVM.so.22.1"), observation.llvm),
         (Path("lib/libclang-cpp.so.22.1"), observation.clang_cpp),
     )
-    source_resource_members = _require_physical_resources(observation.resource_dir)
+    source_resource_members = _require_physical_resources(
+        observation.resource_dir
+    )
     sources = dict(tool_sources)
     for relative, receipt in source_resource_members.items():
         if receipt[0] == 0:
@@ -1535,7 +1638,8 @@ def _stage_linux_llvm(
                 observation.resource_dir / relative
             )
     source_identities = {
-        member: _import_source_identity(source) for member, source in sources.items()
+        member: _import_source_identity(source)
+        for member, source in sources.items()
     }
     for member, source in tool_sources:
         _copy_file(source, staged / member)
@@ -1557,7 +1661,10 @@ def _stage_linux_llvm(
     # A marker callback can still change an earlier hardlinked source or
     # independently copied stage member. Recheck the original source bytes,
     # the published member bytes, and the complete resource inventories.
-    if _require_physical_resources(observation.resource_dir) != source_resource_members:
+    if (
+        _require_physical_resources(observation.resource_dir)
+        != source_resource_members
+    ):
         _fail("LLVM source resource inventory changed before publication")
     staged_resources = _require_physical_resources(staged / "lib/clang/22")
     if source_resource_members.keys() != staged_resources.keys() or any(
@@ -1571,7 +1678,9 @@ def _stage_linux_llvm(
             _import_source_identity(source) != expected
             or _import_source_identity(staged / member)[-1] != expected[-1]
         ):
-            _fail("LLVM staged source or destination changed before publication")
+            _fail(
+                "LLVM staged source or destination changed before publication"
+            )
 
 
 def _linux_staging_receipt(staged: Path) -> _LinuxStagingReceipt:
@@ -1647,7 +1756,10 @@ def _create_physical_import_directory(
         if type(opened) is not os.stat_result or not S_ISDIR(opened.st_mode):
             _fail(f"{label} parent descriptor status must be native")
         opened_inode = (opened.st_dev, opened.st_ino)
-        if expected_parent_inode is not None and opened_inode != expected_parent_inode:
+        if (
+            expected_parent_inode is not None
+            and opened_inode != expected_parent_inode
+        ):
             _fail(f"{label} parent changed before directory creation")
         try:
             os.mkdir(path.name, dir_fd=parent_descriptor)
@@ -1682,7 +1794,7 @@ def _native_directory_inode(path: Path) -> tuple[int, int] | None:
         if type(status) is not os.stat_result or not S_ISDIR(status.st_mode):
             return None
         return status.st_dev, status.st_ino
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return None
 
 
@@ -1699,14 +1811,21 @@ def _owned_staging_safe_to_clean(
         _ = staged.lstat()
     except FileNotFoundError:
         return True
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return False
-    return owned_child is not None and _native_directory_inode(staged) == owned_child
+    return (
+        owned_child is not None
+        and _native_directory_inode(staged) == owned_child
+    )
 
 
 def _remove_pinned_import_contents(parent_fd: int) -> None:
     """Delete staged members only under physically pinned directory handles."""
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
     # Do not trust replaceable scanner context hooks: an __exit__ returning
     # True can suppress an invalid staged-member rejection mid-cleanup.
     members = os.scandir(parent_fd)
@@ -1737,15 +1856,22 @@ def _remove_pinned_import_contents(parent_fd: int) -> None:
                 child_fd: int | None = None
                 try:
                     child_fd = os.open(member.name, flags, dir_fd=parent_fd)
-                    if type(cast("object", child_fd)) is not int or child_fd < 0:
-                        _fail("LLVM staging cleanup member descriptor must be native")
+                    if (
+                        type(cast("object", child_fd)) is not int
+                        or child_fd < 0
+                    ):
+                        _fail(
+                            "LLVM staging cleanup member descriptor must be native"
+                        )
                     opened = os.fstat(child_fd)
                     if (
                         type(opened) is not os.stat_result
                         or not S_ISDIR(opened.st_mode)
                         or (opened.st_dev, opened.st_ino) != expected_inode
                     ):
-                        _fail("LLVM staging cleanup member changed before recursion")
+                        _fail(
+                            "LLVM staging cleanup member changed before recursion"
+                        )
                     _remove_pinned_import_contents(child_fd)
                     named = os.stat(
                         member.name, dir_fd=parent_fd, follow_symlinks=False
@@ -1755,7 +1881,9 @@ def _remove_pinned_import_contents(parent_fd: int) -> None:
                         or not S_ISDIR(named.st_mode)
                         or (named.st_dev, named.st_ino) != expected_inode
                     ):
-                        _fail("LLVM staging cleanup member changed before removal")
+                        _fail(
+                            "LLVM staging cleanup member changed before removal"
+                        )
                     receipt = os.rmdir(member.name, dir_fd=parent_fd)
                     if receipt is not None:
                         _fail(
@@ -1765,7 +1893,9 @@ def _remove_pinned_import_contents(parent_fd: int) -> None:
                     if type(child_fd) is int and child_fd >= 0:
                         os.close(child_fd)
             elif S_ISREG(admitted.st_mode):
-                named = os.stat(member.name, dir_fd=parent_fd, follow_symlinks=False)
+                named = os.stat(
+                    member.name, dir_fd=parent_fd, follow_symlinks=False
+                )
                 if (
                     type(named) is not os.stat_result
                     or not S_ISREG(named.st_mode)
@@ -1801,7 +1931,9 @@ def _remove_pinned_import_contents(parent_fd: int) -> None:
         try:
             receipt = members.close()
         except Exception as error:
-            raise LlvmImportError("LLVM staging cleanup scan close failed") from error
+            raise LlvmImportError(
+                "LLVM staging cleanup scan close failed"
+            ) from error
         if receipt is not None:
             _fail("LLVM staging cleanup scan close receipt must be native")
 
@@ -1822,9 +1954,13 @@ def _cleanup_owned_linux_staging(
     staging_fd: int | None = None
     child_fd: int | None = None
     try:
-        parent_fd = _open_physical_import_parent(staging.parent, "LLVM staging cleanup")
+        parent_fd = _open_physical_import_parent(
+            staging.parent, "LLVM staging cleanup"
+        )
         flags = (
-            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            os.O_RDONLY
+            | getattr(os, "O_DIRECTORY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
         )
         staging_fd = os.open(staging.name, flags, dir_fd=parent_fd)
         if type(cast("object", staging_fd)) is not int or staging_fd < 0:
@@ -1838,7 +1974,9 @@ def _cleanup_owned_linux_staging(
         ):
             _fail("LLVM staging cleanup directory identity changed")
         try:
-            child = os.stat(staged.name, dir_fd=staging_fd, follow_symlinks=False)
+            child = os.stat(
+                staged.name, dir_fd=staging_fd, follow_symlinks=False
+            )
         except FileNotFoundError:
             pass
         else:
@@ -1859,7 +1997,9 @@ def _cleanup_owned_linux_staging(
             ):
                 _fail("LLVM staging cleanup child descriptor identity changed")
             _remove_pinned_import_contents(child_fd)
-            named_child = os.stat(staged.name, dir_fd=staging_fd, follow_symlinks=False)
+            named_child = os.stat(
+                staged.name, dir_fd=staging_fd, follow_symlinks=False
+            )
             if (
                 type(named_child) is not os.stat_result
                 or (named_child.st_dev, named_child.st_ino) != owned_child
@@ -1867,10 +2007,14 @@ def _cleanup_owned_linux_staging(
                 _fail("LLVM staging cleanup child changed during removal")
             child_receipt = os.rmdir(staged.name, dir_fd=staging_fd)
             if child_receipt is not None:
-                _fail("LLVM staging cleanup child removal receipt must be native")
+                _fail(
+                    "LLVM staging cleanup child removal receipt must be native"
+                )
         if _native_directory_inode(staging) != owned_staging:
             _fail("LLVM staging cleanup directory changed before removal")
-        final_status = os.stat(staging.name, dir_fd=parent_fd, follow_symlinks=False)
+        final_status = os.stat(
+            staging.name, dir_fd=parent_fd, follow_symlinks=False
+        )
         if (
             type(final_status) is not os.stat_result
             or (final_status.st_dev, final_status.st_ino) != owned_staging
@@ -1945,14 +2089,23 @@ def _rename_linux_import_no_replace(
     concurrently inserted empty directory after our last absence check.
     """
     opened_source_parent = os.fstat(src_dir_fd)
-    if type(opened_source_parent) is not os.stat_result or _native_directory_inode(
-        source.parent
-    ) != (opened_source_parent.st_dev, opened_source_parent.st_ino):
+    if type(
+        opened_source_parent
+    ) is not os.stat_result or _native_directory_inode(source.parent) != (
+        opened_source_parent.st_dev,
+        opened_source_parent.st_ino,
+    ):
         _fail("LLVM import staging source parent changed before rename")
     try:
         libc = ctypes.CDLL(None, use_errno=True)
         renameat2 = libc.renameat2
-    except (OSError, ValueError, TypeError, RuntimeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        RuntimeError,
+        AttributeError,
+    ) as error:
         raise LlvmImportError(
             "LLVM import requires native Linux no-replace directory rename"
         ) from error
@@ -1980,7 +2133,9 @@ def _rename_linux_import_no_replace(
         error_number = ctypes.get_errno()
         if error_number == errno.EEXIST:
             _fail("LLVM import destination became occupied during publication")
-        raise OSError(error_number, "LLVM import no-replace directory rename failed")
+        raise OSError(
+            error_number, "LLVM import no-replace directory rename failed"
+        )
 
 
 def _publish_linux_import(
@@ -1992,7 +2147,11 @@ def _publish_linux_import(
 ) -> None:
     """Pin destination and reattest production staging before final rename."""
     parent = _ensure_physical_import_parent(root)
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
     try:
         descriptor = os.open(parent, flags)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -2014,7 +2173,9 @@ def _publish_linux_import(
             _fail("LLVM import destination parent descriptor mismatch")
         _require_absent_import_destination(destination)
         try:
-            _ = os.stat(destination.name, dir_fd=descriptor, follow_symlinks=False)
+            _ = os.stat(
+                destination.name, dir_fd=descriptor, follow_symlinks=False
+            )
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -2065,7 +2226,9 @@ def _publish_linux_import(
             or _native_directory_inode(destination) != staged_inode
             or _native_directory_inode(staged) is not None
         ):
-            _fail("LLVM import destination publication did not move staged inode")
+            _fail(
+                "LLVM import destination publication did not move staged inode"
+            )
     except LlvmImportError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -2192,7 +2355,11 @@ def import_linux_llvm(root: Path, observation: LlvmHostObservation) -> Path:
     destination = root / LLVM_ROOT
     if _runtime_ready(destination, LINUX_PLATFORM):
         return destination
-    if destination.exists() or destination.is_symlink() or destination.is_junction():
+    if (
+        destination.exists()
+        or destination.is_symlink()
+        or destination.is_junction()
+    ):
         _fail("repository-local LLVM exists without the exact import marker")
     staging = root / ".temp" / "llvm-import-linux-x86_64"
     _admit_linux_import_staging(root, staging)
@@ -2218,11 +2385,15 @@ def import_linux_llvm(root: Path, observation: LlvmHostObservation) -> Path:
         owned_staging = _native_directory_inode(staging)
         if owned_staging is None:
             _fail("LLVM import staging directory must be physical")
-        _create_physical_import_directory(staged, label="LLVM import staging child")
+        _create_physical_import_directory(
+            staged, label="LLVM import staging child"
+        )
         owned_child = _native_directory_inode(staged)
         if owned_child is None:
             _fail("LLVM import staging child must be physical")
-        _stage_linux_llvm(staged, observation, expected_staged_inode=owned_child)
+        _stage_linux_llvm(
+            staged, observation, expected_staged_inode=owned_child
+        )
         if (
             _native_directory_inode(staging) != owned_staging
             or _native_directory_inode(staged) != owned_child
@@ -2291,13 +2462,15 @@ def _windows_alias_ready(source: Path, alias: Path) -> bool:
             and _marker_identity(source.lstat()) == source_id
             and _marker_identity(alias.lstat()) == alias_id
         )
-    except (LlvmImportError, OSError, ValueError, TypeError, RuntimeError):
+    except LlvmImportError, OSError, ValueError, TypeError, RuntimeError:
         return False
 
 
 def _require_matching_windows_alias(source: Path, alias: Path) -> None:
     if not _windows_alias_ready(source, alias):
-        _fail(f"Windows LLVM alias mismatch or borrowed physical identity: {alias}")
+        _fail(
+            f"Windows LLVM alias mismatch or borrowed physical identity: {alias}"
+        )
 
 
 def _admit_windows_alias(source: Path, alias: Path) -> bool:
@@ -2336,7 +2509,9 @@ def _windows_alias_directory(root: Path) -> Path:
         raise LlvmImportError(
             f"Windows LLVM alias directory status failed: {type(error).__name__}"
         ) from error
-    if type(status) is not os.stat_result or not _physical_directory(alias_root):
+    if type(status) is not os.stat_result or not _physical_directory(
+        alias_root
+    ):
         _fail("Windows LLVM alias directory must not redirect")
     return alias_root
 
@@ -2363,10 +2538,14 @@ def write_windows_llvm_aliases(root: Path) -> tuple[Path, ...]:
     )
     # Check existing markers and aliases before publishing any new aliases.
     _ = _existing_import_marker(root, WINDOWS_PLATFORM)
-    existing = tuple(_admit_windows_alias(source, alias) for source, alias in pairs)
+    existing = tuple(
+        _admit_windows_alias(source, alias) for source, alias in pairs
+    )
     # Alias-directory setup and each copy are untrusted callbacks. Pin the
     # original PE content before either phase, not just before marker writes.
-    source_identities = tuple(_import_source_identity(source) for source, _ in pairs)
+    source_identities = tuple(
+        _import_source_identity(source) for source, _ in pairs
+    )
     _create_physical_import_directory(
         alias_root,
         label="Windows LLVM alias directory",
@@ -2394,18 +2573,26 @@ def write_windows_llvm_aliases(root: Path) -> tuple[Path, ...]:
         for (source, _), admitted in zip(pairs, source_identities, strict=True)
     ):
         _fail("Windows LLVM original source changed during alias publication")
-    _write_import_marker(root, WINDOWS_PLATFORM, expected_parent_inode=root_inode)
+    _write_import_marker(
+        root, WINDOWS_PLATFORM, expected_parent_inode=root_inode
+    )
     if (
         _native_directory_inode(root) != root_inode
         or _native_directory_inode(alias_root) != alias_inode
         or not _valid_marker(root, WINDOWS_PLATFORM)
-        or not all(_windows_alias_ready(source, alias) for source, alias in pairs)
+        or not all(
+            _windows_alias_ready(source, alias) for source, alias in pairs
+        )
         or any(
             _import_source_identity(source) != admitted
-            for (source, _), admitted in zip(pairs, source_identities, strict=True)
+            for (source, _), admitted in zip(
+                pairs, source_identities, strict=True
+            )
         )
     ):
-        _fail("Windows LLVM alias, source, or marker changed during publication")
+        _fail(
+            "Windows LLVM alias, source, or marker changed during publication"
+        )
     return tuple(alias for _, alias in pairs)
 
 
@@ -2440,7 +2627,7 @@ def _capture(arguments: list[str]) -> str | None:
             text=True,
             timeout=_HOST_CAPTURE_TIMEOUT_SECONDS,
         )
-    except (OSError, ValueError, TypeError, RuntimeError, sp.TimeoutExpired):
+    except OSError, ValueError, TypeError, RuntimeError, sp.TimeoutExpired:
         return None
     if type(completed) is not sp.CompletedProcess:
         return None
@@ -2459,7 +2646,10 @@ def _capture(arguments: list[str]) -> str | None:
         or completed.stderr
     ):
         return None
-    if max(len(completed.stdout), len(completed.stderr)) > _HOST_MAX_CAPTURE_CHARS:
+    if (
+        max(len(completed.stdout), len(completed.stderr))
+        > _HOST_MAX_CAPTURE_CHARS
+    ):
         return None
     # Host version, resource-root, and loader receipts are authority evidence;
     # trimming could silently erase malformed padding or control separators.
@@ -2469,7 +2659,10 @@ def _capture(arguments: list[str]) -> str | None:
             arguments[1] in ("--version", "-print-resource-dir")
             or arguments[0] == "ldd"
         )
-    ) or (len(arguments) == 3 and arguments[1:] == ["--no-default-config", "--version"])
+    ) or (
+        len(arguments) == 3
+        and arguments[1:] == ["--no-default-config", "--version"]
+    )
     output = completed.stdout if exact_receipt else completed.stdout.strip()
     return output or None
 
@@ -2478,14 +2671,20 @@ def _observed_tool(name: str) -> Path | None:
     """Return a native physical host tool or mark optional discovery absent."""
     try:
         resolved = shutil.which(name)
-        if type(resolved) is not str or not resolved or not resolved.isprintable():
+        if (
+            type(resolved) is not str
+            or not resolved
+            or not resolved.isprintable()
+        ):
             return None
         reported = Path(resolved)
         if not reported.is_absolute():
             return None
         path = reported.resolve(strict=True)
-        return path if str(path).isprintable() and _physical_file(path) else None
-    except (OSError, ValueError, TypeError, RuntimeError):
+        return (
+            path if str(path).isprintable() and _physical_file(path) else None
+        )
+    except OSError, ValueError, TypeError, RuntimeError:
         return None
 
 
@@ -2497,7 +2696,8 @@ def _ldd_library(executable: Path, soname: str) -> Path | None:
     # other separators rather than letting splitlines hide a forged record.
     output = output.replace("\r\n", "\n")
     if any(
-        not character.isprintable() and character not in "\n\t" for character in output
+        not character.isprintable() and character not in "\n\t"
+        for character in output
     ):
         return None
     prefix = f"{soname} => "
@@ -2527,7 +2727,7 @@ def _ldd_library(executable: Path, soname: str) -> Path | None:
             if str(resolved).isprintable() and _physical_file(resolved)
             else None
         )
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return None
 
 
@@ -2551,7 +2751,8 @@ def _linux_tool_versions_match(tools: tuple[Path, Path, Path]) -> bool:
         [str(clang_format), "--version"],
     )
     return all(
-        (version := _capture(command)) is not None and llvm_version_matches(version)
+        (version := _capture(command)) is not None
+        and llvm_version_matches(version)
         for command in commands
     )
 
@@ -2579,7 +2780,7 @@ def _linux_runtime_paths(clang: Path) -> tuple[Path, Path, Path] | None:
         if not reported.is_absolute():
             return None
         resource_dir = reported.resolve(strict=True)
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return None
     if not _physical_directory(resource_dir):
         return None

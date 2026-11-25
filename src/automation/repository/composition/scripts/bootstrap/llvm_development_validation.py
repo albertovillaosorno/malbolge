@@ -198,7 +198,13 @@ def _command_bytes(
             timeout=RPM_TOOL_TIMEOUT_SECONDS,
             pass_fds=pass_fds,
         )
-    except (OSError, ValueError, TypeError, RuntimeError, sp.SubprocessError) as error:
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        RuntimeError,
+        sp.SubprocessError,
+    ) as error:
         # A foreign exception subclass may execute arbitrary formatting hooks.
         detail = (
             str(error)
@@ -303,7 +309,9 @@ def _cpio_payload(rpm: Path, expected: bytes) -> bytes:
 
 def _cpio_members(payload: bytes) -> tuple[str, ...]:
     # GNU CPIO's --null makes listing unambiguous for embedded newlines.
-    listing = _command_bytes(["cpio", "-it", "--quiet", "--null"], stdin=payload)
+    listing = _command_bytes(
+        ["cpio", "-it", "--quiet", "--null"], stdin=payload
+    )
     if not listing:
         _fail("LLVM RPM payload contains no CPIO members")
     if not listing.endswith(b"\0"):
@@ -371,7 +379,9 @@ def _physical_header_walk(
         ):
             _fail("LLVM RPM include walk inventory mismatch")
         visited.add(directory)
-        expected_directories.update(directory / name for name in physical_folders)
+        expected_directories.update(
+            directory / name for name in physical_folders
+        )
         yield directory, folders, files
     if visited != expected_directories:
         _fail("LLVM RPM include walk skipped physical directories")
@@ -388,10 +398,16 @@ def _reject_include_symlinks(
         _require_physical_directories(directory, "staging")
         for name in (*folders, *files):
             candidate = directory / name
-            linked = _preflight_path_status(candidate, candidate.is_symlink, "staging")
-            junction = _preflight_path_status(candidate, candidate.is_junction, "staging")
+            linked = _preflight_path_status(
+                candidate, candidate.is_symlink, "staging"
+            )
+            junction = _preflight_path_status(
+                candidate, candidate.is_junction, "staging"
+            )
             if linked or junction:
-                _fail(f"LLVM RPM include tree contains a symlink or junction: {candidate}")
+                _fail(
+                    f"LLVM RPM include tree contains a symlink or junction: {candidate}"
+                )
             try:
                 physical = candidate.lstat()
             except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -402,13 +418,17 @@ def _reject_include_symlinks(
                 _native_regular_status(physical)
                 or _native_directory_status(physical)
             ):
-                _fail(f"LLVM RPM include tree requires physical member: {candidate}")
+                _fail(
+                    f"LLVM RPM include tree requires physical member: {candidate}"
+                )
             if (
                 require_single_link
                 and _native_regular_status(physical)
                 and physical.st_nlink != 1
             ):
-                _fail(f"LLVM staged header has an external hardlink: {candidate}")
+                _fail(
+                    f"LLVM staged header has an external hardlink: {candidate}"
+                )
 
 
 def _open_staging_file(path: Path, flags: int) -> int:
@@ -464,7 +484,9 @@ def _write_verified_staging_bytes(path: Path, content: bytes) -> None:
             f"LLVM development staging file creation failed: {path.name}"
         ) from error
     if type(descriptor) is not int or descriptor < 0:
-        _fail(f"LLVM development staging returned invalid descriptor: {path.name}")
+        _fail(
+            f"LLVM development staging returned invalid descriptor: {path.name}"
+        )
     try:
         try:
             opened = os.fstat(descriptor)
@@ -479,7 +501,9 @@ def _write_verified_staging_bytes(path: Path, content: bytes) -> None:
                 or (opened.st_dev, opened.st_ino)
                 != (physical.st_dev, physical.st_ino)
             ):
-                _fail(f"LLVM development staging descriptor mismatch: {path.name}")
+                _fail(
+                    f"LLVM development staging descriptor mismatch: {path.name}"
+                )
             written = os.write(descriptor, content)
         except LlvmDevelopmentProvisionError:
             raise
@@ -597,19 +621,22 @@ def _read_physical_header_bytes(path: Path) -> bytes:
 
 def _same_header_bytes(source: Path, destination: Path) -> bool:
     """Compare byte-exact physically pinned source and destination headers."""
-    return _read_physical_header_bytes(source) == _read_physical_header_bytes(destination)
+    return _read_physical_header_bytes(source) == _read_physical_header_bytes(
+        destination
+    )
 
 
 def _copy_header_no_replace(source: str, destination: str) -> str:
     """Keep an existing header immutable and create new ones exclusively."""
     target = Path(destination)
-    if (
-        _preflight_path_status(target, target.is_symlink, "staging")
-        or _preflight_path_status(target, target.is_junction, "staging")
-    ):
+    if _preflight_path_status(
+        target, target.is_symlink, "staging"
+    ) or _preflight_path_status(target, target.is_junction, "staging"):
         _fail("LLVM RPM overlay has conflicting header bytes")
     if _preflight_path_status(target, target.exists, "staging"):
-        if not _direct_regular(target) or not _same_header_bytes(Path(source), target):
+        if not _direct_regular(target) or not _same_header_bytes(
+            Path(source), target
+        ):
             _fail("LLVM RPM overlay has conflicting header bytes")
     else:
         content = _read_physical_header_bytes(Path(source))
@@ -653,7 +680,8 @@ def _physical_header_digest(
         if (
             not _native_regular_status(opened)
             or opened.st_nlink != expected_links
-            or _physical_header_identity(opened) != _physical_header_identity(admitted)
+            or _physical_header_identity(opened)
+            != _physical_header_identity(admitted)
         ):
             _fail("LLVM RPM header receipt descriptor identity changed")
         digest = hashlib.sha256()
@@ -676,8 +704,10 @@ def _physical_header_digest(
             not _native_regular_status(after)
             or not _native_regular_status(named)
             or read_bytes != admitted.st_size
-            or _physical_header_identity(after) != _physical_header_identity(admitted)
-            or _physical_header_identity(named) != _physical_header_identity(admitted)
+            or _physical_header_identity(after)
+            != _physical_header_identity(admitted)
+            or _physical_header_identity(named)
+            != _physical_header_identity(admitted)
         ):
             _fail("LLVM RPM header receipt identity changed during read")
         return digest.digest()
@@ -690,10 +720,9 @@ def _header_tree_receipt(
 ) -> dict[Path, tuple[str, bytes | None, int, int]]:
     """Snapshot physical header members and their exact content identities."""
     _require_physical_directories(root.parent, "staging")
-    if (
-        _preflight_path_status(root, root.is_symlink, "staging")
-        or _preflight_path_status(root, root.is_junction, "staging")
-    ):
+    if _preflight_path_status(
+        root, root.is_symlink, "staging"
+    ) or _preflight_path_status(root, root.is_junction, "staging"):
         _fail("LLVM RPM header overlay copy receipt contains a redirected root")
     if not _preflight_path_status(root, root.exists, "staging"):
         return {}
@@ -710,15 +739,24 @@ def _header_tree_receipt(
                     _native_regular_status(physical)
                     or _native_directory_status(physical)
                 ):
-                    _fail("LLVM RPM header overlay copy receipt has nonphysical member")
+                    _fail(
+                        "LLVM RPM header overlay copy receipt has nonphysical member"
+                    )
                 digest: bytes | None = None
                 kind = "directory"
                 if _native_regular_status(physical):
                     if physical.st_nlink != 1 or not _direct_regular(member):
-                        _fail("LLVM RPM header overlay copy receipt has linked member")
+                        _fail(
+                            "LLVM RPM header overlay copy receipt has linked member"
+                        )
                     kind = "file"
                     digest = _physical_header_digest(member, physical)
-                receipt[relative] = (kind, digest, physical.st_dev, physical.st_ino)
+                receipt[relative] = (
+                    kind,
+                    digest,
+                    physical.st_dev,
+                    physical.st_ino,
+                )
             except LlvmDevelopmentProvisionError:
                 raise
             except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -728,7 +766,9 @@ def _header_tree_receipt(
     return receipt
 
 
-def _copy_rpm_include_tree(include_root: Path, destination_include: Path) -> None:
+def _copy_rpm_include_tree(
+    include_root: Path, destination_include: Path
+) -> None:
     """Allow shared headers only when source and destination receipts agree."""
     try:
         source_before = _header_tree_receipt(include_root)
@@ -792,8 +832,12 @@ def _detach_listed_cpio_hardlinks(
             if member not in listed_members:
                 _fail("LLVM RPM extraction contains unlisted hardlink header")
             if not 0 <= physical.st_size <= MAX_RPM_DOWNLOAD_BYTES:
-                _fail("LLVM RPM hardlink header exceeds bounded extraction size")
-            groups.setdefault((physical.st_dev, physical.st_ino), []).append(header)
+                _fail(
+                    "LLVM RPM hardlink header exceeds bounded extraction size"
+                )
+            groups.setdefault((physical.st_dev, physical.st_ino), []).append(
+                header
+            )
 
     serial = 0
     for (device, inode), headers in groups.items():
@@ -815,14 +859,19 @@ def _detach_listed_cpio_hardlinks(
                 _fail("LLVM RPM hardlink group changed during detachment")
             chunks: list[bytes] = []
             _ = _physical_header_digest(
-                header, admitted, chunks=chunks, expected_links=admitted.st_nlink
+                header,
+                admitted,
+                chunks=chunks,
+                expected_links=admitted.st_nlink,
             )
-            detached = include_root.parent.parent / f".cpio-detached-header-{serial}"
+            detached = (
+                include_root.parent.parent / f".cpio-detached-header-{serial}"
+            )
             serial += 1
             _write_verified_staging_bytes(detached, b"".join(chunks))
-            if _physical_header_identity(header.lstat()) != _physical_header_identity(
-                admitted
-            ):
+            if _physical_header_identity(
+                header.lstat()
+            ) != _physical_header_identity(admitted):
                 _fail("LLVM RPM hardlink group changed during detachment")
             try:
                 os.replace(detached, header)
@@ -858,7 +907,9 @@ def _require_listed_extracted_headers(
     }
     if not observed.issubset(allowed):
         missing_listing = min(observed - allowed)
-        _fail(f"LLVM RPM extraction contains unlisted header member: {missing_listing}")
+        _fail(
+            f"LLVM RPM extraction contains unlisted header member: {missing_listing}"
+        )
     listed_includes = {
         member
         for member in listed_members
@@ -866,7 +917,9 @@ def _require_listed_extracted_headers(
     }
     if not listed_includes.issubset(observed):
         missing_extraction = min(listed_includes - observed)
-        _fail(f"LLVM RPM extraction is missing listed header member: {missing_extraction}")
+        _fail(
+            f"LLVM RPM extraction is missing listed header member: {missing_extraction}"
+        )
 
 
 def _extract_rpm_headers(
@@ -920,7 +973,9 @@ def _extract_rpm_headers(
         _extract_cpio_headers(payload, package_staging)
         require_owned_package()
         include_root = package_staging / "usr/include"
-        if not _preflight_path_status(include_root, include_root.is_dir, "staging"):
+        if not _preflight_path_status(
+            include_root, include_root.is_dir, "staging"
+        ):
             _fail(f"LLVM development package has no /usr/include: {asset.name}")
         _detach_listed_cpio_hardlinks(include_root, listed_members)
         _require_listed_extracted_headers(include_root, listed_members)
@@ -1046,9 +1101,15 @@ def _marker_bytes(identity: tidy_toolchain.ToolchainIdentity) -> bytes:
         ).encode(document)
         observed = json.dumps(document, sort_keys=True, separators=(",", ":"))
     except Exception as error:
-        message = f"completion marker JSON writer failed: {type(error).__name__}"
+        message = (
+            f"completion marker JSON writer failed: {type(error).__name__}"
+        )
         raise LlvmDevelopmentProvisionError(message) from error
-    if type(source_text) is not str or type(observed) is not str or observed != source_text:
+    if (
+        type(source_text) is not str
+        or type(observed) is not str
+        or observed != source_text
+    ):
         _fail("completion marker JSON writer disagrees with source")
     return (source_text + "\n").encode("utf-8")
 
@@ -1101,7 +1162,7 @@ def _direct_regular(path: Path) -> bool:
                 for parent in path.parents
             )
         )
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return False
 
 
@@ -1192,8 +1253,11 @@ def _exact_marker_matches(marker: Path, expected: bytes) -> bool:
         ):
             return False
         final = marker.lstat()
-        return _native_regular_status(final) and _marker_identity(final) == admitted
-    except (OSError, ValueError, TypeError, RuntimeError):
+        return (
+            _native_regular_status(final)
+            and _marker_identity(final) == admitted
+        )
+    except OSError, ValueError, TypeError, RuntimeError:
         return False
 
 
@@ -1215,8 +1279,16 @@ def development_root_matches(
     ):
         return False
     try:
-        _reject_include_symlinks(identity.development_root, require_single_link=True)
-    except (LlvmDevelopmentProvisionError, OSError, ValueError, TypeError, RuntimeError):
+        _reject_include_symlinks(
+            identity.development_root, require_single_link=True
+        )
+    except (
+        LlvmDevelopmentProvisionError,
+        OSError,
+        ValueError,
+        TypeError,
+        RuntimeError,
+    ):
         return False
     return True
 
@@ -1247,11 +1319,17 @@ def _require_physical_directories(path: Path, label: str) -> None:
     """Admit only native physical directory ancestry before mutations."""
     for component in (path, *path.parents):
         linked = _preflight_path_status(component, component.is_symlink, label)
-        junction = _preflight_path_status(component, component.is_junction, label)
+        junction = _preflight_path_status(
+            component, component.is_junction, label
+        )
         if linked or junction:
-            _fail(f"LLVM development {label} path must not redirect: {component}")
+            _fail(
+                f"LLVM development {label} path must not redirect: {component}"
+            )
         exists = _preflight_path_status(component, component.exists, label)
-        if exists and not _preflight_path_status(component, component.is_dir, label):
+        if exists and not _preflight_path_status(
+            component, component.is_dir, label
+        ):
             _fail(f"LLVM {label} path must be a directory: {component}")
         try:
             physical = component.lstat()
@@ -1266,7 +1344,9 @@ def _require_physical_directories(path: Path, label: str) -> None:
                 f"LLVM development {label} physical directory status failed: {component}"
             ) from error
         if not exists or not _native_directory_status(physical):
-            _fail(f"LLVM development {label} requires physical directory: {component}")
+            _fail(
+                f"LLVM development {label} requires physical directory: {component}"
+            )
 
 
 def _require_development_destination(path: Path) -> None:
@@ -1373,7 +1453,9 @@ def _open_physical_publication_parent(
     try:
         descriptor = os.open(parent.anchor, flags)
         if type(descriptor) is not int or descriptor < 0:
-            _fail(f"LLVM development {label} parent returned invalid descriptor")
+            _fail(
+                f"LLVM development {label} parent returned invalid descriptor"
+            )
         for component in parent.parts[1:]:
             try:
                 child = os.open(component, flags, dir_fd=descriptor)
@@ -1383,10 +1465,12 @@ def _open_physical_publication_parent(
                 os.mkdir(component, mode=0o755, dir_fd=descriptor)
                 child = os.open(component, flags, dir_fd=descriptor)
             if type(child) is not int or child < 0:
-                _fail(f"LLVM development {label} parent returned invalid descriptor")
+                _fail(
+                    f"LLVM development {label} parent returned invalid descriptor"
+                )
             try:
                 os.close(descriptor)
-            except (OSError, ValueError, TypeError, RuntimeError):
+            except OSError, ValueError, TypeError, RuntimeError:
                 # The new child is not yet owned by the outer cleanup block.
                 with suppress(OSError):
                     os.close(child)
@@ -1437,7 +1521,13 @@ def _rename_linux_development_no_replace(
     try:
         libc = ctypes.CDLL(None, use_errno=True)
         renameat2 = libc.renameat2
-    except (OSError, ValueError, TypeError, RuntimeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        RuntimeError,
+        AttributeError,
+    ) as error:
         raise LlvmDevelopmentProvisionError(
             "LLVM development publication requires native Linux no-replace rename"
         ) from error
@@ -1464,7 +1554,9 @@ def _rename_linux_development_no_replace(
     if result != 0:
         error_number = ctypes.get_errno()
         if error_number == errno.EEXIST:
-            _fail("LLVM development destination became occupied during publication")
+            _fail(
+                "LLVM development destination became occupied during publication"
+            )
         raise OSError(error_number, "LLVM development no-replace rename failed")
 
 
@@ -1501,7 +1593,9 @@ def _publish_development_root(
         staged_root, "staging"
     )
     try:
-        target_parent = _open_physical_publication_parent(destination, "destination")
+        target_parent = _open_physical_publication_parent(
+            destination, "destination"
+        )
         try:
             _assert_owned_staged_child(staged_root, child_identity)
             _require_development_destination(destination)
@@ -1510,17 +1604,22 @@ def _publish_development_root(
             )
             if (
                 not _native_directory_status(source_status)
-                or (source_status.st_dev, source_status.st_ino) != child_identity
+                or (source_status.st_dev, source_status.st_ino)
+                != child_identity
             ):
                 _fail("LLVM development staging source descriptor changed")
             try:
                 _ = os.stat(
-                    destination.name, dir_fd=target_parent, follow_symlinks=False
+                    destination.name,
+                    dir_fd=target_parent,
+                    follow_symlinks=False,
                 )
             except FileNotFoundError:
                 pass
             else:
-                _fail("LLVM development destination became occupied before publication")
+                _fail(
+                    "LLVM development destination became occupied before publication"
+                )
             attest()
             _rename_linux_development_no_replace(
                 staged_root.name,
@@ -1535,7 +1634,9 @@ def _publish_development_root(
                 not _native_directory_status(published)
                 or (published.st_dev, published.st_ino) != child_identity
             ):
-                _fail("LLVM development destination publication identity changed")
+                _fail(
+                    "LLVM development destination publication identity changed"
+                )
             _require_development_destination(destination)
             named = destination.lstat()
             if (
@@ -1608,7 +1709,9 @@ def provision_development_identity(
     selected_root = Path(os.path.abspath(root))
     requested_destination = Path(os.path.abspath(identity.development_root))
     if not requested_destination.is_relative_to(selected_root):
-        _fail("LLVM development destination is outside the selected checkout root")
+        _fail(
+            "LLVM development destination is outside the selected checkout root"
+        )
     # Keep the selected destination stable if a provision callback changes cwd.
     identity = replace(identity, development_root=requested_destination)
     if development_root_matches(identity):
@@ -1621,7 +1724,9 @@ def provision_development_identity(
     ):
         _fail("LLVM development root exists without the exact provision marker")
     staging = (
-        selected_root / ".temp" / (f"llvm-development-provision-{identity.platform_id}")
+        selected_root
+        / ".temp"
+        / (f"llvm-development-provision-{identity.platform_id}")
     )
     staged_root = staging / "development"
     _prepare_staging(staging)
@@ -1673,10 +1778,13 @@ def provision_development_identity(
             _attest_staged_development(
                 staged_root, expected_headers, expected_marker
             )
+
         _require_development_destination(identity.development_root)
         if os.name != "posix":
             try:
-                identity.development_root.parent.mkdir(parents=True, exist_ok=True)
+                identity.development_root.parent.mkdir(
+                    parents=True, exist_ok=True
+                )
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 raise LlvmDevelopmentProvisionError(
                     "LLVM development destination parent creation failed"
@@ -1696,12 +1804,18 @@ def provision_development_identity(
                 "LLVM development destination occupancy check failed"
             ) from error
         else:
-            _fail("LLVM development destination became occupied before publication")
+            _fail(
+                "LLVM development destination became occupied before publication"
+            )
         _assert_owned_staged_child(staged_root, child_identity)
         _require_physical_directories(staged_root, "staging")
-        _reject_include_symlinks(staged_root / "include", require_single_link=True)
+        _reject_include_symlinks(
+            staged_root / "include", require_single_link=True
+        )
         _publish_development_root(
-            staged_root, identity.development_root, child_identity,
+            staged_root,
+            identity.development_root,
+            child_identity,
             attest=attest_stage,
         )
     except _StagingOwnershipChanged:
