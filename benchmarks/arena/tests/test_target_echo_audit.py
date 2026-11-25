@@ -36,24 +36,30 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
+from hashlib import sha256
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess as sp
 import sys
 import tempfile
-from dataclasses import replace
-from hashlib import sha256
-from pathlib import Path
+import tomllib
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Never, cast
+from typing import Any
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
 
 import pytest
-import tomllib
 
-from benchmarks.arena import analyze, evidence, report_output, target_process
+from benchmarks.arena import analyze
+from benchmarks.arena import evidence
+from benchmarks.arena import report_output
 from benchmarks.arena import target_echo_audit as audit
 from benchmarks.arena import target_echo_reference as producer
+from benchmarks.arena import target_process
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

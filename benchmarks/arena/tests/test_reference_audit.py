@@ -35,24 +35,26 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from hashlib import sha256
 import json
 import shutil
 import sys
-from dataclasses import replace
 from types import SimpleNamespace
-from hashlib import sha256
-from typing import TYPE_CHECKING, Any, SupportsIndex, cast, override
+from typing import Any
+from typing import SupportsIndex
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 import pytest
 
-from benchmarks.arena import (
-    analyze,
-    evidence,
-    host_c_oracle,
-    reference_audit,
-    reference_study,
-    report_output,
-)
+from benchmarks.arena import analyze
+from benchmarks.arena import evidence
+from benchmarks.arena import host_c_oracle
+from benchmarks.arena import reference_audit
+from benchmarks.arena import reference_study
+from benchmarks.arena import report_output
 from benchmarks.challenges import generate
 
 if TYPE_CHECKING:
