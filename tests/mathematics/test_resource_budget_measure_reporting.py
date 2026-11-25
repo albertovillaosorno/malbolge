@@ -90,7 +90,9 @@ def test_resource_budget_report_wraps_json_writer_failure(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "argv", ["budget-measure"])
         patch.setattr(json, "dumps", failing_writer)
-        with pytest.raises(ValueError, match="resource-budget JSON writer failed") as caught:
+        with pytest.raises(
+            ValueError, match="resource-budget JSON writer failed"
+        ) as caught:
             _ = measure.main()
         assert caught.value.__cause__ is failure
         assert capsys.readouterr().out == ""
@@ -102,6 +104,7 @@ def test_resource_budget_report_requires_exact_native_write_receipt(
     receipt: object,
 ) -> None:
     """A short or fabricated stdout acknowledgment is not report success."""
+
     class FakeStream:
         def __init__(self) -> None:
             self.records: list[str] = []
@@ -118,7 +121,9 @@ def test_resource_budget_report_requires_exact_native_write_receipt(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "argv", ["budget-measure"])
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="resource-budget stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="resource-budget stdout write incomplete"
+        ):
             _ = measure.main()
     assert len(output.records) == 1
     assert not output.flushed
@@ -130,6 +135,7 @@ def test_resource_budget_report_rejects_nonvoid_flush_receipt(
     receipt: object,
 ) -> None:
     """An unverified flush result does not certify delivered measurements."""
+
     class FakeStream:
         def __init__(self) -> None:
             self.records: list[str] = []
@@ -145,7 +151,9 @@ def test_resource_budget_report_rejects_nonvoid_flush_receipt(
     with monkeypatch.context() as patch:
         patch.setattr(sys, "argv", ["budget-measure"])
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="resource-budget stdout flush incomplete"):
+        with pytest.raises(
+            ValueError, match="resource-budget stdout flush incomplete"
+        ):
             _ = measure.main()
     assert len(output.records) == 1
 
@@ -215,7 +223,9 @@ def test_resource_budget_report_accepts_equivalent_json_encoder(
         patch.setattr(json, "JSONEncoder", EquivalentEncoder)
         assert measure.main() == 0
         result = cast("dict[str, object]", json.loads(capsys.readouterr().out))
-        assert result["research_id"] == "adaptive-accelerator-resource-budgeting"
+        assert (
+            result["research_id"] == "adaptive-accelerator-resource-budgeting"
+        )
 
 
 def test_resource_budget_report_optional_cuda_path_keeps_device_provenance(
@@ -229,8 +239,9 @@ def test_resource_budget_report_optional_cuda_path_keeps_device_provenance(
     }
     live_record = measure.synthetic_results()[0]
 
-    def simulated_live_results(
-    ) -> tuple[dict[str, str | int], tuple[measure.ScenarioResult, ...]]:
+    def simulated_live_results() -> tuple[
+        dict[str, str | int], tuple[measure.ScenarioResult, ...]
+    ]:
         return simulated_device, (live_record,)
 
     with monkeypatch.context() as patch:
@@ -248,6 +259,7 @@ def test_resource_budget_report_rejects_length_from_foreign_int_subclass(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An exact-valued non-native write count cannot certify publication."""
+
     class ForeignInt(int):
         pass
 

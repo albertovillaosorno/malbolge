@@ -186,7 +186,9 @@ def _synthetic_reporting_run(monkeypatch: pytest.MonkeyPatch) -> None:
             end_to_end_median_ns=sample * 2,
             end_to_end_pstdev_ns=0.0,
             end_to_end_raw_ns=(sample * 2,) * benchmark.SAMPLE_COUNT,
-            end_to_end_vm_steps_per_second=(benchmark.STEP_BUDGET * 1e9 / (sample * 2)),
+            end_to_end_vm_steps_per_second=(
+                benchmark.STEP_BUDGET * 1e9 / (sample * 2)
+            ),
             memory_bytes_per_vm=geometry.memory_words * benchmark.WORD_BYTES,
             memory_words=geometry.memory_words,
             resident_median_ns=sample,
@@ -204,7 +206,9 @@ def _synthetic_reporting_run(monkeypatch: pytest.MonkeyPatch) -> None:
     def synthetic_memory(_word_trits: int) -> array[int]:
         return array("I")
 
-    monkeypatch.setattr(benchmark, "profile_width_crazy_request", synthetic_request)
+    monkeypatch.setattr(
+        benchmark, "profile_width_crazy_request", synthetic_request
+    )
     monkeypatch.setattr(
         benchmark, "expected_profile_width_crazy_memory", synthetic_memory
     )
@@ -264,7 +268,9 @@ def test_crazy_width_report_rejects_incomplete_stdout_ack(
     output = ShortOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="crazy width stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="crazy width stdout write incomplete"
+        ):
             _ = benchmark.main()
     assert not output.flushed
 
@@ -286,7 +292,9 @@ def test_crazy_width_report_rejects_nonvoid_flush_ack(
 
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", BadFlush())
-        with pytest.raises(ValueError, match="crazy width stdout flush incomplete"):
+        with pytest.raises(
+            ValueError, match="crazy width stdout flush incomplete"
+        ):
             _ = benchmark.main()
 
 
@@ -308,9 +316,13 @@ def test_crazy_width_report_keeps_full_frozen_width_sample_matrix(
     assert len(rows) == len(benchmark.WIDTHS)
     assert tuple(row["word_trits"] for row in rows) == benchmark.WIDTHS
     for row in rows:
-        assert len(cast("list[int]", row["resident_raw_ns"])) == benchmark.SAMPLE_COUNT
         assert (
-            len(cast("list[int]", row["end_to_end_raw_ns"])) == benchmark.SAMPLE_COUNT
+            len(cast("list[int]", row["resident_raw_ns"]))
+            == benchmark.SAMPLE_COUNT
+        )
+        assert (
+            len(cast("list[int]", row["end_to_end_raw_ns"]))
+            == benchmark.SAMPLE_COUNT
         )
 
 

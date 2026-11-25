@@ -61,7 +61,9 @@ def test_geometry_resource_diagnostic_reuses_frozen_workload() -> None:
     assert res.WORKLOAD_ID == geom.WORKLOAD_ID == baseline.WORKLOAD_ID
 
 
-def test_geometry_resource_expected_one_vm_bytes_are_route_independent() -> None:
+def test_geometry_resource_expected_one_vm_bytes_are_route_independent() -> (
+    None
+):
     """Arithmetic route cannot alter one request's semantic resident shape."""
     for word_trits in res.WIDTHS:
         geometry = baseline.profile_width_crazy_geometry(word_trits)
@@ -70,7 +72,10 @@ def test_geometry_resource_expected_one_vm_bytes_are_route_independent() -> None
         input_buffer_bytes = baseline.WORD_BYTES
         output_buffer_bytes = baseline.STEP_BUDGET * baseline.WORD_BYTES
         allocated = (
-            state_bytes + memory_bytes + input_buffer_bytes + output_buffer_bytes
+            state_bytes
+            + memory_bytes
+            + input_buffer_bytes
+            + output_buffer_bytes
         )
         planner_item = allocated - input_buffer_bytes
         assert planner_item > memory_bytes
@@ -84,7 +89,9 @@ def test_cuda_profile_resident_footprint_matches_exact_buffer_layout() -> None:
         request = baseline.profile_width_crazy_request(word_trits)
         footprint = cuda_profile_resident_footprint(geometry, request)
         assert footprint.state_bytes == STATE_WORDS * baseline.WORD_BYTES
-        assert footprint.memory_bytes == (geometry.memory_words * baseline.WORD_BYTES)
+        assert footprint.memory_bytes == (
+            geometry.memory_words * baseline.WORD_BYTES
+        )
         assert footprint.input_buffer_bytes == baseline.WORD_BYTES
         assert footprint.output_buffer_bytes == (
             baseline.STEP_BUDGET * baseline.WORD_BYTES
@@ -111,7 +118,9 @@ def _synthetic_cuda_width(
     geometry = baseline.profile_width_crazy_geometry(word_trits)
     request = baseline.profile_width_crazy_request(word_trits)
     footprint = cuda_profile_resident_footprint(geometry, request)
-    chunk_bytes = footprint.planner_item_bytes + footprint.planner_fixed_chunk_bytes
+    chunk_bytes = (
+        footprint.planner_item_bytes + footprint.planner_fixed_chunk_bytes
+    )
     rows = tuple(
         res.CrazyGeometryResourceRow(
             crazy_geometry=route.value,
@@ -246,7 +255,9 @@ def test_resource_report_normal_stdout_keeps_all_width_and_route_rows(
     assert report["widths"] == list(res.WIDTHS)
     assert len(rows) == len(res.WIDTHS) * len(res.CRAZY_GEOMETRIES)
     assert {(row["word_trits"], row["crazy_geometry"]) for row in rows} == {
-        (width, route.value) for width in res.WIDTHS for route in res.CRAZY_GEOMETRIES
+        (width, route.value)
+        for width in res.WIDTHS
+        for route in res.CRAZY_GEOMETRIES
     }
 
 

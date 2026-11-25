@@ -43,7 +43,9 @@ import pytest
 from accelerator.cuda.profile_run import ProfileRunPhaseProfile
 from accelerator.exact_primitives import AcceleratorCapability
 
-from benchmarks.accelerator import profile_resident_snapshot_phase_profile as snapshot
+from benchmarks.accelerator import (
+    profile_resident_snapshot_phase_profile as snapshot,
+)
 from benchmarks.accelerator import profile_run_phase_profile as phase
 from benchmarks.accelerator import profile_workload as workload
 
@@ -73,7 +75,9 @@ def _synthetic_profile_phases(monkeypatch: pytest.MonkeyPatch) -> None:
         def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, _type: object, _error: object, _trace: object) -> None:
+        def __exit__(
+            self, _type: object, _error: object, _trace: object
+        ) -> None:
             pass
 
         def capability(self) -> AcceleratorCapability:
@@ -217,7 +221,9 @@ def test_profile_phase_report_rejects_incomplete_stdout_write(
     output = PartialOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="profile .* stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="profile .* stdout write incomplete"
+        ):
             _ = _run(kind)
     assert not output.flushed
 
@@ -241,7 +247,9 @@ def test_profile_phase_report_rejects_nonvoid_stdout_flush(
 
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", BadFlush())
-        with pytest.raises(ValueError, match="profile .* stdout flush incomplete"):
+        with pytest.raises(
+            ValueError, match="profile .* stdout flush incomplete"
+        ):
             _ = _run(kind)
 
 
@@ -268,15 +276,20 @@ def test_profile_phase_report_retains_complete_rows_and_identity(
     assert tuple(row["batch_size"] for row in rows) == phase.BATCH_SIZES
     for row in rows:
         if kind == "run":
-            assert len(cast("list[object]", row["samples"])) == phase.SAMPLE_COUNT
+            assert (
+                len(cast("list[object]", row["samples"])) == phase.SAMPLE_COUNT
+            )
             median = cast("dict[str, object]", row["median"])
             assert median["kernel_ns"] == cast("int", row["batch_size"]) * 1000
         else:
             total = cast("dict[str, object]", row["total"])
             coverage = cast("dict[str, object]", row["named_coverage"])
-            assert len(cast("list[int]", total["raw_ns"])) == snapshot.SAMPLE_COUNT
             assert (
-                len(cast("list[float]", coverage["raw_ratio"])) == snapshot.SAMPLE_COUNT
+                len(cast("list[int]", total["raw_ns"])) == snapshot.SAMPLE_COUNT
+            )
+            assert (
+                len(cast("list[float]", coverage["raw_ratio"]))
+                == snapshot.SAMPLE_COUNT
             )
 
 
@@ -374,7 +387,9 @@ def test_profile_phase_report_rejects_subclassed_integer_write_receipt(
     output = ForgedOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="profile .* stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="profile .* stdout write incomplete"
+        ):
             _ = _run(kind)
     assert not output.flushed
 

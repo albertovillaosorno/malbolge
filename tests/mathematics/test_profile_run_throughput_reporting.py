@@ -69,7 +69,9 @@ def _synthetic_profile_run(monkeypatch: pytest.MonkeyPatch) -> None:
         def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, _type: object, _error: object, _trace: object) -> None:
+        def __exit__(
+            self, _type: object, _error: object, _trace: object
+        ) -> None:
             pass
 
         def capability(self) -> AcceleratorCapability:
@@ -159,7 +161,9 @@ def test_throughput_report_rejects_partial_native_output(
     output = PartialOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="profile run stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="profile run stdout write incomplete"
+        ):
             _ = run.main()
     assert not output.flushed
 
@@ -181,7 +185,9 @@ def test_throughput_report_rejects_forged_flush_receipt(
 
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", BadFlush())
-        with pytest.raises(ValueError, match="profile run stdout flush incomplete"):
+        with pytest.raises(
+            ValueError, match="profile run stdout flush incomplete"
+        ):
             _ = run.main()
 
 
@@ -202,8 +208,12 @@ def test_throughput_report_retains_all_batches_and_device_resource_fields(
     assert tuple(row["batch_size"] for row in rows) == run.BATCH_SIZES
     assert device["name"] == "synthetic-device"
     assert device["arch"] == "sm-test"
-    assert device["free_memory_bytes"] == _SyntheticResources().free_memory_bytes
-    assert device["total_memory_bytes"] == _SyntheticResources().total_memory_bytes
+    assert (
+        device["free_memory_bytes"] == _SyntheticResources().free_memory_bytes
+    )
+    assert (
+        device["total_memory_bytes"] == _SyntheticResources().total_memory_bytes
+    )
     assert device["max_threads_per_block"] == 1024
     assert device["multiprocessor_count"] == 30
     for row in rows:

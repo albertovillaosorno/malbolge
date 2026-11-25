@@ -73,7 +73,9 @@ def _synthetic_classic_run(monkeypatch: pytest.MonkeyPatch) -> None:
         def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, _type: object, _error: object, _trace: object) -> None:
+        def __exit__(
+            self, _type: object, _error: object, _trace: object
+        ) -> None:
             pass
 
         def capability(self) -> AcceleratorCapability:
@@ -202,7 +204,9 @@ def test_classic_report_rejects_nonexact_stdout_write(
     output = ShortOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="classic .* stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="classic .* stdout write incomplete"
+        ):
             _ = _run(kind)
     assert not output.flushed
 
@@ -226,7 +230,9 @@ def test_classic_report_rejects_nonvoid_stdout_flush(
 
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", BadFlush())
-        with pytest.raises(ValueError, match="classic .* stdout flush incomplete"):
+        with pytest.raises(
+            ValueError, match="classic .* stdout flush incomplete"
+        ):
             _ = _run(kind)
 
 
@@ -247,17 +253,25 @@ def test_classic_report_retains_original_batch_raw_samples_and_device(
     assert payload["backend"] == "cuda-synthetic"
     assert device["name"] == "synthetic-device"
     assert device["arch"] == "sm-test"
-    assert device["free_memory_bytes"] == _SyntheticResources().free_memory_bytes
-    assert device["total_memory_bytes"] == _SyntheticResources().total_memory_bytes
+    assert (
+        device["free_memory_bytes"] == _SyntheticResources().free_memory_bytes
+    )
+    assert (
+        device["total_memory_bytes"] == _SyntheticResources().total_memory_bytes
+    )
     assert tuple(row["batch_size"] for row in rows) == throughput.BATCH_SIZES
     assert payload["step_budget"] == workload.STEP_BUDGET
     for row in rows:
         if kind == "phase":
-            assert len(cast("list[object]", row["samples"])) == phase.SAMPLE_COUNT
+            assert (
+                len(cast("list[object]", row["samples"])) == phase.SAMPLE_COUNT
+            )
             median = cast("dict[str, object]", row["median"])
             assert median["kernel_ns"] == cast("int", row["batch_size"]) * 1000
         else:
-            assert len(cast("list[int]", row["raw_ns"])) == throughput.SAMPLE_COUNT
+            assert (
+                len(cast("list[int]", row["raw_ns"])) == throughput.SAMPLE_COUNT
+            )
 
 
 @pytest.mark.parametrize("kind", KIND_NAMES)
@@ -354,7 +368,9 @@ def test_classic_report_rejects_subclassed_write_receipt(
     output = ForgedOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="classic .* stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="classic .* stdout write incomplete"
+        ):
             _ = _run(kind)
     assert not output.flushed
 

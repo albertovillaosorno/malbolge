@@ -41,8 +41,12 @@ from typing import Self, cast
 import pytest
 from accelerator.exact_primitives import AcceleratorCapability
 
-from benchmarks.accelerator import classic_resident_session_throughput as classic
-from benchmarks.accelerator import profile_resident_session_throughput as profile
+from benchmarks.accelerator import (
+    classic_resident_session_throughput as classic,
+)
+from benchmarks.accelerator import (
+    profile_resident_session_throughput as profile,
+)
 from benchmarks.accelerator import profile_workload
 
 KINDS = ("classic", "profile")
@@ -58,7 +62,9 @@ def _synthetic_resident_run(monkeypatch: pytest.MonkeyPatch) -> None:
         def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, _type: object, _error: object, _trace: object) -> None:
+        def __exit__(
+            self, _type: object, _error: object, _trace: object
+        ) -> None:
             pass
 
         def capability(self) -> AcceleratorCapability:
@@ -170,7 +176,9 @@ def test_resident_session_report_rejects_incomplete_stdout_write(
     output = ShortOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="resident .* stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="resident .* stdout write incomplete"
+        ):
             _ = _run(kind)
     assert not output.flushed
 
@@ -194,7 +202,9 @@ def test_resident_session_report_rejects_nonvoid_stdout_flush(
 
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", BadFlush())
-        with pytest.raises(ValueError, match="resident .* stdout flush incomplete"):
+        with pytest.raises(
+            ValueError, match="resident .* stdout flush incomplete"
+        ):
             _ = _run(kind)
 
 
@@ -319,7 +329,9 @@ def test_resident_session_report_rejects_foreign_integer_receipt(
     output = ForgedOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="resident .* stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="resident .* stdout write incomplete"
+        ):
             _ = _run(kind)
     assert not output.flushed
 

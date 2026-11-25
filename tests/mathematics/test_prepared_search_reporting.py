@@ -162,7 +162,9 @@ def _synthetic_prepared_run(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         throughput, "full_domain_rotate_target_workload", synthetic_workload
     )
-    monkeypatch.setattr(phase, "full_domain_rotate_target_workload", synthetic_workload)
+    monkeypatch.setattr(
+        phase, "full_domain_rotate_target_workload", synthetic_workload
+    )
     monkeypatch.setattr(throughput, "_measure_search", synthetic_throughput)
     monkeypatch.setattr(phase, "_measure_phases", synthetic_phases)
 
@@ -228,7 +230,9 @@ def test_prepared_search_report_rejects_nonexact_stdout_write(
     output = PartialOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="prepared .* stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="prepared .* stdout write incomplete"
+        ):
             _ = _run(kind)
     assert not output.flushed
 
@@ -252,7 +256,9 @@ def test_prepared_search_report_rejects_forged_flush_receipt(
 
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", BadFlush())
-        with pytest.raises(ValueError, match="prepared .* stdout flush incomplete"):
+        with pytest.raises(
+            ValueError, match="prepared .* stdout flush incomplete"
+        ):
             _ = _run(kind)
 
 
@@ -288,7 +294,9 @@ def test_prepared_search_report_retains_device_samples_and_proof_fields(
             throughput.CUDA_PREPARED,
         }
         for row in routes.values():
-            assert len(cast("list[int]", row["raw_ns"])) == throughput.SAMPLE_COUNT
+            assert (
+                len(cast("list[int]", row["raw_ns"])) == throughput.SAMPLE_COUNT
+            )
         speedups = cast("dict[str, float]", payload["speedups_at_median"])
         assert speedups["cuda_prepared_over_ordinary"] == 3
     else:
@@ -393,7 +401,9 @@ def test_prepared_search_report_rejects_subclassed_write_receipt(
     output = ForgedOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="prepared .* stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="prepared .* stdout write incomplete"
+        ):
             _ = _run(kind)
     assert not output.flushed
 

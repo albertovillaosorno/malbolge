@@ -63,7 +63,9 @@ def _synthetic_search_run(monkeypatch: pytest.MonkeyPatch) -> None:
         def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, _type: object, _error: object, _trace: object) -> None:
+        def __exit__(
+            self, _type: object, _error: object, _trace: object
+        ) -> None:
             pass
 
         def capability(self) -> AcceleratorCapability:
@@ -121,12 +123,18 @@ def _synthetic_search_run(monkeypatch: pytest.MonkeyPatch) -> None:
         }
 
     for module in (throughput, phase):
-        monkeypatch.setattr(module, "CudaExactPrimitiveAdapter", SyntheticPrimitive)
+        monkeypatch.setattr(
+            module, "CudaExactPrimitiveAdapter", SyntheticPrimitive
+        )
         monkeypatch.setattr(
             module, "full_domain_rotate_target_workload", synthetic_workload
         )
-        monkeypatch.setattr(module, "cpu_rotate_target_search_adapter", synthetic_cpu)
-        monkeypatch.setattr(module, "rotate_target_search_adapter", synthetic_cuda)
+        monkeypatch.setattr(
+            module, "cpu_rotate_target_search_adapter", synthetic_cpu
+        )
+        monkeypatch.setattr(
+            module, "rotate_target_search_adapter", synthetic_cuda
+        )
     monkeypatch.setattr(throughput, "_measure_pair", synthetic_pair)
     monkeypatch.setattr(phase, "_measure", synthetic_phases)
 
@@ -192,7 +200,9 @@ def test_search_report_rejects_partial_stdout_write(
     output = PartialOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="search .* stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="search .* stdout write incomplete"
+        ):
             _ = _run(kind)
     assert not output.flushed
 
@@ -216,7 +226,9 @@ def test_search_report_rejects_nonvoid_stdout_flush(
 
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", BadFlush())
-        with pytest.raises(ValueError, match="search .* stdout flush incomplete"):
+        with pytest.raises(
+            ValueError, match="search .* stdout flush incomplete"
+        ):
             _ = _run(kind)
 
 
@@ -349,7 +361,9 @@ def test_search_report_rejects_subclassed_integer_stdout_receipt(
     output = ForgedOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="search .* stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="search .* stdout write incomplete"
+        ):
             _ = _run(kind)
     assert not output.flushed
 

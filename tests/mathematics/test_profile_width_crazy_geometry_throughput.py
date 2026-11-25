@@ -91,7 +91,10 @@ def test_geometry_declared_constant_bytes_separate_lookup_pressure() -> None:
         ResidentCrazyGeometry.NATIVE,
         ResidentCrazyGeometry.PADDED,
     ):
-        assert geom.declared_constant_bytes(route) == EXPECTED_LOOKUP_CONSTANT_BYTES
+        assert (
+            geom.declared_constant_bytes(route)
+            == EXPECTED_LOOKUP_CONSTANT_BYTES
+        )
 
 
 def _synthetic_width(
@@ -99,16 +102,22 @@ def _synthetic_width(
     word_trits: int,
 ) -> tuple[tuple[geom.CrazyGeometryThroughputRow, ...], AcceleratorCapability]:
     """Provide fully shaped benchmark timing rows without invoking CUDA."""
-    memory_words = baseline.profile_width_crazy_geometry(word_trits).memory_words
+    memory_words = baseline.profile_width_crazy_geometry(
+        word_trits
+    ).memory_words
     rows: list[geom.CrazyGeometryThroughputRow] = []
-    for route_index, route in enumerate(geom.rotated_crazy_geometry_order(width_index)):
+    for route_index, route in enumerate(
+        geom.rotated_crazy_geometry_order(width_index)
+    ):
         sample = word_trits * 1000 + route_index * 100
         rows.append(
             geom.CrazyGeometryThroughputRow(
                 crazy_geometry=route.value,
                 declared_constant_bytes=geom.declared_constant_bytes(route),
                 driver_active_blocks_per_multiprocessor_at_launch=6,
-                driver_constant_memory_bytes=geom.declared_constant_bytes(route),
+                driver_constant_memory_bytes=geom.declared_constant_bytes(
+                    route
+                ),
                 driver_launch_threads_per_block=256,
                 driver_local_memory_bytes_per_thread=0,
                 driver_max_threads_per_multiprocessor=1536,
@@ -118,7 +127,9 @@ def _synthetic_width(
                 end_to_end_median_ns=sample * 2,
                 end_to_end_pstdev_ns=0.0,
                 end_to_end_raw_ns=(sample * 2,) * geom.SAMPLE_COUNT,
-                end_to_end_vm_steps_per_second=(geom.STEP_BUDGET * 1e9 / (sample * 2)),
+                end_to_end_vm_steps_per_second=(
+                    geom.STEP_BUDGET * 1e9 / (sample * 2)
+                ),
                 memory_bytes_per_vm=memory_words * geom.WORD_BYTES,
                 memory_words=memory_words,
                 resident_median_ns=sample,
@@ -241,11 +252,18 @@ def test_throughput_report_retains_all_sample_and_route_identifiers(
     assert payload["device"] == {"arch": "sm-test", "name": "synthetic-device"}
     assert len(rows) == len(geom.WIDTHS) * len(geom.CRAZY_GEOMETRIES)
     assert {(row["word_trits"], row["crazy_geometry"]) for row in rows} == {
-        (width, route.value) for width in geom.WIDTHS for route in geom.CRAZY_GEOMETRIES
+        (width, route.value)
+        for width in geom.WIDTHS
+        for route in geom.CRAZY_GEOMETRIES
     }
     for row in rows:
-        assert len(cast("list[int]", row["resident_raw_ns"])) == geom.SAMPLE_COUNT
-        assert len(cast("list[int]", row["end_to_end_raw_ns"])) == geom.SAMPLE_COUNT
+        assert (
+            len(cast("list[int]", row["resident_raw_ns"])) == geom.SAMPLE_COUNT
+        )
+        assert (
+            len(cast("list[int]", row["end_to_end_raw_ns"]))
+            == geom.SAMPLE_COUNT
+        )
 
 
 @pytest.mark.parametrize("provider", ("writer", "encoder"))

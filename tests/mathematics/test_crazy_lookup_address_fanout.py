@@ -104,8 +104,12 @@ def test_raw_fanout_and_histograms_have_exact_accounting() -> None:
         assert sum(row.raw_unique_addresses_per_warp) == (
             row.total_unique_address_requests
         )
-        assert min(row.raw_unique_addresses_per_warp) == row.min_unique_addresses
-        assert max(row.raw_unique_addresses_per_warp) == row.max_unique_addresses
+        assert (
+            min(row.raw_unique_addresses_per_warp) == row.min_unique_addresses
+        )
+        assert (
+            max(row.raw_unique_addresses_per_warp) == row.max_unique_addresses
+        )
         assert sum(item.warp_count for item in row.histogram) == row.warp_count
 
 
@@ -134,7 +138,8 @@ def test_fanout_report_rejects_forged_histogram_and_route_rows(
         if provider in ("writer", "joint"):
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
-            ValueError, match="crazy lookup fanout JSON writer differs from source"
+            ValueError,
+            match="crazy lookup fanout JSON writer differs from source",
         ):
             _ = fanout.main()
         assert capsys.readouterr().out == ""

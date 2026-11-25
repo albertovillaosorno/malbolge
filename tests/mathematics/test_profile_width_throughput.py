@@ -122,7 +122,9 @@ def _synthetic_width_run(monkeypatch: pytest.MonkeyPatch) -> None:
         def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, _type: object, _error: object, _trace: object) -> None:
+        def __exit__(
+            self, _type: object, _error: object, _trace: object
+        ) -> None:
             pass
 
         def capability(self) -> AcceleratorCapability:
@@ -153,7 +155,9 @@ def _synthetic_width_run(monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
     monkeypatch.setattr(benchmark, "CudaProfileRunAdapter", SyntheticAdapter)
-    monkeypatch.setattr(benchmark, "profile_width_noop_request", synthetic_request)
+    monkeypatch.setattr(
+        benchmark, "profile_width_noop_request", synthetic_request
+    )
     monkeypatch.setattr(benchmark, "_measure", synthetic_measure)
 
 
@@ -210,7 +214,9 @@ def test_width_report_rejects_incomplete_stdout_write(
     output = ShortOutput()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="profile width stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="profile width stdout write incomplete"
+        ):
             _ = benchmark.main()
     assert not output.flushed
 
@@ -232,7 +238,9 @@ def test_width_report_rejects_nonvoid_stdout_flush(
 
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", BadFlush())
-        with pytest.raises(ValueError, match="profile width stdout flush incomplete"):
+        with pytest.raises(
+            ValueError, match="profile width stdout flush incomplete"
+        ):
             _ = benchmark.main()
 
 

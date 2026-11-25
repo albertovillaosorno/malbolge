@@ -76,8 +76,7 @@ def test_each_width_rejects_one_byte_below_exact_required_chunk() -> None:
         )
         assert row.reserve_bytes == failure.RESERVE_BYTES
         assert (
-            f"requires {row.required_chunk_bytes} bytes"
-            in row.failure_message
+            f"requires {row.required_chunk_bytes} bytes" in row.failure_message
         )
         assert (
             f"only {row.failing_usable_memory_bytes} bytes are budgeted"
@@ -145,6 +144,7 @@ def test_failure_policy_requires_exact_stdout_write_ack(
     result: object,
 ) -> None:
     """No success is claimed after partial or nonnative output completion."""
+
     class ShortWriter:
         def __init__(self) -> None:
             self.records: list[str] = []
@@ -160,7 +160,9 @@ def test_failure_policy_requires_exact_stdout_write_ack(
     output = ShortWriter()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="failure-policy stdout write incomplete"):
+        with pytest.raises(
+            ValueError, match="failure-policy stdout write incomplete"
+        ):
             _ = failure.main()
     assert len(output.records) == 1
     assert not output.flushed
@@ -172,6 +174,7 @@ def test_failure_policy_rejects_nonvoid_stdout_flush(
     result: object,
 ) -> None:
     """A forged flush receipt cannot certify complete evidence delivery."""
+
     class BadFlush:
         def __init__(self) -> None:
             self.records: list[str] = []
@@ -186,7 +189,9 @@ def test_failure_policy_rejects_nonvoid_stdout_flush(
     output = BadFlush()
     with monkeypatch.context() as patch:
         patch.setattr(sys, "stdout", output)
-        with pytest.raises(ValueError, match="failure-policy stdout flush incomplete"):
+        with pytest.raises(
+            ValueError, match="failure-policy stdout flush incomplete"
+        ):
             _ = failure.main()
     assert len(output.records) == 1
 
@@ -239,6 +244,7 @@ def test_failure_policy_rejects_forged_native_length_subclass(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Even an integer-like receipt cannot fake native write completion."""
+
     class ForeignInt(int):
         pass
 
@@ -276,5 +282,7 @@ def test_failure_policy_accepts_equivalent_public_json_encoder(
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONEncoder", EquivalentEncoder)
         assert failure.main() == 0
-        document = cast("dict[str, object]", json.loads(capsys.readouterr().out))
+        document = cast(
+            "dict[str, object]", json.loads(capsys.readouterr().out)
+        )
         assert document["benchmark_id"] == EXPECTED_BENCHMARK_ID
