@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 
 ROOT = Path(__file__).resolve().parents[1]
 CLANG = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
@@ -63,7 +63,7 @@ MAX_KERNEL_HEIGHT_BITS = 108
 
 
 def _run(command: list[str], cwd: Path) -> sp.CompletedProcess[str]:
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         command,
         cwd=cwd,
         check=False,

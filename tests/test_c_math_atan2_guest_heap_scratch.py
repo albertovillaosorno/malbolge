@@ -42,7 +42,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 
 ROOT = Path(__file__).resolve().parents[1]
 CLANG = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
@@ -65,7 +65,7 @@ HARD_EXPECTED = 0x3FE6A53B6B0B8E47
 
 
 def _run(command: list[str], cwd: Path) -> sp.CompletedProcess[str]:
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         command,
         cwd=cwd,
         check=False,
