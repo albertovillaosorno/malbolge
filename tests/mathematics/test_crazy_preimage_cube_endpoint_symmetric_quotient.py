@@ -436,10 +436,13 @@ def test_endpoint_symmetric_count_rank_is_dense() -> None:
         ranks = tuple(_canonical_count_rank(counts) for counts in canonical)
         assert len(canonical) == _endpoint_symmetric_class_count(dimension)
         assert ranks == tuple(range(len(canonical)))
-        assert tuple(
-            _canonical_count_unrank(dimension, rank)
-            for rank in range(len(canonical))
-        ) == canonical
+        assert (
+            tuple(
+                _canonical_count_unrank(dimension, rank)
+                for rank in range(len(canonical))
+            )
+            == canonical
+        )
 
 
 def test_endpoint_symmetric_count_rank_rejects_noncanonical_inputs() -> None:

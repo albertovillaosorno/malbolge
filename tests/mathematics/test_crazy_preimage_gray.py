@@ -70,9 +70,7 @@ def _choice_sets(
 ) -> tuple[tuple[int, ...], ...]:
     choices: list[tuple[int, ...]] = []
     for _ in range(trit_count):
-        choices.append(
-            _local_preimages(accumulator % _RADIX, target % _RADIX)
-        )
+        choices.append(_local_preimages(accumulator % _RADIX, target % _RADIX))
         target //= _RADIX
         accumulator //= _RADIX
     return tuple(choices)
@@ -83,10 +81,7 @@ def _gray_code(rank: int) -> int:
 
 
 def _cube_dimension(choices_by_position: tuple[tuple[int, ...], ...]) -> int:
-    return sum(
-        len(choices) == _BINARY_RADIX
-        for choices in choices_by_position
-    )
+    return sum(len(choices) == _BINARY_RADIX for choices in choices_by_position)
 
 
 def _cube_data(
@@ -121,8 +116,7 @@ def _crazy(data: int, accumulator: int, trit_count: int) -> int:
     place = 1
     for _ in range(trit_count):
         result += (
-            _INDEPENDENT_CRAZY_TRIT[data % _RADIX][accumulator % _RADIX]
-            * place
+            _INDEPENDENT_CRAZY_TRIT[data % _RADIX][accumulator % _RADIX] * place
         )
         data //= _RADIX
         accumulator //= _RADIX
@@ -249,8 +243,7 @@ def test_maximum_preimage_cube_is_exhausted_by_one_trit_gray_steps() -> None:
     )
     assert len(set(observed)) == size
     assert all(
-        _crazy(data, accumulator, _MAXIMUM_TRITS) == target
-        for data in observed
+        _crazy(data, accumulator, _MAXIMUM_TRITS) == target for data in observed
     )
     assert all(
         _trit_distance(left, right, _MAXIMUM_TRITS) == 1

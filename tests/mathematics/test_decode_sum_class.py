@@ -109,8 +109,7 @@ def test_decode_equality_is_exactly_sum_class_equality() -> None:
     """xlat1 injectivity makes the sum class a complete decode key."""
     table = _xlat1()
     representatives = {
-        canonical: (_GRAPHICAL_START, canonical)
-        for canonical in range(_PHASES)
+        canonical: (_GRAPHICAL_START, canonical) for canonical in range(_PHASES)
     }
     for cell in range(_GRAPHICAL_START, _GRAPHICAL_STOP):
         for phase in range(_PHASES):

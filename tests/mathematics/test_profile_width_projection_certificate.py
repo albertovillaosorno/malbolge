@@ -117,9 +117,8 @@ def _check_projection_point(
     projected_successor = _project(_successor(value, wide), narrow)
     assert projected_successor == _successor(residue, narrow)
     projected_rotate = _project(_rotate(value, wide), narrow)
-    expected_rotate = (
-        residue // _RADIX
-        + quotient % _RADIX * (narrow_modulus // _RADIX)
+    expected_rotate = residue // _RADIX + quotient % _RADIX * (
+        narrow_modulus // _RADIX
     )
     assert projected_rotate == expected_rotate
     assert (projected_rotate == _rotate(residue, narrow)) == (
@@ -205,9 +204,7 @@ def test_graphical_fetch_mismatch_count_for_checked_width_pairs() -> None:
         ratio = _modulus(wide) // narrow_modulus
         mismatches = graphical_count * (ratio - 1)
         compatible = _modulus(wide) - mismatches
-        assert mismatches == sum(
-            graphical_count for _ in range(1, ratio)
-        )
+        assert mismatches == sum(graphical_count for _ in range(1, ratio))
         assert compatible == (
             narrow_modulus + (ratio - 1) * (narrow_modulus - graphical_count)
         )
@@ -240,8 +237,8 @@ def test_rotate_projection_compatibility_is_not_monotone_in_width() -> None:
     observed: dict[int, bool] = {}
     for narrow in range(MINIMUM_WIDTH, REFERENCE_WIDTH):
         residue = _project(value, narrow)
-        observed[narrow] = (
-            _project(_rotate(value, wide), narrow) == _rotate(residue, narrow)
+        observed[narrow] = _project(_rotate(value, wide), narrow) == _rotate(
+            residue, narrow
         )
     assert observed == {10: True, 11: False, 12: True, 13: False}
 

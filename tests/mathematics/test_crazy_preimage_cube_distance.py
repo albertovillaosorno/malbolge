@@ -79,9 +79,7 @@ def _choice_sets(
 ) -> tuple[tuple[int, ...], ...]:
     choices: list[tuple[int, ...]] = []
     for _ in range(trit_count):
-        choices.append(
-            _local_preimages(accumulator % _RADIX, target % _RADIX)
-        )
+        choices.append(_local_preimages(accumulator % _RADIX, target % _RADIX))
         target //= _RADIX
         accumulator //= _RADIX
     return tuple(choices)
@@ -129,8 +127,7 @@ def _check_pair(target: int, accumulator: int, trit_count: int) -> None:
     words = tuple(_cube_data(choices, code) for code in range(size))
     for origin_code, origin in enumerate(words):
         observed = Counter(
-            _trit_distance(origin, other, trit_count)
-            for other in words
+            _trit_distance(origin, other, trit_count) for other in words
         )
         expected = {
             distance: _integer_binomial(dimension, distance)
@@ -138,9 +135,10 @@ def _check_pair(target: int, accumulator: int, trit_count: int) -> None:
         }
         assert observed == expected
         for other_code, other in enumerate(words):
-            assert _trit_distance(origin, other, trit_count) == (
-                origin_code ^ other_code
-            ).bit_count()
+            assert (
+                _trit_distance(origin, other, trit_count)
+                == (origin_code ^ other_code).bit_count()
+            )
 
 
 def test_small_pairs_have_exact_binomial_distance_shells() -> None:

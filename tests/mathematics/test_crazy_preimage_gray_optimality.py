@@ -82,10 +82,7 @@ def test_small_cube_paths_cannot_beat_lower_bound() -> None:
     for dimension in range(_EXHAUSTIVE_DIMENSION + 1):
         size = _integer_power(_BINARY_RADIX, dimension)
         lower_bound = _minimum_distinct_path_cost(size)
-        observed = min(
-            _path_cost(path)
-            for path in permutations(range(size))
-        )
+        observed = min(_path_cost(path) for path in permutations(range(size)))
         assert observed == lower_bound
 
 

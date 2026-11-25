@@ -67,9 +67,7 @@ def _choice_sets(
 ) -> tuple[tuple[int, ...], ...]:
     choices: list[tuple[int, ...]] = []
     for _ in range(trit_count):
-        choices.append(
-            _local_preimages(accumulator % _RADIX, target % _RADIX)
-        )
+        choices.append(_local_preimages(accumulator % _RADIX, target % _RADIX))
         target //= _RADIX
         accumulator //= _RADIX
     return tuple(choices)
@@ -153,8 +151,7 @@ def test_checked_cube_dimensions_have_exact_degree_and_edges() -> None:
             assert len(set(neighbors)) == dimension
             assert all(0 <= neighbor < size for neighbor in neighbors)
             assert all(
-                (code ^ neighbor).bit_count() == 1
-                for neighbor in neighbors
+                (code ^ neighbor).bit_count() == 1 for neighbor in neighbors
             )
             degree_sum += len(neighbors)
         assert degree_sum // _BINARY_RADIX == _expected_edge_count(dimension)

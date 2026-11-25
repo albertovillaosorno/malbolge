@@ -69,8 +69,7 @@ def _integer_partitions(
     result: list[tuple[int, ...]] = []
     for first in range(minimum, total + 1):
         result.extend(
-            (first, *rest)
-            for rest in _integer_partitions(total - first, first)
+            (first, *rest) for rest in _integer_partitions(total - first, first)
         )
     return tuple(result)
 
@@ -313,9 +312,7 @@ def _minimum_uniform_binary_mean(hypotheses: int) -> Fraction:
     assert hypotheses >= 1
     height = _floor_log_two(hypotheses)
     return Fraction(
-        height * hypotheses
-        + 2 * hypotheses
-        - _integer_power(2, height + 1),
+        height * hypotheses + 2 * hypotheses - _integer_power(2, height + 1),
         hypotheses,
     )
 
@@ -324,8 +321,7 @@ def _optimal_uniform_binary_total_depth(hypotheses: int) -> int:
     totals = [0] * (hypotheses + 1)
     for size in range(2, hypotheses + 1):
         totals[size] = size + min(
-            totals[left] + totals[size - left]
-            for left in range(1, size)
+            totals[left] + totals[size - left] for left in range(1, size)
         )
     return totals[hypotheses]
 

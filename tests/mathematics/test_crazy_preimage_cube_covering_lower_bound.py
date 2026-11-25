@@ -62,8 +62,7 @@ def _integer_binomial(n: int, k: int) -> int:
 
 def _ball_volume(dimension: int, radius: int) -> int:
     return sum(
-        _integer_binomial(dimension, distance)
-        for distance in range(radius + 1)
+        _integer_binomial(dimension, distance) for distance in range(radius + 1)
     )
 
 
@@ -105,8 +104,7 @@ def _check_small_radius(dimension: int, radius: int) -> None:
     volume = _ball_volume(dimension, radius)
     lower_bound = _ceil_div(size, volume)
     masks = tuple(
-        _ball_mask(dimension, center, radius)
-        for center in range(size)
+        _ball_mask(dimension, center, radius) for center in range(size)
     )
     assert all(mask.bit_count() == volume for mask in masks)
     for center_count in range(lower_bound):
@@ -126,8 +124,7 @@ def test_small_cubes_cannot_cover_below_volume_lower_bound() -> None:
 def _masks_for_radius(dimension: int, radius: int) -> tuple[int, ...]:
     size = _integer_power(_BINARY_RADIX, dimension)
     return tuple(
-        _ball_mask(dimension, center, radius)
-        for center in range(size)
+        _ball_mask(dimension, center, radius) for center in range(size)
     )
 
 

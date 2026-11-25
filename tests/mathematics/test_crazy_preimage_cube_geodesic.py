@@ -77,9 +77,7 @@ def _choice_sets(
 ) -> tuple[tuple[int, ...], ...]:
     choices: list[tuple[int, ...]] = []
     for _ in range(trit_count):
-        choices.append(
-            _local_preimages(accumulator % _RADIX, target % _RADIX)
-        )
+        choices.append(_local_preimages(accumulator % _RADIX, target % _RADIX))
         target //= _RADIX
         accumulator //= _RADIX
     return tuple(choices)
@@ -121,9 +119,7 @@ def _trit_distance(left: int, right: int, trit_count: int) -> int:
 def _shortest_cube_paths(left: int, right: int) -> tuple[tuple[int, ...], ...]:
     difference = left ^ right
     differing_bits = tuple(
-        bit
-        for bit in range(difference.bit_length())
-        if difference & (1 << bit)
+        bit for bit in range(difference.bit_length()) if difference & (1 << bit)
     )
     paths: list[tuple[int, ...]] = []
     for order in permutations(differing_bits):
@@ -155,8 +151,7 @@ def _check_geodesics(
     assert len(set(paths)) == len(paths)
     assert all(len(path) - 1 == distance for path in paths)
     assert all(
-        path[0] == left_code and path[-1] == right_code
-        for path in paths
+        path[0] == left_code and path[-1] == right_code for path in paths
     )
     for path in paths:
         encoded = tuple(words[code] for code in path)

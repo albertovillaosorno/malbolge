@@ -105,13 +105,14 @@ def test_adaptive_width_sweep_uses_exact_execution_geometry() -> None:
         assert geometry is not None
         result = results[width]
         assert result.memory_words == geometry.memory_words
-        assert result.item_bytes == (
-            geometry.memory_words + STATE_WORDS
-        ) * WORD_BYTES
+        assert (
+            result.item_bytes
+            == (geometry.memory_words + STATE_WORDS) * WORD_BYTES
+        )
         assert result.fixed_chunk_bytes == 2 * WORD_BYTES
-        assert result.max_items_per_chunk == (
-            MAX_U32 // geometry.memory_words
-        ) + 1
+        assert (
+            result.max_items_per_chunk == (MAX_U32 // geometry.memory_words) + 1
+        )
         assert result.first_chunk_items == expected_capacity
         assert result.synthetic
 
@@ -196,8 +197,7 @@ def test_u32_backend_boundary_renders_exact_cuda_geometry() -> None:
     assert f"#define MAX_WORD {BACKEND_BOUNDARY_WORDS - 1}u" in kernel
     assert f"#define EOF_WORD {BACKEND_BOUNDARY_WORDS - 1}u" in kernel
     assert (
-        f"#define ROTATE_HIGH_WEIGHT {BACKEND_BOUNDARY_WORDS // 3}u"
-        in kernel
+        f"#define ROTATE_HIGH_WEIGHT {BACKEND_BOUNDARY_WORDS // 3}u" in kernel
     )
 
 
@@ -233,12 +233,14 @@ def test_subject_bound_selection_controls_research_capacity() -> None:
         if result.word_trits is not None
     }
     assert selected.word_trits == MINIMUM_WIDTH
-    assert capacities[selected.word_trits] == (
-        EXPECTED_128_MIB_CAPACITY[MINIMUM_WIDTH]
+    assert (
+        capacities[selected.word_trits]
+        == (EXPECTED_128_MIB_CAPACITY[MINIMUM_WIDTH])
     )
     assert fallback.word_trits == REFERENCE_WIDTH
-    assert capacities[fallback.word_trits] == (
-        EXPECTED_128_MIB_CAPACITY[REFERENCE_WIDTH]
+    assert (
+        capacities[fallback.word_trits]
+        == (EXPECTED_128_MIB_CAPACITY[REFERENCE_WIDTH])
     )
 
 
@@ -251,10 +253,7 @@ def test_narrower_certified_width_strictly_increases_128_mib_capacity() -> None:
     )
     capacities = tuple(result.first_chunk_items for result in results)
     assert capacities == tuple(EXPECTED_128_MIB_CAPACITY.values())
-    assert all(
-        left > right
-        for left, right in pairwise(capacities)
-    )
+    assert all(left > right for left, right in pairwise(capacities))
 
 
 def _resident_geometry(width: int) -> ProfileRunGeometry:

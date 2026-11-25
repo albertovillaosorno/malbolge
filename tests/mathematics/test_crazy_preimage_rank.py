@@ -69,9 +69,7 @@ def _choice_sets(
 ) -> tuple[tuple[int, ...], ...]:
     choices: list[tuple[int, ...]] = []
     for _ in range(trit_count):
-        choices.append(
-            _local_preimages(accumulator % _RADIX, target % _RADIX)
-        )
+        choices.append(_local_preimages(accumulator % _RADIX, target % _RADIX))
         target //= _RADIX
         accumulator //= _RADIX
     return tuple(choices)
@@ -138,8 +136,7 @@ def _crazy(data: int, accumulator: int, trit_count: int) -> int:
     place = 1
     for _ in range(trit_count):
         result += (
-            _INDEPENDENT_CRAZY_TRIT[data % _RADIX][accumulator % _RADIX]
-            * place
+            _INDEPENDENT_CRAZY_TRIT[data % _RADIX][accumulator % _RADIX] * place
         )
         data //= _RADIX
         accumulator //= _RADIX
@@ -194,23 +191,29 @@ def test_preimage_rank_is_structurally_exact_through_width_fourteen() -> None:
                 _integer_power(2, exponent)
                 for exponent in range(trit_count + 1)
             }
-            assert _rank(
-                _unrank(target, accumulator, trit_count=trit_count, rank=0),
-                target,
-                accumulator,
-                trit_count=trit_count,
-            ) == 0
-            assert _rank(
-                _unrank(
+            assert (
+                _rank(
+                    _unrank(target, accumulator, trit_count=trit_count, rank=0),
                     target,
                     accumulator,
                     trit_count=trit_count,
-                    rank=count - 1,
-                ),
-                target,
-                accumulator,
-                trit_count=trit_count,
-            ) == count - 1
+                )
+                == 0
+            )
+            assert (
+                _rank(
+                    _unrank(
+                        target,
+                        accumulator,
+                        trit_count=trit_count,
+                        rank=count - 1,
+                    ),
+                    target,
+                    accumulator,
+                    trit_count=trit_count,
+                )
+                == count - 1
+            )
 
 
 def _check_small_pair(
@@ -258,8 +261,7 @@ def test_preimage_rank_exhausts_maximum_checked_preimage() -> None:
     trit_count = _MAXIMUM_TRITS
     accumulator = 0
     target = sum(
-        _integer_power(_RADIX, position)
-        for position in range(trit_count)
+        _integer_power(_RADIX, position) for position in range(trit_count)
     )
     count = _preimage_count(target, accumulator, trit_count)
     expected_count = _integer_power(2, trit_count)
@@ -275,8 +277,7 @@ def test_preimage_rank_exhausts_maximum_checked_preimage() -> None:
     )
     assert len(set(observed)) == expected_count
     assert all(
-        _crazy(data, accumulator, trit_count) == target
-        for data in observed
+        _crazy(data, accumulator, trit_count) == target for data in observed
     )
     assert all(
         _rank(
@@ -284,6 +285,7 @@ def test_preimage_rank_exhausts_maximum_checked_preimage() -> None:
             target,
             accumulator,
             trit_count=trit_count,
-        ) == rank
+        )
+        == rank
         for rank, data in enumerate(observed)
     )

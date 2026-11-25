@@ -52,10 +52,7 @@ def _local_pairs() -> tuple[tuple[int, int], ...]:
         (accumulator, target)
         for accumulator in range(_RADIX)
         for target in range(_RADIX)
-        if any(
-            row[accumulator] == target
-            for row in _INDEPENDENT_CRAZY_TRIT
-        )
+        if any(row[accumulator] == target for row in _INDEPENDENT_CRAZY_TRIT)
     )
 
 
@@ -137,8 +134,5 @@ def test_reachable_crazy_pair_rank_exhausts_small_widths() -> None:
     """Widths one through six exhaust every canonical code exactly once."""
     for trit_count in range(1, _EXHAUSTIVE_TRITS + 1):
         size = _integer_power(_RANK_RADIX, trit_count)
-        observed = {
-            _rank(_unrank(rank, trit_count))
-            for rank in range(size)
-        }
+        observed = {_rank(_unrank(rank, trit_count)) for rank in range(size)}
         assert observed == set(range(size))

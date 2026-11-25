@@ -200,8 +200,9 @@ def test_chunk_padding_has_exact_semantic_projection_constant() -> None:
         assert padded % (_integer_power(_RADIX, width)) == native
 
 
-def test_uniform_chunk_factorization_matches_arbitrary_width_semantics(
-) -> None:
+def test_uniform_chunk_factorization_matches_arbitrary_width_semantics() -> (
+    None
+):
     """ceil(N/5) identical lookups reproduce native crazy for arbitrary N."""
     for width in _REPRESENTATIVE_WIDTHS:
         modulus = _integer_power(_RADIX, width)
