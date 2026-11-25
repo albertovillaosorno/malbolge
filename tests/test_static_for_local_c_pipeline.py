@@ -248,13 +248,13 @@ class StaticForLocalPipelineTests(unittest.TestCase):
             path = root / "branch-local.c"
             path.write_text(source(2, statements=statements), encoding="utf-8")
             normalized = self.normalized(path)
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             declaration = next(
                 n
                 for n in nodes
                 if n["kind"] == "variable-declaration" and n.get("name") == "chosen"
             )
-            declaration_id = cast(int, declaration["id"])
+            declaration_id = cast("int", declaration["id"])
             for node_id, field, replacement in (
                 (declaration_id - 1, "parent", 3),
                 (declaration_id, "reference", "chosen@1"),
@@ -262,7 +262,7 @@ class StaticForLocalPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(node_id=node_id, field=field):
                     altered = copy.deepcopy(normalized)
-                    changed_nodes = cast(list[dict[str, object]], altered["nodes"])
+                    changed_nodes = cast("list[dict[str, object]]", altered["nodes"])
                     changed = next(n for n in changed_nodes if n["id"] == node_id)
                     changed[field] = replacement
                     target = root / f"forged-scope-{node_id}.malbolge"
@@ -345,7 +345,7 @@ class StaticForLocalPipelineTests(unittest.TestCase):
                     altered = copy.deepcopy(normalized)
                     node = next(
                         node
-                        for node in cast(list[dict[str, object]], altered["nodes"])
+                        for node in cast("list[dict[str, object]]", altered["nodes"])
                         if node["id"] == node_id
                     )
                     node[field] = replacement

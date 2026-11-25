@@ -199,20 +199,23 @@ class GuestByteIdentityArithmeticCPipelineTests(unittest.TestCase):
             program = root / "verified.c"
             program.write_text(source(), encoding="utf-8")
             normalized = NORMALIZED(program)
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             for index, node in enumerate(nodes):
-                begin = cast(dict[str, dict[str, int]], node["span"])["begin"]
+                begin = cast("dict[str, dict[str, int]]", node["span"])["begin"]
                 if begin["line"] != 6:
                     continue
                 for field in ("parent", "span"):
                     with self.subTest(node=node["id"], field=field):
                         forged = copy.deepcopy(normalized)
-                        mutated = cast(list[dict[str, object]], forged["nodes"])
+                        mutated = cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
                         if field == "parent":
                             mutated[index]["parent"] = 2
                         else:
                             span = cast(
-                                dict[str, dict[str, int]], mutated[index]["span"]
+                                "dict[str, dict[str, int]]",
+                                mutated[index]["span"],
                             )
                             span["begin"]["column"] += 1
                         guest = root / f"forged-{field}-{index}.malbolge"
@@ -224,7 +227,7 @@ class GuestByteIdentityArithmeticCPipelineTests(unittest.TestCase):
                 ("constant_integer", "254"),
             ):
                 forged = copy.deepcopy(normalized)
-                changed = cast(list[dict[str, object]], forged["nodes"])
+                changed = cast("list[dict[str, object]]", forged["nodes"])
                 literal = next(n for n in changed if n["kind"] == "integer-literal")
                 literal[field] = replacement
                 guest = root / f"forged-literal-{field}.malbolge"
@@ -243,9 +246,9 @@ class GuestByteIdentityArithmeticCPipelineTests(unittest.TestCase):
                     source().replace(original, substitute), encoding="utf-8"
                 )
                 forged = copy.deepcopy(normalized)
-                cast(dict[str, object], forged["source"])["sha256"] = hashlib.sha256(
-                    alternate.read_bytes()
-                ).hexdigest()
+                cast("dict[str, object]", forged["source"])["sha256"] = (
+                    hashlib.sha256(alternate.read_bytes()).hexdigest()
+                )
                 guest = root / f"forged-{spoof_index}.malbolge"
                 result = PROJECT(forged, guest, alternate)
                 self.assertNotEqual(result.returncode, 0)

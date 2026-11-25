@@ -164,7 +164,7 @@ class NestedStaticForCPipelineTests(unittest.TestCase):
             path = root / "nested.c"
             path.write_text(source(), encoding="utf-8")
             normalized = self.normalized(path)
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             loops = [node for node in nodes if node["kind"] == "for-statement"]
             self.assertEqual(len(loops), 2)
             inner = loops[1]
@@ -174,7 +174,7 @@ class NestedStaticForCPipelineTests(unittest.TestCase):
                 if node["kind"] == "compound-statement"
                 and node["parent"] == inner["id"]
             )
-            inner_id = cast(int, inner["id"])
+            inner_id = cast("int", inner["id"])
             changes = (
                 (inner_id, "parent", 2),
                 (inner_id, "span.begin.column", 1),
@@ -187,13 +187,13 @@ class NestedStaticForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, replacement) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    forged_nodes = cast(list[dict[str, object]], forged["nodes"])
+                    forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
                     node = next(n for n in forged_nodes if n["id"] == node_id)
                     slot = node
                     parts = field.split(".")
                     for part in parts[:-1]:
-                        slot = cast(dict[str, object], slot)[part]
-                    cast(dict[str, object], slot)[parts[-1]] = replacement
+                        slot = cast("dict[str, object]", slot)[part]
+                    cast("dict[str, object]", slot)[parts[-1]] = replacement
                     target = root / f"forged-{index}.malbolge"
                     result = subprocess.run(
                         [

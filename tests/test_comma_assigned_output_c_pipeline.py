@@ -245,17 +245,17 @@ class CommaAssignedOutputCPipelineTests(unittest.TestCase):
             rejected = PROJECT(normalized, missing, None)
             self.assertNotEqual(rejected.returncode, 0)
             self.assertFalse(missing.exists())
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             selected: list[dict[str, object]] = []
             for node in nodes:
-                node_span = cast(dict[str, dict[str, int]], node["span"])
+                node_span = cast("dict[str, dict[str, int]]", node["span"])
                 if node_span["begin"]["line"] == 6:
                     selected.append(node)
             for index, node in enumerate(selected):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    changed = cast(list[dict[str, object]], forged["nodes"])
-                    changed[cast(int, node["id"]) - 1]["parent"] = 2
+                    changed = cast("list[dict[str, object]]", forged["nodes"])
+                    changed[cast("int", node["id"]) - 1]["parent"] = 2
                     guest_path = root / f"forged-{index}.malbolge"
                     result = PROJECT(forged, guest_path, path)
                     self.assertNotEqual(result.returncode, 0)
@@ -268,7 +268,7 @@ class CommaAssignedOutputCPipelineTests(unittest.TestCase):
             _ = path2.write_text(altered, encoding="utf-8")
             forged = copy.deepcopy(normalized)
             digest = hashlib.sha256(altered.encode()).hexdigest()
-            cast(dict[str, object], forged["source"])["sha256"] = digest
+            cast("dict[str, object]", forged["source"])["sha256"] = digest
             target = root / "spoof.malbolge"
             result = PROJECT(forged, target, path2)
             self.assertNotEqual(result.returncode, 0)

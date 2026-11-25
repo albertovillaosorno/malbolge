@@ -261,11 +261,11 @@ class StaticForContinueCPipelineTests(unittest.TestCase):
             path = root / "source.c"
             path.write_text(continue_source(), encoding="utf-8")
             artifact = self.normalized(path)
-            nodes = cast(list[dict[str, object]], artifact["nodes"])
+            nodes = cast("list[dict[str, object]]", artifact["nodes"])
             selected = next(
                 node for node in nodes if node["kind"] == "continue-statement"
             )
-            selected_span = cast(dict[str, dict[str, int]], selected["span"])
+            selected_span = cast("dict[str, dict[str, int]]", selected["span"])
             variations = (
                 ("parent", 2),
                 ("kind", "break-statement"),
@@ -279,14 +279,14 @@ class StaticForContinueCPipelineTests(unittest.TestCase):
                     forged = copy.deepcopy(artifact)
                     node = next(
                         node
-                        for node in cast(list[dict[str, object]], forged["nodes"])
+                        for node in cast("list[dict[str, object]]", forged["nodes"])
                         if node["id"] == selected["id"]
                     )
                     target = node
                     parts = field.split(".")
                     for part in parts[:-1]:
-                        target = cast(dict[str, object], target)[part]
-                    cast(dict[str, object], target)[parts[-1]] = value
+                        target = cast("dict[str, object]", target)[part]
+                    cast("dict[str, object]", target)[parts[-1]] = value
                     output = root / f"forged-{index}.malbolge"
                     result = subprocess.run(
                         [

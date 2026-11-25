@@ -183,14 +183,14 @@ class CommaReboundChainCPipelineTests(unittest.TestCase):
             path = root / "valid.c"
             path.write_text(source(), encoding="utf-8")
             normalized = NORMALIZED(path)
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             for index, node in enumerate(nodes):
-                extent = cast(dict[str, dict[str, int]], node["span"])
+                extent = cast("dict[str, dict[str, int]]", node["span"])
                 if extent["begin"]["line"] != 6:
                     continue
                 forged = copy.deepcopy(normalized)
-                changed = cast(list[dict[str, object]], forged["nodes"])
-                changed[cast(int, node["id"]) - 1]["parent"] = 2
+                changed = cast("list[dict[str, object]]", forged["nodes"])
+                changed[cast("int", node["id"]) - 1]["parent"] = 2
                 target = root / f"tamper-{index}.malbolge"
                 result = PROJECT(forged, target, path)
                 self.assertNotEqual(result.returncode, 0)
@@ -206,7 +206,7 @@ class CommaReboundChainCPipelineTests(unittest.TestCase):
             alternate = root / "tampered.c"
             alternate.write_text(tampered, encoding="utf-8")
             forged = copy.deepcopy(normalized)
-            cast(dict[str, object], forged["source"])["sha256"] = hashlib.sha256(
+            cast("dict[str, object]", forged["source"])["sha256"] = hashlib.sha256(
                 tampered.encode()
             ).hexdigest()
             target = root / "source-spoof.malbolge"
@@ -223,7 +223,7 @@ class CommaReboundChainCPipelineTests(unittest.TestCase):
                 encoding="utf-8",
             )
             forged = copy.deepcopy(normalized)
-            cast(dict[str, object], forged["source"])["sha256"] = hashlib.sha256(
+            cast("dict[str, object]", forged["source"])["sha256"] = hashlib.sha256(
                 alternate.read_bytes()
             ).hexdigest()
             other = root / "renamed-spoof.malbolge"
@@ -235,7 +235,7 @@ class CommaReboundChainCPipelineTests(unittest.TestCase):
             altered_operator = source().replace("current, current", "current+ current")
             alternate.write_text(altered_operator, encoding="utf-8")
             forged = copy.deepcopy(normalized)
-            cast(dict[str, object], forged["source"])["sha256"] = hashlib.sha256(
+            cast("dict[str, object]", forged["source"])["sha256"] = hashlib.sha256(
                 alternate.read_bytes()
             ).hexdigest()
             changed_operator = root / "operator-spoof.malbolge"

@@ -190,7 +190,7 @@ class CommaReassignedLocalCPipelineTests(unittest.TestCase):
             forged_source = root / "altered.c"
             _ = forged_source.write_text(altered, encoding="utf-8")
             forged = copy.deepcopy(normalized)
-            source_record = cast(dict[str, object], forged["source"])
+            source_record = cast("dict[str, object]", forged["source"])
             source_record["sha256"] = hashlib.sha256(altered.encode()).hexdigest()
             target = root / "sha-adjusted.malbolge"
             result = project(forged, target, forged_source)
@@ -203,15 +203,15 @@ class CommaReassignedLocalCPipelineTests(unittest.TestCase):
             source = root / "original.c"
             _ = source.write_text(whole_program(), encoding="utf-8")
             original = pipeline.StaticForBreakCPipelineTests.normalized(source)
-            nodes = cast(list[dict[str, object]], original["nodes"])
+            nodes = cast("list[dict[str, object]]", original["nodes"])
             assignment = next(
                 node
                 for node in nodes
                 if node["kind"] == "binary-expression"
                 and node.get("operation") == "="
-                and cast(dict[str, dict[str, int]], node["span"])["begin"]["line"] == 5
+                and cast("dict[str, dict[str, int]]", node["span"])["begin"]["line"] == 5
             )
-            base = cast(int, assignment["id"])
+            base = cast("int", assignment["id"])
             mutations: tuple[tuple[int, str, object], ...] = (
                 (0, "operation", ","),
                 (0, "type", "u8"),
@@ -229,7 +229,7 @@ class CommaReassignedLocalCPipelineTests(unittest.TestCase):
             for index, (delta, field, value) in enumerate(mutations):
                 with self.subTest(delta=delta, field=field):
                     forged = copy.deepcopy(original)
-                    forged_nodes = cast(list[dict[str, object]], forged["nodes"])
+                    forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
                     forged_nodes[base + delta - 1][field] = value
                     target = root / f"ast-{index}.malbolge"
                     result = alias.SourceLocalAliasCPipelineTests.adapter(

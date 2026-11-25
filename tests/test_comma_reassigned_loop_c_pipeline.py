@@ -178,19 +178,19 @@ class CommaReassignedLoopCPipelineTests(unittest.TestCase):
             forged_source = root / "altered.c"
             forged_source.write_text(altered, encoding="utf-8")
             forged = copy.deepcopy(original)
-            record = cast(dict[str, object], forged["source"])
+            record = cast("dict[str, object]", forged["source"])
             record["sha256"] = hashlib.sha256(altered.encode()).hexdigest()
             target = root / "source-spoof.malbolge"
             result = PROJECT(forged, target, forged_source)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(target.exists())
 
-            nodes = cast(list[dict[str, object]], original["nodes"])
+            nodes = cast("list[dict[str, object]]", original["nodes"])
             comma = next(
                 node
                 for node in nodes
                 if node.get("operation") == ","
-                and cast(dict[str, dict[str, int]], node["span"])["begin"]["line"] == 5
+                and cast("dict[str, dict[str, int]]", node["span"])["begin"]["line"] == 5
             )
             mutations: tuple[tuple[str, object], ...] = (
                 ("operation", "+"),
@@ -201,8 +201,8 @@ class CommaReassignedLoopCPipelineTests(unittest.TestCase):
             for index, (field, value) in enumerate(mutations):
                 with self.subTest(index=index):
                     modified = copy.deepcopy(original)
-                    changed = cast(list[dict[str, object]], modified["nodes"])
-                    changed[cast(int, comma["id"]) - 1][field] = value
+                    changed = cast("list[dict[str, object]]", modified["nodes"])
+                    changed[cast("int", comma["id"]) - 1][field] = value
                     target = root / f"clang-spoof-{index}.malbolge"
                     result = PROJECT(modified, target, source)
                     self.assertNotEqual(result.returncode, 0)

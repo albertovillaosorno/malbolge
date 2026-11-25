@@ -186,15 +186,18 @@ class LiveAliasReassignmentCPipelineTests(unittest.TestCase):
             path = root / "copy-assignment.c"
             path.write_text(rebinding_source(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(path)
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             assignment = next(
                 n
                 for n in nodes
                 if n["kind"] == "binary-expression"
                 and n.get("operation") == "="
-                and cast(dict[str, dict[str, int]], n["span"])["begin"]["line"] == 6
+                and cast("dict[str, dict[str, int]]", n["span"])["begin"][
+                    "line"
+                ]
+                == 6
             )
-            first_id = cast(int, assignment["id"])
+            first_id = cast("int", assignment["id"])
             variants = (
                 (0, "operation", "+"),
                 (0, "type", "u32"),
@@ -212,7 +215,9 @@ class LiveAliasReassignmentCPipelineTests(unittest.TestCase):
                     forged = copy.deepcopy(normalized)
                     node = next(
                         n
-                        for n in cast(list[dict[str, object]], forged["nodes"])
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
                         if n["id"] == first_id + offset
                     )
                     node[field] = value
@@ -282,14 +287,17 @@ class LiveAliasReassignmentCPipelineTests(unittest.TestCase):
             path = root / "source.c"
             path.write_text(source(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(path)
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             declaration = next(
                 n
                 for n in nodes
                 if n["kind"] == "declaration-statement"
-                and cast(dict[str, dict[str, int]], n["span"])["begin"]["line"] == 4
+                and cast("dict[str, dict[str, int]]", n["span"])["begin"][
+                    "line"
+                ]
+                == 4
             )
-            id_ = cast(int, declaration["id"])
+            id_ = cast("int", declaration["id"])
             for index, (offset, field, value) in enumerate(
                 (
                     (0, "parent", 0),
@@ -303,7 +311,9 @@ class LiveAliasReassignmentCPipelineTests(unittest.TestCase):
                     forged = copy.deepcopy(normalized)
                     node = next(
                         n
-                        for n in cast(list[dict[str, object]], forged["nodes"])
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
                         if n["id"] == id_ + offset
                     )
                     node[field] = value

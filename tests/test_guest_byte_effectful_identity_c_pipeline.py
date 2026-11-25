@@ -176,22 +176,24 @@ class GuestByteEffectfulIdentityCPipelineTests(unittest.TestCase):
             program = root / "verified.c"
             _ = program.write_text(source(), encoding="utf-8")
             original = NORMALIZED(program)
-            nodes = cast(list[dict[str, object]], original["nodes"])
+            nodes = cast("list[dict[str, object]]", original["nodes"])
             for index, node in enumerate(nodes):
-                begin = cast(dict[str, dict[str, int]], node["span"])["begin"]
+                begin = cast("dict[str, dict[str, int]]", node["span"])["begin"]
                 if begin["line"] != 11:
                     continue
                 for field in ("parent", "span"):
                     with self.subTest(node=node["id"], field=field):
                         forged = copy.deepcopy(original)
-                        changed = cast(list[dict[str, object]], forged["nodes"])
+                        changed = cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
                         if field == "parent":
                             changed[index]["parent"] = (
                                 1 if changed[index]["parent"] == 2 else 2
                             )
                         else:
                             candidate_span = changed[index]["span"]
-                            span = cast(SpanCoordinates, candidate_span)
+                            span = cast("SpanCoordinates", candidate_span)
                             span["begin"]["column"] += 1
                         guest = root / f"forge-{field}-{index}.malbolge"
                         rejected = PROJECT(forged, guest, program)
@@ -209,7 +211,7 @@ class GuestByteEffectfulIdentityCPipelineTests(unittest.TestCase):
                 _ = witness.write_text(altered, encoding="utf-8")
                 forged = copy.deepcopy(original)
                 digest = hashlib.sha256(witness.read_bytes()).hexdigest()
-                source_object = cast(dict[str, object], forged["source"])
+                source_object = cast("dict[str, object]", forged["source"])
                 source_object["sha256"] = digest
                 guest = root / f"source-forge-{index}.malbolge"
                 rejected = PROJECT(forged, guest, witness)

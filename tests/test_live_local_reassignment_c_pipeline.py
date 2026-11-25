@@ -146,13 +146,13 @@ class LiveLocalReassignmentCPipelineTests(unittest.TestCase):
             path = root / "reassignment.c"
             path.write_text(source(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(path)
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             assignment = next(
                 n
                 for n in nodes
                 if n["kind"] == "binary-expression" and n.get("operation") == "="
             )
-            node_id = cast(int, assignment["id"])
+            node_id = cast("int", assignment["id"])
             for index, (offset, field, value) in enumerate(
                 (
                     (0, "operation", "+"),
@@ -167,7 +167,7 @@ class LiveLocalReassignmentCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(index=index):
                     altered = copy.deepcopy(normalized)
-                    altered_nodes = cast(list[dict[str, object]], altered["nodes"])
+                    altered_nodes = cast("list[dict[str, object]]", altered["nodes"])
                     next(n for n in altered_nodes if n["id"] == node_id + offset)[
                         field
                     ] = value

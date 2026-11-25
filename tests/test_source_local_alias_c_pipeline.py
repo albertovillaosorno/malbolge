@@ -202,13 +202,13 @@ class SourceLocalAliasCPipelineTests(unittest.TestCase):
             path = root / "alias.c"
             path.write_text(source(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(path)
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             declaration = next(
                 n
                 for n in nodes
                 if n["kind"] == "variable-declaration" and n.get("name") == "snapshot"
             )
-            alias_id = cast(int, declaration["id"])
+            alias_id = cast("int", declaration["id"])
             mutations = (
                 (alias_id, "name", "spoofed"),
                 (alias_id, "reference", "current@47"),
@@ -223,7 +223,7 @@ class SourceLocalAliasCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     modified = copy.deepcopy(normalized)
                     node_id, field, value = mutation
-                    modified_nodes = cast(list[dict[str, object]], modified["nodes"])
+                    modified_nodes = cast("list[dict[str, object]]", modified["nodes"])
                     next(n for n in modified_nodes if n["id"] == node_id)[field] = value
                     target = root / f"forged-{index}.malbolge"
                     result = self.adapter(modified, target, path)

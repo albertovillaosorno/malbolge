@@ -231,7 +231,7 @@ class StaticForCPipelineTests(unittest.TestCase):
             path = root / "original.c"
             path.write_text(source())
             original = self.normalized(path)
-            nodes = cast(list[dict[str, object]], original["nodes"])
+            nodes = cast("list[dict[str, object]]", original["nodes"])
             loop = next(n for n in nodes if n["kind"] == "for-statement")
             init = next(n for n in nodes if n["kind"] == "variable-declaration")
             bound = next(
@@ -248,29 +248,33 @@ class StaticForCPipelineTests(unittest.TestCase):
                 n
                 for n in nodes
                 if n["kind"] == "compound-statement"
-                and n["parent"] == cast(int, loop["id"])
+                and n["parent"] == cast("int", loop["id"])
             )
             changes = (
-                (cast(int, loop["id"]), "span.end.line", 3),
-                (cast(int, loop["id"]), "span.begin.column", 6),
-                (cast(int, init["id"]), "reference", "i@0"),
-                (cast(int, init["id"]), "storage_duration", "static"),
-                (cast(int, bound["id"]), "constant_integer", "4"),
-                (cast(int, bound["id"]), "parent", 2),
-                (cast(int, increment["id"]), "operation", "--"),
-                (cast(int, increment["id"]), "span.begin.byte", 0),
-                (cast(int, loop_body["id"]), "parent", 2),
-                (cast(int, loop_body["id"]), "span.end.column", 1),
+                (cast("int", loop["id"]), "span.end.line", 3),
+                (cast("int", loop["id"]), "span.begin.column", 6),
+                (cast("int", init["id"]), "reference", "i@0"),
+                (cast("int", init["id"]), "storage_duration", "static"),
+                (cast("int", bound["id"]), "constant_integer", "4"),
+                (cast("int", bound["id"]), "parent", 2),
+                (cast("int", increment["id"]), "operation", "--"),
+                (cast("int", increment["id"]), "span.begin.byte", 0),
+                (cast("int", loop_body["id"]), "parent", 2),
+                (cast("int", loop_body["id"]), "span.end.column", 1),
             )
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(index=index, field=field):
                     forged = copy.deepcopy(original)
-                    forged_nodes = cast(list[dict[str, object]], forged["nodes"])
+                    forged_nodes = cast(
+                        "list[dict[str, object]]", forged["nodes"]
+                    )
                     node = next(n for n in forged_nodes if n["id"] == node_id)
                     slot = node
                     for key in field.split(".")[:-1]:
-                        slot = cast(dict[str, object], slot)[key]
-                    cast(dict[str, object], slot)[field.split(".")[-1]] = value
+                        slot = cast("dict[str, object]", slot)[key]
+                    cast("dict[str, object]", slot)[field.split(".")[-1]] = (
+                        value
+                    )
                     target = root / f"forged-{index}.malbolge"
                     proc = subprocess.run(
                         [

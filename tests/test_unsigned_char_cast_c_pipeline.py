@@ -166,7 +166,7 @@ class UnsignedCharCastCPipelineTests(unittest.TestCase):
             path = root / "cast.c"
             path.write_text(source(), encoding="utf-8")
             normalized = break_helpers.StaticForBreakCPipelineTests.normalized(path)
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             cast_node = next(
                 node
                 for node in nodes
@@ -186,7 +186,7 @@ class UnsignedCharCastCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(mutations):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    forged_nodes = cast(list[dict[str, object]], forged["nodes"])
+                    forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
                     next(node for node in forged_nodes if node["id"] == node_id)[
                         field
                     ] = value
@@ -218,7 +218,7 @@ class UnsignedCharCastCPipelineTests(unittest.TestCase):
             path.write_text(source("(signed   char)current"), encoding="utf-8")
             original = break_helpers.StaticForBreakCPipelineTests.normalized(path)
             forged = copy.deepcopy(original)
-            forged_nodes = cast(list[dict[str, object]], forged["nodes"])
+            forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
             cast_nodes = [
                 node
                 for node in forged_nodes

@@ -221,14 +221,14 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
             path = root / "legitimate.c"
             path.write_text(source(), encoding="utf-8")
             normalized = NORMALIZED(path)
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             for index, node in enumerate(nodes):
-                extent = cast(dict[str, dict[str, int]], node["span"])
+                extent = cast("dict[str, dict[str, int]]", node["span"])
                 if extent["begin"]["line"] != 6:
                     continue
                 with self.subTest(node=node["id"]):
                     forged = copy.deepcopy(normalized)
-                    changed = cast(list[dict[str, object]], forged["nodes"])
+                    changed = cast("list[dict[str, object]]", forged["nodes"])
                     changed[index]["parent"] = 2
                     guest = root / f"parent-{index}.malbolge"
                     refused = PROJECT(forged, guest, path)
@@ -236,8 +236,8 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists())
                 with self.subTest(span=node["id"]):
                     forged = copy.deepcopy(normalized)
-                    changed = cast(list[dict[str, object]], forged["nodes"])
-                    altered = cast(dict[str, dict[str, int]], changed[index]["span"])
+                    changed = cast("list[dict[str, object]]", forged["nodes"])
+                    altered = cast("dict[str, dict[str, int]]", changed[index]["span"])
                     altered["begin"]["column"] += 1
                     guest = root / f"span-{index}.malbolge"
                     refused = PROJECT(forged, guest, path)
@@ -265,7 +265,7 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
                         encoding="utf-8",
                     )
                     forged = copy.deepcopy(normalized)
-                    cast(dict[str, object], forged["source"])["sha256"] = (
+                    cast("dict[str, object]", forged["source"])["sha256"] = (
                         hashlib.sha256(alternate.read_bytes()).hexdigest()
                     )
                     guest = root / f"spoof-{index}.malbolge"

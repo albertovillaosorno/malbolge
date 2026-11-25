@@ -176,7 +176,7 @@ class OuterLiveLoopCPipelineTests(unittest.TestCase):
                 encoding="utf-8",
             )
             forged = copy.deepcopy(normalized)
-            record = cast(dict[str, object], forged["source"])
+            record = cast("dict[str, object]", forged["source"])
             record["sha256"] = hashlib.sha256(changed.read_bytes()).hexdigest()
             false_guest = root / "forged.malbolge"
             refused = aliases.SourceLocalAliasCPipelineTests.adapter(

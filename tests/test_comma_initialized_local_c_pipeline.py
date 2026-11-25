@@ -206,7 +206,7 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
             forged = root / "forged.c"
             _ = forged.write_text(modified_source, encoding="utf-8")
             candidate = copy.deepcopy(normalized)
-            source_record = cast(dict[str, object], candidate["source"])
+            source_record = cast("dict[str, object]", candidate["source"])
             source_record["sha256"] = hashlib.sha256(
                 modified_source.encode()
             ).hexdigest()
@@ -288,7 +288,7 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(node=node, field=field, value=value):
                     forged = copy.deepcopy(original)
-                    nodes = cast(list[dict[str, object]], forged["nodes"])
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
                     nodes[node - 1][field] = value
                     target = root / f"forged-{index}.malbolge"
                     # The adapter never publishes an artifact on a false proof.

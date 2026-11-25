@@ -145,20 +145,23 @@ class GuestByteComposedIdentityCPipelineTests(unittest.TestCase):
             path = root / "verified.c"
             _ = path.write_text(source(), encoding="utf-8")
             original = NORMALIZED(path)
-            nodes = cast(list[dict[str, object]], original["nodes"])
+            nodes = cast("list[dict[str, object]]", original["nodes"])
             for index, node in enumerate(nodes):
-                node_span = cast(dict[str, dict[str, int]], node["span"])
+                node_span = cast("dict[str, dict[str, int]]", node["span"])
                 if node_span["begin"]["line"] != 6:
                     continue
                 for field in ("parent", "span"):
                     with self.subTest(node=node["id"], field=field):
                         forged = copy.deepcopy(original)
-                        changed = cast(list[dict[str, object]], forged["nodes"])
+                        changed = cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
                         if field == "parent":
                             changed[index]["parent"] = 2
                         else:
                             extent = cast(
-                                dict[str, dict[str, int]], changed[index]["span"]
+                                "dict[str, dict[str, int]]",
+                                changed[index]["span"],
                             )
                             extent["begin"]["column"] += 1
                         guest = root / f"forged-{field}-{index}.malbolge"
@@ -175,9 +178,9 @@ class GuestByteComposedIdentityCPipelineTests(unittest.TestCase):
                 witness = root / f"altered-{index}.c"
                 _ = witness.write_text(source().replace(old, new), encoding="utf-8")
                 forged = copy.deepcopy(original)
-                cast(dict[str, object], forged["source"])["sha256"] = hashlib.sha256(
-                    witness.read_bytes()
-                ).hexdigest()
+                cast("dict[str, object]", forged["source"])["sha256"] = (
+                    hashlib.sha256(witness.read_bytes()).hexdigest()
+                )
                 guest = root / f"spoof-{index}.malbolge"
                 rejected = PROJECT(forged, guest, witness)
                 self.assertNotEqual(rejected.returncode, 0)
