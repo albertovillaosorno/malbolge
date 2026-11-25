@@ -36,16 +36,33 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+from dataclasses import dataclass
 import errno
 import hashlib
 import json
 import os
+from pathlib import Path
 import shutil
 import stat
 import sys
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Final, Never, Protocol, cast
+from typing import Final
+from typing import Never
+from typing import Protocol
+from typing import cast
+
+if (
+    _composition_root := str(
+        Path(__file__).resolve().parents[2]
+        / "src"
+        / "automation"
+        / "repository"
+        / "composition"
+    )
+) not in sys.path:
+    sys.path.insert(0, _composition_root)
+
+# jig-ignore-next-line: import follows repository-local sys.path setup.
+from scripts.validate import target_profile
 
 _WINDOWS_OS_NAME: Final = "nt"
 _LINUX_PLATFORM: Final = "linux"
@@ -121,18 +138,6 @@ _ORACLE_BYTES: Final = 4
 _ENTRY_SYMBOL: Final = "malbolge_challenge"
 _PROFILE_CANONICALIZATION: Final = "malbolge-profile-v1"
 _PROFILE_PREFIX: Final = f"{_PROFILE_CANONICALIZATION}:sha256:"
-_ROOT: Final = Path(__file__).resolve().parents[2]
-_COMPOSITION_ROOT: Final = (
-    _ROOT / "src" / "automation" / "repository" / "composition"
-)
-if str(_COMPOSITION_ROOT) not in sys.path:
-    sys.path.insert(0, str(_COMPOSITION_ROOT))
-
-# jig-ignore-next-line: import follows repository-local sys.path setup.
-from scripts.validate import (
-    target_profile,  # ruff: ignore[module-import-not-at-top-of-file]
-)
-
 _PROFILE_MANIFEST: Final = target_profile.FINGERPRINT_MANIFEST
 _EXPECTED_ARTIFACTS: Final = frozenset({
     "manifest.json",
@@ -561,10 +566,7 @@ def _pointer_walk_payload(identity: ChallengeIdentity) -> tuple[bytes, bytes]:
         addend = rng.next_u32()
         mask = rng.next_u32()
         lines.extend((
-            (
-                f"    uint32_t *slot{index} = "
-                "&cells[value & UINT32_C(7)];"
-            ),
+            (f"    uint32_t *slot{index} = &cells[value & UINT32_C(7)];"),
             (
                 f"    value = (*slot{index} + value + "
                 f"UINT32_C({addend})) ^ UINT32_C({mask});"
@@ -619,9 +621,7 @@ def _alias_walk_payload(identity: ChallengeIdentity) -> tuple[bytes, bytes]:
             f"    *left{index} = value;",
             f"    *right{index} ^= value;",
         ))
-        value = (
-            (cells[left] + cells[right] + value + addend) & _MASK32
-        ) ^ mask
+        value = ((cells[left] + cells[right] + value + addend) & _MASK32) ^ mask
         cells[left] = value
         cells[right] ^= value
     lines.extend((
@@ -715,9 +715,7 @@ def _sort_reduce_payload(identity: ChallengeIdentity) -> tuple[bytes, bytes]:
     oracle_value = _sort_reduce_oracle(
         items, initial=initial, multiplier=multiplier, addend=addend
     )
-    item_initializer = ", ".join(
-        f"UINT32_C({value})" for value in items
-    )
+    item_initializer = ", ".join(f"UINT32_C({value})" for value in items)
     lines = [
         "#include <stdint.h>",
         "",
@@ -825,7 +823,7 @@ def _graph_reduce_payload(identity: ChallengeIdentity) -> tuple[bytes, bytes]:
 
 def _binary_tree_oracle(leaves: list[int], salts: list[int]) -> int:
     states = [0] * (len(leaves) * 2)
-    states[len(leaves):] = leaves
+    states[len(leaves) :] = leaves
     for parent in range(len(leaves) - 1, 0, -1):
         left = states[parent * 2]
         right = states[(parent * 2) + 1]
@@ -840,12 +838,8 @@ def _binary_tree_payload(identity: ChallengeIdentity) -> tuple[bytes, bytes]:
     leaves = [rng.next_u32() for _index in range(identity.nodes)]
     salts = [0, *(rng.next_u32() for _index in range(identity.nodes - 1))]
     oracle_value = _binary_tree_oracle(leaves, salts)
-    leaf_initializer = ", ".join(
-        f"UINT32_C({value})" for value in leaves
-    )
-    salt_initializer = ", ".join(
-        f"UINT32_C({value})" for value in salts
-    )
+    leaf_initializer = ", ".join(f"UINT32_C({value})" for value in leaves)
+    salt_initializer = ", ".join(f"UINT32_C({value})" for value in salts)
     lines = [
         "#include <stdint.h>",
         "",
@@ -873,17 +867,12 @@ def _binary_tree_payload(identity: ChallengeIdentity) -> tuple[bytes, bytes]:
             "states[(parent * UINT32_C(2)) + UINT32_C(1)];"
         ),
         "        uint32_t salt = salts[parent];",
-        (
-            "        uint32_t shift = "
-            "(salt % UINT32_C(31)) + UINT32_C(1);"
-        ),
+        ("        uint32_t shift = (salt % UINT32_C(31)) + UINT32_C(1);"),
         (
             "        uint32_t rotated = "
             "(right << shift) | (right >> (UINT32_C(32) - shift));"
         ),
-        (
-            "        states[parent] = (left + rotated) ^ salt;"
-        ),
+        ("        states[parent] = (left + rotated) ^ salt;"),
         "    }",
         "    return states[UINT32_C(1)];",
         "}",
@@ -915,9 +904,7 @@ def _grid_accumulate_payload(
         + identity.nodes * identity.nodes * bias
     )
     state = (initial + increment) & _MASK32
-    token_initializer = ", ".join(
-        f"UINT32_C({token})" for token in tokens
-    )
+    token_initializer = ", ".join(f"UINT32_C({token})" for token in tokens)
     lines = [
         "#include <stdint.h>",
         "",
@@ -934,10 +921,7 @@ def _grid_accumulate_payload(
             f"column < UINT32_C({identity.nodes}); "
             "column += UINT32_C(1)) {"
         ),
-        (
-            "            state += tokens[column] + row + "
-            f"UINT32_C({bias});"
-        ),
+        (f"            state += tokens[column] + row + UINT32_C({bias});"),
         "        }",
         "    }",
         "    return state;",
@@ -959,18 +943,14 @@ def _layout_chain_payload(identity: ChallengeIdentity) -> tuple[bytes, bytes]:
     rng = _SplitMix64(identity.seed ^ _LAYOUT_CHAIN_SEED_SALT)
     initial = rng.next_u32()
     steps = [
-        (rng.next_u32(), rng.next_u32())
-        for _index in range(identity.nodes)
+        (rng.next_u32(), rng.next_u32()) for _index in range(identity.nodes)
     ]
     lines = ["#include <stdint.h>", ""]
     value = initial
     for index, (addend, mask) in enumerate(steps):
         lines.extend((
             f"uint32_t malbolge_layout_{index}(uint32_t value) {{",
-            (
-                "    return (value + "
-                f"UINT32_C({addend})) ^ UINT32_C({mask});"
-            ),
+            (f"    return (value + UINT32_C({addend})) ^ UINT32_C({mask});"),
             "}",
             "",
         ))
@@ -1010,9 +990,7 @@ def _nested_state_payload(identity: ChallengeIdentity) -> tuple[bytes, bytes]:
         for lane in range(_NESTED_STATE_LANES):
             state = ((state + token + addends[lane]) & _MASK32) ^ masks[lane]
     token_initializer = ", ".join(f"UINT32_C({token})" for token in tokens)
-    addend_initializer = ", ".join(
-        f"UINT32_C({value})" for value in addends
-    )
+    addend_initializer = ", ".join(f"UINT32_C({value})" for value in addends)
     mask_initializer = ", ".join(f"UINT32_C({value})" for value in masks)
     lines = [
         "#include <stdint.h>",
@@ -1039,10 +1017,7 @@ def _nested_state_payload(identity: ChallengeIdentity) -> tuple[bytes, bytes]:
             f"lane < UINT32_C({_NESTED_STATE_LANES}); "
             "lane += UINT32_C(1)) {"
         ),
-        (
-            "            state = (state + token + addends[lane]) "
-            "^ masks[lane];"
-        ),
+        ("            state = (state + token + addends[lane]) ^ masks[lane];"),
         "        }",
         "    }",
         "    return state;",
@@ -1119,10 +1094,7 @@ def _composed_pipeline_payload(
         "",
         "uint32_t malbolge_pipeline_mix(uint32_t value, uint32_t token) {",
         "    uint32_t rotated = (value << 5) | (value >> 27);",
-        (
-            "    return (rotated ^ token) + "
-            f"UINT32_C({_PIPELINE_MIX_CONSTANT});"
-        ),
+        (f"    return (rotated ^ token) + UINT32_C({_PIPELINE_MIX_CONSTANT});"),
         "}",
         "",
         f"uint32_t {_ENTRY_SYMBOL}(void) {{",
@@ -1324,13 +1296,17 @@ def _manifest_bytes(
         # The manifest is replay authority for the exact generated C source
         # and independent oracle; public JSON adapters may not rewrite it.
         source_text = _SOURCE_JSON_ENCODER(
-            sort_keys=True, separators=(",", ":"),
+            sort_keys=True,
+            separators=(",", ":"),
         ).encode(manifest_object)
         rendered = json.dumps(
             manifest_object, sort_keys=True, separators=(",", ":")
         )
-    except Exception as error:  # noqa: BLE001 - public serializer is untrusted
-        _fail(f"challenge manifest JSON writer failed: {type(error).__name__}", error)
+    except Exception as error:
+        message = (
+            f"challenge manifest JSON writer failed: {type(error).__name__}"
+        )
+        raise ChallengeError(message) from error
     if type(rendered) is not str or rendered != source_text:
         _fail("challenge manifest JSON writer differs from source")
     return f"{source_text}\n".encode()
@@ -1420,9 +1396,8 @@ def _published_artifact_matches(path: Path, expected: bytes) -> bool:
     descriptor = os.open(path, flags)
     try:
         details = os.fstat(descriptor)
-        if (
-            not stat.S_ISREG(details.st_mode)
-            or details.st_size != len(expected)
+        if not stat.S_ISREG(details.st_mode) or details.st_size != len(
+            expected
         ):
             return False
         # The open descriptor, not the earlier pathname precheck, owns the
