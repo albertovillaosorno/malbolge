@@ -336,7 +336,9 @@ _PLAN_EDITS_SLOT = cast(
 )
 
 
-def _stored_semantic_plan(plan: SemanticAuthoringPlan) -> tuple[SemanticEdit, ...]:
+def _stored_semantic_plan(
+    plan: SemanticAuthoringPlan,
+) -> tuple[SemanticEdit, ...]:
     """Read the original immutable edit sequence, not late class getters.
 
     Returns:
@@ -391,9 +393,7 @@ class _LocatedEdit:
 
 # Placement must keep its computed bounds after host callbacks replace class
 # accessors. These slots are private to semantic replay, not public metadata.
-_LOCATED_EDIT_SLOT = cast(
-    "MemberDescriptorType", _LocatedEdit.__dict__["edit"]
-)
+_LOCATED_EDIT_SLOT = cast("MemberDescriptorType", _LocatedEdit.__dict__["edit"])
 _LOCATED_UNIT_START_SLOT = cast(
     "MemberDescriptorType", _LocatedEdit.__dict__["unit_start"]
 )
@@ -603,10 +603,16 @@ _EDIT_RANGE_SLOTS = (
     cast("MemberDescriptorType", _EditRange.__dict__["target_end"]),
 )
 _BUILD_CONTEXT_SLOTS = (
-    cast("MemberDescriptorType", _SemanticBuildContext.__dict__["source_digests"]),
-    cast("MemberDescriptorType", _SemanticBuildContext.__dict__["target_digests"]),
+    cast(
+        "MemberDescriptorType", _SemanticBuildContext.__dict__["source_digests"]
+    ),
+    cast(
+        "MemberDescriptorType", _SemanticBuildContext.__dict__["target_digests"]
+    ),
     cast("MemberDescriptorType", _SemanticBuildContext.__dict__["target"]),
-    cast("MemberDescriptorType", _SemanticBuildContext.__dict__["context_units"]),
+    cast(
+        "MemberDescriptorType", _SemanticBuildContext.__dict__["context_units"]
+    ),
 )
 
 
@@ -615,7 +621,12 @@ _BUILD_CONTEXT_SLOTS = (
 # validated slot-writers rather than mutable post-import class attributes.
 _SEMANTIC_LOCATOR_INIT = cast(
     Callable[
-        [SemanticLocator, tuple[bytes, ...], tuple[bytes, ...], tuple[bytes, ...]],
+        [
+            SemanticLocator,
+            tuple[bytes, ...],
+            tuple[bytes, ...],
+            tuple[bytes, ...],
+        ],
         None,
     ],
     SemanticLocator.__dict__["__init__"],
@@ -649,7 +660,9 @@ def _new_semantic_locator(
     after_digests: tuple[bytes, ...],
 ) -> SemanticLocator:
     locator = _NATIVE_OBJECT_NEW(SemanticLocator)
-    _SEMANTIC_LOCATOR_INIT(locator, source_digests, before_digests, after_digests)
+    _SEMANTIC_LOCATOR_INIT(
+        locator, source_digests, before_digests, after_digests
+    )
     return locator
 
 
@@ -663,7 +676,9 @@ def _new_semantic_edit(
     return edit
 
 
-def _new_semantic_plan(edits: tuple[SemanticEdit, ...]) -> SemanticAuthoringPlan:
+def _new_semantic_plan(
+    edits: tuple[SemanticEdit, ...],
+) -> SemanticAuthoringPlan:
     plan = _NATIVE_OBJECT_NEW(SemanticAuthoringPlan)
     _SEMANTIC_PLAN_INIT(plan, edits)
     return plan
@@ -698,8 +713,14 @@ def _build_context_fields(
     """Read the original semantic authoring context, not replaced getters."""
     source_slot, digests_slot, target_slot, width_slot = _BUILD_CONTEXT_SLOTS
     return (
-        cast("tuple[bytes, ...]", source_slot.__get__(context, _SemanticBuildContext)),
-        cast("tuple[bytes, ...]", digests_slot.__get__(context, _SemanticBuildContext)),
+        cast(
+            "tuple[bytes, ...]",
+            source_slot.__get__(context, _SemanticBuildContext),
+        ),
+        cast(
+            "tuple[bytes, ...]",
+            digests_slot.__get__(context, _SemanticBuildContext),
+        ),
         cast("MappedView", target_slot.__get__(context, _SemanticBuildContext)),
         cast("int", width_slot.__get__(context, _SemanticBuildContext)),
     )
@@ -755,8 +776,7 @@ def _common_prefix_length(context: _MatchContext, region: _Region) -> int:
     length = _ZERO
     while (
         length < limit
-        and source[source_start + length]
-        == target[target_start + length]
+        and source[source_start + length] == target[target_start + length]
     ):
         length += _ONE
     return length
@@ -973,9 +993,7 @@ def _anchored_core_blocks(
             anchor_target,
         )
         blocks.extend(_region_blocks(context, gap))
-        blocks.append(
-            _MatchBlock(anchor_source, anchor_target, width)
-        )
+        blocks.append(_MatchBlock(anchor_source, anchor_target, width))
         previous_source = anchor_source + width
         previous_target = anchor_target + width
     trailing = _Region(
@@ -1040,9 +1058,8 @@ def _edit_ranges(
             )
         source_cursor = source_start + length
         target_cursor = target_start + length
-    if (
-        source_cursor != _NATIVE_LEN(source)
-        or target_cursor != _NATIVE_LEN(target)
+    if source_cursor != _NATIVE_LEN(source) or target_cursor != _NATIVE_LEN(
+        target
     ):
         edits.append(
             _EditRange(
@@ -1059,13 +1076,17 @@ def _semantic_edit(
     context: _SemanticBuildContext,
     edit: _EditRange,
 ) -> SemanticEdit:
-    source_digests, target_digests, target, context_units = _build_context_fields(
-        context
+    source_digests, target_digests, target, context_units = (
+        _build_context_fields(context)
     )
-    source_start, source_end, target_start, target_end = _edit_range_fields(edit)
+    source_start, source_end, target_start, target_end = _edit_range_fields(
+        edit
+    )
     return _new_semantic_edit(
         locator=_locator(
-            source_digests, source_start, source_end,
+            source_digests,
+            source_start,
+            source_end,
             context_units=context_units,
         ),
         replacement=_replacement_bytes(target, target_start, target_end),
@@ -1123,21 +1144,16 @@ def _context_matches(
     source_end = start + _NATIVE_LEN(source)
     before_count = _NATIVE_LEN(before)
     after_count = _NATIVE_LEN(after)
-    fits = (
-        start >= before_count
-        and source_end + after_count <= _NATIVE_LEN(candidate)
+    fits = start >= before_count and source_end + after_count <= _NATIVE_LEN(
+        candidate
     )
-    source_matches = (
-        fits and candidate[start:source_end] == source
-    )
+    source_matches = fits and candidate[start:source_end] == source
     before_matches = (
-        source_matches
-        and candidate[start - before_count : start] == before
+        source_matches and candidate[start - before_count : start] == before
     )
     return _NATIVE_BOOL(
         before_matches
-        and candidate[source_end : source_end + after_count]
-        == after
+        and candidate[source_end : source_end + after_count] == after
     )
 
 
@@ -1229,9 +1245,7 @@ def _locate_edits(
             )
         )
     ordered = _NATIVE_TUPLE(
-        _NATIVE_SORTED(
-            located, key=lambda item: _located_edit_fields(item)[3:]
-        )
+        _NATIVE_SORTED(located, key=lambda item: _located_edit_fields(item)[3:])
     )
     _require_nonoverlapping_edits(ordered)
     return ordered
@@ -1263,9 +1277,7 @@ def _apply_raw_edits(raw: bytes, edits: tuple[_LocatedEdit, ...]) -> bytes:
     for item in _NATIVE_REVERSED(edits):
         edit, _, _, raw_start, raw_end = _located_edit_fields(item)
         output = (
-            output[:raw_start]
-            + read_semantic_edit(edit)[1]
-            + output[raw_end:]
+            output[:raw_start] + read_semantic_edit(edit)[1] + output[raw_end:]
         )
     return output
 

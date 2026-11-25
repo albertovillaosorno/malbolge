@@ -177,7 +177,8 @@ _ANCHOR_OFFSET_SLOT = cast(
     "MemberDescriptorType", StableAnchor.__dict__["offset"]
 )
 _ANCHOR_INIT = cast(
-    "Callable[[StableAnchor, bytes, int], None]", StableAnchor.__dict__["__init__"]
+    "Callable[[StableAnchor, bytes, int], None]",
+    StableAnchor.__dict__["__init__"],
 )
 
 
@@ -439,7 +440,9 @@ def anchor_coverage(
         try:
             _STABLE_ANCHOR_VALIDATOR(anchor)
         except _NATIVE_ATTRIBUTE_ERROR as error:
-            message = "anchor coverage input has incomplete native anchor metadata"
+            message = (
+                "anchor coverage input has incomplete native anchor metadata"
+            )
             raise _NATIVE_FINGERPRINT_POLICY_ERROR(message) from error
     reference_digests = {_anchor_fields(anchor)[0] for anchor in reference}
     candidate_digests = {_anchor_fields(anchor)[0] for anchor in candidate}

@@ -60,14 +60,20 @@ _STRUCTURAL_POLICY = AnchorPolicy(window_bytes=16, selection_modulus=8)
 _ANCHOR_POLICY = AnchorPolicy(window_bytes=32, selection_modulus=64)
 # Avoid mutable helper dependencies within ntpath.isreserved/splitdrive.
 _WINDOWS_DRIVE_SEPARATOR = ":"
-_WINDOWS_RESERVED_CHARACTERS = frozenset(
-    chr(value) for value in range(32)
-) | frozenset("*?<>/\\:|") | frozenset((chr(34),))
-_WINDOWS_RESERVED_DEVICES = frozenset(
-    ("CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$")
-) | frozenset(
-    f"{prefix}{digit}" for prefix in ("COM", "LPT")
-    for digit in "123456789¹²³"
+_WINDOWS_RESERVED_CHARACTERS = (
+    frozenset(chr(value) for value in range(32))
+    | frozenset("*?<>/\\:|")
+    | frozenset((chr(34),))
+)
+_WINDOWS_RESERVED_DEVICES = frozenset((
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "CONIN$",
+    "CONOUT$",
+)) | frozenset(
+    f"{prefix}{digit}" for prefix in ("COM", "LPT") for digit in "123456789¹²³"
 )
 _NATIVE_FSUM = math.fsum
 _NATIVE_ISFINITE = math.isfinite
@@ -120,10 +126,10 @@ class AdmissionError(RuntimeError):
 
 
 def _has_windows_drive(value: str) -> bool:
-    return (
-        value[1:2] == _WINDOWS_DRIVE_SEPARATOR
-        or value.startswith(("//", "\\\\"))
-    )
+    return value[1:2] == _WINDOWS_DRIVE_SEPARATOR or value.startswith((
+        "//",
+        "\\\\",
+    ))
 
 
 def _is_windows_reserved_component(component: str) -> bool:
@@ -235,7 +241,8 @@ def _identity_fields(file: IdentityFile) -> tuple[str, bytes]:
     return (
         cast("str", _IDENTITY_PATH_SLOT.__get__(file, _NATIVE_IDENTITY_FILE)),
         cast(
-            "bytes", _IDENTITY_CANONICAL_SLOT.__get__(file, _NATIVE_IDENTITY_FILE)
+            "bytes",
+            _IDENTITY_CANONICAL_SLOT.__get__(file, _NATIVE_IDENTITY_FILE),
         ),
     )
 
@@ -344,8 +351,8 @@ class AdmissionPolicy:
             AdmissionPolicyError: A threshold or evidence count is invalid.
 
         """
-        source, coverage, files, per_file, structural, anchors = (
-            _policy_fields(self)
+        source, coverage, files, per_file, structural, anchors = _policy_fields(
+            self
         )
         _validate_fraction("minimum_source_similarity", source)
         _validate_fraction("minimum_anchor_coverage", coverage)
@@ -414,10 +421,21 @@ def _policy_fields(
     policy: AdmissionPolicy,
 ) -> tuple[float, float, int, int, AnchorPolicy, AnchorPolicy]:
     return (
-        cast("float", _POLICY_SOURCE_SLOT.__get__(policy, _NATIVE_ADMISSION_POLICY)),
-        cast("float", _POLICY_COVERAGE_SLOT.__get__(policy, _NATIVE_ADMISSION_POLICY)),
-        cast("int", _POLICY_FILES_SLOT.__get__(policy, _NATIVE_ADMISSION_POLICY)),
-        cast("int", _POLICY_PER_FILE_SLOT.__get__(policy, _NATIVE_ADMISSION_POLICY)),
+        cast(
+            "float",
+            _POLICY_SOURCE_SLOT.__get__(policy, _NATIVE_ADMISSION_POLICY),
+        ),
+        cast(
+            "float",
+            _POLICY_COVERAGE_SLOT.__get__(policy, _NATIVE_ADMISSION_POLICY),
+        ),
+        cast(
+            "int", _POLICY_FILES_SLOT.__get__(policy, _NATIVE_ADMISSION_POLICY)
+        ),
+        cast(
+            "int",
+            _POLICY_PER_FILE_SLOT.__get__(policy, _NATIVE_ADMISSION_POLICY),
+        ),
         cast(
             "AnchorPolicy",
             _POLICY_STRUCTURAL_SLOT.__get__(policy, _NATIVE_ADMISSION_POLICY),
@@ -547,7 +565,8 @@ def _require_file_evidence_tuple(
         raise _NATIVE_ADMISSION_POLICY_ERROR(message)
     items = cast("tuple[object, ...]", value)
     if _NATIVE_ANY(
-        _NATIVE_TYPE(item) is not _NATIVE_FILE_ADMISSION_EVIDENCE for item in items
+        _NATIVE_TYPE(item) is not _NATIVE_FILE_ADMISSION_EVIDENCE
+        for item in items
     ):
         message = "tree admission files must use exact immutable records"
         raise _NATIVE_ADMISSION_POLICY_ERROR(message)
@@ -644,7 +663,9 @@ def _validate_policy_bound_evidence(
     reasons = _require_reason_tuple(
         cast(
             "object",
-            _TREE_REASONS_SLOT.__get__(evidence, _NATIVE_TREE_ADMISSION_EVIDENCE),
+            _TREE_REASONS_SLOT.__get__(
+                evidence, _NATIVE_TREE_ADMISSION_EVIDENCE
+            ),
         )
     )
     _require_valid_admission_policy(policy)
@@ -741,7 +762,9 @@ def _file_evidence_fields(
     return (
         cast(
             "str",
-            _FILE_EVIDENCE_PATH_SLOT.__get__(receipt, _NATIVE_FILE_ADMISSION_EVIDENCE),
+            _FILE_EVIDENCE_PATH_SLOT.__get__(
+                receipt, _NATIVE_FILE_ADMISSION_EVIDENCE
+            ),
         ),
         cast(
             "float",
@@ -827,7 +850,9 @@ class TreeAdmissionEvidence:
         except _NATIVE_ATTRIBUTE_ERROR as error:
             message = "tree admission evidence has incomplete native metadata"
             raise _NATIVE_ADMISSION_POLICY_ERROR(message) from error
-        return not _TREE_REASONS_SLOT.__get__(self, _NATIVE_TREE_ADMISSION_EVIDENCE)
+        return not _TREE_REASONS_SLOT.__get__(
+            self, _NATIVE_TREE_ADMISSION_EVIDENCE
+        )
 
 
 # Dataclass construction must not dispatch through a late class hook.
@@ -973,9 +998,7 @@ def _file_evidence(
     reference_anchors = stable_anchors(reference_bytes, anchor_policy)
     candidate_anchors = stable_anchors(candidate_bytes, anchor_policy)
     coverage = anchor_coverage(reference_anchors, candidate_anchors)
-    total = cast(
-        "int", _COVERAGE_TOTAL_SLOT.__get__(coverage, AnchorCoverage)
-    )
+    total = cast("int", _COVERAGE_TOTAL_SLOT.__get__(coverage, AnchorCoverage))
     matched = cast(
         "int", _COVERAGE_MATCHED_SLOT.__get__(coverage, AnchorCoverage)
     )
@@ -1033,13 +1056,27 @@ _AGGREGATE_SATISFIED_SLOT = cast(
 )
 
 
-def _aggregate_fields(aggregate: _AggregateEvidence) -> tuple[float, float, int, int]:
+def _aggregate_fields(
+    aggregate: _AggregateEvidence,
+) -> tuple[float, float, int, int]:
     """Read original score storage without replaceable class getters."""
     return (
-        cast("float", _AGGREGATE_SOURCE_SLOT.__get__(aggregate, _AggregateEvidence)),
-        cast("float", _AGGREGATE_ANCHOR_SLOT.__get__(aggregate, _AggregateEvidence)),
-        cast("int", _AGGREGATE_ELIGIBLE_SLOT.__get__(aggregate, _AggregateEvidence)),
-        cast("int", _AGGREGATE_SATISFIED_SLOT.__get__(aggregate, _AggregateEvidence)),
+        cast(
+            "float",
+            _AGGREGATE_SOURCE_SLOT.__get__(aggregate, _AggregateEvidence),
+        ),
+        cast(
+            "float",
+            _AGGREGATE_ANCHOR_SLOT.__get__(aggregate, _AggregateEvidence),
+        ),
+        cast(
+            "int",
+            _AGGREGATE_ELIGIBLE_SLOT.__get__(aggregate, _AggregateEvidence),
+        ),
+        cast(
+            "int",
+            _AGGREGATE_SATISFIED_SLOT.__get__(aggregate, _AggregateEvidence),
+        ),
     )
 
 
@@ -1058,7 +1095,8 @@ _NATIVE_ADMISSION_ERROR = AdmissionError
 # replaced class allocation or initializer hooks. Keep public class construction
 # unchanged while using the captured native allocation/validation path here.
 _IDENTITY_FILE_INIT = cast(
-    "Callable[[IdentityFile, str, bytes], None]", IdentityFile.__dict__["__init__"]
+    "Callable[[IdentityFile, str, bytes], None]",
+    IdentityFile.__dict__["__init__"],
 )
 _IDENTITY_TREE_INIT = cast(
     "Callable[[IdentityTree, tuple[IdentityFile, ...]], None]",
@@ -1129,7 +1167,11 @@ def _new_aggregate_evidence(
 ) -> _AggregateEvidence:
     record = _NATIVE_OBJECT_NEW(_AggregateEvidence)
     _AGGREGATE_INIT(
-        record, source_similarity, anchor_average, eligible_files, satisfied_files
+        record,
+        source_similarity,
+        anchor_average,
+        eligible_files,
+        satisfied_files,
     )
     return record
 

@@ -169,7 +169,9 @@ _PATH_STRING_DEPENDENCIES: Final = (
 _NATIVE_PATH_STRING_HOOKS: Final = tuple(
     (
         cls,
-        tuple((name, cls.__dict__.get(name)) for name in _PATH_STRING_DEPENDENCIES),
+        tuple(
+            (name, cls.__dict__.get(name)) for name in _PATH_STRING_DEPENDENCIES
+        ),
     )
     for cls in _NATIVE_PATH_TYPE.__mro__
     if issubclass(cls, PurePath)
@@ -339,7 +341,9 @@ def _validate_commit(commit: object) -> None:
     if _NATIVE_TYPE(commit) is not _NATIVE_STR or not _is_lower_hex(
         commit, _COMMIT_HEX_LENGTH
     ):
-        message = "source pin commit must be 40 lowercase hexadecimal characters"
+        message = (
+            "source pin commit must be 40 lowercase hexadecimal characters"
+        )
         raise _NATIVE_SOURCE_PIN_ERROR(message)
 
 
@@ -430,12 +434,8 @@ def _new_source_evidence(count: int, digest: str) -> SourcePinEvidence:
 
 def _source_evidence_fields(evidence: SourcePinEvidence) -> tuple[int, str]:
     return (
-        cast(
-            "int", _EVIDENCE_COUNT_SLOT.__get__(evidence, SourcePinEvidence)
-        ),
-        cast(
-            "str", _EVIDENCE_DIGEST_SLOT.__get__(evidence, SourcePinEvidence)
-        ),
+        cast("int", _EVIDENCE_COUNT_SLOT.__get__(evidence, SourcePinEvidence)),
+        cast("str", _EVIDENCE_DIGEST_SLOT.__get__(evidence, SourcePinEvidence)),
     )
 
 
@@ -470,7 +470,9 @@ def _validate_relative_path(relative_path: object) -> str:
             reserved_windows_component(component)
             for component in relative_path.split("/")
         )
-        or _NATIVE_ANY(part in {"", _DOT, _PARENT} for part in relative_path.split("/"))
+        or _NATIVE_ANY(
+            part in {"", _DOT, _PARENT} for part in relative_path.split("/")
+        )
     )
     if unsafe:
         message = f"unsafe pinned source path: {relative_path!r}"
@@ -518,7 +520,11 @@ def _source_mode(path: Path, relative: str) -> int | None:
         receipt = _NATIVE_PATH_LSTAT(path)
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         return None
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         detail = _host_error_detail(error)
         message = f"pinned source status failed for {relative}: {detail}"
         raise _NATIVE_SOURCE_PIN_ERROR(message) from error
@@ -528,7 +534,11 @@ def _source_mode(path: Path, relative: str) -> int | None:
     mode = receipt.st_mode
     try:
         is_link = S_ISLNK(mode) or _NATIVE_PATH_IS_JUNCTION(path)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         detail = _host_error_detail(error)
         message = f"pinned source status failed for {relative}: {detail}"
         raise _NATIVE_SOURCE_PIN_ERROR(message) from error
@@ -595,7 +605,11 @@ def _directory_paths(selected: Path) -> tuple[Path, ...]:
                         pending.append(child)
         except _NATIVE_SOURCE_PIN_ERROR:
             raise
-        except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+        except (
+            _NATIVE_OS_ERROR,
+            _NATIVE_VALUE_ERROR,
+            _NATIVE_RUNTIME_ERROR,
+        ) as error:
             _raise_source_walk_error(error)
     # Sort by guarded portable labels, never mutable Path.__lt__ dispatch.
     return _NATIVE_TUPLE(
@@ -617,7 +631,9 @@ def _directory_files(root: Path, selected: Path) -> tuple[Path, ...]:
             files.append(path)
             continue
         if not S_ISDIR(mode):
-            message = f"special entry is not accepted in pinned source: {relative}"
+            message = (
+                f"special entry is not accepted in pinned source: {relative}"
+            )
             raise _NATIVE_SOURCE_PIN_ERROR(message)
     return _NATIVE_TUPLE(files)
 
@@ -638,7 +654,9 @@ def _pinned_files(root: Path, roots: tuple[str, ...]) -> tuple[Path, ...]:
         message = "pinned source roots overlap"
         raise _NATIVE_SOURCE_PIN_ERROR(message)
     return _NATIVE_TUPLE(
-        _NATIVE_SORTED(files, key=lambda path: _native_relative_label(path, root))
+        _NATIVE_SORTED(
+            files, key=lambda path: _native_relative_label(path, root)
+        )
     )
 
 
@@ -715,7 +733,11 @@ def _resolved_source_root(root: Path) -> Path:
     _require_native_root_resolver()
     try:
         resolved = _NATIVE_PATH_RESOLVE(root, strict=True)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         detail = _host_error_detail(error)
         message = f"pinned source root resolution failed: {root}: {detail}"
         raise _NATIVE_SOURCE_PIN_ERROR(message) from error
@@ -777,7 +799,9 @@ def _pinned_file_receipt(path: Path, relative: str) -> tuple[int, ...]:
     )
 
 
-def source_snapshot_evidence(root: Path, roots: tuple[str, ...]) -> SourcePinEvidence:
+def source_snapshot_evidence(
+    root: Path, roots: tuple[str, ...]
+) -> SourcePinEvidence:
     """Hash selected source roots by normalized path and exact file bytes.
 
     Returns:
@@ -807,7 +831,9 @@ def source_snapshot_evidence(root: Path, roots: tuple[str, ...]) -> SourcePinEvi
     for path, before in _NATIVE_ZIP(files, receipts, strict=True):
         relative_text = _native_relative_label(path, resolved_root)
         if _pinned_file_receipt(path, relative_text) != before:
-            message = f"pinned source file changed during snapshot: {relative_text}"
+            message = (
+                f"pinned source file changed during snapshot: {relative_text}"
+            )
             raise _NATIVE_SOURCE_PIN_ERROR(message)
     return _new_source_evidence(
         count=_NATIVE_LEN(files),

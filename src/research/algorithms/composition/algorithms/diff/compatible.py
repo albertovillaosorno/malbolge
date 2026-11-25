@@ -51,7 +51,11 @@ from types import MemberDescriptorType, SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
 # jig-ignore-next-line: canonical Ruff import grouping requires one statement
-from algorithms.diff.admission import AdmissionPolicy, IdentityTree, evaluate_admission
+from algorithms.diff.admission import (
+    AdmissionPolicy,
+    IdentityTree,
+    evaluate_admission,
+)
 from algorithms.diff.behavior import BehaviorEvidence
 from algorithms.diff.exact import (
     ExactTreeError,
@@ -185,7 +189,10 @@ _RESOLVER_HOOK_NAMES = (
 _NATIVE_RESOLVER_HOOKS = tuple(
     (
         path_class,
-        tuple((name, path_class.__dict__.get(name)) for name in _RESOLVER_HOOK_NAMES),
+        tuple(
+            (name, path_class.__dict__.get(name))
+            for name in _RESOLVER_HOOK_NAMES
+        ),
     )
     for path_class in _NATIVE_PATH_TYPE.__mro__
     if issubclass(path_class, PurePath)
@@ -327,25 +334,25 @@ class CompatibleCorrectionBinding:
             CompatiblePlanError: Correction metadata is malformed.
 
         """
-        output_path = _CORRECTION_PATH_SLOT.__get__(self, CompatibleCorrectionBinding)
-        edit_index = _CORRECTION_INDEX_SLOT.__get__(self, CompatibleCorrectionBinding)
-        correction_id = _CORRECTION_ID_SLOT.__get__(self, CompatibleCorrectionBinding)
+        output_path = _CORRECTION_PATH_SLOT.__get__(
+            self, CompatibleCorrectionBinding
+        )
+        edit_index = _CORRECTION_INDEX_SLOT.__get__(
+            self, CompatibleCorrectionBinding
+        )
+        correction_id = _CORRECTION_ID_SLOT.__get__(
+            self, CompatibleCorrectionBinding
+        )
         if _NATIVE_TYPE(output_path) is not _NATIVE_STR:
             message = (
                 "compatible correction path must use the exact string type"
             )
             raise _NATIVE_COMPATIBLE_PLAN_ERROR(message)
         _ = _validate_relative_path(output_path)
-        if (
-            _NATIVE_TYPE(edit_index) is not _NATIVE_INT
-            or edit_index < 0
-        ):
+        if _NATIVE_TYPE(edit_index) is not _NATIVE_INT or edit_index < 0:
             message = "compatible correction edit index must be non-negative"
             raise _NATIVE_COMPATIBLE_PLAN_ERROR(message)
-        if (
-            _NATIVE_TYPE(correction_id) is not _NATIVE_STR
-            or not correction_id
-        ):
+        if _NATIVE_TYPE(correction_id) is not _NATIVE_STR or not correction_id:
             message = "compatible correction ID must be a non-empty string"
             raise _NATIVE_COMPATIBLE_PLAN_ERROR(message)
 
@@ -362,7 +369,8 @@ _CORRECTION_INDEX_SLOT = cast(
     "MemberDescriptorType", CompatibleCorrectionBinding.__dict__["edit_index"]
 )
 _CORRECTION_ID_SLOT = cast(
-    "MemberDescriptorType", CompatibleCorrectionBinding.__dict__["correction_id"]
+    "MemberDescriptorType",
+    CompatibleCorrectionBinding.__dict__["correction_id"],
 )
 
 
@@ -407,7 +415,10 @@ class CompatibleInstruction:
         _INSTRUCTION_VALIDATOR(
             cast(
                 "CompatibleInstruction",
-                cast("object", _pinned_validation_view(self, CompatibleInstruction)),
+                cast(
+                    "object",
+                    _pinned_validation_view(self, CompatibleInstruction),
+                ),
             )
         )
 
@@ -451,7 +462,10 @@ class CompatibleBuildRequest:
         _BUILD_REQUEST_VALIDATOR(
             cast(
                 "CompatibleBuildRequest",
-                cast("object", _pinned_validation_view(self, CompatibleBuildRequest)),
+                cast(
+                    "object",
+                    _pinned_validation_view(self, CompatibleBuildRequest),
+                ),
             )
         )
 
@@ -495,7 +509,10 @@ class CompatibleAuthoringPlan:
         _AUTHORING_PLAN_VALIDATOR(
             cast(
                 "CompatibleAuthoringPlan",
-                cast("object", _pinned_validation_view(self, CompatibleAuthoringPlan)),
+                cast(
+                    "object",
+                    _pinned_validation_view(self, CompatibleAuthoringPlan),
+                ),
             )
         )
 
@@ -598,15 +615,15 @@ _COMPATIBLE_RECORD_SLOT_MAP = {
 }
 
 
-def _pinned_validation_view(record: object, record_type: type) -> SimpleNamespace:
+def _pinned_validation_view(
+    record: object, record_type: type
+) -> SimpleNamespace:
     """Read native slots, rejecting uninitialized records at admission."""
     try:
-        return SimpleNamespace(
-            **{
-                name: descriptor.__get__(record, record_type)
-                for name, descriptor in _COMPATIBLE_RECORD_SLOTS[record_type]
-            }
-        )
+        return SimpleNamespace(**{
+            name: descriptor.__get__(record, record_type)
+            for name, descriptor in _COMPATIBLE_RECORD_SLOTS[record_type]
+        })
     except _NATIVE_ATTRIBUTE_ERROR as error:
         message = "compatible native record is missing required fields"
         raise _NATIVE_COMPATIBLE_PLAN_ERROR(message) from error
@@ -645,7 +662,9 @@ class _MaterializeContext:
         corrections_to_skip: frozenset[str],
     ) -> None:
         """Keep admitted materialization inputs in original native slots."""
-        _MATERIALIZE_CONTEXT_SLOTS["candidate_root"].__set__(self, candidate_root)
+        _MATERIALIZE_CONTEXT_SLOTS["candidate_root"].__set__(
+            self, candidate_root
+        )
         _MATERIALIZE_CONTEXT_SLOTS["mapper"].__set__(self, mapper)
         _MATERIALIZE_CONTEXT_SLOTS["corrections_to_apply"].__set__(
             self, corrections_to_apply
@@ -753,7 +772,11 @@ def _new_materialize_context(
 ) -> _MaterializeContext:
     context = _NATIVE_OBJECT_NEW(_MaterializeContext)
     _MATERIALIZE_CONTEXT_INIT(
-        context, candidate_root, mapper, corrections_to_apply, corrections_to_skip
+        context,
+        candidate_root,
+        mapper,
+        corrections_to_apply,
+        corrections_to_skip,
     )
     return context
 
@@ -792,7 +815,9 @@ def _materialize_candidate_root(context: _MaterializeContext) -> Path:
 def _materialize_mapper(context: _MaterializeContext) -> Mapper:
     return cast(
         "Mapper",
-        _MATERIALIZE_CONTEXT_SLOTS["mapper"].__get__(context, _MaterializeContext),
+        _MATERIALIZE_CONTEXT_SLOTS["mapper"].__get__(
+            context, _MaterializeContext
+        ),
     )
 
 
@@ -828,7 +853,9 @@ def _resolve_request_root(path: Path, context: str) -> Path:
     try:
         resolved = _trusted_resolve(path)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_compatible_error_detail(error)
         message = f"compatible {context} root resolution failed: {detail}"
@@ -1083,7 +1110,8 @@ def _validate_plan_records(plan: CompatibleAuthoringPlan) -> None:  # ruff: igno
 def _validate_plan_topology(plan: CompatibleAuthoringPlan) -> None:
     target_paths = _NATIVE_TUPLE(record.path for record in plan.target.files)
     instruction_paths = _NATIVE_TUPLE(
-        _original_instruction_view(item).output_path for item in plan.instructions
+        _original_instruction_view(item).output_path
+        for item in plan.instructions
     )
     if instruction_paths != target_paths:
         message = "compatible plan instructions must exactly cover target paths"
@@ -1123,7 +1151,10 @@ def _validate_exact_plan_binding(
         message = "compatible exact gate does not match plan target evidence"
         raise _NATIVE_COMPATIBLE_PLAN_ERROR(message)
     output, _, expected, source, _, _ = _exact_instruction_fields(exact)
-    if output != instruction.output_path or expected != _file_fields(target_record)[1]:
+    if (
+        output != instruction.output_path
+        or expected != _file_fields(target_record)[1]
+    ):
         message = "compatible exact gate does not match plan target evidence"
         raise _NATIVE_COMPATIBLE_PLAN_ERROR(message)
     if source is not None and source != instruction.source_path:
@@ -1191,7 +1222,9 @@ def _validate_correction_bindings(
             _CORRECTION_VALIDATOR(item)
         admitted = _NATIVE_TUPLE(
             _original_correction_view(item)
-            for item in cast("tuple[CompatibleCorrectionBinding, ...]", bindings)
+            for item in cast(
+                "tuple[CompatibleCorrectionBinding, ...]", bindings
+            )
         )
     except _NATIVE_ATTRIBUTE_ERROR as error:
         message = "compatible correction binding is missing native fields"
@@ -1333,7 +1366,9 @@ def _is_linked_ancestor(path: Path, status: os.stat_result) -> bool:
             return True
         junction = _NATIVE_IS_JUNCTION(path)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_compatible_error_detail(error)
         message = f"ancestor inspection failed: {path}: {detail}"
@@ -1368,7 +1403,9 @@ def _safe_path(root: Path, relative_path: str) -> Path:
         resolved_path = _trusted_resolve(path)
         resolved_root = _trusted_resolve(root)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_compatible_error_detail(error)
         message = (
@@ -1390,7 +1427,9 @@ def _path_status(path: Path, context: str) -> os.stat_result | None:
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         return None
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_compatible_error_detail(error)
         message = f"{context} status failed: {path}: {detail}"
@@ -1447,10 +1486,14 @@ def _native_make_compatible_directory(
         _NATIVE_OS_MKDIR(_NATIVE_PATH_STRING(path))
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         parent = _NATIVE_PATH_PARENT(path)
-        if not parents or _NATIVE_PATH_STRING(parent) == _NATIVE_PATH_STRING(path):
+        if not parents or _NATIVE_PATH_STRING(parent) == _NATIVE_PATH_STRING(
+            path
+        ):
             raise
         _native_make_compatible_directory(parent, parents=True, exist_ok=True)
-        _native_make_compatible_directory(path, parents=False, exist_ok=exist_ok)
+        _native_make_compatible_directory(
+            path, parents=False, exist_ok=exist_ok
+        )
     except _NATIVE_FILE_EXISTS_ERROR:
         if not exist_ok:
             raise
@@ -1470,7 +1513,9 @@ def _write_compatible_bytes(path: Path, data: bytes, context: str) -> None:
         )
         written = _NATIVE_WRITE_COMPATIBLE_BYTES(path, data)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_compatible_error_detail(error)
         message = f"{context} write failed: {path}: {detail}"
@@ -1488,9 +1533,13 @@ def _make_compatible_directory(
     exist_ok: bool,
 ) -> None:
     try:
-        _native_make_compatible_directory(path, parents=parents, exist_ok=exist_ok)
+        _native_make_compatible_directory(
+            path, parents=parents, exist_ok=exist_ok
+        )
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_compatible_error_detail(error)
         message = f"{context} creation failed: {path}: {detail}"
@@ -1621,7 +1670,10 @@ def _original_instruction_view(
 ) -> CompatibleInstruction:
     return cast(
         "CompatibleInstruction",
-        cast("object", _pinned_validation_view(instruction, CompatibleInstruction)),
+        cast(
+            "object",
+            _pinned_validation_view(instruction, CompatibleInstruction),
+        ),
     )
 
 
@@ -1647,7 +1699,9 @@ def _original_correction_view(
     )
 
 
-def _admitted_plan_view(plan: CompatibleAuthoringPlan) -> CompatibleAuthoringPlan:
+def _admitted_plan_view(
+    plan: CompatibleAuthoringPlan,
+) -> CompatibleAuthoringPlan:
     """Freeze the admitted plan and instruction slots for one replay."""
     view = _pinned_validation_view(plan, CompatibleAuthoringPlan)
     original_instructions = cast(
@@ -1668,7 +1722,9 @@ def _admitted_plan_view(plan: CompatibleAuthoringPlan) -> CompatibleAuthoringPla
     view.instructions = _NATIVE_TUPLE(
         cast(
             "CompatibleInstruction",
-            cast("object", _pinned_validation_view(item, CompatibleInstruction)),
+            cast(
+                "object", _pinned_validation_view(item, CompatibleInstruction)
+            ),
         )
         for item in original_instructions
     )
@@ -1730,7 +1786,9 @@ def build_compatible_plan(
     # Consumer mappers run during instruction construction and can replace
     # ExactAuthoringPlan class getters. Keep the admitted original snapshots
     # and instructions for both drift checks and returned plan provenance.
-    planned_source, planned_target, planned_instructions, _ = _plan_fields(exact)
+    planned_source, planned_target, planned_instructions, _ = _plan_fields(
+        exact
+    )
     context = _new_build_context(
         request=request,
         exact=exact,
@@ -1813,7 +1871,9 @@ def _candidate_bytes(
     if instruction.source_path is None:
         message = "compatible instruction lost candidate source path"
         raise _NATIVE_COMPATIBLE_PLAN_ERROR(message)
-    return _tree_bytes(_materialize_candidate_root(context), instruction.source_path)
+    return _tree_bytes(
+        _materialize_candidate_root(context), instruction.source_path
+    )
 
 
 def _materialize_copy(
@@ -2168,7 +2228,9 @@ def _cleanup_compatible_staging(path: Path) -> str | None:
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         return None
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         return _safe_compatible_error_detail(error)
     return None
@@ -2186,7 +2248,9 @@ def _publish_compatible_output(staging: Path, destination: Path) -> None:
     try:
         publish_directory_no_replace(staging, destination)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_compatible_error_detail(error)
         message = f"compatible output publication failed: {detail}"

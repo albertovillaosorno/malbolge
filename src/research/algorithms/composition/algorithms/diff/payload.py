@@ -167,7 +167,8 @@ def _payload_fields(payload: AuthenticatedPayload) -> tuple[bytes, bytes]:
 
 
 def _new_authenticated_payload(
-    ciphertext: bytes, tag: bytes,
+    ciphertext: bytes,
+    tag: bytes,
 ) -> AuthenticatedPayload:
     """Bind computed AEAD bytes to original record allocation and validation.
 
@@ -197,7 +198,8 @@ def _rotate_left(value: int, amount: int) -> int:
 
 
 def _quarter_round(
-    state: list[int], indexes: tuple[int, int, int, int],
+    state: list[int],
+    indexes: tuple[int, int, int, int],
 ) -> None:
     a, b, c, d = indexes
     state[a] = (state[a] + state[b]) & _WORD_MASK
@@ -306,16 +308,14 @@ def _mac_data(aad: bytes, ciphertext: bytes) -> bytes:
     if _NATIVE_LEN(aad) > maximum or _NATIVE_LEN(ciphertext) > maximum:
         message = "ChaCha20-Poly1305 length exceeds 64-bit AEAD encoding"
         raise _NATIVE_PAYLOAD_CRYPTO_ERROR(message)
-    return b"".join(
-        (
-            aad,
-            _pad16(aad),
-            ciphertext,
-            _pad16(ciphertext),
-            _NATIVE_LEN(aad).to_bytes(8, byteorder="little"),
-            _NATIVE_LEN(ciphertext).to_bytes(8, byteorder="little"),
-        )
-    )
+    return b"".join((
+        aad,
+        _pad16(aad),
+        ciphertext,
+        _pad16(ciphertext),
+        _NATIVE_LEN(aad).to_bytes(8, byteorder="little"),
+        _NATIVE_LEN(ciphertext).to_bytes(8, byteorder="little"),
+    ))
 
 
 def chacha20_poly1305_encrypt(

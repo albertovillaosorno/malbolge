@@ -209,7 +209,9 @@ _PATH_HOOK_NAMES = (
 _NATIVE_PATH_HOOKS = _NATIVE_TUPLE(
     (
         cls,
-        _NATIVE_TUPLE((name, cls.__dict__.get(name)) for name in _PATH_HOOK_NAMES),
+        _NATIVE_TUPLE(
+            (name, cls.__dict__.get(name)) for name in _PATH_HOOK_NAMES
+        ),
     )
     for cls in _NATIVE_PATH_TYPE.__mro__
     if issubclass(cls, PurePath)
@@ -219,50 +221,48 @@ _NATIVE_PATH_HOOKS = _NATIVE_TUPLE(
 def _require_native_path_hooks(*, direct_file_read: bool = False) -> None:
     """Guard resolution hooks without restricting descriptor-bound file reads."""
     if (
-        (
-            not direct_file_read
-            and (
-                os.fspath is not _NATIVE_OS_FSPATH
-                or os.path is not _NATIVE_OS_PATH_MODULE
-                or os.path.realpath is not _NATIVE_OS_REALPATH
-                or os.path.splitroot is not _NATIVE_OS_SPLITROOT
-                or os.path.splitdrive is not _NATIVE_OS_SPLITDRIVE
-                or os.path.join is not _NATIVE_OS_PATH_JOIN
-                or os.path.sep is not _NATIVE_OS_PATH_SEP
-                or os.path.altsep is not _NATIVE_OS_PATH_ALTSEP
-                or builtins.isinstance is not _NATIVE_ISINSTANCE
-                or builtins.bytes is not _NATIVE_BYTES
-                or builtins.len is not _NATIVE_LEN
-                or builtins.str is not _NATIVE_STR
-                or builtins.tuple is not _NATIVE_TUPLE
-                or os.lstat is not _NATIVE_OS_LSTAT
-                or os.readlink is not _NATIVE_OS_READLINK
-                or os.getcwd is not _NATIVE_OS_GETCWD
-                or stat.S_ISLNK is not _NATIVE_STAT_ISLNK
-                or stat.S_ISDIR is not _NATIVE_STAT_ISDIR
-                or stat.S_ISREG is not _NATIVE_STAT_ISREG
-                or sys.audit is not _NATIVE_SYS_AUDIT
-                or builtins.reversed is not _NATIVE_REVERSED
-                or (
-                    os.__dict__["_walk_symlinks_as_files"]
-                    is not _NATIVE_OS_WALK_LINKS_SENTINEL
-                )
+        not direct_file_read
+        and (
+            os.fspath is not _NATIVE_OS_FSPATH
+            or os.path is not _NATIVE_OS_PATH_MODULE
+            or os.path.realpath is not _NATIVE_OS_REALPATH
+            or os.path.splitroot is not _NATIVE_OS_SPLITROOT
+            or os.path.splitdrive is not _NATIVE_OS_SPLITDRIVE
+            or os.path.join is not _NATIVE_OS_PATH_JOIN
+            or os.path.sep is not _NATIVE_OS_PATH_SEP
+            or os.path.altsep is not _NATIVE_OS_PATH_ALTSEP
+            or builtins.isinstance is not _NATIVE_ISINSTANCE
+            or builtins.bytes is not _NATIVE_BYTES
+            or builtins.len is not _NATIVE_LEN
+            or builtins.str is not _NATIVE_STR
+            or builtins.tuple is not _NATIVE_TUPLE
+            or os.lstat is not _NATIVE_OS_LSTAT
+            or os.readlink is not _NATIVE_OS_READLINK
+            or os.getcwd is not _NATIVE_OS_GETCWD
+            or stat.S_ISLNK is not _NATIVE_STAT_ISLNK
+            or stat.S_ISDIR is not _NATIVE_STAT_ISDIR
+            or stat.S_ISREG is not _NATIVE_STAT_ISREG
+            or sys.audit is not _NATIVE_SYS_AUDIT
+            or builtins.reversed is not _NATIVE_REVERSED
+            or (
+                os.__dict__["_walk_symlinks_as_files"]
+                is not _NATIVE_OS_WALK_LINKS_SENTINEL
             )
         )
-        or _NATIVE_ANY(
-            cls.__dict__.get(name) is not original
-            for cls, hooks in _NATIVE_PATH_HOOKS
-            for name, original in hooks
-            if not direct_file_read
-            or name not in {
-                "__new__",
-                "__init__",
-                "with_segments",
-                "__truediv__",
-                "as_posix",
-                "_from_parsed_string",
-            }
-        )
+    ) or _NATIVE_ANY(
+        cls.__dict__.get(name) is not original
+        for cls, hooks in _NATIVE_PATH_HOOKS
+        for name, original in hooks
+        if not direct_file_read
+        or name
+        not in {
+            "__new__",
+            "__init__",
+            "with_segments",
+            "__truediv__",
+            "as_posix",
+            "_from_parsed_string",
+        }
     ):
         message = "exact filesystem path hooks changed"
         raise _NATIVE_EXACT_TREE_ERROR(message)
@@ -666,7 +666,11 @@ def _walk_tree(
         yield from _NATIVE_PATH_WALK(root, on_error=_raise_tree_walk_error)
     except _NATIVE_EXACT_TREE_ERROR:
         raise
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         _raise_tree_walk_error(error)
 
 
@@ -736,7 +740,11 @@ def _entry_mode(path: Path, context: str) -> int | None:
         receipt = _NATIVE_PATH_LSTAT(path)
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         return None
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         message = f"{context} status failed: {_safe_host_error_detail(error)}"
         raise _NATIVE_EXACT_TREE_ERROR(message) from error
     _ = _require_native_status(receipt, context)
@@ -748,7 +756,11 @@ def _is_redirect(path: Path, mode: int) -> bool:
         if _NATIVE_STAT_ISLNK(mode):
             return True
         is_junction = _NATIVE_PATH_IS_JUNCTION(path)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         detail = _safe_host_error_detail(error)
         message = f"tree redirect status failed: {path}: {detail}"
         raise _NATIVE_EXACT_TREE_ERROR(message) from error
@@ -862,7 +874,10 @@ def _safe_host_error_detail(error: BaseException) -> str:
             and _NATIVE_TYPE(arguments[0]) is _NATIVE_STR
         ):
             return arguments[0]
-        if _NATIVE_TYPE(error) is _NATIVE_OS_ERROR and _NATIVE_LEN(arguments) > 1:
+        if (
+            _NATIVE_TYPE(error) is _NATIVE_OS_ERROR
+            and _NATIVE_LEN(arguments) > 1
+        ):
             reason = arguments[1]
             if _NATIVE_TYPE(reason) is _NATIVE_STR:
                 return reason
@@ -881,7 +896,11 @@ def _verify_closed_source(
     # Finalizers may change or replace the named file after the last fstat.
     try:
         final = _NATIVE_PATH_LSTAT(path)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         message = f"{context} status failed after descriptor close: {path}"
         raise _NATIVE_EXACT_TREE_ERROR(message) from error
     final = _require_native_status(final, context)
@@ -959,7 +978,11 @@ def read_exact_regular_file(path: Path, context: str) -> bytes:
         return _read_bound_file(path, context)
     except _NATIVE_EXACT_TREE_ERROR:
         raise
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         detail = _safe_host_error_detail(error)
         message = f"{context} read failed: {path}: {detail}"
         failure = _NATIVE_EXACT_TREE_ERROR(message)
@@ -1037,7 +1060,11 @@ def _resolved_tree_root(root: Path) -> Path:
         raise _NATIVE_EXACT_TREE_ERROR(message)
     try:
         resolved = _NATIVE_PATH_RESOLVE(root, strict=True)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         detail = _safe_host_error_detail(error)
         message = f"tree root resolution failed: {root}: {detail}"
         raise _NATIVE_EXACT_TREE_ERROR(message) from error
@@ -1061,7 +1088,9 @@ def snapshot_tree(root: Path) -> TreeSnapshot:
         if (record := _record_file(resolved_root, path)) is not None
     )
     return _new_tree_snapshot(
-        files=_NATIVE_TUPLE(_NATIVE_SORTED(records, key=lambda record: _file_fields(record)[0]))
+        files=_NATIVE_TUPLE(
+            _NATIVE_SORTED(records, key=lambda record: _file_fields(record)[0])
+        )
     )
 
 
@@ -1083,7 +1112,9 @@ def snapshot_tree_excluding(
         if (record := _record_file(resolved_root, path)) is not None
     )
     return _new_tree_snapshot(
-        files=_NATIVE_TUPLE(_NATIVE_SORTED(records, key=lambda record: _file_fields(record)[0]))
+        files=_NATIVE_TUPLE(
+            _NATIVE_SORTED(records, key=lambda record: _file_fields(record)[0])
+        )
     )
 
 
@@ -1233,7 +1264,8 @@ def _build_patch_segments(
 
 def _contains_source_slice(segments: tuple[ExactSegment, ...]) -> bool:
     return _NATIVE_ANY(
-        _NATIVE_ISINSTANCE(segment, _NATIVE_SOURCE_SLICE) for segment in segments
+        _NATIVE_ISINSTANCE(segment, _NATIVE_SOURCE_SLICE)
+        for segment in segments
     )
 
 
@@ -1323,7 +1355,8 @@ def build_exact_plan(
         source_root=source_root,
         oracle_root=oracle_root,
         source_by_path={
-            _file_fields(record)[0]: record for record in _snapshot_files(source)
+            _file_fields(record)[0]: record
+            for record in _snapshot_files(source)
         },
         source_by_content=_source_paths_by_content(source),
     )
@@ -1366,7 +1399,11 @@ def _safe_tree_path(root: Path, relative_path: str) -> Path:
         resolved_root = _require_native_resolved_path(
             _NATIVE_PATH_RESOLVE(root), "tree root"
         )
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         message = (
             "tree path resolution failed: "
             f"{relative_path!r}: {_safe_host_error_detail(error)}"
@@ -1400,7 +1437,9 @@ def _instruction_bytes(
     source_root: Path,
     instruction: ExactInstruction,
 ) -> bytes:
-    _, kind, _, source_path, literal, segments = _instruction_fields(instruction)
+    _, kind, _, source_path, literal, segments = _instruction_fields(
+        instruction
+    )
     if kind is _NATIVE_EXACT_INSTRUCTION_KIND.LITERAL_ORACLE:
         if literal is None:
             message = "literal-oracle instruction lost its literal bytes"
@@ -1427,14 +1466,18 @@ def _native_write_output_bytes(path: Path, data: bytes) -> int:
 _NATIVE_WRITE_OUTPUT_BYTES = _native_write_output_bytes
 
 
-def _native_make_output_directory(path: Path, *, parents: bool, exist_ok: bool) -> None:
+def _native_make_output_directory(
+    path: Path, *, parents: bool, exist_ok: bool
+) -> None:
     """Create output directories without later class or os.mkdir hooks."""
     _require_native_path_hooks()
     try:
         _NATIVE_OS_MKDIR(_NATIVE_PATH_STRING(path))
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         parent = _NATIVE_PATH_PARENT(path)
-        if not parents or _NATIVE_PATH_STRING(parent) == _NATIVE_PATH_STRING(path):
+        if not parents or _NATIVE_PATH_STRING(parent) == _NATIVE_PATH_STRING(
+            path
+        ):
             raise
         _native_make_output_directory(parent, parents=True, exist_ok=True)
         _native_make_output_directory(path, parents=False, exist_ok=exist_ok)
@@ -1442,7 +1485,11 @@ def _native_make_output_directory(path: Path, *, parents: bool, exist_ok: bool) 
         if not exist_ok:
             raise
         mode = _entry_mode(path, "output directory")
-        if mode is None or not _NATIVE_STAT_ISDIR(mode) or _is_redirect(path, mode):
+        if (
+            mode is None
+            or not _NATIVE_STAT_ISDIR(mode)
+            or _is_redirect(path, mode)
+        ):
             raise
 
 
@@ -1452,7 +1499,11 @@ def _write_output_file(path: Path, data: bytes, context: str) -> None:
             _NATIVE_PATH_PARENT(path), parents=True, exist_ok=True
         )
         written = _NATIVE_WRITE_OUTPUT_BYTES(path, data)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         message = f"{context} write failed: {path}: " + _safe_host_error_detail(
             error
         )
@@ -1471,7 +1522,11 @@ def _make_output_directory(
 ) -> None:
     try:
         _native_make_output_directory(path, parents=parents, exist_ok=exist_ok)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         detail = _safe_host_error_detail(error)
         message = f"{context} creation failed: {path}: {detail}"
         raise _NATIVE_EXACT_TREE_ERROR(message) from error
@@ -1486,8 +1541,7 @@ def _write_instruction(
     output_label, _, digest, _, _, _ = _instruction_fields(instruction)
     if _sha256(data) != digest:
         message = (
-            "instruction bytes do not match expected hash for "
-            f"{output_label}"
+            f"instruction bytes do not match expected hash for {output_label}"
         )
         raise _NATIVE_EXACT_TREE_ERROR(message)
     output_path = _safe_tree_path(staging_root, output_label)
@@ -1507,7 +1561,9 @@ def _prepare_staging(output_root: Path) -> Path:
         message = f"output root already exists: {output_root}"
         raise _NATIVE_EXACT_TREE_ERROR(message)
     staging_name = f".{_NATIVE_PATH_NAME(output_root)}{_STAGING_SUFFIX}"
-    staging_root = _NATIVE_PATH_JOINPATH(_NATIVE_PATH_PARENT(output_root), staging_name)
+    staging_root = _NATIVE_PATH_JOINPATH(
+        _NATIVE_PATH_PARENT(output_root), staging_name
+    )
     if _entry_mode(staging_root, "staging root") is not None:
         message = f"staging root already exists: {staging_root}"
         raise _NATIVE_EXACT_TREE_ERROR(message)
@@ -1632,7 +1688,11 @@ def _resolved_output_root(output_root: Path) -> Path:
         raise _NATIVE_EXACT_TREE_ERROR(message)
     try:
         resolved = _NATIVE_PATH_RESOLVE(output_root)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         message = (
             "output root resolution failed: "
             f"{output_root}: {_safe_host_error_detail(error)}"
@@ -1646,7 +1706,11 @@ def _cleanup_exact_staging(path: Path) -> str | None:
         _NATIVE_RMTREE(path)
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         return None
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         return _safe_host_error_detail(error)
     return None
 
@@ -1691,7 +1755,9 @@ def materialize_exact_plan(
     try:
         _EXACT_PLAN_VALIDATOR(plan)
     except _NATIVE_ATTRIBUTE_ERROR as error:
-        message = "exact materialization received an incomplete native authoring plan"
+        message = (
+            "exact materialization received an incomplete native authoring plan"
+        )
         raise _NATIVE_TREE_MODEL_ERROR(message) from error
     resolved_source = _resolved_tree_root(source_root)
     resolved_output = _resolved_output_root(output_root)

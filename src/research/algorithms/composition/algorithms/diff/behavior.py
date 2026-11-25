@@ -87,6 +87,7 @@ class BugState(StrEnum):
     FIXED = "fixed"
     UNKNOWN = "unknown"
 
+
 _NATIVE_BUG_STATE_TYPE = BugState
 
 
@@ -142,6 +143,7 @@ class IdentityProbe:
             "identity probe digest",
         )
 
+
 _NATIVE_IDENTITY_PROBE_TYPE = IdentityProbe
 
 
@@ -179,6 +181,7 @@ class CompatibilityProbe:
         _ = _require_identifier(
             _probe_identifier(self), "compatibility probe ID"
         )
+
 
 _NATIVE_COMPATIBILITY_PROBE_TYPE = CompatibilityProbe
 
@@ -224,6 +227,7 @@ class BugProbe:
             ),
             "bug correction ID",
         )
+
 
 _NATIVE_BUG_PROBE_TYPE = BugProbe
 
@@ -363,6 +367,7 @@ class BehaviorProfile:
         )
         _validate_correction_ids(bugs)
 
+
 _NATIVE_BEHAVIOR_PROFILE_TYPE = BehaviorProfile
 
 
@@ -438,6 +443,7 @@ class IdentityObservation:
         if digest is not None:
             _ = _require_digest(digest, "identity observation digest")
 
+
 _NATIVE_IDENTITY_OBSERVATION_TYPE = IdentityObservation
 
 
@@ -498,6 +504,7 @@ class CompatibilityObservation:
             message = "compatibility observation must be bool or None"
             raise _NATIVE_BEHAVIOR_POLICY_ERROR(message)
 
+
 _NATIVE_COMPATIBILITY_OBSERVATION_TYPE = CompatibilityObservation
 
 
@@ -555,6 +562,7 @@ class BugObservation:
             message = "bug observation state must use the exact BugState type"
             raise _NATIVE_BEHAVIOR_POLICY_ERROR(message)
 
+
 _NATIVE_BUG_OBSERVATION_TYPE = BugObservation
 
 
@@ -582,9 +590,8 @@ def _probe_identifier(
     kind = _NATIVE_TYPE(probe)
     if kind is _NATIVE_IDENTITY_PROBE_TYPE:
         return cast(
-            "str", _IDENTITY_PROBE_ID_SLOT.__get__(
-                probe, _NATIVE_IDENTITY_PROBE_TYPE
-            )
+            "str",
+            _IDENTITY_PROBE_ID_SLOT.__get__(probe, _NATIVE_IDENTITY_PROBE_TYPE),
         )
     if kind is _NATIVE_COMPATIBILITY_PROBE_TYPE:
         return cast(
@@ -610,21 +617,24 @@ def _observation_identifier(
     kind = _NATIVE_TYPE(observation)
     if kind is _NATIVE_IDENTITY_OBSERVATION_TYPE:
         return cast(
-            "str", _IDENTITY_OBSERVATION_ID_SLOT.__get__(
+            "str",
+            _IDENTITY_OBSERVATION_ID_SLOT.__get__(
                 observation, _NATIVE_IDENTITY_OBSERVATION_TYPE
-            )
+            ),
         )
     if kind is _NATIVE_COMPATIBILITY_OBSERVATION_TYPE:
         return cast(
-            "str", _COMPATIBILITY_OBSERVATION_ID_SLOT.__get__(
+            "str",
+            _COMPATIBILITY_OBSERVATION_ID_SLOT.__get__(
                 observation, _NATIVE_COMPATIBILITY_OBSERVATION_TYPE
-            )
+            ),
         )
     if kind is _NATIVE_BUG_OBSERVATION_TYPE:
         return cast(
-            "str", _BUG_OBSERVATION_ID_SLOT.__get__(
+            "str",
+            _BUG_OBSERVATION_ID_SLOT.__get__(
                 observation, _NATIVE_BUG_OBSERVATION_TYPE
-            )
+            ),
         )
     message = (
         "behavior observation identifier requires exact observation record"
@@ -698,6 +708,7 @@ class BehaviorObservations:
         _require_observation_tuple(
             bugs, _NATIVE_BUG_OBSERVATION_TYPE, "bug observations"
         )
+
 
 _NATIVE_BEHAVIOR_OBSERVATIONS_TYPE = BehaviorObservations
 
@@ -810,9 +821,10 @@ def _validate_behavior_evidence(evidence: BehaviorEvidence) -> None:
         raise _NATIVE_BEHAVIOR_POLICY_ERROR(message)
     _ = _require_string_tuple(
         cast(
-            "object", _BEHAVIOR_REASONS_SLOT.__get__(
+            "object",
+            _BEHAVIOR_REASONS_SLOT.__get__(
                 evidence, _NATIVE_BEHAVIOR_EVIDENCE_TYPE
-            )
+            ),
         ),
         "behavior evidence reasons",
     )
@@ -882,6 +894,7 @@ class BehaviorEvidence:
         return not _BEHAVIOR_REASONS_SLOT.__get__(
             self, _NATIVE_BEHAVIOR_EVIDENCE_TYPE
         )
+
 
 _NATIVE_BEHAVIOR_EVIDENCE_TYPE = BehaviorEvidence
 
@@ -1076,9 +1089,10 @@ def _identity_evidence(
             )
             continue
         matched += digest == cast(
-            "bytes", _IDENTITY_PROBE_DIGEST_SLOT.__get__(
+            "bytes",
+            _IDENTITY_PROBE_DIGEST_SLOT.__get__(
                 probe, _NATIVE_IDENTITY_PROBE_TYPE
-            )
+            ),
         )
     return matched, _NATIVE_TUPLE(reasons)
 
@@ -1102,9 +1116,12 @@ def _compatibility_reasons(
         ):
             message = "internal compatibility observation type mismatch"
             raise _NATIVE_BEHAVIOR_POLICY_ERROR(message)
-        if _COMPATIBILITY_OBSERVATION_VALUE_SLOT.__get__(
-            observation, _NATIVE_COMPATIBILITY_OBSERVATION_TYPE
-        ) is not True:
+        if (
+            _COMPATIBILITY_OBSERVATION_VALUE_SLOT.__get__(
+                observation, _NATIVE_COMPATIBILITY_OBSERVATION_TYPE
+            )
+            is not True
+        ):
             reasons.append(
                 f"compatibility probe failed: {_probe_identifier(probe)}"
             )

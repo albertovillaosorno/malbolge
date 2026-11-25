@@ -108,11 +108,19 @@ _NATIVE_IMPORT_MODULE = importlib.util.module_from_spec
 _NATIVE_SOURCE_LOADER_EXEC = importlib.machinery.SourceFileLoader.exec_module
 _NATIVE_SOURCE_LOADER_GET_CODE = importlib.machinery.SourceFileLoader.get_code
 _NATIVE_SOURCE_LOADER_GET_DATA = importlib.machinery.SourceFileLoader.get_data
-_NATIVE_SOURCE_LOADER_GET_FILENAME = importlib.machinery.SourceFileLoader.get_filename
-_NATIVE_SOURCE_LOADER_SOURCE_TO_CODE = importlib.machinery.SourceFileLoader.source_to_code
+_NATIVE_SOURCE_LOADER_GET_FILENAME = (
+    importlib.machinery.SourceFileLoader.get_filename
+)
+_NATIVE_SOURCE_LOADER_SOURCE_TO_CODE = (
+    importlib.machinery.SourceFileLoader.source_to_code
+)
 _NATIVE_SOURCE_LOADER_INIT = importlib.machinery.SourceFileLoader.__init__
-_NATIVE_SOURCE_LOADER_CREATE_MODULE = importlib.machinery.SourceFileLoader.create_module
-_NATIVE_SOURCE_LOADER_PATH_STATS = importlib.machinery.SourceFileLoader.path_stats
+_NATIVE_SOURCE_LOADER_CREATE_MODULE = (
+    importlib.machinery.SourceFileLoader.create_module
+)
+_NATIVE_SOURCE_LOADER_PATH_STATS = (
+    importlib.machinery.SourceFileLoader.path_stats
+)
 # The native spec factory still resolves private loader globals at runtime.
 # Replacing them can execute an untrusted allocator before hook validation.
 _NATIVE_BOOTSTRAP_SOURCE_LOADER = bootstrap_external.SourceFileLoader
@@ -269,9 +277,7 @@ class DiffDomain:
             self, build_compatible_correction_bindings
         )
         _DOMAIN_PROGRAMS_SLOT.__set__(self, build_behavior_programs)
-        _DOMAIN_CONTEXT_SLOT.__set__(
-            self, build_behavior_probe_context
-        )
+        _DOMAIN_CONTEXT_SLOT.__set__(self, build_behavior_probe_context)
         _DIFF_DOMAIN_VALIDATOR(self)
 
     def __post_init__(self) -> None:
@@ -311,7 +317,8 @@ _DOMAIN_MAPPING_SLOT = cast(
     "MemberDescriptorType", DiffDomain.__dict__["map_compatible_file"]
 )
 _DOMAIN_CORRECTIONS_SLOT = cast(
-    "MemberDescriptorType", DiffDomain.__dict__["build_compatible_correction_bindings"]
+    "MemberDescriptorType",
+    DiffDomain.__dict__["build_compatible_correction_bindings"],
 )
 _DOMAIN_PROGRAMS_SLOT = cast(
     "MemberDescriptorType", DiffDomain.__dict__["build_behavior_programs"]
@@ -348,7 +355,11 @@ def _require_module_path_without_nul(path: Path) -> None:
 def _module_is_junction(path: Path) -> bool:
     try:
         verdict = _NATIVE_PATH_IS_JUNCTION(path)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         message = (
             "diff domain module junction status failed: "
             f"{_NATIVE_PATH_STRING(path)!r}"
@@ -385,7 +396,11 @@ def _reject_linked_module_ancestors(path: Path) -> None:
     ):
         try:
             receipt = _NATIVE_PATH_LSTAT(current)
-        except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+        except (
+            _NATIVE_OS_ERROR,
+            _NATIVE_VALUE_ERROR,
+            _NATIVE_RUNTIME_ERROR,
+        ) as error:
             message = (
                 "diff domain module parent status failed: "
                 f"{_NATIVE_PATH_STRING(current)!r}"
@@ -415,7 +430,11 @@ def _resolved_native_module_path(
     """
     try:
         resolved = _NATIVE_PATH_RESOLVE(path, strict=True)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         message = f"diff domain module resolution failed: {_NATIVE_PATH_STRING(path)!r}"
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message) from error
     if _NATIVE_TYPE(resolved) is not _NATIVE_PATH_TYPE:
@@ -433,7 +452,11 @@ def _resolved_native_module_path(
         resolved_status = _require_native_module_status(
             _NATIVE_PATH_LSTAT(resolved), "resolved module"
         )
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         message = "diff domain module resolution status failed"
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message) from error
     if (
@@ -456,8 +479,14 @@ def _regular_module_path(path: Path) -> Path:
             f"{_NATIVE_PATH_STRING(path)}"
         )
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message) from error
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
-        message = f"diff domain module status failed: {_NATIVE_PATH_STRING(path)!r}"
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
+        message = (
+            f"diff domain module status failed: {_NATIVE_PATH_STRING(path)!r}"
+        )
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message) from error
     receipt = _require_native_module_status(receipt, "module")
     if (
@@ -500,10 +529,13 @@ def _prepare_module(
         importlib.util.spec_from_file_location is not _NATIVE_IMPORT_SPEC
         or importlib.util.module_from_spec is not _NATIVE_IMPORT_MODULE
     ):
-        message = "diff domain import preparation failed: native import hooks changed"
+        message = (
+            "diff domain import preparation failed: native import hooks changed"
+        )
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message)
     if (
-        bootstrap_external.SourceFileLoader is not _NATIVE_BOOTSTRAP_SOURCE_LOADER
+        bootstrap_external.SourceFileLoader
+        is not _NATIVE_BOOTSTRAP_SOURCE_LOADER
         or _NATIVE_GETATTR(bootstrap_external, "_get_supported_file_loaders")
         is not _NATIVE_BOOTSTRAP_SUPPORTED_LOADERS
         or importlib.machinery.SourceFileLoader.__new__
@@ -541,7 +573,9 @@ def _prepare_module(
         )
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message) from error
     if spec is None or loader is None:
-        message = f"cannot load diff domain module: {_NATIVE_PATH_STRING(resolved)}"
+        message = (
+            f"cannot load diff domain module: {_NATIVE_PATH_STRING(resolved)}"
+        )
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message)
     try:
         module = _NATIVE_IMPORT_MODULE(spec)

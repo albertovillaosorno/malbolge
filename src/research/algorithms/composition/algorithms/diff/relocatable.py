@@ -474,16 +474,13 @@ def _validate_relocatable_paths(instruction: RelocatableInstruction) -> None:
 
 
 def _validate_relocatable_payload(instruction: RelocatableInstruction) -> None:
-    _, _, copy_candidate_file, literal, segments = (
-        _instruction_fields(instruction)
+    _, _, copy_candidate_file, literal, segments = _instruction_fields(
+        instruction
     )
     if _NATIVE_TYPE(copy_candidate_file) is not _NATIVE_BOOL:
         message = "relocatable copy flag must use the exact boolean type"
         raise _NATIVE_RELOCATION_ERROR(message)
-    if (
-        literal is not None
-        and _NATIVE_TYPE(literal) is not _NATIVE_BYTES
-    ):
+    if literal is not None and _NATIVE_TYPE(literal) is not _NATIVE_BYTES:
         message = "relocatable literal must use exact bytes or None"
         raise _NATIVE_RELOCATION_ERROR(message)
     if _NATIVE_TYPE(segments) is not _NATIVE_TUPLE:
@@ -511,7 +508,11 @@ def _require_valid_segments(segments: tuple[RelocatableSegment, ...]) -> None:
                 _SOURCE_RANGE_VALIDATOR(segment)
             else:
                 _ORACLE_LITERAL_VALIDATOR(cast("OracleLiteral", segment))
-    except (_NATIVE_ATTRIBUTE_ERROR, _NATIVE_RELOCATION_ERROR, _NATIVE_TREE_MODEL_ERROR) as error:
+    except (
+        _NATIVE_ATTRIBUTE_ERROR,
+        _NATIVE_RELOCATION_ERROR,
+        _NATIVE_TREE_MODEL_ERROR,
+    ) as error:
         message = "relocatable instruction contains invalid native segment"
         raise _NATIVE_RELOCATION_ERROR(message) from error
 
@@ -752,7 +753,12 @@ def _new_relocatable_instruction(
 ) -> RelocatableInstruction:
     instruction = _NATIVE_OBJECT_NEW(RelocatableInstruction)
     _RELOCATABLE_INSTRUCTION_INIT(
-        instruction, output_path, source_path, copy_candidate_file, literal, segments
+        instruction,
+        output_path,
+        source_path,
+        copy_candidate_file,
+        literal,
+        segments,
     )
     return instruction
 
@@ -769,8 +775,7 @@ def _lexical_ancestors(path: str) -> tuple[str, ...]:
     """Find canonical file ancestors without mutable pathlib class hooks."""
     parts = path.split("/")
     return _NATIVE_TUPLE(
-        "/".join(parts[:end])
-        for end in _NATIVE_RANGE(_ONE, _NATIVE_LEN(parts))
+        "/".join(parts[:end]) for end in _NATIVE_RANGE(_ONE, _NATIVE_LEN(parts))
     )
 
 
@@ -962,7 +967,9 @@ def _path_status(path: Path, context: str) -> os.stat_result | None:
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         return None
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _host_error_detail(error)
         message = f"{context} status failed: {path}: {detail}"
@@ -1019,10 +1026,14 @@ def _native_make_relocatable_directory(
         _NATIVE_OS_MKDIR(_NATIVE_PATH_STRING(path))
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         parent = _NATIVE_PATH_PARENT(path)
-        if not parents or _NATIVE_PATH_STRING(parent) == _NATIVE_PATH_STRING(path):
+        if not parents or _NATIVE_PATH_STRING(parent) == _NATIVE_PATH_STRING(
+            path
+        ):
             raise
         _native_make_relocatable_directory(parent, parents=True, exist_ok=True)
-        _native_make_relocatable_directory(path, parents=False, exist_ok=exist_ok)
+        _native_make_relocatable_directory(
+            path, parents=False, exist_ok=exist_ok
+        )
     except _NATIVE_FILE_EXISTS_ERROR:
         if not exist_ok:
             raise
@@ -1038,7 +1049,9 @@ def _write_relocatable_bytes(path: Path, data: bytes, context: str) -> None:
         )
         written = _NATIVE_WRITE_RELOCATABLE_BYTES(path, data)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _host_error_detail(error)
         message = f"{context} write failed: {path}: {detail}"
@@ -1060,7 +1073,9 @@ def _make_relocatable_directory(
             path, parents=parents, exist_ok=exist_ok
         )
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _host_error_detail(error)
         message = f"{context} creation failed: {path}: {detail}"
@@ -1126,7 +1141,11 @@ def build_relocatable_plan(
         raise _NATIVE_RELOCATION_ERROR(message)
     try:
         _EXACT_PLAN_VALIDATOR(exact_plan)
-    except (_NATIVE_ATTRIBUTE_ERROR, _NATIVE_TREE_MODEL_ERROR, _NATIVE_TYPE_ERROR) as error:
+    except (
+        _NATIVE_ATTRIBUTE_ERROR,
+        _NATIVE_TREE_MODEL_ERROR,
+        _NATIVE_TYPE_ERROR,
+    ) as error:
         message = "relocatable exact plan has invalid native metadata"
         raise _NATIVE_RELOCATION_ERROR(message) from error
     _require_exact_source_snapshot(source_root, exact_plan)
@@ -1169,7 +1188,9 @@ def _is_linked_ancestor(path: Path, status: os.stat_result) -> bool:
         symlink = _NATIVE_IS_SYMLINK(status.st_mode)
         junction = _NATIVE_IS_JUNCTION(path) if not symlink else False
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _host_error_detail(error)
         message = f"ancestor inspection failed: {path}: {detail}"
@@ -1203,7 +1224,9 @@ def _safe_path(root: Path, relative_path: str) -> Path:
         resolved_path = _trusted_resolve(path)
         resolved_root = _trusted_resolve(root)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _host_error_detail(error)
         message = (
@@ -1236,8 +1259,7 @@ def _window_index(
         digest = _sha256(data[offset : offset + window_bytes])
         mutable.setdefault(digest, []).append(offset)
     return {
-        digest: _NATIVE_TUPLE(offsets)
-        for digest, offsets in mutable.items()
+        digest: _NATIVE_TUPLE(offsets) for digest, offsets in mutable.items()
     }
 
 
@@ -1331,7 +1353,9 @@ def _cleanup_relocatable_staging(path: Path) -> str | None:
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         return None
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         return _host_error_detail(error)
     return None
@@ -1349,7 +1373,9 @@ def _publish_relocatable_output(staging: Path, destination: Path) -> None:
     try:
         publish_directory_no_replace(staging, destination)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _host_error_detail(error)
         message = f"relocatable output publication failed: {detail}"
@@ -1369,7 +1395,9 @@ def _require_external_output_root(
         candidate = _trusted_resolve(candidate_root)
         output = _trusted_resolve(output_root)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _host_error_detail(error)
         message = f"relocatable root resolution failed: {detail}"

@@ -192,7 +192,9 @@ _PATH_CACHE_HOOK_NAMES = (
 _NATIVE_PATH_CACHE_HOOKS = tuple(
     (
         cls,
-        tuple((name, cls.__dict__.get(name)) for name in _PATH_CACHE_HOOK_NAMES),
+        tuple(
+            (name, cls.__dict__.get(name)) for name in _PATH_CACHE_HOOK_NAMES
+        ),
     )
     for cls in _NATIVE_PLATFORM_PATH_TYPE.__mro__
     if issubclass(cls, PurePath)
@@ -202,7 +204,11 @@ _NATIVE_PATH_CACHE_HOOKS = tuple(
 # Resolve and command argv need additional dispatch hooks that admission
 # intentionally tolerates until execution (for example a late Path.__str__).
 _RESOLVER_HOOK_NAMES = (
-    "__str__", "with_segments", "joinpath", "parents", "__eq__"
+    "__str__",
+    "with_segments",
+    "joinpath",
+    "parents",
+    "__eq__",
 )
 _NATIVE_RESOLVER_HOOKS = tuple(
     (
@@ -215,14 +221,26 @@ _NATIVE_RESOLVER_HOOKS = tuple(
 # Path.parents descriptor. Pin its class alias and inherited dispatch chain.
 _NATIVE_PATH_PARENTS_TYPE = _NATIVE_TYPE(Path().parents)
 _PARENT_SEQUENCE_HOOK_NAMES = (
-    "__new__", "__init__", "__getattribute__", "__setattr__",
-    "__contains__", "__iter__", "__getitem__", "__len__",
-    "_path", "_drv", "_root", "_tail",
+    "__new__",
+    "__init__",
+    "__getattribute__",
+    "__setattr__",
+    "__contains__",
+    "__iter__",
+    "__getitem__",
+    "__len__",
+    "_path",
+    "_drv",
+    "_root",
+    "_tail",
 )
 _NATIVE_PARENT_SEQUENCE_HOOKS = tuple(
     (
         cls,
-        tuple((name, cls.__dict__.get(name)) for name in _PARENT_SEQUENCE_HOOK_NAMES),
+        tuple(
+            (name, cls.__dict__.get(name))
+            for name in _PARENT_SEQUENCE_HOOK_NAMES
+        ),
     )
     for cls in _NATIVE_PATH_PARENTS_TYPE.__mro__
     if cls is not object
@@ -251,13 +269,12 @@ def _native_resolver_hooks_changed() -> bool:
 
 
 def _native_parent_hooks_changed() -> bool:
-    return (
-        pathlib.__dict__.get("_PathParents") is not _NATIVE_PATH_PARENTS_TYPE
-        or _NATIVE_ANY(
-            cls.__dict__.get(name) is not original
-            for cls, hooks in _NATIVE_PARENT_SEQUENCE_HOOKS
-            for name, original in hooks
-        )
+    return pathlib.__dict__.get(
+        "_PathParents"
+    ) is not _NATIVE_PATH_PARENTS_TYPE or _NATIVE_ANY(
+        cls.__dict__.get(name) is not original
+        for cls, hooks in _NATIVE_PARENT_SEQUENCE_HOOKS
+        for name, original in hooks
     )
 
 
@@ -336,7 +353,9 @@ class PathArgument:
     ) -> None:
         """Admit portable probe evidence with the original validator."""
         _PROBE_RECORD_SLOTS[PathArgument]["root"].__set__(self, root)
-        _PROBE_RECORD_SLOTS[PathArgument]["relative_path"].__set__(self, relative_path)
+        _PROBE_RECORD_SLOTS[PathArgument]["relative_path"].__set__(
+            self, relative_path
+        )
         _PATH_ARGUMENT_VALIDATOR(self)
 
     def __post_init__(self) -> None:
@@ -402,6 +421,7 @@ _TOOL_EXECUTABLE_VALIDATOR = cast(
     "Callable[[ToolExecutable], None]", ToolExecutable.__dict__["__post_init__"]
 )
 
+
 @dataclass(frozen=True, slots=True, init=False)
 class RootedExecutable:
     """Executable artifact produced or stored beneath an authorized root."""
@@ -431,7 +451,8 @@ class RootedExecutable:
 # Generated dataclass init methods consult mutable class post-init hooks.
 # Bind the original constructor validator before consumer code can replace it.
 _ROOTED_EXECUTABLE_VALIDATOR = cast(
-    "Callable[[RootedExecutable], None]", RootedExecutable.__dict__["__post_init__"]
+    "Callable[[RootedExecutable], None]",
+    RootedExecutable.__dict__["__post_init__"],
 )
 
 ProbeExecutable = ToolExecutable | RootedExecutable
@@ -511,16 +532,20 @@ def _validate_command_limits(command: ProbeCommand) -> None:
         ("max_stderr_bytes", "probe stderr limit", False),
     ):
         _validate_command_integer(
-            _probe_field(command, ProbeCommand, field_name), context, positive=positive
+            _probe_field(command, ProbeCommand, field_name),
+            context,
+            positive=positive,
         )
-    if _NATIVE_TYPE(
-        _probe_field(command, ProbeCommand, "digest_stdout")
-    ) is not _NATIVE_BOOL:
+    if (
+        _NATIVE_TYPE(_probe_field(command, ProbeCommand, "digest_stdout"))
+        is not _NATIVE_BOOL
+    ):
         message = "probe stdout digest selector must use an exact boolean"
         raise _NATIVE_PROBE_PROGRAM_ERROR(message)
-    if _NATIVE_TYPE(
-        _probe_field(command, ProbeCommand, "digest_exit_code")
-    ) is not _NATIVE_BOOL:
+    if (
+        _NATIVE_TYPE(_probe_field(command, ProbeCommand, "digest_exit_code"))
+        is not _NATIVE_BOOL
+    ):
         message = "probe exit digest selector must use an exact boolean"
         raise _NATIVE_PROBE_PROGRAM_ERROR(message)
 
@@ -552,20 +577,26 @@ class ProbeCommand:
         digest_exit_code: bool = False,
     ) -> None:
         """Admit portable probe evidence with the original validator."""
-        _PROBE_RECORD_SLOTS[ProbeCommand]["executable"].__set__(self, executable)
+        _PROBE_RECORD_SLOTS[ProbeCommand]["executable"].__set__(
+            self, executable
+        )
         _PROBE_RECORD_SLOTS[ProbeCommand]["arguments"].__set__(self, arguments)
         _PROBE_RECORD_SLOTS[ProbeCommand]["stdin"].__set__(self, stdin)
         _PROBE_RECORD_SLOTS[ProbeCommand]["expected_exit_code"].__set__(
             self, expected_exit_code
         )
-        _PROBE_RECORD_SLOTS[ProbeCommand]["timeout_ms"].__set__(self, timeout_ms)
+        _PROBE_RECORD_SLOTS[ProbeCommand]["timeout_ms"].__set__(
+            self, timeout_ms
+        )
         _PROBE_RECORD_SLOTS[ProbeCommand]["max_stdout_bytes"].__set__(
             self, max_stdout_bytes
         )
         _PROBE_RECORD_SLOTS[ProbeCommand]["max_stderr_bytes"].__set__(
             self, max_stderr_bytes
         )
-        _PROBE_RECORD_SLOTS[ProbeCommand]["digest_stdout"].__set__(self, digest_stdout)
+        _PROBE_RECORD_SLOTS[ProbeCommand]["digest_stdout"].__set__(
+            self, digest_stdout
+        )
         _PROBE_RECORD_SLOTS[ProbeCommand]["digest_exit_code"].__set__(
             self, digest_exit_code
         )
@@ -582,6 +613,7 @@ class ProbeCommand:
 _PROBE_COMMAND_VALIDATOR = cast(
     "Callable[[ProbeCommand], None]", ProbeCommand.__dict__["__post_init__"]
 )
+
 
 @dataclass(frozen=True, slots=True, init=False)
 class ProbeProgram:
@@ -631,6 +663,7 @@ class ProbeProgram:
 _PROBE_PROGRAM_VALIDATOR = cast(
     "Callable[[ProbeProgram], None]", ProbeProgram.__dict__["__post_init__"]
 )
+
 
 def _validate_path(value: object, context: str) -> None:
     # Path subclasses can override conversion, resolution or status checks.
@@ -698,14 +731,16 @@ class ProbeRunContext:
         enforce_source_immutable: bool = True,
     ) -> None:
         """Admit portable probe evidence with the original validator."""
-        _PROBE_RECORD_SLOTS[ProbeRunContext]["source_root"].__set__(self, source_root)
+        _PROBE_RECORD_SLOTS[ProbeRunContext]["source_root"].__set__(
+            self, source_root
+        )
         _PROBE_RECORD_SLOTS[ProbeRunContext]["repository_root"].__set__(
             self, repository_root
         )
         _PROBE_RECORD_SLOTS[ProbeRunContext]["tools"].__set__(self, tools)
-        _PROBE_RECORD_SLOTS[ProbeRunContext]["enforce_source_immutable"].__set__(
-            self, enforce_source_immutable
-        )
+        _PROBE_RECORD_SLOTS[ProbeRunContext][
+            "enforce_source_immutable"
+        ].__set__(self, enforce_source_immutable)
         _PROBE_RUN_CONTEXT_VALIDATOR(self)
 
     def __post_init__(self) -> None:
@@ -717,16 +752,22 @@ class ProbeRunContext:
 
         """
         _validate_path(
-            _probe_field(self, ProbeRunContext, "source_root"), "probe source root"
+            _probe_field(self, ProbeRunContext, "source_root"),
+            "probe source root",
         )
         _validate_path(
             _probe_field(self, ProbeRunContext, "repository_root"),
             "probe repository root",
         )
-        _ = _validate_tool_bindings(_probe_field(self, ProbeRunContext, "tools"))
-        if _NATIVE_TYPE(
-            _probe_field(self, ProbeRunContext, "enforce_source_immutable")
-        ) is not _NATIVE_BOOL:
+        _ = _validate_tool_bindings(
+            _probe_field(self, ProbeRunContext, "tools")
+        )
+        if (
+            _NATIVE_TYPE(
+                _probe_field(self, ProbeRunContext, "enforce_source_immutable")
+            )
+            is not _NATIVE_BOOL
+        ):
             message = "probe source-immutability flag must use an exact boolean"
             raise _NATIVE_PROBE_PROGRAM_ERROR(message)
 
@@ -734,8 +775,10 @@ class ProbeRunContext:
 # Generated dataclass init methods consult mutable class post-init hooks.
 # Bind the original constructor validator before consumer code can replace it.
 _PROBE_RUN_CONTEXT_VALIDATOR = cast(
-    "Callable[[ProbeRunContext], None]", ProbeRunContext.__dict__["__post_init__"]
+    "Callable[[ProbeRunContext], None]",
+    ProbeRunContext.__dict__["__post_init__"],
 )
+
 
 @dataclass(frozen=True, slots=True, init=False)
 class ProbeTranscript:
@@ -786,7 +829,8 @@ class ProbeTranscript:
 # Generated dataclass init methods consult mutable class post-init hooks.
 # Bind the original constructor validator before consumer code can replace it.
 _PROBE_TRANSCRIPT_VALIDATOR = cast(
-    "Callable[[ProbeTranscript], None]", ProbeTranscript.__dict__["__post_init__"]
+    "Callable[[ProbeTranscript], None]",
+    ProbeTranscript.__dict__["__post_init__"],
 )
 
 # Original C-level slot writers protect admitted records from late mutable
@@ -822,7 +866,9 @@ def _new_probe_transcript(
 
 def _probe_field(record: object, owner: type, field: str) -> object:
     """Read original native storage instead of post-import class getters."""
-    return cast("object", _PROBE_RECORD_SLOTS[owner][field].__get__(record, owner))
+    return cast(
+        "object", _PROBE_RECORD_SLOTS[owner][field].__get__(record, owner)
+    )
 
 
 def _probe_path_fields(
@@ -898,12 +944,15 @@ def _new_captured_process(
 
 def _captured_field(receipt: _CapturedProcess, name: str) -> object:
     return cast(
-        "object", _CAPTURED_PROCESS_SLOTS[name].__get__(receipt, _CapturedProcess)
+        "object",
+        _CAPTURED_PROCESS_SLOTS[name].__get__(receipt, _CapturedProcess),
     )
 
 
 def _command_result_stdout(result: _CommandResult) -> bytes:
-    return cast("bytes", _COMMAND_RESULT_STDOUT_SLOT.__get__(result, _CommandResult))
+    return cast(
+        "bytes", _COMMAND_RESULT_STDOUT_SLOT.__get__(result, _CommandResult)
+    )
 
 
 def _command_result_returncode(result: _CommandResult) -> int:
@@ -930,13 +979,9 @@ def _validate_relative_path(relative_path: object) -> None:
     # PureWindowsPath delegates to mutable ntpath helpers. Validate lexical
     # components before consumer-controlled process hooks can spoof drives or
     # route native Windows device / alternate-stream paths outside the tree.
-    unsafe = (
-        not relative_path
-        or _NATIVE_ANY(
-            component in ("", ".", "..")
-            or reserved_windows_component(component)
-            for component in relative_path.split("/")
-        )
+    unsafe = not relative_path or _NATIVE_ANY(
+        component in ("", ".", "..") or reserved_windows_component(component)
+        for component in relative_path.split("/")
     )
     if unsafe:
         message = (
@@ -1011,7 +1056,9 @@ def _resolved_root(path: Path, description: str) -> Path:
     try:
         resolved = _NATIVE_PATH_RESOLVE(path)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_probe_error_detail(error)
         message = (
@@ -1034,7 +1081,10 @@ def _root_path(
         )
     if root is ProbeRoot.REPOSITORY:
         return _resolved_root(
-            cast("Path", _probe_field(context, ProbeRunContext, "repository_root")),
+            cast(
+                "Path",
+                _probe_field(context, ProbeRunContext, "repository_root"),
+            ),
             "repository",
         )
     return _resolved_root(scratch_root, "scratch")
@@ -1046,7 +1096,8 @@ def _rooted_path(
     scratch_root: Path,
 ) -> Path:
     root_kind, relative_path = cast(
-        "tuple[ProbeRoot, str]", _probe_path_fields(argument, _NATIVE_TYPE(argument))
+        "tuple[ProbeRoot, str]",
+        _probe_path_fields(argument, _NATIVE_TYPE(argument)),
     )
     root = _root_path(root_kind, context, scratch_root)
     _require_native_host_resolver()
@@ -1055,7 +1106,9 @@ def _rooted_path(
     try:
         resolved = _NATIVE_PATH_RESOLVE(candidate)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_probe_error_detail(error)
         message = f"probe path resolution failed: {candidate}: {detail}"
@@ -1076,7 +1129,9 @@ def _resolved_tool_path(path: Path) -> Path:
     try:
         resolved = _NATIVE_PATH_RESOLVE(path)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_probe_error_detail(error)
         message = f"probe tool resolution failed: {path}: {detail}"
@@ -1120,7 +1175,9 @@ def _require_executable(path: Path) -> None:
         message = "probe executable is unavailable"
         raise _NATIVE_PROBE_EXECUTION_ERROR(message) from error
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         reason = _safe_probe_error_detail(error)
         message = f"probe executable status failed: {path}: {reason}"
@@ -1136,7 +1193,9 @@ def _resolve_executable(
     scratch_root: Path,
 ) -> Path:
     if _NATIVE_ISINSTANCE(executable, ToolExecutable):
-        tool_id = cast("str", _probe_field(executable, ToolExecutable, "tool_id"))
+        tool_id = cast(
+            "str", _probe_field(executable, ToolExecutable, "tool_id")
+        )
         path = _tool_map(context).get(tool_id)
         if path is None:
             message = f"unresolved probe tool: {tool_id}"
@@ -1163,7 +1222,9 @@ def _command_argv(
     scratch_root: Path,
 ) -> list[str]:
     executable = _resolve_executable(
-        cast("ProbeExecutable", _probe_field(command, ProbeCommand, "executable")),
+        cast(
+            "ProbeExecutable", _probe_field(command, ProbeCommand, "executable")
+        ),
         context,
         scratch_root,
     )
@@ -1275,7 +1336,14 @@ def _new_running_probe(
 ) -> _RunningProbe:
     running = _NATIVE_OBJECT_NEW(_RunningProbe)
     _RUNNING_PROBE_INIT(
-        running, process, stdout, stderr, readers, writer, stdin_errors, stdin_complete
+        running,
+        process,
+        stdout,
+        stderr,
+        readers,
+        writer,
+        stdin_errors,
+        stdin_complete,
     )
     return running
 
@@ -1283,7 +1351,8 @@ def _new_running_probe(
 def _capture_read(capture: _PipeCapture, name: str) -> object:
     """Read the original output-capture slot."""
     return cast(
-        "object", _TRANSIENT_SLOTS[_PipeCapture][name].__get__(capture, _PipeCapture)
+        "object",
+        _TRANSIENT_SLOTS[_PipeCapture][name].__get__(capture, _PipeCapture),
     )
 
 
@@ -1295,7 +1364,8 @@ def _capture_write(capture: _PipeCapture, name: str, value: object) -> None:
 def _running_read(running: _RunningProbe, name: str) -> object:
     """Read the original running-worker slot."""
     return cast(
-        "object", _TRANSIENT_SLOTS[_RunningProbe][name].__get__(running, _RunningProbe)
+        "object",
+        _TRANSIENT_SLOTS[_RunningProbe][name].__get__(running, _RunningProbe),
     )
 
 
@@ -1319,7 +1389,10 @@ def _capture_fragment(stream: IO[bytes], capture: _PipeCapture) -> bool:
         message = "probe raw read descriptor must be a native C int"
         raise _NATIVE_VALUE_ERROR(message)
     fragment = _NATIVE_OS_READ(descriptor, amount)
-    if _NATIVE_TYPE(fragment) is not _NATIVE_BYTES or _NATIVE_LEN(fragment) > amount:
+    if (
+        _NATIVE_TYPE(fragment) is not _NATIVE_BYTES
+        or _NATIVE_LEN(fragment) > amount
+    ):
         message = "probe raw read reported non-native or overlong bytes"
         raise _NATIVE_VALUE_ERROR(message)
     if not fragment:
@@ -1706,7 +1779,8 @@ def _require_finished_workers(running: _RunningProbe) -> None:
         cast("_PipeCapture", _running_read(running, "stderr")),
     )
     reader_failed = _NATIVE_ANY(
-        not reader.is_alive() and not cast("bool", _capture_read(capture, "finished"))
+        not reader.is_alive()
+        and not cast("bool", _capture_read(capture, "finished"))
         for reader, capture in _NATIVE_ZIP(
             cast(
                 "tuple[threading.Thread, threading.Thread]",
@@ -1733,7 +1807,8 @@ def _capture_complete(running: _RunningProbe) -> bool:
     writer = cast("threading.Thread | None", _running_read(running, "writer"))
     process = cast("subprocess.Popen[bytes]", _running_read(running, "process"))
     readers = cast(
-        "tuple[threading.Thread, threading.Thread]", _running_read(running, "readers")
+        "tuple[threading.Thread, threading.Thread]",
+        _running_read(running, "readers"),
     )
     return (
         process.poll() is not None
@@ -1780,7 +1855,9 @@ def _start_capture_checked(
         raise _NATIVE_PROBE_EXECUTION_ERROR(message) from error
 
 
-def _close_failed_running_pipes(running: _RunningProbe, failure: Exception) -> None:
+def _close_failed_running_pipes(
+    running: _RunningProbe, failure: Exception
+) -> None:
     """Reclaim pipes from workers that aborted before their normal close."""
     process = cast("subprocess.Popen[bytes]", _running_read(running, "process"))
     _close_unowned_pipe(
@@ -1941,7 +2018,9 @@ def _temporary_probe_root(
     try:
         return _NATIVE_TEMPORARY_DIRECTORY(prefix=prefix, dir=parent)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_probe_error_detail(error)
         message = f"probe temporary root failed: {detail}"
@@ -1970,15 +2049,26 @@ def _run_program(
                 result = _run_command(command, context, scratch_root)
             finally:
                 _require_mirror_unchanged(
-                    cast("Path", _probe_field(context, ProbeRunContext, "source_root")),
+                    cast(
+                        "Path",
+                        _probe_field(context, ProbeRunContext, "source_root"),
+                    ),
                     baseline,
                 )
             selected = False
-            if cast("bool", _probe_field(command, ProbeCommand, "digest_stdout")):
-                _update_stdout_digest(hasher, command_index, _command_result_stdout(result))
+            if cast(
+                "bool", _probe_field(command, ProbeCommand, "digest_stdout")
+            ):
+                _update_stdout_digest(
+                    hasher, command_index, _command_result_stdout(result)
+                )
                 selected = True
-            if cast("bool", _probe_field(command, ProbeCommand, "digest_exit_code")):
-                _update_exit_digest(hasher, command_index, _command_result_returncode(result))
+            if cast(
+                "bool", _probe_field(command, ProbeCommand, "digest_exit_code")
+            ):
+                _update_exit_digest(
+                    hasher, command_index, _command_result_returncode(result)
+                )
                 selected = True
             if selected:
                 digested_commands += 1
@@ -2012,15 +2102,20 @@ def _validate_probe_batch(
         for program in admitted:
             _PROBE_PROGRAM_VALIDATOR(program)
             commands = cast(
-                "tuple[ProbeCommand, ...]", _probe_field(program, ProbeProgram, "commands")
+                "tuple[ProbeCommand, ...]",
+                _probe_field(program, ProbeProgram, "commands"),
             )
             for command in commands:
                 _PROBE_COMMAND_VALIDATOR(command)
                 executable = _probe_field(command, ProbeCommand, "executable")
                 if _NATIVE_TYPE(executable) is ToolExecutable:
-                    _TOOL_EXECUTABLE_VALIDATOR(cast("ToolExecutable", executable))
+                    _TOOL_EXECUTABLE_VALIDATOR(
+                        cast("ToolExecutable", executable)
+                    )
                 else:
-                    _ROOTED_EXECUTABLE_VALIDATOR(cast("RootedExecutable", executable))
+                    _ROOTED_EXECUTABLE_VALIDATOR(
+                        cast("RootedExecutable", executable)
+                    )
                 arguments = cast(
                     "tuple[ProbeArgument, ...]",
                     _probe_field(command, ProbeCommand, "arguments"),
@@ -2084,9 +2179,7 @@ def _source_file_inode_keys(source: Path) -> frozenset[tuple[int, int]]:
             for record in files
             for status in (
                 _native_inode_status(
-                    _NATIVE_PATH_STAT(
-                        source / _native_file_fields(record)[0]
-                    ),
+                    _NATIVE_PATH_STAT(source / _native_file_fields(record)[0]),
                     "source",
                 ),
             )
@@ -2094,7 +2187,9 @@ def _source_file_inode_keys(source: Path) -> frozenset[tuple[int, int]]:
     except _NATIVE_PROBE_EXECUTION_ERROR:
         raise
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_probe_error_detail(error)
         message = f"probe source inode status failed: {detail}"
@@ -2118,7 +2213,9 @@ def _repository_inode_status(path: Path) -> os.stat_result | None:
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         return None
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_probe_error_detail(error)
         message = f"probe repository path status failed: {detail}"
@@ -2156,7 +2253,9 @@ def _require_repository_argument_disjoint(
     if not _NATIVE_ISINSTANCE(argument, (PathArgument, RootedExecutable)):
         return
     if (
-        cast("ProbeRoot", _probe_field(argument, _NATIVE_TYPE(argument), "root"))
+        cast(
+            "ProbeRoot", _probe_field(argument, _NATIVE_TYPE(argument), "root")
+        )
         is not ProbeRoot.REPOSITORY
     ):
         return
@@ -2165,7 +2264,9 @@ def _require_repository_argument_disjoint(
     try:
         resolved = _NATIVE_PATH_RESOLVE(path)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_probe_error_detail(error)
         message = f"probe repository argument resolution failed: {detail}"
@@ -2183,15 +2284,18 @@ def _require_repository_paths_disjoint(
 ) -> None:
     """Check structured repo paths before mirroring the admitted source."""
     source = _resolved_root(
-        cast("Path", _probe_field(context, ProbeRunContext, "source_root")), "source"
+        cast("Path", _probe_field(context, ProbeRunContext, "source_root")),
+        "source",
     )
     for program in programs:
         for command in cast(
-            "tuple[ProbeCommand, ...]", _probe_field(program, ProbeProgram, "commands")
+            "tuple[ProbeCommand, ...]",
+            _probe_field(program, ProbeProgram, "commands"),
         ):
             _require_repository_argument_disjoint(
                 cast(
-                    "ProbeExecutable", _probe_field(command, ProbeCommand, "executable")
+                    "ProbeExecutable",
+                    _probe_field(command, ProbeCommand, "executable"),
                 ),
                 context,
                 source,
@@ -2232,7 +2336,8 @@ def _run_isolated_batch(
     programs: tuple[ProbeProgram, ...], context: ProbeRunContext
 ) -> tuple[ProbeTranscript, ...]:
     source = _snapshot_probe_tree(
-        cast("Path", _probe_field(context, ProbeRunContext, "source_root")), "source"
+        cast("Path", _probe_field(context, ProbeRunContext, "source_root")),
+        "source",
     )
     # A host TMPDIR inside the source would copy the new batch directory into
     # itself recursively. Reject before creating any temporary directories.
@@ -2240,7 +2345,9 @@ def _run_isolated_batch(
     try:
         temporary_parent = _NATIVE_PATH_RESOLVE(Path(_NATIVE_GETTEMPDIR()))
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         message = "probe temporary parent resolution failed"
         raise _NATIVE_PROBE_EXECUTION_ERROR(message) from error
@@ -2249,7 +2356,8 @@ def _run_isolated_batch(
         temporary_parent, "temporary parent"
     )
     original_source = _resolved_root(
-        cast("Path", _probe_field(context, ProbeRunContext, "source_root")), "source"
+        cast("Path", _probe_field(context, ProbeRunContext, "source_root")),
+        "source",
     )
     if _native_path_inside(temporary_parent, original_source):
         message = "probe temporary parent overlaps original source tree"
@@ -2261,21 +2369,27 @@ def _run_isolated_batch(
         try:
             mirror_root = Path(
                 _NATIVE_COPYTREE(
-                    cast("Path", _probe_field(context, ProbeRunContext, "source_root")),
+                    cast(
+                        "Path",
+                        _probe_field(context, ProbeRunContext, "source_root"),
+                    ),
                     batch_root / "source",
                     symlinks=True,
                 )
             )
         except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
-    ) as error:
+            _NATIVE_OS_ERROR,
+            _NATIVE_VALUE_ERROR,
+            _NATIVE_RUNTIME_ERROR,
+        ) as error:
             detail = _safe_probe_error_detail(error)
             message = f"probe source mirror creation failed: {detail}"
             raise _NATIVE_PROBE_EXECUTION_ERROR(message) from error
         isolated = ProbeRunContext(
             source_root=mirror_root,
             repository_root=cast(
-                "Path", _probe_field(context, ProbeRunContext, "repository_root")
+                "Path",
+                _probe_field(context, ProbeRunContext, "repository_root"),
             ),
             tools=cast(
                 "tuple[tuple[str, Path], ...]",
@@ -2335,7 +2449,8 @@ def run_probe_programs(
             "source",
         )
         if cast(
-            "bool", _probe_field(context, ProbeRunContext, "enforce_source_immutable")
+            "bool",
+            _probe_field(context, ProbeRunContext, "enforce_source_immutable"),
         )
         else None
     )

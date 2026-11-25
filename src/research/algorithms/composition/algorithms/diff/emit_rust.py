@@ -81,7 +81,12 @@ _NATIVE_TYPE = type
 # Read the original exception slot without later builtin name substitution.
 _NATIVE_ERROR_ARGS_GETATTRIBUTE = BaseException.__getattribute__
 # Do not let late builtin exception aliases promote foreign error types.
-_NATIVE_EMISSION_ERROR_TYPES = (OSError, PermissionError, RuntimeError, ValueError)
+_NATIVE_EMISSION_ERROR_TYPES = (
+    OSError,
+    PermissionError,
+    RuntimeError,
+    ValueError,
+)
 _NATIVE_OS_ERROR = builtins.OSError
 _NATIVE_VALUE_ERROR = builtins.ValueError
 _NATIVE_RUNTIME_ERROR = builtins.RuntimeError
@@ -147,7 +152,8 @@ _NATIVE_PATH_STRING_HOOKS = tuple(
     (
         path_class,
         tuple(
-            (name, path_class.__dict__.get(name)) for name in _PATH_STRING_DEPENDENCIES
+            (name, path_class.__dict__.get(name))
+            for name in _PATH_STRING_DEPENDENCIES
         ),
     )
     for path_class in _NATIVE_PATH_TYPE.__mro__
@@ -213,7 +219,8 @@ def _record_slots(
     record_type: type[object], names: tuple[str, ...]
 ) -> tuple[MemberDescriptorType, ...]:
     return _NATIVE_TUPLE(
-        cast("MemberDescriptorType", record_type.__dict__[name]) for name in names
+        cast("MemberDescriptorType", record_type.__dict__[name])
+        for name in names
     )
 
 
@@ -259,12 +266,22 @@ _BINDING_SLOTS = _record_slots(
         "shares",
     ),
 )
-_ANCHOR_SLOTS = _record_slots(AnchorPolicy, (
-    "window_bytes", "selection_modulus",
-))
-_SHARE_SLOTS = _record_slots(BoundShare, (
-    "source_path", "anchor_digest", "x", "masked_share",
-))
+_ANCHOR_SLOTS = _record_slots(
+    AnchorPolicy,
+    (
+        "window_bytes",
+        "selection_modulus",
+    ),
+)
+_SHARE_SLOTS = _record_slots(
+    BoundShare,
+    (
+        "source_path",
+        "anchor_digest",
+        "x",
+        "masked_share",
+    ),
+)
 
 
 def _native_path_lstat(path: Path) -> os.stat_result:
@@ -325,9 +342,7 @@ def _output_mkdir(path: Path) -> None:
 
 
 def _native_template_read(path: Path) -> str:
-    with _NATIVE_IO_OPEN(
-        _NATIVE_PATH_STRING(path), encoding="utf-8"
-    ) as stream:
+    with _NATIVE_IO_OPEN(_NATIVE_PATH_STRING(path), encoding="utf-8") as stream:
         return stream.read()
 
 
@@ -355,8 +370,13 @@ def _frame(value: bytes) -> bytes:
 
 def _binding_bytes(binding: ThresholdBinding) -> bytes:
     (
-        context, threshold, minimum_files, secret_length,
-        commitment, policy, shares,
+        context,
+        threshold,
+        minimum_files,
+        secret_length,
+        commitment,
+        policy,
+        shares,
     ) = cast(
         tuple[
             bytes, int, int, int, bytes, AnchorPolicy, tuple[BoundShare, ...]
@@ -430,20 +450,20 @@ def _hex_constant(name: str, data: bytes) -> str:
 
 
 def _constants(plan: ProtectedExactPlan, profile: str) -> str:
-    (
-        source, target, instructions, roots, context, nonce, payload, binding
-    ) = cast(
-        tuple[
-            TreeSnapshot,
-            TreeSnapshot,
-            tuple[ProtectedInstruction, ...],
-            tuple[str, ...],
-            bytes,
-            bytes,
-            AuthenticatedPayload,
-            ThresholdBinding,
-        ],
-        _stored_fields(plan, ProtectedExactPlan, _PLAN_SLOTS),
+    (source, target, instructions, roots, context, nonce, payload, binding) = (
+        cast(
+            tuple[
+                TreeSnapshot,
+                TreeSnapshot,
+                tuple[ProtectedInstruction, ...],
+                tuple[str, ...],
+                bytes,
+                bytes,
+                AuthenticatedPayload,
+                ThresholdBinding,
+            ],
+            _stored_fields(plan, ProtectedExactPlan, _PLAN_SLOTS),
+        )
     )
     metadata = ProtectedMetadata(
         source=source,
@@ -635,7 +655,9 @@ def _output_mode(path: Path, description: str) -> int | None:
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         return None
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_emission_error_detail(error)
         message = f"Rust output {description} status failed: {path}: {detail}"
@@ -652,7 +674,9 @@ def _output_redirects(path: Path, mode: int) -> bool:
             return True
         junction = _NATIVE_IS_JUNCTION(path)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         detail = _safe_emission_error_detail(error)
         message = f"Rust output junction status failed: {path}: {detail}"
@@ -702,7 +726,9 @@ def _prepare_output_path(output_path: Path) -> Path:
     try:
         _output_mkdir(parent)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         message = (
             "Rust output parent creation failed: "
@@ -735,7 +761,9 @@ def _cleanup_owned_temporary(path: Path) -> str | None:
     except _NATIVE_FILE_NOT_FOUND_ERROR:
         return None
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         return _safe_emission_error_detail(error)
     return None
@@ -743,9 +771,8 @@ def _cleanup_owned_temporary(path: Path) -> str | None:
 
 def _write_complete_staged_source(stream: IO[str], source: str) -> None:
     written = stream.write(source)
-    if (
-        _NATIVE_TYPE(written) is not _NATIVE_INT_TYPE
-        or written != _NATIVE_LEN(source)
+    if _NATIVE_TYPE(written) is not _NATIVE_INT_TYPE or written != _NATIVE_LEN(
+        source
     ):
         message = "Rust staging write reported a short or invalid count"
         raise _NATIVE_VALUE_ERROR(message)
@@ -758,7 +785,7 @@ def _claim_and_write_temporary(path: Path, source: str) -> None:
             owned = True
             _write_complete_staged_source(stream, source)
             stream.flush()
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR):
+    except _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR:
         if owned:
             _ = _cleanup_owned_temporary(path)
         raise
@@ -840,7 +867,9 @@ def _require_output_not_runtime_template(output_path: Path) -> None:
         output = _NATIVE_RESOLVE(output_path)
         template = _NATIVE_RESOLVE(_RUNTIME_TEMPLATE)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         message = "Rust output path resolution failed"
         raise _NATIVE_RUST_EMISSION_ERROR(message) from error
@@ -875,7 +904,9 @@ def write_rust_transform(
     try:
         _claim_and_write_temporary(temporary, source)
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         _raise_publication_error(error)
     expected = source.encode("utf-8")
@@ -884,11 +915,10 @@ def write_rust_transform(
         _validate_output_leaf(prepared_output)
         _validate_output_parent_chain(_NATIVE_PATH_PARENT(prepared_output))
         published = _output_replace(temporary, prepared_output)
-        if (
-            _NATIVE_TYPE(published) is not _NATIVE_PATH_TYPE
-            or _NATIVE_PATH_STRING(published) != (
-                _NATIVE_PATH_STRING(prepared_output)
-            )
+        if _NATIVE_TYPE(
+            published
+        ) is not _NATIVE_PATH_TYPE or _NATIVE_PATH_STRING(published) != (
+            _NATIVE_PATH_STRING(prepared_output)
         ):
             message = "published Rust source returned an invalid rename receipt"
             raise _NATIVE_RUST_EMISSION_ERROR(message)
@@ -904,7 +934,9 @@ def write_rust_transform(
             raise _NATIVE_RUST_EMISSION_ERROR(message) from error
         raise
     except (
-        _NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         cleanup_error = _cleanup_owned_temporary(temporary)
         _raise_publication_error(error, cleanup_error=cleanup_error)

@@ -73,7 +73,9 @@ _NATIVE_STAT_RESULT: Final = os.stat_result
 _NATIVE_IS_DIR: Final = stat.S_ISDIR
 # Keep syscall path encoding outside mutable process-global os path hooks.
 _NATIVE_PATH_STR: Final = Path.__str__
-_NATIVE_PATH_STR_SLOT: Final = cast("MemberDescriptorType", PurePath.__dict__["_str"])
+_NATIVE_PATH_STR_SLOT: Final = cast(
+    "MemberDescriptorType", PurePath.__dict__["_str"]
+)
 _NATIVE_PATH_RAW_SLOT: Final = cast(
     "MemberDescriptorType", PurePath.__dict__["_raw_paths"]
 )
@@ -104,7 +106,8 @@ _NATIVE_PATH_CLASS_HOOKS: Final = tuple(
     (
         path_class,
         tuple(
-            (name, path_class.__dict__.get(name)) for name in _PATH_STRING_HOOK_NAMES
+            (name, path_class.__dict__.get(name))
+            for name in _PATH_STRING_HOOK_NAMES
         ),
     )
     for path_class in _NATIVE_PATH_TYPE.__mro__
@@ -142,7 +145,8 @@ _NATIVE_CDLL_CLASS_HOOKS: Final = tuple(
     (
         cdll_class,
         tuple(
-            (name, cdll_class.__dict__.get(name)) for name in _CDLL_DISPATCH_HOOK_NAMES
+            (name, cdll_class.__dict__.get(name))
+            for name in _CDLL_DISPATCH_HOOK_NAMES
         ),
     )
     for cdll_class in _NATIVE_CDLL.__mro__
@@ -238,7 +242,9 @@ def _native_fsencode_path(path: Path) -> bytes:
         The host filesystem encoding of one exact pathlib Path.
 
     """
-    return _NATIVE_PATH_STRING(path).encode(_FILESYSTEM_ENCODING, _FILESYSTEM_ERRORS)
+    return _NATIVE_PATH_STRING(path).encode(
+        _FILESYSTEM_ENCODING, _FILESYSTEM_ERRORS
+    )
 
 
 def _native_path_lstat(path: Path) -> os.stat_result:
@@ -379,7 +385,9 @@ def _require_staging_directory(staging: Path) -> tuple[int, int]:
     try:
         receipt = _NATIVE_PATH_LSTAT(staging)
     except (
-        _NATIVE_TYPE_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+        _NATIVE_TYPE_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
     ) as error:
         raise _NATIVE_OS_ERROR(
             errno.EINVAL,
@@ -429,9 +437,8 @@ def _validate_publication_inputs(
             errno.EINVAL,
             "directory publication paths must use exact pathlib Path",
         )
-    if (
-        _NUL in _NATIVE_PATH_STRING(staging)
-        or _NUL in _NATIVE_PATH_STRING(destination)
+    if _NUL in _NATIVE_PATH_STRING(staging) or _NUL in _NATIVE_PATH_STRING(
+        destination
     ):
         raise _NATIVE_OS_ERROR(
             errno.EINVAL,
@@ -466,7 +473,9 @@ def _require_completed_publication(
     staging: Path, destination: Path, identity: tuple[int, int]
 ) -> None:
     """Reject a success-looking rename without the original staged inode."""
-    message = "directory publication was not completed with the staged directory"
+    message = (
+        "directory publication was not completed with the staged directory"
+    )
     try:
         result = _NATIVE_PATH_LSTAT(destination)
     except (
@@ -510,17 +519,21 @@ def publish_directory_no_replace(
             unavailable.
 
     """
-    staging, destination, os_name, platform, identity = _validate_publication_inputs(
-        staging,
-        destination,
-        os_name=os_name,
-        platform=platform,
+    staging, destination, os_name, platform, identity = (
+        _validate_publication_inputs(
+            staging,
+            destination,
+            os_name=os_name,
+            platform=platform,
+        )
     )
     if os_name == _WINDOWS_OS_NAME:
         try:
             _ = _NATIVE_PATH_RENAME(staging, destination)
         except (
-            _NATIVE_TYPE_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR
+            _NATIVE_TYPE_ERROR,
+            _NATIVE_VALUE_ERROR,
+            _NATIVE_RUNTIME_ERROR,
         ) as error:
             raise _NATIVE_OS_ERROR(
                 errno.EIO,

@@ -309,8 +309,13 @@ def _program_id(program: ProbeProgram) -> str:
 def _transcript_fields(transcript: ProbeTranscript) -> tuple[str, bytes, int]:
     return (
         cast("str", _TRANSCRIPT_ID_SLOT.__get__(transcript, ProbeTranscript)),
-        cast("bytes", _TRANSCRIPT_DIGEST_SLOT.__get__(transcript, ProbeTranscript)),
-        cast("int", _TRANSCRIPT_COUNT_SLOT.__get__(transcript, ProbeTranscript)),
+        cast(
+            "bytes",
+            _TRANSCRIPT_DIGEST_SLOT.__get__(transcript, ProbeTranscript),
+        ),
+        cast(
+            "int", _TRANSCRIPT_COUNT_SLOT.__get__(transcript, ProbeTranscript)
+        ),
     )
 
 
@@ -339,7 +344,10 @@ def _behavior_error_detail(error: BaseException) -> str:
             "tuple[object, ...]",
             _NATIVE_BASE_EXCEPTION_GETATTRIBUTE(error, "args"),
         )
-        if _NATIVE_LEN(arguments) == 1 and _NATIVE_TYPE(arguments[0]) is _NATIVE_STR:
+        if (
+            _NATIVE_LEN(arguments) == 1
+            and _NATIVE_TYPE(arguments[0]) is _NATIVE_STR
+        ):
             return arguments[0]
     return _NATIVE_TYPE(error).__name__
 
@@ -418,7 +426,9 @@ class BugProgram:
         _ = _require_correction_identifier(correction, "bug behavior program")
 
 
-_BUG_PROGRAM_VALIDATOR = cast("Callable[[BugProgram], None]", BugProgram.__dict__["__post_init__"])
+_BUG_PROGRAM_VALIDATOR = cast(
+    "Callable[[BugProgram], None]", BugProgram.__dict__["__post_init__"]
+)
 _BUG_PROGRAM_SLOT = cast("MemberDescriptorType", BugProgram.__dict__["program"])
 _BUG_CORRECTION_SLOT = cast(
     "MemberDescriptorType", BugProgram.__dict__["correction_id"]
@@ -466,7 +476,9 @@ def _require_identity_program_tuple(value: object, context: str) -> None:
 
 def _require_bug_program_tuple(value: object) -> None:
     if _NATIVE_TYPE(value) is not _NATIVE_TUPLE:
-        message = "bug behavior programs must use the exact immutable tuple type"
+        message = (
+            "bug behavior programs must use the exact immutable tuple type"
+        )
         raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
     items = cast("tuple[object, ...]", value)
     if _NATIVE_ANY(_NATIVE_TYPE(item) is not BugProgram for item in items):
@@ -519,7 +531,9 @@ class BehaviorPrograms:
         if _NATIVE_LEN(identifiers) != _NATIVE_LEN(_NATIVE_SET(identifiers)):
             message = "behavior program identifiers must be globally unique"
             raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
-        correction_ids = _NATIVE_TUPLE(read_bug_program(item)[1] for item in bugs)
+        correction_ids = _NATIVE_TUPLE(
+            read_bug_program(item)[1] for item in bugs
+        )
         if _NATIVE_LEN(correction_ids) != _NATIVE_LEN(
             _NATIVE_SET(correction_ids)
         ):
@@ -544,7 +558,9 @@ _BEHAVIOR_BUGS_SLOT = cast(
 
 def read_behavior_programs(
     programs: BehaviorPrograms,
-) -> tuple[tuple[ProbeProgram, ...], tuple[ProbeProgram, ...], tuple[BugProgram, ...]]:
+) -> tuple[
+    tuple[ProbeProgram, ...], tuple[ProbeProgram, ...], tuple[BugProgram, ...]
+]:
     """Read native identity, compatibility and bug program groups.
 
     Returns:
@@ -562,7 +578,9 @@ def read_behavior_programs(
             ),
             cast(
                 "tuple[ProbeProgram, ...]",
-                _BEHAVIOR_COMPATIBILITY_SLOT.__get__(programs, BehaviorPrograms),
+                _BEHAVIOR_COMPATIBILITY_SLOT.__get__(
+                    programs, BehaviorPrograms
+                ),
             ),
             cast(
                 "tuple[BugProgram, ...]",
@@ -633,7 +651,9 @@ class AuthoredBugProgram:
             BehaviorProgramError: Present and fixed digests are identical.
 
         """
-        program, correction, present_digest, fixed_digest = read_authored_bug(self)
+        program, correction, present_digest, fixed_digest = read_authored_bug(
+            self
+        )
         _ = _require_exact_probe_program(program, "authored bug")
         _require_selected_program(program, "authored bug")
         _ = _require_correction_identifier(correction, "authored bug")
@@ -648,7 +668,10 @@ class AuthoredBugProgram:
             raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
 
 
-_AUTHORED_BUG_VALIDATOR = cast("Callable[[AuthoredBugProgram], None]", AuthoredBugProgram.__dict__["__post_init__"])
+_AUTHORED_BUG_VALIDATOR = cast(
+    "Callable[[AuthoredBugProgram], None]",
+    AuthoredBugProgram.__dict__["__post_init__"],
+)
 _AUTHORED_BUG_PROGRAM_SLOT = cast(
     "MemberDescriptorType", AuthoredBugProgram.__dict__["program"]
 )
@@ -682,13 +705,16 @@ def read_authored_bug(
                 _AUTHORED_BUG_PROGRAM_SLOT.__get__(bug, AuthoredBugProgram),
             ),
             cast(
-                "str", _AUTHORED_BUG_CORRECTION_SLOT.__get__(bug, AuthoredBugProgram)
+                "str",
+                _AUTHORED_BUG_CORRECTION_SLOT.__get__(bug, AuthoredBugProgram),
             ),
             cast(
-                "bytes", _AUTHORED_BUG_PRESENT_SLOT.__get__(bug, AuthoredBugProgram)
+                "bytes",
+                _AUTHORED_BUG_PRESENT_SLOT.__get__(bug, AuthoredBugProgram),
             ),
             cast(
-                "bytes", _AUTHORED_BUG_FIXED_SLOT.__get__(bug, AuthoredBugProgram)
+                "bytes",
+                _AUTHORED_BUG_FIXED_SLOT.__get__(bug, AuthoredBugProgram),
             ),
         )
     except _NATIVE_ATTRIBUTE_ERROR as error:
@@ -732,7 +758,11 @@ class AuthoredBehaviorPrograms:
             raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
         try:
             _PROFILE_VALIDATOR(profile)
-        except (_NATIVE_BEHAVIOR_POLICY_ERROR, _NATIVE_ATTRIBUTE_ERROR, _NATIVE_TYPE_ERROR) as error:
+        except (
+            _NATIVE_BEHAVIOR_POLICY_ERROR,
+            _NATIVE_ATTRIBUTE_ERROR,
+            _NATIVE_TYPE_ERROR,
+        ) as error:
             message = "authored behavior requires valid native profile evidence"
             raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message) from error
         _require_identity_program_tuple(identity, "authored identity programs")
@@ -780,15 +810,21 @@ def read_authored_behavior(
         return (
             cast(
                 "BehaviorProfile",
-                _AUTHORED_PROFILE_SLOT.__get__(authored, AuthoredBehaviorPrograms),
+                _AUTHORED_PROFILE_SLOT.__get__(
+                    authored, AuthoredBehaviorPrograms
+                ),
             ),
             cast(
                 "tuple[ProbeProgram, ...]",
-                _AUTHORED_IDENTITY_SLOT.__get__(authored, AuthoredBehaviorPrograms),
+                _AUTHORED_IDENTITY_SLOT.__get__(
+                    authored, AuthoredBehaviorPrograms
+                ),
             ),
             cast(
                 "tuple[ProbeProgram, ...]",
-                _AUTHORED_COMPATIBILITY_SLOT.__get__(authored, AuthoredBehaviorPrograms),
+                _AUTHORED_COMPATIBILITY_SLOT.__get__(
+                    authored, AuthoredBehaviorPrograms
+                ),
             ),
             cast(
                 "tuple[AuthoredBugProgram, ...]",
@@ -804,7 +840,9 @@ def read_authored_behavior(
 # is consumed. Pin the original record initializers, not just their validators,
 # and allocate native instances without dispatching through late __new__.
 _RecordT = TypeVar("_RecordT")
-_IDENTITY_PROBE_INIT = cast("Callable[..., None]", IdentityProbe.__dict__["__init__"])
+_IDENTITY_PROBE_INIT = cast(
+    "Callable[..., None]", IdentityProbe.__dict__["__init__"]
+)
 _COMPATIBILITY_PROBE_INIT = cast(
     "Callable[..., None]", CompatibilityProbe.__dict__["__init__"]
 )
@@ -824,7 +862,9 @@ _IDENTITY_OBSERVATION_INIT = cast(
 _COMPATIBILITY_OBSERVATION_INIT = cast(
     "Callable[..., None]", CompatibilityObservation.__dict__["__init__"]
 )
-_BUG_OBSERVATION_INIT = cast("Callable[..., None]", BugObservation.__dict__["__init__"])
+_BUG_OBSERVATION_INIT = cast(
+    "Callable[..., None]", BugObservation.__dict__["__init__"]
+)
 _BEHAVIOR_OBSERVATIONS_INIT = cast(
     "Callable[..., None]", BehaviorObservations.__dict__["__init__"]
 )
@@ -832,7 +872,8 @@ _PROBE_RUN_CONTEXT_INIT = cast(
     "Callable[..., None]", ProbeRunContext.__dict__["__init__"]
 )
 _PROBE_RUN_CONTEXT_VALIDATOR = cast(
-    "Callable[[ProbeRunContext], None]", ProbeRunContext.__dict__["__post_init__"]
+    "Callable[[ProbeRunContext], None]",
+    ProbeRunContext.__dict__["__post_init__"],
 )
 _PROBE_RUN_CONTEXT_SOURCE_SLOT = cast(
     "MemberDescriptorType", ProbeRunContext.__dict__["source_root"]
@@ -846,7 +887,10 @@ _PROBE_RUN_CONTEXT_TOOLS_SLOT = cast(
 
 
 def _new_receipt(
-    record_type: type[_RecordT], initializer: Callable[..., None], /, **fields: object
+    record_type: type[_RecordT],
+    initializer: Callable[..., None],
+    /,
+    **fields: object,
 ) -> _RecordT:
     result = _NATIVE_OBJECT_NEW(record_type)
     initializer(result, **fields)
@@ -881,7 +925,9 @@ def _require_authored_profile_alignment(
             _PROFILE_IDENTITY_SLOT.__get__(profile, BehaviorProfile),
         )
     )
-    compatibility_ids = _NATIVE_TUPLE(_program_id(item) for item in compatibility)
+    compatibility_ids = _NATIVE_TUPLE(
+        _program_id(item) for item in compatibility
+    )
     profile_compatibility_ids = _NATIVE_TUPLE(
         _COMPATIBILITY_PROBE_ID_SLOT.__get__(item, CompatibilityProbe)
         for item in cast(
@@ -907,7 +953,9 @@ def _require_authored_profile_alignment(
         message = "authored identity programs do not match behavior profile"
         raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
     if compatibility_ids != profile_compatibility_ids:
-        message = "authored compatibility programs do not match behavior profile"
+        message = (
+            "authored compatibility programs do not match behavior profile"
+        )
         raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
     if bugs != profile_bugs:
         message = "authored bug programs do not match behavior profile"
@@ -922,7 +970,11 @@ def _require_run_context(value: object, context: str) -> ProbeRunContext:
     # type identity is insufficient before repository/tool comparison or reads.
     try:
         _PROBE_RUN_CONTEXT_VALIDATOR(value)
-    except (_NATIVE_PROBE_PROGRAM_ERROR, _NATIVE_ATTRIBUTE_ERROR, _NATIVE_TYPE_ERROR) as error:
+    except (
+        _NATIVE_PROBE_PROGRAM_ERROR,
+        _NATIVE_ATTRIBUTE_ERROR,
+        _NATIVE_TYPE_ERROR,
+    ) as error:
         message = f"{context} contains invalid native context evidence"
         raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message) from error
     return value
@@ -930,7 +982,9 @@ def _require_run_context(value: object, context: str) -> ProbeRunContext:
 
 def _sorted_unique(identifiers: tuple[str, ...], kind: str) -> tuple[str, ...]:
     if identifiers != _NATIVE_TUPLE(_NATIVE_SORTED(_NATIVE_SET(identifiers))):
-        message = f"{kind} behavior programs must have unique sorted identifiers"
+        message = (
+            f"{kind} behavior programs must have unique sorted identifiers"
+        )
         raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
     return identifiers
 
@@ -954,9 +1008,7 @@ def _all_programs(programs: BehaviorPrograms) -> tuple[ProbeProgram, ...]:
         *compatibility,
         *(read_bug_program(item)[0] for item in bugs),
     )
-    return _NATIVE_TUPLE(
-        _NATIVE_SORTED(flattened, key=_program_id)
-    )
+    return _NATIVE_TUPLE(_NATIVE_SORTED(flattened, key=_program_id))
 
 
 def _transcript_map(
@@ -976,7 +1028,10 @@ def _transcript_map(
     if observed != expected:
         message = "behavior transcript batch differs from requested programs"
         raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
-    return {_transcript_fields(transcript)[0]: transcript for transcript in transcripts}
+    return {
+        _transcript_fields(transcript)[0]: transcript
+        for transcript in transcripts
+    }
 
 
 def _require_digest(transcript: ProbeTranscript) -> bytes:
@@ -991,14 +1046,22 @@ def _resolved_context_path(path: Path, description: str) -> Path:
     _require_native_context_resolver()
     try:
         resolved = _NATIVE_PATH_RESOLVE(path)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         detail = _behavior_error_detail(error)
         native_path = _NATIVE_PATH_STR(path)
-        message = f"behavior {description} resolution failed: {native_path}: {detail}"
+        message = (
+            f"behavior {description} resolution failed: {native_path}: {detail}"
+        )
         raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message) from error
     _require_native_context_resolver()
     if _NATIVE_TYPE(resolved) is not _NATIVE_PATH_TYPE:
-        message = f"behavior {description} resolution requires native resolved Path"
+        message = (
+            f"behavior {description} resolution requires native resolved Path"
+        )
         raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
     return resolved
 
@@ -1026,9 +1089,12 @@ def _context_signature(
         for tool_id, path in native_tools
     )
     repository = cast(
-        "Path", _PROBE_RUN_CONTEXT_REPOSITORY_SLOT.__get__(context, ProbeRunContext)
+        "Path",
+        _PROBE_RUN_CONTEXT_REPOSITORY_SLOT.__get__(context, ProbeRunContext),
     )
-    return _native_context_path_key(_resolved_context_path(repository, "repository")), tools
+    return _native_context_path_key(
+        _resolved_context_path(repository, "repository")
+    ), tools
 
 
 def _require_matching_contexts(
@@ -1038,7 +1104,9 @@ def _require_matching_contexts(
     # Comparing path objects would delegate to mutable Path.__eq__ and str.
     # Canonical host spellings retain Windows's case-insensitive comparison.
     if _context_signature(source_context) != _context_signature(oracle_context):
-        message = "source and oracle behavior runs must use the same tool bindings"
+        message = (
+            "source and oracle behavior runs must use the same tool bindings"
+        )
         raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
 
 
@@ -1054,7 +1122,9 @@ def _author_bug_programs(
         present_digest = _require_digest(source_transcripts[probe_id])
         fixed_digest = _require_digest(oracle_transcripts[probe_id])
         if present_digest == fixed_digest:
-            message = f"bug probe {probe_id!r} cannot distinguish present from fixed"
+            message = (
+                f"bug probe {probe_id!r} cannot distinguish present from fixed"
+            )
             raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
         authored.append(
             _new_receipt(
@@ -1103,12 +1173,22 @@ def _run_authored_baselines(
     """
     _, _, bugs = read_behavior_programs(programs)
     roots = (
-        cast("Path", _PROBE_RUN_CONTEXT_SOURCE_SLOT.__get__(source_context, ProbeRunContext)),
+        cast(
+            "Path",
+            _PROBE_RUN_CONTEXT_SOURCE_SLOT.__get__(
+                source_context, ProbeRunContext
+            ),
+        ),
     )
     if bugs:
         roots = (
             *roots,
-            cast("Path", _PROBE_RUN_CONTEXT_SOURCE_SLOT.__get__(oracle_context, ProbeRunContext)),
+            cast(
+                "Path",
+                _PROBE_RUN_CONTEXT_SOURCE_SLOT.__get__(
+                    oracle_context, ProbeRunContext
+                ),
+            ),
         )
     admitted = _NATIVE_TUPLE(
         (root, _snapshot_observed_source(root)) for root in roots
@@ -1121,7 +1201,9 @@ def _run_authored_baselines(
         _require_authoring_trees_unchanged(admitted)
         bug_programs = _NATIVE_TUPLE(read_bug_program(item)[0] for item in bugs)
         oracle_transcripts = _transcript_map(
-            run_probe_programs(bug_programs, oracle_context) if bug_programs else (),
+            run_probe_programs(bug_programs, oracle_context)
+            if bug_programs
+            else (),
             bug_programs,
         )
     finally:
@@ -1153,11 +1235,15 @@ def author_behavior_programs(
         raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
     # Native allocation can bypass the captured constructor validators.
     _BEHAVIOR_PROGRAMS_VALIDATOR(programs)
-    source_context = _require_run_context(source_context, "source behavior context")
-    oracle_context = _require_run_context(oracle_context, "oracle behavior context")
+    source_context = _require_run_context(
+        source_context, "source behavior context"
+    )
+    oracle_context = _require_run_context(
+        oracle_context, "oracle behavior context"
+    )
     _require_matching_contexts(source_context, oracle_context)
-    identity_programs, compatibility_programs, bug_programs = read_behavior_programs(
-        programs
+    identity_programs, compatibility_programs, bug_programs = (
+        read_behavior_programs(programs)
     )
     source_transcripts, oracle_transcripts = _run_authored_baselines(
         programs, source_context, oracle_context
@@ -1167,13 +1253,17 @@ def author_behavior_programs(
             IdentityProbe,
             _IDENTITY_PROBE_INIT,
             probe_id=_program_id(program),
-            expected_digest=_require_digest(source_transcripts[_program_id(program)]),
+            expected_digest=_require_digest(
+                source_transcripts[_program_id(program)]
+            ),
         )
         for program in identity_programs
     )
     compatibility = _NATIVE_TUPLE(
         _new_receipt(
-            CompatibilityProbe, _COMPATIBILITY_PROBE_INIT, probe_id=_program_id(program)
+            CompatibilityProbe,
+            _COMPATIBILITY_PROBE_INIT,
+            probe_id=_program_id(program),
         )
         for program in compatibility_programs
     )
@@ -1224,7 +1314,11 @@ def _observe_identity(
     observations: list[IdentityObservation] = []
     for program in programs:
         transcript = _try_transcript(program, context)
-        digest = _transcript_fields(transcript)[1] if transcript is not None else None
+        digest = (
+            _transcript_fields(transcript)[1]
+            if transcript is not None
+            else None
+        )
         observations.append(
             _new_receipt(
                 IdentityObservation,
@@ -1301,7 +1395,9 @@ def _snapshot_observed_source(root: Path) -> TreeSnapshot:
         raise _NATIVE_PROBE_EXECUTION_ERROR(message) from error
 
 
-def _require_observed_source_unchanged(root: Path, admitted: TreeSnapshot) -> None:
+def _require_observed_source_unchanged(
+    root: Path, admitted: TreeSnapshot
+) -> None:
     """Require the entire candidate tree to retain its admitted bytes.
 
     Raises:
@@ -1329,7 +1425,9 @@ def _admit_observation_mirror(
         completion = _NATIVE_COPYTREE(
             cast(
                 "Path",
-                _PROBE_RUN_CONTEXT_SOURCE_SLOT.__get__(context, ProbeRunContext),
+                _PROBE_RUN_CONTEXT_SOURCE_SLOT.__get__(
+                    context, ProbeRunContext
+                ),
             ),
             mirror,
             symlinks=True,
@@ -1341,13 +1439,18 @@ def _admit_observation_mirror(
     if _NATIVE_TYPE(completion) is not _NATIVE_TYPE(Path()) or _NATIVE_PATH_STR(
         completion
     ) != _NATIVE_PATH_STR(mirror):
-        message = "behavior candidate mirror copy reported non-native completion"
+        message = (
+            "behavior candidate mirror copy reported non-native completion"
+        )
         raise _NATIVE_PROBE_EXECUTION_ERROR(message)
     if _snapshot_observed_source(mirror) != admitted:
         message = "behavior candidate tree changed while creating mirror"
         raise _NATIVE_PROBE_EXECUTION_ERROR(message)
     _require_observed_source_unchanged(
-        cast("Path", _PROBE_RUN_CONTEXT_SOURCE_SLOT.__get__(context, ProbeRunContext)),
+        cast(
+            "Path",
+            _PROBE_RUN_CONTEXT_SOURCE_SLOT.__get__(context, ProbeRunContext),
+        ),
         admitted,
     )
     # Preserve the admitted repository/tool authority even if a mirror-copy
@@ -1357,7 +1460,10 @@ def _admit_observation_mirror(
         _PROBE_RUN_CONTEXT_INIT,
         source_root=mirror,
         repository_root=cast(
-            "Path", _PROBE_RUN_CONTEXT_REPOSITORY_SLOT.__get__(context, ProbeRunContext)
+            "Path",
+            _PROBE_RUN_CONTEXT_REPOSITORY_SLOT.__get__(
+                context, ProbeRunContext
+            ),
         ),
         tools=cast(
             "tuple[tuple[str, Path], ...]",
@@ -1397,7 +1503,11 @@ def _temporary_observation_root() -> tempfile.TemporaryDirectory[str]:
         raise _NATIVE_PROBE_EXECUTION_ERROR(message)
     try:
         return _NATIVE_TEMPORARY_DIRECTORY(prefix="diff-behavior-source-")
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         detail = _behavior_error_detail(error)
         message = f"behavior observation temporary root failed: {detail}"
         raise _NATIVE_PROBE_EXECUTION_ERROR(message) from error
@@ -1421,8 +1531,8 @@ def observe_behavior_programs(
         raise _NATIVE_BEHAVIOR_PROGRAM_ERROR(message)
     _AUTHORED_BEHAVIOR_VALIDATOR(authored)
     context = _require_run_context(context, "behavior observation context")
-    _, identity_programs, compatibility_programs, bug_programs = read_authored_behavior(
-        authored
+    _, identity_programs, compatibility_programs, bug_programs = (
+        read_authored_behavior(authored)
     )
     source = cast(
         "Path", _PROBE_RUN_CONTEXT_SOURCE_SLOT.__get__(context, ProbeRunContext)

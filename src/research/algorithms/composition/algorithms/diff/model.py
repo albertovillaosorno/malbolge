@@ -69,8 +69,18 @@ _WINDOWS_RESERVED_CHARACTERS = frozenset(
 )
 _WINDOWS_DEVICE_NAMES = frozenset(
     (
-        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
-        "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³",
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        "CONIN$",
+        "CONOUT$",
+        "COM¹",
+        "COM²",
+        "COM³",
+        "LPT¹",
+        "LPT²",
+        "LPT³",
     )
     + tuple(
         f"{prefix}{index}"
@@ -224,9 +234,7 @@ class TreeSnapshot:
                 "tree snapshot files must use the exact immutable tuple type"
             )
             raise _NATIVE_TREE_MODEL_ERROR(message)
-        if _native_any(
-            _native_type(item) is not FileRecord for item in files
-        ):
+        if _native_any(_native_type(item) is not FileRecord for item in files):
             message = "tree snapshot contains a foreign file record"
             raise _NATIVE_TREE_MODEL_ERROR(message)
         # Exact native file types can still be allocated without __init__.
@@ -235,7 +243,9 @@ class TreeSnapshot:
             try:
                 _FILE_RECORD_VALIDATOR(record)
             except _native_attribute_error as error:
-                message = "tree snapshot contains an incomplete native file record"
+                message = (
+                    "tree snapshot contains an incomplete native file record"
+                )
                 raise _NATIVE_TREE_MODEL_ERROR(message) from error
         paths = _native_tuple(_file_fields(item)[0] for item in files)
         if paths != _native_tuple(_native_sorted(_native_set(paths))):
@@ -258,7 +268,10 @@ _SNAPSHOT_FILES_SLOT = cast(
 
 
 def _snapshot_files(snapshot: TreeSnapshot) -> tuple[FileRecord, ...]:
-    return cast("tuple[FileRecord, ...]", _SNAPSHOT_FILES_SLOT.__get__(snapshot, TreeSnapshot))
+    return cast(
+        "tuple[FileRecord, ...]",
+        _SNAPSHOT_FILES_SLOT.__get__(snapshot, TreeSnapshot),
+    )
 
 
 class ExactInstructionKind(StrEnum):
@@ -362,7 +375,9 @@ _ORACLE_LITERAL_DATA_SLOT = cast(
 
 
 def _oracle_literal_data(literal: OracleLiteral) -> bytes:
-    return cast("bytes", _ORACLE_LITERAL_DATA_SLOT.__get__(literal, OracleLiteral))
+    return cast(
+        "bytes", _ORACLE_LITERAL_DATA_SLOT.__get__(literal, OracleLiteral)
+    )
 
 
 ExactSegment = SourceSlice | OracleLiteral
@@ -522,9 +537,15 @@ _INSTRUCTION_SEGMENTS_SLOT = cast(
 )
 
 
-def _instruction_fields(instruction: ExactInstruction) -> tuple[
-    str, ExactInstructionKind, str, str | None, bytes | None,
-    tuple[ExactSegment, ...]
+def _instruction_fields(
+    instruction: ExactInstruction,
+) -> tuple[
+    str,
+    ExactInstructionKind,
+    str,
+    str | None,
+    bytes | None,
+    tuple[ExactSegment, ...],
 ]:
     return (
         _INSTRUCTION_OUTPUT_SLOT.__get__(instruction, ExactInstruction),
@@ -574,8 +595,7 @@ class ExactAuthoringPlan:
             message = "exact plan snapshots must use exact TreeSnapshot records"
             raise _NATIVE_TREE_MODEL_ERROR(message)
         if _native_type(instructions) is not _native_tuple or _native_any(
-            _native_type(item) is not ExactInstruction
-            for item in instructions
+            _native_type(item) is not ExactInstruction for item in instructions
         ):
             message = "exact plan instructions must be exact immutable records"
             raise _NATIVE_TREE_MODEL_ERROR(message)
@@ -634,7 +654,9 @@ _PLAN_ROOTS_SLOT = cast(
 )
 
 
-def _plan_fields(plan: ExactAuthoringPlan) -> tuple[
+def _plan_fields(
+    plan: ExactAuthoringPlan,
+) -> tuple[
     TreeSnapshot, TreeSnapshot, tuple[ExactInstruction, ...], tuple[str, ...]
 ]:
     return (
@@ -794,9 +816,7 @@ def _require_static_source_references(plan: ExactAuthoringPlan) -> None:
         path = _instruction_fields(instruction)[3]
         if path is None:
             continue
-        source = _require_static_source_entry(
-            path, source_by_path, roots
-        )
+        source = _require_static_source_entry(path, source_by_path, roots)
         if source is not None:
             _require_static_instruction_consistency(instruction, source, target)
 

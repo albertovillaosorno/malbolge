@@ -128,8 +128,12 @@ _NATIVE_ADMISSION_POLICY_ERROR = AdmissionPolicyError
 _NATIVE_SOURCE_BINDING_ERROR = SourceBindingError
 # The authoring key schedule must hash the admitted identity's original
 # storage, not mutable dataclass field getters installed after import.
-_IDENTITY_FILES_SLOT = cast("MemberDescriptorType", IdentityTree.__dict__["files"])
-_IDENTITY_PATH_SLOT = cast("MemberDescriptorType", IdentityFile.__dict__["path"])
+_IDENTITY_FILES_SLOT = cast(
+    "MemberDescriptorType", IdentityTree.__dict__["files"]
+)
+_IDENTITY_PATH_SLOT = cast(
+    "MemberDescriptorType", IdentityFile.__dict__["path"]
+)
 _IDENTITY_CANONICAL_SLOT = cast(
     "MemberDescriptorType", IdentityFile.__dict__["canonical"]
 )
@@ -140,12 +144,18 @@ _IDENTITY_TREE_VALIDATOR = cast(
 )
 # AAD must serialize precisely the fields validated by tree model admission.
 # Read original slots rather than caller-mutable TreeSnapshot/FileRecord getters.
-_SNAPSHOT_FILES_SLOT = cast("MemberDescriptorType", TreeSnapshot.__dict__["files"])
+_SNAPSHOT_FILES_SLOT = cast(
+    "MemberDescriptorType", TreeSnapshot.__dict__["files"]
+)
 _FILE_PATH_SLOT = cast("MemberDescriptorType", FileRecord.__dict__["path"])
 _FILE_SHA256_SLOT = cast("MemberDescriptorType", FileRecord.__dict__["sha256"])
 _FILE_SIZE_SLOT = cast("MemberDescriptorType", FileRecord.__dict__["size"])
-_SOURCE_SLICE_OFFSET_SLOT = cast("MemberDescriptorType", SourceSlice.__dict__["offset"])
-_SOURCE_SLICE_LENGTH_SLOT = cast("MemberDescriptorType", SourceSlice.__dict__["length"])
+_SOURCE_SLICE_OFFSET_SLOT = cast(
+    "MemberDescriptorType", SourceSlice.__dict__["offset"]
+)
+_SOURCE_SLICE_LENGTH_SLOT = cast(
+    "MemberDescriptorType", SourceSlice.__dict__["length"]
+)
 # Read nested model evidence with validators pinned before consumer hooks.
 _TREE_SNAPSHOT_VALIDATOR = cast(
     "Callable[[TreeSnapshot], None]", TreeSnapshot.__dict__["__post_init__"]
@@ -366,24 +376,16 @@ class ProtectedInstruction:
             payload_slice,
             segments,
         ) = _instruction_fields(self)
-        if (
-            _NATIVE_TYPE(output_path) is not _NATIVE_STR
-            or not output_path
-        ):
+        if _NATIVE_TYPE(output_path) is not _NATIVE_STR or not output_path:
             message = "protected instruction output path must be non-empty"
             raise _NATIVE_PROTECTED_PLAN_ERROR(message)
-        _require_utf8_path(
-            output_path, "protected instruction output path"
-        )
+        _require_utf8_path(output_path, "protected instruction output path")
         if _NATIVE_TYPE(kind) is not ProtectedInstructionKind:
             message = "protected instruction kind must use the exact enum type"
             raise _NATIVE_PROTECTED_PLAN_ERROR(message)
-        _require_sha256_hex(
-            expected_sha256, "protected instruction sha256"
-        )
+        _require_sha256_hex(expected_sha256, "protected instruction sha256")
         if source_path is not None and (
-            _NATIVE_TYPE(source_path) is not _NATIVE_STR
-            or not source_path
+            _NATIVE_TYPE(source_path) is not _NATIVE_STR or not source_path
         ):
             message = (
                 "protected instruction source path must be non-empty or None"
@@ -394,9 +396,7 @@ class ProtectedInstruction:
         )
         if payload_slice is not None:
             if _NATIVE_TYPE(payload_slice) is not PayloadSlice:
-                message = (
-                    "protected instruction payload slice must use the exact record"
-                )
+                message = "protected instruction payload slice must use the exact record"
                 raise _NATIVE_PROTECTED_PLAN_ERROR(message)
             try:
                 _PAYLOAD_SLICE_VALIDATOR(payload_slice)
@@ -456,7 +456,9 @@ _INSTRUCTION_SEGMENTS_SLOT = cast(
 )
 
 
-def _instruction_fields(instruction: ProtectedInstruction) -> tuple[
+def _instruction_fields(
+    instruction: ProtectedInstruction,
+) -> tuple[
     str,
     ProtectedInstructionKind,
     str,
@@ -580,8 +582,7 @@ class ProtectedMetadata:
             message = "protected passthrough roots must use an immutable tuple"
             raise _NATIVE_PROTECTED_PLAN_ERROR(message)
         if _NATIVE_ANY(
-            _NATIVE_TYPE(root) is not _NATIVE_STR or not root
-            for root in roots
+            _NATIVE_TYPE(root) is not _NATIVE_STR or not root for root in roots
         ):
             message = "protected passthrough roots must be non-empty strings"
             raise _NATIVE_PROTECTED_PLAN_ERROR(message)
@@ -590,7 +591,8 @@ class ProtectedMetadata:
 
 
 _PROTECTED_METADATA_VALIDATOR = cast(
-    "Callable[[ProtectedMetadata], None]", ProtectedMetadata.__dict__["__post_init__"]
+    "Callable[[ProtectedMetadata], None]",
+    ProtectedMetadata.__dict__["__post_init__"],
 )
 
 # Store original metadata descriptors before later consumer code can replace
@@ -609,7 +611,9 @@ _METADATA_ROOTS_SLOT = cast(
 )
 
 
-def _metadata_fields(metadata: ProtectedMetadata) -> tuple[
+def _metadata_fields(
+    metadata: ProtectedMetadata,
+) -> tuple[
     TreeSnapshot,
     TreeSnapshot,
     tuple[ProtectedInstruction, ...],
@@ -716,7 +720,8 @@ class ProtectedExactPlan:
 
 
 _PROTECTED_EXACT_PLAN_VALIDATOR = cast(
-    "Callable[[ProtectedExactPlan], None]", ProtectedExactPlan.__dict__["__post_init__"]
+    "Callable[[ProtectedExactPlan], None]",
+    ProtectedExactPlan.__dict__["__post_init__"],
 )
 
 # Read the original plan storage slots across authoring and recovery. Mutable
@@ -747,7 +752,9 @@ _PLAN_BINDING_SLOT = cast(
 )
 
 
-def _plan_fields(plan: ProtectedExactPlan) -> tuple[
+def _plan_fields(
+    plan: ProtectedExactPlan,
+) -> tuple[
     TreeSnapshot,
     TreeSnapshot,
     tuple[ProtectedInstruction, ...],
@@ -785,7 +792,8 @@ class _PayloadBuilder:
 
         """
         buffer = cast(
-            "bytearray", _PAYLOAD_BUILDER_DATA_SLOT.__get__(self, _PayloadBuilder)
+            "bytearray",
+            _PAYLOAD_BUILDER_DATA_SLOT.__get__(self, _PayloadBuilder),
         )
         start = _NATIVE_LEN(buffer)
         buffer.extend(literal)
@@ -801,7 +809,8 @@ _PAYLOAD_BUILDER_DATA_SLOT = cast(
 # record. Pin the original allocation and slot-writing initializers so late
 # class hooks cannot change the authenticated key, slices, or instruction map.
 _PAYLOAD_SLICE_INIT = cast(
-    "Callable[[PayloadSlice, int, int], None]", PayloadSlice.__dict__["__init__"]
+    "Callable[[PayloadSlice, int, int], None]",
+    PayloadSlice.__dict__["__init__"],
 )
 _PROTECTED_INSTRUCTION_INIT = cast(
     "Callable[..., None]", ProtectedInstruction.__dict__["__init__"]
@@ -848,7 +857,13 @@ def _new_protected_instruction(
 ) -> ProtectedInstruction:
     record = _NATIVE_OBJECT_NEW(ProtectedInstruction)
     _PROTECTED_INSTRUCTION_INIT(
-        record, output_path, kind, expected_sha256, source_path, payload_slice, segments
+        record,
+        output_path,
+        kind,
+        expected_sha256,
+        source_path,
+        payload_slice,
+        segments,
     )
     return record
 
@@ -900,7 +915,10 @@ def _new_payload_builder(data: bytearray) -> _PayloadBuilder:
 def _payload_builder_bytes(builder: _PayloadBuilder) -> bytes:
     """Snapshot the original stored literal buffer after collection."""
     return _NATIVE_BYTES(
-        cast("bytearray", _PAYLOAD_BUILDER_DATA_SLOT.__get__(builder, _PayloadBuilder))
+        cast(
+            "bytearray",
+            _PAYLOAD_BUILDER_DATA_SLOT.__get__(builder, _PayloadBuilder),
+        )
     )
 
 
@@ -921,7 +939,8 @@ def _u64(value: int) -> bytes:
 
 def _stored_snapshot_files(snapshot: TreeSnapshot) -> tuple[FileRecord, ...]:
     return cast(
-        "tuple[FileRecord, ...]", _SNAPSHOT_FILES_SLOT.__get__(snapshot, TreeSnapshot)
+        "tuple[FileRecord, ...]",
+        _SNAPSHOT_FILES_SLOT.__get__(snapshot, TreeSnapshot),
     )
 
 
@@ -944,8 +963,12 @@ def _snapshot_bytes(snapshot: TreeSnapshot) -> bytes:
 
 def _segment_bytes(segment: ProtectedSegment) -> bytes:
     if _NATIVE_ISINSTANCE(segment, SourceSlice):
-        offset = cast("int", _SOURCE_SLICE_OFFSET_SLOT.__get__(segment, SourceSlice))
-        length = cast("int", _SOURCE_SLICE_LENGTH_SLOT.__get__(segment, SourceSlice))
+        offset = cast(
+            "int", _SOURCE_SLICE_OFFSET_SLOT.__get__(segment, SourceSlice)
+        )
+        length = cast(
+            "int", _SOURCE_SLICE_LENGTH_SLOT.__get__(segment, SourceSlice)
+        )
         return b"S" + _u64(offset) + _u64(length)
     offset, length = _payload_slice_fields(segment)
     return b"P" + _u64(offset) + _u64(length)
@@ -1108,9 +1131,12 @@ def _source_identity_digest(reference_identity: IdentityTree) -> bytes:
     )
     digest.update(_u64(_NATIVE_LEN(files)))
     for identity_file in files:
-        path = cast("str", _IDENTITY_PATH_SLOT.__get__(identity_file, IdentityFile))
+        path = cast(
+            "str", _IDENTITY_PATH_SLOT.__get__(identity_file, IdentityFile)
+        )
         canonical = cast(
-            "bytes", _IDENTITY_CANONICAL_SLOT.__get__(identity_file, IdentityFile)
+            "bytes",
+            _IDENTITY_CANONICAL_SLOT.__get__(identity_file, IdentityFile),
         )
         digest.update(_frame_text(path))
         digest.update(_frame_bytes(canonical))
@@ -1156,14 +1182,20 @@ def _validate_protect_inputs(
     try:
         _EXACT_AUTHORING_PLAN_VALIDATOR(plan)
     except (_NATIVE_ATTRIBUTE_ERROR, _NATIVE_TREE_MODEL_ERROR) as error:
-        message = "protected authoring plan contains invalid native exact evidence"
+        message = (
+            "protected authoring plan contains invalid native exact evidence"
+        )
         raise _NATIVE_PROTECTED_PLAN_ERROR(message) from error
     if _NATIVE_TYPE(reference_identity) is not IdentityTree:
         message = "protected reference must use the exact IdentityTree type"
         raise _NATIVE_PROTECTED_PLAN_ERROR(message)
     try:
         _IDENTITY_TREE_VALIDATOR(reference_identity)
-    except (_NATIVE_ADMISSION_POLICY_ERROR, _NATIVE_ATTRIBUTE_ERROR, _NATIVE_TYPE_ERROR) as error:
+    except (
+        _NATIVE_ADMISSION_POLICY_ERROR,
+        _NATIVE_ATTRIBUTE_ERROR,
+        _NATIVE_TYPE_ERROR,
+    ) as error:
         message = (
             "protected reference contains invalid native identity evidence"
         )
@@ -1192,7 +1224,9 @@ def protect_exact_plan(
 
     """
     _validate_protect_inputs(plan, reference_identity, context)
-    source, target, exact_instructions, passthrough_roots = _exact_plan_fields(plan)
+    source, target, exact_instructions, passthrough_roots = _exact_plan_fields(
+        plan
+    )
     builder = _new_payload_builder(_NATIVE_BYTEARRAY())
     instructions = _NATIVE_TUPLE(
         _protect_instruction(instruction, builder)
@@ -1280,8 +1314,7 @@ def _exact_instruction(
             expected_sha256=expected_sha256,
             source_path=source_path,
             segments=_NATIVE_TUPLE(
-                _exact_segment(segment, plaintext)
-                for segment in segments
+                _exact_segment(segment, plaintext) for segment in segments
             ),
         )
     if payload_slice is None:

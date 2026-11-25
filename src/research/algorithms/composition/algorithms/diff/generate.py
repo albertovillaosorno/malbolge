@@ -47,7 +47,11 @@ from types import MemberDescriptorType
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 from algorithms.diff.admission import identity_tree
-from algorithms.diff.domain import DiffDomain, DomainContractError, load_diff_domain
+from algorithms.diff.domain import (
+    DiffDomain,
+    DomainContractError,
+    load_diff_domain,
+)
 from algorithms.diff.emit_rust import write_rust_transform
 from algorithms.diff.exact import (
     ExactTreeError,
@@ -356,7 +360,9 @@ def _snapshot_recipe(recipe: DiffRecipe) -> _RecipeSnapshot:
     """Capture original stored fields without late recipe class dispatch."""
 
     def field(name: str) -> object:
-        return cast("object", _RECIPE_SLOTS[name].__get__(recipe, _NATIVE_DIFF_RECIPE))
+        return cast(
+            "object", _RECIPE_SLOTS[name].__get__(recipe, _NATIVE_DIFF_RECIPE)
+        )
 
     return _RECIPE_SNAPSHOT_NEW(
         _RecipeSnapshot,
@@ -374,7 +380,9 @@ def _snapshot_recipe(recipe: DiffRecipe) -> _RecipeSnapshot:
         minimum_behavior_similarity=(
             cast("float", field("minimum_behavior_similarity"))
         ),
-        source_binding_threshold=cast("float", field("source_binding_threshold")),
+        source_binding_threshold=cast(
+            "float", field("source_binding_threshold")
+        ),
         source_binding_maximum_anchors=(
             cast("int", field("source_binding_maximum_anchors"))
         ),
@@ -522,12 +530,15 @@ def _require_native_host_realpath(name: str) -> None:
         or _NATIVE_PATH_TYPE.__fspath__ is not _NATIVE_CONCRETE_FSPATH
         or _NATIVE_PATH_TYPE.__str__ is not _NATIVE_CONCRETE_STRING
         or _NATIVE_PATH_TYPE.with_segments is not _NATIVE_CONCRETE_WITH_SEGMENTS
-        or _NATIVE_PATH_TYPE.__getattribute__ is not _NATIVE_CONCRETE_GETATTRIBUTE
+        or _NATIVE_PATH_TYPE.__getattribute__
+        is not _NATIVE_CONCRETE_GETATTRIBUTE
         or _NATIVE_PATH_TYPE.__new__ is not _NATIVE_CONCRETE_NEW
         or _NATIVE_PATH_TYPE.__init__ is not _NATIVE_CONCRETE_INIT
         or builtins.type is not _NATIVE_TYPE
     ):
-        message = f"{name} could not be resolved safely: host path hooks changed"
+        message = (
+            f"{name} could not be resolved safely: host path hooks changed"
+        )
         raise _NATIVE_VALUE_ERROR(message)
 
 
@@ -535,7 +546,11 @@ def _resolve_recipe_path(path: Path, name: str) -> Path:
     _require_native_host_realpath(name)
     try:
         resolved = _NATIVE_PATH_RESOLVE(path)
-    except (_NATIVE_OS_ERROR, _NATIVE_VALUE_ERROR, _NATIVE_RUNTIME_ERROR) as error:
+    except (
+        _NATIVE_OS_ERROR,
+        _NATIVE_VALUE_ERROR,
+        _NATIVE_RUNTIME_ERROR,
+    ) as error:
         message = f"{name} could not be resolved safely"
         raise _NATIVE_VALUE_ERROR(message) from error
     _require_native_host_realpath(name)
@@ -610,10 +625,11 @@ def _validate_recipe_identity(recipe: _RecipeLike) -> None:
 
 
 def _canonical_passthrough_component(component: str) -> bool:
-    return (
-        component not in {"", _DOT, _PARENT}
-        and not reserved_windows_component(component)
-    )
+    return component not in {
+        "",
+        _DOT,
+        _PARENT,
+    } and not reserved_windows_component(component)
 
 
 def _canonical_passthrough_root(root: str) -> bool:
@@ -722,7 +738,9 @@ def _read_exact_identity_file(path: Path, record: FileRecord) -> bytes:
         _NATIVE_LEN(replay) != expected_size
         or _SHA256_FACTORY(replay).hexdigest() != expected_digest
     ):
-        message = f"exact source identity changed after planning: {relative_path}"
+        message = (
+            f"exact source identity changed after planning: {relative_path}"
+        )
         raise _NATIVE_EXACT_TREE_ERROR(message)
     return replay
 

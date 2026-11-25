@@ -55,7 +55,11 @@ from hmac import compare_digest as _native_compare_digest
 from types import MemberDescriptorType
 from typing import cast
 
-from algorithms.diff.admission import AdmissionPolicyError, IdentityFile, IdentityTree
+from algorithms.diff.admission import (
+    AdmissionPolicyError,
+    IdentityFile,
+    IdentityTree,
+)
 from algorithms.diff.fingerprints import (
     AnchorPolicy,
     StableAnchor,
@@ -79,14 +83,20 @@ _NUL = "\x00"
 # Portable Windows name checks must not call ntpath.isreserved/splitdrive:
 # those helpers reconsult mutable os.fspath, splitroot, and builtins.
 _WINDOWS_DRIVE_SEPARATOR = ":"
-_WINDOWS_RESERVED_CHARACTERS = frozenset(
-    chr(value) for value in range(32)
-) | frozenset("*?<>/\\:|") | frozenset((chr(34),))
-_WINDOWS_RESERVED_DEVICES = frozenset(
-    ("CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$")
-) | frozenset(
-    f"{prefix}{digit}" for prefix in ("COM", "LPT")
-    for digit in "123456789¹²³"
+_WINDOWS_RESERVED_CHARACTERS = (
+    frozenset(chr(value) for value in range(32))
+    | frozenset("*?<>/\\:|")
+    | frozenset((chr(34),))
+)
+_WINDOWS_RESERVED_DEVICES = frozenset((
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "CONIN$",
+    "CONOUT$",
+)) | frozenset(
+    f"{prefix}{digit}" for prefix in ("COM", "LPT") for digit in "123456789¹²³"
 )
 # Preserve threshold and selection semantics across domain callback hooks.
 _NATIVE_MAX = builtins.max
@@ -155,7 +165,9 @@ def _binding_fraction(value: object) -> float:
     return value
 
 
-def _binding_positive_int(value: object, context: str, maximum: int | None) -> int:
+def _binding_positive_int(
+    value: object, context: str, maximum: int | None
+) -> int:
     if _NATIVE_TYPE(value) is not _NATIVE_INT or value < _ONE:
         message = f"{context} must be a positive integer"
         raise _NATIVE_SOURCE_BINDING_POLICY_ERROR(message)
@@ -409,9 +421,7 @@ _ANCHOR_WINDOW_SLOT = cast(
 _RECOVERED_PATH_SLOT = cast(
     "MemberDescriptorType", _RecoveredShare.__dict__["source_path"]
 )
-_RECOVERED_X_SLOT = cast(
-    "MemberDescriptorType", _RecoveredShare.__dict__["x"]
-)
+_RECOVERED_X_SLOT = cast("MemberDescriptorType", _RecoveredShare.__dict__["x"])
 _RECOVERED_VALUE_SLOT = cast(
     "MemberDescriptorType", _RecoveredShare.__dict__["value"]
 )
@@ -512,7 +522,9 @@ def _new_threshold_binding(
     return binding
 
 
-def _new_recovered_share(source_path: str, x: int, value: bytes) -> _RecoveredShare:
+def _new_recovered_share(
+    source_path: str, x: int, value: bytes
+) -> _RecoveredShare:
     share = _NATIVE_OBJECT_NEW(_RecoveredShare)
     _RECOVERED_SHARE_INIT(share, source_path, x, value)
     return share
@@ -589,18 +601,14 @@ _SHARE_PATH_SLOT = cast(
 _SHARE_DIGEST_SLOT = cast(
     "MemberDescriptorType", BoundShare.__dict__["anchor_digest"]
 )
-_SHARE_X_SLOT = cast(
-    "MemberDescriptorType", BoundShare.__dict__["x"]
-)
+_SHARE_X_SLOT = cast("MemberDescriptorType", BoundShare.__dict__["x"])
 _SHARE_MASKED_SLOT = cast(
     "MemberDescriptorType", BoundShare.__dict__["masked_share"]
 )
 
 
 def _binding_context(value: ThresholdBinding) -> bytes:
-    return _BINDING_CONTEXT_SLOT.__get__(
-        value, _NATIVE_THRESHOLD_BINDING_TYPE
-    )
+    return _BINDING_CONTEXT_SLOT.__get__(value, _NATIVE_THRESHOLD_BINDING_TYPE)
 
 
 def _binding_threshold(value: ThresholdBinding) -> int:
@@ -634,9 +642,7 @@ def _binding_anchor_policy(value: ThresholdBinding) -> AnchorPolicy:
 
 
 def _binding_shares(value: ThresholdBinding) -> tuple[BoundShare, ...]:
-    return _BINDING_SHARES_SLOT.__get__(
-        value, _NATIVE_THRESHOLD_BINDING_TYPE
-    )
+    return _BINDING_SHARES_SLOT.__get__(value, _NATIVE_THRESHOLD_BINDING_TYPE)
 
 
 def _share_path(value: BoundShare) -> str:
@@ -730,12 +736,16 @@ def _frame(value: bytes) -> bytes:
 
 
 def _context_digest(context: bytes) -> bytes:
-    return _native_sha256(b"source-binding-context-v1\0" + _frame(context)).digest()
+    return _native_sha256(
+        b"source-binding-context-v1\0" + _frame(context)
+    ).digest()
 
 
 def _secret_commitment(context: bytes, secret: bytes) -> bytes:
     return _native_sha256(
-        b"source-binding-secret-commitment-v1\0" + _frame(context) + _frame(secret)
+        b"source-binding-secret-commitment-v1\0"
+        + _frame(context)
+        + _frame(secret)
     ).digest()
 
 
@@ -811,7 +821,9 @@ def _split_secret(
     share_count: int,
 ) -> tuple[tuple[int, bytes], ...]:
     secret_size = _NATIVE_LEN(secret)
-    shares = [_NATIVE_BYTEARRAY(secret_size) for _ in _NATIVE_RANGE(share_count)]
+    shares = [
+        _NATIVE_BYTEARRAY(secret_size) for _ in _NATIVE_RANGE(share_count)
+    ]
     degree = threshold - _ONE
     for byte_index, secret_byte in _NATIVE_ENUMERATE(secret):
         coefficients = _coefficient_bytes(
@@ -995,10 +1007,10 @@ def _xor_bytes(left: bytes, right: bytes) -> bytes:
 
 def _has_windows_drive(value: str) -> bool:
     # Backslash/UNC forms also fail canonical relative-path checks.
-    return (
-        value[1:2] == _WINDOWS_DRIVE_SEPARATOR
-        or value.startswith(("//", "\\\\"))
-    )
+    return value[1:2] == _WINDOWS_DRIVE_SEPARATOR or value.startswith((
+        "//",
+        "\\\\",
+    ))
 
 
 def _is_windows_reserved_component(component: str) -> bool:
@@ -1019,10 +1031,14 @@ def _is_windows_reserved(value: str) -> bool:
 
 def _validate_bind_identity(reference: object, policy: object) -> None:
     if _NATIVE_TYPE(reference) is not _NATIVE_IDENTITY_TREE_TYPE:
-        message = "source-binding reference must use the exact IdentityTree type"
+        message = (
+            "source-binding reference must use the exact IdentityTree type"
+        )
         raise _NATIVE_SOURCE_BINDING_POLICY_ERROR(message)
     if _NATIVE_TYPE(policy) is not _NATIVE_SOURCE_BINDING_POLICY_TYPE:
-        message = "source-binding policy must use the exact SourceBindingPolicy type"
+        message = (
+            "source-binding policy must use the exact SourceBindingPolicy type"
+        )
         raise _NATIVE_SOURCE_BINDING_POLICY_ERROR(message)
     # Raw exact records can enter this boundary without running __init__.
     # Revalidate all native policy slots before interpreting source material.
@@ -1044,7 +1060,11 @@ def _validate_bind_identity(reference: object, policy: object) -> None:
         raise _NATIVE_SOURCE_BINDING_POLICY_ERROR(message)
     try:
         _require_native_identity_tree(reference)
-    except (_NATIVE_ADMISSION_POLICY_ERROR, _NATIVE_ATTRIBUTE_ERROR, _NATIVE_TYPE_ERROR) as error:
+    except (
+        _NATIVE_ADMISSION_POLICY_ERROR,
+        _NATIVE_ATTRIBUTE_ERROR,
+        _NATIVE_TYPE_ERROR,
+    ) as error:
         message = "source-binding reference contains invalid identity metadata"
         raise _NATIVE_SOURCE_BINDING_POLICY_ERROR(message) from error
 
@@ -1215,7 +1235,9 @@ def _validate_binding_counts(binding: ThresholdBinding) -> None:
         _NATIVE_TYPE(_binding_minimum_files(binding)) is not _NATIVE_INT
         or _binding_minimum_files(binding) <= _ZERO
     ):
-        message = "source-binding minimum anchor files must be a positive integer"
+        message = (
+            "source-binding minimum anchor files must be a positive integer"
+        )
         raise _NATIVE_SOURCE_BINDING_ERROR(message)
     if _binding_threshold(binding) < _binding_minimum_files(binding):
         message = "source-binding threshold must reach minimum anchor files"
@@ -1249,10 +1271,14 @@ def _validate_binding_header(binding: ThresholdBinding) -> None:
         _NATIVE_TYPE(_binding_anchor_policy(binding))
         is not _NATIVE_ANCHOR_POLICY_TYPE
     ):
-        message = "source-binding anchor policy must use the exact AnchorPolicy type"
+        message = (
+            "source-binding anchor policy must use the exact AnchorPolicy type"
+        )
         raise _NATIVE_SOURCE_BINDING_ERROR(message)
     if not _valid_anchor_policy_fields(_binding_anchor_policy(binding)):
-        message = "source-binding anchor policy requires positive exact integers"
+        message = (
+            "source-binding anchor policy requires positive exact integers"
+        )
         raise _NATIVE_SOURCE_BINDING_ERROR(message)
 
 
@@ -1279,7 +1305,9 @@ def _require_possible_share_paths(source_paths: set[str]) -> None:
         for parts in (path.split("/"),)
         for index in _NATIVE_RANGE(1, _NATIVE_LEN(parts))
     ):
-        message = "source-binding share paths contain an ancestor/descendant overlap"
+        message = (
+            "source-binding share paths contain an ancestor/descendant overlap"
+        )
         raise _NATIVE_SOURCE_BINDING_ERROR(message)
 
 
@@ -1303,7 +1331,9 @@ def _validate_binding_shares(binding: ThresholdBinding) -> None:
         source_paths.add(_share_path(share))
     _require_possible_share_paths(source_paths)
     if _binding_minimum_files(binding) > _NATIVE_LEN(source_paths):
-        message = "source-binding minimum anchor files exceeds represented files"
+        message = (
+            "source-binding minimum anchor files exceeds represented files"
+        )
         raise _NATIVE_SOURCE_BINDING_ERROR(message)
 
 
@@ -1340,9 +1370,9 @@ def _candidate_materials(
     materials: dict[tuple[str, bytes], _AnchorMaterial] = {}
     for identity_file in _identity_files(candidate):
         for material in _file_anchor_materials(identity_file, policy):
-            materials[
-                _anchor_path(material), _anchor_digest(material)
-            ] = material
+            materials[_anchor_path(material), _anchor_digest(material)] = (
+                material
+            )
     return materials
 
 
@@ -1355,12 +1385,10 @@ def _recover_available_shares(
     )
     available: list[_RecoveredShare] = []
     for bound in _binding_shares(binding):
-        material = candidate_materials.get(
-            (
-                _share_path(bound),
-                _share_digest(bound),
-            )
-        )
+        material = candidate_materials.get((
+            _share_path(bound),
+            _share_digest(bound),
+        ))
         if material is None:
             continue
         mask = _share_mask(
@@ -1433,11 +1461,17 @@ def recover_secret(
     """
     admitted = validate_threshold_binding(binding)
     if _NATIVE_TYPE(candidate) is not _NATIVE_IDENTITY_TREE_TYPE:
-        message = "source-binding candidate must use the exact IdentityTree type"
+        message = (
+            "source-binding candidate must use the exact IdentityTree type"
+        )
         raise _NATIVE_SOURCE_BINDING_ERROR(message)
     try:
         _require_native_identity_tree(candidate)
-    except (_NATIVE_ADMISSION_POLICY_ERROR, _NATIVE_ATTRIBUTE_ERROR, _NATIVE_TYPE_ERROR) as error:
+    except (
+        _NATIVE_ADMISSION_POLICY_ERROR,
+        _NATIVE_ATTRIBUTE_ERROR,
+        _NATIVE_TYPE_ERROR,
+    ) as error:
         message = "source-binding candidate contains invalid identity metadata"
         raise _NATIVE_SOURCE_BINDING_ERROR(message) from error
     try:
