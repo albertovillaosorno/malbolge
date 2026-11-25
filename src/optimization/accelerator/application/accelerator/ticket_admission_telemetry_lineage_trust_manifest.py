@@ -195,7 +195,16 @@ def encode_ticket_admission_telemetry_lineage_trust_manifest(
 
 
 def _canonical_json(mapping: dict[str, object]) -> str:
-    """Compare the public writer with source-owned canonical JSON text."""
+    """Compare the public writer with source-owned canonical JSON text.
+
+    Returns:
+        Canonical JSON text.
+
+    Raises:
+        TicketAdmissionTelemetryLineageTrustManifestError:
+            If serialization fails or differs.
+
+    """
     try:
         # Capture source content before a mutable public writer can erase,
         # fabricate, or mutate a key-reference identity or validity window.
@@ -214,9 +223,13 @@ def _canonical_json(mapping: dict[str, object]) -> str:
             separators=(",", ":"),
             sort_keys=True,
         )
-    except Exception as error:  # noqa: BLE001 - external writer stays typed
-        message = f"trust manifest JSON serializer failed: {type(error).__name__}"
-        raise TicketAdmissionTelemetryLineageTrustManifestError(message) from error
+    except Exception as error:
+        message = (
+            f"trust manifest JSON serializer failed: {type(error).__name__}"
+        )
+        raise TicketAdmissionTelemetryLineageTrustManifestError(
+            message
+        ) from error
     if type(rendered) is not str or rendered != source_text:
         _raise_manifest("trust manifest JSON serializer disagrees with source")
     return source_text

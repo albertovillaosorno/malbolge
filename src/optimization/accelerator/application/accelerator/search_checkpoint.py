@@ -96,15 +96,23 @@ def _decode_error_detail(error: Exception) -> str:
     """
     if type(error) in {BinasciiError, ValueError, RecursionError} and all(
         type(argument) in {str, int, bytes, type(None)}
-        for argument in error.args
+        for argument in cast("tuple[object, ...]", error.args)
     ):
         return str(error)
     if type(error) is json.JSONDecodeError:
         attributes = (
-            error.msg, error.doc, error.pos, error.lineno, error.colno
+            error.msg,
+            error.doc,
+            error.pos,
+            error.lineno,
+            error.colno,
         )
         if tuple(type(item) for item in attributes) == (
-            str, str, int, int, int
+            str,
+            str,
+            int,
+            int,
+            int,
         ):
             return str(error)
     return type(error).__name__
@@ -191,7 +199,15 @@ def _document(
 
 
 def _canonical_json(document: JsonObject) -> str:
-    """Corroborate the public JSON writer against its import-bound reference."""
+    """Corroborate the public JSON writer against its import-bound reference.
+
+    Returns:
+        Canonical JSON text.
+
+    Raises:
+        SearchCheckpointError: If serialization fails or differs.
+
+    """
     try:
         # Even the import-bound json.dumps resolves the public JSONEncoder
         # class at call time. Bind the class itself before adapters can swap it.
@@ -206,7 +222,7 @@ def _canonical_json(document: JsonObject) -> str:
             separators=(",", ":"),
             sort_keys=True,
         )
-    except Exception as error:  # noqa: BLE001 - provider failure must stay typed
+    except Exception as error:
         message = (
             "search checkpoint JSON serializer failed: "
             + _decode_error_detail(error)

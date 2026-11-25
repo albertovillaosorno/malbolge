@@ -178,7 +178,16 @@ def encode_ticket_admission_telemetry_lineage_public_key_bundle(
 
 
 def _canonical_json(mapping: dict[str, object]) -> str:
-    """Corroborate public JSON writer against import-bound source authority."""
+    """Corroborate public JSON writer against import-bound source authority.
+
+    Returns:
+        Canonical JSON text.
+
+    Raises:
+        TicketAdmissionTelemetryLineagePublicKeyBundleError:
+            If serialization fails or differs.
+
+    """
     try:
         # Capture source-owned canonical content before a replaced writer can
         # alter the mapping or produce unrelated public-key bytes.
@@ -197,9 +206,13 @@ def _canonical_json(mapping: dict[str, object]) -> str:
             separators=(",", ":"),
             sort_keys=True,
         )
-    except Exception as error:  # noqa: BLE001 - provider failures stay typed
-        message = f"public-key bundle JSON serializer failed: {type(error).__name__}"
-        raise TicketAdmissionTelemetryLineagePublicKeyBundleError(message) from error
+    except Exception as error:
+        message = (
+            f"public-key bundle JSON serializer failed: {type(error).__name__}"
+        )
+        raise TicketAdmissionTelemetryLineagePublicKeyBundleError(
+            message
+        ) from error
     if type(rendered) is not str or rendered != source_text:
         _raise_bundle("public-key bundle JSON serializer disagrees with source")
     return source_text

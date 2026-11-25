@@ -594,7 +594,16 @@ def _reject_json_constant(value: str) -> Never:
 
 
 def _canonical_json(value: object) -> bytes:
-    """Seal canonical source text before consulting the public JSON writer."""
+    """Seal canonical source text before consulting the public JSON writer.
+
+    Returns:
+        Canonical JSON bytes.
+
+    Raises:
+        TicketAdmissionTelemetryMigrationError:
+            If serialization fails or differs.
+
+    """
     try:
         # Import-bound json.dumps still resolves mutable public JSONEncoder.
         # Capture canonical bytes with the import-bound class itself.
@@ -613,11 +622,16 @@ def _canonical_json(value: object) -> bytes:
             separators=(",", ":"),
             sort_keys=True,
         )
-    except Exception as error:  # noqa: BLE001 - external writer must fail typed
-        message = f"versioned telemetry JSON serializer failed: {type(error).__name__}"
+    except Exception as error:
+        message = (
+            "versioned telemetry JSON serializer failed: "
+            f"{type(error).__name__}"
+        )
         raise TicketAdmissionTelemetryMigrationError(message) from error
     if type(rendered) is not str or rendered != source_text:
-        _raise_migration("versioned telemetry JSON serializer disagrees with source")
+        _raise_migration(
+            "versioned telemetry JSON serializer disagrees with source"
+        )
     return f"{source_text}\n".encode()
 
 

@@ -34,7 +34,6 @@
 
 """Canonical key-free manifests for detached telemetry signature trust."""
 
-
 from __future__ import annotations
 
 from dataclasses import asdict
@@ -228,7 +227,16 @@ def encode_ticket_admission_telemetry_lineage_signature_trust_manifest(
 
 
 def _canonical_json(mapping: dict[str, object]) -> str:
-    """Admit a public JSON writer only when original source output agrees."""
+    """Admit a public JSON writer only when original source output agrees.
+
+    Returns:
+        Canonical JSON text.
+
+    Raises:
+        TicketAdmissionTelemetryLineageSignatureTrustManifestError:
+            If serialization fails or differs.
+
+    """
     try:
         # First seal the source-owned fingerprint and reference identities.
         # A substituted public writer can mutate its mapping or return a
@@ -249,9 +257,13 @@ def _canonical_json(mapping: dict[str, object]) -> str:
             separators=(",", ":"),
             sort_keys=True,
         )
-    except Exception as error:  # noqa: BLE001 - provider failure stays typed
-        message = f"signature trust JSON serializer failed: {type(error).__name__}"
-        raise TicketAdmissionTelemetryLineageSignatureTrustManifestError(message) from error
+    except Exception as error:
+        message = (
+            f"signature trust JSON serializer failed: {type(error).__name__}"
+        )
+        raise TicketAdmissionTelemetryLineageSignatureTrustManifestError(
+            message
+        ) from error
     if type(rendered) is not str or rendered != source_text:
         _raise_manifest("signature trust JSON serializer disagrees with source")
     return source_text

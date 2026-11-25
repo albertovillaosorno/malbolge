@@ -47,7 +47,7 @@ from hashlib import sha256
 from hmac import compare_digest
 from hmac import digest as hmac_digest
 from json import JSONDecodeError
-from json import JSONEncoder as _SOURCE_JSON_ENCODER
+from json import JSONEncoder as _SourceJsonEncoder
 from json import dumps
 from json import loads
 from re import compile as compile_pattern
@@ -770,10 +770,18 @@ def _attestation_mapping(
 
 
 def _canonical_json_bytes(mapping: dict[str, object]) -> bytes:
-    """Bind HMAC and fingerprint inputs to an import-time JSON encoder."""
+    """Bind HMAC and fingerprint inputs to an import-time JSON encoder.
+
+    Returns:
+        Canonical JSON bytes.
+
+    Raises:
+        TicketAdmissionTelemetryLineageError: If serialization fails or differs.
+
+    """
     try:
         # An import-bound json.dumps still resolves the public JSONEncoder.
-        source_text = _SOURCE_JSON_ENCODER(
+        source_text = _SourceJsonEncoder(
             ensure_ascii=True,
             separators=(",", ":"),
             sort_keys=True,

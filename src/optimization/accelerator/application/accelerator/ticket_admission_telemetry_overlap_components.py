@@ -39,7 +39,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import sha256
-from json import JSONEncoder as _SOURCE_JSON_ENCODER
+from json import JSONEncoder as _SourceJsonEncoder
 from json import dumps
 from typing import Final
 from typing import Never
@@ -324,7 +324,7 @@ def _component_payload(
     }
     try:
         # Bound json.dumps still dereferences mutable public JSONEncoder.
-        source_text = _SOURCE_JSON_ENCODER(
+        source_text = _SourceJsonEncoder(
             ensure_ascii=True,
             separators=(",", ":"),
             sort_keys=True,

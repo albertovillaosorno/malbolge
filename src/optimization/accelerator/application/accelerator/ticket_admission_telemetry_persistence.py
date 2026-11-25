@@ -205,7 +205,16 @@ def encode_ticket_admission_telemetry_document(
 
 
 def _canonical_json(document: dict[str, object]) -> str:
-    """Require canonical bytes independent of public serializer substitution."""
+    """Require canonical bytes independent of public serializer substitution.
+
+    Returns:
+        Canonical JSON text.
+
+    Raises:
+        TicketAdmissionTelemetryPersistenceError:
+            If serialization fails or differs.
+
+    """
     try:
         # Establish canonical bytes before a public writer can mutate the
         # validated tree in-place, or return an unrelated document's text.
@@ -224,7 +233,7 @@ def _canonical_json(document: dict[str, object]) -> str:
             separators=(",", ":"),
             sort_keys=True,
         )
-    except Exception as error:  # noqa: BLE001 - external writer faults stay typed
+    except Exception as error:
         message = f"telemetry JSON serializer failed: {type(error).__name__}"
         raise TicketAdmissionTelemetryPersistenceError(message) from error
     if type(rendered) is not str or rendered != source_text:
