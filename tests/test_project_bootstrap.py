@@ -39,7 +39,7 @@ import io
 import json
 import os
 import stat
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import tarfile
 import tempfile
 import urllib.request
@@ -1392,7 +1392,7 @@ def test_posix_jig_tool_aliases_bind_fast_exact_versions(
     )
     for tool_id, expected in cases:
         # jig-ignore-next-line: reviewed subprocess call needs Ruff policy ID
-        completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        completed = sp.run(
             [str(aliases[tool_id]), "--version"],
             check=False,
             capture_output=True,
@@ -1461,7 +1461,7 @@ printf "%s\n" "$*" > "$PROBE_OUTPUT"
     )
     for tool_id, expected_argv in cases:
         # jig-ignore-next-line: reviewed subprocess call needs Ruff policy ID
-        completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        completed = sp.run(
             [str(aliases[tool_id]), "--version", "--probe"],
             check=False,
             env={"PATH": "", "PROBE_OUTPUT": str(probe)},
@@ -1519,7 +1519,7 @@ printf "%s\n" "$*" >> "$PROBE_OUTPUT"
     )
 
     pytest_alias = aliases["pytest"]
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [str(pytest_alias), "--probe"],
         check=False,
         env={"PATH": "", "PROBE_OUTPUT": str(probe)},
@@ -1550,7 +1550,7 @@ printf "%s\n" "$*" >> "$PROBE_OUTPUT"
     )
     for launcher, expected_argv in cases:
         # jig-ignore-next-line: reviewed subprocess call needs Ruff policy ID
-        completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        completed = sp.run(
             [str(launcher), "--probe"],
             check=False,
             env={"PATH": "", "PROBE_OUTPUT": str(probe)},
@@ -3404,7 +3404,7 @@ def test_nightly_clippy_adapter_isolates_compiler_and_build_cache(
     binary = _nightly_clippy_probe(root)
     alias = binary / "cargo-clippy.bin"
     # jig-ignore-next-line: reviewed subprocess call needs Ruff policy ID
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [str(alias.relative_to(root)), "--probe", "two words"],
         cwd=root,
         check=False,

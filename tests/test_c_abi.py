@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -404,7 +404,7 @@ def test_frontend_projection_matches_pinned_clang(tmp_path: Path) -> None:
     _require_llvm()
     source = tmp_path / "empty.c"
     _ = source.write_text("int abi_probe;\n", encoding="utf-8")
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             str(c_abi_source.PINNED_CLANG),
             f"--target={c_abi.CLANG_TARGET}",
@@ -446,7 +446,7 @@ def test_accepted_abi_fixtures_are_clean_and_parse() -> None:
             == ()
         )
         # jig-ignore-next-line: indivisible reviewed identifier
-        completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        completed = sp.run(
             [
                 str(c_abi_source.PINNED_CLANG),
                 f"--target={projection.clang_target}",
@@ -518,7 +518,7 @@ def test_manual_guest_validator_uses_abi_preflight() -> None:
     accepted = ACCEPTED / "abi_layout.c"
     rejected = REJECTED / "abi_bit_field.c"
     # jig-ignore-next-line: indivisible reviewed identifier
-    accepted_result = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    accepted_result = sp.run(
         [sys.executable, str(VALIDATOR), str(accepted)],
         cwd=ROOT,
         check=False,
@@ -529,7 +529,7 @@ def test_manual_guest_validator_uses_abi_preflight() -> None:
     )
     assert accepted_result.returncode == 0, accepted_result.stderr
     # jig-ignore-next-line: indivisible reviewed identifier
-    rejected_result = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    rejected_result = sp.run(
         [sys.executable, str(VALIDATOR), str(rejected)],
         cwd=ROOT,
         check=False,
@@ -567,7 +567,7 @@ def test_manual_validator_rejects_wrong_clang_tidy_version() -> None:
     """Reject ABI-incompatible clang-tidy binaries at configuration time."""
     _require_llvm()
     accepted = ACCEPTED / "abi_layout.c"
-    result = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    result = sp.run(
         [
             sys.executable,
             str(VALIDATOR),

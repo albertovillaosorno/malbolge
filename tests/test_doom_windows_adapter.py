@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 
 import pytest
 
@@ -109,7 +109,7 @@ def test_doom_windows_adapter_boundaries(tmp_path: Path) -> None:
     """Compile and execute focused Windows host-boundary regressions."""
     for target in WINDOWS_ABI_TARGETS:
         # jig-ignore-next-line: indivisible Ruff suppression on fixed argv.
-        sdk_probe = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        sdk_probe = sp.run(
             (
                 str(CLANG),
                 f"--target={target}",
@@ -133,7 +133,7 @@ def test_doom_windows_adapter_boundaries(tmp_path: Path) -> None:
         assert sdk_probe.returncode == 0, sdk_probe.stdout + sdk_probe.stderr
 
         # jig-ignore-next-line: indivisible Ruff suppression on fixed argv.
-        adapter_compile = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        adapter_compile = sp.run(
             (
                 str(CLANG),
                 f"--target={target}",
@@ -171,7 +171,7 @@ def test_doom_windows_adapter_boundaries(tmp_path: Path) -> None:
         "-lwinmm",
         "-lkernel32",
     )
-    compiled = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    compiled = sp.run(
         command,
         cwd=ROOT,
         check=False,
@@ -180,7 +180,7 @@ def test_doom_windows_adapter_boundaries(tmp_path: Path) -> None:
         shell=False,
     )
     assert compiled.returncode == 0, compiled.stdout + compiled.stderr
-    executed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    executed = sp.run(
         (str(executable),),
         cwd=tmp_path,
         check=False,

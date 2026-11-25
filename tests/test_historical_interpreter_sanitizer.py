@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess  # ruff: ignore[suspicious-subprocess-import]
+import subprocess
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -1149,7 +1149,6 @@ def test_sanitizer_compiler_identity_rejects_malformed_process_receipts(
 
     monkeypatch.setattr(harness, "_run", forged_run)
     with pytest.raises(harness.SanitizerHarnessError, match="process receipt"):
-        # ruff: ignore[private-member-access]
         harness._compiler_identity()  # pyright: ignore[reportPrivateUsage]
 
 
@@ -1191,7 +1190,6 @@ def test_sanitizer_case_execution_rejects_malformed_process_receipts(
         identifier="malformed-case", input_bytes=b"", source_bytes=b"D"
     )
     with pytest.raises(harness.SanitizerHarnessError, match="process receipt"):
-        # ruff: ignore[private-member-access]
         _ = harness._execute_case(  # pyright: ignore[reportPrivateUsage]
             tmp_path / "sanitizer.exe", tmp_path, case
         )
@@ -1225,7 +1223,6 @@ def test_sanitizer_build_rejects_malformed_process_receipts(
 
     monkeypatch.setattr(harness, "_run", forged_run)
     with pytest.raises(harness.SanitizerHarnessError, match="process receipt"):
-        # ruff: ignore[private-member-access]
         _ = harness._build(  # pyright: ignore[reportPrivateUsage]
             work, source_bytes=b"trusted historical source"
         )
@@ -1403,7 +1400,6 @@ def test_sanitizer_compiler_identity_rejects_foreign_command_receipts(
     )
     monkeypatch.setattr(harness, "_run", lambda *_args, **_kwargs: completed)
     with pytest.raises(harness.SanitizerHarnessError, match="process receipt"):
-        # ruff: ignore[private-member-access]
         harness._compiler_identity()  # pyright: ignore[reportPrivateUsage]
 
 
@@ -1424,7 +1420,6 @@ def test_sanitizer_build_rejects_forged_successful_clang_argv(
     )
     monkeypatch.setattr(harness, "_run", lambda *_args, **_kwargs: completed)
     with pytest.raises(harness.SanitizerHarnessError, match="process receipt"):
-        # ruff: ignore[private-member-access]
         _ = harness._build(  # pyright: ignore[reportPrivateUsage]
             work, source_bytes=b"trusted historical source"
         )
@@ -1446,7 +1441,6 @@ def test_sanitizer_case_rejects_forged_successful_execution_argv(
         identifier="correct-case", input_bytes=b"", source_bytes=b"D"
     )
     with pytest.raises(harness.SanitizerHarnessError, match="process receipt"):
-        # ruff: ignore[private-member-access]
         _ = harness._execute_case(  # pyright: ignore[reportPrivateUsage]
             tmp_path / "sanitizer.exe", tmp_path, case
         )
@@ -1476,7 +1470,6 @@ def test_sanitizer_temporary_directories_require_native_stat_receipts(
         if which == "root":
             harness._admit_temporary_root(root)  # pyright: ignore[reportPrivateUsage]
         else:
-            # ruff: ignore[private-member-access]
             harness._admit_temporary_workspace(  # pyright: ignore[reportPrivateUsage]
                 root, str(work)
             )
@@ -1510,7 +1503,6 @@ def test_sanitizer_temporary_directories_require_native_redirect_status(
         if which == "root":
             harness._admit_temporary_root(root)  # pyright: ignore[reportPrivateUsage]
         else:
-            # ruff: ignore[private-member-access]
             harness._admit_temporary_workspace(  # pyright: ignore[reportPrivateUsage]
                 root, str(work)
             )
@@ -1557,7 +1549,6 @@ def test_sanitizer_temporary_directory_errors_preserve_cause_safely(
         harness.SanitizerHarnessError, match="HostilePermissionError"
     ) as failure:
         if stage == "workspace-stat":
-            # ruff: ignore[private-member-access]
             harness._admit_temporary_workspace(  # pyright: ignore[reportPrivateUsage]
                 root, str(work)
             )
@@ -1589,7 +1580,6 @@ def test_sanitizer_rejects_false_directory_predicate_with_native_stat(
         if which == "root":
             harness._admit_temporary_root(root)  # pyright: ignore[reportPrivateUsage]
         else:
-            # ruff: ignore[private-member-access]
             harness._admit_temporary_workspace(  # pyright: ignore[reportPrivateUsage]
                 root, str(work)
             )

@@ -40,7 +40,7 @@ import io
 import json
 import os
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from typing import Self
 from typing import TYPE_CHECKING
@@ -1056,7 +1056,7 @@ def test_built_host_has_pinned_clang_resource_headers() -> None:
 def test_built_plugin_registers_only_reviewed_malbolge_checks() -> None:
     """The canonical DLL contributes the closed reviewed Malbolge check set."""
     identity = _built_plugin_identity()
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             str(identity.plugin_host),
             f"--load={identity.plugin_library}",
@@ -1100,7 +1100,7 @@ def test_built_plugin_accepts_and_rejects_fixture_boundary() -> None:
         "-fno-builtin",
         "-pedantic-errors",
     ]
-    accepted = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    accepted = sp.run(
         [
             *common,
             str(tidy_toolchain.ROOT / "tests/tidy/accepted/abi_layout.c"),
@@ -1116,7 +1116,7 @@ def test_built_plugin_accepts_and_rejects_fixture_boundary() -> None:
     assert accepted.returncode == 0, accepted.stderr
 
     rejected_path = tidy_toolchain.ROOT / "tests/tidy/rejected/abi_bit_field.c"
-    rejected = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    rejected = sp.run(
         [*common, str(rejected_path), *compile_args],
         cwd=tidy_toolchain.ROOT,
         check=False,
@@ -1147,7 +1147,7 @@ def test_built_plugin_rejects_all_reviewed_abi_exclusions(
         else "rejected"
     )
     source = tidy_toolchain.ROOT / "tests" / "tidy" / corpus / fixture
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             str(identity.plugin_host),
             f"--load={identity.plugin_library}",
@@ -1186,7 +1186,7 @@ def test_manual_validator_loads_built_plugin_additively() -> None:
         / "src/automation/repository/composition/scripts/validate/main.py"
     )
     accepted = tidy_toolchain.ROOT / "tests/tidy/accepted/abi_layout.c"
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             str(validator),
@@ -1218,7 +1218,7 @@ def test_manual_validator_rejects_loader_without_plugin_registry() -> None:
         / "src/automation/repository/composition/scripts/validate/main.py"
     )
     accepted = tidy_toolchain.ROOT / "tests/tidy/accepted/abi_layout.c"
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             str(validator),

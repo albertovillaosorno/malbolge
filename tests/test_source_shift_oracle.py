@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import subprocess  # ruff: ignore[suspicious-subprocess-import]
+import subprocess
 import tempfile
 from typing import Final
 from typing import TYPE_CHECKING
@@ -94,7 +94,7 @@ def _assert_native_oracle(
         )
         for optimization in ("-O0", "-O2"):
             binary = scratch / f"native-{optimization[2:]}"
-            compiler = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+            compiler = subprocess.run(
                 [
                     str(CLANG),
                     "-std=c23",
@@ -115,7 +115,7 @@ def _assert_native_oracle(
             )
             assert compiler.returncode == 0, compiler.stderr
             for name, input_stream in VECTORS:
-                native = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+                native = subprocess.run(
                     [str(binary)],
                     input=input_stream,
                     capture_output=True,
@@ -236,7 +236,7 @@ def _assert_native_rejects_undefined_arithmetic(
         )
         for optimization in ("-O0", "-O2"):
             binary = scratch / f"undefined-{optimization[2:]}"
-            compiled = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+            compiled = subprocess.run(
                 [
                     str(CLANG),
                     "-std=c23",
@@ -257,7 +257,7 @@ def _assert_native_rejects_undefined_arithmetic(
             )
             assert compiled.returncode == 0, compiled.stderr
             for input_stream, expected in streams:
-                native = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+                native = subprocess.run(
                     [str(binary)],
                     input=input_stream,
                     capture_output=True,

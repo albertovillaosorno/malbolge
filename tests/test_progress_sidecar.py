@@ -45,7 +45,7 @@ import json
 import os
 from pathlib import Path
 import stat
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 import tempfile
 import time
@@ -1021,7 +1021,7 @@ def test_progress_cli_reports_verified_typed_ir_checkpoint_metadata(
     module_file = progress.__file__
     assert module_file is not None
 
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             module_file,
@@ -1137,7 +1137,7 @@ def test_progress_cli_extracts_verified_portable_checkpoint_payload(
     module_file = progress.__file__
     assert module_file is not None
 
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             module_file,
@@ -1174,7 +1174,7 @@ def test_progress_cli_rejects_wrong_portable_checkpoint_codec(
     module_file = progress.__file__
     assert module_file is not None
 
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             module_file,
@@ -3275,7 +3275,7 @@ def test_cli_rejects_relocated_checkpoint_pointer_before_extraction(
 
     assert progress.read(relocated) == durable
     assert progress.__file__ is not None
-    observed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    observed = sp.run(
         [
             sys.executable,
             progress.__file__,
@@ -3485,7 +3485,7 @@ def test_posix_byte_path_checkpoint_and_cli_recovery(tmp_path: Path) -> None:
     ) == (state, b"partial-guest-bytes")
     assert Path(restored.checkpoint_path or "").read_bytes() == checkpoint
     assert progress.__file__ is not None
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             progress.__file__,
@@ -4835,7 +4835,7 @@ def test_write_atomic_rejects_junction_progress_parent(tmp_path: Path) -> None:
     target.mkdir()
     linked = (tmp_path / "junction-parent").resolve()
     command_interpreter = Path(os.environ["COMSPEC"])
-    created = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    created = sp.run(
         [
             str(command_interpreter),
             "/d",
@@ -11399,7 +11399,7 @@ def _spawn_writer_lock(
     *,
     environment: dict[str, str],
 ) -> sp.Popen[bytes]:
-    return sp.Popen(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.Popen(
         [
             sys.executable,
             "-c",
@@ -12390,7 +12390,7 @@ def test_write_atomic_revalidates_stale_candidate_after_lock(
     )
     with writer_lock(fixture.destination):
         # jig-ignore-next-line: Ruff suppression is indivisible
-        child = sp.Popen(  # ruff: ignore[subprocess-without-shell-equals-true]
+        child = sp.Popen(
             [
                 sys.executable,
                 "-c",
@@ -12574,7 +12574,7 @@ def test_portable_checkpoint_recovers_across_process_crash_boundaries(
 ) -> None:
     """Every injected crash recovers the last sidecar-bound portable state."""
     fixture = _portable_crash_fixture(tmp_path)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             "-c",
@@ -12626,7 +12626,7 @@ def test_running_checkpoint_recovers_across_process_crash_boundaries(
     second = replace(fixture.second, status=progress.ProgressStatus.RUNNING)
     assert progress.write_atomic(first) == fixture.destination
     _ = fixture.sidecar_input.write_bytes(progress.encode(second))
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             "-c",
@@ -12681,7 +12681,7 @@ def test_typed_ir_checkpoint_recovers_across_process_crash_boundaries(
             (TYPED_IR_CRASH_CODEC, second_state),
         ),
     )
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             "-c",
@@ -12725,7 +12725,7 @@ def test_process_crash_preserves_last_committed_generation(
 ) -> None:
     """A child crash preserves the sidecar pointer that crossed commit."""
     fixture = _crash_fixture(tmp_path)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             "-c",

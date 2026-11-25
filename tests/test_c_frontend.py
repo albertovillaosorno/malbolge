@@ -37,7 +37,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from pathlib import Path
 from typing import Final, cast
@@ -266,7 +266,7 @@ def _run_frontend(
         str(guest_include),
         str(source),
     )
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         command,
         cwd=ROOT,
         check=False,
@@ -722,7 +722,7 @@ def test_failed_stdout_publication_returns_an_error() -> None:
     )
     with Path("/dev/full").open("wb") as sink:
         for arguments in (("--version",), normal_args):
-            completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+            completed = sp.run(
                 (str(c_frontend_build.EXECUTABLE), *arguments),
                 cwd=ROOT,
                 check=False,
@@ -741,7 +741,7 @@ def test_failed_stdout_publication_returns_an_error() -> None:
 def test_frontend_version_is_exact() -> None:
     """Built product identifies its versioned frontend and LLVM dependency."""
     _ensure_native_frontend()
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         (str(c_frontend_build.EXECUTABLE), "--version"),
         cwd=ROOT,
         check=False,
