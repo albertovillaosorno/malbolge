@@ -34,21 +34,25 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
+from pathlib import Path
 import shutil
 import stat
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Final, Never, TextIO
+from typing import Final
+from typing import Never
+from typing import TextIO
+from typing import cast
 
 if __package__ in {None, ""}:
     composition_root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(composition_root))
 
 from scripts.repository_root import repository_root
-from scripts.validate import tidy_build_linux, tidy_toolchain
+from scripts.validate import tidy_build_linux
+from scripts.validate import tidy_toolchain
 
 ROOT: Final = repository_root(Path(__file__))
 SOURCE_ROOT: Final = ROOT / "tools" / "tidy" / "composition"
@@ -121,6 +125,9 @@ def _native_lstat(path: Path, label: str) -> os.stat_result | None:
     Returns:
         Exact stat data or None for an exact missing-path host exception.
 
+    Raises:
+        BuildError: The host stat operation fails.
+
     """
     try:
         physical = path.lstat()
@@ -132,7 +139,10 @@ def _native_lstat(path: Path, label: str) -> os.stat_result | None:
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         detail = _native_host_error_detail(error)
         raise BuildError(f"{label} stat failed: {detail}") from error
-    if type(physical) is not os.stat_result or type(physical.st_mode) is not int:
+    if (
+        type(physical) is not os.stat_result
+        or type(physical.st_mode) is not int
+    ):
         _fail(f"{label} has invalid stat receipt: {path}")
     return physical
 
@@ -155,24 +165,49 @@ def _run(
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         detail = _native_host_error_detail(error)
         raise BuildError(f"failed to execute {command[0]}: {detail}") from error
-    if (
-        type(completed) is not sp.CompletedProcess
-        or type(completed.args) is not list
-        or len(completed.args) != len(command)
-        or any(type(argument) is not str for argument in completed.args)
-        or completed.args != command
-        or type(completed.returncode) is not int
-        or (
-            capture
-            and (type(completed.stdout) is not str or type(completed.stderr) is not str)
-        )
-        or (
-            not capture
-            and (completed.stdout is not None or completed.stderr is not None)
-        )
-    ):
-        _fail("invalid clang-tidy native build process receipt")
+    _require_native_process_receipt(completed, command, capture=capture)
     return completed
+
+
+def _require_native_process_receipt(
+    completed: sp.CompletedProcess[str],
+    command: list[str],
+    *,
+    capture: bool,
+) -> None:
+    message = "invalid clang-tidy native build process receipt"
+    if type(completed) is not sp.CompletedProcess:
+        _fail(message)
+    args = cast("object", completed.args)
+    if type(args) is not list:
+        _fail(message)
+    arguments = cast("list[object]", args)
+    if (
+        len(arguments) != len(command)
+        or any(type(argument) is not str for argument in arguments)
+        or arguments != command
+    ):
+        _fail(message)
+    if type(completed.returncode) is not int:
+        _fail(message)
+    _require_native_process_output(completed, capture=capture)
+
+
+def _require_native_process_output(
+    completed: sp.CompletedProcess[str], *, capture: bool
+) -> None:
+    message = "invalid clang-tidy native build process receipt"
+    if capture:
+        if (
+            type(completed.stdout) is not str
+            or type(completed.stderr) is not str
+        ):
+            _fail(message)
+    elif (
+        cast("object", completed.stdout) is not None
+        or cast("object", completed.stderr) is not None
+    ):
+        _fail(message)
 
 
 def _checked_output(command: list[str], label: str) -> str:
@@ -252,30 +287,51 @@ def _batch_path(path: Path) -> str:
     return str(path.resolve()).replace("/", "\\")
 
 
+def _path_redirects(
+    physical: os.stat_result | None, *, symlink: bool, junction: bool
+) -> bool:
+    if symlink or junction:
+        return True
+    return physical is not None and stat.S_ISLNK(physical.st_mode)
+
+
+def _require_directory_component(component: Path, label: str) -> None:
+    physical = _native_lstat(component, label)
+    symlink = component.is_symlink()
+    junction = component.is_junction()
+    exists = component.exists()
+    directory = component.is_dir()
+    statuses = (symlink, junction, exists, directory)
+    if any(type(value) is not bool for value in statuses):
+        _fail(f"{label} has invalid status receipt: {component}")
+    if _path_redirects(physical, symlink=symlink, junction=junction):
+        _fail(f"{label} directory must not redirect: {component}")
+    _require_directory_stat(
+        component, label, physical, presence=(exists, directory)
+    )
+
+
+def _require_directory_stat(
+    component: Path,
+    label: str,
+    physical: os.stat_result | None,
+    *,
+    presence: tuple[bool, bool],
+) -> None:
+    exists, directory = presence
+    if physical is None:
+        if exists or directory:
+            prefix = f"{label} has invalid stat receipt for missing path:"
+            _fail(f"{prefix} {component}")
+        return
+    if not (exists and directory and stat.S_ISDIR(physical.st_mode)):
+        _fail(f"{label} path must be a directory: {component}")
+
+
 def _require_physical_directory(path: Path, label: str) -> None:
     """Admit physical native directory evidence for every existing ancestor."""
     for component in (path, *path.parents):
-        physical = _native_lstat(component, label)
-        symlink = component.is_symlink()
-        junction = component.is_junction()
-        exists = component.exists()
-        directory = component.is_dir()
-        if any(
-            type(value) is not bool for value in (symlink, junction, exists, directory)
-        ):
-            _fail(f"{label} has invalid status receipt: {component}")
-        if (
-            symlink
-            or junction
-            or (physical is not None and stat.S_ISLNK(physical.st_mode))
-        ):
-            _fail(f"{label} directory must not redirect: {component}")
-        if physical is None:
-            if exists or directory:
-                _fail(f"{label} has invalid stat receipt for missing path: {component}")
-            continue
-        if not (exists and directory and stat.S_ISDIR(physical.st_mode)):
-            _fail(f"{label} path must be a directory: {component}")
+        _require_directory_component(component, label)
 
 
 def _require_unlinked_build_script(path: Path) -> None:
@@ -286,19 +342,26 @@ def _require_unlinked_build_script(path: Path) -> None:
     junction = path.is_junction()
     exists = path.exists()
     file = path.is_file()
-    if any(type(value) is not bool for value in (symlink, junction, exists, file)):
+    if any(
+        type(value) is not bool for value in (symlink, junction, exists, file)
+    ):
         _fail(f"build cache script has invalid status receipt: {path}")
-    if symlink or junction or (physical is not None and stat.S_ISLNK(physical.st_mode)):
+    if _path_redirects(physical, symlink=symlink, junction=junction):
         _fail(f"build cache script must not redirect: {path}")
+    _require_private_script_stat(path, physical, exists=exists, file=file)
+
+
+def _require_private_script_stat(
+    path: Path, physical: os.stat_result | None, *, exists: bool, file: bool
+) -> None:
     if physical is None:
         if exists or file:
             _fail(f"build cache script has invalid stat receipt: {path}")
         return
     if type(physical.st_nlink) is not int:
         _fail(f"build cache script has invalid stat receipt: {path}")
-    if not (
-        exists and file and stat.S_ISREG(physical.st_mode) and physical.st_nlink == 1
-    ):
+    regular = exists and file and stat.S_ISREG(physical.st_mode)
+    if not regular or physical.st_nlink != 1:
         _fail(f"build cache script must be a private regular file: {path}")
 
 
@@ -373,14 +436,20 @@ def build(identity: tidy_toolchain.ToolchainIdentity) -> None:
     command_shell = _require_file(windows / "System32" / "cmd.exe", "cmd.exe")
     _require_physical_directory(output, "plugin output")
     _require_physical_directory(BUILD_ROOT, "build cache")
-    completed = _run(
-        [str(command_shell), "/d", "/c", str(script.resolve())]
-    )
+    completed = _run([str(command_shell), "/d", "/c", str(script.resolve())])
     if completed.returncode != 0:
         _fail(
             "clang-tidy native build failed with status "
             + str(completed.returncode)
         )
+
+
+def _require_clang_resource_members(source: Path) -> None:
+    for member in source.rglob("*"):
+        if member.is_symlink() or member.is_junction():
+            _fail(f"Clang resource input must not redirect: {member}")
+        if not (member.is_dir() or member.is_file()):
+            _fail(f"Clang resource input must contain regular files: {member}")
 
 
 def provision_clang_resources(
@@ -394,11 +463,7 @@ def provision_clang_resources(
     source = identity.runtime_root / relative
     destination = identity.plugin_output_root / relative
     _require_physical_directory(source, "Clang resource input")
-    for member in source.rglob("*"):
-        if member.is_symlink() or member.is_junction():
-            _fail(f"Clang resource input must not redirect: {member}")
-        if not (member.is_dir() or member.is_file()):
-            _fail(f"Clang resource input must contain regular files: {member}")
+    _require_clang_resource_members(source)
     _ = _require_file(source / "include" / "limits.h", "Clang limits header")
     _require_physical_directory(destination.parent, "Clang resource output")
     if destination.is_symlink() or destination.is_junction():
@@ -459,7 +524,12 @@ def verify_outputs(identity: tidy_toolchain.ToolchainIdentity) -> None:
 
 
 def _write_cli_record(stream: TextIO, message: str) -> bool:
-    """Return whether exact native CLI text write and flush both completed."""
+    """Write and flush an exact native CLI text record.
+
+    Returns:
+        Whether the write and flush both completed.
+
+    """
     try:
         written = stream.write(message)
         if type(written) is not int or written != len(message):
@@ -477,6 +547,18 @@ def _write_cli_record(stream: TextIO, message: str) -> bool:
         return False
 
 
+def _build_and_report() -> None:
+    identity = tidy_toolchain.load_identity(
+        platform_id=tidy_toolchain.host_platform_id()
+    )
+    build(identity)
+    provision_clang_resources(identity)
+    verify_outputs(identity)
+    message = f"clang-tidy plugin ready: {identity.plugin_library}\n"
+    if not _write_cli_record(sys.stdout, message):
+        _fail("clang-tidy plugin CLI output write or flush failed")
+
+
 def main() -> int:
     """Build and verify canonical clang-tidy plugin outputs.
 
@@ -485,15 +567,7 @@ def main() -> int:
 
     """
     try:
-        identity = tidy_toolchain.load_identity(
-            platform_id=tidy_toolchain.host_platform_id()
-        )
-        build(identity)
-        provision_clang_resources(identity)
-        verify_outputs(identity)
-        message = f"clang-tidy plugin ready: {identity.plugin_library}\n"
-        if not _write_cli_record(sys.stdout, message):
-            _fail("clang-tidy plugin CLI output write or flush failed")
+        _build_and_report()
     except (
         BuildError,
         tidy_build_linux.LinuxBuildError,
