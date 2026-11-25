@@ -68,7 +68,9 @@ EXPECTED_IDS = (
 EVIDENCE = "docs/research/methodology/scientific-method.md"
 BENEFIT = "benchmarks/research/protocol/examples/deterministic.benchmark.toml"
 RESEARCH = "docs/research/algorithms/template/research.md"
-EXPERIMENT = "src/research/algorithms/domain/algorithms/template/experiment.toml"
+EXPERIMENT = (
+    "src/research/algorithms/domain/algorithms/template/experiment.toml"
+)
 
 
 def _base(state: str) -> str:
@@ -163,7 +165,9 @@ def test_lifecycle_file_rejects_invalid_utf8(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Lifecycle file encoding failure remains a typed validation error."""
-    path = _fixture_repository(tmp_path, monkeypatch, _base(validator.EXPERIMENTAL))
+    path = _fixture_repository(
+        tmp_path, monkeypatch, _base(validator.EXPERIMENTAL)
+    )
     _ = path.write_bytes(bytes((0x5B, 0xFF, 0x5D)))
     with pytest.raises(
         validator.AlgorithmLifecycleError,
@@ -173,7 +177,9 @@ def test_lifecycle_file_rejects_invalid_utf8(
 
 
 @pytest.mark.parametrize("fault_type", [OSError, ValueError, RuntimeError])
-@pytest.mark.parametrize("operation", ("lstat", "open", "fdopen", "fstat", "read"))
+@pytest.mark.parametrize(
+    "operation", ("lstat", "open", "fdopen", "fstat", "read")
+)
 def test_lifecycle_manifest_host_faults_are_typed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -181,7 +187,9 @@ def test_lifecycle_manifest_host_faults_are_typed(
     operation: str,
 ) -> None:
     """Malformed filesystem errors cannot bypass lifecycle file admission."""
-    manifest = _fixture_repository(tmp_path, monkeypatch, _base(validator.EXPERIMENTAL))
+    manifest = _fixture_repository(
+        tmp_path, monkeypatch, _base(validator.EXPERIMENTAL)
+    )
     if operation == "lstat":
         original_lstat = Path.lstat
 
@@ -214,7 +222,9 @@ def test_lifecycle_manifest_host_faults_are_typed(
         monkeypatch.setattr(os, "fstat", fail_fstat)
     else:
 
-        def fail_read(_stream: BinaryIO, _status: os.stat_result, _path: Path) -> bytes:
+        def fail_read(
+            _stream: BinaryIO, _status: os.stat_result, _path: Path
+        ) -> bytes:
             raise fault_type("injected lifecycle read fault")
 
         monkeypatch.setattr(validator, "_read_lifecycle_bytes", fail_read)
@@ -232,7 +242,9 @@ def test_lifecycle_fdopen_failure_closes_owned_descriptor(
     fault_type: type[Exception],
 ) -> None:
     """An incomplete lifecycle stream wrapper releases the file descriptor."""
-    manifest = _fixture_repository(tmp_path, monkeypatch, _base(validator.EXPERIMENTAL))
+    manifest = _fixture_repository(
+        tmp_path, monkeypatch, _base(validator.EXPERIMENTAL)
+    )
     original_open = os.open
     opened: list[int] = []
 
@@ -361,7 +373,9 @@ def test_lifecycle_rejects_windows_drive_relative_path() -> None:
         "docs/results ",
     ),
 )
-def test_lifecycle_rejects_windows_reserved_evidence_name(reserved: str) -> None:
+def test_lifecycle_rejects_windows_reserved_evidence_name(
+    reserved: str,
+) -> None:
     """A retained negative result cannot alias an NTFS stream or device."""
     _expect_failure(
         _base(validator.REJECTED) + _decision(negative_results=reserved),
@@ -444,18 +458,26 @@ def test_rejection_requires_retained_negative_results() -> None:
     )
 
 
-@pytest.mark.parametrize("decided_on", ("2026-07-27T12:34:56", "2026-07-27T12:34:56Z"))
+@pytest.mark.parametrize(
+    "decided_on", ("2026-07-27T12:34:56", "2026-07-27T12:34:56Z")
+)
 def test_lifecycle_decision_requires_exact_local_date(decided_on: str) -> None:
     """A TOML timestamp must not masquerade as the schema's local date."""
-    text = (_base(validator.REJECTED) + _decision(negative_results=BENEFIT)).replace(
-        f"decided_on = {DECISION_DATE}", f"decided_on = {decided_on}"
-    )
+    text = (
+        _base(validator.REJECTED) + _decision(negative_results=BENEFIT)
+    ).replace(f"decided_on = {DECISION_DATE}", f"decided_on = {decided_on}")
     _expect_failure(text, "decided_on must be a TOML local date")
 
 
-def test_retirement_requires_prior_gate_history_and_successor_identity() -> None:
+def test_retirement_requires_prior_gate_history_and_successor_identity() -> (
+    None
+):
     """Retired algorithms keep promotion evidence and name their successor."""
-    text = _base(validator.RETIRED) + _promotion() + _decision(superseded_by=SUCCESSOR)
+    text = (
+        _base(validator.RETIRED)
+        + _promotion()
+        + _decision(superseded_by=SUCCESSOR)
+    )
     record = validator.parse_lifecycle(text)
     assert record.promotion is not None
     assert record.decision is not None
@@ -467,7 +489,9 @@ def test_retirement_requires_prior_gate_history_and_successor_identity() -> None
     )
 
 
-def test_experimental_state_cannot_smuggle_promotion_or_decision_claims() -> None:
+def test_experimental_state_cannot_smuggle_promotion_or_decision_claims() -> (
+    None
+):
     """Experimental records do not masquerade as already promoted work."""
     _expect_failure(
         _base(validator.EXPERIMENTAL) + _promotion(),
@@ -481,7 +505,11 @@ def test_experimental_state_cannot_smuggle_promotion_or_decision_claims() -> Non
 
 def test_superseded_by_is_reserved_for_retired_state() -> None:
     """Promotion and rejection cannot silently encode retirement."""
-    text = _base(validator.PROMOTED) + _promotion() + _decision(superseded_by="other")
+    text = (
+        _base(validator.PROMOTED)
+        + _promotion()
+        + _decision(superseded_by="other")
+    )
     _expect_failure(text, "superseded_by is valid only for retired")
 
 
@@ -541,7 +569,9 @@ def test_lifecycle_manifest_cannot_redirect_to_another_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The lifecycle file itself must not be a symlink to foreign content."""
-    manifest = _fixture_repository(tmp_path, monkeypatch, _base(validator.EXPERIMENTAL))
+    manifest = _fixture_repository(
+        tmp_path, monkeypatch, _base(validator.EXPERIMENTAL)
+    )
     source = tmp_path / "other.toml"
     _ = source.write_text(manifest.read_text())
     manifest.unlink()
@@ -555,7 +585,9 @@ def test_lifecycle_rejects_post_status_symlink_swap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A link switched after lstat cannot substitute equal TOML bytes."""
-    manifest = _fixture_repository(tmp_path, monkeypatch, _base(validator.EXPERIMENTAL))
+    manifest = _fixture_repository(
+        tmp_path, monkeypatch, _base(validator.EXPERIMENTAL)
+    )
     replacement = tmp_path / "replacement.toml"
     _ = replacement.write_text(manifest.read_text())
     original_lstat = Path.lstat
@@ -581,7 +613,9 @@ def test_lifecycle_rejects_oversized_manifest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A manifest above its size ceiling must fail before TOML decoding."""
-    manifest = _fixture_repository(tmp_path, monkeypatch, _base(validator.EXPERIMENTAL))
+    manifest = _fixture_repository(
+        tmp_path, monkeypatch, _base(validator.EXPERIMENTAL)
+    )
     _ = manifest.write_bytes(b"#" * (validator.MAX_LIFECYCLE_BYTES + 1))
     with pytest.raises(validator.AlgorithmLifecycleError, match="size limit"):
         _ = validator.validate_repository_lifecycle(manifest)
@@ -592,16 +626,22 @@ def test_lifecycle_outside_repository_rejected_before_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A direct validator call must not read foreign lifecycle bytes."""
-    _ = _fixture_repository(tmp_path, monkeypatch, _base(validator.EXPERIMENTAL))
+    _ = _fixture_repository(
+        tmp_path, monkeypatch, _base(validator.EXPERIMENTAL)
+    )
     foreign = tmp_path / "outside/lifecycle.toml"
     foreign.parent.mkdir()
     _ = foreign.write_text(_base(validator.EXPERIMENTAL))
 
     def unexpected_read(_path: Path) -> str:
-        raise AssertionError("outside lifecycle file read before path admission")
+        raise AssertionError(
+            "outside lifecycle file read before path admission"
+        )
 
     monkeypatch.setattr(validator, "_read_utf8", unexpected_read)
-    with pytest.raises(validator.AlgorithmLifecycleError, match="registered research"):
+    with pytest.raises(
+        validator.AlgorithmLifecycleError, match="registered research"
+    ):
         _ = validator.validate_repository_lifecycle(foreign)
 
 
@@ -617,7 +657,9 @@ def test_lifecycle_noncanonical_leaf_rejected_before_read(
     _ = foreign.write_text(canonical.read_text())
 
     def unexpected_read(_path: Path) -> str:
-        raise AssertionError("noncanonical lifecycle file read before admission")
+        raise AssertionError(
+            "noncanonical lifecycle file read before admission"
+        )
 
     monkeypatch.setattr(validator, "_read_utf8", unexpected_read)
     with pytest.raises(
@@ -631,7 +673,9 @@ def test_lifecycle_parent_link_is_rejected_during_discovery(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A linked algorithm directory cannot supply a lifecycle identity."""
-    manifest = _fixture_repository(tmp_path, monkeypatch, _base(validator.EXPERIMENTAL))
+    manifest = _fixture_repository(
+        tmp_path, monkeypatch, _base(validator.EXPERIMENTAL)
+    )
     original = manifest.parent
     outside = tmp_path / "outside-algorithm"
     _ = original.rename(outside)
@@ -660,11 +704,13 @@ def test_lifecycle_parser_rejects_native_forged_toml_provider(
         native["algorithm"]["id"] = "not-the-source-algorithm"
     with monkeypatch.context() as context:
         context.setattr(validator.tomllib, "loads", lambda _text: native)
-        with pytest.raises(validator.AlgorithmLifecycleError, match="TOML.*provider"):
+        with pytest.raises(
+            validator.AlgorithmLifecycleError, match="TOML.*provider"
+        ):
             validator.parse_lifecycle(source)
-    assert validator.parse_lifecycle(_base(validator.EXPERIMENTAL)).identifier == (
-        "template"
-    )
+    assert validator.parse_lifecycle(
+        _base(validator.EXPERIMENTAL)
+    ).identifier == ("template")
 
 
 @pytest.mark.parametrize("tamper", ("syntax", "schema", "algorithm-id"))
@@ -687,7 +733,9 @@ def test_lifecycle_parser_rejects_decoder_restoring_itself_during_call(
         return fabricated
 
     monkeypatch.setattr(validator.tomllib, "loads", self_restoring)
-    with pytest.raises(validator.AlgorithmLifecycleError, match="TOML decoder provider"):
+    with pytest.raises(
+        validator.AlgorithmLifecycleError, match="TOML decoder provider"
+    ):
         _ = validator._parse_document(source)
 
 
@@ -704,7 +752,9 @@ def test_lifecycle_parser_does_not_format_foreign_errors(
         del self
         raise AssertionError("lifecycle decoder exception formatter executed")
 
-    foreign = type("ForeignLifecycleTOMLFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignLifecycleTOMLFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = (
         foreign("decoder fault", "[invalid", 1)
         if fault_type is validator.tomllib.TOMLDecodeError
@@ -774,10 +824,14 @@ def test_lifecycle_host_failures_never_format_foreign_exceptions(
         del self
         raise AssertionError("lifecycle host exception formatter executed")
 
-    foreign = type("ForeignLifecycleHostFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignLifecycleHostFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("unsafe filesystem diagnostic")
     if phase == "manifest":
-        path = _fixture_repository(tmp_path, monkeypatch, _base(validator.EXPERIMENTAL))
+        path = _fixture_repository(
+            tmp_path, monkeypatch, _base(validator.EXPERIMENTAL)
+        )
         original_lstat = Path.lstat
 
         def fail_lstat(candidate: Path) -> os.stat_result:
@@ -798,7 +852,9 @@ def test_lifecycle_host_failures_never_format_foreign_exceptions(
         def fail_evidence(_parts: tuple[str, ...]) -> None:
             raise fault
 
-        monkeypatch.setattr(validator, "_evidence_descriptor_walk", fail_evidence)
+        monkeypatch.setattr(
+            validator, "_evidence_descriptor_walk", fail_evidence
+        )
         with pytest.raises(
             validator.AlgorithmLifecycleError, match="evidence not admitted"
         ) as caught:
@@ -812,10 +868,13 @@ def test_lifecycle_utf8_error_preserves_decoder_cause(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An invalid lifecycle encoding retains the native decoding exception."""
-    source = _fixture_repository(tmp_path, monkeypatch, _base(validator.EXPERIMENTAL))
+    source = _fixture_repository(
+        tmp_path, monkeypatch, _base(validator.EXPERIMENTAL)
+    )
     _ = source.write_bytes(b"\xff")
     with pytest.raises(
-        validator.AlgorithmLifecycleError, match="invalid algorithm lifecycle UTF-8"
+        validator.AlgorithmLifecycleError,
+        match="invalid algorithm lifecycle UTF-8",
     ) as caught:
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
     assert type(caught.value.__cause__) is UnicodeDecodeError
@@ -828,14 +887,18 @@ def test_lifecycle_rejects_foreign_byte_receipt_before_decode(
     """An untrusted reader cannot dispatch a custom bytes decoder."""
 
     class ForeignBytes(bytes):
-        def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        def decode(
+            self, encoding: str = "utf-8", errors: str = "strict"
+        ) -> str:
             del encoding, errors
             raise AssertionError("foreign lifecycle byte decoder executed")
 
     monkeypatch.setattr(
         validator, "_read_lifecycle_file", lambda _path: ForeignBytes(b"valid")
     )
-    with pytest.raises(validator.AlgorithmLifecycleError, match="native byte receipt"):
+    with pytest.raises(
+        validator.AlgorithmLifecycleError, match="native byte receipt"
+    ):
         _ = validator._read_utf8(  # pyright: ignore[reportPrivateUsage]
             Path("untrusted/lifecycle.toml")
         )
@@ -874,7 +937,15 @@ class _ForeignLifecycleWriteCount(int):
 
 @pytest.mark.parametrize(
     "receipt",
-    ("excess", "bool", "foreign", "none", "write-error", "flush-error", "flush-receipt"),
+    (
+        "excess",
+        "bool",
+        "foreign",
+        "none",
+        "write-error",
+        "flush-error",
+        "flush-receipt",
+    ),
 )
 def test_lifecycle_cli_requires_native_output_receipt(
     monkeypatch: pytest.MonkeyPatch,
@@ -914,7 +985,9 @@ def test_lifecycle_cli_requires_native_output_receipt(
     assert bool(flushes) == (receipt in ("flush-error", "flush-receipt"))
 
 
-@pytest.mark.parametrize("receipt", ("short", "write-error", "flush-error", "bad-flush"))
+@pytest.mark.parametrize(
+    "receipt", ("short", "write-error", "flush-error", "bad-flush")
+)
 def test_lifecycle_cli_diagnostic_failure_retains_failed_status(
     monkeypatch: pytest.MonkeyPatch,
     receipt: str,
@@ -958,7 +1031,9 @@ def test_lifecycle_cli_native_success_record(
     assert not result.err
 
 
-@pytest.mark.parametrize("fault_type", [OSError, validator.AlgorithmLifecycleError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, validator.AlgorithmLifecycleError]
+)
 def test_lifecycle_cli_never_formats_foreign_exceptions(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -970,7 +1045,9 @@ def test_lifecycle_cli_never_formats_foreign_exceptions(
         del self
         raise AssertionError("foreign lifecycle CLI formatter executed")
 
-    foreign = type("ForeignLifecycleCliError", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignLifecycleCliError", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("untrusted host detail")
 
     def fail_validate() -> None:
@@ -1042,7 +1119,9 @@ def test_lifecycle_forged_manifest_open_descriptor_is_rejected(
         return native_open(target, flags)
 
     monkeypatch.setattr(os, "open", forged_open)
-    with pytest.raises(validator.AlgorithmLifecycleError, match="native descriptor"):
+    with pytest.raises(
+        validator.AlgorithmLifecycleError, match="native descriptor"
+    ):
         _ = validator._read_utf8(path)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -1056,7 +1135,9 @@ def lifecycle_test_streams() -> Iterator[ExitStack]:
 class _LifecycleReadStream:
     """Own a real source fd and forge a single stream return value."""
 
-    def __init__(self, wrapped: BinaryIO, payload: object, fd: object = None) -> None:
+    def __init__(
+        self, wrapped: BinaryIO, payload: object, fd: object = None
+    ) -> None:
         self.wrapped: BinaryIO = wrapped
         self.payload: object = payload
         self.fd: object = fd
@@ -1069,7 +1150,9 @@ class _LifecycleReadStream:
         self.wrapped.close()
 
     def fileno(self) -> int:
-        return cast("int", self.fd if self.fd is not None else self.wrapped.fileno())
+        return cast(
+            "int", self.fd if self.fd is not None else self.wrapped.fileno()
+        )
 
     def read(self, size: int) -> bytes:
         del size
@@ -1077,7 +1160,9 @@ class _LifecycleReadStream:
 
 
 def test_lifecycle_rejects_forged_valid_bytes_from_foreign_stream(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lifecycle_test_streams: ExitStack
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lifecycle_test_streams: ExitStack,
 ) -> None:
     """A forged fdopen stream cannot substitute valid bytes for bad disk content."""
     path = tmp_path / "lifecycle.toml"
@@ -1088,15 +1173,21 @@ def test_lifecycle_rejects_forged_valid_bytes_from_foreign_stream(
     def forged_fdopen(descriptor: int, mode: str) -> BinaryIO:
         wrapped = cast("BinaryIO", native_fdopen(os.dup(descriptor), mode))
         _ = lifecycle_test_streams.enter_context(wrapped)
-        return cast("BinaryIO", cast("object", _LifecycleReadStream(wrapped, source)))
+        return cast(
+            "BinaryIO", cast("object", _LifecycleReadStream(wrapped, source))
+        )
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
-    with pytest.raises(validator.AlgorithmLifecycleError, match="native stream"):
+    with pytest.raises(
+        validator.AlgorithmLifecycleError, match="native stream"
+    ):
         _ = validator._read_utf8(path)  # pyright: ignore[reportPrivateUsage]
 
 
 def test_lifecycle_rejects_native_stream_bound_to_other_descriptor(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lifecycle_test_streams: ExitStack
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    lifecycle_test_streams: ExitStack,
 ) -> None:
     """An exact native buffered stream cannot substitute a distinct same-inode fd."""
     path = tmp_path / "lifecycle.toml"
@@ -1110,7 +1201,9 @@ def test_lifecycle_rejects_native_stream_bound_to_other_descriptor(
         return lifecycle_test_streams.enter_context(wrapped)
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
-    with pytest.raises(validator.AlgorithmLifecycleError, match="native stream"):
+    with pytest.raises(
+        validator.AlgorithmLifecycleError, match="native stream"
+    ):
         _ = validator._read_utf8(path)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
     with pytest.raises(OSError):
@@ -1145,11 +1238,14 @@ def test_lifecycle_forged_manifest_read_receipt_is_rejected(
         wrapped = cast("BinaryIO", native_fdopen(os.dup(descriptor), mode))
         _ = lifecycle_test_streams.enter_context(wrapped)
         return cast(
-            "BinaryIO", cast("object", _LifecycleReadStream(wrapped, payloads[kind]))
+            "BinaryIO",
+            cast("object", _LifecycleReadStream(wrapped, payloads[kind])),
         )
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
-    with pytest.raises(validator.AlgorithmLifecycleError, match="native stream"):
+    with pytest.raises(
+        validator.AlgorithmLifecycleError, match="native stream"
+    ):
         _ = validator._read_utf8(path)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -1175,14 +1271,19 @@ def test_lifecycle_forged_manifest_stream_descriptor_is_rejected(
         )
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
-    with pytest.raises(validator.AlgorithmLifecycleError, match="native stream"):
+    with pytest.raises(
+        validator.AlgorithmLifecycleError, match="native stream"
+    ):
         _ = validator._read_utf8(path)  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.parametrize("phase", ["root", "directory", "leaf"])
 @pytest.mark.parametrize("descriptor", [True, -1])
 def test_lifecycle_forged_evidence_open_descriptor_is_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str, descriptor: object
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    phase: str,
+    descriptor: object,
 ) -> None:
     """Directory-relative evidence walks never accept or close fake fds."""
     root = tmp_path / "repo"
@@ -1204,7 +1305,9 @@ def test_lifecycle_forged_evidence_open_descriptor_is_rejected(
         return native_open(path, flags, dir_fd=dir_fd)
 
     monkeypatch.setattr(os, "open", forged_open)
-    with pytest.raises(validator.AlgorithmLifecycleError, match="native descriptor"):
+    with pytest.raises(
+        validator.AlgorithmLifecycleError, match="native descriptor"
+    ):
         validator._evidence_descriptor_walk(  # pyright: ignore[reportPrivateUsage]
             ("docs", "proof.md")
         )

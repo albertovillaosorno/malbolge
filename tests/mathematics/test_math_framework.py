@@ -87,7 +87,8 @@ def _relative_documents() -> tuple[str, ...]:
 
 @pytest.mark.parametrize("fault_type", [OSError, ValueError, RuntimeError])
 @pytest.mark.parametrize(
-    "operation", ("lstat", "junction", "open", "fdopen", "fstat", "read", "post_lstat")
+    "operation",
+    ("lstat", "junction", "open", "fdopen", "fstat", "read", "post_lstat"),
 )
 def test_math_tex_source_host_faults_are_typed(
     tmp_path: Path,
@@ -167,7 +168,9 @@ def test_math_tex_source_host_faults_are_typed(
             os, "fdopen", lambda descriptor, _mode: BadReadStream(descriptor)
         )
     try:
-        with pytest.raises(validator.MathSpecificationError, match="mathematics source"):
+        with pytest.raises(
+            validator.MathSpecificationError, match="mathematics source"
+        ):
             _ = validator._read_tex(source)
     finally:
         if operation == "read":
@@ -237,7 +240,9 @@ def test_math_source_preflight_host_faults_are_typed(
     """Root and notation preflight failures become typed validation errors."""
     source = _snapshot_fixture(tmp_path, monkeypatch)
     notation = source.parent / "malbolge-notation.tex"
-    _ = notation.write_text("\n".join(validator.REQUIRED_MACROS), encoding="utf-8")
+    _ = notation.write_text(
+        "\n".join(validator.REQUIRED_MACROS), encoding="utf-8"
+    )
     monkeypatch.setattr(validator, "NOTATION", notation)
     target = source.parent if source_kind == "root" else notation
     original_lstat = Path.lstat
@@ -319,7 +324,9 @@ def test_math_source_layout_rejects_redirected_inputs(
     document_root = math_root / "specification"
     document_root.mkdir(parents=True)
     notation = math_root / "malbolge-notation.tex"
-    _ = notation.write_text("\n".join(validator.REQUIRED_MACROS), encoding="utf-8")
+    _ = notation.write_text(
+        "\n".join(validator.REQUIRED_MACROS), encoding="utf-8"
+    )
     document = document_root / "proof.tex"
     _ = document.write_text(
         validator.DOCUMENT_MARKER + "{article}\n" + validator.NOTATION_INCLUDE,
@@ -352,7 +359,9 @@ def test_math_output_path_rejects_parent_segment_escape(
     """A direct build request cannot use a parent segment in its cache path."""
     monkeypatch.setattr(validator, "MATH_ROOT", tmp_path / "math")
     with pytest.raises(validator.MathSpecificationError, match="escape"):
-        _ = validator.output_directory(validator.MATH_ROOT / ".." / "outside.tex")
+        _ = validator.output_directory(
+            validator.MATH_ROOT / ".." / "outside.tex"
+        )
 
 
 @pytest.mark.parametrize("redirected", ["cache-root", "cache-parent"])
@@ -374,12 +383,16 @@ def test_math_compilation_rejects_redirected_cache_without_writing(
         cache_root.symlink_to(outside, target_is_directory=True)
     else:
         cache_root.mkdir()
-        (cache_root / "specification").symlink_to(outside, target_is_directory=True)
+        (cache_root / "specification").symlink_to(
+            outside, target_is_directory=True
+        )
     monkeypatch.setattr(validator, "ROOT", tmp_path)
     monkeypatch.setattr(validator, "MATH_ROOT", math_root)
     monkeypatch.setattr(validator, "CACHE_ROOT", cache_root)
     monkeypatch.setattr(validator, "validate_source_layout", lambda: (source,))
-    with pytest.raises(validator.MathSpecificationError, match=r"cache.*redirect"):
+    with pytest.raises(
+        validator.MathSpecificationError, match=r"cache.*redirect"
+    ):
         _ = validator.build_documents()
     assert not (outside / "proof").exists()
 
@@ -394,7 +407,9 @@ def test_math_invalid_utf8_is_typed_validation_failure(
     math_root = tmp_path / "math"
     math_root.mkdir()
     notation = math_root / "malbolge-notation.tex"
-    _ = notation.write_text("\n".join(validator.REQUIRED_MACROS), encoding="utf-8")
+    _ = notation.write_text(
+        "\n".join(validator.REQUIRED_MACROS), encoding="utf-8"
+    )
     document = math_root / "proof.tex"
     _ = document.write_text(
         validator.DOCUMENT_MARKER + "{article}\n" + validator.NOTATION_INCLUDE,
@@ -409,7 +424,9 @@ def test_math_invalid_utf8_is_typed_validation_failure(
         _ = validator.validate_source_layout()
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFO fixture needs POSIX")
+@pytest.mark.skipif(
+    not hasattr(os, "mkfifo"), reason="FIFO fixture needs POSIX"
+)
 def test_math_discovery_rejects_fifo_before_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -420,7 +437,9 @@ def test_math_discovery_rejects_fifo_before_read(
     mkfifo(math_root / "untrusted.tex")
     monkeypatch.setattr(validator, "ROOT", tmp_path)
     monkeypatch.setattr(validator, "MATH_ROOT", math_root)
-    with pytest.raises(validator.MathSpecificationError, match="physical regular"):
+    with pytest.raises(
+        validator.MathSpecificationError, match="physical regular"
+    ):
         _ = validator.document_sources()
 
 
@@ -436,9 +455,13 @@ def test_math_missing_inputs_retain_explicit_diagnostics(
         math_root.mkdir()
     monkeypatch.setattr(validator, "ROOT", tmp_path)
     monkeypatch.setattr(validator, "MATH_ROOT", math_root)
-    monkeypatch.setattr(validator, "NOTATION", math_root / "malbolge-notation.tex")
+    monkeypatch.setattr(
+        validator, "NOTATION", math_root / "malbolge-notation.tex"
+    )
     if missing == MISSING_ROOT_CASE:
-        with pytest.raises(validator.MathSpecificationError, match="root not found"):
+        with pytest.raises(
+            validator.MathSpecificationError, match="root not found"
+        ):
             _ = validator.document_sources()
     else:
         with pytest.raises(
@@ -576,7 +599,9 @@ def _math_log_fixture(
 
 
 def _compile_math_source(source: Path) -> None:
-    compilation = cast("Callable[[Path], None]", vars(validator)["_compile_document"])
+    compilation = cast(
+        "Callable[[Path], None]", vars(validator)["_compile_document"]
+    )
     compilation(source)
 
 
@@ -669,7 +694,9 @@ def test_math_log_temporary_creation_host_faults_are_typed(
     assert tuple(log.parent.iterdir()) == (log,)
 
 
-@pytest.mark.parametrize("forgery", ("foreign-parent", "foreign-name", "foreign-inode"))
+@pytest.mark.parametrize(
+    "forgery", ("foreign-parent", "foreign-name", "foreign-inode")
+)
 def test_math_log_rejects_forged_temporary_path_receipt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -682,7 +709,11 @@ def test_math_log_rejects_forged_temporary_path_receipt(
         tmp_path / "foreign" / ".build.stdout.abcdefgh"
         if forgery == "foreign-parent"
         else log.parent
-        / ("unrelated.txt" if forgery == "foreign-name" else ".build.stdout.abcdefgh")
+        / (
+            "unrelated.txt"
+            if forgery == "foreign-name"
+            else ".build.stdout.abcdefgh"
+        )
     )
     foreign.parent.mkdir(parents=True, exist_ok=True)
     _ = foreign.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
@@ -696,7 +727,9 @@ def test_math_log_rejects_forged_temporary_path_receipt(
 
     monkeypatch.setattr(validator.tempfile, "mkstemp", forged_mkstemp)
     try:
-        with pytest.raises(validator.MathSpecificationError, match="temporary path"):
+        with pytest.raises(
+            validator.MathSpecificationError, match="temporary path"
+        ):
             validator._write_math_build_log(log, COMPILED_LOG_TEXT)
         for descriptor, _stage in allocated:
             with pytest.raises(OSError):
@@ -749,7 +782,9 @@ def test_math_log_wrapper_failure_releases_owned_descriptor(
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     owned: list[int] = []
 
-    def fail_fdopen(descriptor: int, *_args: object, **_kwargs: object) -> object:
+    def fail_fdopen(
+        descriptor: int, *_args: object, **_kwargs: object
+    ) -> object:
         owned.append(descriptor)
         raise fault_type("injected log wrapper failure")
 
@@ -954,7 +989,9 @@ def test_math_latex_compiler_accepts_existing_absolute_executable() -> None:
     """A validated absolute executable retains its PATH resolver identity."""
     import sys
 
-    assert validator.latex_compiler(lambda _name: sys.executable) == sys.executable
+    assert (
+        validator.latex_compiler(lambda _name: sys.executable) == sys.executable
+    )
 
 
 def test_math_latex_compiler_rejects_nonexecutable_file(
@@ -1134,7 +1171,9 @@ def test_math_log_failed_atomic_replace_preserves_original(
         "latex-run",
     ),
 )
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_math_host_failures_do_not_format_foreign_exceptions(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1147,7 +1186,9 @@ def test_math_host_failures_do_not_format_foreign_exceptions(
         del self
         raise AssertionError("foreign mathematics exception formatter executed")
 
-    foreign = type("ForeignMathHostFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignMathHostFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("host failure")
     real_latex_compiler = validator.latex_compiler
     source, log = _math_log_fixture(tmp_path, monkeypatch)
@@ -1269,7 +1310,9 @@ def test_math_native_host_error_keeps_detail_and_cause(
     assert caught.value.__cause__ is failure
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_math_log_foreign_replace_failure_is_typed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1283,7 +1326,9 @@ def test_math_log_foreign_replace_failure_is_typed(
         del self
         raise AssertionError("foreign mathematics replace formatter executed")
 
-    foreign = type("ForeignMathReplaceFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignMathReplaceFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("replace rejected")
     original_replace = Path.replace
 
@@ -1312,7 +1357,9 @@ def test_math_log_cleanup_failure_does_not_mask_primary_error(
 
     class ForeignCleanupError(OSError):
         def __str__(self) -> str:
-            raise AssertionError("foreign mathematics cleanup formatter executed")
+            raise AssertionError(
+                "foreign mathematics cleanup formatter executed"
+            )
 
     cleanup = ForeignCleanupError("cleanup rejected")
     original_unlink = Path.unlink
@@ -1336,7 +1383,9 @@ def test_math_log_cleanup_failure_does_not_mask_primary_error(
         ) as caught:
             validator._write_math_build_log(log, "new data")
         assert caught.value.__cause__ is primary
-        assert any("ForeignCleanupError" in note for note in caught.value.__notes__)
+        assert any(
+            "ForeignCleanupError" in note for note in caught.value.__notes__
+        )
         assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
     finally:
         monkeypatch.setattr(Path, "unlink", original_unlink)
@@ -1353,7 +1402,9 @@ def test_math_log_cleanup_only_failure_is_typed(
 
     class ForeignCleanupError(RuntimeError):
         def __str__(self) -> str:
-            raise AssertionError("foreign mathematics cleanup formatter executed")
+            raise AssertionError(
+                "foreign mathematics cleanup formatter executed"
+            )
 
     cleanup = ForeignCleanupError("cleanup rejected")
     original_unlink = Path.unlink
@@ -1372,7 +1423,9 @@ def test_math_log_cleanup_only_failure_is_typed(
     assert log.read_text(encoding="utf-8") == "new data"
 
 
-@pytest.mark.parametrize("payload_kind", ["foreign-bytes", "bytearray", "memoryview"])
+@pytest.mark.parametrize(
+    "payload_kind", ["foreign-bytes", "bytearray", "memoryview"]
+)
 def test_math_tex_read_rejects_foreign_byte_receipts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload_kind: str
 ) -> None:
@@ -1413,7 +1466,9 @@ def test_math_tex_read_rejects_foreign_byte_receipts(
         os, "fdopen", lambda descriptor, _mode: ForeignStream(descriptor)
     )
     try:
-        with pytest.raises(validator.MathSpecificationError, match="native stream"):
+        with pytest.raises(
+            validator.MathSpecificationError, match="native stream"
+        ):
             _ = validator._read_tex(source)
     finally:
         for stream in borrowed_streams:
@@ -1447,11 +1502,17 @@ def test_math_latex_rejects_foreign_process_receipts(
         forged = sp.CompletedProcess(
             args=["pdflatex"],
             returncode=0,
-            stdout=ForeignText("stdout") if receipt_kind == "foreign-stdout" else "",
-            stderr=ForeignText("stderr") if receipt_kind == "foreign-stderr" else "",
+            stdout=ForeignText("stdout")
+            if receipt_kind == "foreign-stdout"
+            else "",
+            stderr=ForeignText("stderr")
+            if receipt_kind == "foreign-stderr"
+            else "",
         )
     monkeypatch.setattr(sp, "run", lambda *_args, **_kwargs: forged)
-    with pytest.raises(validator.MathSpecificationError, match="malformed LaTeX"):
+    with pytest.raises(
+        validator.MathSpecificationError, match="malformed LaTeX"
+    ):
         _compile_math_source(source)
     assert not log.exists()
 
@@ -1480,7 +1541,8 @@ def test_math_tex_invalid_utf8_retains_decoder_cause(
     source = _snapshot_fixture(tmp_path, monkeypatch)
     _ = source.write_bytes(b"\xff")
     with pytest.raises(
-        validator.MathSpecificationError, match="invalid mathematics source UTF-8"
+        validator.MathSpecificationError,
+        match="invalid mathematics source UTF-8",
     ) as caught:
         _ = validator._read_tex(source)
     assert type(caught.value.__cause__) is UnicodeDecodeError
@@ -1494,26 +1556,35 @@ def test_math_tex_rejects_foreign_unicode_formatter(
 
     class ForeignUnicodeError(UnicodeDecodeError):
         def __str__(self) -> str:
-            raise AssertionError("foreign mathematics decoder formatter executed")
+            raise AssertionError(
+                "foreign mathematics decoder formatter executed"
+            )
 
     fault = ForeignUnicodeError("utf-8", b"\xff", 0, 1, "decoder failure")
 
     class FaultyBytes(bytes):
-        def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        def decode(
+            self, encoding: str = "utf-8", errors: str = "strict"
+        ) -> str:
             del encoding, errors
             raise fault
 
     monkeypatch.setattr(
-        validator, "_stable_tex_source_bytes", lambda _path: FaultyBytes(b"data")
+        validator,
+        "_stable_tex_source_bytes",
+        lambda _path: FaultyBytes(b"data"),
     )
     with pytest.raises(
-        validator.MathSpecificationError, match="invalid mathematics source UTF-8"
+        validator.MathSpecificationError,
+        match="invalid mathematics source UTF-8",
     ) as caught:
         _ = validator._read_tex(Path("untrusted.tex"))
     assert caught.value.__cause__ is fault
 
 
-@pytest.mark.parametrize("fault_type", [OSError, validator.MathSpecificationError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, validator.MathSpecificationError]
+)
 def test_math_cli_never_formats_foreign_errors(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -1525,7 +1596,9 @@ def test_math_cli_never_formats_foreign_errors(
         del self
         raise AssertionError("foreign mathematics CLI formatter executed")
 
-    foreign = type("ForeignMathCliFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignMathCliFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("untrusted data")
 
     def fail_build() -> tuple[Path, ...]:
@@ -1539,7 +1612,8 @@ def test_math_cli_never_formats_foreign_errors(
 
 
 @pytest.mark.parametrize(
-    "case", ("partial", "foreign-count", "write-fault", "flush-fault", "foreign-flush")
+    "case",
+    ("partial", "foreign-count", "write-fault", "flush-fault", "foreign-flush"),
 )
 def test_math_cli_requires_complete_output_delivery(
     monkeypatch: pytest.MonkeyPatch,
@@ -1565,7 +1639,9 @@ def test_math_cli_requires_complete_output_delivery(
             return None
 
     monkeypatch.setattr(validator, "build_documents", lambda: (Path("ok.tex"),))
-    monkeypatch.setattr(sys, "stdout", cast("TextIO", cast("object", FakeOutput())))
+    monkeypatch.setattr(
+        sys, "stdout", cast("TextIO", cast("object", FakeOutput()))
+    )
     assert validator.main() == 1
 
 
@@ -1593,7 +1669,9 @@ def test_math_cli_flushes_complete_success_record(
     monkeypatch.setattr(validator, "build_documents", lambda: (Path("ok.tex"),))
     monkeypatch.setattr(sys, "stdout", cast("TextIO", cast("object", output)))
     assert validator.main() == 0
-    assert output.messages == ["mathematical specifications valid: 1 documents\n"]
+    assert output.messages == [
+        "mathematical specifications valid: 1 documents\n"
+    ]
     assert output.flushes == 1
 
 
@@ -1610,7 +1688,9 @@ def test_math_cli_failed_stderr_cannot_mask_failure(
         raise validator.MathSpecificationError("invalid build")
 
     monkeypatch.setattr(validator, "build_documents", fail_build)
-    monkeypatch.setattr(sys, "stderr", cast("TextIO", cast("object", FailingStderr())))
+    monkeypatch.setattr(
+        sys, "stderr", cast("TextIO", cast("object", FailingStderr()))
+    )
     assert validator.main() == 1
 
 
@@ -2247,7 +2327,9 @@ def test_math_source_rejects_native_stream_of_different_descriptor(
 
     monkeypatch.setattr(os, "fdopen", fake_fdopen)
     try:
-        with pytest.raises(validator.MathSpecificationError, match="native stream"):
+        with pytest.raises(
+            validator.MathSpecificationError, match="native stream"
+        ):
             _ = _read_math_snapshot(source)
         assert len(opened) == 1
         with pytest.raises(OSError):
@@ -2272,11 +2354,12 @@ def test_math_source_stream_rejects_foreign_descriptor_receipt(
     """A fake stream cannot request host fstat on an unowned descriptor."""
     source = _snapshot_fixture(tmp_path, monkeypatch)
     _forge_math_fdopen(
-        monkeypatch, receipt=receipt, duplicate=False, borrowed=borrowed_math_streams
+        monkeypatch,
+        receipt=receipt,
+        duplicate=False,
+        borrowed=borrowed_math_streams,
     )
-    with pytest.raises(
-        validator.MathSpecificationError, match="native stream"
-    ):
+    with pytest.raises(validator.MathSpecificationError, match="native stream"):
         _ = _read_math_snapshot(source)
 
 
@@ -2290,9 +2373,7 @@ def test_math_source_stream_rejects_swapped_descriptor(
     _forge_math_fdopen(
         monkeypatch, receipt=0, duplicate=True, borrowed=borrowed_math_streams
     )
-    with pytest.raises(
-        validator.MathSpecificationError, match="native stream"
-    ):
+    with pytest.raises(validator.MathSpecificationError, match="native stream"):
         _ = _read_math_snapshot(source)
 
 
@@ -2307,7 +2388,10 @@ def test_math_log_stream_rejects_foreign_descriptor_receipt(
     _, log = _math_log_fixture(tmp_path, monkeypatch)
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
     _forge_math_fdopen(
-        monkeypatch, receipt=receipt, duplicate=False, borrowed=borrowed_math_streams
+        monkeypatch,
+        receipt=receipt,
+        duplicate=False,
+        borrowed=borrowed_math_streams,
     )
     with pytest.raises(
         validator.MathSpecificationError, match="native descriptor"
@@ -2442,7 +2526,9 @@ def test_math_latex_rejects_inplace_mutated_launch_command(
     """LaTeX wrappers cannot mutate the expected argv with their own receipts."""
     command = ["pdflatex", "-halt-on-error", "proof.tex"]
 
-    def mutating_run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def mutating_run(
+        args: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         if mutation == "executable":
             args[0] = "/foreign/pdflatex"
         elif mutation == "append":
@@ -2452,6 +2538,8 @@ def test_math_latex_rejects_inplace_mutated_launch_command(
         return sp.CompletedProcess(args, 0, stdout="compiled", stderr="")
 
     monkeypatch.setattr(sp, "run", mutating_run)
-    with pytest.raises(validator.MathSpecificationError, match="command receipt"):
+    with pytest.raises(
+        validator.MathSpecificationError, match="command receipt"
+    ):
         _ = validator._run_latex_process(command, tmp_path)  # pyright: ignore[reportPrivateUsage]
     assert command == ["pdflatex", "-halt-on-error", "proof.tex"]

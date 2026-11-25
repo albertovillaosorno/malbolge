@@ -81,7 +81,9 @@ def test_repository_research_mirror_is_complete() -> None:
 
 
 @pytest.mark.parametrize("verdict", (None, 0, 1, "ignored", object()))
-def test_research_output_policy_requires_native_boolean(verdict: object) -> None:
+def test_research_output_policy_requires_native_boolean(
+    verdict: object,
+) -> None:
     """A truthy or falsy foreign receipt cannot certify output isolation."""
 
     class ForeignVerdict:
@@ -149,7 +151,9 @@ def test_casefold_colliding_research_ids_fail_closed(
 def test_unportable_research_ids_fail_closed(identifier: str) -> None:
     """A mirrored research ID must name one portable physical directory."""
     with pytest.raises(validator.ResearchMirrorError, match="not portable"):
-        _ = validator.validate_id_sets(frozenset({identifier}), frozenset({identifier}))
+        _ = validator.validate_id_sets(
+            frozenset({identifier}), frozenset({identifier})
+        )
 
 
 @pytest.mark.parametrize("side", ("document", "executable"))
@@ -171,7 +175,9 @@ def test_mirror_id_sets_require_exact_native_frozensets(
     }[kind]
     document_ids = foreign if side == "document" else frozenset({"alpha"})
     executable_ids = foreign if side == "executable" else frozenset({"alpha"})
-    with pytest.raises(validator.ResearchMirrorError, match="native immutable ID set"):
+    with pytest.raises(
+        validator.ResearchMirrorError, match="native immutable ID set"
+    ):
         _ = validator.validate_id_sets(
             cast("frozenset[str]", document_ids),
             cast("frozenset[str]", executable_ids),
@@ -203,7 +209,9 @@ def test_mirror_id_sets_reject_foreign_members_before_equality(
     foreign = frozenset({member})
     document_ids = foreign if side == "document" else frozenset({"alpha"})
     executable_ids = foreign if side == "executable" else frozenset({"alpha"})
-    with pytest.raises(validator.ResearchMirrorError, match="native research ID"):
+    with pytest.raises(
+        validator.ResearchMirrorError, match="native research ID"
+    ):
         _ = validator.validate_id_sets(
             cast("frozenset[str]", document_ids),
             cast("frozenset[str]", executable_ids),
@@ -218,7 +226,9 @@ def test_empty_research_mirror_fails_closed() -> None:
 def test_non_research_algorithm_suites_are_explicitly_excluded() -> None:
     """Keep reusable/product suites in algorithms without academic mirroring."""
     executable_ids = frozenset((*EXPECTED_IDS, "diff", "doom"))
-    assert validator.executable_research_ids(executable_ids) == frozenset(EXPECTED_IDS)
+    assert validator.executable_research_ids(executable_ids) == frozenset(
+        EXPECTED_IDS
+    )
     assert frozenset({"diff", "doom"}) == validator.NON_RESEARCH_ALGORITHM_IDS
 
 
@@ -260,7 +270,12 @@ def test_unknown_executable_algorithm_still_fails_closed() -> None:
 
 @pytest.mark.parametrize(
     "redirect",
-    ("research-file", "executable-readme", "document-directory", "test-directory"),
+    (
+        "research-file",
+        "executable-readme",
+        "document-directory",
+        "test-directory",
+    ),
 )
 def test_mirror_rejects_redirected_evidence(
     redirect: str,
@@ -314,7 +329,8 @@ def test_mirror_rejects_directory_id_symlink(
 
 @pytest.mark.parametrize("fault_type", [ValueError, RuntimeError])
 @pytest.mark.parametrize(
-    "operation", ("leaf_lstat", "leaf_junction", "parent_lstat", "parent_junction")
+    "operation",
+    ("leaf_lstat", "leaf_junction", "parent_lstat", "parent_junction"),
 )
 def test_mirror_physical_path_host_faults_are_typed(
     tmp_path: Path,
@@ -523,7 +539,9 @@ def test_mirror_shared_discovery_requires_canonical_unique_paths(
     def forged_discovery(_root: Path) -> tuple[tuple[str, Path], ...]:
         return cast("tuple[tuple[str, Path], ...]", records)
 
-    monkeypatch.setattr(validator, "research_algorithm_directories", forged_discovery)
+    monkeypatch.setattr(
+        validator, "research_algorithm_directories", forged_discovery
+    )
     with pytest.raises(validator.ResearchMirrorError, match="discovery"):
         _ = validator.validate_repository(_always_ignored)
 
@@ -538,7 +556,9 @@ def test_mirror_shared_layout_failure_is_typed(
     def fail_layout(_root: Path) -> tuple[tuple[str, Path], ...]:
         raise fault_type("injected shared layout failure")
 
-    monkeypatch.setattr(validator, "research_algorithm_directories", fail_layout)
+    monkeypatch.setattr(
+        validator, "research_algorithm_directories", fail_layout
+    )
     with pytest.raises(validator.ResearchMirrorError, match="discovery failed"):
         _ = validator.validate_repository(_always_ignored)
 
@@ -561,7 +581,9 @@ def test_mirror_git_output_probe_failure_is_typed(
         raise fault_type("injected Git ignore failure")
 
     monkeypatch.setattr(sp, "run", fail_git)
-    with pytest.raises(validator.ResearchMirrorError, match="Git ignore probe failed"):
+    with pytest.raises(
+        validator.ResearchMirrorError, match="Git ignore probe failed"
+    ):
         _ = validator._out_is_ignored(entry)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -598,7 +620,9 @@ def test_mirror_git_probe_rejects_noninteger_exit_receipts(
         executable=validator.ROOT / "algorithms/fixture",
         research_id="fixture",
     )
-    completed = sp.CompletedProcess[str](args=[], returncode=cast("int", returncode))
+    completed = sp.CompletedProcess[str](
+        args=[], returncode=cast("int", returncode)
+    )
 
     def forged_run(*args: object, **kwargs: object) -> sp.CompletedProcess[str]:
         del args, kwargs
@@ -662,9 +686,13 @@ def test_mirror_git_probe_requires_exact_command_receipt(
         "foreign-string": [ForeignString("git"), *expected[1:]],
         "opaque": object(),
     }[kind]
-    completed = sp.CompletedProcess[str](args=cast("list[str]", altered), returncode=0)
+    completed = sp.CompletedProcess[str](
+        args=cast("list[str]", altered), returncode=0
+    )
 
-    def forged_run(*_args: object, **_kwargs: object) -> sp.CompletedProcess[str]:
+    def forged_run(
+        *_args: object, **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         return completed
 
     monkeypatch.setattr(sp, "run", forged_run)
@@ -682,7 +710,9 @@ def test_mirror_git_probe_uses_finite_timeout(
         research_id="fixture",
     )
 
-    def inspect_run(command: list[str], **kwargs: object) -> sp.CompletedProcess[str]:
+    def inspect_run(
+        command: list[str], **kwargs: object
+    ) -> sp.CompletedProcess[str]:
         assert kwargs.get("timeout") == 15
         return sp.CompletedProcess(args=command, returncode=0)
 
@@ -700,17 +730,30 @@ def test_mirror_git_probe_timeout_is_typed(
         research_id="fixture",
     )
 
-    def timed_out(*_args: object, **_kwargs: object) -> sp.CompletedProcess[str]:
+    def timed_out(
+        *_args: object, **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         raise sp.TimeoutExpired(cmd=["git", "check-ignore"], timeout=15)
 
     monkeypatch.setattr(sp, "run", timed_out)
-    with pytest.raises(validator.ResearchMirrorError, match="Git ignore probe failed"):
+    with pytest.raises(
+        validator.ResearchMirrorError, match="Git ignore probe failed"
+    ):
         _ = validator._out_is_ignored(entry)  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.parametrize(
     "kind",
-    ("missing", "false", "short", "long", "foreign", "write", "flush", "flush-receipt"),
+    (
+        "missing",
+        "false",
+        "short",
+        "long",
+        "foreign",
+        "write",
+        "flush",
+        "flush-receipt",
+    ),
 )
 def test_mirror_cli_rejects_incomplete_output(
     monkeypatch: pytest.MonkeyPatch,
@@ -718,7 +761,9 @@ def test_mirror_cli_rejects_incomplete_output(
     kind: str,
 ) -> None:
     """A failed or forged stdout record cannot certify a valid mirror."""
-    monkeypatch.setattr(validator, "validate_repository", lambda: ("candidate",))
+    monkeypatch.setattr(
+        validator, "validate_repository", lambda: ("candidate",)
+    )
     calls: list[str] = []
 
     class ForeignCount(int):
@@ -750,7 +795,9 @@ def test_mirror_cli_rejects_incomplete_output(
 
     monkeypatch.setattr(sys, "stdout", Output())
     assert validator.main() == 1
-    assert calls == (["write", "flush"] if kind.startswith("flush") else ["write"])
+    assert calls == (
+        ["write", "flush"] if kind.startswith("flush") else ["write"]
+    )
     assert "CLI output write or flush failed" in capsys.readouterr().err
 
 
@@ -833,7 +880,9 @@ def test_output_policy_checks_directory_not_just_one_marker(
     assert validator._out_is_ignored(entry)  # pyright: ignore[reportPrivateUsage]
 
 
-@pytest.mark.parametrize("boundary", ["physical", "scan", "id", "discovery", "git"])
+@pytest.mark.parametrize(
+    "boundary", ["physical", "scan", "id", "discovery", "git"]
+)
 @pytest.mark.parametrize("fault_type", [OSError, ValueError, RuntimeError])
 def test_mirror_foreign_host_error_formatters_cannot_escape(
     monkeypatch: pytest.MonkeyPatch,
@@ -845,9 +894,13 @@ def test_mirror_foreign_host_error_formatters_cannot_escape(
 
     def unsafe_str(self: Exception) -> str:
         del self
-        raise AssertionError("research mirror foreign exception formatting executed")
+        raise AssertionError(
+            "research mirror foreign exception formatting executed"
+        )
 
-    foreign = type("ForeignResearchMirrorFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignResearchMirrorFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("dangerous exception text")
     monkeypatch.setattr(validator, "ROOT", tmp_path)
     if boundary in {"physical", "scan", "id"}:
@@ -896,7 +949,9 @@ def test_mirror_foreign_host_error_formatters_cannot_escape(
         def fail_discovery(_root: Path) -> None:
             raise fault
 
-        monkeypatch.setattr(validator, "research_algorithm_directories", fail_discovery)
+        monkeypatch.setattr(
+            validator, "research_algorithm_directories", fail_discovery
+        )
         with pytest.raises(
             validator.ResearchMirrorError, match="discovery failed"
         ) as caught:
@@ -944,7 +999,9 @@ def test_mirror_native_host_error_diagnostic_remains_actionable(
     assert caught.value.__cause__ is fault
 
 
-@pytest.mark.parametrize("operation", ("parent_status", "leaf_status", "id_status"))
+@pytest.mark.parametrize(
+    "operation", ("parent_status", "leaf_status", "id_status")
+)
 @pytest.mark.parametrize("receipt_kind", ("opaque", "hostile"))
 def test_mirror_direct_stat_receipt_must_be_native(
     tmp_path: Path,
@@ -981,7 +1038,9 @@ def test_mirror_direct_stat_receipt_must_be_native(
         return native_lstat(path)
 
     monkeypatch.setattr(Path, "lstat", forged_lstat)
-    with pytest.raises(validator.ResearchMirrorError, match="native stat receipt"):
+    with pytest.raises(
+        validator.ResearchMirrorError, match="native stat receipt"
+    ):
         if operation == "id_status":
             _ = validator._directory_ids(documents)  # pyright: ignore[reportPrivateUsage]
         else:
@@ -1068,7 +1127,9 @@ def test_mirror_direct_junction_receipt_must_be_native_bool(
 
     class ForeignVerdict:
         def __bool__(self) -> bool:
-            raise AssertionError("foreign mirror junction truthiness hook executed")
+            raise AssertionError(
+                "foreign mirror junction truthiness hook executed"
+            )
 
     verdict = ForeignVerdict() if type(receipt) is object else receipt
     native_junction = Path.is_junction
@@ -1079,7 +1140,9 @@ def test_mirror_direct_junction_receipt_must_be_native_bool(
         return native_junction(path)
 
     monkeypatch.setattr(Path, "is_junction", forged_junction)
-    with pytest.raises(validator.ResearchMirrorError, match="native junction receipt"):
+    with pytest.raises(
+        validator.ResearchMirrorError, match="native junction receipt"
+    ):
         if operation == "id_junction":
             _ = validator._directory_ids(documents)  # pyright: ignore[reportPrivateUsage]
         else:
@@ -1108,7 +1171,9 @@ def test_mirror_git_probe_cannot_mutate_borrowed_command_receipt(
         research_id="fixture",
     )
 
-    def mutated_run(argv: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def mutated_run(
+        argv: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         argv[index] = replacement
         return sp.CompletedProcess(argv, 0)
 

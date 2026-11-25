@@ -125,8 +125,12 @@ def test_repository_bibliography_taxonomy_and_baseline_are_valid() -> None:
     report = validator.validate_repository()
     assert report.record_count == EXPECTED_RECORDS
     assert report.required_baseline_count == EXPECTED_BASELINE
-    assert report.required_validation_package_count == EXPECTED_VALIDATION_PACKAGES
-    assert report.covered_external_reference_count == EXPECTED_DURABLE_REFERENCES
+    assert (
+        report.required_validation_package_count == EXPECTED_VALIDATION_PACKAGES
+    )
+    assert (
+        report.covered_external_reference_count == EXPECTED_DURABLE_REFERENCES
+    )
     assert report.categories == validator.CATEGORIES
 
 
@@ -183,11 +187,16 @@ def test_llvm_banner_url_is_covered_by_existing_clang_tidy_identity() -> None:
     record_text = record.read_text(encoding="utf-8")
     source_urls = validator._urls_from_text(record_text)  # pyright: ignore[reportPrivateUsage]
     assert (
-        validator.validate_external_reference_coverage((banner_uri,), source_urls) == 1
+        validator.validate_external_reference_coverage(
+            (banner_uri,), source_urls
+        )
+        == 1
     )
 
 
-@pytest.mark.parametrize("validator_name", ("source", "requirements", "identity"))
+@pytest.mark.parametrize(
+    "validator_name", ("source", "requirements", "identity")
+)
 def test_bibliography_public_text_rejects_foreign_splitlines(
     validator_name: str,
 ) -> None:
@@ -197,14 +206,16 @@ def test_bibliography_public_text_rejects_foreign_splitlines(
         @override
         def splitlines(self, keepends: bool = False) -> list[str]:
             if validator_name == "requirements":
-                return VALIDATION_REQUIREMENTS.read_text(encoding="utf-8").splitlines(
-                    keepends
-                )
+                return VALIDATION_REQUIREMENTS.read_text(
+                    encoding="utf-8"
+                ).splitlines(keepends)
             return _c_record().splitlines(keepends)
 
     invalid = ForeignText("not a valid source or pin set")
     failure = (
-        "native source record entry" if validator_name == "identity" else "native text"
+        "native source record entry"
+        if validator_name == "identity"
+        else "native text"
     )
     with pytest.raises(validator.BibliographyValidationError, match=failure):
         if validator_name == "source":
@@ -212,7 +223,9 @@ def test_bibliography_public_text_rejects_foreign_splitlines(
         elif validator_name == "requirements":
             validator.validate_validation_requirements_text(invalid)
         else:
-            validator.validate_unique_stable_identifiers((("fixture", invalid),))
+            validator.validate_unique_stable_identifiers((
+                ("fixture", invalid),
+            ))
 
 
 def test_source_record_requires_explicit_uncertainty() -> None:
@@ -249,13 +262,15 @@ def test_source_record_requires_dated_provenance() -> None:
         "## License Or Terms",
     ),
 )
-def test_source_record_requires_substantive_required_sections(heading: str) -> None:
+def test_source_record_requires_substantive_required_sections(
+    heading: str,
+) -> None:
     """Mandatory provenance sections cannot be blank despite present headings."""
     text = _c_record()
     start = text.index(heading) + len(heading)
     end = text.index("\n## ", start)
     text = text[:start] + "\n" + text[end:]
-    _expect_failure(text, f"{heading.removeprefix('## ')} section is empty")
+    _expect_failure(text, f"{heading.removeprefix("## ")} section is empty")
 
 
 def test_source_record_requires_standalone_heading_lines() -> None:
@@ -285,7 +300,9 @@ def test_source_record_rejects_hidden_required_heading(
     ("opening", "closing"),
     (("```", "```"), ("~~~", "~~~"), ("<!--", "-->")),
 )
-def test_source_record_rejects_hidden_uncertainty(opening: str, closing: str) -> None:
+def test_source_record_rejects_hidden_uncertainty(
+    opening: str, closing: str
+) -> None:
     """An uncertainty marker inside a literal block is not a heading."""
     text = _c_record().replace(
         "### Unresolved", f"{opening}\n### Unresolved\n{closing}", 1
@@ -297,10 +314,14 @@ def test_source_record_rejects_hidden_uncertainty(opening: str, closing: str) ->
     ("opening", "closing"),
     (("```", "```"), ("~~~~", "~~~~"), ("<!--", "-->")),
 )
-def test_source_record_rejects_hidden_source_entry(opening: str, closing: str) -> None:
+def test_source_record_rejects_hidden_source_entry(
+    opening: str, closing: str
+) -> None:
     """A quoted source bullet inside a literal block is not evidence."""
     text = _c_record().split("## Sources", 1)[0]
-    text = text.replace("## Provenance", "## Provenance\n\nReviewed 2026-11-02", 1)
+    text = text.replace(
+        "## Provenance", "## Provenance\n\nReviewed 2026-11-02", 1
+    )
     text += f"## Sources\n\n{opening}\n- <https://example.com/evidence>\n{closing}\n"
     _expect_failure(text, "Sources section contains no source entries")
 
@@ -309,7 +330,9 @@ def test_source_record_rejects_hidden_source_entry(opening: str, closing: str) -
     ("opening", "closing"),
     (("```", "```"), ("~~~", "~~~"), ("<!--", "-->")),
 )
-def test_source_record_rejects_hidden_review_date(opening: str, closing: str) -> None:
+def test_source_record_rejects_hidden_review_date(
+    opening: str, closing: str
+) -> None:
     """Literal examples cannot stand in for source retrieval dates."""
     text = validator.DATE_PATTERN.sub("undated", _c_record())
     text = text.replace(
@@ -333,14 +356,18 @@ def test_source_record_rejects_heading_after_inline_comment() -> None:
 
 def test_source_record_rejects_uncertainty_after_inline_comment() -> None:
     """The uncertainty marker needs its own Markdown heading line."""
-    text = _c_record().replace("### Unresolved", "<!-- example -->### Unresolved", 1)
+    text = _c_record().replace(
+        "### Unresolved", "<!-- example -->### Unresolved", 1
+    )
     _expect_failure(text, "lacks explicit unresolved/uncertainty evidence")
 
 
 def test_source_record_rejects_source_bullet_after_inline_comment() -> None:
     """A bullet cannot be manufactured by deleting its line prefix."""
     text = _c_record().split("## Sources", 1)[0]
-    text = text.replace("## Provenance", "## Provenance\n\nReviewed 2026-11-02", 1)
+    text = text.replace(
+        "## Provenance", "## Provenance\n\nReviewed 2026-11-02", 1
+    )
     text += "## Sources\n\n<!-- example -->- <https://example.com/hidden>\n"
     _expect_failure(text, "Sources section contains no source entries")
 
@@ -348,7 +375,9 @@ def test_source_record_rejects_source_bullet_after_inline_comment() -> None:
 def test_source_record_rejects_indented_first_source_bullet() -> None:
     """Section trimming must not turn an indented line into a source entry."""
     text = _c_record().split("## Sources", 1)[0]
-    text = text.replace("## Provenance", "## Provenance\n\nReviewed 2026-11-02", 1)
+    text = text.replace(
+        "## Provenance", "## Provenance\n\nReviewed 2026-11-02", 1
+    )
     text += "## Sources\n\n  - <https://example.com/indented>\n"
     _expect_failure(text, "Sources section contains no source entries")
 
@@ -456,13 +485,17 @@ def test_source_record_rejects_unrelated_version_date_as_provenance() -> None:
 
 def test_source_record_requires_standalone_unresolved_heading() -> None:
     """An inline uncertainty mention is not a Markdown evidence heading."""
-    text = _c_record().replace("### Unresolved", "Prose mentions ### Unresolved", 1)
+    text = _c_record().replace(
+        "### Unresolved", "Prose mentions ### Unresolved", 1
+    )
     _expect_failure(text, "lacks explicit unresolved/uncertainty evidence")
 
 
 def test_source_record_rejects_duplicate_unresolved_heading() -> None:
     """Uncertainty evidence must have one unambiguous section boundary."""
-    text = _c_record().replace("### Unresolved", "### Unresolved\n### Unresolved", 1)
+    text = _c_record().replace(
+        "### Unresolved", "### Unresolved\n### Unresolved", 1
+    )
     _expect_failure(text, "lacks explicit unresolved/uncertainty evidence")
 
 
@@ -489,7 +522,9 @@ def test_source_record_rejects_empty_source_bullet() -> None:
     """A source marker with no content cannot establish provenance."""
     text = _c_record().split("## Sources", 1)[0]
     text += "## Sources\n\n- \nNo source identity is listed.\n"
-    text = text.replace("## Provenance", "## Provenance\n\nReviewed 2026-08-09.", 1)
+    text = text.replace(
+        "## Provenance", "## Provenance\n\nReviewed 2026-08-09.", 1
+    )
     _expect_failure(text, "Sources section contains no source entries")
 
 
@@ -549,9 +584,12 @@ def test_filesystem_status_errors_fail_closed() -> None:
         _ = is_regular_file(denied)
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
 @pytest.mark.parametrize(
-    "operation", ("lstat", "junction", "resolve", "open", "fdopen", "fstat", "read")
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
+@pytest.mark.parametrize(
+    "operation",
+    ("lstat", "junction", "resolve", "open", "fdopen", "fstat", "read"),
 )
 def test_bibliography_evidence_host_faults_are_typed(
     tmp_path: Path,
@@ -612,7 +650,9 @@ def test_bibliography_evidence_host_faults_are_typed(
         monkeypatch.setattr(os, "fstat", fail_fstat)
     else:
 
-        def fail_read(_stream: BinaryIO, _status: stat_result, _path: Path) -> bytes:
+        def fail_read(
+            _stream: BinaryIO, _status: stat_result, _path: Path
+        ) -> bytes:
             raise fault_type("injected evidence read fault")
 
         monkeypatch.setattr(validator, "_read_open_evidence", fail_read)
@@ -650,7 +690,9 @@ def test_bibliography_fdopen_failure_releases_owned_descriptor(
 
     monkeypatch.setattr(os, "open", track_open)
     monkeypatch.setattr(os, "fdopen", fail_fdopen)
-    with pytest.raises(validator.BibliographyValidationError, match="read failed"):
+    with pytest.raises(
+        validator.BibliographyValidationError, match="read failed"
+    ):
         _ = validator._read_regular_text(source)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
     with pytest.raises(OSError):
@@ -672,7 +714,9 @@ def test_filesystem_walk_errors_fail_closed() -> None:
     assert caught.value.__cause__ is None
 
 
-@pytest.mark.parametrize("forgery", ["outside-root", "duplicate", "foreign-path"])
+@pytest.mark.parametrize(
+    "forgery", ["outside-root", "duplicate", "foreign-path"]
+)
 def test_bibliography_taxonomy_rejects_unbound_first_level_receipts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -786,9 +830,13 @@ def test_external_coverage_rejects_foreign_url_containers_before_iteration(
             raise AssertionError("untrusted URL iterator executed")
 
     foreign = ForeignUrls(("https://example.com/foreign",))
-    references = foreign if side == "references" else ("https://example.com/real",)
+    references = (
+        foreign if side == "references" else ("https://example.com/real",)
+    )
     sources = foreign if side == "sources" else ("https://example.com/real",)
-    with pytest.raises(validator.BibliographyValidationError, match="native URL tuple"):
+    with pytest.raises(
+        validator.BibliographyValidationError, match="native URL tuple"
+    ):
         _ = validator.validate_external_reference_coverage(references, sources)
 
 
@@ -805,14 +853,20 @@ def test_external_coverage_rejects_foreign_url_members_before_normalization(
             raise AssertionError("foreign URL normalization hook executed")
 
     foreign = ForeignUrl("https://example.com/foreign")
-    references = (foreign,) if side == "references" else ("https://example.com/real",)
+    references = (
+        (foreign,) if side == "references" else ("https://example.com/real",)
+    )
     sources = (foreign,) if side == "sources" else ("https://example.com/real",)
-    with pytest.raises(validator.BibliographyValidationError, match="non-native URL"):
+    with pytest.raises(
+        validator.BibliographyValidationError, match="non-native URL"
+    ):
         _ = validator.validate_external_reference_coverage(references, sources)
 
 
 @pytest.mark.parametrize("side", ("references", "sources"))
-@pytest.mark.parametrize("foreign", (True, None, 0, [], "https://valid.example"))
+@pytest.mark.parametrize(
+    "foreign", (True, None, 0, [], "https://valid.example")
+)
 def test_external_coverage_rejects_non_native_url_receipts(
     side: str, foreign: object
 ) -> None:
@@ -863,7 +917,8 @@ def test_external_coverage_rejects_malformed_urls_with_typed_failure(
     references = (invalid,) if side == "references" else ()
     sources = (invalid,) if side == "sources" else ()
     with pytest.raises(
-        validator.BibliographyValidationError, match="invalid external reference URL"
+        validator.BibliographyValidationError,
+        match="invalid external reference URL",
     ):
         _ = validator.validate_external_reference_coverage(references, sources)
 
@@ -918,23 +973,32 @@ def test_git_transport_suffix_does_not_split_source_identity() -> None:
     assert count == 1
 
 
-def test_unique_identifiers_rejects_foreign_record_list_before_iteration() -> None:
+def test_unique_identifiers_rejects_foreign_record_list_before_iteration() -> (
+    None
+):
     """A tuple subclass cannot suppress duplicate record identities."""
 
     class ForeignRecords(tuple[tuple[str, str], ...]):
         @override
         def __iter__(self) -> Never:
-            raise AssertionError("foreign bibliography records iterator executed")
+            raise AssertionError(
+                "foreign bibliography records iterator executed"
+            )
 
     records = ForeignRecords((("fixture", _c_record()),))
     with pytest.raises(
-        validator.BibliographyValidationError, match="native source record tuple"
+        validator.BibliographyValidationError,
+        match="native source record tuple",
     ):
         validator.validate_unique_stable_identifiers(records)
 
 
-@pytest.mark.parametrize("forgery", ("list-pair", "label-subclass", "short-pair"))
-def test_unique_identifiers_rejects_foreign_pairs_and_labels(forgery: str) -> None:
+@pytest.mark.parametrize(
+    "forgery", ("list-pair", "label-subclass", "short-pair")
+)
+def test_unique_identifiers_rejects_foreign_pairs_and_labels(
+    forgery: str,
+) -> None:
     """Each admitted identity record has exactly two native string fields."""
 
     class ForeignLabel(str):
@@ -950,7 +1014,8 @@ def test_unique_identifiers_rejects_foreign_pairs_and_labels(forgery: str) -> No
     else:
         entry = ("fixture",)
     with pytest.raises(
-        validator.BibliographyValidationError, match="native source record entry"
+        validator.BibliographyValidationError,
+        match="native source record entry",
     ):
         validator.validate_unique_stable_identifiers(
             cast("tuple[tuple[str, str], ...]", (entry,))
@@ -964,12 +1029,10 @@ def test_duplicate_stable_source_identity_fails_closed() -> None:
         validator.BibliographyValidationError,
         match=DUPLICATE_IDENTITY_MESSAGE,
     ):
-        validator.validate_unique_stable_identifiers(
-            (
-                ("first", text),
-                ("second", text),
-            )
-        )
+        validator.validate_unique_stable_identifiers((
+            ("first", text),
+            ("second", text),
+        ))
 
 
 def test_source_record_rejects_link_after_discovery(
@@ -992,8 +1055,12 @@ def test_source_record_rejects_link_after_discovery(
         source.symlink_to(outside)
         return (source,)
 
-    monkeypatch.setattr(validator, "_source_record_paths", replaced_source_records)
-    validate_records = cast("Callable[[], int]", vars(validator)["_validate_records"])
+    monkeypatch.setattr(
+        validator, "_source_record_paths", replaced_source_records
+    )
+    validate_records = cast(
+        "Callable[[], int]", vars(validator)["_validate_records"]
+    )
     with pytest.raises(
         validator.BibliographyValidationError,
         match=r"bibliography (paths must not redirect|evidence)",
@@ -1043,8 +1110,12 @@ def test_source_record_rejects_linked_parent_after_discovery(
         category.symlink_to(outside, target_is_directory=True)
         return (source,)
 
-    monkeypatch.setattr(validator, "_source_record_paths", swapped_parent_records)
-    validate_records = cast("Callable[[], int]", vars(validator)["_validate_records"])
+    monkeypatch.setattr(
+        validator, "_source_record_paths", swapped_parent_records
+    )
+    validate_records = cast(
+        "Callable[[], int]", vars(validator)["_validate_records"]
+    )
     with pytest.raises(
         validator.BibliographyValidationError,
         match=r"bibliography (paths must not redirect|evidence)",
@@ -1053,7 +1124,9 @@ def test_source_record_rejects_linked_parent_after_discovery(
 
 
 @pytest.mark.parametrize("phase", ["resolve", "read"])
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_bibliography_host_faults_never_format_foreign_exceptions(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1064,7 +1137,9 @@ def test_bibliography_host_faults_never_format_foreign_exceptions(
 
     def unsafe_str(self: Exception) -> str:
         del self
-        raise AssertionError("foreign bibliography exception formatter executed")
+        raise AssertionError(
+            "foreign bibliography exception formatter executed"
+        )
 
     foreign = type(
         "ForeignBibliographyHostFault", (fault_type,), {"__str__": unsafe_str}
@@ -1092,7 +1167,7 @@ def test_bibliography_host_faults_never_format_foreign_exceptions(
         monkeypatch.setattr(os, "open", fail_open)
     with pytest.raises(
         validator.BibliographyValidationError,
-        match=f"evidence {'resolution' if phase == 'resolve' else 'read'} failed",
+        match=f"evidence {"resolution" if phase == "resolve" else "read"} failed",
     ) as caught:
         _ = validator._read_regular_text(source)  # pyright: ignore[reportPrivateUsage]
     assert caught.value.__cause__ is fault
@@ -1122,7 +1197,9 @@ def test_bibliography_native_host_diagnostic_remains_actionable(
     assert caught.value.__cause__ is fault
 
 
-def test_bibliography_utf8_failure_preserves_decoder_cause(tmp_path: Path) -> None:
+def test_bibliography_utf8_failure_preserves_decoder_cause(
+    tmp_path: Path,
+) -> None:
     """An invalid evidence encoding retains the native decoder error."""
     source = tmp_path / "invalid.md"
     _ = source.write_bytes(b"\xff")
@@ -1134,7 +1211,9 @@ def test_bibliography_utf8_failure_preserves_decoder_cause(tmp_path: Path) -> No
     assert "position 0" in str(caught.value)
 
 
-@pytest.mark.parametrize("fault_type", [OSError, validator.BibliographyValidationError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, validator.BibliographyValidationError]
+)
 def test_bibliography_cli_never_formats_foreign_errors(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -1163,7 +1242,14 @@ def test_bibliography_cli_never_formats_foreign_errors(
 
 @pytest.mark.parametrize(
     "fault_type",
-    (AttributeError, IndexError, OverflowError, TypeError, ValueError, RuntimeError),
+    (
+        AttributeError,
+        IndexError,
+        OverflowError,
+        TypeError,
+        ValueError,
+        RuntimeError,
+    ),
 )
 def test_bibliography_cli_contains_ordinary_dependency_failures(
     monkeypatch: pytest.MonkeyPatch,
@@ -1240,7 +1326,9 @@ def test_bibliography_cli_rejects_unproven_stdout_flush(
 
 
 @pytest.mark.parametrize("stage", ["write", "flush"])
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, IndexError, OverflowError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, IndexError, OverflowError]
+)
 def test_bibliography_cli_preserves_failure_when_stderr_breaks(
     monkeypatch: pytest.MonkeyPatch,
     stage: str,
@@ -1276,7 +1364,9 @@ def test_bibliography_rejects_foreign_byte_receipt_before_decode(
 
     class ForeignBytes(bytes):
         @override
-        def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        def decode(
+            self, encoding: str = "utf-8", errors: str = "strict"
+        ) -> str:
             del encoding, errors
             raise AssertionError("foreign bibliography byte decoder executed")
 
@@ -1416,7 +1506,9 @@ class _ForeignReadStream:
 
 
 def test_bibliography_rejects_forged_native_bytes_from_foreign_stream(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, borrowed_streams: list[BinaryIO]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    borrowed_streams: list[BinaryIO],
 ) -> None:
     """An fdopen stream cannot replace invalid disk bytes with valid evidence."""
     source = tmp_path / "evidence.md"
@@ -1427,15 +1519,21 @@ def test_bibliography_rejects_forged_native_bytes_from_foreign_stream(
     def forged_fdopen(descriptor: int, mode: str) -> BinaryIO:
         wrapped = cast("BinaryIO", native_fdopen(os.dup(descriptor), mode))
         borrowed_streams.append(wrapped)
-        return cast("BinaryIO", cast("object", _ForeignReadStream(wrapped, expected)))
+        return cast(
+            "BinaryIO", cast("object", _ForeignReadStream(wrapped, expected))
+        )
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
-    with pytest.raises(validator.BibliographyValidationError, match="native stream"):
+    with pytest.raises(
+        validator.BibliographyValidationError, match="native stream"
+    ):
         _ = validator._read_regular_bytes(source)  # pyright: ignore[reportPrivateUsage]
 
 
 def test_bibliography_rejects_native_buffer_with_foreign_raw_source(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, borrowed_streams: list[BinaryIO]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    borrowed_streams: list[BinaryIO],
 ) -> None:
     """An exact buffered wrapper still needs a real raw file descriptor."""
     source = tmp_path / "evidence.md"
@@ -1472,7 +1570,9 @@ def test_bibliography_rejects_native_buffer_with_foreign_raw_source(
         return stream
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
-    with pytest.raises(validator.BibliographyValidationError, match="native stream"):
+    with pytest.raises(
+        validator.BibliographyValidationError, match="native stream"
+    ):
         _ = validator._read_regular_bytes(source)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
     with pytest.raises(OSError):
@@ -1480,7 +1580,9 @@ def test_bibliography_rejects_native_buffer_with_foreign_raw_source(
 
 
 def test_bibliography_rejects_native_reader_of_unowned_descriptor(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, borrowed_streams: list[BinaryIO]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    borrowed_streams: list[BinaryIO],
 ) -> None:
     """A second native descriptor to the same inode is not the owned open fd."""
     source = tmp_path / "evidence.md"
@@ -1495,7 +1597,9 @@ def test_bibliography_rejects_native_reader_of_unowned_descriptor(
         return stream
 
     monkeypatch.setattr(os, "fdopen", substituted_fdopen)
-    with pytest.raises(validator.BibliographyValidationError, match="native stream"):
+    with pytest.raises(
+        validator.BibliographyValidationError, match="native stream"
+    ):
         _ = validator._read_regular_bytes(source)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
     with pytest.raises(OSError):
