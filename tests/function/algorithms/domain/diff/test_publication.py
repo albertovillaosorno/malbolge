@@ -137,7 +137,8 @@ def test_publication_rejects_late_type_spoof_of_foreign_path(
             rejected = error.errno == errno.EINVAL
     assert rejected, "late type hook admitted a foreign publication path"
     assert calls == 0, "mutable type hook was consulted for source admission"
-    assert staging.is_dir() and not destination.exists()
+    assert staging.is_dir()
+    assert not destination.exists()
 
 
 @pytest.mark.skipif(
@@ -955,7 +956,8 @@ def test_linux_publication_ignores_post_import_loader_overwrite_shim(
         nonlocal calls
         calls += 1
         source, target = args[1], args[3]
-        assert type(source) is bytes and type(target) is bytes
+        assert type(source) is bytes
+        assert type(target) is bytes
         os.rename(os.fsdecode(source), os.fsdecode(target))
         return 0
 
@@ -1007,7 +1009,8 @@ def test_linux_publication_ignores_post_import_ctypes_abi_aliases(
     assert native_abi.argtypes == expected
     assert native_abi.restype is expected[0]
     assert native.call_count == 1
-    assert staging.is_dir() and not destination.exists()
+    assert staging.is_dir()
+    assert not destination.exists()
 
 
 @pytest.mark.parametrize("status", [False, None, "no rename"])
@@ -1334,7 +1337,8 @@ def test_publication_rejects_late_path_attribute_redirection(
     assert rejected.value.errno == errno.EINVAL
     assert calls == 0
     assert (staging / "payload").read_bytes() == _OURS
-    assert not destination.exists() and not redirected.exists()
+    assert not destination.exists()
+    assert not redirected.exists()
 
 
 @pytest.mark.skipif(
@@ -1371,7 +1375,8 @@ def test_publication_rejects_late_native_path_cache_descriptor_swap(
     assert rejected.value.errno == errno.EINVAL
     assert calls == 0
     assert (staging / "payload").read_bytes() == _OURS
-    assert not destination.exists() and not redirected.exists()
+    assert not destination.exists()
+    assert not redirected.exists()
 
 
 @pytest.mark.skipif(
@@ -1509,7 +1514,8 @@ def test_publication_rejects_platform_specific_path_getter_overrides(
     assert rejected.value.errno == errno.EINVAL
     assert calls == 0
     assert (staging / "payload").read_bytes() == _OURS
-    assert not destination.exists() and not redirected.exists()
+    assert not destination.exists()
+    assert not redirected.exists()
 
 
 @pytest.mark.skipif(
@@ -1591,7 +1597,8 @@ def test_linux_publication_rejects_late_cdll_class_dispatch_mutation(
             publication.publish_directory_no_replace(staging, destination)
     assert rejected.value.errno == errno.ENOTSUP
     assert replacement.call_count == 0
-    assert staging.is_dir() and not destination.exists()
+    assert staging.is_dir()
+    assert not destination.exists()
 
 
 @pytest.mark.skipif(
@@ -1676,7 +1683,8 @@ def test_linux_publication_rejects_late_ctypes_dlopen_mutation(
             publication.publish_directory_no_replace(staging, destination)
     assert rejected.value.errno == errno.ENOTSUP
     assert replacement.call_count == 0
-    assert staging.is_dir() and not destination.exists()
+    assert staging.is_dir()
+    assert not destination.exists()
 
 
 @pytest.mark.skipif(
@@ -1733,7 +1741,8 @@ def test_linux_publication_rejects_late_ctypes_function_pointer_flags(
         with pytest.raises(OSError, match="unavailable") as rejected:
             publication.publish_directory_no_replace(staging, destination)
     assert rejected.value.errno == errno.ENOTSUP
-    assert staging.is_dir() and not destination.exists()
+    assert staging.is_dir()
+    assert not destination.exists()
 
 
 @pytest.mark.skipif(
@@ -1760,7 +1769,8 @@ def test_linux_publication_rejects_cdll_redirect_after_late_any_swap(
         except OSError as error:
             caught = error
 
-    assert caught is not None and caught.errno == errno.ENOTSUP
+    assert caught is not None
+    assert caught.errno == errno.ENOTSUP
     assert fake_rename.call_count == 0, (
         "forged renameat2 symbol reached dispatch"
     )
@@ -1821,7 +1831,8 @@ def test_linux_publication_rejects_loader_override_after_late_any_swap(
         except OSError as error:
             caught = error
 
-    assert caught is not None and caught.errno == errno.ENOTSUP
+    assert caught is not None
+    assert caught.errno == errno.ENOTSUP
     assert calls == 0, "replaced ctypes loader was consulted"
 
 
@@ -1872,7 +1883,8 @@ def test_linux_publication_rejects_late_cdll_builtin_dispatch_alias(
             # Restore the interpreter builtin before pytest handles assertions.
             builtins.__dict__[alias] = original
 
-    assert caught is not None and caught.errno == errno.ENOTSUP
+    assert caught is not None
+    assert caught.errno == errno.ENOTSUP
     assert calls == 0, "publication reached substituted builtin dispatch"
     assert (staging / "payload").read_bytes() == _OURS
     assert list(destination.iterdir()) == []
@@ -2087,7 +2099,8 @@ def test_linux_publication_rejects_late_ctypes_host_module_alias(
         except OSError as error:
             caught = error
 
-    assert caught is not None and caught.errno == errno.ENOTSUP
+    assert caught is not None
+    assert caught.errno == errno.ENOTSUP
     assert calls == 0, "foreign ctypes host module executed before no-replace"
     assert (staging / "payload").read_bytes() == _OURS
     assert list(destination.iterdir()) == []
@@ -2123,7 +2136,8 @@ def test_linux_publication_rejects_mutated_host_platform_before_ctypes(
         except OSError as error:
             caught = error
 
-    assert caught is not None and caught.errno == errno.ENOTSUP
+    assert caught is not None
+    assert caught.errno == errno.ENOTSUP
     assert calls == 0, "mutated host platform executed inside ctypes loader"
     assert (staging / "payload").read_bytes() == _OURS
     assert list(destination.iterdir()) == []

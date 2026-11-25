@@ -2194,7 +2194,8 @@ def test_behavior_authoring_ignores_late_receipt_constructors(
         )
         assert authored.profile.identity[0].probe_id == "identity-stable"
         assert authored.bugs[0].present_digest != authored.bugs[0].fixed_digest
-    assert installed and calls == 0
+    assert installed
+    assert calls == 0
 
 
 @pytest.mark.parametrize("hook", ["__init__", "__new__"])
@@ -2247,7 +2248,8 @@ def test_behavior_observation_ignores_late_receipt_constructors(
             authored, _context(source, tmp_path)
         )
         assert observations.bugs[0].state is BugState.PRESENT
-    assert installed and calls == 0
+    assert installed
+    assert calls == 0
 
 
 @pytest.mark.parametrize("hook", ["__init__", "__new__"])

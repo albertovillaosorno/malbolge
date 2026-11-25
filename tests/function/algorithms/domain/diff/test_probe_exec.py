@@ -1237,7 +1237,8 @@ def test_unowned_pipe_forged_close_completion_records_secondary(
     probe_exec_module._close_unowned_pipe(stream, None, primary)
     assert stream.closed
     notes = cast("list[str]", getattr(primary, "__notes__", []))
-    assert len(notes) == 1 and "pipe close failed" in notes[0]
+    assert len(notes) == 1
+    assert "pipe close failed" in notes[0]
 
 
 @pytest.mark.parametrize("cleanup_kind", ["native", "foreign", "hostile-args"])
@@ -1512,7 +1513,8 @@ def test_capture_reader_forged_close_completion_rejects(
         probe_exec_module, "_capture_fragment", lambda *_: False
     )
     probe_exec_module._drain_pipe(stream, capture)
-    assert stream.closed and capture.finished
+    assert stream.closed
+    assert capture.finished
     assert isinstance(capture.error, ValueError)
 
 
@@ -1537,9 +1539,12 @@ def test_capture_preserves_read_fault_over_failed_close(
     capture = probe_exec_module._PipeCapture(limit=32)
     monkeypatch.setattr(probe_exec_module, "_capture_fragment", fail_read)
     probe_exec_module._drain_pipe(stream, capture)
-    assert stream.closed and capture.finished and capture.error is primary
+    assert stream.closed
+    assert capture.finished
+    assert capture.error is primary
     notes = cast("list[str]", getattr(primary, "__notes__", []))
-    assert len(notes) == 1 and "capture pipe close" in notes[0]
+    assert len(notes) == 1
+    assert "capture pipe close" in notes[0]
 
 
 @pytest.mark.parametrize("receipt", [False, 1, "done"])
@@ -1661,7 +1666,8 @@ def test_stdin_worker_forged_close_receipt_does_not_complete(
     feed = cast("_ProbeStdinWriter", vars(probe_exec_module)["_feed_stdin"])
     feed(stream, b"all-bytes", errors, completed=completed)
     assert stream.closed
-    assert len(errors) == 1 and isinstance(errors[0], ValueError)
+    assert len(errors) == 1
+    assert isinstance(errors[0], ValueError)
     assert not completed.is_set()
 
 
@@ -5287,7 +5293,8 @@ def test_probe_execution_ignores_late_receipt_constructors(
         patched.setattr(probe_exec_module, callback, install_after_callback)
         observed = run_probe_program(program, context)
         assert observed == expected
-    assert installed and calls == 0
+    assert installed
+    assert calls == 0
 
 
 @pytest.mark.parametrize(
@@ -5386,7 +5393,8 @@ def test_probe_completed_process_cannot_rewrite_captured_observations(
         )
         observed = run_probe_program(program, context)
         assert observed == baseline
-    assert installed and calls == 0
+    assert installed
+    assert calls == 0
 
 
 @pytest.mark.parametrize("field", ("stdout", "stderr", "returncode"))

@@ -602,7 +602,8 @@ def test_mapped_explicit_initializers_preserve_dataclass_replacement() -> None:
     """Pinned validation still preserves normal frozen-dataclass replacement."""
     unit = MappedUnit(b"A", 0, 1)
     moved = replace(unit, raw_start=1, raw_end=2)
-    assert moved.raw_start == 1 and moved.raw_end == 2
+    assert moved.raw_start == 1
+    assert moved.raw_end == 2
     with pytest.raises(MappedViewError, match="invalid"):
         _ = replace(unit, raw_end=-1)
 

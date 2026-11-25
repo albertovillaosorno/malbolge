@@ -4648,7 +4648,8 @@ def test_compatible_authoring_ignores_late_receipt_constructors(
         )
         plan = build_compatible_plan(build_request)
         assert any(item.output_path == "code.src" for item in plan.instructions)
-    assert installed and calls == 0
+    assert installed
+    assert calls == 0
 
 
 @pytest.mark.parametrize("hook", ["__init__", "__new__"])
