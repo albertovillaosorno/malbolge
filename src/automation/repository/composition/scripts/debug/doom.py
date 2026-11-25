@@ -35,16 +35,20 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
+from datetime import UTC
+from datetime import datetime
 import os
+from pathlib import Path
 import re
+from stat import S_ISDIR
+from stat import S_ISREG
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - local argv
 import sys
 import tempfile
-from dataclasses import dataclass
-from datetime import UTC, datetime
-from pathlib import Path
-from stat import S_ISDIR, S_ISREG
-from typing import TYPE_CHECKING, Never, cast
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
 
 from scripts.repository_root import repository_root
 
@@ -151,7 +155,12 @@ def _fail(message: str) -> Never:
 
 
 def _write_standard_output(text: str) -> None:
-    """Report success only after a complete native text write and flush."""
+    """Report success only after a complete native text write and flush.
+
+    Raises:
+        DoomDebugError: If console output cannot be delivered.
+
+    """
     try:
         written = sys.stdout.write(text)
         if type(written) is not int or written != len(text):
@@ -181,8 +190,38 @@ def _existing_file(path: Path, description: str) -> Path:
     return resolved
 
 
+def _require_native_process_receipt(
+    completed: object, command: tuple[str, ...], message: str
+) -> subprocess.CompletedProcess[object]:
+    if type(completed) is not subprocess.CompletedProcess:
+        _fail(message)
+    native = cast("subprocess.CompletedProcess[object]", completed)
+    argv = cast("object", native.args)
+    if type(argv) is not tuple:
+        _fail(message)
+    observed = cast("tuple[object, ...]", argv)
+    if (
+        type(native.returncode) is not int
+        or len(observed) != len(command)
+        or any(type(argument) is not str for argument in observed)
+    ):
+        _fail(message)
+    if (
+        observed != command
+        or native.stdout is not None
+        or native.stderr is not None
+    ):
+        _fail(message)
+    return native
+
+
 def _run_checked(command: Sequence[str], *, cwd: Path = ROOT) -> None:
-    """Trust only a native receipt for the exact Clang or Zig invocation."""
+    """Trust only a native receipt for the exact Clang or Zig invocation.
+
+    Raises:
+        DoomDebugError: If the invocation fails or its receipt is invalid.
+
+    """
     if (
         type(command) not in {tuple, list}
         or not command
@@ -222,22 +261,9 @@ def _run_checked(command: Sequence[str], *, cwd: Path = ROOT) -> None:
             else type(error).__name__
         )
         raise DoomDebugError(f"DOOM debug command failed: {detail}") from error
-    if type(completed) is not subprocess.CompletedProcess:
-        _fail("invalid DOOM debug process receipt")
-    native = cast("subprocess.CompletedProcess[object]", completed)
-    argv = cast("object", native.args)
-    if type(argv) is not tuple:
-        _fail("invalid DOOM debug process receipt")
-    observed = cast("tuple[object, ...]", argv)
-    if (
-        type(native.returncode) is not int
-        or len(observed) != len(expected)
-        or any(type(argument) is not str for argument in observed)
-        or observed != expected
-        or native.stdout is not None
-        or native.stderr is not None
-    ):
-        _fail("invalid DOOM debug process receipt")
+    native = _require_native_process_receipt(
+        completed, expected, "invalid DOOM debug process receipt"
+    )
     if native.returncode != 0:
         rendered = subprocess.list2cmdline(list(expected))
         _fail(f"command failed with status {native.returncode}: {rendered}")
@@ -467,6 +493,9 @@ def _run_with_open_sanitizer_log(
     Returns:
         The guest debug process status without losing sanitizer diagnostics.
 
+    Raises:
+        DoomDebugError: If the sanitizer process cannot launch.
+
     """
     _write_standard_output(f"sanitizer log: {log_file.name}\n")
     command = (str(configuration.executable), *configuration.arguments)
@@ -491,22 +520,9 @@ def _run_with_open_sanitizer_log(
         raise DoomDebugError("DOOM sanitizer process launch failed") from error
     log_file.flush()
     _verify_sanitizer_log(log_file)
-    if type(completed) is not subprocess.CompletedProcess:
-        _fail("invalid DOOM sanitizer process receipt")
-    native = cast("subprocess.CompletedProcess[object]", completed)
-    argv = cast("object", native.args)
-    if type(argv) is not tuple:
-        _fail("invalid DOOM sanitizer process receipt")
-    observed = cast("tuple[object, ...]", argv)
-    if (
-        type(native.returncode) is not int
-        or len(observed) != len(command)
-        or any(type(argument) is not str for argument in observed)
-        or observed != command
-        or native.stdout is not None
-        or native.stderr is not None
-    ):
-        _fail("invalid DOOM sanitizer process receipt")
+    native = _require_native_process_receipt(
+        completed, command, "invalid DOOM sanitizer process receipt"
+    )
     _echo_sanitizer_log(log_file)
     return native.returncode
 
@@ -524,7 +540,11 @@ def _admit_new_sanitizer_log(
         not path.is_absolute()
         or path != Path(os.path.abspath(path))  # ruff: ignore[os-path-abspath]
         or path.parent != requested_parent
-        or re.fullmatch(re.escape(prefix) + r"[a-z0-9_]{8}\.log", path.name) is None
+    ):
+        _fail("sanitizer log stage name is outside the requested log directory")
+    if (
+        re.fullmatch(re.escape(prefix) + r"[a-z0-9_]{8}\.log", path.name)
+        is None
     ):
         _fail("sanitizer log stage name is outside the requested log directory")
     _reject_debug_redirects(directory, label="sanitizer log directory")
@@ -533,18 +553,29 @@ def _admit_new_sanitizer_log(
         opened = os.fstat(log_file.fileno())
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         _fail(f"sanitizer log stage status failed: {type(error).__name__}")
-    if (
-        type(named) is not os.stat_result
-        or type(opened) is not os.stat_result
-        or not S_ISREG(named.st_mode)
-        or not S_ISREG(opened.st_mode)
-        or named.st_nlink != 1
-        or opened.st_nlink != 1
-        or named.st_size != 0
-        or opened.st_size != 0
-        or _log_file_identity(named) != _log_file_identity(opened)
-    ):
-        _fail("sanitizer log stage must be a new physical unlinked-to-others file")
+    _require_new_log_identity(named, opened)
+
+
+def _require_new_log_identity(named: object, opened: object) -> None:
+    message = (
+        "sanitizer log stage must be a new physical unlinked-to-others file"
+    )
+    if type(named) is not os.stat_result or type(opened) is not os.stat_result:
+        _fail(message)
+    if not S_ISREG(named.st_mode) or not S_ISREG(opened.st_mode):
+        _fail(message)
+    _require_empty_unlinked_logs(named, opened, message)
+    if _log_file_identity(named) != _log_file_identity(opened):
+        _fail(message)
+
+
+def _require_empty_unlinked_logs(
+    named: os.stat_result, opened: os.stat_result, message: str
+) -> None:
+    if named.st_nlink != 1 or opened.st_nlink != 1:
+        _fail(message)
+    if named.st_size != 0 or opened.st_size != 0:
+        _fail(message)
 
 
 def _run_direct(configuration: LaunchConfiguration) -> int:
@@ -591,22 +622,9 @@ def _run_lldb(configuration: LaunchConfiguration) -> int:
         subprocess.SubprocessError,
     ) as error:
         raise DoomDebugError("DOOM LLDB process launch failed") from error
-    if type(completed) is not subprocess.CompletedProcess:
-        _fail("invalid LLDB process receipt")
-    native = cast("subprocess.CompletedProcess[object]", completed)
-    argv = cast("object", native.args)
-    if type(argv) is not tuple:
-        _fail("invalid LLDB process receipt")
-    observed = cast("tuple[object, ...]", argv)
-    if (
-        type(native.returncode) is not int
-        or len(observed) != len(command)
-        or any(type(argument) is not str for argument in observed)
-        or observed != command
-        or native.stdout is not None
-        or native.stderr is not None
-    ):
-        _fail("invalid LLDB process receipt")
+    native = _require_native_process_receipt(
+        completed, command, "invalid LLDB process receipt"
+    )
     return native.returncode
 
 
