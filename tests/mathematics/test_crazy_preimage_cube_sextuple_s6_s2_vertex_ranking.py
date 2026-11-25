@@ -257,9 +257,7 @@ def _residual_rank(state: _ResidualState) -> int | None:
         for mass in range(fixed_mass)
     )
     return (
-        prefix
-        + fixed_rank * _unordered_pair_count(movable_mass)
-        + movable_rank
+        prefix + fixed_rank * _unordered_pair_count(movable_mass) + movable_rank
     )
 
 
@@ -420,8 +418,7 @@ def _as_permutation(order: tuple[int, ...]) -> _Permutation:
 
 def _permuted_symbol(symbol: int, order: _Permutation) -> int:
     bits = tuple(
-        (symbol >> (_ARITY - endpoint - 1)) & 1
-        for endpoint in range(_ARITY)
+        (symbol >> (_ARITY - endpoint - 1)) & 1 for endpoint in range(_ARITY)
     )
     result = 0
     for source in order:

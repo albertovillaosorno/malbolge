@@ -54,12 +54,40 @@ _EXPECTED_H_ORBIT_SIZES = {1: 2, 3: 2, 4: 2, 12: 3}
 _EXPECTED_BLOCK_SIZES = (2, 2, 3, 2)
 _EXPECTED_BLOCK_WEIGHTS = (1, 3, 12, 4)
 _EXPECTED_FREE_COUNTS = (
-    0, 0, 0, 0, 1, 2, 3, 6, 10, 14, 21, 30, 41, 56, 74,
+    0,
+    0,
+    0,
+    0,
+    1,
+    2,
+    3,
+    6,
+    10,
+    14,
+    21,
+    30,
+    41,
+    56,
+    74,
 )
 _EXPECTED_EXACT_COUNTS = _EXPECTED_FREE_COUNTS
 _EXPECTED_EXCEPTIONS = (0,) * (_MAXIMUM_MASS + 1)
 _EXPECTED_COMPLETE_COUNTS = (
-    0, 0, 0, 0, 1, 2, 3, 6, 10, 14, 23, 34, 47, 68, 94,
+    0,
+    0,
+    0,
+    0,
+    1,
+    2,
+    3,
+    6,
+    10,
+    14,
+    23,
+    34,
+    47,
+    68,
+    94,
 )
 
 
@@ -783,8 +811,7 @@ def test_transitive_s4_normalizer_geometry_is_exact() -> None:
     }
     center_order = sum(
         all(
-            _compose(element, other) == _compose(other, element)
-            for other in _H
+            _compose(element, other) == _compose(other, element) for other in _H
         )
         for element in _H
     )

@@ -354,9 +354,7 @@ def _side_moving_rank(
                 )
                 result = rank + right_key[1], flipped
             else:
-                population = _composition_count(
-                    left_key[0], _SIDE_COMPONENTS
-                )
+                population = _composition_count(left_key[0], _SIDE_COMPONENTS)
                 rank = prefix + _strict_pair_rank(
                     left_key[1], right_key[1], population
                 )
@@ -587,9 +585,7 @@ def _sym2_moving_rank(state: _Sym2, total: int) -> tuple[int, bool] | None:
         return _sym2_mixed_rank(fixed_ranks, moving, moving_count)
     if moving[0] is None or moving[1] is None:
         return None
-    return _sym2_all_moving_rank(
-        (moving[0], moving[1]), fixed, moving_count
-    )
+    return _sym2_all_moving_rank((moving[0], moving[1]), fixed, moving_count)
 
 
 def _sym2_unrank_mixed(total: int, rank: int, moving: int) -> _Sym2:
@@ -690,10 +686,7 @@ def _distinct_block_count(masses: tuple[int, int, int]) -> int:
     first, second, third = masses
     raw_tail = _raw_count(second) * _raw_count(third)
     quotient_tail = _pair_quotient_count(second, third)
-    return (
-        _fixed_count(first) * quotient_tail
-        + _moving_count(first) * raw_tail
-    )
+    return _fixed_count(first) * quotient_tail + _moving_count(first) * raw_tail
 
 
 def _distinct_block_rank(bundles: _Bundles) -> int:
@@ -724,9 +717,7 @@ def _distinct_block_unrank(
     fixed_block = _fixed_count(masses[0]) * tail_count
     if rank < fixed_block:
         first_rank, tail_rank = divmod(rank, tail_count)
-        second, third = _pair_quotient_unrank(
-            masses[1], masses[2], tail_rank
-        )
+        second, third = _pair_quotient_unrank(masses[1], masses[2], tail_rank)
         return _fixed_unrank(masses[0], first_rank), second, third
     remaining = rank - fixed_block
     raw_tail = _raw_count(masses[1]) * _raw_count(masses[2])
@@ -740,10 +731,9 @@ def _distinct_block_unrank(
 
 
 def _sym2_left_block_count(left_mass: int, right_mass: int) -> int:
-    return (
-        _sym2_fixed_count(left_mass) * _orbit_count(right_mass)
-        + _sym2_moving_count(left_mass) * _raw_count(right_mass)
-    )
+    return _sym2_fixed_count(left_mass) * _orbit_count(
+        right_mass
+    ) + _sym2_moving_count(left_mass) * _raw_count(right_mass)
 
 
 def _sym2_left_block_rank(state: _Sym2, right: _Vector, total: int) -> int:
@@ -776,10 +766,9 @@ def _sym2_left_block_unrank(
 
 
 def _sym2_right_block_count(left_mass: int, right_mass: int) -> int:
-    return (
-        _fixed_count(left_mass) * _sym2_orbit_count(right_mass)
-        + _moving_count(left_mass) * _sym2_raw_count(right_mass)
-    )
+    return _fixed_count(left_mass) * _sym2_orbit_count(
+        right_mass
+    ) + _moving_count(left_mass) * _sym2_raw_count(right_mass)
 
 
 def _sym2_right_block_rank(left: _Vector, state: _Sym2, total: int) -> int:
@@ -792,8 +781,10 @@ def _sym2_right_block_rank(left: _Vector, state: _Sym2, total: int) -> int:
     if moving[1]:
         state = _apply_t_sym2(state)
     prefix = _fixed_count(sum(left)) * _sym2_orbit_count(total)
-    return prefix + moving[0] * _sym2_raw_count(total) + _sym2_raw_rank(
-        state, total
+    return (
+        prefix
+        + moving[0] * _sym2_raw_count(total)
+        + _sym2_raw_rank(state, total)
     )
 
 
@@ -927,9 +918,7 @@ def _sym3_rank_doubled_moving(
     doubled = orbits[1]
     single = orbits[2] if orbits[0] == orbits[1] else orbits[0]
     doubled_bits = [
-        bits[index]
-        for index, orbit in enumerate(orbits)
-        if orbit == doubled
+        bits[index] for index, orbit in enumerate(orbits) if orbit == doubled
     ]
     single_index = next(
         index for index, orbit in enumerate(orbits) if orbit == single
@@ -974,9 +963,7 @@ def _sym3_rank_all_moving(
             orbits, bits, moving_count, prefix=prefix
         )
     prefix += 3 * moving_count * (moving_count - 1)
-    return _sym3_rank_distinct_moving(
-        orbits, bits, moving_count, prefix=prefix
-    )
+    return _sym3_rank_distinct_moving(orbits, bits, moving_count, prefix=prefix)
 
 
 def _sym3_quotient_rank(bundles: _Bundles, total: int) -> int:
@@ -1074,9 +1061,7 @@ def _sym3_unrank_all_moving(total: int, rank: int) -> _Bundles:
     if rank < same_block:
         result = _sym3_unrank_same_moving(total, rank)
     elif rank < same_block + doubled_block:
-        result = _sym3_unrank_doubled_moving(
-            total, rank - same_block, moving
-        )
+        result = _sym3_unrank_doubled_moving(total, rank - same_block, moving)
     else:
         result = _sym3_unrank_distinct_moving(
             total, rank - same_block - doubled_block, moving
@@ -1103,13 +1088,9 @@ def _sym3_quotient_unrank(total: int, rank: int) -> _Bundles:
     elif rank < fixed3 + fixed_pair:
         result = _sym3_unrank_fixed_pair(total, rank - fixed3)
     elif rank < fixed3 + fixed_pair + ffm:
-        result = _sym3_unrank_two_fixed(
-            total, rank - fixed3 - fixed_pair
-        )
+        result = _sym3_unrank_two_fixed(total, rank - fixed3 - fixed_pair)
     elif rank < fixed3 + fixed_pair + ffm + fmm:
-        result = _sym3_unrank_one_fixed(
-            total, rank - fixed3 - fixed_pair - ffm
-        )
+        result = _sym3_unrank_one_fixed(total, rank - fixed3 - fixed_pair - ffm)
     else:
         result = _sym3_unrank_all_moving(
             total, rank - fixed3 - fixed_pair - ffm - fmm
@@ -1118,6 +1099,7 @@ def _sym3_quotient_unrank(total: int, rank: int) -> _Bundles:
 
 
 # ---- Bundle mass blocks under the descended involution. ----
+
 
 def _mass_triples(total: int) -> tuple[tuple[int, int, int], ...]:
     return tuple(
@@ -1390,9 +1372,10 @@ def _x_side_rank(left: _Vector, right: _Vector) -> tuple[int, bool] | None:
         if mass < total - mass
     )
     if left_key[0] < right_key[0]:
-        offset = left_key[1] * _composition_count(
-            right_key[0], _X_SIDE_COMPONENTS
-        ) + right_key[1]
+        offset = (
+            left_key[1] * _composition_count(right_key[0], _X_SIDE_COMPONENTS)
+            + right_key[1]
+        )
     else:
         population = _composition_count(left_key[0], _X_SIDE_COMPONENTS)
         offset = _strict_pair_rank(left_key[1], right_key[1], population)
@@ -1515,17 +1498,15 @@ def _residual_block_count(total: int, x_mass: int) -> int:
     bundle_mass = total - x_mass
     fixed = _x_fixed_count(x_mass)
     moving = _x_moving_count(x_mass)
-    return (
-        fixed * _bundle_quotient_count(bundle_mass)
-        + moving * _s3_bundle_count(bundle_mass)
-    )
+    return fixed * _bundle_quotient_count(
+        bundle_mass
+    ) + moving * _s3_bundle_count(bundle_mass)
 
 
 @cache
 def _residual_count(total: int) -> int:
     return sum(
-        _residual_block_count(total, x_mass)
-        for x_mass in range(total + 1)
+        _residual_block_count(total, x_mass) for x_mass in range(total + 1)
     )
 
 
@@ -1576,9 +1557,7 @@ def _residual_rank(state: _ResidualState) -> int | None:
     x_mass = sum(x)
     bundle_mass = sum(sum(bundle) for bundle in bundles)
     total = x_mass + bundle_mass
-    prefix = sum(
-        _residual_block_count(total, mass) for mass in range(x_mass)
-    )
+    prefix = sum(_residual_block_count(total, mass) for mass in range(x_mass))
     fixed = _rank_fixed_x_residual(
         x,
         bundles,
@@ -1631,8 +1610,7 @@ def _residual_unrank(total: int, rank: int) -> _ResidualState | None:
 
 def _permuted_symbol(symbol: int, order: _Permutation) -> int:
     bits = tuple(
-        (symbol >> (_ARITY - endpoint - 1)) & 1
-        for endpoint in range(_ARITY)
+        (symbol >> (_ARITY - endpoint - 1)) & 1 for endpoint in range(_ARITY)
     )
     result = 0
     for source in order:
@@ -1650,8 +1628,9 @@ def _active_endpoint(label: int) -> int:
     return bits.index(1) if weight == 1 else bits.index(0)
 
 
-def _s3_label_orbits(
-) -> tuple[tuple[int, ...], tuple[tuple[int, int, int], ...]]:
+def _s3_label_orbits() -> tuple[
+    tuple[int, ...], tuple[tuple[int, int, int], ...]
+]:
     unseen = set(_RESIDUAL_LABELS)
     fixed: list[int] = []
     triples: list[tuple[int, int, int]] = []
@@ -1750,9 +1729,7 @@ def _compose(left: _Permutation, right: _Permutation) -> _Permutation:
 
 
 _PRODUCT_GROUP = tuple(
-    _compose(order, suffix)
-    for order in _S3
-    for suffix in (_IDENTITY, _C)
+    _compose(order, suffix) for order in _S3 for suffix in (_IDENTITY, _C)
 )
 
 

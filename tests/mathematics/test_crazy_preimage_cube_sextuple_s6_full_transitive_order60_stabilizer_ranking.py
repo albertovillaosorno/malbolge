@@ -52,7 +52,21 @@ _EXPECTED_H_ORBIT_SIZES = {1: 2, 10: 2, 15: 2}
 _EXPECTED_BLOCK_SIZES = (2, 2, 2)
 _EXPECTED_BLOCK_WEIGHTS = (1, 15, 10)
 _EXPECTED_FREE_COUNTS = (
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
 )
 _EXPECTED_EXACT_COUNTS = _EXPECTED_FREE_COUNTS
 _EXPECTED_EXCEPTIONS = (0,) * (_MAXIMUM_MASS + 1)

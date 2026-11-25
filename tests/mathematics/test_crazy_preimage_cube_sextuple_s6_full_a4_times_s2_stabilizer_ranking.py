@@ -55,12 +55,40 @@ _EXPECTED_H_ORBIT_SIZES = {1: 2, 3: 2, 6: 2, 8: 1, 12: 2}
 _EXPECTED_BLOCK_SIZES = (2, 2, 1, 2, 2)
 _EXPECTED_BLOCK_WEIGHTS = (1, 3, 8, 12, 6)
 _EXPECTED_FREE_COUNTS = (
-    0, 0, 0, 0, 0, 0, 1, 2, 3, 6, 9, 12, 19, 26, 34,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    2,
+    3,
+    6,
+    9,
+    12,
+    19,
+    26,
+    34,
 )
 _EXPECTED_EXACT_COUNTS = _EXPECTED_FREE_COUNTS
 _EXPECTED_EXCEPTIONS = (0,) * (_MAXIMUM_MASS + 1)
 _EXPECTED_COMPLETE_COUNTS = (
-    0, 0, 0, 0, 0, 0, 1, 2, 3, 6, 9, 12, 21, 30, 40,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    2,
+    3,
+    6,
+    9,
+    12,
+    21,
+    30,
+    40,
 )
 
 
@@ -788,10 +816,13 @@ def test_a4_times_s2_normalizer_geometry_is_exact() -> None:
     c2 = _generated((central,))
     product = {_compose(left, right) for left in a4 for right in c2}
     assert len(a4) == _A4_ORDER
-    assert sum(
-        element != _IDENTITY and _compose(element, element) == _IDENTITY
-        for element in a4
-    ) == _A4_INVOLUTIONS
+    assert (
+        sum(
+            element != _IDENTITY and _compose(element, element) == _IDENTITY
+            for element in a4
+        )
+        == _A4_INVOLUTIONS
+    )
     assert len(c2) == _C2_ORDER
     assert len(a4 & c2) == 1
     assert all(

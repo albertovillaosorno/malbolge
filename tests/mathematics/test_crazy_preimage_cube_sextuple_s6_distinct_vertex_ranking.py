@@ -182,9 +182,7 @@ def _rank(total: int, state: _State) -> int | None:
         for mass in range(vertex_mass)
     )
     return (
-        prefix
-        + vertex_rank * _composition_count(residual_mass)
-        + residual_rank
+        prefix + vertex_rank * _composition_count(residual_mass) + residual_rank
     )
 
 

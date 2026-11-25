@@ -563,8 +563,7 @@ def _weak_compositions(total: int, parts: int) -> tuple[_Vector, ...]:
 
 def _permuted_symbol(symbol: int, order: _Permutation) -> int:
     bits = tuple(
-        (symbol >> (_ARITY - endpoint - 1)) & 1
-        for endpoint in range(_ARITY)
+        (symbol >> (_ARITY - endpoint - 1)) & 1 for endpoint in range(_ARITY)
     )
     result = 0
     for source in order:
@@ -620,8 +619,8 @@ def test_s6_order_six_residual_rank_matches_direct_small_orbits() -> None:
             start = _FIXED_COMPONENTS
             bundles = tuple(
                 vector[
-                    start + index * _BUNDLE_COMPONENTS :
-                    start + (index + 1) * _BUNDLE_COMPONENTS
+                    start + index * _BUNDLE_COMPONENTS : start
+                    + (index + 1) * _BUNDLE_COMPONENTS
                 ]
                 for index in range(3)
             )
