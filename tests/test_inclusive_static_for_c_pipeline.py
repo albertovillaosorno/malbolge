@@ -31,7 +31,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 import tempfile
 from typing import TYPE_CHECKING
@@ -195,7 +195,7 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
             Completed process, including any compiler rejection diagnostic.
 
         """
-        return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        return sp.run(
             [
                 sys.executable,
                 "-B",
@@ -219,7 +219,7 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
             Parsed normalized compiler artifact.
 
         """
-        result = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        result = sp.run(
             [
                 str(FRONTEND),
                 "--guest-include",
@@ -261,7 +261,7 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
                     expected, reads = oracle(
                         start, operator, bound, data=stream
                     )
-                    vm = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+                    vm = sp.run(
                         [
                             str(VM),
                             str(target),
@@ -325,7 +325,7 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
             for index, mutation in enumerate(forged_mutations(normalized)):
                 forged = mutate_artifact(normalized, mutation)
                 target = root / f"forged-{index}.malbolge"
-                result = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+                result = sp.run(
                     [
                         str(ADAPTER),
                         "--layout-backend",
