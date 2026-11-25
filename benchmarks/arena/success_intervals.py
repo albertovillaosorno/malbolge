@@ -37,6 +37,7 @@ from __future__ import annotations
 from fractions import Fraction
 from math import comb
 from typing import TypedDict
+from typing import cast
 
 MAX_ATTEMPTS = 512
 GRID_DENOMINATOR = 4096
@@ -67,14 +68,16 @@ _SOURCE_SUCCESS_INTERVAL = SuccessInterval
 
 
 def _binomial_lower_tail_numerator(n: int, k: int, p: int) -> int:
-    total = _SOURCE_GRID_DENOMINATOR**n
+    total = cast("int", _SOURCE_GRID_DENOMINATOR**n)
     q = _SOURCE_GRID_DENOMINATOR - p
     if k < n // 2:
         return _SOURCE_SUM(
-            _SOURCE_COMB(n, i) * p**i * q ** (n - i) for i in _SOURCE_RANGE(k + 1)
+            _SOURCE_COMB(n, i) * p**i * q ** (n - i)
+            for i in _SOURCE_RANGE(k + 1)
         )
     return total - _SOURCE_SUM(
-        _SOURCE_COMB(n, i) * p**i * q ** (n - i) for i in _SOURCE_RANGE(k + 1, n + 1)
+        _SOURCE_COMB(n, i) * p**i * q ** (n - i)
+        for i in _SOURCE_RANGE(k + 1, n + 1)
     )
 
 
@@ -85,7 +88,7 @@ def _inverted_lower(n: int, k: int) -> int:
     if k == 0:
         return 0
     low, high = 0, _SOURCE_GRID_DENOMINATOR
-    threshold = _SOURCE_GRID_DENOMINATOR**n
+    threshold = cast("int", _SOURCE_GRID_DENOMINATOR**n)
     while high - low > 1:
         midpoint = (low + high) // 2
         upper_tail = threshold - _SOURCE_BINOMIAL_LOWER_TAIL_NUMERATOR(
@@ -102,7 +105,7 @@ def _inverted_upper(n: int, k: int) -> int:
     if k == n:
         return _SOURCE_GRID_DENOMINATOR
     low, high = 0, _SOURCE_GRID_DENOMINATOR
-    threshold = _SOURCE_GRID_DENOMINATOR**n
+    threshold = cast("int", _SOURCE_GRID_DENOMINATOR**n)
     while high - low > 1:
         midpoint = (low + high) // 2
         lower_tail = _SOURCE_BINOMIAL_LOWER_TAIL_NUMERATOR(n, k, midpoint)
@@ -135,7 +138,11 @@ def success_interval_95(verified: int, attempts: int) -> SuccessInterval | None:
         or _SOURCE_TYPE(attempts) is not _SOURCE_INT
     ):
         return None
-    if attempts < 1 or attempts > _SOURCE_MAX_ATTEMPTS or not 0 <= verified <= attempts:
+    if (
+        attempts < 1
+        or attempts > _SOURCE_MAX_ATTEMPTS
+        or not 0 <= verified <= attempts
+    ):
         return None
     lower = _SOURCE_FRACTION(
         _SOURCE_INVERTED_LOWER(attempts, verified), _SOURCE_GRID_DENOMINATOR

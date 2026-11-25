@@ -68,6 +68,24 @@ class MedianInterval(TypedDict):
 _SOURCE_MEDIAN_INTERVAL = MedianInterval
 
 
+def _valid_sample_size(values: list[int]) -> int | None:
+    if _SOURCE_TYPE(values) is not _SOURCE_LIST:
+        return None
+    size = _SOURCE_LEN(values)
+    if (
+        size < _SOURCE_MIN_SAMPLES
+        or size > _SOURCE_MAX_SAMPLES
+        or _SOURCE_ANY(
+            _SOURCE_TYPE(value) is not _SOURCE_INT for value in values
+        )
+    ):
+        return None
+    return size
+
+
+_SOURCE_VALID_SAMPLE_SIZE = _valid_sample_size
+
+
 def median_interval_95(values: list[int]) -> MedianInterval | None:
     """Find the shortest rank-symmetric interval with coverage >= 95%.
 
@@ -83,12 +101,8 @@ def median_interval_95(values: list[int]) -> MedianInterval | None:
         or None for invalid integer samples or sizes outside the bounded domain.
 
     """
-    if _SOURCE_TYPE(values) is not _SOURCE_LIST:
-        return None
-    size = _SOURCE_LEN(values)
-    if size < _SOURCE_MIN_SAMPLES or size > _SOURCE_MAX_SAMPLES:
-        return None
-    if _SOURCE_ANY(_SOURCE_TYPE(value) is not _SOURCE_INT for value in values):
+    size = _SOURCE_VALID_SAMPLE_SIZE(values)
+    if size is None:
         return None
     denominator = 1 << size
     confidence = _SOURCE_REQUESTED_CONFIDENCE

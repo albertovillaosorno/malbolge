@@ -61,24 +61,27 @@ def holm_adjusted(p_values: list[Fraction]) -> list[Fraction]:
     test null assumptions hold. Holm controls family-wise error under
     arbitrary dependence between valid marginal p-values.
 
+    A non-Fraction or out-of-range value raises the source-bound ValueError.
+
     Returns:
         Exact adjusted probabilities between each raw p-value and one.
-
-    Raises:
-        ValueError: A caller supplied a non-Fraction or out-of-range value.
 
     """
     if _SOURCE_TYPE(p_values) is not _SOURCE_LIST or _SOURCE_ANY(
         _SOURCE_TYPE(value) is not _CANONICAL_FRACTION or not 0 <= value <= 1
         for value in p_values
     ):
-        message = "Holm adjustment requires exact rational probabilities in [0, 1]"
+        message = (
+            "Holm adjustment requires exact rational probabilities in [0, 1]"
+        )
         raise _SOURCE_VALUE_ERROR(message)
     count = _SOURCE_LEN(p_values)
     adjusted = [_CANONICAL_FRACTION(1)] * count
     current = _CANONICAL_FRACTION(0)
     for rank, (index, raw) in _SOURCE_ENUMERATE(
-        _SOURCE_SORTED(_SOURCE_ENUMERATE(p_values), key=_CANONICAL_ITEMGETTER(1, 0))
+        _SOURCE_SORTED(
+            _SOURCE_ENUMERATE(p_values), key=_CANONICAL_ITEMGETTER(1, 0)
+        )
     ):
         current = _SOURCE_MAX(
             current, _SOURCE_MIN(_CANONICAL_FRACTION(1), (count - rank) * raw)
