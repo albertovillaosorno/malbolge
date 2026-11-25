@@ -64,15 +64,13 @@ PROMOTION_CANDIDATE = "promotion-candidate"
 PROMOTED = "promoted"
 REJECTED = "rejected"
 RETIRED = "retired"
-STATES = frozenset(
-    {
-        EXPERIMENTAL,
-        PROMOTION_CANDIDATE,
-        PROMOTED,
-        REJECTED,
-        RETIRED,
-    }
-)
+STATES = frozenset({
+    EXPERIMENTAL,
+    PROMOTION_CANDIDATE,
+    PROMOTED,
+    REJECTED,
+    RETIRED,
+})
 PROMOTION_STATES = frozenset({PROMOTION_CANDIDATE, PROMOTED, RETIRED})
 DECISION_STATES = frozenset({PROMOTED, REJECTED, RETIRED})
 PROMOTION_FIELDS = (
@@ -198,7 +196,9 @@ def _relative_path(value: str, context: str) -> str:
     if not path.parts:
         _fail(f"{context} must name a path below repository root")
     windows_path = PureWindowsPath(value)
-    native_relative = not path.is_absolute() and PARENT_SEGMENT not in path.parts
+    native_relative = (
+        not path.is_absolute() and PARENT_SEGMENT not in path.parts
+    )
     windows_relative = (
         not windows_path.drive
         and not windows_path.root
@@ -280,7 +280,9 @@ def _promotion(
     table = _optional_table(document, "promotion")
     if state not in PROMOTION_STATES:
         if table is not None:
-            _fail(f"lifecycle state {state} must not contain promotion evidence")
+            _fail(
+                f"lifecycle state {state} must not contain promotion evidence"
+            )
         return None
     if table is None:
         _fail(f"lifecycle state {state} requires promotion evidence")
@@ -421,7 +423,9 @@ def _evidence_fallback(parts: tuple[str, ...]) -> None:
         symlink = current.is_symlink()
         junction = current.is_junction()
         if type(symlink) is not bool or type(junction) is not bool:
-            _fail("algorithm lifecycle evidence requires native redirect receipt")
+            _fail(
+                "algorithm lifecycle evidence requires native redirect receipt"
+            )
         if symlink or junction:
             message = f"linked evidence component: {current}"
             raise OSError(message)
@@ -444,7 +448,9 @@ def _next_directory_fd(current: int, part: str, flags: int) -> int:
         The opened child directory descriptor, replacing the caller's.
 
     """
-    next_fd = _native_descriptor(os.open(part, flags, dir_fd=current), "directory")
+    next_fd = _native_descriptor(
+        os.open(part, flags, dir_fd=current), "directory"
+    )
     os.close(current)
     return next_fd
 
@@ -456,8 +462,14 @@ def _check_evidence_leaf(directory: int, name: str) -> None:
         OSError: The candidate is not a stable regular file.
 
     """
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    leaf = _native_descriptor(os.open(name, flags, dir_fd=directory), "evidence leaf")
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    leaf = _native_descriptor(
+        os.open(name, flags, dir_fd=directory), "evidence leaf"
+    )
     try:
         opened = os.fstat(leaf)
         visible = os.stat(name, dir_fd=directory, follow_symlinks=False)
@@ -470,7 +482,11 @@ def _check_evidence_leaf(directory: int, name: str) -> None:
 
 def _evidence_descriptor_walk(parts: tuple[str, ...]) -> None:
     """Pin each directory while admitting one regular evidence leaf."""
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
     current = _native_descriptor(os.open(ROOT, flags), "evidence root")
     try:
         for part in parts[:-1]:
@@ -515,7 +531,9 @@ def _validate_evidence_paths(record: AlgorithmLifecycle) -> None:
     if record.decision is not None:
         _require_existing(record.decision.evidence, "decision")
         if record.decision.negative_results is not None:
-            _require_existing(record.decision.negative_results, "negative results")
+            _require_existing(
+                record.decision.negative_results, "negative results"
+            )
 
 
 def _read_lifecycle_bytes(
@@ -560,7 +578,11 @@ def _read_lifecycle_file(path: Path) -> bytes:
         _fail("algorithm lifecycle manifest requires native stat receipt")
     if not S_ISREG(admitted.st_mode):
         _fail(f"algorithm lifecycle manifest must be regular: {path}")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
     descriptor = _native_descriptor(os.open(path, flags), "manifest")
     try:
         stream = os.fdopen(descriptor, "rb")
@@ -654,7 +676,9 @@ def validate_repository_lifecycle(path: Path) -> AlgorithmLifecycle:
             f"{record.identifier} != {algorithm_id}"
         )
         _fail(message)
-    expected_experiment = (path.parent / "experiment.toml").relative_to(ROOT).as_posix()
+    expected_experiment = (
+        (path.parent / "experiment.toml").relative_to(ROOT).as_posix()
+    )
     expected_research = f"docs/research/algorithms/{algorithm_id}/research.md"
     if record.experiment_manifest != expected_experiment:
         _fail("lifecycle experiment manifest does not match mirror identity")
@@ -721,7 +745,9 @@ def main() -> int:
         if not _write_cli_record(sys.stdout, message):
             _fail("algorithm lifecycle CLI output write or flush failed")
     except (AlgorithmLifecycleError, OSError) as error:
-        _ = _write_cli_record(sys.stderr, f"error: {_host_error_detail(error)}\n")
+        _ = _write_cli_record(
+            sys.stderr, f"error: {_host_error_detail(error)}\n"
+        )
         return 1
     return 0
 

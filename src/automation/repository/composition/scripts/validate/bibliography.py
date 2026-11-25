@@ -58,7 +58,9 @@ VALIDATION_REQUIREMENTS_FILE = ROOT / (
     "src/automation/repository/composition/scripts/bootstrap/"
     "python-validation-requirements.txt"
 )
-CANONICAL_TEMPLATE = BIBLIOGRAPHY_ROOT / "provenance-and-methodology" / "template.md"
+CANONICAL_TEMPLATE = (
+    BIBLIOGRAPHY_ROOT / "provenance-and-methodology" / "template.md"
+)
 CATEGORIES = (
     "languages",
     "legal-and-regulatory",
@@ -148,35 +150,31 @@ VALIDATION_REQUIREMENT_RECORDS = (
     ("ruff==0.16.9", "tooling/ruff.md"),
 )
 URL_PATTERN = re.compile(r"https?://[^\s<>\"'`]+")
-DURABLE_REFERENCE_SUFFIXES = frozenset(
-    (
-        ".c",
-        ".cff",
-        ".cmd",
-        ".h",
-        ".json",
-        ".jsonc",
-        ".md",
-        ".mdc",
-        ".py",
-        ".rs",
-        ".sh",
-        ".toml",
-        ".yaml",
-        ".yml",
-    )
-)
-DURABLE_REFERENCE_EXCLUDED_PARTS = frozenset(
-    (
-        ".cache",
-        ".dependencies",
-        ".git",
-        ".pytest_cache",
-        ".logs",
-        ".temp",
-        "target",
-    )
-)
+DURABLE_REFERENCE_SUFFIXES = frozenset((
+    ".c",
+    ".cff",
+    ".cmd",
+    ".h",
+    ".json",
+    ".jsonc",
+    ".md",
+    ".mdc",
+    ".py",
+    ".rs",
+    ".sh",
+    ".toml",
+    ".yaml",
+    ".yml",
+))
+DURABLE_REFERENCE_EXCLUDED_PARTS = frozenset((
+    ".cache",
+    ".dependencies",
+    ".git",
+    ".pytest_cache",
+    ".logs",
+    ".temp",
+    "target",
+))
 DURABLE_REFERENCE_EXCLUDED_PREFIXES = (
     "docs/bibliography/",
     "docs/todo/open/",
@@ -247,7 +245,7 @@ def _path_status(path: Path) -> stat_result | None:
         status = path.lstat()
     except FileNotFoundError:
         return None
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         _fail("bibliography filesystem traversal failed")
     if type(status) is not os.stat_result:
         _fail("bibliography filesystem requires native stat receipt")
@@ -255,7 +253,7 @@ def _path_status(path: Path) -> stat_result | None:
         _fail("bibliography paths must not redirect")
     try:
         junction = path.is_junction()
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         _fail("bibliography filesystem traversal failed")
     if type(junction) is not bool:
         _fail("bibliography filesystem requires native junction receipt")
@@ -366,7 +364,11 @@ def _read_regular_bytes(path: Path) -> bytes:
     admitted = _path_status(path)
     if admitted is None or not S_ISREG(admitted.st_mode):
         _fail(f"bibliography evidence must be regular: {path}")
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
     try:
         descriptor = os.open(path, flags)
         if type(descriptor) is not int or descriptor < 0:
@@ -448,7 +450,9 @@ def _path_exists(path: Path) -> bool:
 def _checked_walk(root: Path) -> Iterator[tuple[Path, list[str], list[str]]]:
     """Admit only native, nonrepeated entries under their enumerated parent."""
     pending = {root}
-    for directory, directories, filenames in root.walk(on_error=_raise_walk_error):
+    for directory, directories, filenames in root.walk(
+        on_error=_raise_walk_error
+    ):
         if type(directory) is not type(root) or directory not in pending:
             _fail("bibliography walk returned unadmitted directory")
         pending.remove(directory)
@@ -518,7 +522,11 @@ def _validate_first_level_taxonomy() -> None:
 def _validate_directory_catalogs() -> None:
     directories = (
         BIBLIOGRAPHY_ROOT,
-        *sorted(path for path in _walk_paths(BIBLIOGRAPHY_ROOT) if _is_directory(path)),
+        *sorted(
+            path
+            for path in _walk_paths(BIBLIOGRAPHY_ROOT)
+            if _is_directory(path)
+        ),
     )
     for directory in directories:
         if not _is_regular_file(directory / "README.md"):
@@ -537,7 +545,9 @@ def _validate_templates() -> None:
     )
     for path in _walk_paths(BIBLIOGRAPHY_ROOT):
         if path.name == "template.md" and path not in allowed_templates:
-            _fail(f"duplicate bibliography template is forbidden: {_relative(path)}")
+            _fail(
+                f"duplicate bibliography template is forbidden: {_relative(path)}"
+            )
 
 
 def _validate_topology() -> None:
@@ -658,7 +668,8 @@ def _has_calendar_date(text: str) -> bool:
 def _validate_dated_uncertainty(text: str, label: str) -> None:
     provenance_sections = ("## Status", "## Provenance", "## Sources")
     if not any(
-        _has_calendar_date(_section(text, heading)) for heading in provenance_sections
+        _has_calendar_date(_section(text, heading))
+        for heading in provenance_sections
     ):
         _fail(f"{label} lacks a dated retrieval/review provenance marker")
     evidence = _section(text, "## Evidence")
@@ -685,7 +696,7 @@ def validate_source_text(text: str, label: str = "source record") -> None:
     _ = _heading_positions(visible, label)
     for heading in NONEMPTY_SECTION_HEADINGS:
         if not _section(visible, heading):
-            _fail(f"{label} {heading.removeprefix('## ')} section is empty")
+            _fail(f"{label} {heading.removeprefix("## ")} section is empty")
     _validate_placeholders(text, label)
     _validate_dated_uncertainty(visible, label)
     _validate_source_entries(visible, label)
@@ -718,18 +729,18 @@ def validate_unique_stable_identifiers(
             or type(record[0]) is not str
             or type(record[1]) is not str
         ):
-            _fail("bibliography identities require a native source record entry")
+            _fail(
+                "bibliography identities require a native source record entry"
+            )
         label, text = record
         identifier = _stable_identifier(text, label)
         previous = seen.get(identifier)
         if previous is not None:
             _fail(
-                "".join(
-                    (
-                        f"duplicate stable identifier {identifier!r}: ",
-                        f"{previous} and {label}",
-                    )
-                )
+                "".join((
+                    f"duplicate stable identifier {identifier!r}: ",
+                    f"{previous} and {label}",
+                ))
             )
         seen[identifier] = label
 
@@ -738,7 +749,9 @@ def _validate_records() -> int:
     paths = _source_record_paths()
     if not paths:
         _fail("bibliography contains no source records")
-    records = tuple((_relative(path), _read_regular_text(path)) for path in paths)
+    records = tuple(
+        (_relative(path), _read_regular_text(path)) for path in paths
+    )
     for label, text in records:
         validate_source_text(text, label)
     validate_unique_stable_identifiers(records)
@@ -770,15 +783,13 @@ def validate_validation_requirements_text(text: str) -> None:
     )
     if actual != expected:
         _fail(
-            "".join(
+            "".join((
                 (
-                    (
-                        "Python validation requirements mismatch canonical "
-                        "bibliography coverage: "
-                    ),
-                    f"{actual}",
-                )
-            )
+                    "Python validation requirements mismatch canonical "
+                    "bibliography coverage: "
+                ),
+                f"{actual}",
+            ))
         )
 
 
@@ -793,23 +804,19 @@ def _validate_validation_requirements() -> None:
         path = BIBLIOGRAPHY_ROOT / relative
         if not _is_regular_file(path):
             _fail(
-                "".join(
-                    (
-                        "validation dependency lacks bibliography record: ",
-                        f"{requirement} -> {relative}",
-                    )
-                )
+                "".join((
+                    "validation dependency lacks bibliography record: ",
+                    f"{requirement} -> {relative}",
+                ))
             )
         record = _read_regular_text(path)
         pin = _validation_requirement_pin(requirement)
         if f"`{pin}`" not in record:
             _fail(
-                "".join(
-                    (
-                        "validation dependency record lacks exact pin: ",
-                        f"{requirement} -> {relative}",
-                    )
-                )
+                "".join((
+                    "validation dependency record lacks exact pin: ",
+                    f"{requirement} -> {relative}",
+                ))
             )
 
 
@@ -823,19 +830,19 @@ def _normalized_url(value: str) -> str:
         hostname = parts.hostname
         _ = parts.port
     except ValueError as error:
-        raise BibliographyValidationError("invalid external reference URL") from error
+        raise BibliographyValidationError(
+            "invalid external reference URL"
+        ) from error
     if parts.scheme.lower() not in ("http", "https") or not hostname:
         _fail("invalid external reference URL")
     path = parts.path.rstrip("/").removesuffix(".git")
-    return urlunsplit(
-        (
-            parts.scheme.lower(),
-            parts.netloc.lower(),
-            path,
-            parts.query,
-            "",
-        )
-    )
+    return urlunsplit((
+        parts.scheme.lower(),
+        parts.netloc.lower(),
+        path,
+        parts.query,
+        "",
+    ))
 
 
 def _urls_from_text(text: str) -> tuple[str, ...]:
@@ -854,7 +861,10 @@ def validate_external_reference_coverage(
         Count of distinct covered external references.
 
     """
-    for label, urls in (("references", references), ("source URLs", source_urls)):
+    for label, urls in (
+        ("references", references),
+        ("source URLs", source_urls),
+    ):
         if type(urls) is not tuple:
             _fail(f"bibliography {label} require a native URL tuple")
         if any(type(url) is not str for url in urls):
@@ -867,12 +877,10 @@ def validate_external_reference_coverage(
     missing = tuple(sorted(normalized_references - normalized_sources))
     if missing:
         _fail(
-            "".join(
-                (
-                    "durable external references lack bibliography coverage: ",
-                    f"{missing}",
-                )
-            )
+            "".join((
+                "durable external references lack bibliography coverage: ",
+                f"{missing}",
+            ))
         )
     return len(normalized_references)
 
@@ -901,7 +909,9 @@ def _durable_reference_paths() -> tuple[Path, ...]:
         directories[:] = [
             name
             for name in directories
-            if not _is_excluded_relative_path((directory / name).relative_to(ROOT))
+            if not _is_excluded_relative_path(
+                (directory / name).relative_to(ROOT)
+            )
         ]
         paths.extend(
             path
@@ -921,7 +931,9 @@ def _durable_external_references() -> tuple[str, ...]:
 def _bibliography_source_urls() -> tuple[str, ...]:
     urls: set[str] = set()
     for path in _source_record_paths():
-        urls.update(_urls_from_text(_visible_source_text(_read_regular_text(path))))
+        urls.update(
+            _urls_from_text(_visible_source_text(_read_regular_text(path)))
+        )
     return tuple(sorted(urls))
 
 
@@ -981,14 +993,12 @@ def main() -> int:
     """
     try:
         report = validate_repository()
-        message = "".join(
-            (
-                f"bibliography valid: {report.record_count} records, ",
-                f"{report.required_baseline_count} baseline records, ",
-                f"{report.required_validation_package_count} validation packages, ",
-                f"{report.covered_external_reference_count} durable references\n",
-            )
-        )
+        message = "".join((
+            f"bibliography valid: {report.record_count} records, ",
+            f"{report.required_baseline_count} baseline records, ",
+            f"{report.required_validation_package_count} validation packages, ",
+            f"{report.covered_external_reference_count} durable references\n",
+        ))
         if not _write_cli_record(sys.stdout, message):
             _fail("bibliography CLI output write or flush failed")
     except (
@@ -1001,7 +1011,9 @@ def main() -> int:
         TypeError,
         ValueError,
     ) as error:
-        _ = _write_cli_record(sys.stderr, f"error: {_host_error_detail(error)}\n")
+        _ = _write_cli_record(
+            sys.stderr, f"error: {_host_error_detail(error)}\n"
+        )
         return 1
     return 0
 

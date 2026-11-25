@@ -56,9 +56,13 @@ from scripts.repository_root import repository_root
 
 ROOT = repository_root(Path(__file__))
 DEFAULT_PROFILE = ROOT / "malbolge.json"
-RUST_PROJECTION = ROOT / "src/runtime/virtual-machine/domain" / "profile_generated.rs"
+RUST_PROJECTION = (
+    ROOT / "src/runtime/virtual-machine/domain" / "profile_generated.rs"
+)
 RUST_SEMANTIC_WIDTH_PROJECTION = (
-    ROOT / "src/runtime/virtual-machine/contract" / "semantic_width_generated.rs"
+    ROOT
+    / "src/runtime/virtual-machine/contract"
+    / "semantic_width_generated.rs"
 )
 FINGERPRINT_MANIFEST = (
     ROOT
@@ -109,55 +113,47 @@ ASCII_TILDE = 0x7E
 BACKSLASH = "\\"
 DOUBLE_QUOTE = '"'
 
-TOP_LEVEL_KEYS = frozenset(
-    {
-        "current_profile",
-        "profiles",
-        "schema_version",
-        "semantic_width_model",
-    }
-)
+TOP_LEVEL_KEYS = frozenset({
+    "current_profile",
+    "profiles",
+    "schema_version",
+    "semantic_width_model",
+})
 PROFILE_KEYS = frozenset({"kind", "memory", "semantics", "version", "word"})
 PROFILE_DEFINITION_KEYS = frozenset({"memory", "semantics", "version", "word"})
-CUSTOM_PROFILE_KEYS = frozenset(
-    {
-        "profile",
-        "profile_id",
-        "schema_version",
-        "target_schema_version",
-    }
-)
+CUSTOM_PROFILE_KEYS = frozenset({
+    "profile",
+    "profile_id",
+    "schema_version",
+    "target_schema_version",
+})
 WORD_KEYS = frozenset({"modulus", "radix", "trits"})
 MEMORY_KEYS = frozenset({"model", "words"})
-SEMANTIC_KEYS = frozenset(
-    {
-        "crazy_operation",
-        "deterministic",
-        "eof_word",
-        "guest_order",
-        "input_instruction",
-        "output_instruction",
-        "output_modulus",
-        "post_instruction_encryption",
-        "rotate",
-        "self_modification",
-    }
-)
+SEMANTIC_KEYS = frozenset({
+    "crazy_operation",
+    "deterministic",
+    "eof_word",
+    "guest_order",
+    "input_instruction",
+    "output_instruction",
+    "output_modulus",
+    "post_instruction_encryption",
+    "rotate",
+    "self_modification",
+})
 SEMANTIC_CORE_KEYS = SEMANTIC_KEYS - {
     "eof_word",
     "input_instruction",
     "output_instruction",
 }
-SEMANTIC_WIDTH_MODEL_KEYS = frozenset(
-    {
-        "chunk_trits",
-        "maximum_trits",
-        "minimum_trits",
-        "partial_chunk_padding",
-        "radix",
-        "result_projection",
-    }
-)
+SEMANTIC_WIDTH_MODEL_KEYS = frozenset({
+    "chunk_trits",
+    "maximum_trits",
+    "minimum_trits",
+    "partial_chunk_padding",
+    "radix",
+    "result_projection",
+})
 ZERO_HIGH_TRITS = "zero-high-trits"
 MOD_SEMANTIC_WIDTH = "mod-semantic-width"
 
@@ -242,14 +238,12 @@ class ProfileFingerprintMismatchError(ProfileValidationError):
 
     def __init__(self, profile_id: str, expected: str, observed: str) -> None:
         """Build one stable mismatch diagnostic."""
-        message = " ".join(
-            (
-                "MALBOLGE-PROFILE-ID-001",
-                f"profile={profile_id}",
-                f"expected={expected}",
-                f"observed={observed}",
-            )
-        )
+        message = " ".join((
+            "MALBOLGE-PROFILE-ID-001",
+            f"profile={profile_id}",
+            f"expected={expected}",
+            f"observed={observed}",
+        ))
         super().__init__(message)
 
 
@@ -261,7 +255,9 @@ def _source_bound_json_text(document: JsonObject, *, pretty: bool) -> str:
     """Require canonical JSON from an import-bound encoder, not public hooks."""
     try:
         if pretty:
-            source = _NATIVE_JSON_ENCODER(indent=2, sort_keys=True).encode(document)
+            source = _NATIVE_JSON_ENCODER(indent=2, sort_keys=True).encode(
+                document
+            )
             observed = json.dumps(document, indent=2, sort_keys=True)
         else:
             source = _NATIVE_JSON_ENCODER(
@@ -283,7 +279,11 @@ def _source_bound_json_text(document: JsonObject, *, pretty: bool) -> str:
         raise ProfileValidationError(
             f"profile JSON writer failed: {type(error).__name__}"
         ) from error
-    if type(source) is not str or type(observed) is not str or source != observed:
+    if (
+        type(source) is not str
+        or type(observed) is not str
+        or source != observed
+    ):
         _fail("profile JSON writer differs from source")
     return source
 
@@ -392,7 +392,9 @@ def loads_document(text: str) -> JsonObject:
         raise
     except json.JSONDecodeError as error:
         detail = (
-            str(error) if type(error) is json.JSONDecodeError else type(error).__name__
+            str(error)
+            if type(error) is json.JSONDecodeError
+            else type(error).__name__
         )
         raise ProfileValidationError(f"invalid JSON: {detail}") from error
     except (ValueError, RecursionError) as error:
@@ -408,16 +410,18 @@ def loads_document(text: str) -> JsonObject:
     try:
         source = cast(
             "object",
-            _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
-                text
-            ),
+            _NATIVE_JSON_DECODER(
+                object_pairs_hook=_reject_duplicate_pairs
+            ).decode(text),
         )
         equivalent = _same_native_json(document, source)
     except ProfileValidationError:
         raise
     except json.JSONDecodeError as error:
         detail = (
-            str(error) if type(error) is json.JSONDecodeError else type(error).__name__
+            str(error)
+            if type(error) is json.JSONDecodeError
+            else type(error).__name__
         )
         raise ProfileValidationError(f"invalid JSON: {detail}") from error
     except (TypeError, ValueError, RecursionError, RuntimeError) as error:
@@ -624,7 +628,9 @@ def _validate_semantic_io(semantics: JsonObject, context: str) -> None:
         f"{context}.output_instruction",
     )
     if frozenset((input_instruction, output_instruction)) != IO_INSTRUCTIONS:
-        _fail(f"{context} I/O instructions must assign '<' and '/' exactly once")
+        _fail(
+            f"{context} I/O instructions must assign '<' and '/' exactly once"
+        )
     eof_word = _expect_int(semantics["eof_word"], f"{context}.eof_word")
     if eof_word < 0:
         _fail(f"{context}.eof_word must be non-negative")
@@ -664,7 +670,10 @@ def _validate_width_model_bounds(
         _fail(f"{context}.minimum_trits must be positive")
     if model.chunk_trits <= 0:
         _fail(f"{context}.chunk_trits must be positive")
-    if model.maximum_trits is not None and model.maximum_trits < model.minimum_trits:
+    if (
+        model.maximum_trits is not None
+        and model.maximum_trits < model.minimum_trits
+    ):
         _fail(f"{context}.maximum_trits must be null or >= minimum_trits")
 
 
@@ -683,7 +692,9 @@ def _validate_semantic_width_model(value: JsonValue) -> SemanticWidthModel:
     model = _expect_mapping(value, context)
     _expect_exact_keys(model, SEMANTIC_WIDTH_MODEL_KEYS, context)
     radix = _expect_int(model["radix"], f"{context}.radix")
-    minimum_trits = _expect_int(model["minimum_trits"], f"{context}.minimum_trits")
+    minimum_trits = _expect_int(
+        model["minimum_trits"], f"{context}.minimum_trits"
+    )
     chunk_trits = _expect_int(model["chunk_trits"], f"{context}.chunk_trits")
     maximum_trits = _optional_maximum_trits(model, context)
     padding = _expect_string(
@@ -1304,9 +1315,7 @@ def _profile_projection_lines(
         profile["version"],
         f"profiles.{profile_id}.version",
     )
-    declaration = (
-        f"pub(super) const PROFILE_{index}: ProfileDescriptor = ProfileDescriptor {{"
-    )
+    declaration = f"pub(super) const PROFILE_{index}: ProfileDescriptor = ProfileDescriptor {{"
     input_instruction = _rust_byte(
         semantics["input_instruction"],
         "input instruction",
@@ -1317,16 +1326,16 @@ def _profile_projection_lines(
     )
     return [
         declaration,
-        f"    eof_word: {_rust_integer(semantics['eof_word'], 'eof_word')},",
+        f"    eof_word: {_rust_integer(semantics["eof_word"], "eof_word")},",
         *_rust_fingerprint_lines(fingerprint),
-        f"    id: {_rust_string(profile_id, 'profile id')},",
+        f"    id: {_rust_string(profile_id, "profile id")},",
         f"    input_instruction: {input_instruction},",
         f"    kind: {_rust_profile_kind(kind)},",
-        f"    memory_words: {_rust_integer(memory['words'], 'memory.words')},",
+        f"    memory_words: {_rust_integer(memory["words"], "memory.words")},",
         f"    output_instruction: {output_instruction},",
-        f"    version: {_rust_string(version, 'profile version')},",
-        f"    word_modulus: {_rust_integer(word['modulus'], 'word.modulus')},",
-        f"    word_trits: {_rust_integer(word['trits'], 'word.trits')},",
+        f"    version: {_rust_string(version, "profile version")},",
+        f"    word_modulus: {_rust_integer(word["modulus"], "word.modulus")},",
+        f"    word_trits: {_rust_integer(word["trits"], "word.trits")},",
         "};",
     ]
 
@@ -1454,21 +1463,21 @@ def render_rust_projection(document: JsonObject) -> str:
         "use super::{ProfileDescriptor, ProfileKind};",
         "",
     ]
-    lines.extend(
-        [
-            (
-                "pub(super) const CURRENT_PROFILE: &ProfileDescriptor = "
-                f"&PROFILE_{current_index};"
-            ),
-            (
-                "pub(super) const HISTORICAL_PROFILE: &ProfileDescriptor = "
-                f"&PROFILE_{historical_index};"
-            ),
-            "",
-        ]
-    )
+    lines.extend([
+        (
+            "pub(super) const CURRENT_PROFILE: &ProfileDescriptor = "
+            f"&PROFILE_{current_index};"
+        ),
+        (
+            "pub(super) const HISTORICAL_PROFILE: &ProfileDescriptor = "
+            f"&PROFILE_{historical_index};"
+        ),
+        "",
+    ])
     for index, profile_id in enumerate(profile_ids):
-        profile = _expect_mapping(profiles[profile_id], f"profiles.{profile_id}")
+        profile = _expect_mapping(
+            profiles[profile_id], f"profiles.{profile_id}"
+        )
         lines.extend(
             _profile_projection_lines(
                 index,
@@ -1478,18 +1487,18 @@ def render_rust_projection(document: JsonObject) -> str:
             )
         )
         lines.append("")
-    references = ", ".join(f"&PROFILE_{index}" for index in range(len(profile_ids)))
+    references = ", ".join(
+        f"&PROFILE_{index}" for index in range(len(profile_ids))
+    )
     descriptor_type = (
         f"pub(super) const PROFILE_DESCRIPTORS: "
         f"[&ProfileDescriptor; {len(profile_ids)}] ="
     )
-    lines.extend(
-        [
-            descriptor_type,
-            f"    [{references}];",
-            "",
-        ]
-    )
+    lines.extend([
+        descriptor_type,
+        f"    [{references}];",
+        "",
+    ])
     return "\n".join(lines)
 
 
