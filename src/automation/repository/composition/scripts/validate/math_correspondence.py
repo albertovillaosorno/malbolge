@@ -34,45 +34,57 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
+from dataclasses import dataclass
 import io
 import os
+from pathlib import Path
+from pathlib import PureWindowsPath
 import re
+from stat import S_ISDIR
+from stat import S_ISLNK
+from stat import S_ISREG
 import sys
-from dataclasses import dataclass
-from pathlib import Path, PureWindowsPath
-from stat import S_ISDIR, S_ISLNK, S_ISREG
-from typing import Never, TextIO, cast
-
 import tomllib
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import TextIO
+from typing import cast
+
+from scripts.repository_root import repository_root
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 # Source evidence cannot be admitted through a replaced decoder provider.
 _NATIVE_TOML_LOADS = tomllib.loads
 
-from scripts.repository_root import repository_root
-
 ROOT = repository_root(Path(__file__))
 MANIFEST = (
-    ROOT / "src/specification/formal-model/math/specification" / "correspondence.toml"
+    ROOT
+    / "src/specification/formal-model/math/specification"
+    / "correspondence.toml"
 )
 MATH_ROOT = ROOT / "src/specification/formal-model/math"
 SCHEMA_VERSION = 1
 MAX_CORRESPONDENCE_SOURCE_BYTES = 4 * 1024 * 1024
 TEX_EXTENSION = ".tex"
 PARENT_SEGMENT = ".."
+FORWARD_SLASH = "/"
+BACKSLASH = "\\"
+WALK_ENTRY_PARTS = 3
 ALGORITHMS_SEGMENT = "algorithms"
 TESTS_SEGMENT = "tests"
 RESEARCH_TEST_PATH_PARTS = 4
 LABEL_PATTERN = re.compile(r"\\label\{(eq:[^}]+)\}")
-ENTRY_KEYS = frozenset(
-    {
-        "domain",
-        "evidence",
-        "id",
-        "label",
-        "mechanism",
-        "tex",
-    }
-)
+ENTRY_KEYS = frozenset({
+    "domain",
+    "evidence",
+    "id",
+    "label",
+    "mechanism",
+    "tex",
+})
 TOP_LEVEL_KEYS = frozenset({"correspondence", "schema_version"})
 
 
@@ -111,7 +123,8 @@ def _host_error_detail(error: Exception) -> str:
         Exact built-in text or the foreign exception type name.
 
     """
-    if type(error) in (OSError, ValueError, TypeError, RuntimeError):
+    native_types = (OSError, ValueError, TypeError, RuntimeError)
+    if any(type(error) is native for native in native_types):
         return str(error)
     return type(error).__name__
 
@@ -154,13 +167,11 @@ def _exact_keys(
     observed = frozenset(value)
     if observed == expected:
         return
-    message = " ".join(
-        (
-            f"{context} keys differ:",
-            f"missing={sorted(expected - observed)},",
-            f"unknown={sorted(observed - expected)}",
-        )
-    )
+    message = " ".join((
+        f"{context} keys differ:",
+        f"missing={sorted(expected - observed)},",
+        f"unknown={sorted(observed - expected)}",
+    ))
     _fail(message)
 
 
@@ -185,6 +196,33 @@ def _native_junction_status(path: Path, context: str) -> bool:
     return is_junction
 
 
+def _physical_member_status(
+    path: Path,
+    context: str,
+    relative: Path,
+) -> os.stat_result:
+    """Obtain one native path status receipt without following aliases.
+
+    Returns:
+        The admitted native stat receipt.
+
+    Raises:
+        CorrespondenceError: If the path status cannot be admitted.
+
+    """
+    try:
+        status = path.lstat()
+    except FileNotFoundError:
+        _fail(f"{context} does not exist: {relative.as_posix()}")
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
+        message = f"{context} status failed: {detail}"
+        raise CorrespondenceError(message) from error
+    if type(status) is not os.stat_result:
+        _fail(f"{context} requires a native stat receipt")
+    return status
+
+
 def _require_physical_member(
     path: Path,
     context: str,
@@ -193,15 +231,7 @@ def _require_physical_member(
     directory: bool,
 ) -> None:
     """Check one physical component without following aliases."""
-    try:
-        status = path.lstat()
-    except FileNotFoundError:
-        _fail(f"{context} does not exist: {relative.as_posix()}")
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
-        detail = _host_error_detail(error)
-        raise CorrespondenceError(f"{context} status failed: {detail}") from error
-    if type(status) is not os.stat_result:
-        _fail(f"{context} requires a native stat receipt")
+    status = _physical_member_status(path, context, relative)
     if S_ISLNK(status.st_mode) or _native_junction_status(path, context):
         _fail(f"{context} must not redirect: {relative.as_posix()}")
     admitted = S_ISDIR(status.st_mode) if directory else S_ISREG(status.st_mode)
@@ -256,6 +286,89 @@ def _source_fingerprint(
     )
 
 
+def _native_source_reader_owns_descriptor(
+    stream: io.BufferedReader,
+    descriptor: int,
+) -> bool:
+    """Bind the exact native buffered/raw pair to the original descriptor.
+
+    Returns:
+        Whether both native streams identify the opened descriptor.
+
+    """
+    raw = stream.raw
+    if type(raw) is not io.FileIO:
+        return False
+    if type(raw.name) is not int or raw.name != descriptor:
+        return False
+    return raw.fileno() == descriptor and stream.fileno() == descriptor
+
+
+def _open_native_source_reader(
+    descriptor: int,
+    context: str,
+) -> io.BufferedReader:
+    """Admit only a native reader owning the originally opened descriptor.
+
+    Returns:
+        The admitted buffered source reader.
+
+    Raises:
+        OSError: If the native wrapper or descriptor close fails.
+        ValueError: If the native wrapper rejects the descriptor.
+        TypeError: If the native wrapper rejects its arguments.
+        RuntimeError: If the native wrapper cannot complete.
+
+    """
+    try:
+        stream = os.fdopen(descriptor, "rb")
+    except OSError, ValueError, TypeError, RuntimeError:
+        with suppress(OSError):
+            os.close(descriptor)
+        raise
+    # Do not close a substituted stream: it may own another descriptor.
+    if type(stream) is not io.BufferedReader:
+        os.close(descriptor)
+        _fail(f"{context} requires a native stream receipt")
+    if not _native_source_reader_owns_descriptor(stream, descriptor):
+        os.close(descriptor)
+        _fail(f"{context} requires a native stream receipt")
+    return stream
+
+
+def _require_source_descriptor(
+    receipt: object,
+    descriptor: int,
+    context: str,
+    *,
+    phase: str,
+) -> int:
+    """Check a stream descriptor receipt at the specified read boundary.
+
+    Returns:
+        The exact native descriptor belonging to the opened stream.
+
+    """
+    if type(receipt) is not int or receipt != descriptor:
+        _fail(f"{context} stream descriptor changed {phase} read")
+    return receipt
+
+
+def _require_source_read_identity(
+    path: Path,
+    descriptor: int,
+    context: str,
+    *,
+    expected: tuple[int, ...],
+) -> None:
+    if (
+        _source_fingerprint(os.fstat(descriptor), context) != expected
+        or _source_fingerprint(path.lstat(), context) != expected
+    ):
+        _fail(f"{context} changed during read")
+    _physical_repository_path(path, context, directory=False)
+
+
 def _read_source_descriptor(
     path: Path,
     context: str,
@@ -269,51 +382,55 @@ def _read_source_descriptor(
         The exact stable physical bytes read from that descriptor.
 
     """
-    try:
-        stream = os.fdopen(descriptor, "rb")
-    except OSError, ValueError, TypeError, RuntimeError:
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        raise
-    # A foreign wrapper may claim the opened fileno yet fabricate its bytes.
-    # The exact native buffered/raw pair must own the original descriptor.
-    if type(stream) is not io.BufferedReader:
-        os.close(descriptor)
-        _fail(f"{context} requires a native stream receipt")
-    raw = stream.raw
-    if (
-        type(raw) is not io.FileIO
-        or type(raw.name) is not int
-        or raw.name != descriptor
-        or raw.fileno() != descriptor
-        or stream.fileno() != descriptor
-    ):
-        # Do not close a substituted stream: it may own another descriptor.
-        os.close(descriptor)
-        _fail(f"{context} requires a native stream receipt")
-    with stream:
-        opened = stream.fileno()
-        if type(opened) is not int or opened != descriptor:
-            _fail(f"{context} stream descriptor changed before read")
+    with _open_native_source_reader(descriptor, context) as stream:
+        opened = _require_source_descriptor(
+            stream.fileno(),
+            descriptor,
+            context,
+            phase="before",
+        )
         if _source_fingerprint(os.fstat(opened), context) != expected:
             _fail(f"{context} changed before read")
         payload = stream.read(MAX_CORRESPONDENCE_SOURCE_BYTES + 1)
         if type(payload) is not bytes:
             _fail(f"{context} requires a native byte receipt")
-        after = stream.fileno()
-        if type(after) is not int or after != descriptor:
-            _fail(f"{context} stream descriptor changed during read")
+        after = _require_source_descriptor(
+            stream.fileno(),
+            descriptor,
+            context,
+            phase="during",
+        )
         if len(payload) != expected[2]:
             _fail(f"{context} changed during read or exceeds byte limit")
-        if (
-            _source_fingerprint(os.fstat(after), context) != expected
-            or _source_fingerprint(path.lstat(), context) != expected
-        ):
-            _fail(f"{context} changed during read")
-        _physical_repository_path(path, context, directory=False)
+        _require_source_read_identity(path, after, context, expected=expected)
         return payload
+
+
+def _open_admitted_source(
+    path: Path,
+    context: str,
+) -> tuple[int, tuple[int, ...]]:
+    """Check physical source identity before opening the bounded descriptor.
+
+    Returns:
+        Native descriptor and the prior path fingerprint.
+
+    """
+    _physical_repository_path(path, context, directory=False)
+    admitted = path.lstat()
+    expected = _source_fingerprint(admitted, context)
+    if admitted.st_size > MAX_CORRESPONDENCE_SOURCE_BYTES:
+        _fail(f"{context} exceeds byte limit")
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
+    descriptor = os.open(path, flags)
+    if type(descriptor) is not int or descriptor < 0:
+        _fail(f"{context} requires a native file descriptor")
+    return descriptor, expected
 
 
 def _read_source_bytes(path: Path, context: str) -> bytes:
@@ -322,23 +439,15 @@ def _read_source_bytes(path: Path, context: str) -> bytes:
     Returns:
         Exact source bytes from one stable, named regular file.
 
+    Raises:
+        CorrespondenceError: On path, descriptor or read failure.
+
     """
     try:
-        _physical_repository_path(path, context, directory=False)
-        admitted = path.lstat()
-        expected = _source_fingerprint(admitted, context)
-        if admitted.st_size > MAX_CORRESPONDENCE_SOURCE_BYTES:
-            _fail(f"{context} exceeds byte limit")
-        flags = (
-            os.O_RDONLY
-            | getattr(os, "O_NOFOLLOW", 0)
-            | getattr(os, "O_NONBLOCK", 0)
-            | getattr(os, "O_BINARY", 0)
+        descriptor, expected = _open_admitted_source(path, context)
+        return _read_source_descriptor(
+            path, context, descriptor, expected=expected
         )
-        descriptor = os.open(path, flags)
-        if type(descriptor) is not int or descriptor < 0:
-            _fail(f"{context} requires a native file descriptor")
-        return _read_source_descriptor(path, context, descriptor, expected=expected)
     except CorrespondenceError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -386,22 +495,39 @@ def _append_tex_candidates(
             sources.append(candidate)
 
 
+def _native_math_walk_name(name: object, context: str) -> str:
+    """Admit a single native child name without separators.
+
+    Returns:
+        A nonempty, unqualified directory or file name.
+
+    """
+    message = f"mathematics evidence scan requires native child {context}"
+    if type(name) is not str or not name:
+        _fail(message)
+    if (
+        name in {".", PARENT_SEGMENT}
+        or FORWARD_SLASH in name
+        or BACKSLASH in name
+    ):
+        _fail(message)
+    return name
+
+
 def _math_walk_names(names: object, context: str) -> list[str]:
-    """Admit distinct exact native names in one source scan directory."""
+    """Admit distinct exact native names in one source scan directory.
+
+    Returns:
+        The admitted native child names in scan order.
+
+    """
     if type(names) is not list:
         _fail(f"mathematics evidence scan requires native {context} list")
     admitted = cast("list[object]", names)
     seen: set[str] = set()
     result: list[str] = []
-    for name in admitted:
-        if (
-            type(name) is not str
-            or not name
-            or name in (".", PARENT_SEGMENT)
-            or "/" in name
-            or "\\" in name
-        ):
-            _fail(f"mathematics evidence scan requires native child {context}")
+    for value in admitted:
+        name = _native_math_walk_name(value, context)
         if name in seen:
             _fail(f"mathematics evidence scan repeats {context} entry: {name}")
         seen.add(name)
@@ -409,37 +535,56 @@ def _math_walk_names(names: object, context: str) -> list[str]:
     return result
 
 
+def _register_math_walk_children(
+    parent: Path,
+    child_dirs: list[str],
+    pending: set[Path],
+) -> None:
+    for name in child_dirs:
+        child = parent / name
+        _physical_repository_path(
+            child, "mathematics directory", directory=True
+        )
+        if child in pending:
+            _fail("mathematics evidence scan repeats directory")
+        pending.add(child)
+
+
+def _admit_math_walk_entry(
+    receipt: tuple[Path, list[str], list[str]],
+    pending: set[Path],
+    sources: list[Path],
+) -> None:
+    if type(receipt) is not tuple or len(receipt) != WALK_ENTRY_PARTS:
+        _fail("mathematics evidence scan requires native walk entry")
+    parent, directories, filenames = receipt
+    if type(parent) is not type(MATH_ROOT) or parent not in pending:
+        _fail("mathematics evidence scan returned unbound directory")
+    pending.remove(parent)
+    _physical_repository_path(parent, "mathematics directory", directory=True)
+    child_dirs = _math_walk_names(directories, "directory")
+    child_files = _math_walk_names(filenames, "file")
+    if set(child_dirs) & set(child_files):
+        _fail("mathematics evidence scan repeats child across entry kinds")
+    _register_math_walk_children(parent, child_dirs, pending)
+    _append_tex_candidates(parent, child_files, sources)
+
+
+def _fail_math_walk(error: OSError) -> None:
+    detail = _host_error_detail(error)
+    raise CorrespondenceError(
+        f"mathematics evidence scan failed: {detail}"
+    ) from error
+
+
 def _tex_sources() -> tuple[Path, ...]:
     _physical_repository_path(MATH_ROOT, "mathematics root", directory=True)
     sources: list[Path] = []
     pending = {MATH_ROOT}
 
-    def fail_walk(error: OSError) -> None:
-        detail = _host_error_detail(error)
-        raise CorrespondenceError(
-            f"mathematics evidence scan failed: {detail}"
-        ) from error
-
     try:
-        for receipt in MATH_ROOT.walk(on_error=fail_walk):
-            if type(receipt) is not tuple or len(receipt) != 3:
-                _fail("mathematics evidence scan requires native walk entry")
-            parent, directories, filenames = receipt
-            if type(parent) is not type(MATH_ROOT) or parent not in pending:
-                _fail("mathematics evidence scan returned unbound directory")
-            pending.remove(parent)
-            _physical_repository_path(parent, "mathematics directory", directory=True)
-            child_dirs = _math_walk_names(directories, "directory")
-            child_files = _math_walk_names(filenames, "file")
-            if set(child_dirs) & set(child_files):
-                _fail("mathematics evidence scan repeats child across entry kinds")
-            for name in child_dirs:
-                child = parent / name
-                _physical_repository_path(child, "mathematics directory", directory=True)
-                if child in pending:
-                    _fail("mathematics evidence scan repeats directory")
-                pending.add(child)
-            _append_tex_candidates(parent, child_files, sources)
+        for receipt in MATH_ROOT.walk(on_error=_fail_math_walk):
+            _admit_math_walk_entry(receipt, pending, sources)
     except CorrespondenceError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -465,7 +610,7 @@ def _repository_path(raw: str, context: str) -> Path:
     )
     if not native_admitted or not windows_admitted:
         _fail(f"{context} must be repository-relative: {raw}")
-    if "\\" in raw:
+    if BACKSLASH in raw:
         _fail(f"{context} must use forward slashes")
     resolved = ROOT / relative
     _physical_repository_path(resolved, context, directory=False)
@@ -540,13 +685,21 @@ def _admit_source_text(text: str) -> None:
         _fail("correspondence TOML exceeds byte limit")
 
 
-def _parse(text: str) -> tuple[Correspondence, ...]:
-    _admit_source_text(text)
-    # Bind the provider before invocation: an injected decoder can restore
-    # tomllib.loads during its call and otherwise conceal fabricated entries.
-    decoder = tomllib.loads
+def _decode_correspondence_toml(
+    text: str,
+    decoder: Callable[[str], object],
+) -> object:
+    """Decode one document within the typed host exception boundary.
+
+    Returns:
+        The decoder receipt before schema admission.
+
+    Raises:
+        CorrespondenceError: If native decoding fails.
+
+    """
     try:
-        parsed = cast("object", decoder(text))
+        return decoder(text)
     except tomllib.TOMLDecodeError as error:
         detail = (
             str(error)
@@ -560,6 +713,14 @@ def _parse(text: str) -> tuple[Correspondence, ...]:
     except (TypeError, RuntimeError) as error:
         message = "invalid TOML host parser failure"
         raise CorrespondenceError(message) from error
+
+
+def _parse(text: str) -> tuple[Correspondence, ...]:
+    _admit_source_text(text)
+    # Bind the provider before invocation: an injected decoder can restore
+    # tomllib.loads during its call and otherwise conceal fabricated entries.
+    decoder = tomllib.loads
+    parsed = _decode_correspondence_toml(text, decoder)
     document = _mapping(parsed, "manifest")
     _exact_keys(document, TOP_LEVEL_KEYS, "manifest")
     version = _integer(document["schema_version"], "manifest.schema_version")
@@ -625,13 +786,11 @@ def _validate_label_closure(manifest_labels: frozenset[str]) -> None:
     equation_labels = _equation_labels()
     if equation_labels == manifest_labels:
         return
-    message = " ".join(
-        (
-            "equation/manifest labels differ:",
-            f"unmapped={sorted(equation_labels - manifest_labels)},",
-            f"unknown={sorted(manifest_labels - equation_labels)}",
-        )
-    )
+    message = " ".join((
+        "equation/manifest labels differ:",
+        f"unmapped={sorted(equation_labels - manifest_labels)},",
+        f"unknown={sorted(manifest_labels - equation_labels)}",
+    ))
     _fail(message)
 
 
@@ -655,12 +814,19 @@ def validate_repository() -> tuple[Correspondence, ...]:
         Stable correspondence entries after all repository checks succeed.
 
     """
-    _physical_repository_path(MANIFEST, "correspondence manifest", directory=False)
+    _physical_repository_path(
+        MANIFEST, "correspondence manifest", directory=False
+    )
     return validate_text(_read_source_text(MANIFEST, "correspondence manifest"))
 
 
 def _write_cli_record(stream: TextIO, message: str) -> bool:
-    """Return whether an exact native text write and flush both completed."""
+    """Deliver a complete native CLI text record.
+
+    Returns:
+        True only when the exact write and flush both complete.
+
+    """
     try:
         written = stream.write(message)
         if type(written) is not int or written != len(message):
@@ -687,9 +853,13 @@ def main() -> int:
     """
     try:
         entries = validate_repository()
-        message = f"mathematical correspondence valid: {len(entries)} equations\n"
+        message = (
+            f"mathematical correspondence valid: {len(entries)} equations\n"
+        )
         if not _write_cli_record(sys.stdout, message):
-            _fail("mathematical correspondence CLI output write or flush failed")
+            _fail(
+                "mathematical correspondence CLI output write or flush failed"
+            )
     except (OSError, CorrespondenceError) as error:
         detail = (
             str(error)
