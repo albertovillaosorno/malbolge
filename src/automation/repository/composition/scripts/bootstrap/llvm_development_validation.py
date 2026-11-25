@@ -358,7 +358,8 @@ def _physical_header_walk(
                 status = (directory / name).lstat()
                 if type(status) is not os.stat_result:
                     _fail(
-                        "LLVM RPM include walk requires native physical member status"
+                        "LLVM RPM include walk requires"
+                        " native physical member status"
                     )
                 if _native_directory_status(status):
                     physical_folders.add(name)
@@ -406,20 +407,23 @@ def _reject_include_symlinks(
             )
             if linked or junction:
                 _fail(
-                    f"LLVM RPM include tree contains a symlink or junction: {candidate}"
+                    "LLVM RPM include tree contains a"
+                    f" symlink or junction: {candidate}"
                 )
             try:
                 physical = candidate.lstat()
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 raise LlvmDevelopmentProvisionError(
-                    f"LLVM RPM include tree physical member status failed: {candidate}"
+                    "LLVM RPM include tree physical "
+                    f"member status failed: {candidate}"
                 ) from error
             if not (
                 _native_regular_status(physical)
                 or _native_directory_status(physical)
             ):
                 _fail(
-                    f"LLVM RPM include tree requires physical member: {candidate}"
+                    "LLVM RPM include tree requires"
+                    f" physical member: {candidate}"
                 )
             if (
                 require_single_link
@@ -455,7 +459,8 @@ def _open_staging_file(path: Path, flags: int) -> int:
                 with suppress(OSError):
                     os.close(descriptor)
             raise LlvmDevelopmentProvisionError(
-                f"LLVM development staging parent descriptor close failed: {path.name}"
+                "LLVM development staging parent "
+                f"descriptor close failed: {path.name}"
             ) from error
 
 
@@ -740,14 +745,16 @@ def _header_tree_receipt(
                     or _native_directory_status(physical)
                 ):
                     _fail(
-                        "LLVM RPM header overlay copy receipt has nonphysical member"
+                        "LLVM RPM header overlay copy "
+                        "receipt has nonphysical member"
                     )
                 digest: bytes | None = None
                 kind = "directory"
                 if _native_regular_status(physical):
                     if physical.st_nlink != 1 or not _direct_regular(member):
                         _fail(
-                            "LLVM RPM header overlay copy receipt has linked member"
+                            "LLVM RPM header overlay copy"
+                            " receipt has linked member"
                         )
                     kind = "file"
                     digest = _physical_header_digest(member, physical)
@@ -908,7 +915,8 @@ def _require_listed_extracted_headers(
     if not observed.issubset(allowed):
         missing_listing = min(observed - allowed)
         _fail(
-            f"LLVM RPM extraction contains unlisted header member: {missing_listing}"
+            "LLVM RPM extraction contains unlisted"
+            f" header member: {missing_listing}"
         )
     listed_includes = {
         member
@@ -918,7 +926,8 @@ def _require_listed_extracted_headers(
     if not listed_includes.issubset(observed):
         missing_extraction = min(listed_includes - observed)
         _fail(
-            f"LLVM RPM extraction is missing listed header member: {missing_extraction}"
+            "LLVM RPM extraction is missing listed"
+            f" header member: {missing_extraction}"
         )
 
 
@@ -1337,15 +1346,18 @@ def _require_physical_directories(path: Path, label: str) -> None:
             if type(error) is FileNotFoundError and not exists:
                 continue
             raise LlvmDevelopmentProvisionError(
-                f"LLVM development {label} physical directory status failed: {component}"
+                f"LLVM development {label} physical "
+                f"directory status failed: {component}"
             ) from error
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             raise LlvmDevelopmentProvisionError(
-                f"LLVM development {label} physical directory status failed: {component}"
+                f"LLVM development {label} physical "
+                f"directory status failed: {component}"
             ) from error
         if not exists or not _native_directory_status(physical):
             _fail(
-                f"LLVM development {label} requires physical directory: {component}"
+                f"LLVM development {label} requires"
+                f" physical directory: {component}"
             )
 
 
@@ -1466,7 +1478,8 @@ def _open_physical_publication_parent(
                 child = os.open(component, flags, dir_fd=descriptor)
             if type(child) is not int or child < 0:
                 _fail(
-                    f"LLVM development {label} parent returned invalid descriptor"
+                    f"LLVM development {label} parent"
+                    " returned invalid descriptor"
                 )
             try:
                 os.close(descriptor)
@@ -1529,7 +1542,8 @@ def _rename_linux_development_no_replace(
         AttributeError,
     ) as error:
         raise LlvmDevelopmentProvisionError(
-            "LLVM development publication requires native Linux no-replace rename"
+            "LLVM development publication requires"
+            " native Linux no-replace rename"
         ) from error
     renameat2.argtypes = (
         ctypes.c_int,
@@ -1555,7 +1569,8 @@ def _rename_linux_development_no_replace(
         error_number = ctypes.get_errno()
         if error_number == errno.EEXIST:
             _fail(
-                "LLVM development destination became occupied during publication"
+                "LLVM development destination "
+                "became occupied during publication"
             )
         raise OSError(error_number, "LLVM development no-replace rename failed")
 
@@ -1618,7 +1633,8 @@ def _publish_development_root(
                 pass
             else:
                 _fail(
-                    "LLVM development destination became occupied before publication"
+                    "LLVM development destination "
+                    "became occupied before publication"
                 )
             attest()
             _rename_linux_development_no_replace(
@@ -1805,7 +1821,8 @@ def provision_development_identity(
             ) from error
         else:
             _fail(
-                "LLVM development destination became occupied before publication"
+                "LLVM development destination "
+                "became occupied before publication"
             )
         _assert_owned_staged_child(staged_root, child_identity)
         _require_physical_directories(staged_root, "staging")

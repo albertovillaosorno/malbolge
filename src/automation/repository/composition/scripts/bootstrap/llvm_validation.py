@@ -521,7 +521,8 @@ def _link_or_copy(
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 error_type = type(error).__name__
                 raise LlvmImportError(
-                    f"LLVM import destination parent status failed: {error_type}"
+                    "LLVM import destination parent"
+                    f" status failed: {error_type}"
                 ) from error
         result = _link_or_copy_in_parent(
             source_path, destination_path, parent_descriptor
@@ -532,14 +533,16 @@ def _link_or_copy(
                 destination_path
             ):
                 _fail(
-                    "LLVM import destination must be physical before parent close"
+                    "LLVM import destination must "
+                    "be physical before parent close"
                 )
             published_identity = _marker_identity(named)
         except LlvmImportError:
             raise
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             raise LlvmImportError(
-                f"LLVM import destination preclose check failed: {type(error).__name__}"
+                "LLVM import destination preclose "
+                f"check failed: {type(error).__name__}"
             ) from error
     finally:
         if parent_descriptor is not None:
@@ -560,7 +563,8 @@ def _link_or_copy(
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         raise LlvmImportError(
-            f"LLVM import destination postclose check failed: {type(error).__name__}"
+            "LLVM import destination postclose "
+            f"check failed: {type(error).__name__}"
         ) from error
     return result
 
@@ -592,7 +596,8 @@ def _link_or_copy_in_parent(
                 target_stat = os.fstat(target_fd)
                 if type(target_stat) is not os.stat_result:
                     _fail(
-                        "LLVM import fallback copy destination status is not native"
+                        "LLVM import fallback copy "
+                        "destination status is not native"
                     )
                 owned_inode = (target_stat.st_dev, target_stat.st_ino)
                 with _open_pinned_import_source(source_path) as original:
@@ -617,7 +622,8 @@ def _link_or_copy_in_parent(
                         source_chunk = original.read(65536)
                         if type(source_chunk) is not bytes:
                             _fail(
-                                "LLVM import fallback copy source bytes are not native"
+                                "LLVM import fallback copy "
+                                "source bytes are not native"
                             )
                         if not source_chunk:
                             break
@@ -627,7 +633,8 @@ def _link_or_copy_in_parent(
                             or target_chunk != source_chunk
                         ):
                             _fail(
-                                "LLVM import fallback copy bytes differ from source"
+                                "LLVM import fallback copy"
+                                " bytes differ from source"
                             )
                     if target.read(1) != b"":
                         _fail("LLVM import fallback copy has trailing bytes")
@@ -653,7 +660,8 @@ def _link_or_copy_in_parent(
                         single_link=True,
                     ):
                         _fail(
-                            "LLVM import fallback copy identity changed after chmod"
+                            "LLVM import fallback copy "
+                            "identity changed after chmod"
                         )
         except (
             LlvmImportError,
@@ -730,7 +738,8 @@ def _import_source_identity(path: Path) -> tuple[int, int, int, int, bytes]:
                     or len(chunk) > remaining
                 ):
                     _fail(
-                        "LLVM import source digest read was truncated or nonnative"
+                        "LLVM import source digest read"
+                        " was truncated or nonnative"
                     )
                 digest.update(chunk)
                 remaining -= len(chunk)
@@ -896,7 +905,8 @@ def _require_physical_resources(root: Path) -> dict[Path, tuple[int, ...]]:
                     or "\\" in name
                 ):
                     _fail(
-                        "host LLVM resource member must be a direct native child"
+                        "host LLVM resource member "
+                        "must be a direct native child"
                     )
                 member = directory / name
                 if member.parent != directory or not (
@@ -997,7 +1007,8 @@ def _require_matching_resource_bytes(
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         raise LlvmImportError(
-            f"LLVM resource copy byte verification failed: {type(error).__name__}"
+            "LLVM resource copy byte verification"
+            f" failed: {type(error).__name__}"
         ) from error
     finally:
         for descriptor in descriptors:
@@ -1005,7 +1016,8 @@ def _require_matching_resource_bytes(
                 os.close(descriptor)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 raise LlvmImportError(
-                    f"LLVM resource copy descriptor close failed: {type(error).__name__}"
+                    "LLVM resource copy descriptor close"
+                    f" failed: {type(error).__name__}"
                 ) from error
     try:
         if (
@@ -1075,14 +1087,16 @@ def _copy_resource_tree(source: Path, destination: Path) -> None:
                     or "\\" in member.name
                 ):
                     _fail(
-                        "host LLVM resource member must be a direct native child"
+                        "host LLVM resource member "
+                        "must be a direct native child"
                     )
                 target = destination_directory / member.name
                 if _physical_directory(member):
                     child_inode = _native_directory_inode(member)
                     if child_inode is None:
                         _fail(
-                            "host LLVM resource child directory must be physical"
+                            "host LLVM resource child "
+                            "directory must be physical"
                         )
                     copy_directory(member, target, child_inode, owned_inode)
                 elif _physical_file(member):
@@ -1291,7 +1305,8 @@ def _write_linux_alias(
             )
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             raise LlvmImportError(
-                f"LLVM wrapper exclusive creation failed: {type(error).__name__}"
+                "LLVM wrapper exclusive creation"
+                f" failed: {type(error).__name__}"
             ) from error
         if type(cast("object", descriptor)) is not int or descriptor < 0:
             _fail(
@@ -1488,13 +1503,15 @@ def _write_import_marker(
                         != expected_parent_inode
                     ):
                         _fail(
-                            "LLVM import marker parent changed before exclusive creation"
+                            "LLVM import marker parent "
+                            "changed before exclusive creation"
                         )
                 except LlvmImportError:
                     raise
                 except (OSError, ValueError, TypeError, RuntimeError) as error:
                     raise LlvmImportError(
-                        f"LLVM import marker parent status failed: {type(error).__name__}"
+                        "LLVM import marker parent status"
+                        f" failed: {type(error).__name__}"
                     ) from error
         flags = (
             os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
@@ -1507,7 +1524,8 @@ def _write_import_marker(
             )
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             raise LlvmImportError(
-                f"LLVM import marker exclusive creation failed: {type(error).__name__}"
+                "LLVM import marker exclusive creation"
+                f" failed: {type(error).__name__}"
             ) from error
         if type(cast("object", descriptor)) is not int or descriptor < 0:
             _fail("LLVM import marker descriptor must be a native integer")
@@ -1516,7 +1534,8 @@ def _write_import_marker(
             try:
                 if not _owned_exclusive_descriptor(marker, descriptor):
                     _fail(
-                        "LLVM import marker descriptor does not own its physical leaf"
+                        "LLVM import marker descriptor "
+                        "does not own its physical leaf"
                     )
                 opened = os.fstat(descriptor)
                 if type(cast("object", opened)) is not os.stat_result:
@@ -1547,7 +1566,8 @@ def _write_import_marker(
                 except (OSError, ValueError, TypeError, RuntimeError) as error:
                     error_type = type(error).__name__
                     raise LlvmImportError(
-                        f"LLVM marker write count mismatch; cleanup failed: {error_type}"
+                        "LLVM marker write count mismatch;"
+                        f" cleanup failed: {error_type}"
                     ) from error
             _fail("LLVM marker write count or content verification mismatch")
 
@@ -1557,7 +1577,8 @@ def _write_import_marker(
                 os.close(parent_descriptor)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 raise LlvmImportError(
-                    f"LLVM import marker parent close failed: {type(error).__name__}"
+                    "LLVM import marker parent close"
+                    f" failed: {type(error).__name__}"
                 ) from error
     if _native_directory_inode(root) != original_parent or not _valid_marker(
         root, platform_id
@@ -1572,7 +1593,8 @@ def _write_import_marker(
                 _discard_owned_file(marker, owned_inode)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 raise LlvmImportError(
-                    f"LLVM marker postclose cleanup failed: {type(error).__name__}"
+                    "LLVM marker postclose cleanup "
+                    f"failed: {type(error).__name__}"
                 ) from error
         _fail("LLVM import marker changed after parent close")
 
@@ -1715,7 +1737,8 @@ def _admit_linux_import_staging(root: Path, staging: Path) -> None:
             )
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             raise LlvmImportError(
-                f"LLVM import staging root creation failed: {type(error).__name__}"
+                "LLVM import staging root creation"
+                f" failed: {type(error).__name__}"
             ) from error
     if not _physical_directory(temporary_root):
         _fail("LLVM import staging root must be a physical directory")
@@ -1861,7 +1884,8 @@ def _remove_pinned_import_contents(parent_fd: int) -> None:
                         or child_fd < 0
                     ):
                         _fail(
-                            "LLVM staging cleanup member descriptor must be native"
+                            "LLVM staging cleanup member"
+                            " descriptor must be native"
                         )
                     opened = os.fstat(child_fd)
                     if (
@@ -1870,7 +1894,8 @@ def _remove_pinned_import_contents(parent_fd: int) -> None:
                         or (opened.st_dev, opened.st_ino) != expected_inode
                     ):
                         _fail(
-                            "LLVM staging cleanup member changed before recursion"
+                            "LLVM staging cleanup member"
+                            " changed before recursion"
                         )
                     _remove_pinned_import_contents(child_fd)
                     named = os.stat(
@@ -1887,7 +1912,8 @@ def _remove_pinned_import_contents(parent_fd: int) -> None:
                     receipt = os.rmdir(member.name, dir_fd=parent_fd)
                     if receipt is not None:
                         _fail(
-                            "LLVM staging cleanup member removal receipt must be native"
+                            "LLVM staging cleanup member "
+                            "removal receipt must be native"
                         )
                 finally:
                     if type(child_fd) is int and child_fd >= 0:
@@ -1907,7 +1933,8 @@ def _remove_pinned_import_contents(parent_fd: int) -> None:
                     _fail("LLVM staging cleanup unlink receipt must be native")
             else:
                 _fail(
-                    "LLVM staging cleanup member must be a physical file or directory"
+                    "LLVM staging cleanup member must"
+                    " be a physical file or directory"
                 )
 
     except BaseException as primary:
@@ -2042,7 +2069,8 @@ def _cleanup_owned_linux_staging(
                     os.close(descriptor)
                 except (OSError, ValueError, TypeError, RuntimeError) as error:
                     raise LlvmImportError(
-                        f"LLVM staging cleanup close failed: {type(error).__name__}"
+                        "LLVM staging cleanup close "
+                        f"failed: {type(error).__name__}"
                     ) from error
 
 
@@ -2156,7 +2184,8 @@ def _publish_linux_import(
         descriptor = os.open(parent, flags)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         raise LlvmImportError(
-            f"LLVM import destination parent open failed: {type(error).__name__}"
+            "LLVM import destination parent "
+            f"open failed: {type(error).__name__}"
         ) from error
     if type(cast("object", descriptor)) is not int or descriptor < 0:
         _fail("LLVM import destination parent descriptor must be native")
@@ -2217,7 +2246,8 @@ def _publish_linux_import(
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 error_type = type(error).__name__
                 raise LlvmImportError(
-                    f"LLVM import staging source parent close failed: {error_type}"
+                    "LLVM import staging source "
+                    f"parent close failed: {error_type}"
                 ) from error
         if _native_directory_inode(parent) != (opened.st_dev, opened.st_ino):
             _fail("LLVM import destination parent changed during publication")
@@ -2233,7 +2263,8 @@ def _publish_linux_import(
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         raise LlvmImportError(
-            f"LLVM import destination publication failed: {type(error).__name__}"
+            "LLVM import destination publication"
+            f" failed: {type(error).__name__}"
         ) from error
     finally:
         try:
@@ -2299,7 +2330,8 @@ def _revoke_owned_linux_import_marker(
             os.close(descriptor)
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             raise LlvmImportError(
-                f"LLVM published marker revocation close failed: {type(error).__name__}"
+                "LLVM published marker revocation "
+                f"close failed: {type(error).__name__}"
             ) from error
 
 
@@ -2369,7 +2401,8 @@ def import_linux_llvm(root: Path, observation: LlvmHostObservation) -> Path:
         pass
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         raise LlvmImportError(
-            f"LLVM import staging occupancy status failed: {type(error).__name__}"
+            "LLVM import staging occupancy status"
+            f" failed: {type(error).__name__}"
         ) from error
     else:
         _fail("LLVM import staging is occupied without an ownership receipt")
@@ -2469,7 +2502,8 @@ def _windows_alias_ready(source: Path, alias: Path) -> bool:
 def _require_matching_windows_alias(source: Path, alias: Path) -> None:
     if not _windows_alias_ready(source, alias):
         _fail(
-            f"Windows LLVM alias mismatch or borrowed physical identity: {alias}"
+            "Windows LLVM alias mismatch or "
+            f"borrowed physical identity: {alias}"
         )
 
 
@@ -2507,7 +2541,8 @@ def _windows_alias_directory(root: Path) -> Path:
         return alias_root
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         raise LlvmImportError(
-            f"Windows LLVM alias directory status failed: {type(error).__name__}"
+            "Windows LLVM alias directory status"
+            f" failed: {type(error).__name__}"
         ) from error
     if type(status) is not os.stat_result or not _physical_directory(
         alias_root

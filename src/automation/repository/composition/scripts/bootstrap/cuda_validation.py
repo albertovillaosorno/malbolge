@@ -259,7 +259,8 @@ def _source_path_status(path: Path, label: str) -> os.stat_result:
         return path.lstat()
     except (OSError, TypeError, ValueError, RuntimeError) as error:
         raise CudaProvisionError(
-            f"cannot read {label}: host status failed ({_native_error_name(error)})"
+            f"cannot read {label}: host status "
+            f"failed ({_native_error_name(error)})"
         ) from error
 
 
@@ -269,7 +270,8 @@ def _source_descriptor_status(stream: BinaryIO, label: str) -> os.stat_result:
         return os.fstat(stream.fileno())
     except (OSError, TypeError, ValueError, RuntimeError) as error:
         raise CudaProvisionError(
-            f"cannot read {label}: host status failed ({_native_error_name(error)})"
+            f"cannot read {label}: host status "
+            f"failed ({_native_error_name(error)})"
         ) from error
 
 
@@ -300,7 +302,8 @@ def _read_manifest_source(
         descriptor = os.open(path, flags)
     except (OSError, TypeError, ValueError, RuntimeError) as error:
         raise CudaProvisionError(
-            f"cannot read {label}: host open failed ({_native_error_name(error)})"
+            f"cannot read {label}: host open "
+            f"failed ({_native_error_name(error)})"
         ) from error
     if type(descriptor) is not int or descriptor < 0:
         _fail(f"{label} must open a native descriptor")
@@ -317,7 +320,8 @@ def _read_manifest_source(
                 payload = _read_source_bytes(stream, max_bytes)
             except (OSError, TypeError, ValueError, RuntimeError) as error:
                 raise CudaProvisionError(
-                    f"cannot read {label}: host read failed ({_native_error_name(error)})"
+                    f"cannot read {label}: host read "
+                    f"failed ({_native_error_name(error)})"
                 ) from error
             if type(payload) is not bytes:
                 _fail(f"{label} must return native bytes")
@@ -450,7 +454,8 @@ def _archive_relative_path(
         _fail("CUDA package relative_path must use forward slashes")
     if ntpath.isreserved(value):
         _fail(
-            "CUDA package relative_path contains a Windows-reserved path component"
+            "CUDA package relative_path contains"
+            " a Windows-reserved path component"
         )
     if any(marker in value for marker in URL_SUFFIX_MARKERS):
         _fail("CUDA package relative_path cannot contain URL suffix authority")
@@ -1029,11 +1034,13 @@ def _require_physical_directories(path: Path, label: str) -> None:
             junction = component.is_junction()
         except (OSError, TypeError, ValueError, RuntimeError) as error:
             raise CudaProvisionError(
-                f"CUDA {label} junction status failed: {_native_error_name(error)}"
+                f"CUDA {label} junction status "
+                f"failed: {_native_error_name(error)}"
             ) from error
         if type(junction) is not bool:
             _fail(
-                f"CUDA {label} path requires native junction status: {component}"
+                f"CUDA {label} path requires native"
+                f" junction status: {component}"
             )
         if S_ISLNK(status.st_mode) or junction:
             _fail(f"CUDA {label} path must not redirect: {component}")
@@ -1332,7 +1339,8 @@ def _cuda_overlay_destination_members(
             descriptor = _open_staging_parent(folder)
             if descriptor is None:
                 _fail(
-                    "CUDA staged overlay scan requires native directory descriptor"
+                    "CUDA staged overlay scan requires"
+                    " native directory descriptor"
                 )
             try:
                 names = os.listdir(descriptor)
@@ -1503,7 +1511,10 @@ def _copy_cuda_overlay(
         except CudaProvisionError:
             raise
         except (OSError, TypeError, ValueError, RuntimeError) as error:
-            detail = f"CUDA staged overlay preflight failed: {_native_error_name(error)}"
+            detail = (
+                "CUDA staged overlay preflight "
+                f"failed: {_native_error_name(error)}"
+            )
             raise CudaProvisionError(detail) from error
 
         destination_before = _cuda_overlay_destination_members(destination)
@@ -1642,7 +1653,8 @@ def _copy_cuda_overlay(
                 ) from error
             if type(status) is not os.stat_result:
                 _fail(
-                    "CUDA staged overlay destination requires native copy receipt"
+                    "CUDA staged overlay destination"
+                    " requires native copy receipt"
                 )
             if S_ISDIR(expected[2]):
                 _require_physical_directories(
@@ -1752,7 +1764,8 @@ def _copy_cuda_overlay(
                     ) from error
                 if type(src_child) is not int or src_child < 0:
                     _fail(
-                        "CUDA staged overlay source directory requires native descriptor"
+                        "CUDA staged overlay source "
+                        "directory requires native descriptor"
                     )
                 try:
                     opened_source = os.fstat(src_child)
@@ -1763,7 +1776,8 @@ def _copy_cuda_overlay(
                         != (status.st_dev, status.st_ino)
                     ):
                         _fail(
-                            "CUDA staged overlay source directory receipt mismatch"
+                            "CUDA staged overlay source"
+                            " directory receipt mismatch"
                         )
                     _ = _require_staging_parent_unchanged(member, src_child)
                     try:
@@ -1794,7 +1808,8 @@ def _copy_cuda_overlay(
                         ) from error
                     if type(child) is not int or child < 0:
                         _fail(
-                            "CUDA staged overlay directory requires native descriptor"
+                            "CUDA staged overlay directory"
+                            " requires native descriptor"
                         )
                     try:
                         opened = os.fstat(child)
@@ -1824,7 +1839,8 @@ def _copy_cuda_overlay(
                             observed.st_ino,
                         ) != (opened.st_dev, opened.st_ino):
                             _fail(
-                                "CUDA staged overlay directory changed during copy"
+                                "CUDA staged overlay "
+                                "directory changed during copy"
                             )
                     except CudaProvisionError:
                         raise
@@ -1868,7 +1884,8 @@ def _copy_cuda_overlay(
                     )
                     if type(link_target) is not str:
                         _fail(
-                            "CUDA staged overlay symlink must have native target"
+                            "CUDA staged overlay symlink"
+                            " must have native target"
                         )
                     _ = _archive_member_path(link_target)
                     source_link = os.stat(
@@ -1968,7 +1985,8 @@ def _copy_cuda_overlay(
                 for relative, source_receipt in source_after.items()
             ):
                 _fail(
-                    "CUDA staged overlay copied member changed before publication"
+                    "CUDA staged overlay copied "
+                    "member changed before publication"
                 )
             unexpected = (
                 destination_after.keys()
@@ -1982,7 +2000,8 @@ def _copy_cuda_overlay(
                 for relative, receipt in destination_before.items()
             ):
                 _fail(
-                    "CUDA staged overlay prior package member changed during copy"
+                    "CUDA staged overlay prior package"
+                    " member changed during copy"
                 )
         finally:
             try:
@@ -2096,7 +2115,8 @@ def _download_cuda_package(
             RuntimeError,
         ) as error:
             raise CudaProvisionError(
-                f"cannot download pinned CUDA package: {_native_error_name(error)}"
+                "cannot download pinned CUDA "
+                f"package: {_native_error_name(error)}"
             ) from error
         if type(data) is not bytes:
             _fail("CUDA network response must contain native bytes")
@@ -2591,7 +2611,8 @@ def _publish_cuda_toolkit(
         descriptor = os.open(parent, flags)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         raise CudaProvisionError(
-            f"CUDA toolkit destination parent open failed: {_native_error_name(error)}"
+            "CUDA toolkit destination parent open"
+            f" failed: {_native_error_name(error)}"
         ) from error
     if type(descriptor) is not int or descriptor < 0:
         _fail("CUDA toolkit destination parent requires native descriptor")
@@ -2676,7 +2697,8 @@ def _publish_cuda_toolkit(
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         raise CudaProvisionError(
-            f"CUDA toolkit destination publication failed: {_native_error_name(error)}"
+            "CUDA toolkit destination publication"
+            f" failed: {_native_error_name(error)}"
         ) from error
     finally:
         try:
