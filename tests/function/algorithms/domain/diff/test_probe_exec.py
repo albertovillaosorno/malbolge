@@ -4671,8 +4671,13 @@ def test_native_filesystem_encoding_captures_platform_errors() -> None:
         "assert all(m._FILESYSTEM_ERRORS == 'surrogatepass' "
         "for m in (exact, probe_exec, provenance))\n"
     )
+    composition = (
+        Path(__file__).resolve().parents[5]
+        / "src/research/algorithms/composition"
+    )
     result = subprocess.run(
         (sys.executable, "-c", script),
+        cwd=composition,
         check=False,
         capture_output=True,
         text=True,
