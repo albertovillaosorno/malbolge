@@ -35,7 +35,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 
 import pytest
@@ -100,7 +100,7 @@ def run_command(command: tuple[str, ...]) -> sp.CompletedProcess[str]:
         Completed process with exit code and captured diagnostics.
 
     """
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         command,
         cwd=ROOT,
         check=False,

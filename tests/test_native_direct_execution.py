@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import platform
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from typing import BinaryIO
 from typing import cast
@@ -183,7 +183,7 @@ def run_command(
         The completed process with captured diagnostics.
 
     """
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         command,
         cwd=cwd,
         check=False,
@@ -327,7 +327,7 @@ def test_native_process_posix_worker_handles_closed_output_pipe(
     request += (65536).to_bytes(8, "little") + bytes([1])
     frame = len(request).to_bytes(8, "little") + request
     # The executable is compiled from tracked local C, not user input.
-    with sp.Popen(  # ruff: ignore[subprocess-without-shell-equals-true]
+    with sp.Popen(
         [str(executable)],
         stdin=sp.PIPE,
         stdout=sp.PIPE,

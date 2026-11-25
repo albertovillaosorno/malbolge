@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 
 import pytest
 
@@ -193,7 +193,7 @@ def run_command(
         The completed process containing status and captured diagnostics.
 
     """
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         command,
         cwd=cwd,
         check=False,
