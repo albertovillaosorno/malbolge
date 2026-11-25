@@ -50,3 +50,4 @@ Repository release/tag policy has not yet been specified.
 ## Sources
 
 - <https://git-scm.com/docs> - accessed 2026-07-26.
+- <https://www.kernel.org/pub/software/scm/git/> - accessed 2026-11-28.
