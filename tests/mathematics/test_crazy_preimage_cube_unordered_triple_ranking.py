@@ -88,10 +88,12 @@ def _paired_state(
 ) -> tuple[int, int, tuple[tuple[int, int], ...]] | None:
     if len(counts) != _PATTERN_COUNT or min(counts, default=-1) < 0:
         return None
-    pairs = tuple(sorted(
-        (counts[singleton], counts[(_PATTERN_COUNT - 1) ^ singleton])
-        for singleton in _SINGLETON_LABELS
-    ))
+    pairs = tuple(
+        sorted(
+            (counts[singleton], counts[(_PATTERN_COUNT - 1) ^ singleton])
+            for singleton in _SINGLETON_LABELS
+        )
+    )
     return counts[0], counts[_PATTERN_COUNT - 1], pairs
 
 
@@ -338,10 +340,12 @@ def _count_vectors(dimension: int) -> tuple[tuple[int, ...], ...]:
     vectors: list[tuple[int, ...]] = []
     for bars in combinations(range(dimension + 7), 7):
         positions = (-1, *bars, dimension + 7)
-        vectors.append(tuple(
-            positions[index + 1] - positions[index] - 1
-            for index in range(_PATTERN_COUNT)
-        ))
+        vectors.append(
+            tuple(
+                positions[index + 1] - positions[index] - 1
+                for index in range(_PATTERN_COUNT)
+            )
+        )
     return tuple(vectors)
 
 

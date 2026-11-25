@@ -66,9 +66,9 @@ type _State = tuple[int, int, _VertexPairs, _Edges]
 def _permuted_symbol(symbol: int, endpoint_order: tuple[int, ...]) -> int:
     result = 0
     for source in endpoint_order:
-        result = (
-            result << 1
-        ) | ((symbol >> (_QUADRUPLE_ARITY - source - 1)) & 1)
+        result = (result << 1) | (
+            (symbol >> (_QUADRUPLE_ARITY - source - 1)) & 1
+        )
     return result
 
 
@@ -90,8 +90,7 @@ def _raw_state(counts: tuple[int, ...]) -> _State | None:
         for singleton in _SINGLETON_LABELS
     )
     edge_counts = tuple(
-        counts[(1 << (3 - left)) | (1 << (3 - right))]
-        for left, right in _EDGES
+        counts[(1 << (3 - left)) | (1 << (3 - right))] for left, right in _EDGES
     )
     assert len(vertex_pairs) == _QUADRUPLE_ARITY
     assert len(edge_counts) == _EDGE_COUNT
@@ -100,8 +99,12 @@ def _raw_state(counts: tuple[int, ...]) -> _State | None:
         counts[_PATTERN_COUNT - 1],
         (vertex_pairs[0], vertex_pairs[1], vertex_pairs[2], vertex_pairs[3]),
         (
-            edge_counts[0], edge_counts[1], edge_counts[2],
-            edge_counts[3], edge_counts[4], edge_counts[5],
+            edge_counts[0],
+            edge_counts[1],
+            edge_counts[2],
+            edge_counts[3],
+            edge_counts[4],
+            edge_counts[5],
         ),
     )
 
@@ -145,8 +148,7 @@ def _block_sizes(vertex_pairs: _VertexPairs) -> tuple[int, ...]:
     while start < _QUADRUPLE_ARITY:
         end = start + 1
         while (
-            end < _QUADRUPLE_ARITY
-            and vertex_pairs[end] == vertex_pairs[start]
+            end < _QUADRUPLE_ARITY and vertex_pairs[end] == vertex_pairs[start]
         ):
             end += 1
         result.append(end - start)
@@ -219,8 +221,12 @@ def _edge_representatives(
     for composition in _weak_compositions(total, _EDGE_COUNT):
         assert len(composition) == _EDGE_COUNT
         edge_counts = (
-            composition[0], composition[1], composition[2],
-            composition[3], composition[4], composition[5],
+            composition[0],
+            composition[1],
+            composition[2],
+            composition[3],
+            composition[4],
+            composition[5],
         )
         representatives.add(_canonical_edges(edge_counts, block_sizes))
     return tuple(sorted(representatives))
@@ -306,8 +312,7 @@ def _class_count(dimension: int) -> int:
 
 def _fixed_prefix(dimension: int, fixed_zero: int) -> int:
     return sum(
-        _suffix_count(dimension - earlier)
-        for earlier in range(fixed_zero)
+        _suffix_count(dimension - earlier) for earlier in range(fixed_zero)
     )
 
 
@@ -469,10 +474,12 @@ def _count_vectors(dimension: int) -> tuple[tuple[int, ...], ...]:
     vectors: list[tuple[int, ...]] = []
     for bars in combinations(range(dimension + 15), 15):
         positions = (-1, *bars, dimension + 15)
-        vectors.append(tuple(
-            positions[index + 1] - positions[index] - 1
-            for index in range(_PATTERN_COUNT)
-        ))
+        vectors.append(
+            tuple(
+                positions[index + 1] - positions[index] - 1
+                for index in range(_PATTERN_COUNT)
+            )
+        )
     return tuple(vectors)
 
 
@@ -506,8 +513,9 @@ def test_weighted_k4_state_is_complete_s4_orbit_invariant() -> None:
         assert len(observed) == _burnside_count(dimension)
 
 
-def test_dense_s4_class_count_matches_burnside_through_dimension_fourteen(
-) -> None:
+def test_dense_s4_class_count_matches_burnside_through_dimension_fourteen() -> (
+    None
+):
     """The constructive weighted-K4 blocks reproduce every checked S4 count."""
     for dimension in range(_MAXIMUM_TRITS + 1):
         assert _class_count(dimension) == _burnside_count(dimension)

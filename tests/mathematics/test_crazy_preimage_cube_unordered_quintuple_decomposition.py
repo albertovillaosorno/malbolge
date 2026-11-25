@@ -50,9 +50,7 @@ _PATTERN_COUNT = 1 << _ARITY
 _S5_ORDER = factorial(_ARITY)
 _WIDTH_FOURTEEN_CLASS_COUNT = 1_426_354_541
 _EDGES = tuple(
-    (left, right)
-    for left in range(_ARITY)
-    for right in range(left + 1, _ARITY)
+    (left, right) for left in range(_ARITY) for right in range(left + 1, _ARITY)
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 _ENDPOINT_PERMUTATIONS = tuple(permutations(range(_ARITY)))
@@ -111,8 +109,7 @@ def _block_sizes(vertex_pairs: tuple[_Pair, ...]) -> tuple[int, ...]:
     while start < len(vertex_pairs):
         end = start + 1
         while (
-            end < len(vertex_pairs)
-            and vertex_pairs[end] == vertex_pairs[start]
+            end < len(vertex_pairs) and vertex_pairs[end] == vertex_pairs[start]
         ):
             end += 1
         sizes.append(end - start)
@@ -299,8 +296,7 @@ def _permute_edge_pairs(
 def test_s5_hamming_layers_map_as_vertex_and_edge_complement_pairs() -> None:
     """All endpoint permutations preserve the fixed, vertex, and edge layers."""
     singleton_symbols = tuple(
-        1 << (_ARITY - vertex - 1)
-        for vertex in range(_ARITY)
+        1 << (_ARITY - vertex - 1) for vertex in range(_ARITY)
     )
     edge_symbols = tuple(
         (1 << (_ARITY - left - 1)) | (1 << (_ARITY - right - 1))
@@ -353,6 +349,5 @@ def test_s5_vertex_edge_decomposition_matches_burnside() -> None:
     for total in range(_MAXIMUM_TRITS + 1):
         assert _decomposed_class_count(total) == _full_s5_burnside_count(total)
     assert (
-        _decomposed_class_count(_MAXIMUM_TRITS)
-        == _WIDTH_FOURTEEN_CLASS_COUNT
+        _decomposed_class_count(_MAXIMUM_TRITS) == _WIDTH_FOURTEEN_CLASS_COUNT
     )

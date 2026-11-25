@@ -128,8 +128,9 @@ def _fixed_count_from_cycles(cycles: tuple[int, ...], dimension: int) -> int:
     return coefficients[dimension]
 
 
-def _endpoint_type_data(
-) -> dict[_EndpointCycleType, tuple[int, tuple[int, ...]]]:
+def _endpoint_type_data() -> dict[
+    _EndpointCycleType, tuple[int, tuple[int, ...]]
+]:
     result: dict[_EndpointCycleType, tuple[int, tuple[int, ...]]] = {}
     for endpoint_order in _ENDPOINT_PERMUTATIONS:
         endpoint_type = _endpoint_cycle_type(endpoint_order)
@@ -268,8 +269,9 @@ def test_unordered_quintuple_orbits_are_exact_through_dimension_two() -> None:
         )
 
 
-def test_unordered_quintuple_burnside_counts_through_dimension_fourteen(
-) -> None:
+def test_unordered_quintuple_burnside_counts_through_dimension_fourteen() -> (
+    None
+):
     """S5 Burnside arithmetic remains integral through the admitted bound."""
     data = _endpoint_type_data()
     for dimension in range(_MAXIMUM_TRITS + 1):
@@ -277,8 +279,10 @@ def test_unordered_quintuple_burnside_counts_through_dimension_fourteen(
         assert _fixed_count_from_cycles(identity_cycles, dimension) == comb(
             dimension + 31, 31
         )
-        assert 1 <= _unordered_quintuple_class_count(dimension) <= comb(
-            dimension + 31, 31
+        assert (
+            1
+            <= _unordered_quintuple_class_count(dimension)
+            <= comb(dimension + 31, 31)
         )
     assert (
         _unordered_quintuple_class_count(_MAXIMUM_TRITS)
@@ -308,7 +312,10 @@ def test_unordered_quintuple_quotient_lifts_to_small_reachable_pairs() -> None:
             for dimension in range(trit_count + 1)
         })
         assert observed == expected
-        assert sum(
-            multiplicity * _unordered_quintuple_class_count(dimension)
-            for dimension, multiplicity in observed.items()
-        ) > 0
+        assert (
+            sum(
+                multiplicity * _unordered_quintuple_class_count(dimension)
+                for dimension, multiplicity in observed.items()
+            )
+            > 0
+        )

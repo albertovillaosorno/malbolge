@@ -315,9 +315,10 @@ def test_s4_endpoint_cycle_types_induce_exact_label_cycles() -> None:
         (4,): 6,
     })
     for endpoint_order in _ENDPOINT_PERMUTATIONS:
-        assert _label_cycle_lengths(endpoint_order) == expected[
-            _endpoint_cycle_type(endpoint_order)
-        ]
+        assert (
+            _label_cycle_lengths(endpoint_order)
+            == expected[_endpoint_cycle_type(endpoint_order)]
+        )
 
 
 def test_unordered_quadruple_orbits_are_exact_through_dimension_three() -> None:
@@ -344,8 +345,9 @@ def test_unordered_quadruple_orbits_are_exact_through_dimension_three() -> None:
         )
 
 
-def test_unordered_quadruple_burnside_counts_through_dimension_fourteen(
-) -> None:
+def test_unordered_quadruple_burnside_counts_through_dimension_fourteen() -> (
+    None
+):
     """S4 Burnside arithmetic gives integral exact class counts through Q14."""
     for dimension in range(_MAXIMUM_TRITS + 1):
         fixed = _fixed_counts_by_endpoint_type(dimension)

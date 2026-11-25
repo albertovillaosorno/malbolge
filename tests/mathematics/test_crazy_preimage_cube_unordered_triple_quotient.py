@@ -145,10 +145,12 @@ def _count_vectors(dimension: int) -> tuple[tuple[int, ...], ...]:
         _TRIPLE_SEPARATOR_COUNT,
     ):
         positions = (-1, *bars, dimension + _TRIPLE_SEPARATOR_COUNT)
-        vectors.append(tuple(
-            positions[index + 1] - positions[index] - 1
-            for index in range(_TRIPLE_PATTERN_COUNT)
-        ))
+        vectors.append(
+            tuple(
+                positions[index + 1] - positions[index] - 1
+                for index in range(_TRIPLE_PATTERN_COUNT)
+            )
+        )
     return tuple(vectors)
 
 
