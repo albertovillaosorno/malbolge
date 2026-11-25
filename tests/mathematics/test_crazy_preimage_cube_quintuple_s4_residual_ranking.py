@@ -45,10 +45,7 @@ _MAXIMUM_MASS = 14
 _PAIR_COMPONENTS = 2
 _WIDTH_FOURTEEN_COUNT = 34_507_258
 _K4_EDGES = tuple(
-    (left, right)
-    for left in _ACTIVE
-    for right in _ACTIVE
-    if left < right
+    (left, right) for left in _ACTIVE for right in _ACTIVE if left < right
 )
 _K4_EDGE_INDEX = {edge: index for index, edge in enumerate(_K4_EDGES)}
 _S4 = tuple(permutations(_ACTIVE))
@@ -250,8 +247,7 @@ def _burnside_count(total: int) -> int:
 def test_s4_residual_dispatch_covers_all_five_spoke_shapes() -> None:
     """Every Young stabilizer shape dispatches to its proved local rank kind."""
     observed = {
-        _partition(spokes)
-        for spokes in _spoke_sequences(_MAXIMUM_MASS)
+        _partition(spokes) for spokes in _spoke_sequences(_MAXIMUM_MASS)
     }
     assert observed == {
         (1, 1, 1, 1),
@@ -261,7 +257,11 @@ def test_s4_residual_dispatch_covers_all_five_spoke_shapes() -> None:
         (4,),
     }
     assert {_local_kind(partition) for partition in observed} == {
-        "identity", "S2", "V4", "S3", "S4"
+        "identity",
+        "S2",
+        "V4",
+        "S3",
+        "S4",
     }
 
 

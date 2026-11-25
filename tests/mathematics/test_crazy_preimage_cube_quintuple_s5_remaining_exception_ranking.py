@@ -63,9 +63,7 @@ _S5: tuple[_Permutation, ...] = tuple(
     _as_permutation(order) for order in permutations(range(_ARITY))
 )
 _EDGES = tuple(
-    (left, right)
-    for left in range(_ARITY)
-    for right in range(left + 1, _ARITY)
+    (left, right) for left in range(_ARITY) for right in range(left + 1, _ARITY)
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 _IDENTITY: _Permutation = (0, 1, 2, 3, 4)

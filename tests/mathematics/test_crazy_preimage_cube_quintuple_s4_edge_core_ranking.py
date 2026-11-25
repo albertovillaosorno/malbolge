@@ -55,10 +55,7 @@ _MAXIMUM_MASS = 14
 _PAIR_COMPONENTS = 2
 _WIDTH_FOURTEEN_COUNT = 191_180
 _EDGES = tuple(
-    (left, right)
-    for left in _ACTIVE
-    for right in _ACTIVE
-    if left < right
+    (left, right) for left in _ACTIVE for right in _ACTIVE if left < right
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 _OPPOSITE = (
@@ -213,12 +210,16 @@ def _multiset_count(populations: tuple[int, int, int]) -> int:
 
 def _block_counts(masses: tuple[int, int, int]) -> tuple[int, int]:
     first, second, third = masses
-    base = _multiset_count(
-        (_orbit_count(first), _orbit_count(second), _orbit_count(third))
-    )
-    moving = _multiset_count(
-        (_moving_count(first), _moving_count(second), _moving_count(third))
-    )
+    base = _multiset_count((
+        _orbit_count(first),
+        _orbit_count(second),
+        _orbit_count(third),
+    ))
+    moving = _multiset_count((
+        _moving_count(first),
+        _moving_count(second),
+        _moving_count(third),
+    ))
     return base, moving
 
 

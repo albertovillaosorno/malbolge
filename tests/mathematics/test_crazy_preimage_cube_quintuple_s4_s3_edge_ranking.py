@@ -60,8 +60,12 @@ _S3 = tuple((*order, 3) for order in permutations(_ACTIVE))
 type _Block = tuple[int, int, int, int]
 type _Blocks = tuple[_Block, _Block, _Block]
 type _EdgePairs = tuple[
-    tuple[int, int], tuple[int, int], tuple[int, int],
-    tuple[int, int], tuple[int, int], tuple[int, int],
+    tuple[int, int],
+    tuple[int, int],
+    tuple[int, int],
+    tuple[int, int],
+    tuple[int, int],
+    tuple[int, int],
 ]
 type _Vector = tuple[int, ...]
 
@@ -164,9 +168,7 @@ def _local_rank(
     elif masses[0] == masses[1]:
         result = _rep_rank(values[:2], first) * third + values[2]
     elif masses[1] == masses[2]:
-        result = values[0] * comb(second + 1, 2) + _rep_rank(
-            values[1:], second
-        )
+        result = values[0] * comb(second + 1, 2) + _rep_rank(values[1:], second)
     else:
         result = (values[0] * second + values[1]) * third + values[2]
     return result

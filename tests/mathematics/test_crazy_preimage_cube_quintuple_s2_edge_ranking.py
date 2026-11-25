@@ -50,9 +50,7 @@ _FIXED_EDGES = ((0, 1), (2, 3), (2, 4), (3, 4))
 _LEFT_EDGES = ((0, 2), (0, 3), (0, 4))
 _RIGHT_EDGES = ((1, 2), (1, 3), (1, 4))
 _EDGES = tuple(
-    (left, right)
-    for left in range(5)
-    for right in range(left + 1, 5)
+    (left, right) for left in range(5) for right in range(left + 1, 5)
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 _TRANSPOSE = (1, 0, 2, 3, 4)
@@ -167,10 +165,14 @@ def _movable_rank(left: _Vector, right: _Vector) -> int | None:
         if mass < total - mass
     )
     if left_mass < right_mass:
-        offset = left_rank * _composition_count(
-            right_mass,
-            _SIDE_COMPONENTS,
-        ) + right_rank
+        offset = (
+            left_rank
+            * _composition_count(
+                right_mass,
+                _SIDE_COMPONENTS,
+            )
+            + right_rank
+        )
     else:
         side_count = _composition_count(left_mass, _SIDE_COMPONENTS)
         offset = _equal_mass_pair_rank(left_rank, right_rank, side_count)
@@ -373,9 +375,12 @@ def _burnside_count(total: int) -> int:
 def test_s2_edge_action_has_four_fixed_and_three_swapped_edges() -> None:
     """The residual transposition has the exact K5 edge action."""
     assert {_TRANSPOSE[index] for index in range(5)} == set(range(5))
-    assert all(_permute_edges(_permute_edges(value)) == value for value in (
-        tuple((index, index + 1) for index in range(_EDGE_COUNT)),
-    ))
+    assert all(
+        _permute_edges(_permute_edges(value)) == value
+        for value in (
+            tuple((index, index + 1) for index in range(_EDGE_COUNT)),
+        )
+    )
     observed_edges = set(_FIXED_EDGES) | set(_LEFT_EDGES) | set(_RIGHT_EDGES)
     assert observed_edges == set(_EDGES)
 

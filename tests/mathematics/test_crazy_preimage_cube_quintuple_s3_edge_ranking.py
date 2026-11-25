@@ -48,9 +48,7 @@ _ENDPOINT_ORDERS = tuple(
     (*order, 3, 4) for order in permutations(_ACTIVE_VERTICES)
 )
 _EDGES = tuple(
-    (left, right)
-    for left in range(5)
-    for right in range(left + 1, 5)
+    (left, right) for left in range(5) for right in range(left + 1, 5)
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 _FIXED_EDGE = (3, 4)
@@ -327,15 +325,11 @@ def _active_unrank(
             remaining -= block
             continue
         ranks = _mass_block_unrank(masses, remaining)
-        first = _composition_unrank(
-            masses[0], _COMPONENTS_PER_BUNDLE, ranks[0]
-        )
+        first = _composition_unrank(masses[0], _COMPONENTS_PER_BUNDLE, ranks[0])
         second = _composition_unrank(
             masses[1], _COMPONENTS_PER_BUNDLE, ranks[1]
         )
-        third = _composition_unrank(
-            masses[2], _COMPONENTS_PER_BUNDLE, ranks[2]
-        )
+        third = _composition_unrank(masses[2], _COMPONENTS_PER_BUNDLE, ranks[2])
         assert first is not None
         assert second is not None
         assert third is not None
@@ -453,8 +447,7 @@ def _weak_compositions(total: int, parts: int) -> tuple[_Vector, ...]:
 
 def _edge_pairs_from_vector(vector: _Vector) -> _EdgePairs:
     return tuple(
-        (vector[index], vector[index + 1])
-        for index in range(0, 20, 2)
+        (vector[index], vector[index + 1]) for index in range(0, 20, 2)
     )
 
 
@@ -483,8 +476,7 @@ def test_s3_edge_bundles_transform_by_one_common_permutation() -> None:
     sample = tuple((index, index + 1) for index in range(_EDGE_COUNT))
     fixed = _flatten(sample, (_FIXED_EDGE,))
     original = tuple(
-        _flatten(sample, _bundle_edges(vertex))
-        for vertex in _ACTIVE_VERTICES
+        _flatten(sample, _bundle_edges(vertex)) for vertex in _ACTIVE_VERTICES
     )
     for order in _ENDPOINT_ORDERS:
         permuted = _permute_edges(sample, order)

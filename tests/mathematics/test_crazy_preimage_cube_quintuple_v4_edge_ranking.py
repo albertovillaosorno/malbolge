@@ -45,9 +45,7 @@ _EXHAUSTIVE_MASS = 3
 _MAXIMUM_MASS = 14
 _WIDTH_FOURTEEN_COUNT = 205_482_000
 _EDGES = tuple(
-    (left, right)
-    for left in range(5)
-    for right in range(left + 1, 5)
+    (left, right) for left in range(5) for right in range(left + 1, 5)
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 _A = (1, 0, 2, 3, 4)
@@ -289,9 +287,7 @@ def _side_nonfixed_rank(left: _Vector, right: _Vector) -> int | None:
                     + right_rank
                 )
             else:
-                population = _composition_count(
-                    left_mass, _SIDE_COMPONENTS
-                )
+                population = _composition_count(left_mass, _SIDE_COMPONENTS)
                 result = (
                     prefix
                     + left_rank * (2 * population - left_rank - 1) // 2
@@ -422,11 +418,7 @@ def _x_nonfixed_rank(
         * _side_nonfixed_count(total - mass)
         for mass in range(core_mass)
     )
-    rank = (
-        prefix
-        + core_rank * _side_nonfixed_count(side_mass)
-        + side_rank
-    )
+    rank = prefix + core_rank * _side_nonfixed_count(side_mass) + side_rank
     return rank, flipped
 
 
@@ -493,8 +485,7 @@ def _z_fixed_rank(vector: _Vector) -> int | None:
     assert margin_rank is not None
     assert cell_rank is not None
     prefix = sum(
-        _composition_count(mass, 2)
-        * _composition_count((total - mass) // 2, 2)
+        _composition_count(mass, 2) * _composition_count((total - mass) // 2, 2)
         for mass in range(margin_mass)
         if (total - mass) % 2 == 0
     )
@@ -551,11 +542,7 @@ def _z_nonfixed_rank(vector: _Vector) -> tuple[int, bool] | None:
         _composition_count(mass, 2) * _side_nonfixed_count(total - mass)
         for mass in range(margin_key[0])
     )
-    rank = (
-        prefix
-        + margin_key[1] * _side_nonfixed_count(side_mass)
-        + sides[2]
-    )
+    rank = prefix + margin_key[1] * _side_nonfixed_count(side_mass) + sides[2]
     return rank, sides[3]
 
 
@@ -971,9 +958,7 @@ def _rank(edge_pairs: _EdgePairs) -> int | None:
     prefix = sum(_v4_block_count(total, mass) for mass in range(x_mass))
     if parts[1] == parts[2]:
         return _rank_fixed_x_state(parts, y_mass, prefix=prefix)
-    return _rank_moving_x_state(
-        parts, x_mass, y_mass, prefix=prefix
-    )
+    return _rank_moving_x_state(parts, x_mass, y_mass, prefix=prefix)
 
 
 def _assign_pairs(
@@ -1064,8 +1049,7 @@ def _weak_compositions(total: int, parts: int) -> tuple[_Vector, ...]:
 
 def _edge_pairs_from_vector(vector: _Vector) -> _EdgePairs:
     return tuple(
-        (vector[index], vector[index + 1])
-        for index in range(0, 20, 2)
+        (vector[index], vector[index + 1]) for index in range(0, 20, 2)
     )
 
 

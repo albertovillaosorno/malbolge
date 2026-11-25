@@ -48,10 +48,7 @@ _MAXIMUM_MASS = 14
 _SPOKE_COMPONENTS = 8
 _WIDTH_FOURTEEN_COUNT = 34_507_258
 _K4_EDGES = tuple(
-    (left, right)
-    for left in _ACTIVE
-    for right in _ACTIVE
-    if left < right
+    (left, right) for left in _ACTIVE for right in _ACTIVE if left < right
 )
 _K4_EDGE_INDEX = {edge: index for index, edge in enumerate(_K4_EDGES)}
 _S4 = tuple(permutations(_ACTIVE))

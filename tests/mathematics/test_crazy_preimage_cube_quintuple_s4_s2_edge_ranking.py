@@ -100,13 +100,11 @@ def _fixed_blocks(total: int) -> tuple[_Block, ...]:
 @cache
 def _moving_blocks(total: int) -> tuple[_Block, ...]:
     return tuple(
-        sorted(
-            {
-                min(block, _t(block))
-                for block in _blocks(total)
-                if _t(block) != block
-            }
-        )
+        sorted({
+            min(block, _t(block))
+            for block in _blocks(total)
+            if _t(block) != block
+        })
     )
 
 

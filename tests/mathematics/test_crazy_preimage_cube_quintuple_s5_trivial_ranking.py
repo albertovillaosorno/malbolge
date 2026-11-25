@@ -61,9 +61,7 @@ type _EdgePairs = tuple[_Pair, ...]
 type _Permutation = tuple[int, int, int, int, int]
 
 _EDGES = tuple(
-    (left, right)
-    for left in range(_ARITY)
-    for right in range(left + 1, _ARITY)
+    (left, right) for left in range(_ARITY) for right in range(left + 1, _ARITY)
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 

@@ -52,9 +52,7 @@ _WIDTH_FOURTEEN_QUOTIENT_COUNT = 261_450
 _H_ORDER = 2
 _H_COSET_COUNT = 60
 _EDGES = tuple(
-    (left, right)
-    for left in range(_ARITY)
-    for right in range(left + 1, _ARITY)
+    (left, right) for left in range(_ARITY) for right in range(left + 1, _ARITY)
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 _S5 = tuple(permutations(range(_ARITY)))
@@ -159,9 +157,7 @@ def _quotient_count(total: int) -> int:
 def _choose_fixed_mass(total: int, rank: int) -> tuple[int, int]:
     remaining = rank
     for fixed_mass in range(total + 1):
-        block = (fixed_mass + 1) * len(
-            _bundle_multisets(total - fixed_mass)
-        )
+        block = (fixed_mass + 1) * len(_bundle_multisets(total - fixed_mass))
         if remaining >= block:
             remaining -= block
             continue

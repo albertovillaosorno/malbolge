@@ -51,15 +51,11 @@ _WIDTH_FOURTEEN_CLASSES = 6_962_786
 _WIDTH_FOURTEEN_ROOTED_CLASSES = 34_507_258
 _WIDTH_FOURTEEN_TRIVIAL_CLASSES = 6_689_862
 _EDGES = tuple(
-    (left, right)
-    for left in range(_ARITY)
-    for right in range(left + 1, _ARITY)
+    (left, right) for left in range(_ARITY) for right in range(left + 1, _ARITY)
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 _PERMUTATIONS = tuple(permutations(range(_ARITY)))
-_PERMUTATION_INDEX = {
-    order: index for index, order in enumerate(_PERMUTATIONS)
-}
+_PERMUTATION_INDEX = {order: index for index, order in enumerate(_PERMUTATIONS)}
 _IDENTITY = _PERMUTATION_INDEX[tuple(range(_ARITY))]
 _EXPECTED_ORDER_SPECTRUM = {
     1: 6_689_862,
@@ -114,12 +110,10 @@ def _closure_step(
     additions: set[int] = set()
     for left in subgroup:
         for right in generators:
-            additions.update(
-                (
-                    _MULTIPLICATION[left][right],
-                    _MULTIPLICATION[right][left],
-                )
-            )
+            additions.update((
+                _MULTIPLICATION[left][right],
+                _MULTIPLICATION[right][left],
+            ))
     return additions - subgroup
 
 
@@ -396,8 +390,7 @@ def test_s5_rooted_views_equal_automorphism_vertex_orbits() -> None:
         seen: set[_EdgePairs] = set()
         for edge_pairs in _assignments(total):
             representative = min(
-                _permute(edge_pairs, element)
-                for element in range(_S5_ORDER)
+                _permute(edge_pairs, element) for element in range(_S5_ORDER)
             )
             if representative in seen:
                 continue
@@ -416,9 +409,10 @@ def test_s5_mass_fourteen_rooted_view_multiplicity_spectrum() -> None:
     spectrum = _rooted_view_spectrum(_MAXIMUM_MASS)
     assert spectrum == _EXPECTED_ROOTED_VIEW_SPECTRUM
     assert sum(spectrum.values()) == _WIDTH_FOURTEEN_CLASSES
-    assert sum(
-        views * count for views, count in spectrum.items()
-    ) == _WIDTH_FOURTEEN_ROOTED_CLASSES
+    assert (
+        sum(views * count for views, count in spectrum.items())
+        == _WIDTH_FOURTEEN_ROOTED_CLASSES
+    )
     assert spectrum[_ARITY] == _WIDTH_FOURTEEN_TRIVIAL_CLASSES
 
 

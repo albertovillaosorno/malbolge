@@ -45,9 +45,7 @@ _MAXIMUM_MASS = 14
 _SCALAR_COMPONENTS = 20
 _WIDTH_FOURTEEN_COUNT = 68_763_298
 _EDGES = tuple(
-    (left, right)
-    for left in range(5)
-    for right in range(left + 1, 5)
+    (left, right) for left in range(5) for right in range(left + 1, 5)
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 _S3_ORDERS = tuple((*order, 3, 4) for order in permutations(_ACTIVE))
@@ -137,9 +135,7 @@ def _descended_s2_fixed_count(total: int) -> int:
 
 
 def _s3s2_count(total: int) -> int:
-    return (
-        _s3_quotient_count(total) + _descended_s2_fixed_count(total)
-    ) // 2
+    return (_s3_quotient_count(total) + _descended_s2_fixed_count(total)) // 2
 
 
 def _weak_compositions(total: int, parts: int) -> tuple[_Vector, ...]:

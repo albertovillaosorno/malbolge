@@ -45,9 +45,7 @@ _WIDTH_FOURTEEN_COUNT = 205_482_000
 _A = (1, 0, 2, 3, 4)
 _B = (0, 1, 3, 2, 4)
 _EDGES = tuple(
-    (left, right)
-    for left in range(5)
-    for right in range(left + 1, 5)
+    (left, right) for left in range(5) for right in range(left + 1, 5)
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 
@@ -128,8 +126,7 @@ def _second_fixed_first_quotient_count(total: int) -> int:
 
 def _v4_count(total: int) -> int:
     return (
-        _first_quotient_count(total)
-        + _second_fixed_first_quotient_count(total)
+        _first_quotient_count(total) + _second_fixed_first_quotient_count(total)
     ) // 2
 
 
@@ -174,9 +171,7 @@ def test_nested_v4_counts_match_direct_small_orbits() -> None:
             first_orbits[min(vector, av)] = {vector, av}
             final_representatives.add(min(vector, av, bv, _permute(av, b)))
         fixed_first = sum(
-            {
-                _permute(value, b) for value in orbit
-            } == orbit
+            {_permute(value, b) for value in orbit} == orbit
             for orbit in first_orbits.values()
         )
         assert len(first_orbits) == _first_quotient_count(total)
