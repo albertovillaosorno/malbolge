@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Self, TextIO, cast, override
@@ -205,7 +205,7 @@ def _document() -> c_libc.JsonObject:
 
 
 def _run(command: list[str], cwd: Path) -> sp.CompletedProcess[str]:
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         command,
         cwd=cwd,
         check=False,
