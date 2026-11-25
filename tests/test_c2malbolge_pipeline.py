@@ -46,6 +46,26 @@ from typing import cast, final, override
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 
+STUB_ARTIFACT_BYTES = b"stub-artifact"
+NO_CLOBBER_DIAGNOSTIC = b"no-clobber"
+FRONTEND_WALL_LIMIT_DIAGNOSTIC = b"native C frontend wall-time limit exceeded"
+ADAPTER_WALL_LIMIT_DIAGNOSTIC = (
+    b"JSON-to-target adapter wall-time limit exceeded"
+)
+INVALID_WALL_LIMIT_DIAGNOSTIC = b"wall limit"
+FRONTEND_FAILURE_DIAGNOSTIC = b"native C frontend failed"
+INVALID_FRONTEND_JSON_DIAGNOSTIC = b"invalid normalized frontend JSON"
+TRACEBACK_MARKER = b"Traceback"
+SOURCE_CHANGE_DIAGNOSTIC = b"source changed"
+ADAPTER_FAILURE_DIAGNOSTIC = b"JSON-to-target adapter failed"
+MISSING_PUBLICATION_DIAGNOSTIC = b"did not publish"
+EXISTING_OUTPUT_DIAGNOSTIC = b"already exists"
+EXISTING_OUTPUT_BYTES = b"existing"
+PORTABLE_SOURCE_BASENAME = "ordinary-name.c"
+PORTABLE_SOURCE_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789-."
+REGULAR_FILE_DIAGNOSTIC = b"regular file"
+POSIX_HOST = "posix"
+
 STUB = textwrap.dedent("""\
     #!/usr/bin/env python3
     import hashlib
@@ -154,14 +174,12 @@ class CToMalbolgeDriverTests(unittest.TestCase):
         max_wall_seconds: str | None = None,
     ) -> subprocess.CompletedProcess[bytes]:
         environment = os.environ.copy()
-        environment.update(
-            {
-                "COMPILER_STUB_MODE": mode,
-                "COMPILER_STUB_TRACE": str(self.trace),
-                "COMPILER_STUB_LAYOUT": str(self.layout),
-                "COMPILER_STUB_CAPSULE": "1" if capsule else "0",
-            }
-        )
+        environment.update({
+            "COMPILER_STUB_MODE": mode,
+            "COMPILER_STUB_TRACE": str(self.trace),
+            "COMPILER_STUB_LAYOUT": str(self.layout),
+            "COMPILER_STUB_CAPSULE": "1" if capsule else "0",
+        })
         argv = [
             sys.executable,
             "-B",
@@ -186,12 +204,14 @@ class CToMalbolgeDriverTests(unittest.TestCase):
         if max_wall_seconds is not None:
             argv.extend(("--max-wall-seconds", max_wall_seconds))
         argv.append(str(self.source))
-        return subprocess.run(argv, env=environment, capture_output=True, check=False)
+        return subprocess.run(
+            argv, env=environment, capture_output=True, check=False
+        )
 
     def assert_stages(self, expected: bytes) -> None:
-        self.assertEqual(
-            self.trace.read_bytes() if self.trace.exists() else b"", expected
-        )
+        assert (
+            self.trace.read_bytes() if self.trace.exists() else b""
+        ) == expected
 
     def test_success_calls_frontend_then_adapter_with_source_bound_json(self):
         for capsule in (False, True):
@@ -199,115 +219,113 @@ class CToMalbolgeDriverTests(unittest.TestCase):
                 self.target.unlink(missing_ok=True)
                 self.trace.unlink(missing_ok=True)
                 completed = self.run_pipeline(capsule=capsule)
-                self.assertEqual(completed.returncode, 0, completed.stderr)
+                assert completed.returncode == 0, completed.stderr
                 self.assert_stages(b"FA")
-                self.assertEqual(self.target.read_bytes(), b"stub-artifact")
+                assert self.target.read_bytes() == STUB_ARTIFACT_BYTES
 
     def test_finite_wall_budget_preserves_success_and_no_clobber(self):
         completed = self.run_pipeline(max_wall_seconds="30")
-        self.assertEqual(completed.returncode, 0, completed.stderr)
+        assert completed.returncode == 0, completed.stderr
         self.assert_stages(b"FA")
-        self.assertEqual(self.target.read_bytes(), b"stub-artifact")
+        assert self.target.read_bytes() == STUB_ARTIFACT_BYTES
         repeated = self.run_pipeline(max_wall_seconds="30")
-        self.assertNotEqual(repeated.returncode, 0)
-        self.assertIn(b"no-clobber", repeated.stderr)
+        assert repeated.returncode != 0
+        assert NO_CLOBBER_DIAGNOSTIC in repeated.stderr
         self.assert_stages(b"FA")
-        self.assertEqual(self.target.read_bytes(), b"stub-artifact")
+        assert self.target.read_bytes() == STUB_ARTIFACT_BYTES
 
     def test_finite_wall_budget_rejects_hung_frontend_without_adapter(self):
         completed = self.run_pipeline("FRONTEND_HANG", max_wall_seconds="1")
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"native C frontend wall-time limit exceeded", completed.stderr)
+        assert completed.returncode != 0
+        assert FRONTEND_WALL_LIMIT_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"F")
-        self.assertFalse(self.target.exists())
+        assert not self.target.exists()
 
-    @unittest.skipUnless(os.name == "posix", "process groups are POSIX-only")
+    @unittest.skipUnless(os.name == POSIX_HOST, "process groups are POSIX-only")
     def test_child_exit_with_inherited_pipe_still_obeys_budget(self):
-        completed = self.run_pipeline("FRONTEND_INHERITED_PIPE", max_wall_seconds="1")
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"native C frontend wall-time limit exceeded", completed.stderr)
+        completed = self.run_pipeline(
+            "FRONTEND_INHERITED_PIPE", max_wall_seconds="1"
+        )
+        assert completed.returncode != 0
+        assert FRONTEND_WALL_LIMIT_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"F")
-        self.assertFalse(self.target.exists())
+        assert not self.target.exists()
 
     def test_finite_wall_budget_rejects_hung_adapter_without_artifact(self):
         completed = self.run_pipeline("ADAPTER_HANG", max_wall_seconds="1")
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(
-            b"JSON-to-target adapter wall-time limit exceeded", completed.stderr
-        )
+        assert completed.returncode != 0
+        assert ADAPTER_WALL_LIMIT_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"FA")
-        self.assertFalse(self.target.exists())
+        assert not self.target.exists()
 
     def test_one_budget_is_shared_across_both_compiler_stages(self):
         completed = self.run_pipeline("SLOW_BOTH_STAGES", max_wall_seconds="1")
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(
-            b"JSON-to-target adapter wall-time limit exceeded", completed.stderr
-        )
+        assert completed.returncode != 0
+        assert ADAPTER_WALL_LIMIT_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"FA")
-        self.assertFalse(self.target.exists())
+        assert not self.target.exists()
 
     def test_invalid_wall_budget_rejects_before_any_child(self):
         for budget in ("0", "-1", "86401", "nonsense", "1.5"):
             with self.subTest(budget=budget):
                 completed = self.run_pipeline(max_wall_seconds=budget)
-                self.assertNotEqual(completed.returncode, 0)
-                self.assertIn(b"wall limit", completed.stderr)
+                assert completed.returncode != 0
+                assert INVALID_WALL_LIMIT_DIAGNOSTIC in completed.stderr
                 self.assert_stages(b"")
-                self.assertFalse(self.target.exists())
+                assert not self.target.exists()
 
     def test_frontend_failure_never_invokes_adapter(self):
         completed = self.run_pipeline("FRONTEND_FAILURE")
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"native C frontend failed", completed.stderr)
+        assert completed.returncode != 0
+        assert FRONTEND_FAILURE_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"F")
-        self.assertFalse(self.target.exists())
+        assert not self.target.exists()
 
     def test_mismatch_or_corrupted_json_never_invokes_adapter(self):
         for mode in ("WRONG_DIGEST", "WRONG_ID", "DUPLICATE", "OVERSIZE"):
             with self.subTest(mode=mode):
                 self.trace.unlink(missing_ok=True)
                 completed = self.run_pipeline(mode)
-                self.assertNotEqual(completed.returncode, 0)
+                assert completed.returncode != 0
                 self.assert_stages(b"F")
-                self.assertFalse(self.target.exists())
+                assert not self.target.exists()
 
     def test_excessively_nested_frontend_json_fails_with_typed_diagnostic(self):
         completed = self.run_pipeline("EXCESSIVE_NESTING")
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"invalid normalized frontend JSON", completed.stderr)
-        self.assertNotIn(b"Traceback", completed.stderr)
+        assert completed.returncode != 0
+        assert INVALID_FRONTEND_JSON_DIAGNOSTIC in completed.stderr
+        assert TRACEBACK_MARKER not in completed.stderr
         self.assert_stages(b"F")
-        self.assertFalse(self.target.exists())
+        assert not self.target.exists()
 
     def test_source_mutation_during_frontend_rejects_before_publication(self):
         completed = self.run_pipeline("SOURCE_CHANGED")
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"source changed", completed.stderr)
+        assert completed.returncode != 0
+        assert SOURCE_CHANGE_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"F")
-        self.assertFalse(self.target.exists())
+        assert not self.target.exists()
 
     def test_adapter_failure_does_not_claim_publication(self):
         completed = self.run_pipeline("ADAPTER_FAILURE")
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"JSON-to-target adapter failed", completed.stderr)
+        assert completed.returncode != 0
+        assert ADAPTER_FAILURE_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"FA")
-        self.assertFalse(self.target.exists())
+        assert not self.target.exists()
 
     def test_adapter_success_without_artifact_is_not_a_success(self):
         completed = self.run_pipeline("ADAPTER_FALSE_SUCCESS")
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"did not publish", completed.stderr)
+        assert completed.returncode != 0
+        assert MISSING_PUBLICATION_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"FA")
-        self.assertFalse(self.target.exists())
+        assert not self.target.exists()
 
     def test_existing_output_is_not_overwritten_or_compiled(self):
         _ = self.target.write_bytes(b"existing")
         completed = self.run_pipeline()
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"already exists", completed.stderr)
+        assert completed.returncode != 0
+        assert EXISTING_OUTPUT_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"")
-        self.assertEqual(self.target.read_bytes(), b"existing")
+        assert self.target.read_bytes() == EXISTING_OUTPUT_BYTES
 
     def test_repository_default_source_id_accepts_portable_basenames_and_encodes_others(
         self,
@@ -315,22 +333,25 @@ class CToMalbolgeDriverTests(unittest.TestCase):
         # A physical filename is not the logical Clang source identity. The
         # default must stay portable without changing the selected source bytes.
         module = runpy.run_path(str(DRIVER), run_name="malbolge_driver_test")
-        default_source_id = cast(Callable[[str], str], module["default_source_id"])
-        self.assertEqual(default_source_id("folder/ordinary-name.c"), "ordinary-name.c")
-        self.assertEqual(default_source_id("other/ordinary-name.c"), "ordinary-name.c")
+        default_source_id = cast(
+            Callable[[str], str], module["default_source_id"]
+        )
+        assert (
+            default_source_id("folder/ordinary-name.c")
+            == PORTABLE_SOURCE_BASENAME
+        )
+        assert (
+            default_source_id("other/ordinary-name.c")
+            == PORTABLE_SOURCE_BASENAME
+        )
         for basename in ("source with spaces.c", "caf\u00e9.c", "a:b.c"):
             with self.subTest(basename=basename):
-                expected = (
-                    f"source-{hashlib.sha256(os.fsencode(basename)).hexdigest()}.c"
+                expected = f"source-{hashlib.sha256(os.fsencode(basename)).hexdigest()}.c"
+                assert default_source_id(f"folder/{basename}") == expected
+                assert all(
+                    byte in PORTABLE_SOURCE_ID_ALPHABET for byte in expected
                 )
-                self.assertEqual(default_source_id(f"folder/{basename}"), expected)
-                self.assertTrue(
-                    all(
-                        byte in "abcdefghijklmnopqrstuvwxyz0123456789-."
-                        for byte in expected
-                    )
-                )
-                self.assertEqual(default_source_id(f"other/{basename}"), expected)
+                assert default_source_id(f"other/{basename}") == expected
 
     def test_invalid_portable_source_id_prevents_all_stages(self):
         for source_id in (
@@ -347,9 +368,9 @@ class CToMalbolgeDriverTests(unittest.TestCase):
             with self.subTest(source_id=source_id):
                 self.trace.unlink(missing_ok=True)
                 completed = self.run_pipeline(source_id=source_id)
-                self.assertNotEqual(completed.returncode, 0)
+                assert completed.returncode != 0
                 self.assert_stages(b"")
-                self.assertFalse(self.target.exists())
+                assert not self.target.exists()
 
     @unittest.skipUnless(
         hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"), "POSIX only"
@@ -358,8 +379,8 @@ class CToMalbolgeDriverTests(unittest.TestCase):
         self.source.unlink()
         os.mkfifo(self.source)
         completed = self.run_pipeline()
-        self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"regular file", completed.stderr)
+        assert completed.returncode != 0
+        assert REGULAR_FILE_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"")
 
 
