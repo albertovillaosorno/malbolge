@@ -76,10 +76,7 @@ _EXPECTED_COUNTS = {
     14: 113_906_741_533,
 }
 _K4_EDGES = tuple(
-    (left, right)
-    for left in _ACTIVE
-    for right in _ACTIVE
-    if left < right
+    (left, right) for left in _ACTIVE for right in _ACTIVE if left < right
 )
 _K4_EDGE_INDEX = {edge: index for index, edge in enumerate(_K4_EDGES)}
 _S4 = tuple(permutations(_ACTIVE))
@@ -236,9 +233,8 @@ def _rank_unequal_singletons(
         second_rank = _filtered_rank(second_rank, repeated_rank)
         second_count -= 1
     return (
-        (repeated_rank * first_count + first_rank) * second_count
-        + second_rank
-    )
+        repeated_rank * first_count + first_rank
+    ) * second_count + second_rank
 
 
 def _rank_equal_singletons(
@@ -321,9 +317,7 @@ def _bundle_rank_data(
     if partition != _SECOND_PARTITION:
         return None
     repeated_key = next(
-        key
-        for key, count in multiplicities.items()
-        if count == _REPEAT_COUNT
+        key for key, count in multiplicities.items() if count == _REPEAT_COUNT
     )
     singleton_keys = tuple(
         sorted(
@@ -402,13 +396,11 @@ def _fixed_blocks(total: int) -> tuple[_Block, ...]:
 @cache
 def _moving_blocks(total: int) -> tuple[_Block, ...]:
     return tuple(
-        sorted(
-            {
-                min(block, _swap_block(block))
-                for block in _blocks(total)
-                if _swap_block(block) != block
-            }
-        )
+        sorted({
+            min(block, _swap_block(block))
+            for block in _blocks(total)
+            if _swap_block(block) != block
+        })
     )
 
 
@@ -493,9 +485,7 @@ def _diagonal_unrank(
 
 
 def _moving_pair_count(total: int) -> int:
-    return sum(
-        _diagonal_count(left, total - left) for left in range(total + 1)
-    )
+    return sum(_diagonal_count(left, total - left) for left in range(total + 1))
 
 
 def _moving_pair_rank(left: _Block, right: _Block) -> int:
@@ -523,9 +513,7 @@ def _flatten_edges(
     selected: tuple[tuple[int, int], ...],
 ) -> _Vector:
     return tuple(
-        value
-        for edge in selected
-        for value in edges[_K4_EDGE_INDEX[edge]]
+        value for edge in selected for value in edges[_K4_EDGE_INDEX[edge]]
     )
 
 
@@ -621,17 +609,14 @@ def _as_edges(values: tuple[_Edge, ...]) -> _Edges:
 
 def _bundle_order(bundles: _Bundles) -> tuple[int, int, int, int] | None:
     keyed = tuple(
-        (_bundle_key(bundle), index)
-        for index, bundle in enumerate(bundles)
+        (_bundle_key(bundle), index) for index, bundle in enumerate(bundles)
     )
     multiplicities = Counter(key for key, _ in keyed)
     partition = tuple(sorted(multiplicities.values(), reverse=True))
     if partition != _SECOND_PARTITION:
         return None
     repeated = next(
-        key
-        for key, count in multiplicities.items()
-        if count == _REPEAT_COUNT
+        key for key, count in multiplicities.items() if count == _REPEAT_COUNT
     )
     repeated_indices = tuple(
         sorted(index for key, index in keyed if key == repeated)
@@ -858,8 +843,7 @@ def _state_rank_data(
     vertex_mass = sum(sum(pair) for pair in vertices)
     residual_mass = total - vertex_mass
     valid_mass = (
-        vertex_mass <= total
-        and _residual_mass(residual) == residual_mass
+        vertex_mass <= total and _residual_mass(residual) == residual_mass
     )
     result: tuple[int, int, int, int] | None = None
     if valid_mass:

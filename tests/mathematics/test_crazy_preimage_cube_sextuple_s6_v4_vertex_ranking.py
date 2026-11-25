@@ -732,9 +732,7 @@ def _y_equal_unrank(total: int, rank: int) -> tuple[_Vector, _Vector]:
     if rank < fixed_block:
         result = _unrank_y_equal_fixed(total, rank, fixed)
     elif rank < fixed_block + mixed_block:
-        result = _unrank_y_equal_mixed(
-            total, rank - fixed_block, moving
-        )
+        result = _unrank_y_equal_mixed(total, rank - fixed_block, moving)
     else:
         result = _unrank_y_equal_moving(
             total, rank - fixed_block - mixed_block, moving
@@ -887,8 +885,7 @@ def _residual_unrank(total: int, rank: int) -> _ResidualParts | None:
 
 def _permuted_symbol(symbol: int, order: _Permutation) -> int:
     bits = tuple(
-        (symbol >> (_ARITY - endpoint - 1)) & 1
-        for endpoint in range(_ARITY)
+        (symbol >> (_ARITY - endpoint - 1)) & 1 for endpoint in range(_ARITY)
     )
     result = 0
     for source in order:
@@ -896,8 +893,9 @@ def _permuted_symbol(symbol: int, order: _Permutation) -> int:
     return result
 
 
-def _a_fixed_layout(
-) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
+def _a_fixed_layout() -> tuple[
+    tuple[int, ...], tuple[int, ...], tuple[int, ...]
+]:
     a_fixed = tuple(
         label
         for label in _RESIDUAL_LABELS
@@ -952,9 +950,10 @@ def _z_pair_layout(
             seen.add(index)
         else:
             left.append((first, second))
-            right.append(
-                (_permuted_symbol(first, _B), _permuted_symbol(second, _B))
-            )
+            right.append((
+                _permuted_symbol(first, _B),
+                _permuted_symbol(second, _B),
+            ))
             seen.update((index, other_index))
     return tuple(fixed), tuple(left), tuple(right)
 
@@ -980,9 +979,7 @@ def _extract_residual(vector: _Vector) -> _ResidualParts | None:
     valid_length = len(vector) == _RESIDUAL_COMPONENTS
     if not valid_length or any(value < 0 for value in vector):
         return None
-    values = {
-        label: vector[_LABEL_INDEX[label]] for label in _RESIDUAL_LABELS
-    }
+    values = {label: vector[_LABEL_INDEX[label]] for label in _RESIDUAL_LABELS}
     return (
         tuple(values[label] for label in _X_LABELS),
         tuple(values[label] for label in _Z0_LABELS),

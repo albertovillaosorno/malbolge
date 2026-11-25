@@ -69,10 +69,7 @@ _EXPECTED_COUNTS = (
 )
 _ACTIVE = (0, 1, 2, 3)
 _K4_EDGES = tuple(
-    (left, right)
-    for left in _ACTIVE
-    for right in _ACTIVE
-    if left < right
+    (left, right) for left in _ACTIVE for right in _ACTIVE if left < right
 )
 _K4_EDGE_INDEX = {edge: index for index, edge in enumerate(_K4_EDGES)}
 _S4 = tuple(permutations(_ACTIVE))

@@ -66,10 +66,7 @@ _SECOND_PARTITIONS = {
     (4,),
 }
 _K4_EDGES = tuple(
-    (left, right)
-    for left in _ACTIVE
-    for right in _ACTIVE
-    if left < right
+    (left, right) for left in _ACTIVE for right in _ACTIVE if left < right
 )
 _K4_EDGE_INDEX = {edge: index for index, edge in enumerate(_K4_EDGES)}
 
@@ -101,8 +98,7 @@ _PAIR_VALUES = tuple(
 
 def _permuted_symbol(symbol: int, order: _Permutation) -> int:
     bits = tuple(
-        (symbol >> (_ARITY - endpoint - 1)) & 1
-        for endpoint in range(_ARITY)
+        (symbol >> (_ARITY - endpoint - 1)) & 1 for endpoint in range(_ARITY)
     )
     result = 0
     for source in order:
@@ -123,8 +119,7 @@ def _s4_orbits() -> tuple[tuple[int, ...], ...]:
 
 def _active_bits(label: int) -> tuple[int, int, int, int]:
     values = tuple(
-        (label >> (_ARITY - endpoint - 1)) & 1
-        for endpoint in _ACTIVE
+        (label >> (_ARITY - endpoint - 1)) & 1 for endpoint in _ACTIVE
     )
     first, second, third, fourth = values
     return first, second, third, fourth
@@ -145,8 +140,7 @@ def _active_edge(label: int) -> tuple[int, int]:
     return left, right
 
 
-def _label_geometry(
-) -> tuple[
+def _label_geometry() -> tuple[
     tuple[int, ...],
     tuple[tuple[int, int, int, int], ...],
     tuple[tuple[int, ...], ...],
@@ -344,9 +338,7 @@ def _advance_states(
             valid_slots = new_slots <= _VERTEX_BUNDLE_COUNT
             if not valid_slots or new_total > _MAXIMUM_MASS:
                 continue
-            merged = tuple(
-                sorted(partition + added_partition, reverse=True)
-            )
+            merged = tuple(sorted(partition + added_partition, reverse=True))
             result[new_slots, new_total, merged] += base * ways
     return dict(result)
 

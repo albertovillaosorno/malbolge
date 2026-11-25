@@ -66,10 +66,7 @@ _EXPECTED_COUNTS = {
     14: 167_523_430_983,
 }
 _K4_EDGES = tuple(
-    (left, right)
-    for left in _ACTIVE
-    for right in _ACTIVE
-    if left < right
+    (left, right) for left in _ACTIVE for right in _ACTIVE if left < right
 )
 _K4_EDGE_INDEX = {edge: index for index, edge in enumerate(_K4_EDGES)}
 _S4 = tuple(permutations(_ACTIVE))
@@ -596,8 +593,7 @@ def _state_rank_data(
     vertex_rank = _vertex_rank(vertices, vertex_mass)
     residual_rank = _residual_rank(residual)
     valid_mass = (
-        vertex_mass <= total
-        and _residual_mass(residual) == residual_mass
+        vertex_mass <= total and _residual_mass(residual) == residual_mass
     )
     if not valid_mass or vertex_rank is None or residual_rank is None:
         return None
@@ -645,17 +641,15 @@ def _weak_compositions(total: int, parts: int) -> tuple[_Vector, ...]:
 
 def _vector_to_residual(vector: _Vector) -> _Residual:
     expected = (
-        _FIXED_COMPONENTS
-        + _ACTIVE_COUNT * _VERTEX_COMPONENTS
-        + _EDGE_SCALARS
+        _FIXED_COMPONENTS + _ACTIVE_COUNT * _VERTEX_COMPONENTS + _EDGE_SCALARS
     )
     assert len(vector) == expected
     cursor = _FIXED_COMPONENTS
     fixed = vector[:cursor]
     bundles = tuple(
         vector[
-            cursor + index * _VERTEX_COMPONENTS :
-            cursor + (index + 1) * _VERTEX_COMPONENTS
+            cursor + index * _VERTEX_COMPONENTS : cursor
+            + (index + 1) * _VERTEX_COMPONENTS
         ]
         for index in range(_ACTIVE_COUNT)
     )
@@ -679,11 +673,7 @@ def _permute_residual(state: _Residual, order: tuple[int, ...]) -> _Residual:
     )
     permuted_edges = _as_edges(
         tuple(
-            edges[
-                _K4_EDGE_INDEX[
-                    _ordered_edge(inverse[left], inverse[right])
-                ]
-            ]
+            edges[_K4_EDGE_INDEX[_ordered_edge(inverse[left], inverse[right])]]
             for left, right in _K4_EDGES
         )
     )

@@ -56,10 +56,7 @@ _EDGE_COMPONENTS = 4
 _PAIR_COMPONENTS = 2
 _WIDTH_FOURTEEN_COUNT = 255_543_816
 _EDGES = tuple(
-    (left, right)
-    for left in _ACTIVE
-    for right in _ACTIVE
-    if left < right
+    (left, right) for left in _ACTIVE for right in _ACTIVE if left < right
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 _OPPOSITE = (
@@ -138,8 +135,14 @@ def _fixed_representatives(total: int) -> tuple[_Block, ...]:
     half = total // 2
     return tuple(
         (
-            value[0], value[1], value[2], value[3],
-            value[0], value[1], value[2], value[3],
+            value[0],
+            value[1],
+            value[2],
+            value[3],
+            value[0],
+            value[1],
+            value[2],
+            value[3],
         )
         for value in _weak_compositions(half, _EDGE_COMPONENTS)
     )
@@ -150,8 +153,14 @@ def _moving_representatives(total: int) -> tuple[_Block, ...]:
     representatives: set[_Block] = set()
     for vector in _weak_compositions(total, _BLOCK_COMPONENTS):
         block = (
-            vector[0], vector[1], vector[2], vector[3],
-            vector[4], vector[5], vector[6], vector[7],
+            vector[0],
+            vector[1],
+            vector[2],
+            vector[3],
+            vector[4],
+            vector[5],
+            vector[6],
+            vector[7],
         )
         if _t(block) != block:
             representatives.add(min(block, _t(block)))
@@ -221,12 +230,16 @@ def _multiset_count(populations: tuple[int, int, int]) -> int:
 
 def _block_counts(masses: tuple[int, int, int]) -> tuple[int, int]:
     first, second, third = masses
-    base = _multiset_count(
-        (_orbit_count(first), _orbit_count(second), _orbit_count(third))
-    )
-    moving = _multiset_count(
-        (_moving_count(first), _moving_count(second), _moving_count(third))
-    )
+    base = _multiset_count((
+        _orbit_count(first),
+        _orbit_count(second),
+        _orbit_count(third),
+    ))
+    moving = _multiset_count((
+        _moving_count(first),
+        _moving_count(second),
+        _moving_count(third),
+    ))
     return base, moving
 
 
@@ -309,12 +322,16 @@ def _blocks_from_edges(edge_pairs: _EdgePairs) -> _Blocks:
         left = edge_pairs[_EDGE_INDEX[left_edge]]
         right = edge_pairs[_EDGE_INDEX[right_edge]]
         values = (*left, *right)
-        blocks.append(
-            (
-                values[0], values[1], values[2], values[3],
-                values[4], values[5], values[6], values[7],
-            )
-        )
+        blocks.append((
+            values[0],
+            values[1],
+            values[2],
+            values[3],
+            values[4],
+            values[5],
+            values[6],
+            values[7],
+        ))
     return blocks[0], blocks[1], blocks[2]
 
 

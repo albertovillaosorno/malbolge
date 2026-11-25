@@ -200,9 +200,7 @@ def _bundle_states(total: int) -> tuple[_BundleState, ...]:
         )
         for left, right in combinations(singles, 2):
             contribution = (
-                _REPEAT_COUNT * sum(repeated)
-                + sum(left)
-                + sum(right)
+                _REPEAT_COUNT * sum(repeated) + sum(left) + sum(right)
             )
             if contribution == total:
                 ordered = tuple(sorted((left, right), key=_bundle_key))
@@ -516,8 +514,7 @@ def _residual_block_count(masses: tuple[int, int, int]) -> int:
 @cache
 def _residual_count(total: int) -> int:
     return sum(
-        _residual_block_count(masses)
-        for masses in _residual_blocks(total)
+        _residual_block_count(masses) for masses in _residual_blocks(total)
     )
 
 
@@ -532,9 +529,7 @@ def _residual_rank(
     if fixed_rank is None or bundle_rank is None or edge_rank is None:
         return None
     bundle_mass = (
-        _REPEAT_COUNT * sum(bundles[0])
-        + sum(bundles[1])
-        + sum(bundles[2])
+        _REPEAT_COUNT * sum(bundles[0]) + sum(bundles[1]) + sum(bundles[2])
     )
     edge_mass = sum(edges[0]) + sum(sum(block) for block in edges[1])
     masses = sum(fixed), bundle_mass, edge_mass
@@ -622,8 +617,7 @@ def _rank(total: int, state: _State) -> int | None:
     vertex_mass, vertex_rank, residual_rank = data
     residual_mass = total - vertex_mass
     prefix = sum(
-        len(_vertices_of_mass(candidate))
-        * _residual_count(total - candidate)
+        len(_vertices_of_mass(candidate)) * _residual_count(total - candidate)
         for candidate in range(vertex_mass)
     )
     return prefix + vertex_rank * _residual_count(residual_mass) + residual_rank

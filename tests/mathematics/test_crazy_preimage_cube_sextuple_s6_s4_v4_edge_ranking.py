@@ -112,13 +112,7 @@ def _fixed_rows(total: int) -> tuple[_Row, ...]:
 @cache
 def _moving_rows(total: int) -> tuple[_Row, ...]:
     return tuple(
-        sorted(
-            {
-                min(row, _t(row))
-                for row in _rows(total)
-                if _t(row) != row
-            }
-        )
+        sorted({min(row, _t(row)) for row in _rows(total) if _t(row) != row})
     )
 
 
@@ -220,14 +214,16 @@ def _diagonal_unrank(
     fixed_block = _fixed_count(left_mass) * _orbit_count(right_mass)
     if rank < fixed_block:
         left_rank, right_rank = divmod(rank, _orbit_count(right_mass))
-        result = _fixed_rows(left_mass)[left_rank], _orbit_unrank(
-            right_mass, right_rank
+        result = (
+            _fixed_rows(left_mass)[left_rank],
+            _orbit_unrank(right_mass, right_rank),
         )
     else:
         remaining = rank - fixed_block
         left_rank, right_rank = divmod(remaining, _raw_count(right_mass))
-        result = _moving_rows(left_mass)[left_rank], _raw_unrank(
-            right_mass, right_rank
+        result = (
+            _moving_rows(left_mass)[left_rank],
+            _raw_unrank(right_mass, right_rank),
         )
     return result
 
@@ -264,9 +260,11 @@ def _equal_rank_moving(left: _Row, right: _Row, total: int) -> int:
             left_canonical, right_canonical = right_canonical, left_canonical
         parity = int((left != left_canonical) ^ (right != right_canonical))
         prefix = 2 * len(moving)
-        result = prefix + 2 * _strict_pair_rank(
-            left_orbit, right_orbit, len(moving)
-        ) + parity
+        result = (
+            prefix
+            + 2 * _strict_pair_rank(left_orbit, right_orbit, len(moving))
+            + parity
+        )
     return result
 
 
@@ -283,12 +281,10 @@ def _equal_rank(left: _Row, right: _Row) -> int:
     elif left_fixed or right_fixed:
         fixed_row = left if left_fixed else right
         moving_row = right if left_fixed else left
-        result = fixed_block + _equal_rank_mixed(
-            fixed_row, moving_row, total
-        )
+        result = fixed_block + _equal_rank_mixed(fixed_row, moving_row, total)
     else:
-        result = fixed_block + mixed_block + _equal_rank_moving(
-            left, right, total
+        result = (
+            fixed_block + mixed_block + _equal_rank_moving(left, right, total)
         )
     return result
 
@@ -329,9 +325,7 @@ def _equal_unrank(total: int, rank: int) -> tuple[_Row, _Row]:
         fixed_rank, moving_rank = divmod(rank - fixed_block, len(moving))
         result = fixed[fixed_rank], moving[moving_rank]
     else:
-        result = _equal_unrank_moving(
-            total, rank - fixed_block - mixed_block
-        )
+        result = _equal_unrank_moving(total, rank - fixed_block - mixed_block)
     return result
 
 
@@ -388,9 +382,7 @@ def _flatten(
     edges: tuple[tuple[int, int], ...],
 ) -> _Row:
     values = tuple(
-        value
-        for edge in edges
-        for value in edge_pairs[_EDGE_INDEX[edge]]
+        value for edge in edges for value in edge_pairs[_EDGE_INDEX[edge]]
     )
     assert len(values) == _COMPONENTS
     a, b, c, d, e, f, g, h = values

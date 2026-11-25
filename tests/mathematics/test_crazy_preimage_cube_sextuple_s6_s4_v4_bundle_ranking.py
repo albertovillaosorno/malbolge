@@ -433,12 +433,23 @@ def _unrank(total: int, rank: int) -> _State | None:
 def test_s6_s4_v4_bundle_pair_counts_match_nested_factorization() -> None:
     """Strict bundle-pair counts reproduce the reviewed histogram."""
     expected = (
-        0, 0, 6, 0, 36, 0, 182, 0,
-        672, 0, 2_184, 0, 6_160, 0, 15_912,
+        0,
+        0,
+        6,
+        0,
+        36,
+        0,
+        182,
+        0,
+        672,
+        0,
+        2_184,
+        0,
+        6_160,
+        0,
+        15_912,
     )
-    observed = tuple(
-        _bundle_count(mass) for mass in range(_MAXIMUM_MASS + 1)
-    )
+    observed = tuple(_bundle_count(mass) for mass in range(_MAXIMUM_MASS + 1))
     assert observed == expected
     assert _edge_count(_MAXIMUM_MASS) == _WIDTH_FOURTEEN_EDGE_COUNT
 

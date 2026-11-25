@@ -71,10 +71,7 @@ _EXPECTED_COUNTS = {
     14: 17_436_163_856,
 }
 _K4_EDGES = tuple(
-    (left, right)
-    for left in _ACTIVE
-    for right in _ACTIVE
-    if left < right
+    (left, right) for left in _ACTIVE for right in _ACTIVE if left < right
 )
 _K4_EDGE_INDEX = {edge: index for index, edge in enumerate(_K4_EDGES)}
 _S4 = tuple(permutations(_ACTIVE))
@@ -232,14 +229,10 @@ def _bundle_rank_data(
     if partition != _SECOND_PARTITION:
         return None
     repeated = next(
-        key
-        for key, count in multiplicities.items()
-        if count == _REPEAT_COUNT
+        key for key, count in multiplicities.items() if count == _REPEAT_COUNT
     )
     single = next(
-        key
-        for key, count in multiplicities.items()
-        if count == _SINGLE_COUNT
+        key for key, count in multiplicities.items() if count == _SINGLE_COUNT
     )
     return (repeated[0], single[0]), (repeated[1], single[1])
 
@@ -520,17 +513,14 @@ def _ordered_edge(left: int, right: int) -> tuple[int, int]:
 
 def _bundle_order(bundles: _Bundles) -> tuple[int, int, int, int] | None:
     keyed = tuple(
-        (_bundle_key(bundle), index)
-        for index, bundle in enumerate(bundles)
+        (_bundle_key(bundle), index) for index, bundle in enumerate(bundles)
     )
     multiplicities = Counter(key for key, _ in keyed)
     partition = tuple(sorted(multiplicities.values(), reverse=True))
     if partition != _SECOND_PARTITION:
         return None
     repeated = next(
-        key
-        for key, count in multiplicities.items()
-        if count == _REPEAT_COUNT
+        key for key, count in multiplicities.items() if count == _REPEAT_COUNT
     )
     repeated_indices = tuple(
         sorted(index for key, index in keyed if key == repeated)
@@ -753,8 +743,7 @@ def _state_rank_data(
     vertex_mass = sum(sum(pair) for pair in vertices)
     residual_mass = total - vertex_mass
     valid_mass = (
-        vertex_mass <= total
-        and _residual_mass(residual) == residual_mass
+        vertex_mass <= total and _residual_mass(residual) == residual_mass
     )
     result: tuple[int, int, int, int] | None = None
     if valid_mass:
