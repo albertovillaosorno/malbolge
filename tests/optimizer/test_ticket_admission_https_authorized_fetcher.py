@@ -35,9 +35,6 @@
 
 """Explicit Authorization-injecting HTTPS bundle fetcher tests."""
 
-
-# ruff: file-ignore[undocumented-public-function,too-many-positional-arguments]
-
 from __future__ import annotations
 
 from dataclasses import replace

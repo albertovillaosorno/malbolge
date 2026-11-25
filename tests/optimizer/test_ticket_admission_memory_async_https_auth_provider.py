@@ -34,9 +34,6 @@
 
 """Inline async adapter tests for the bounded memory auth provider."""
 
-# ruff: file-ignore[undocumented-public-function]
-
-
 from __future__ import annotations
 
 import asyncio
@@ -128,7 +125,7 @@ TWO_ENTRIES = 2
 ONE_ENTRY = 1
 
 
-def _entry(  # ruff: ignore[too-many-arguments]
+def _entry(
     *,
     authorization_value: str = AUTHORIZATION_A,
     bundle_fingerprint: str = FINGERPRINT_A,
@@ -179,7 +176,7 @@ def _adapter(
     return _build_adapter(_memory_provider(entries=entries))
 
 
-def _auth_request(  # ruff: ignore[too-many-arguments]
+def _auth_request(
     *,
     authorization_provider_id: str = AUTH_PROVIDER_ID,
     bundle_fingerprint: str = FINGERPRINT_A,

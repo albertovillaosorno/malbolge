@@ -35,7 +35,7 @@
 """Python target-profile requirement and capability-preflight regressions."""
 
 # jig-ignore-next-line: indivisible reviewed identifier
-# ruff: file-ignore[magic-value-comparison, pytest-raises-too-broad, undocumented-public-function]
+# ruff: file-ignore[pytest-raises-too-broad]
 
 from __future__ import annotations
 
@@ -86,7 +86,9 @@ def _requirement(
     required_memory_words: int | None = None,
 ) -> requirements.ProfileRequirement:
     memory_words = (
-        CURRENT_WORDS if required_memory_words is None else required_memory_words
+        CURRENT_WORDS
+        if required_memory_words is None
+        else required_memory_words
     )
     return requirements.build_profile_requirement(
         _document(),
@@ -253,7 +255,8 @@ def test_historical_capacity_diagnostic_matches_rust_byte_for_byte() -> None:
 
     error = caught.value
     assert (
-        error.kind is requirements.ProfileRequirementErrorKind.PROFILE_CAPACITY_EXCEEDED
+        error.kind
+        is requirements.ProfileRequirementErrorKind.PROFILE_CAPACITY_EXCEEDED
     )
     assert error.code == "MALBOLGE-PROFILE-002"
     assert error.missing_dimensions == ()
@@ -454,7 +457,9 @@ def test_oversized_decimal_requirement_is_a_typed_input_error(
             )
 
 
-def test_largest_renderable_decimal_requirement_preserves_exact_diagnostic() -> None:
+def test_largest_renderable_decimal_requirement_preserves_exact_diagnostic() -> (
+    None
+):
     """Host digit guard cannot truncate an otherwise renderable demand."""
     limit = sys.get_int_max_str_digits()
     if limit == 0:
@@ -490,7 +495,9 @@ def test_oversized_decimal_runtime_capacity_is_a_typed_input_error(
             _ = requirements.build_runtime_capability(
                 capability_id="runtime.test",
                 features=runtime.features,
-                max_memory_words=oversized if field == "max_memory_words" else 1,
+                max_memory_words=oversized
+                if field == "max_memory_words"
+                else 1,
                 max_word_trits=oversized if field == "max_word_trits" else 1,
             )
         else:
@@ -624,7 +631,9 @@ def test_preflight_rejects_foreign_runtime_type() -> None:
         )
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 @pytest.mark.parametrize("entrypoint", ["preflight", "direct_error"])
 def test_canonical_authority_host_loader_faults_are_typed(
     monkeypatch: pytest.MonkeyPatch,

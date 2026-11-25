@@ -34,9 +34,6 @@
 
 """Bounded caller-owned memory HTTPS Authorization provider tests."""
 
-# ruff: file-ignore[too-many-arguments,undocumented-public-function]
-
-
 from __future__ import annotations
 
 from dataclasses import replace
