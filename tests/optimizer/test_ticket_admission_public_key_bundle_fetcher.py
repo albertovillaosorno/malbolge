@@ -34,7 +34,7 @@
 
 """Explicit transport-neutral detached public-key bundle fetch tests."""
 
-# ruff: file-ignore[line-too-long,undocumented-public-function]
+# ruff: file-ignore[line-too-long]
 
 from __future__ import annotations
 
@@ -135,7 +135,7 @@ def _fingerprint(public_key: bytes) -> str:
     return ticket_admission_telemetry_lineage_public_key_fingerprint(public_key)
 
 
-def _entry(  # ruff: ignore[too-many-arguments]
+def _entry(
     *,
     algorithm_id: str = OLD_ALGORITHM_ID,
     public_key: bytes = OLD_PUBLIC_KEY,
@@ -196,7 +196,7 @@ def _payload(
     return _encode_bundle(_bundle(entries=entries, provider_id=provider_id))
 
 
-def _request(  # ruff: ignore[too-many-arguments]
+def _request(
     *,
     expected_bundle: bundle.TicketAdmissionTelemetryLineagePublicKeyBundle
     | None = None,

@@ -34,7 +34,6 @@
 
 from __future__ import annotations
 
-# ruff: file-ignore[private-member-access]
 # pyright: reportPrivateUsage=false
 import ctypes
 from typing import TYPE_CHECKING

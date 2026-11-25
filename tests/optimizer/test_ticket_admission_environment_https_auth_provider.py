@@ -35,7 +35,7 @@
 
 """Explicit bounded environment HTTPS Authorization provider tests."""
 
-# ruff: file-ignore[line-too-long,undocumented-public-function]
+# ruff: file-ignore[line-too-long]
 
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ HIDDEN_DETAIL = "hidden"
 INVALID_VARIABLE_NAME = "lowercase"
 
 
-def _entry_a(  # ruff: ignore[too-many-arguments]
+def _entry_a(
     *,
     bundle_fingerprint: str = FINGERPRINT_A,
     environment_variable_name: str = VARIABLE_A,
@@ -179,7 +179,7 @@ def _service(
     )
 
 
-def _request(  # ruff: ignore[too-many-arguments]
+def _request(
     *,
     authorization_provider_id: str = AUTH_PROVIDER_ID,
     bundle_fingerprint: str = FINGERPRINT_A,

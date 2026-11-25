@@ -36,7 +36,6 @@
 
 """Caller-offloaded async authorized HTTPS bundle-fetcher tests."""
 
-# ruff: file-ignore[undocumented-public-function]
 
 from __future__ import annotations
 
@@ -310,7 +309,7 @@ def _payload() -> bytes:
     return _encode_bundle(_bundle())
 
 
-def _request(  # ruff: ignore[too-many-arguments]
+def _request(
     *,
     bundle_fingerprint: str | None = None,
     max_bytes: int | None = None,

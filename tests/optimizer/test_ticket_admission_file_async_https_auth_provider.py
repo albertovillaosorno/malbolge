@@ -35,7 +35,7 @@
 
 """Caller-offloaded async file Authorization adapter tests."""
 
-# ruff: file-ignore[line-too-long,undocumented-public-function]
+# ruff: file-ignore[line-too-long]
 
 from __future__ import annotations
 
@@ -258,7 +258,7 @@ def _adapter(
     )
 
 
-def _request(  # ruff: ignore[too-many-arguments]
+def _request(
     *,
     authorization_provider_id: str = AUTH_PROVIDER_ID,
     bundle_fingerprint: str = FINGERPRINT_A,

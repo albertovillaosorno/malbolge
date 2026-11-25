@@ -35,7 +35,6 @@
 
 """Concrete synchronous HTTPS detached public-key bundle fetch tests."""
 
-# ruff: file-ignore[undocumented-public-function]
 
 from __future__ import annotations
 
@@ -299,7 +298,7 @@ def _request(
     )
 
 
-def _response(  # ruff: ignore[too-many-arguments]
+def _response(
     *,
     status: int = HTTP_OK,
     content_type: str | None = "application/json",

@@ -36,7 +36,6 @@
 
 """Explicit synchronous HTTPS Authorization credential-provider tests."""
 
-# ruff: file-ignore[undocumented-public-function]
 
 from __future__ import annotations
 
@@ -167,7 +166,7 @@ def _provider(value: str = AUTHORIZATION_VALUE) -> _Provider:
     return _Provider(_resolved(value))
 
 
-def _resolve_value(  # ruff: ignore[too-many-arguments]
+def _resolve_value(
     provider: auth.TicketAdmissionTelemetryLineageHttpsAuthorizationProvider,
     *,
     fetcher: HttpsFetcher | None = None,

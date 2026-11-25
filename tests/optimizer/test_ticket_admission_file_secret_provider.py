@@ -36,7 +36,7 @@
 
 """Explicit bounded read-only file-secret provider tests."""
 
-# ruff: file-ignore[line-too-long,undocumented-public-function]
+# ruff: file-ignore[line-too-long]
 
 from __future__ import annotations
 
@@ -149,7 +149,7 @@ def _manifest_fingerprint() -> str:
     )
 
 
-def _entry(  # ruff: ignore[too-many-arguments]
+def _entry(
     secret_path: Path,
     *,
     first_capture_sequence_id: int = GENESIS_SEQUENCE_ID,
@@ -190,7 +190,7 @@ def _write_secrets(tmp_path: Path) -> None:
     _ = (tmp_path / "new.secret").write_bytes(NEW_SECRET)
 
 
-def _service(  # ruff: ignore[too-many-arguments]
+def _service(
     tmp_path: Path,
     *,
     entries: tuple[FileEntry, ...] | None = None,
@@ -209,7 +209,7 @@ def _service(  # ruff: ignore[too-many-arguments]
     )
 
 
-def _request(  # ruff: ignore[too-many-arguments]
+def _request(
     *,
     first_capture_sequence_id: int = GENESIS_SEQUENCE_ID,
     key_id: str = OLD_KEY_ID,

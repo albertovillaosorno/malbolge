@@ -35,7 +35,6 @@
 
 """Bounded caller-owned memory lineage secret-provider tests."""
 
-# ruff: file-ignore[undocumented-public-function]
 
 from __future__ import annotations
 
@@ -108,7 +107,7 @@ DEFAULT_MAX_ENTRIES = 256
 MAX_ENTRIES = 4096
 
 
-def _entry(  # ruff: ignore[too-many-arguments]
+def _entry(
     *,
     first_capture_sequence_id: int = GENESIS_SEQUENCE_ID,
     key_id: str = OLD_KEY_ID,
@@ -178,7 +177,7 @@ def _service(
     )
 
 
-def _request(  # ruff: ignore[too-many-arguments]
+def _request(
     *,
     first_capture_sequence_id: int = GENESIS_SEQUENCE_ID,
     key_id: str = OLD_KEY_ID,

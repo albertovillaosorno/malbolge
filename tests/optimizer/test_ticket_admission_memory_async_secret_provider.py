@@ -35,7 +35,6 @@
 
 """Inline async adapter tests for bounded memory lineage secrets."""
 
-# ruff: file-ignore[undocumented-public-function]
 
 from __future__ import annotations
 
@@ -143,7 +142,7 @@ def _manifest() -> TicketAdmissionTelemetryLineageTrustManifest:
     ))
 
 
-def _entry(  # ruff: ignore[too-many-arguments]
+def _entry(
     *,
     first_capture_sequence_id: int = GENESIS_SEQUENCE_ID,
     key_id: str = OLD_KEY_ID,
@@ -198,7 +197,7 @@ def _adapter(
     return _build_adapter(_memory_provider(entries=entries))
 
 
-def _request(  # ruff: ignore[too-many-arguments]
+def _request(
     *,
     first_capture_sequence_id: int = GENESIS_SEQUENCE_ID,
     key_id: str = OLD_KEY_ID,

@@ -42,7 +42,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from typing import BinaryIO
 from typing import Never
@@ -799,7 +799,7 @@ def test_main_reads_resume_checkpoint_and_records_provenance(
 def _extract_progress_checkpoint(root: Path, sidecar_path: Path) -> bytes:
     progress_module = progress.__file__
     assert progress_module is not None
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             progress_module,
@@ -829,7 +829,7 @@ def _run_optimizer_resume_subprocess(
     config, problem_path, checkpoint_path, _ = _resume_cli_inputs(tmp_path)
     _ = problem_path.write_bytes(problem)
     _ = checkpoint_path.write_bytes(checkpoint)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             "-m",

@@ -34,7 +34,7 @@
 
 """Bounded caller-owned in-memory public-key provider tests."""
 
-# ruff: file-ignore[line-too-long,undocumented-public-function]
+# ruff: file-ignore[line-too-long]
 
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def _fingerprint(public_key: bytes) -> str:
     return ticket_admission_telemetry_lineage_public_key_fingerprint(public_key)
 
 
-def _memory_entry(  # ruff: ignore[too-many-arguments]
+def _memory_entry(
     *,
     algorithm_id: str = OLD_ALGORITHM_ID,
     public_key: bytes = OLD_PUBLIC_KEY,
@@ -154,7 +154,7 @@ def _service(
     )
 
 
-def _request(  # ruff: ignore[too-many-arguments]
+def _request(
     *,
     algorithm_id: str = OLD_ALGORITHM_ID,
     first_capture_sequence_id: int = GENESIS_SEQUENCE_ID,

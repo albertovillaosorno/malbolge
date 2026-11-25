@@ -33,7 +33,7 @@
 
 """Explicit bounded file-backed HTTPS Authorization provider tests."""
 
-# ruff: file-ignore[line-too-long,undocumented-public-function]
+# ruff: file-ignore[line-too-long]
 
 from __future__ import annotations
 
@@ -159,7 +159,7 @@ def _path_b(tmp_path: Path) -> Path:
     return tmp_path / PATH_B
 
 
-def _entry_a(  # ruff: ignore[too-many-arguments]
+def _entry_a(
     authorization_path: Path,
     *,
     bundle_fingerprint: str = FINGERPRINT_A,
@@ -203,7 +203,7 @@ def _write_default_files(tmp_path: Path) -> None:
     )
 
 
-def _service(  # ruff: ignore[too-many-arguments]
+def _service(
     tmp_path: Path,
     entries: tuple[FileEntry, ...] | None = None,
     *,
@@ -222,7 +222,7 @@ def _service(  # ruff: ignore[too-many-arguments]
     )
 
 
-def _request(  # ruff: ignore[too-many-arguments]
+def _request(
     *,
     authorization_provider_id: str = AUTH_PROVIDER_ID,
     bundle_fingerprint: str = FINGERPRINT_A,

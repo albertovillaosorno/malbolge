@@ -34,7 +34,6 @@
 
 """Explicit async public-key provider-session lifecycle tests."""
 
-# ruff: file-ignore[undocumented-public-function]
 
 from __future__ import annotations
 
@@ -171,7 +170,7 @@ class _BatchProvider:
 
 
 class _Session:
-    def __init__(  # ruff: ignore[too-many-arguments]
+    def __init__(
         self,
         provider_value: BatchProvider,
         *,
@@ -249,7 +248,7 @@ def _fingerprint(public_key: bytes) -> str:
     return ticket_admission_telemetry_lineage_public_key_fingerprint(public_key)
 
 
-def _entry(  # ruff: ignore[too-many-arguments]
+def _entry(
     *,
     algorithm_id: str = OLD_ALGORITHM_ID,
     public_key: bytes = OLD_PUBLIC_KEY,

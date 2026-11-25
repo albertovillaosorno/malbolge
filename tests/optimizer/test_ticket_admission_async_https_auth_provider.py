@@ -36,9 +36,8 @@
 
 """Explicit async HTTPS Authorization credential-provider tests."""
 
-# ruff: file-ignore[line-too-long,undocumented-public-function]
+# ruff: file-ignore[line-too-long]
 
-# ruff: file-ignore[too-many-arguments]
 
 from __future__ import annotations
 

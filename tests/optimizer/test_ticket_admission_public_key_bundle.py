@@ -34,7 +34,7 @@
 
 """Canonical explicit detached public-key bundle tests."""
 
-# ruff: file-ignore[line-too-long,undocumented-public-function]
+# ruff: file-ignore[line-too-long]
 
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ def _fingerprint(public_key: bytes) -> str:
     return ticket_admission_telemetry_lineage_public_key_fingerprint(public_key)
 
 
-def _entry(  # ruff: ignore[too-many-arguments]
+def _entry(
     *,
     algorithm_id: str = OLD_ALGORITHM_ID,
     public_key: bytes = OLD_PUBLIC_KEY,

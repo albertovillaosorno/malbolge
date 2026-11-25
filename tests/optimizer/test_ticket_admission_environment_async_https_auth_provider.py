@@ -33,7 +33,7 @@
 
 """Caller-offloaded async environment Authorization adapter tests."""
 
-# ruff: file-ignore[line-too-long,undocumented-public-function]
+# ruff: file-ignore[line-too-long]
 
 from __future__ import annotations
 
@@ -192,7 +192,7 @@ class _ResultOffloader:
         return self.result
 
 
-def _entry(  # ruff: ignore[too-many-arguments]
+def _entry(
     *,
     bundle_fingerprint: str = FINGERPRINT_A,
     environment_variable_name: str = VARIABLE_A,
@@ -250,7 +250,7 @@ def _adapter(
     )
 
 
-def _auth_request(  # ruff: ignore[too-many-arguments]
+def _auth_request(
     *,
     authorization_provider_id: str = AUTH_PROVIDER_ID,
     bundle_fingerprint: str = FINGERPRINT_A,

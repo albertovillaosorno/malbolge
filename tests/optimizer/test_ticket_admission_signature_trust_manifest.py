@@ -255,7 +255,7 @@ def _manifest_fingerprint(built: SignatureTrustManifest) -> str:
     return function(built)
 
 
-def _entry(  # ruff: ignore[too-many-arguments]
+def _entry(
     *,
     algorithm_id: str = OLD_ALGORITHM_ID,
     public_key: bytes = OLD_PUBLIC_KEY,
@@ -332,7 +332,7 @@ def _rotation_keys(
     )
 
 
-def _claim(  # ruff: ignore[too-many-arguments]
+def _claim(
     capture_sequence_id: int,
     *,
     algorithm_id: str = OLD_ALGORITHM_ID,

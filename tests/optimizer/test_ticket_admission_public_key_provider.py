@@ -264,7 +264,7 @@ def _fingerprint(public_key: bytes) -> str:
     return ticket_admission_telemetry_lineage_public_key_fingerprint(public_key)
 
 
-def _entry(  # ruff: ignore[too-many-arguments]
+def _entry(
     *,
     algorithm_id: str = OLD_ALGORITHM_ID,
     public_key: bytes = OLD_PUBLIC_KEY,
@@ -298,7 +298,7 @@ def _manifest(*, rotate_algorithm: bool = False) -> SignatureManifest:
     ))
 
 
-def _claim(  # ruff: ignore[too-many-arguments]
+def _claim(
     capture_sequence_id: int,
     *,
     algorithm_id: str = OLD_ALGORITHM_ID,
