@@ -35,9 +35,11 @@
 """Compose explicitly selected compiler stages without relaxing their checks."""
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import os
+from pathlib import Path
 import signal
 import stat
 import subprocess
@@ -45,8 +47,6 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import dataclass
-from pathlib import Path
 from typing import cast
 
 MAX_SOURCE_BYTES = 64 * 1024 * 1024
@@ -89,14 +89,21 @@ class SourceFingerprint:
 
 def source_fingerprint(path: Path) -> SourceFingerprint:
     """Pin original source bytes and file identity across all compiler stages."""
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+    flags = (
+        os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+    )
     flags |= getattr(os, "O_BINARY", 0)
     try:
         descriptor = os.open(path, flags)
         with os.fdopen(descriptor, "rb") as stream:
             before = os.fstat(stream.fileno())
-            if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_SOURCE_BYTES:
-                raise PipelineError("source must be a regular file of at most 64 MiB")
+            if (
+                not stat.S_ISREG(before.st_mode)
+                or before.st_size > MAX_SOURCE_BYTES
+            ):
+                raise PipelineError(
+                    "source must be a regular file of at most 64 MiB"
+                )
             digest = hashlib.sha256()
             total = 0
             while chunk := stream.read(CHUNK_BYTES):
@@ -138,22 +145,27 @@ def strict_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def admit_source_identity(frontend_bytes: bytes, source_id: str, digest: str) -> None:
+def admit_source_identity(
+    frontend_bytes: bytes, source_id: str, digest: str
+) -> None:
     """Compare the normalized artifact to the actual source, not JSON assertions."""
     try:
         parsed = cast(
-            object, json.loads(frontend_bytes, object_pairs_hook=strict_object)
+            "object",
+            json.loads(frontend_bytes, object_pairs_hook=strict_object),
         )
     except (RecursionError, UnicodeError, ValueError) as error:
         # A bounded byte stream can still exceed the JSON parser stack.
-        raise PipelineError(f"invalid normalized frontend JSON: {error}") from error
+        raise PipelineError(
+            f"invalid normalized frontend JSON: {error}"
+        ) from error
     if not isinstance(parsed, dict):
         raise PipelineError("normalized frontend JSON lacks source identity")
-    artifact = cast(dict[str, object], parsed)
+    artifact = cast("dict[str, object]", parsed)
     reported_value = artifact.get("source")
     if not isinstance(reported_value, dict):
         raise PipelineError("normalized frontend JSON lacks source identity")
-    reported = cast(dict[str, object], reported_value)
+    reported = cast("dict[str, object]", reported_value)
     if reported.get("id") != source_id or reported.get("sha256") != digest:
         raise PipelineError("normalized frontend source ID or SHA-256 mismatch")
 
@@ -201,7 +213,9 @@ def run_frontend(arguments: Arguments, deadline: float | None) -> bytes:
     _ = remaining_seconds(deadline)
     try:
         with subprocess.Popen(
-            command, stdout=subprocess.PIPE, start_new_session=os.name == "posix"
+            command,
+            stdout=subprocess.PIPE,
+            start_new_session=os.name == "posix",
         ) as child:
             stdout = child.stdout
             assert stdout is not None
@@ -212,7 +226,9 @@ def run_frontend(arguments: Arguments, deadline: float | None) -> bytes:
 
             def bounded_read() -> None:
                 try:
-                    content.append(cast(bytes, stdout.read(MAX_JSON_BYTES + 1)))
+                    content.append(
+                        cast("bytes", stdout.read(MAX_JSON_BYTES + 1))
+                    )
                 except OSError as error:
                     faults.append(error)
 
@@ -225,14 +241,20 @@ def run_frontend(arguments: Arguments, deadline: float | None) -> bytes:
                 raise
             if reader.is_alive():
                 terminate_child(child)
-                raise PipelineError("native C frontend wall-time limit exceeded")
+                raise PipelineError(
+                    "native C frontend wall-time limit exceeded"
+                )
             if faults:
                 terminate_child(child)
-                raise PipelineError(f"cannot read native C frontend: {faults[0]}")
+                raise PipelineError(
+                    f"cannot read native C frontend: {faults[0]}"
+                )
             data = content[0]
             if len(data) > MAX_JSON_BYTES:
                 terminate_child(child)
-                raise PipelineError("native C frontend JSON is empty or exceeds 1 MiB")
+                raise PipelineError(
+                    "native C frontend JSON is empty or exceeds 1 MiB"
+                )
             try:
                 status = child.wait(timeout=remaining_seconds(deadline))
             except (subprocess.TimeoutExpired, PipelineError) as error:
@@ -241,7 +263,9 @@ def run_frontend(arguments: Arguments, deadline: float | None) -> bytes:
                     "native C frontend wall-time limit exceeded"
                 ) from error
     except OSError as error:
-        raise PipelineError(f"cannot execute native C frontend: {error}") from error
+        raise PipelineError(
+            f"cannot execute native C frontend: {error}"
+        ) from error
     if status != 0:
         raise PipelineError(f"native C frontend failed with status {status}")
     if not data:
@@ -253,7 +277,9 @@ def positive_wall_seconds(raw: str) -> int:
     try:
         seconds = int(raw)
     except ValueError as error:
-        raise argparse.ArgumentTypeError("wall limit must be an integer") from error
+        raise argparse.ArgumentTypeError(
+            "wall limit must be an integer"
+        ) from error
     if not 1 <= seconds <= 86_400:
         raise argparse.ArgumentTypeError("wall limit must be 1..86400 seconds")
     return seconds
@@ -292,7 +318,9 @@ def default_source_id(source: str) -> str:
     if (
         basename
         and basename not in (".", "..")
-        and all(character in PORTABLE_SOURCE_CHARACTERS for character in basename)
+        and all(
+            character in PORTABLE_SOURCE_CHARACTERS for character in basename
+        )
     ):
         return basename
     return f"source-{hashlib.sha256(os.fsencode(basename)).hexdigest()}.c"
@@ -302,7 +330,9 @@ def portable_source_id(source_id: str) -> bool:
     """Mirror the native frontend's portable ASCII path-component grammar."""
     return all(
         component not in ("", ".", "..")
-        and all(character in PORTABLE_SOURCE_CHARACTERS for character in component)
+        and all(
+            character in PORTABLE_SOURCE_CHARACTERS for character in component
+        )
         for component in source_id.split("/")
     )
 
@@ -314,15 +344,15 @@ def parse_arguments(
     parser = build_parser()
     parsed = parser.parse_args(argv)
     configured = {
-        "frontend": cast(str | None, parsed.frontend),
-        "json-adapter": cast(str | None, parsed.json_adapter),
-        "layout-backend": cast(str | None, parsed.layout_backend),
-        "guest-include": cast(str | None, parsed.guest_include),
-        "resource-dir": cast(str | None, parsed.resource_dir),
+        "frontend": cast("str | None", parsed.frontend),
+        "json-adapter": cast("str | None", parsed.json_adapter),
+        "layout-backend": cast("str | None", parsed.layout_backend),
+        "guest-include": cast("str | None", parsed.guest_include),
+        "resource-dir": cast("str | None", parsed.resource_dir),
     }
-    source_id = cast(str | None, parsed.source_id)
-    source = cast(str, parsed.source)
-    if cast(bool, parsed.repository_tools):
+    source_id = cast("str | None", parsed.source_id)
+    source = cast("str", parsed.source)
+    if cast("bool", parsed.repository_tools):
         if overrides := [
             flag for flag, value in configured.items() if value is not None
         ]:
@@ -331,7 +361,9 @@ def parse_arguments(
                 + ", ".join(f"--{flag}" for flag in overrides)
             )
         native_name = (
-            "malbolge-c-frontend.exe" if os.name == "nt" else "malbolge-c-frontend"
+            "malbolge-c-frontend.exe"
+            if os.name == "nt"
+            else "malbolge-c-frontend"
         )
         native = repository_root / (
             f".dependencies/compiler-c-frontend/{PINNED_LLVM_VERSION}/bin/{native_name}"
@@ -364,7 +396,9 @@ def parse_arguments(
                 )
         if source_id is None:
             source_id = default_source_id(source)
-    elif missing := [flag for flag, value in configured.items() if value is None]:
+    elif missing := [
+        flag for flag, value in configured.items() if value is None
+    ]:
         parser.error(
             "explicit compiler tools required without --repository-tools: "
             + ", ".join(f"--{flag}" for flag in missing)
@@ -372,16 +406,16 @@ def parse_arguments(
     if source_id is None:
         parser.error("--source-id is required without --repository-tools")
     return Arguments(
-        frontend=cast(str, configured["frontend"]),
-        json_adapter=cast(str, configured["json-adapter"]),
-        layout_backend=cast(str, configured["layout-backend"]),
-        guest_include=cast(str, configured["guest-include"]),
-        resource_dir=cast(str, configured["resource-dir"]),
+        frontend=cast("str", configured["frontend"]),
+        json_adapter=cast("str", configured["json-adapter"]),
+        layout_backend=cast("str", configured["layout-backend"]),
+        guest_include=cast("str", configured["guest-include"]),
+        resource_dir=cast("str", configured["resource-dir"]),
         source_id=source_id,
-        output=cast(str, parsed.output),
-        capsule=cast(bool, parsed.capsule),
+        output=cast("str", parsed.output),
+        capsule=cast("bool", parsed.capsule),
         source=source,
-        max_wall_seconds=cast(int | None, parsed.max_wall_seconds),
+        max_wall_seconds=cast("int | None", parsed.max_wall_seconds),
     )
 
 
@@ -396,7 +430,9 @@ def sync_published_directory(target: Path) -> None:
         descriptor = os.open(target.parent, flags)
         try:
             if not stat.S_ISDIR(os.fstat(descriptor).st_mode):
-                raise PipelineError("publication sync target is not a directory")
+                raise PipelineError(
+                    "publication sync target is not a directory"
+                )
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
@@ -425,7 +461,9 @@ def compile_source(arguments: Arguments) -> None:
         raise PipelineError("source changed during frontend compilation")
     target = Path(arguments.output)
     try:
-        stage = tempfile.TemporaryDirectory(prefix=".c2malbolge-", dir=target.parent)
+        stage = tempfile.TemporaryDirectory(
+            prefix=".c2malbolge-", dir=target.parent
+        )
     except OSError as error:
         raise PipelineError(f"cannot stage guest target: {error}") from error
 
@@ -467,14 +505,20 @@ def compile_source(arguments: Arguments) -> None:
                 f"cannot execute JSON-to-target adapter: {error}"
             ) from error
         if status != 0:
-            raise PipelineError(f"JSON-to-target adapter failed with status {status}")
+            raise PipelineError(
+                f"JSON-to-target adapter failed with status {status}"
+            )
         _ = remaining_seconds(deadline)
         try:
             published = staged.lstat()
         except OSError as error:
-            raise PipelineError(f"adapter did not publish a target: {error}") from error
+            raise PipelineError(
+                f"adapter did not publish a target: {error}"
+            ) from error
         if not stat.S_ISREG(published.st_mode) or published.st_size < 2:
-            raise PipelineError("adapter did not publish a regular Malbolge target")
+            raise PipelineError(
+                "adapter did not publish a regular Malbolge target"
+            )
         # A durable directory entry is insufficient if its file data was never
         # synced. Pin the published stage inode before exposing its new name.
         try:
@@ -485,7 +529,9 @@ def compile_source(arguments: Arguments) -> None:
                     published.st_ino,
                     published.st_size,
                 ):
-                    raise PipelineError("staged guest artifact changed before sync")
+                    raise PipelineError(
+                        "staged guest artifact changed before sync"
+                    )
                 os.fsync(output.fileno())
         except OSError as error:
             raise PipelineError(
@@ -501,9 +547,13 @@ def compile_source(arguments: Arguments) -> None:
             # compilation ran; a rename would silently replace it on POSIX.
             os.link(staged, target)
         except FileExistsError as error:
-            raise PipelineError("output path already exists (no-clobber)") from error
+            raise PipelineError(
+                "output path already exists (no-clobber)"
+            ) from error
         except OSError as error:
-            raise PipelineError(f"cannot publish guest target: {error}") from error
+            raise PipelineError(
+                f"cannot publish guest target: {error}"
+            ) from error
         # Hard-link creation is atomic but not a directory durability barrier.
         # A sync failure is reported even though the new name may already exist.
         sync_published_directory(target)
