@@ -192,7 +192,9 @@ def _fail(message: str) -> Never:
     raise _SOURCE_ARENA_ERROR(message)
 
 
-def _native_error_detail(error: Exception, *trusted: type[Exception]) -> str | None:
+def _native_error_detail(
+    error: Exception, *trusted: type[Exception]
+) -> str | None:
     """Retain literal host diagnostics without formatting untrusted arguments."""
     if type(error) in trusted:
         arguments = error.args
@@ -204,11 +206,15 @@ def _native_error_detail(error: Exception, *trusted: type[Exception]) -> str | N
             and type(arguments[0]) is int
             and type(arguments[1]) is str
         ):
-            return f"{type(error).__name__}: [Errno {arguments[0]}] {arguments[1]}"
+            return (
+                f"{type(error).__name__}: [Errno {arguments[0]}] {arguments[1]}"
+            )
     return None
 
 
-def _mapping(value: object, keys: set[str] | frozenset[str], where: str) -> dict[str, Any]:
+def _mapping(
+    value: object, keys: set[str] | frozenset[str], where: str
+) -> dict[str, Any]:
     if (
         type(value) is not dict
         or any(type(name) is not str for name in value)
@@ -226,7 +232,10 @@ def _text(value: object, where: str) -> str:
     # JSON can encode lone UTF-16 surrogates as ASCII escapes. Once decoded,
     # those are not Unicode scalar values and cannot form stable UTF-8-backed
     # study identities, verifier names, or physical artifact paths.
-    if any(_SOURCE_FIRST_SURROGATE <= scalar <= _SOURCE_LAST_SURROGATE for scalar in value):
+    if any(
+        _SOURCE_FIRST_SURROGATE <= scalar <= _SOURCE_LAST_SURROGATE
+        for scalar in value
+    ):
         _fail(f"{where}: unpaired Unicode surrogate not allowed")
     return value
 
@@ -240,7 +249,10 @@ def _integer(value: object, where: str, *, positive: bool = False) -> int:
 
 def _hash(value: object, where: str) -> str:
     text = _text(value, where)
-    if len(text) != _SOURCE_SHA256_HEX_LENGTH or not set(text) <= _SOURCE_SHA256_ALPHABET:
+    if (
+        len(text) != _SOURCE_SHA256_HEX_LENGTH
+        or not set(text) <= _SOURCE_SHA256_ALPHABET
+    ):
         _fail(f"{where}: expected lowercase SHA-256 hex")
     return text
 
@@ -250,7 +262,11 @@ def _relative(value: object, where: str) -> str:
     if path.startswith(("/", _SOURCE_BACKSLASH)) or _SOURCE_BACKSLASH in path:
         _fail(f"{where}: expected repository-relative path")
     segments = path.split("/")
-    if _SOURCE_COLON in path or set(segments) & {"", _SOURCE_CURRENT_DIR, _SOURCE_PARENT_DIR}:
+    if _SOURCE_COLON in path or set(segments) & {
+        "",
+        _SOURCE_CURRENT_DIR,
+        _SOURCE_PARENT_DIR,
+    }:
         _fail(f"{where}: expected canonical repository-relative path")
     # Evidence names are portable identifiers, not merely POSIX paths. Do
     # not let a Linux-accepted name alias a Windows device, stream, wildcard,
@@ -277,7 +293,8 @@ def _objectives(value: object) -> list[str]:
     if type(value) is not list or not value:
         _fail("study.objectives: expected nonempty list")
     if any(
-        type(item) is not str or item not in _SOURCE_COST_METRICS for item in value
+        type(item) is not str or item not in _SOURCE_COST_METRICS
+        for item in value
     ):
         _fail("study.objectives: unknown cost metric")
     if len(set(value)) != len(value):
@@ -320,7 +337,9 @@ def _verdict(row: dict[str, Any], where: str) -> None:
     }:
         _fail(f"{where}.verifier_verdict: unknown verdict")
     accepted = (outcome == _SOURCE_VERIFIED) == (verdict == _SOURCE_ACCEPTED)
-    rejected = (outcome == _SOURCE_VERIFIER_REJECTED) == (verdict == _SOURCE_REJECTED)
+    rejected = (outcome == _SOURCE_VERIFIER_REJECTED) == (
+        verdict == _SOURCE_REJECTED
+    )
     separate = outcome != _SOURCE_VERIFIED or verifier != row["algorithm"]
     if not (accepted and rejected and separate):
         _fail(f"{where}: inconsistent independent verifier evidence")
@@ -362,7 +381,10 @@ def _within_budget(
 ) -> None:
     if metrics[_SOURCE_ELAPSED] > budget["time_ns"]:
         _fail(f"{where}: verified elapsed time exceeds study budget")
-    if _SOURCE_PEAK_RSS in metrics and metrics[_SOURCE_PEAK_RSS] > budget["memory_bytes"]:
+    if (
+        _SOURCE_PEAK_RSS in metrics
+        and metrics[_SOURCE_PEAK_RSS] > budget["memory_bytes"]
+    ):
         _fail(f"{where}: verified resident memory exceeds study budget")
 
 
@@ -434,7 +456,9 @@ def _decode_document(text: str) -> object:
             TypeError,
             RecursionError,
         )
-        detail = _native_error_detail(error, *native_errors) or type(error).__name__
+        detail = (
+            _native_error_detail(error, *native_errors) or type(error).__name__
+        )
         message = f"invalid arena JSON: {detail}"
         raise _SOURCE_ARENA_ERROR(message) from error
 
@@ -484,11 +508,15 @@ def _require_original_json_decoder() -> None:
         or _SOURCE_JSON_DECODER.raw_decode is not _SOURCE_DECODER_RAW
         or getattr(json.decoder, _SOURCE_OBJECT_PARSER_NAME)
         is not _SOURCE_OBJECT_PARSER
-        or getattr(json.decoder, _SOURCE_ARRAY_PARSER_NAME) is not _SOURCE_ARRAY_PARSER
+        or getattr(json.decoder, _SOURCE_ARRAY_PARSER_NAME)
+        is not _SOURCE_ARRAY_PARSER
         or getattr(json.decoder, _SOURCE_STRING_PARSER_NAME)
         is not _SOURCE_STRING_PARSER
-        or getattr(json.decoder, _SOURCE_SCANNER_NAME) is not _SOURCE_SCANNER_MODULE
-        or getattr(getattr(json, _SOURCE_SCANNER_NAME), _SOURCE_SCANNER_FACTORY_NAME)
+        or getattr(json.decoder, _SOURCE_SCANNER_NAME)
+        is not _SOURCE_SCANNER_MODULE
+        or getattr(
+            getattr(json, _SOURCE_SCANNER_NAME), _SOURCE_SCANNER_FACTORY_NAME
+        )
         is not _SOURCE_SCANNER_FACTORY
     ):
         _fail("invalid arena source JSON decoder provider changed")
@@ -637,7 +665,10 @@ def _exact_median_rank_reference(size: int) -> tuple[int, Fraction]:
         rank = (lower_rank + upper_rank) // 2
         excluded_tail = _binomial_prefix_reverse(size, rank - 1)
         remainder = denominator - 2 * excluded_tail
-        if remainder * confidence.denominator >= confidence.numerator * denominator:
+        if (
+            remainder * confidence.denominator
+            >= confidence.numerator * denominator
+        ):
             lower_rank = rank
         else:
             upper_rank = rank
@@ -715,7 +746,9 @@ def _median_interval_receipt(values: list[int]) -> dict[str, Any] | None:
         or upper != ordered[-rank]
         or rational != expected_coverage
     ):
-        _fail("median interval receipt differs from exact order-statistic interval")
+        _fail(
+            "median interval receipt differs from exact order-statistic interval"
+        )
     # Never publish the dependency's mutable mapping or fraction list.
     return {
         "lower": lower,
@@ -806,7 +839,8 @@ def _paired_cost(
     differences = [
         candidate["metrics"][name] - baseline["metrics"][name]
         for baseline, candidate in pairs
-        if baseline["outcome"] == _SOURCE_VERIFIED and candidate["outcome"] == _SOURCE_VERIFIED
+        if baseline["outcome"] == _SOURCE_VERIFIED
+        and candidate["outcome"] == _SOURCE_VERIFIED
     ]
     result = {
         "candidate_lower": sum(diff < 0 for diff in differences),
@@ -817,8 +851,8 @@ def _paired_cost(
         ),
     }
     if median_intervals_95:
-        result["median_confidence_interval_95"] = (
-            _median_interval_receipt(differences)
+        result["median_confidence_interval_95"] = _median_interval_receipt(
+            differences
         )
     if paired_exact_tests_enabled:
         result["paired_sign_test"] = _paired_sign_receipt(
@@ -874,11 +908,9 @@ def _paired_per_cohort(
             },
         }
         if policy.paired_exact_tests:
-            paired_report["verification_asymmetry_test"] = (
-                _paired_sign_receipt(
-                    outcomes["baseline_only_verified"],
-                    outcomes["candidate_only_verified"],
-                )
+            paired_report["verification_asymmetry_test"] = _paired_sign_receipt(
+                outcomes["baseline_only_verified"],
+                outcomes["candidate_only_verified"],
             )
         result.append(paired_report)
     return result
@@ -1008,7 +1040,9 @@ def _validate_comparison(
     if baseline not in algorithms:
         _fail(f"missing declared baseline for {diagnostic_key}")
     if len(algorithms) < _SOURCE_MIN_COMPARISON_ALGORITHMS:
-        _fail(f"no comparison algorithm for declared baseline in {diagnostic_key}")
+        _fail(
+            f"no comparison algorithm for declared baseline in {diagnostic_key}"
+        )
 
 
 def _paired_test_records(
@@ -1252,12 +1286,16 @@ def _require_exact_success_grid(
             _fail("success interval receipt has wrong zero-success lower bound")
     elif (
         lower_index >= grid
-        or tail_factor * _exact_grid_binomial_tail(
+        or tail_factor
+        * _exact_grid_binomial_tail(
             attempts, verified, lower_index, at_least=True
-        ) > threshold
-        or tail_factor * _exact_grid_binomial_tail(
+        )
+        > threshold
+        or tail_factor
+        * _exact_grid_binomial_tail(
             attempts, verified, lower_index + 1, at_least=True
-        ) <= threshold
+        )
+        <= threshold
     ):
         _fail("success interval receipt has wrong exact lower grid bound")
     if verified == attempts:
@@ -1265,12 +1303,16 @@ def _require_exact_success_grid(
             _fail("success interval receipt has wrong all-success upper bound")
     elif (
         upper_index <= 0
-        or tail_factor * _exact_grid_binomial_tail(
+        or tail_factor
+        * _exact_grid_binomial_tail(
             attempts, verified, upper_index, at_least=False
-        ) > threshold
-        or tail_factor * _exact_grid_binomial_tail(
+        )
+        > threshold
+        or tail_factor
+        * _exact_grid_binomial_tail(
             attempts, verified, upper_index - 1, at_least=False
-        ) <= threshold
+        )
+        <= threshold
     ):
         _fail("success interval receipt has wrong exact upper grid bound")
 
@@ -1310,7 +1352,10 @@ def _admit_success_interval_receipt(
             _fail("success interval receipt requires native rational endpoints")
         numerator, denominator = pair
         if (
-            not 0 <= numerator <= denominator <= _SOURCE_SUCCESS_GRID_DENOMINATOR
+            not 0
+            <= numerator
+            <= denominator
+            <= _SOURCE_SUCCESS_GRID_DENOMINATOR
             or denominator == 0
             or _SOURCE_SUCCESS_GRID_DENOMINATOR % denominator != 0
         ):
@@ -1347,10 +1392,14 @@ def annotate_success_intervals(report: dict[str, Any]) -> None:
         _fail("success interval annotation requires a native report mapping")
     points = report.get("capacity_curve")
     if type(points) is not list or not points:
-        _fail("success interval annotation requires a nonempty native capacity list")
+        _fail(
+            "success interval annotation requires a nonempty native capacity list"
+        )
     counts: list[tuple[int, int]] = []
     for point in points:
-        if type(point) is not dict or any(type(key) is not str for key in point):
+        if type(point) is not dict or any(
+            type(key) is not str for key in point
+        ):
             _fail("success interval annotation requires native capacity points")
         verified = point.get("verified")
         attempts = point.get("attempts")
@@ -1360,7 +1409,9 @@ def annotate_success_intervals(report: dict[str, Any]) -> None:
             or attempts < 1
             or not 0 <= verified <= attempts
         ):
-            _fail("success interval annotation requires consistent integer counts")
+            _fail(
+                "success interval annotation requires consistent integer counts"
+            )
         fraction = point.get("success_fraction")
         outcomes = point.get("outcomes")
         if (
@@ -1378,12 +1429,16 @@ def annotate_success_intervals(report: dict[str, Any]) -> None:
             or outcomes[_SOURCE_VERIFIED] != verified
             or sum(outcomes.values()) != attempts
         ):
-            _fail("success interval annotation requires consistent outcome totals")
+            _fail(
+                "success interval annotation requires consistent outcome totals"
+            )
         counts.append((verified, attempts))
     intervals: list[dict[str, Any] | None] = []
     for verified, attempts in counts:
         try:
-            raw_interval = success_intervals.success_interval_95(verified, attempts)
+            raw_interval = success_intervals.success_interval_95(
+                verified, attempts
+            )
         except Exception as error:
             # Dependency failures cannot escape into operator output or use
             # an untrusted exception's diagnostic formatting hooks.
@@ -1454,7 +1509,9 @@ def require_unchanged_study_input(path: Path, original: str) -> None:
     if type(original) is not str:
         _fail("arena late recheck requires exact native source text")
     if read_input(path) != original:
-        raise _SOURCE_ARENA_ERROR("arena study input changed after initial admission")
+        raise _SOURCE_ARENA_ERROR(
+            "arena study input changed after initial admission"
+        )
 
 
 def main() -> int:

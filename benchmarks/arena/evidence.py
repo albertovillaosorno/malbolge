@@ -142,7 +142,9 @@ def _native_error_detail(error: Exception, *trusted: type[Exception]) -> str:
             and type(arguments[0]) is int
             and type(arguments[1]) is str
         ):
-            return f"{type(error).__name__}: [Errno {arguments[0]}] {arguments[1]}"
+            return (
+                f"{type(error).__name__}: [Errno {arguments[0]}] {arguments[1]}"
+            )
     return type(error).__name__
 
 
@@ -182,7 +184,9 @@ def _admit_byte_limit(limit: int) -> None:
         _SOURCE_TYPE(limit) is not _SOURCE_INT
         or not 1 <= limit <= _SOURCE_MAX_EVIDENCE_BYTES
     ):
-        _fail("evidence byte limit must be an exact positive integer up to 16 MiB")
+        _fail(
+            "evidence byte limit must be an exact positive integer up to 16 MiB"
+        )
 
 
 def _admit_root(root: Path) -> None:
@@ -292,7 +296,13 @@ def _cleanup_note(prefix: str, error: Exception) -> str:
         A safe cleanup diagnostic without inspecting foreign objects.
 
     """
-    if type(error) in (OSError, ValueError, RuntimeError, TypeError, AttributeError):
+    if type(error) in (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ):
         arguments = error.args
         if len(arguments) == 1 and type(arguments[0]) is str:
             return f"{prefix}: {arguments[0]}"
@@ -336,7 +346,9 @@ def _open_evidence(path: Path) -> IO[bytes]:
         ):
             _fail(f"evidence stream is not a native buffered file: {path}")
         if _admit_descriptor(stream.fileno(), source="stream") != descriptor:
-            _fail(f"evidence stream descriptor differs from opened descriptor: {path}")
+            _fail(
+                f"evidence stream descriptor differs from opened descriptor: {path}"
+            )
         return stream
     except Exception as error:
         # Stream construction/path admission failed before stream ownership.
@@ -346,7 +358,9 @@ def _open_evidence(path: Path) -> IO[bytes]:
         except Exception as close_error:
             BaseException.add_note(
                 error,
-                _cleanup_note("evidence descriptor cleanup also failed", close_error),
+                _cleanup_note(
+                    "evidence descriptor cleanup also failed", close_error
+                ),
             )
         if _source_error(error):
             raise error  # ruff: ignore[TRY201]
@@ -401,12 +415,19 @@ def read_bounded_regular(root: Path, relative: str, *, limit: int) -> bytes:
                     _file_identity(original) != _file_identity(opened)
                 ):
                     _fail(
-                        f"evidence opened file changed after path admission: {relative}"
+                        "evidence opened file changed "
+                        f"after path admission: {relative}"
                     )
-                data = _read_complete(stream, size=opened.st_size, relative=relative)
-                completed_fd = _admit_descriptor(stream.fileno(), source="stream")
+                data = _read_complete(
+                    stream, size=opened.st_size, relative=relative
+                )
+                completed_fd = _admit_descriptor(
+                    stream.fileno(), source="stream"
+                )
                 if completed_fd != opened_fd:
-                    _fail(f"evidence stream descriptor changed during read: {relative}")
+                    _fail(
+                        f"evidence stream descriptor changed during read: {relative}"
+                    )
                 completed = _native_stat(os.fstat(completed_fd))
                 if _file_identity(completed) != _file_identity(opened):
                     _fail(f"evidence file changed during read: {relative}")
@@ -454,7 +475,9 @@ def read_bounded_regular(root: Path, relative: str, *, limit: int) -> bytes:
         _fail(f"evidence canonical path changed during read: {relative}")
     if _parent_identity(final_path, relative) != original_parent:
         _fail(f"evidence parent directory changed during read: {relative}")
-    if _file_identity(_path_lstat(final_path, relative)) != _file_identity(opened):
+    if _file_identity(_path_lstat(final_path, relative)) != _file_identity(
+        opened
+    ):
         _fail(f"evidence path changed during read: {relative}")
     if len(data) > limit:
         _fail(f"evidence exceeds byte limit: {relative}")
@@ -605,7 +628,9 @@ def _admit_policy(policy: EvidencePolicy) -> None:
         try:
             _ = _segments(policy.challenge_root)
         except _SOURCE_EVIDENCE_ERROR as error:
-            message = "evidence challenge root must be a canonical relative path"
+            message = (
+                "evidence challenge root must be a canonical relative path"
+            )
             raise _SOURCE_EVIDENCE_ERROR(message) from error
 
 
@@ -717,7 +742,9 @@ def _recheck_retained_links(
     # The parsed run manifest remains authoritative only while its retained
     # bytes agree with admission, including after optional host-C execution.
     for relative, link in sorted(context.manifests.items()):
-        now = _read_admitted(context.root, relative, limit=_SOURCE_MAX_MANIFEST_BYTES)
+        now = _read_admitted(
+            context.root, relative, limit=_SOURCE_MAX_MANIFEST_BYTES
+        )
         if _checked_sha256(now) != link.source_sha256:
             _fail(f"run manifest changed after admission: {relative}")
 
@@ -790,7 +817,9 @@ def _bundle_inspection(
             _fail("too many distinct challenge bundles for replay")
         files = {
             name: _bundle_source(
-                root, f"{directory}/{name}", limit=_SOURCE_BUNDLE_FILE_LIMITS[name]
+                root,
+                f"{directory}/{name}",
+                limit=_SOURCE_BUNDLE_FILE_LIMITS[name],
             )
             for name in _SOURCE_BUNDLE_FILES
         }
@@ -801,8 +830,13 @@ def _bundle_inspection(
         )
         # A replay dependency is not allowed to substitute a different source
         # digest or invoke a foreign string subclass's equality hooks.
-        if type(regenerated) is not str or regenerated != case["workload_sha256"]:
-            _fail("challenge replay source hash receipt differs from admitted workload")
+        if (
+            type(regenerated) is not str
+            or regenerated != case["workload_sha256"]
+        ):
+            _fail(
+                "challenge replay source hash receipt differs from admitted workload"
+            )
         results[directory] = regenerated
         for name, contents in files.items():
             retained_sha256[f"{directory}/{name}"] = _checked_sha256(contents)
@@ -815,7 +849,9 @@ def _recheck_bundle_files(root: Path, inspection: _BundleInspection) -> None:
     # same-length replacement or a rewrite between distinct pipeline stages.
     for relative, expected in inspection.retained_sha256.items():
         name = relative.rsplit("/", 1)[1]
-        current = _bundle_source(root, relative, limit=_SOURCE_BUNDLE_FILE_LIMITS[name])
+        current = _bundle_source(
+            root, relative, limit=_SOURCE_BUNDLE_FILE_LIMITS[name]
+        )
         if _checked_sha256(current) != expected:
             _fail(f"challenge bundle changed after replay: {relative}")
 
@@ -832,7 +868,8 @@ def _replay_host_c_challenges(
     if len(cases) > _SOURCE_HOST_C_MAX_REPLAY_CASES:
         _fail("host-C challenge replay exceeds 16 distinct cases")
     if any(
-        case["difficulty"] > _SOURCE_HOST_C_MAX_REPLAY_NODES for case in cases.values()
+        case["difficulty"] > _SOURCE_HOST_C_MAX_REPLAY_NODES
+        for case in cases.values()
     ):
         _fail("host-C challenge replay exceeds 512 nodes")
     checked: dict[str, str] = {}
@@ -846,7 +883,9 @@ def _replay_host_c_challenges(
         # Only the same native source identity admitted by deterministic
         # bundle replay may be reported as independently run through host C.
         if type(replayed) is not str or replayed != source_hash:
-            _fail("host-C replay source hash receipt differs from admitted bundle")
+            _fail(
+                "host-C replay source hash receipt differs from admitted bundle"
+            )
         checked[key] = replayed
     return checked
 

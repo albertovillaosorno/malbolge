@@ -123,7 +123,9 @@ _SOURCE_DETERMINISTIC_KIND = DETERMINISTIC_KIND
 _SOURCE_ELAPSED_SOURCE_FIELD = ELAPSED_SOURCE_FIELD
 _SOURCE_VERIFIED = analyze.VERIFIED
 _SOURCE_ACCEPTED = analyze.ACCEPTED
-_SOURCE_EXTENSION_CONFIG = {name: tuple(fields) for name, fields in EXTENSION_CONFIG.items()}
+_SOURCE_EXTENSION_CONFIG = {
+    name: tuple(fields) for name, fields in EXTENSION_CONFIG.items()
+}
 
 REGISTERED_RAW_COLUMNS = {
     "prefix_decomposition_measurement": frozenset({
@@ -183,7 +185,9 @@ def _native_error_detail(error: Exception, *trusted: type[Exception]) -> str:
             and type(arguments[0]) is int
             and type(arguments[1]) is str
         ):
-            return f"{type(error).__name__}: [Errno {arguments[0]}] {arguments[1]}"
+            return (
+                f"{type(error).__name__}: [Errno {arguments[0]}] {arguments[1]}"
+            )
     return type(error).__name__
 
 
@@ -212,7 +216,10 @@ def _source(root: Path, relative: str) -> tuple[str, str]:
         or len(fingerprint) != _SOURCE_SHA256_LENGTH
         or not set(fingerprint) <= _SOURCE_SHA256_ALPHABET
         for fingerprint in (digest, independent_digest, source_bound_digest)
-    ) or (digest != source_bound_digest or independent_digest != source_bound_digest):
+    ) or (
+        digest != source_bound_digest
+        or independent_digest != source_bound_digest
+    ):
         _fail("historical source returned invalid SHA-256 fingerprint")
     return raw.decode("utf-8"), digest
 
@@ -260,7 +267,10 @@ def _require_bounded_csv_header(text: str) -> None:
     # An open quoted field may otherwise consume many newline-delimited rows.
     prefix = text[: _SOURCE_MAX_CSV_HEADER_CHARS + 1]
     first_line = prefix.split("\n", maxsplit=1)[0].split("\r", maxsplit=1)[0]
-    if len(first_line) > _SOURCE_MAX_CSV_HEADER_CHARS or first_line.count('"') % 2:
+    if (
+        len(first_line) > _SOURCE_MAX_CSV_HEADER_CHARS
+        or first_line.count('"') % 2
+    ):
         _fail("historical raw CSV header is invalid or exceeds its bound")
 
 
@@ -272,7 +282,8 @@ def _bounded_csv_rows(
         if len(records) >= expected_rows:
             _fail("historical raw CSV has more rows than registered trials")
         if type(row) is not dict or any(
-            type(name) is not str or (type(value) is not str and value is not None)
+            type(name) is not str
+            or (type(value) is not str and value is not None)
             for name, value in row.items()
         ):
             _fail("historical raw CSV parser returned non-native CSV row")
@@ -282,7 +293,11 @@ def _bounded_csv_rows(
 
 def _admit_csv_text(text: str) -> None:
     """Bound direct CSV inputs to the original retained source byte limit."""
-    if type(text) is not str or not text or len(text) > _SOURCE_MAX_SOURCE_BYTES:
+    if (
+        type(text) is not str
+        or not text
+        or len(text) > _SOURCE_MAX_SOURCE_BYTES
+    ):
         _fail("historical raw CSV requires exact bounded text")
     try:
         size = len(text.encode("utf-8"))
@@ -324,7 +339,9 @@ def _csv_rows(
         fields = reader.fieldnames
         if fields is None:
             fields = []
-        if type(fields) is not list or any(type(field) is not str for field in fields):
+        if type(fields) is not list or any(
+            type(field) is not str for field in fields
+        ):
             _fail("historical raw CSV parser returned non-native CSV header")
         records = _bounded_csv_rows(reader, expected_rows)
     except _SOURCE_HISTORICAL_EVIDENCE_ERROR:
@@ -656,7 +673,10 @@ def _same_native_toml(actual: object, expected: object) -> bool:
         )
     if kind is float and isnan(cast("float", expected)):
         return isnan(cast("float", actual))
-    return kind in (str, int, float, bool, date, datetime, time) and actual == expected
+    return (
+        kind in (str, int, float, bool, date, datetime, time)
+        and actual == expected
+    )
 
 
 def _require_source_toml(document: object, text: str) -> dict[str, Any]:
@@ -683,7 +703,9 @@ def _admit_benchmark_data(text: str) -> dict[str, Any]:
         _fail("historical benchmark TOML requires native string keys")
     for name in ("study", "resources"):
         table = document.get(name)
-        if type(table) is not dict or any(type(key) is not str for key in table):
+        if type(table) is not dict or any(
+            type(key) is not str for key in table
+        ):
             _fail("historical benchmark TOML requires native string keys")
     return _require_source_toml(document, text)
 
@@ -855,8 +877,7 @@ def _admitted_report_json(document: dict[str, Any]) -> str:
         source = _SOURCE_JSON_ENCODER().encode(document)
     except Exception as error:
         message = (
-            "historical paired JSON serializer failed: "
-            f"{type(error).__name__}"
+            f"historical paired JSON serializer failed: {type(error).__name__}"
         )
         raise _SOURCE_HISTORICAL_EVIDENCE_ERROR(message) from error
     _require_source_json_encoder()
@@ -864,8 +885,7 @@ def _admitted_report_json(document: dict[str, Any]) -> str:
         observed = json.dumps(document)
     except Exception as error:
         message = (
-            "historical paired JSON serializer failed: "
-            f"{type(error).__name__}"
+            f"historical paired JSON serializer failed: {type(error).__name__}"
         )
         raise _SOURCE_HISTORICAL_EVIDENCE_ERROR(message) from error
     _require_source_json_encoder()
@@ -888,7 +908,9 @@ def _build_report(root: Path, relative: str) -> dict[str, Any]:
     )
     baseline, candidate = _declared_strategies(sources)
     document = _admitted_document(sources, relative)
-    report = analyze.analyze(analyze.parse_document(_admitted_report_json(document)))
+    report = analyze.analyze(
+        analyze.parse_document(_admitted_report_json(document))
+    )
     report["historical_evidence"] = {
         "source": relative,
         "evidence_status": "source-reported-not-reverified",
