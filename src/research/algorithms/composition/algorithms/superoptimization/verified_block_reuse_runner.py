@@ -118,7 +118,8 @@ def _workload_sha256() -> str:
         # The public JSON writer or its mutable encoder must not conceal drift
         # in the frozen candidate corpus or preregistered base workload.
         source_text = _SOURCE_JSON_ENCODER(
-            sort_keys=True, separators=(",", ":"),
+            sort_keys=True,
+            separators=(",", ":"),
         ).encode(document)
         rendered = json.dumps(document, sort_keys=True, separators=(",", ":"))
     except Exception as error:
@@ -236,10 +237,7 @@ def run_comparison(
             "verified-block-reuse request-quality map differs from baseline"
         )
         raise VerifiedBlockReuseComparisonError(message)
-    if (
-        reused.independent_verifier_calls
-        >= baseline.independent_verifier_calls
-    ):
+    if reused.independent_verifier_calls >= baseline.independent_verifier_calls:
         message = (
             "verified-block-reuse did not reduce independent verifier calls"
         )

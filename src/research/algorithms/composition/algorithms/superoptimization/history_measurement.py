@@ -142,9 +142,7 @@ def _require_protocol(plan_text: str) -> None:
     )
     for observed, expected, label in checks:
         if observed != expected:
-            message = (
-                f"history measurement plan {label} differs from protocol"
-            )
+            message = f"history measurement plan {label} differs from protocol"
             _plan_fail(message)
 
 

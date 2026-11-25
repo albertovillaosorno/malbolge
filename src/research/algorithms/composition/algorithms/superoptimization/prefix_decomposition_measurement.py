@@ -231,8 +231,10 @@ def _row(
     timed: TimedPrefixDecompositionStrategy,
 ) -> tuple[str, ...]:
     summary = timed.summary
-    best_quality = "" if summary.best_verified_quality is None else str(
-        summary.best_verified_quality
+    best_quality = (
+        ""
+        if summary.best_verified_quality is None
+        else str(summary.best_verified_quality)
     )
     return (
         str(repetition),

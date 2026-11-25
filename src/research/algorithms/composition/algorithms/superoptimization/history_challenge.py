@@ -43,9 +43,7 @@ from verifier import emitted_malbolge_classic as classic
 
 HISTORY_CHALLENGE_ID: Final = "classic-history-residue-search-v1"
 HISTORY_VERIFIER_ID: Final = "classic-history-semantic-value-v1"
-HISTORY_CANDIDATE_ENCODING_ID: Final = (
-    "encryption-94x70-plus-rotate-171x20-v1"
-)
+HISTORY_CANDIDATE_ENCODING_ID: Final = "encryption-94x70-plus-rotate-171x20-v1"
 HISTORY_PROFILE_ID: Final = "malbolge-1998"
 _SOURCE_JSON_ENCODER: Final = json.JSONEncoder
 
@@ -130,8 +128,10 @@ def _validate_observation(observation: HistoryObservation) -> None:
         message = "history observation must use the exact immutable type"
         raise InvalidHistoryChallengeCandidateError(message)
     if observation.kind == KIND_ENCRYPTION:
-        valid_subject = _GRAPHICAL_START <= observation.subject < (
-            _GRAPHICAL_START + _GRAPHICAL_COUNT
+        valid_subject = (
+            _GRAPHICAL_START
+            <= observation.subject
+            < (_GRAPHICAL_START + _GRAPHICAL_COUNT)
         )
         valid_visits = 0 <= observation.visits < _ENCRYPTION_VISITS
     elif observation.kind == KIND_ROTATE:

@@ -215,9 +215,7 @@ class _BoundedRunState:
             first_verified_candidate=self.first_verified_candidate,
             best_candidate=self.best_candidate,
             best_quality=self.best_quality,
-            outcome=(
-                _OUTCOME_FOUND if self.verified_count else _OUTCOME_NONE
-            ),
+            outcome=(_OUTCOME_FOUND if self.verified_count else _OUTCOME_NONE),
         )
         return BoundedScheduleRun(
             result=result,
@@ -413,16 +411,12 @@ def compare_schedules_bounded(
     default_stop = _default_stop_reason(admitted)
     enumeration_config = _BoundedRunConfig(
         schedule_id=_SCHEDULE.ENUMERATION_SCHEDULE_ID,
-        wall_clock_budget_nanoseconds=(
-            admitted.wall_clock_budget_nanoseconds
-        ),
+        wall_clock_budget_nanoseconds=(admitted.wall_clock_budget_nanoseconds),
         default_stop_reason=default_stop,
     )
     seeded_config = _BoundedRunConfig(
         schedule_id=_SCHEDULE.SEEDED_PROPOSAL_SCHEDULE_ID,
-        wall_clock_budget_nanoseconds=(
-            admitted.wall_clock_budget_nanoseconds
-        ),
+        wall_clock_budget_nanoseconds=(admitted.wall_clock_budget_nanoseconds),
         default_stop_reason=default_stop,
     )
     return BoundedComparisonResult(

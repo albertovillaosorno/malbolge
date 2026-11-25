@@ -96,13 +96,15 @@ def fit_model() -> LearnedDecodeModel:
         if training.verified_quality(candidate) is not None:
             accepted_candidates += 1
             accepted.update(tokens)
-    weights = tuple(sorted(
-        (
-            token,
-            ((accepted[token] + 1) * _SCALE) // (count + 2),
+    weights = tuple(
+        sorted(
+            (
+                token,
+                ((accepted[token] + 1) * _SCALE) // (count + 2),
+            )
+            for token, count in total.items()
         )
-        for token, count in total.items()
-    ))
+    )
     return LearnedDecodeModel(
         MODEL_ID,
         weights,
@@ -150,10 +152,12 @@ def static_order() -> tuple[int, ...]:
         Fixed-budget candidate ordinals sorted by static score then ordinal.
 
     """
-    return tuple(sorted(
-        range(holdout.HOLDOUT_CANDIDATE_COUNT),
-        key=lambda candidate: (static_score(candidate), candidate),
-    )[:EVALUATION_BUDGET])
+    return tuple(
+        sorted(
+            range(holdout.HOLDOUT_CANDIDATE_COUNT),
+            key=lambda candidate: (static_score(candidate), candidate),
+        )[:EVALUATION_BUDGET]
+    )
 
 
 def learned_order(model: LearnedDecodeModel) -> tuple[int, ...]:
@@ -163,7 +167,9 @@ def learned_order(model: LearnedDecodeModel) -> tuple[int, ...]:
         Fixed-budget candidate ordinals sorted by learned score then ordinal.
 
     """
-    return tuple(sorted(
-        range(holdout.HOLDOUT_CANDIDATE_COUNT),
-        key=lambda candidate: (-learned_score(candidate, model), candidate),
-    )[:EVALUATION_BUDGET])
+    return tuple(
+        sorted(
+            range(holdout.HOLDOUT_CANDIDATE_COUNT),
+            key=lambda candidate: (-learned_score(candidate, model), candidate),
+        )[:EVALUATION_BUDGET]
+    )

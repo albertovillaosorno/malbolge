@@ -180,10 +180,7 @@ def _require_pair_equality(pair: VerifiedBlockReuseMeasurementPair) -> None:
         _measurement_fail("verified-block-reuse strategy map digests disagree")
     if baseline.request_count != reused.request_count:
         _measurement_fail("verified-block-reuse request counts disagree")
-    if (
-        reused.independent_verifier_calls
-        >= baseline.independent_verifier_calls
-    ):
+    if reused.independent_verifier_calls >= baseline.independent_verifier_calls:
         _measurement_fail(
             "verified-block-reuse verifier calls did not decrease"
         )
@@ -228,8 +225,10 @@ def _row(
     timed: TimedVerifiedBlockReuseStrategy,
 ) -> tuple[str, ...]:
     summary = timed.summary
-    best_quality = "" if summary.best_verified_quality is None else str(
-        summary.best_verified_quality
+    best_quality = (
+        ""
+        if summary.best_verified_quality is None
+        else str(summary.best_verified_quality)
     )
     return (
         str(repetition),

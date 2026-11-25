@@ -153,9 +153,7 @@ def _proposal_data(payload: bytes, accumulator: int) -> int:
         message = "crazy preimage proposal payload has unexpected width"
         raise CrazyPreimageComparisonError(message)
     data = int.from_bytes(payload[:_WORD_BYTES], _LITTLE_ENDIAN)
-    observed_accumulator = int.from_bytes(
-        payload[_WORD_BYTES:], _LITTLE_ENDIAN
-    )
+    observed_accumulator = int.from_bytes(payload[_WORD_BYTES:], _LITTLE_ENDIAN)
     if observed_accumulator != accumulator:
         message = "crazy preimage proposal changed fixed accumulator"
         raise CrazyPreimageComparisonError(message)

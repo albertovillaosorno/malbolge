@@ -91,9 +91,8 @@ def _quality(value: object) -> int | None:
 
 
 def _require_order(order: tuple[int, ...]) -> None:
-    if (
-        len(order) != guidance.EVALUATION_BUDGET
-        or len(set(order)) != len(order)
+    if len(order) != guidance.EVALUATION_BUDGET or len(set(order)) != len(
+        order
     ):
         message = "learned-guidance schedule lost fixed-budget uniqueness"
         raise LearnedGuidanceComparisonError(message)

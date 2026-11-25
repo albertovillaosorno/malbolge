@@ -75,9 +75,10 @@ def _require_applicability(applicability: HistoryApplicability) -> None:
     if type(applicability) is not HistoryApplicability:
         message = "history applicability must use the exact immutable type"
         raise InvalidHistoryCanonicalizationError(message)
-    if type(applicability.same_address_identity) is not bool or type(
-        applicability.intervening_write
-    ) is not bool:
+    if (
+        type(applicability.same_address_identity) is not bool
+        or type(applicability.intervening_write) is not bool
+    ):
         message = "history applicability flags must use the exact bool type"
         raise InvalidHistoryCanonicalizationError(message)
     if (
