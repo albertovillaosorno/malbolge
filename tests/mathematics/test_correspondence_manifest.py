@@ -36,10 +36,15 @@ from __future__ import annotations
 
 # Focused tests intentionally exercise the validator's private admission path.
 # pyright: reportPrivateUsage=false
+from contextlib import suppress
+import errno
+from functools import partial
 import os
 from pathlib import Path
+import sys
 import tomllib
 from typing import BinaryIO
+from typing import Never
 from typing import Self
 from typing import TYPE_CHECKING
 from typing import TextIO
@@ -101,15 +106,20 @@ def test_correspondence_refuses_substituted_native_toml_provider(
 ) -> None:
     """A changed decoder cannot mint equation mappings from foreign source."""
     source = validator.MANIFEST.read_text(encoding="utf-8")
-    native = validator.tomllib.loads(source)
+    native = cast("dict[str, object]", tomllib.loads(source))
     if tamper == "syntax":
         source = "this is not correspondence TOML"
     elif tamper == "schema":
         source = source.replace("schema_version = 1", "schema_version = 2")
     else:
-        native["correspondence"][0]["id"] = "forged-source-equation"
+        rows = cast("list[dict[str, object]]", native["correspondence"])
+        rows[0]["id"] = "forged-source-equation"
+
+    def substitute_parser(_text: str) -> object:
+        return native
+
     with monkeypatch.context() as context:
-        context.setattr(validator.tomllib, "loads", lambda _text: native)
+        context.setattr(tomllib, "loads", substitute_parser)
         with pytest.raises(
             validator.CorrespondenceError, match=r"TOML.*provider"
         ):
@@ -161,6 +171,114 @@ def test_correspondence_toml_host_parser_capacity_is_typed(
         _ = validator._parse(text)
 
 
+def _patch_lstat_fault(
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault_type: type[Exception],
+    *,
+    post_read: bool,
+) -> None:
+    original_lstat = Path.lstat
+    inspected = 0
+
+    def fail_lstat(path: Path) -> os.stat_result:
+        nonlocal inspected
+        if path == source:
+            inspected += 1
+            if not post_read or inspected >= 3:
+                raise fault_type("injected evidence lstat failure")
+        return original_lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", fail_lstat)
+
+
+def _patch_junction_fault(
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault_type: type[Exception],
+) -> None:
+    original_junction = Path.is_junction
+
+    def fail_junction(path: Path) -> bool:
+        if path == source:
+            raise fault_type("injected junction status failure")
+        return original_junction(path)
+
+    monkeypatch.setattr(Path, "is_junction", fail_junction)
+
+
+def _patch_open_fault(
+    source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault_type: type[Exception],
+) -> None:
+    original_open = os.open
+
+    def fail_open(path: Path, flags: int) -> int:
+        if path == source:
+            raise fault_type("injected evidence open failure")
+        return original_open(path, flags)
+
+    monkeypatch.setattr(os, "open", fail_open)
+
+
+def _patch_fdopen_fault(
+    _source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault_type: type[Exception],
+) -> None:
+    def fail_fdopen(_descriptor: int, _mode: str) -> object:
+        raise fault_type("injected evidence fdopen failure")
+
+    monkeypatch.setattr(os, "fdopen", fail_fdopen)
+
+
+def _patch_fstat_fault(
+    _source: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault_type: type[Exception],
+) -> None:
+    def fail_fstat(_descriptor: int) -> os.stat_result:
+        raise fault_type("injected evidence fstat failure")
+
+    monkeypatch.setattr(os, "fstat", fail_fstat)
+
+
+class _BadReadStream:
+    """A deliberately foreign reader whose read method would fail."""
+
+    def __init__(self, stream: BinaryIO, fault_type: type[Exception]) -> None:
+        self._stream: BinaryIO = stream
+        self._fault_type: type[Exception] = fault_type
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self._stream.close()
+
+    def fileno(self) -> int:
+        return self._stream.fileno()
+
+    def read(self, _size: int) -> bytes:
+        raise self._fault_type("injected evidence read failure")
+
+
+def _patch_read_fault(
+    monkeypatch: pytest.MonkeyPatch,
+    fault_type: type[Exception],
+    borrowed_streams: list[BinaryIO],
+) -> None:
+    original_fdopen = os.fdopen
+
+    def wrap_bad_stream(descriptor: int, _mode: str) -> _BadReadStream:
+        stream = cast("BinaryIO", original_fdopen(descriptor, "rb"))
+        borrowed_streams.append(stream)
+        return _BadReadStream(stream, fault_type)
+
+    monkeypatch.setattr(os, "fdopen", wrap_bad_stream)
+
+
 @pytest.mark.parametrize(
     "fault_type", [OSError, ValueError, TypeError, RuntimeError]
 )
@@ -178,83 +296,65 @@ def test_correspondence_source_host_faults_are_typed(
     source = tmp_path / "witness.rs"
     _ = source.write_text("fn witness() {}\n", encoding="utf-8")
     monkeypatch.setattr(validator, "ROOT", tmp_path)
-    bad_streams: list[BadReadStream] = []
-    if operation in {"lstat", "post_lstat"}:
-        original_lstat = Path.lstat
-        inspected = 0
-
-        def fail_lstat(path: Path) -> os.stat_result:
-            nonlocal inspected
-            if path == source:
-                inspected += 1
-                if operation == "lstat" or inspected >= 3:
-                    raise fault_type("injected evidence lstat failure")
-            return original_lstat(path)
-
-        monkeypatch.setattr(Path, "lstat", fail_lstat)
-    elif operation == "junction":
-        original_junction = Path.is_junction
-
-        def fail_junction(path: Path) -> bool:
-            if path == source:
-                raise fault_type("injected junction status failure")
-            return original_junction(path)
-
-        monkeypatch.setattr(Path, "is_junction", fail_junction)
-    elif operation == "open":
-        original_open = os.open
-
-        def fail_open(path: Path, flags: int) -> int:
-            if path == source:
-                raise fault_type("injected evidence open failure")
-            return original_open(path, flags)
-
-        monkeypatch.setattr(os, "open", fail_open)
-    elif operation == "fdopen":
-
-        def fail_fdopen(_descriptor: int, _mode: str) -> object:
-            raise fault_type("injected evidence fdopen failure")
-
-        monkeypatch.setattr(os, "fdopen", fail_fdopen)
-    elif operation == "fstat":
-
-        def fail_fstat(_descriptor: int) -> os.stat_result:
-            raise fault_type("injected evidence fstat failure")
-
-        monkeypatch.setattr(os, "fstat", fail_fstat)
-    else:
-        original_fdopen = os.fdopen
-
-        class BadReadStream:
-            def __init__(self, descriptor: int) -> None:
-                self._stream = original_fdopen(descriptor, "rb")
-
-            def __enter__(self) -> Self:
-                return self
-
-            def __exit__(self, *_args: object) -> None:
-                self._stream.close()
-
-            def fileno(self) -> int:
-                return self._stream.fileno()
-
-            def read(self, _size: int) -> bytes:
-                raise fault_type("injected evidence read failure")
-
-        def wrap_bad_stream(descriptor: int, _mode: str) -> BadReadStream:
-            stream = BadReadStream(descriptor)
-            bad_streams.append(stream)
-            return stream
-
-        monkeypatch.setattr(os, "fdopen", wrap_bad_stream)
-    with pytest.raises(validator.CorrespondenceError, match="witness"):
-        _ = validator._read_source_text(source, "witness")
+    patches = {
+        "lstat": partial(_patch_lstat_fault, post_read=False),
+        "post_lstat": partial(_patch_lstat_fault, post_read=True),
+        "junction": _patch_junction_fault,
+        "open": _patch_open_fault,
+        "fdopen": _patch_fdopen_fault,
+        "fstat": _patch_fstat_fault,
+    }
+    borrowed_streams: list[BinaryIO] = []
     if operation == "read":
-        for stream in bad_streams:
-            try:
-                stream._stream.close()
-            except OSError:
-                pass
+        _patch_read_fault(monkeypatch, fault_type, borrowed_streams)
+    else:
+        patches[operation](source, monkeypatch, fault_type)
+    try:
+        expected = "native stream" if operation == "read" else "witness"
+        with pytest.raises(validator.CorrespondenceError, match=expected):
+            _ = validator._read_source_text(source, "witness")
+    finally:
+        for stream in borrowed_streams:
+            with suppress(OSError):
+                stream.close()
+
+
+def test_correspondence_native_read_failure_retains_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An admitted native reader can still fail at its physical read."""
+    source = tmp_path / "witness.rs"
+    payload = b"fn witness() {}\n"
+    _ = source.write_bytes(payload)
+    monkeypatch.setattr(validator, "ROOT", tmp_path)
+    native_open = os.open
+    native_fdopen = os.fdopen
+    streams: list[BinaryIO] = []
+
+    def open_write_only(path: Path, flags: int) -> int:
+        if path == source:
+            # Keep the real inode and descriptor; do not truncate its bytes.
+            return native_open(path, flags | os.O_WRONLY)
+        return native_open(path, flags)
+
+    def track_fdopen(descriptor: int, mode: str) -> BinaryIO:
+        stream = cast("BinaryIO", native_fdopen(descriptor, mode))
+        streams.append(stream)
+        return stream
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", open_write_only)
+        patch.setattr(os, "fdopen", track_fdopen)
+        with pytest.raises(
+            validator.CorrespondenceError, match="cannot read witness"
+        ) as caught:
+            _ = validator._read_source_text(source, "witness")
+    cause = caught.value.__cause__
+    assert isinstance(cause, OSError)
+    assert cause.errno == errno.EBADF
+    assert len(streams) == 1
+    assert streams[0].closed
+    assert source.read_bytes() == payload
 
 
 @pytest.mark.parametrize(
@@ -283,11 +383,13 @@ def test_correspondence_fdopen_failure_closes_owned_descriptor(
 
     monkeypatch.setattr(os, "open", track_open)
     monkeypatch.setattr(os, "fdopen", fail_fdopen)
-    with pytest.raises(validator.CorrespondenceError) as caught:
+    with pytest.raises(
+        validator.CorrespondenceError, match="cannot read witness"
+    ) as caught:
         _ = validator._read_source_text(source, "witness")
     assert type(caught.value.__cause__) is fault_type
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -350,10 +452,8 @@ def test_correspondence_rejects_foreign_stream_read_receipt(
     with pytest.raises(validator.CorrespondenceError, match="native stream"):
         _ = validator._read_source_bytes(source, "witness")
     for stream in forged:
-        try:
+        with suppress(OSError):
             stream._stream.close()
-        except OSError:
-            pass
 
 
 @pytest.mark.parametrize("receipt", [True, False, -1])
@@ -583,10 +683,8 @@ def test_correspondence_rejects_substituted_native_length_stream(
     with pytest.raises(validator.CorrespondenceError, match="native stream"):
         _ = validator._read_source_bytes(source, "witness")
     for stream in forged:
-        try:
+        with suppress(OSError):
             stream._stream.close()
-        except OSError:
-            pass
 
 
 def test_correspondence_rejects_native_reader_on_duplicate_descriptor(
@@ -619,6 +717,12 @@ def test_correspondence_rejects_native_reader_on_duplicate_descriptor(
             stream.close()
 
 
+class _ForeignName(str):  # ruff: ignore[subclass-builtin]
+    """A string subclass must not certify an enumerated file name."""
+
+    __slots__: tuple[str, ...] = ()
+
+
 @pytest.mark.parametrize(
     "case",
     (
@@ -649,34 +753,44 @@ def test_correspondence_rejects_unbound_math_walk_entries(
     monkeypatch.setattr(validator, "ROOT", tmp_path)
     monkeypatch.setattr(validator, "MATH_ROOT", math_root)
 
+    entry = (math_root, list[str](), ["eq.tex"])
+    entries = {
+        "outside-root": ((other, list[str](), ["foreign.tex"]),),
+        "duplicate-file": ((math_root, list[str](), ["eq.tex", "eq.tex"]),),
+        "missing-child": ((math_root, ["child"], ["eq.tex"]),),
+        "duplicate-parent": (entry, entry),
+        "duplicate-directory": ((math_root, ["child", "child"], ["eq.tex"]),),
+        "traversal-file": ((math_root, list[str](), ["../foreign.tex"]),),
+        "cross-kind": ((math_root, ["child"], ["child"]),),
+        "foreign-name": ((math_root, list[str](), [_ForeignName("eq.tex")]),),
+    }
+
     def forged_walk(
         path: Path, *, on_error: Callable[[OSError], object] | None = None
     ) -> object:
         del path, on_error
-        if case == "outside-root":
-            return iter(((other, list[str](), ["foreign.tex"]),))
-        if case == "duplicate-file":
-            return iter(((math_root, list[str](), ["eq.tex", "eq.tex"]),))
-        if case == "duplicate-parent":
-            entry = (math_root, list[str](), ["eq.tex"])
-            return iter((entry, entry))
-        if case == "duplicate-directory":
-            return iter(((math_root, ["child", "child"], ["eq.tex"]),))
-        if case == "traversal-file":
-            return iter(((math_root, list[str](), ["../foreign.tex"]),))
-        if case == "cross-kind":
-            return iter(((math_root, ["child"], ["child"]),))
-        if case == "foreign-name":
-
-            class ForeignName(str):
-                """Subclass must not certify an enumerated file name."""
-
-            return iter(((math_root, list[str](), [ForeignName("eq.tex")]),))
-        return iter(((math_root, ["child"], ["eq.tex"]),))
+        return iter(entries[case])
 
     monkeypatch.setattr(Path, "walk", forged_walk)
     with pytest.raises(validator.CorrespondenceError, match="scan"):
         _ = validator._tex_sources()
+
+
+class _FakeOutput:
+    def __init__(self, case: str) -> None:
+        self._case: str = case
+
+    def write(self, text: str) -> int:
+        if self._case == "short":
+            return len(text) - 1
+        if self._case == "foreign-count":
+            receipt: object = True
+            return cast("int", receipt)
+        return len(text)
+
+    def flush(self) -> None:
+        if self._case == "failed-flush":
+            raise OSError("injected flush failure")
 
 
 @pytest.mark.parametrize("case", ("short", "foreign-count", "failed-flush"))
@@ -685,22 +799,11 @@ def test_correspondence_cli_requires_delivered_success_record(
     case: str,
 ) -> None:
     """Success requires a complete native write and a successful flush."""
-
-    class FakeOutput:
-        def write(self, text: str) -> int:
-            if case == "short":
-                return len(text) - 1
-            if case == "foreign-count":
-                return cast("int", True)
-            return len(text)
-
-        def flush(self) -> None:
-            if case == "failed-flush":
-                raise OSError("injected flush failure")
-
     monkeypatch.setattr(validator, "validate_repository", lambda: ())
     monkeypatch.setattr(
-        validator.sys, "stdout", cast("TextIO", cast("object", FakeOutput()))
+        sys,
+        "stdout",
+        cast("TextIO", cast("object", _FakeOutput(case))),
     )
     assert validator.main() == 1
 
@@ -1064,7 +1167,7 @@ evidence = ["tests/fixture.py::test_fixture"]
 
 @pytest.mark.parametrize(
     "fault_type",
-    [validator.tomllib.TOMLDecodeError, ValueError, TypeError, RuntimeError],
+    [tomllib.TOMLDecodeError, ValueError, TypeError, RuntimeError],
 )
 def test_correspondence_parser_never_formats_foreign_errors(
     monkeypatch: pytest.MonkeyPatch, fault_type: type[Exception]
@@ -1080,18 +1183,18 @@ def test_correspondence_parser_never_formats_foreign_errors(
     )
     fault = (
         foreign("parser fault", "[invalid", 1)
-        if fault_type is validator.tomllib.TOMLDecodeError
+        if fault_type is tomllib.TOMLDecodeError
         else foreign("parser fault")
     )
 
     def fail_parser(_text: str) -> None:
         raise fault
 
-    monkeypatch.setattr(validator.tomllib, "loads", fail_parser)
+    monkeypatch.setattr(tomllib, "loads", fail_parser)
     with pytest.raises(
         validator.CorrespondenceError, match="invalid TOML"
     ) as caught:
-        validator._parse(CORRESPONDENCE_SAMPLE)
+        _ = validator._parse(CORRESPONDENCE_SAMPLE)
     assert caught.value.__cause__ is fault
 
 
@@ -1100,9 +1203,35 @@ def test_correspondence_native_toml_error_retains_position_and_cause() -> None:
     with pytest.raises(
         validator.CorrespondenceError, match="invalid TOML"
     ) as caught:
-        validator._parse("[broken\n")
-    assert type(caught.value.__cause__) is validator.tomllib.TOMLDecodeError
+        _ = validator._parse("[broken\n")
+    assert type(caught.value.__cause__) is tomllib.TOMLDecodeError
     assert "line" in str(caught.value)
+
+
+# Native subclasses are intentional: ordinary wrappers would not exercise
+# rejection of subclasses before their overridden container hooks are used.
+class _ForeignMap(dict[str, object]):  # ruff: ignore[subclass-builtin]
+    @override
+    def items(self) -> Never:
+        raise AssertionError("foreign correspondence mapping hook executed")
+
+
+class _ForeignArray(list[object]):  # ruff: ignore[subclass-builtin]
+    @override
+    def __iter__(self) -> Never:
+        raise AssertionError("foreign correspondence list hook executed")
+
+
+class _ForeignKey(str):  # ruff: ignore[subclass-builtin]
+    __slots__: tuple[str, ...] = ()
+
+    @override
+    def __hash__(self) -> int:
+        return str.__hash__(self)
+
+    @override
+    def __str__(self) -> str:
+        raise AssertionError("foreign correspondence key hook executed")
 
 
 @pytest.mark.parametrize("position", ["root", "table", "key", "array"])
@@ -1110,44 +1239,34 @@ def test_correspondence_parser_rejects_foreign_mapping_and_arrays(
     monkeypatch: pytest.MonkeyPatch, position: str
 ) -> None:
     """Non-native parser containers never reach iteration or key hooks."""
-
-    class ForeignMap(dict[str, object]):
-        def items(self):  # type: ignore[override]
-            raise AssertionError("foreign correspondence mapping hook executed")
-
-    class ForeignArray(list[object]):
-        def __iter__(self):  # type: ignore[override]
-            raise AssertionError("foreign correspondence list hook executed")
-
-    class ForeignKey(str):
-        __hash__ = str.__hash__
-
-        def __str__(self) -> str:
-            raise AssertionError("foreign correspondence key hook executed")
-
-    native = validator.tomllib.loads(CORRESPONDENCE_SAMPLE)
+    native = cast("dict[str, object]", tomllib.loads(CORRESPONDENCE_SAMPLE))
+    rows = cast("list[dict[str, object]]", native["correspondence"])
     if position == "root":
-        forged: object = ForeignMap(native)
+        forged: object = _ForeignMap(native)
     elif position == "table":
         forged = {
             **native,
-            "correspondence": [ForeignMap(native["correspondence"][0])],
+            "correspondence": [_ForeignMap(rows[0])],
         }
     elif position == "key":
-        forged = {**native, ForeignKey("extra"): "value"}
+        forged = {**native, _ForeignKey("extra"): "value"}
     else:
         forged = {
             **native,
-            "correspondence": ForeignArray(native["correspondence"]),
+            "correspondence": _ForeignArray(rows),
         }
-    monkeypatch.setattr(validator.tomllib, "loads", lambda _text: forged)
+
+    def substitute_parser(_text: str) -> object:
+        return forged
+
+    monkeypatch.setattr(tomllib, "loads", substitute_parser)
     expected = (
         "non-native string key"
         if position == "key"
         else "manifest|correspondence"
     )
     with pytest.raises(validator.CorrespondenceError, match=expected):
-        validator._parse(CORRESPONDENCE_SAMPLE)
+        _ = validator._parse(CORRESPONDENCE_SAMPLE)
 
 
 @pytest.mark.parametrize("boundary", ["status", "read", "walk"])
@@ -1169,51 +1288,72 @@ def test_correspondence_host_errors_never_format_foreign_exceptions(
     )
     fault = foreign("unsafe host detail")
     monkeypatch.setattr(validator, "ROOT", tmp_path)
-    if boundary == "walk":
-        math_root = tmp_path / "math"
-        math_root.mkdir()
-        monkeypatch.setattr(validator, "MATH_ROOT", math_root)
+    checks = {
+        "walk": _assert_foreign_walk_failure,
+        "status": _assert_foreign_status_failure,
+        "read": _assert_foreign_read_failure,
+    }
+    checks[boundary](monkeypatch, tmp_path, fault)
 
-        def fail_walk(
-            path: Path, *, on_error: Callable[[OSError], object] | None = None
-        ) -> object:
-            del path, on_error
+
+def _assert_foreign_walk_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: Exception
+) -> None:
+    math_root = tmp_path / "math"
+    math_root.mkdir()
+    monkeypatch.setattr(validator, "MATH_ROOT", math_root)
+
+    def fail_walk(
+        path: Path, *, on_error: Callable[[OSError], object] | None = None
+    ) -> object:
+        del path, on_error
+        raise fault
+
+    monkeypatch.setattr(Path, "walk", fail_walk)
+    with pytest.raises(
+        validator.CorrespondenceError, match="scan failed"
+    ) as caught:
+        _ = validator._tex_sources()
+    assert caught.value.__cause__ is fault
+
+
+def _assert_foreign_status_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: Exception
+) -> None:
+    source = tmp_path / "witness.rs"
+    _ = source.write_text("fn fixture() {}", encoding="utf-8")
+    original_lstat = Path.lstat
+
+    def fail_lstat(path: Path) -> os.stat_result:
+        if path == source:
             raise fault
+        return original_lstat(path)
 
-        monkeypatch.setattr(Path, "walk", fail_walk)
-        with pytest.raises(
-            validator.CorrespondenceError, match="scan failed"
-        ) as caught:
-            validator._tex_sources()
-    else:
-        source = tmp_path / "witness.rs"
-        _ = source.write_text("fn fixture() {}", encoding="utf-8")
-        if boundary == "status":
-            original_lstat = Path.lstat
+    monkeypatch.setattr(Path, "lstat", fail_lstat)
+    with pytest.raises(
+        validator.CorrespondenceError, match="status failed"
+    ) as caught:
+        _ = validator._read_source_text(source, "witness")
+    assert caught.value.__cause__ is fault
 
-            def fail_lstat(path: Path) -> os.stat_result:
-                if path == source:
-                    raise fault
-                return original_lstat(path)
 
-            monkeypatch.setattr(Path, "lstat", fail_lstat)
-            with pytest.raises(
-                validator.CorrespondenceError, match="status failed"
-            ) as caught:
-                validator._read_source_text(source, "witness")
-        else:
-            original_open = os.open
+def _assert_foreign_read_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: Exception
+) -> None:
+    source = tmp_path / "witness.rs"
+    _ = source.write_text("fn fixture() {}", encoding="utf-8")
+    original_open = os.open
 
-            def fail_open(path: Path, flags: int) -> int:
-                if path == source:
-                    raise fault
-                return original_open(path, flags)
+    def fail_open(path: Path, flags: int) -> int:
+        if path == source:
+            raise fault
+        return original_open(path, flags)
 
-            monkeypatch.setattr(os, "open", fail_open)
-            with pytest.raises(
-                validator.CorrespondenceError, match="cannot read witness"
-            ) as caught:
-                validator._read_source_text(source, "witness")
+    monkeypatch.setattr(os, "open", fail_open)
+    with pytest.raises(
+        validator.CorrespondenceError, match="cannot read witness"
+    ) as caught:
+        _ = validator._read_source_text(source, "witness")
     assert caught.value.__cause__ is fault
 
 
@@ -1223,6 +1363,7 @@ def test_correspondence_walk_callback_rejects_foreign_error_formatter(
     """Path.walk on_error callback must not format custom OSError subclasses."""
 
     class ForeignWalkError(OSError):
+        @override
         def __str__(self) -> str:
             raise AssertionError(
                 "mathematics walker callback formatter executed"
@@ -1239,12 +1380,12 @@ def test_correspondence_walk_callback_rejects_foreign_error_formatter(
     ) -> object:
         del path
         assert on_error is not None
-        on_error(fault)
+        _ = on_error(fault)
         return iter(())
 
     monkeypatch.setattr(Path, "walk", fail_walk)
     with pytest.raises(
         validator.CorrespondenceError, match="scan failed"
     ) as caught:
-        validator._tex_sources()
+        _ = validator._tex_sources()
     assert caught.value.__cause__ is fault
