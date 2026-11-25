@@ -41,7 +41,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 from contextlib import ExitStack, contextmanager
 from dataclasses import fields, replace
 from pathlib import Path
@@ -49,6 +48,7 @@ from types import MemberDescriptorType, SimpleNamespace
 from typing import TYPE_CHECKING, cast, override
 
 import pytest
+from tests.pytest_child import isolated_pytest_command
 from algorithms.diff import compatible as compatible_module
 from algorithms.diff import exact as exact_module
 
@@ -4577,7 +4577,7 @@ def _run_new_hook_in_child(hook: str, request: pytest.FixtureRequest) -> bool:
     env = os.environ.copy()
     env[_HOOK_CHILD_ENV] = "1"
     result = subprocess.run(
-        [sys.executable, "-B", "-m", "pytest", request.node.nodeid, "-q"],
+        isolated_pytest_command(request),
         check=False,
         capture_output=True,
         text=True,

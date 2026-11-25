@@ -57,6 +57,7 @@ from types import MemberDescriptorType, SimpleNamespace
 from typing import TYPE_CHECKING, Protocol, cast, override
 
 import pytest
+from tests.pytest_child import isolated_pytest_command
 from algorithms.diff import probe_exec as probe_exec_module
 from algorithms.diff.exact import ExactTreeError
 from algorithms.diff.probe_exec import (
@@ -5241,7 +5242,7 @@ def test_probe_execution_ignores_late_receipt_constructors(
         environment = os.environ.copy()
         environment[child_marker] = "1"
         completed = subprocess.run(
-            [sys.executable, "-B", "-m", "pytest", "-q", request.node.nodeid],
+            isolated_pytest_command(request),
             capture_output=True,
             text=True,
             check=False,
@@ -5307,7 +5308,7 @@ def test_probe_completed_process_cannot_rewrite_captured_observations(
         environment = os.environ.copy()
         environment[child_marker] = "1"
         completed = subprocess.run(
-            [sys.executable, "-B", "-m", "pytest", "-q", request.node.nodeid],
+            isolated_pytest_command(request),
             capture_output=True,
             text=True,
             check=False,
