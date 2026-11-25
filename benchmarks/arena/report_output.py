@@ -35,7 +35,9 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Never, Protocol
+from typing import Any
+from typing import Never
+from typing import Protocol
 
 # Publication receipts must use native length and Unicode scanner semantics.
 _NATIVE_TYPE = type
@@ -56,6 +58,8 @@ _NATIVE_BOOL = bool
 _NATIVE_TYPE_ERROR = TypeError
 _NATIVE_VALUE_ERROR = ValueError
 _NATIVE_EXCEPTION = Exception
+_SURROGATE_FIRST = 0xD800
+_SURROGATE_LAST = 0xDFFF
 
 # Retain a bound stdlib iterator before a runtime provider can replace the
 # public JSONEncoder class or either encoding method. The reported record
@@ -103,8 +107,8 @@ def _fail(message: str) -> Never:
 def _flush_complete(stream: TextReportStream) -> None:
     """Require successful, canonical text-stream flush completion.
 
-    Raises:
-        ReportOutputError: Flush raised or returned a non-void result.
+    A raised flush or non-void result produces the source-bound
+    ReportOutputError.
 
     """
     try:
@@ -125,7 +129,8 @@ def _native_scalar_text(value: object) -> bool:
 
     """
     return _NATIVE_TYPE(value) is _NATIVE_STR and not _NATIVE_ANY(
-        0xD800 <= _NATIVE_ORD(character) <= 0xDFFF for character in value
+        _SURROGATE_FIRST <= _NATIVE_ORD(character) <= _SURROGATE_LAST
+        for character in value
     )
 
 
@@ -136,8 +141,7 @@ def _admit_native_json(report: object) -> None:
     Already visited objects are skipped to terminate cyclic-graph preflight;
     json.dumps still detects and rejects actual cycles.
 
-    Raises:
-        TypeError: A value or mapping key is not an exact JSON-native type.
+    A nonnative value or key raises the source-bound TypeError.
 
     """
     if _NATIVE_TYPE(report) is not _NATIVE_DICT:
@@ -148,43 +152,59 @@ def _admit_native_json(report: object) -> None:
     while pending:
         value = pending.pop()
         kind = _NATIVE_TYPE(value)
-        # Type identity cannot dispatch caller-owned metaclass equality.
-        if kind is _NATIVE_DICT or kind is _NATIVE_LIST or kind is _NATIVE_TUPLE:
-            identity = _NATIVE_ID(value)
-            if identity in seen:
-                continue
-            seen.add(identity)
-        if _NATIVE_TYPE(value) is _NATIVE_DICT:
-            for key, child in value.items():
-                if not _native_scalar_text(key):
-                    message = "arena report requires native Unicode JSON keys"
-                    raise _NATIVE_TYPE_ERROR(message)
-                pending.append(child)
-        elif (
-            _NATIVE_TYPE(value) is _NATIVE_LIST or _NATIVE_TYPE(value) is _NATIVE_TUPLE
-        ):
-            pending.extend(value)
-        elif kind is _NATIVE_STR:
-            if not _native_scalar_text(value):
-                message = "arena report requires Unicode scalar string values"
-                raise _NATIVE_TYPE_ERROR(message)
-        elif (
-            value is None
-            or kind is _NATIVE_INT
-            or kind is _NATIVE_FLOAT
-            or kind is _NATIVE_BOOL
-        ):
+        if _seen_container(value, kind, seen):
             continue
-        else:
-            message = "arena report requires native JSON values and containers"
+        _admit_json_value(value, kind, pending)
+
+
+def _seen_container(value: object, kind: type, seen: set[int]) -> bool:
+    # Type identity cannot dispatch caller-owned metaclass equality.
+    if kind is _NATIVE_DICT or kind is _NATIVE_LIST or kind is _NATIVE_TUPLE:
+        identity = _NATIVE_ID(value)
+        if identity in seen:
+            return True
+        seen.add(identity)
+    return False
+
+
+def _admit_json_mapping(value: dict, pending: list[object]) -> None:
+    for key, child in value.items():
+        if not _native_scalar_text(key):
+            message = "arena report requires native Unicode JSON keys"
             raise _NATIVE_TYPE_ERROR(message)
+        pending.append(child)
+
+
+def _admit_json_value(value: object, kind: type, pending: list[object]) -> None:
+    if _NATIVE_TYPE(value) is _NATIVE_DICT:
+        _admit_json_mapping(value, pending)
+    elif (
+        _NATIVE_TYPE(value) is _NATIVE_LIST
+        or _NATIVE_TYPE(value) is _NATIVE_TUPLE
+    ):
+        pending.extend(value)
+    else:
+        _admit_json_scalar(value, kind)
+
+
+def _admit_json_scalar(value: object, kind: type) -> None:
+    if kind is _NATIVE_STR:
+        if not _native_scalar_text(value):
+            message = "arena report requires Unicode scalar string values"
+            raise _NATIVE_TYPE_ERROR(message)
+    elif value is not None and not _native_numeric_or_bool(kind):
+        message = "arena report requires native JSON values and containers"
+        raise _NATIVE_TYPE_ERROR(message)
+
+
+def _native_numeric_or_bool(kind: type) -> bool:
+    return kind is _NATIVE_INT or kind is _NATIVE_FLOAT or kind is _NATIVE_BOOL
 
 
 def _require_source_json_providers() -> None:
     """Reject any replaced JSON encoding primitive before report publication.
 
-    Raises:
-        ValueError: A canonical provider no longer matches its native source.
+    A canonical provider mismatch raises the source-bound ValueError.
 
     """
     if (
@@ -226,9 +246,9 @@ def _serialize_canonical_report(report: dict[str, Any]) -> str:
     # An exact string alone is not evidence that a serializer returned
     # this report: independently invoke the canonical encoder contract
     # before publishing even one byte to the output stream.
-    canonical = json.JSONEncoder(sort_keys=True, indent=2, allow_nan=False).encode(
-        report
-    )
+    canonical = json.JSONEncoder(
+        sort_keys=True, indent=2, allow_nan=False
+    ).encode(report)
     _require_source_json_providers()
     if _NATIVE_TYPE(canonical) is not _NATIVE_STR or serialized != canonical:
         message = "arena report JSON encoder returned a noncanonical record"
@@ -236,7 +256,10 @@ def _serialize_canonical_report(report: dict[str, Any]) -> str:
     # json.dumps and json.JSONEncoder normally share a single replaceable
     # class. Agreement between both is not independent when that class is
     # substituted or its encoder methods are modified after module import.
-    if _NATIVE_TYPE(independent) is not _NATIVE_STR or serialized != independent:
+    if (
+        _NATIVE_TYPE(independent) is not _NATIVE_STR
+        or serialized != independent
+    ):
         message = "arena report JSON differs from canonical source encoding"
         raise _NATIVE_VALUE_ERROR(message)
     return serialized
@@ -245,8 +268,7 @@ def _serialize_canonical_report(report: dict[str, Any]) -> str:
 def publish(report: dict[str, Any], stream: TextReportStream) -> None:
     """Write one complete JSON record with strict stream admission.
 
-    Raises:
-        ReportOutputError: The writer or flush did not complete the record.
+    An incomplete write or flush raises the source-bound ReportOutputError.
 
     """
     try:
@@ -262,6 +284,8 @@ def publish(report: dict[str, Any], stream: TextReportStream) -> None:
         # Preserve the original exception without invoking its __str__ hook.
         message = "arena report stdout write failed"
         raise _SOURCE_REPORT_OUTPUT_ERROR(message) from error
-    if _NATIVE_TYPE(written) is not _NATIVE_INT or written != _NATIVE_LEN(record):
+    if _NATIVE_TYPE(written) is not _NATIVE_INT or written != _NATIVE_LEN(
+        record
+    ):
         _fail("arena report stdout write did not accept exact text length")
     _flush_complete(stream)
