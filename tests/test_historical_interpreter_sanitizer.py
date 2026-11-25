@@ -78,8 +78,12 @@ def test_sanitizer_json_provider_cannot_substitute_original_manifest(
 ) -> None:
     """Native-looking forged JSON is not authority for cases or evidence."""
     path = harness.CASES if kind == "cases" else harness.EVIDENCE
-    actual = cast("dict[str, object]", json.loads(path.read_text(encoding="utf-8")))
-    parsed = cast("dict[str, object]", json.loads(path.read_text(encoding="utf-8")))
+    actual = cast(
+        "dict[str, object]", json.loads(path.read_text(encoding="utf-8"))
+    )
+    parsed = cast(
+        "dict[str, object]", json.loads(path.read_text(encoding="utf-8"))
+    )
     if kind == "cases":
         cases = cast("list[dict[str, object]]", parsed["cases"])
         cases[0]["input_hex"] = "61"
@@ -105,7 +109,9 @@ def test_sanitizer_json_provider_cannot_substitute_original_manifest(
 
 
 @pytest.mark.parametrize("kind", ("cases", "evidence"))
-@pytest.mark.parametrize("providers", ("decoder-only", "joint", "self-restoring"))
+@pytest.mark.parametrize(
+    "providers", ("decoder-only", "joint", "self-restoring")
+)
 def test_sanitizer_public_json_decoder_cannot_forge_source_evidence(
     monkeypatch: pytest.MonkeyPatch, kind: str, providers: str
 ) -> None:
@@ -190,7 +196,10 @@ def test_sanitizer_source_equivalent_public_json_decoder_remains_valid(
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONDecoder", DelegatingDecoder)
         assert harness.load_evidence()["source_sha256"] == harness.SOURCE_SHA256
-        assert tuple(case.identifier for case in harness.load_cases()) == EXPECTED_CASES
+        assert (
+            tuple(case.identifier for case in harness.load_cases())
+            == EXPECTED_CASES
+        )
 
 
 def test_sanitizer_json_provider_allows_source_equivalent_delegate(
@@ -203,13 +212,17 @@ def test_sanitizer_json_provider_allows_source_equivalent_delegate(
         return original_loads(
             text,
             object_pairs_hook=cast(
-                "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                "Callable[[list[tuple[str, object]]], object]",
+                object_pairs_hook,
             ),
         )
 
     monkeypatch.setattr(json, "loads", delegated)
     assert harness.load_evidence()["source_sha256"] == harness.SOURCE_SHA256
-    assert tuple(case.identifier for case in harness.load_cases()) == EXPECTED_CASES
+    assert (
+        tuple(case.identifier for case in harness.load_cases())
+        == EXPECTED_CASES
+    )
 
 
 @pytest.mark.parametrize("kind", ["cases", "evidence"])
@@ -220,7 +233,8 @@ def test_sanitizer_json_provider_rejects_self_restoring_forgery(
     source_path = harness.CASES if kind == "cases" else harness.EVIDENCE
     original_loads = json.loads
     forged = cast(
-        "dict[str, object]", original_loads(source_path.read_text(encoding="utf-8"))
+        "dict[str, object]",
+        original_loads(source_path.read_text(encoding="utf-8")),
     )
     if kind == "cases":
         cases = cast("list[dict[str, object]]", forged["cases"])
@@ -230,7 +244,9 @@ def test_sanitizer_json_provider_rejects_self_restoring_forgery(
 
     with monkeypatch.context() as context:
 
-        def restore_and_forge(_text: str, *, object_pairs_hook: object) -> object:
+        def restore_and_forge(
+            _text: str, *, object_pairs_hook: object
+        ) -> object:
             del object_pairs_hook
             context.setattr(json, "loads", original_loads)
             return forged
@@ -259,7 +275,8 @@ def test_sanitizer_equivalent_decoder_cannot_mutate_retained_evidence(
             original_loads(
                 text,
                 object_pairs_hook=cast(
-                    "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                    "Callable[[list[tuple[str, object]]], object]",
+                    object_pairs_hook,
                 ),
             ),
         )
@@ -455,7 +472,9 @@ def test_sanitizer_source_wrapper_failure_closes_owned_descriptor(
 ) -> None:
     """Manifest, evidence, and historical source readers own failed wraps."""
     source = tmp_path / (
-        "main.c" if source_kind == "historical-source" else f"{source_kind}.json"
+        "main.c"
+        if source_kind == "historical-source"
+        else f"{source_kind}.json"
     )
     _ = source.write_bytes(b"{}")
     if source_kind == "cases":
@@ -495,7 +514,9 @@ def test_sanitizer_source_wrapper_failure_closes_owned_descriptor(
         assert "host stream wrapper failed" in str(caught.value)
         assert caught.value.__cause__ is fault
         assert len(opened) == 1
-        with pytest.raises(OSError, match=r"Bad file descriptor|Invalid handle"):
+        with pytest.raises(
+            OSError, match=r"Bad file descriptor|Invalid handle"
+        ):
             _ = os.fstat(opened[0])
     finally:
         for descriptor in opened:
@@ -548,7 +569,9 @@ def test_sanitizer_rejects_same_length_forged_stream_bytes(
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
     try:
-        with pytest.raises(harness.SanitizerHarnessError, match="native stream"):
+        with pytest.raises(
+            harness.SanitizerHarnessError, match="native stream"
+        ):
             _ = harness._read_regular(  # pyright: ignore[reportPrivateUsage]
                 path, limit=harness.MAX_DOCUMENT_BYTES
             )
@@ -584,7 +607,9 @@ def test_sanitizer_rejects_native_reader_on_other_descriptor(
 
     monkeypatch.setattr(os, "fdopen", swapped_fdopen)
     try:
-        with pytest.raises(harness.SanitizerHarnessError, match="native stream"):
+        with pytest.raises(
+            harness.SanitizerHarnessError, match="native stream"
+        ):
             _ = harness._read_regular(  # pyright: ignore[reportPrivateUsage]
                 path, limit=harness.MAX_DOCUMENT_BYTES
             )
@@ -642,7 +667,9 @@ def test_sanitizer_rejects_foreign_stat_receipts_before_field_access(
 
     monkeypatch.setattr(Path, "lstat", substituted_lstat)
     monkeypatch.setattr(os, "fstat", substituted_fstat)
-    with pytest.raises(harness.SanitizerHarnessError, match="native stat receipt"):
+    with pytest.raises(
+        harness.SanitizerHarnessError, match="native stat receipt"
+    ):
         _ = harness._read_regular(  # pyright: ignore[reportPrivateUsage]
             path, limit=harness.MAX_DOCUMENT_BYTES
         )
@@ -666,7 +693,9 @@ def test_sanitizer_requires_native_redirect_verdicts(
     path = tmp_path / "input.json"
     _ = path.write_bytes(b"{}")
     target = path.parent if location == "parent" else path
-    original = Path.is_symlink if predicate == "is_symlink" else Path.is_junction
+    original = (
+        Path.is_symlink if predicate == "is_symlink" else Path.is_junction
+    )
 
     def forged_predicate(candidate: Path) -> bool:
         if candidate == target:
@@ -674,7 +703,9 @@ def test_sanitizer_requires_native_redirect_verdicts(
         return original(candidate)
 
     monkeypatch.setattr(Path, predicate, forged_predicate)
-    with pytest.raises(harness.SanitizerHarnessError, match="native redirect receipt"):
+    with pytest.raises(
+        harness.SanitizerHarnessError, match="native redirect receipt"
+    ):
         _ = harness._read_regular(  # pyright: ignore[reportPrivateUsage]
             path, limit=harness.MAX_DOCUMENT_BYTES
         )
@@ -721,7 +752,9 @@ def test_sanitizer_rejects_foreign_open_descriptor_before_wrapping(
     monkeypatch.setattr(os, "open", forged_open)
     monkeypatch.setattr(os, "fdopen", forbidden_fdopen)
     monkeypatch.setattr(os, "close", forbidden_close)
-    with pytest.raises(harness.SanitizerHarnessError, match="native descriptor"):
+    with pytest.raises(
+        harness.SanitizerHarnessError, match="native descriptor"
+    ):
         _ = harness._read_regular(  # pyright: ignore[reportPrivateUsage]
             path, limit=harness.MAX_DOCUMENT_BYTES
         )
@@ -1075,7 +1108,9 @@ def test_sanitizer_harness_rejects_foreign_workspace_receipt(
         "load_cases": lambda: (),
     }.items():
         monkeypatch.setattr(harness, attr, value)
-    monkeypatch.setattr(harness.tempfile, "TemporaryDirectory", ForeignWorkspace)
+    monkeypatch.setattr(
+        harness.tempfile, "TemporaryDirectory", ForeignWorkspace
+    )
     with pytest.raises(harness.SanitizerHarnessError, match="workspace"):
         _ = harness.run_harness()
     assert not built
@@ -1176,6 +1211,7 @@ def test_sanitizer_build_rejects_malformed_process_receipts(
     runtime = tmp_path / "mock-runtime.dll"
     _ = runtime.write_bytes(b"mock runtime")
     monkeypatch.setattr(harness, "ASAN_RUNTIME", runtime)
+
     def forged_run(
         command: object, *, cwd: Path
     ) -> subprocess.CompletedProcess[bytes]:
@@ -1447,7 +1483,9 @@ def test_sanitizer_temporary_directories_require_native_stat_receipts(
 
 
 @pytest.mark.parametrize("which", ["root", "workspace"])
-@pytest.mark.parametrize("method", ["is_symlink", "is_junction", "exists", "is_dir"])
+@pytest.mark.parametrize(
+    "method", ["is_symlink", "is_junction", "exists", "is_dir"]
+)
 @pytest.mark.parametrize("receipt", [None, 0, 1, "redirect"])
 def test_sanitizer_temporary_directories_require_native_redirect_status(
     tmp_path: Path,
@@ -1497,7 +1535,10 @@ def test_sanitizer_temporary_directory_errors_preserve_cause_safely(
     original_lstat = Path.lstat
 
     def fake_mkdir(
-        self: Path, mode: int = 0o777, parents: bool = False, exist_ok: bool = False
+        self: Path,
+        mode: int = 0o777,
+        parents: bool = False,
+        exist_ok: bool = False,
     ) -> None:
         if self == root:
             raise fault
@@ -1542,7 +1583,9 @@ def test_sanitizer_rejects_false_directory_predicate_with_native_stat(
         return False if self == selected else original(self)
 
     monkeypatch.setattr(Path, method, lying_status)
-    with pytest.raises(harness.SanitizerHarnessError, match="physical directory"):
+    with pytest.raises(
+        harness.SanitizerHarnessError, match="physical directory"
+    ):
         if which == "root":
             harness._admit_temporary_root(root)  # pyright: ignore[reportPrivateUsage]
         else:
@@ -1652,14 +1695,19 @@ def test_sanitizer_preserves_native_directory_creation_failure_text(
     fault = PermissionError("native creation denied")
 
     def fake_mkdir(
-        self: Path, mode: int = 0o777, parents: bool = False, exist_ok: bool = False
+        self: Path,
+        mode: int = 0o777,
+        parents: bool = False,
+        exist_ok: bool = False,
     ) -> None:
         if self == root:
             raise fault
         original_mkdir(self, mode=mode, parents=parents, exist_ok=exist_ok)
 
     monkeypatch.setattr(Path, "mkdir", fake_mkdir)
-    with pytest.raises(harness.SanitizerHarnessError, match="native creation denied") as failure:
+    with pytest.raises(
+        harness.SanitizerHarnessError, match="native creation denied"
+    ) as failure:
         harness._admit_temporary_root(root)  # pyright: ignore[reportPrivateUsage]
     assert failure.value.__cause__ is fault
 
@@ -1730,7 +1778,9 @@ def test_sanitizer_cli_rejects_incomplete_output_delivery(
         monkeypatch.setattr(harness, "_verified_harness", invalid_harness)
     else:
         monkeypatch.setattr(sys, "stdout", sink)
-        monkeypatch.setattr(harness, "_verified_harness", lambda: {"schema_version": 1})
+        monkeypatch.setattr(
+            harness, "_verified_harness", lambda: {"schema_version": 1}
+        )
     arguments = ["historical-sanitizer"]
     if stage == "json":
         arguments.append("--print-json")
@@ -1740,7 +1790,9 @@ def test_sanitizer_cli_rejects_incomplete_output_delivery(
     assert harness.main() == 1
     assert len(sink.records) == 1
     if stage == "summary":
-        assert sink.records == ["historical interpreter sanitizer evidence valid\n"]
+        assert sink.records == [
+            "historical interpreter sanitizer evidence valid\n"
+        ]
     elif stage == "error":
         assert sink.records == ["error: invalid sanitizer evidence\n"]
     else:
@@ -1769,7 +1821,9 @@ def test_sanitizer_cli_accepts_complete_native_output(
 
     sink = NativeSink()
     monkeypatch.setattr(sys, "stdout", sink)
-    monkeypatch.setattr(harness, "_verified_harness", lambda: {"schema_version": 1})
+    monkeypatch.setattr(
+        harness, "_verified_harness", lambda: {"schema_version": 1}
+    )
     arguments = ["historical-sanitizer"]
     if stage == "json":
         arguments.append("--print-json")
@@ -1913,7 +1967,9 @@ def test_sanitizer_cli_wraps_public_json_rendering_failure(
         raise failure
 
     with monkeypatch.context() as patch:
-        patch.setattr(harness, "_verified_harness", lambda: {"schema_version": 1})
+        patch.setattr(
+            harness, "_verified_harness", lambda: {"schema_version": 1}
+        )
         patch.setattr(sys, "argv", ["historical-sanitizer", "--print-json"])
         patch.setattr(json, "dumps", failing_writer)
         assert harness.main() == 1
