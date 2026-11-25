@@ -40,7 +40,7 @@ from hashlib import sha256
 import importlib.util
 import json
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from typing import Final
 from typing import Protocol
@@ -3017,7 +3017,7 @@ def test_worklist_cycle_detection_causes_cli_failure(tmp_path: Path) -> None:
     """A cycle beyond the prefix bound still makes requested CLI nonzero."""
     source_path = tmp_path / "worklist-cycle.malbolge"
     _ = source_path.write_bytes(_DOUBLE_INPUT_CYCLE_SOURCE)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             str(_ANALYZER),
@@ -5235,7 +5235,7 @@ def test_report_rendering_accepts_equivalent_json_encoder(
 
 def test_cli_prints_same_report_as_library() -> None:
     """The command-line surface emits the exact canonical report bytes."""
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [sys.executable, str(_ANALYZER), str(_FIXTURE)],
         cwd=_ROOT,
         check=False,
@@ -5255,7 +5255,7 @@ def test_cli_accepts_closed_worklist_request(tmp_path: Path) -> None:
     """CLI publishes a closed exact input worklist under an explicit cap."""
     source = tmp_path / "input-halt.malbolge"
     _ = source.write_bytes(_INPUT_HALT_SOURCE)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             str(_ANALYZER),
@@ -5297,7 +5297,7 @@ def test_cli_rejects_closed_worklist_that_proves_only_rejections(
     """Closed worklist rejection proof overrides a shallow accepted prefix."""
     source = tmp_path / "input-crazy.malbolge"
     _ = source.write_bytes(_INPUT_CRAZY_SOURCE)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             str(_ANALYZER),
@@ -5327,7 +5327,7 @@ def test_cli_rejects_truncated_worklist_request(tmp_path: Path) -> None:
     """Requested graph exploration cannot succeed after state truncation."""
     source = tmp_path / "input-halt-truncated.malbolge"
     _ = source.write_bytes(_INPUT_HALT_SOURCE)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             str(_ANALYZER),
@@ -5361,7 +5361,7 @@ def test_cli_rejects_maximum_truncated_worklist(tmp_path: Path) -> None:
     """CLI maximum publishes exact frontier evidence and exits nonzero."""
     source = tmp_path / "maximum-truncated.malbolge"
     _ = source.write_bytes(_OVER_CAP_INPUT_CYCLE_SOURCE)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             str(_ANALYZER),
@@ -5408,7 +5408,7 @@ def test_cli_accepts_explicit_extended_transition_limit(tmp_path: Path) -> None:
     source = tmp_path / "extended-prefix.malbolge"
     payload = _sequential_output_source(_EXTENDED_TRANSITION_LIMIT)
     _ = source.write_bytes(payload)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             str(_ANALYZER),
@@ -5437,7 +5437,7 @@ def test_cli_accepts_explicit_extended_transition_limit(tmp_path: Path) -> None:
 
 def test_cli_rejects_worklist_limit_above_safety_ceiling() -> None:
     """CLI rejects a worklist budget above the reviewed safety ceiling."""
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             str(_ANALYZER),
@@ -5459,7 +5459,7 @@ def test_cli_rejects_worklist_limit_above_safety_ceiling() -> None:
 
 def test_cli_rejects_transition_limit_above_safety_ceiling() -> None:
     """CLI rejects a requested depth above the reviewed safety ceiling."""
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             str(_ANALYZER),
@@ -5485,7 +5485,7 @@ def test_cli_rejects_statically_invalid_entry_transition(
     """A loadable image cannot pass when entry analysis proves rejection."""
     source = tmp_path / "invalid-entry.malbolge"
     _ = source.write_bytes(bytes((39, 38)))
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [sys.executable, str(_ANALYZER), str(source)],
         cwd=_ROOT,
         check=False,
@@ -5508,7 +5508,7 @@ def test_cli_rejects_provable_third_step_fixed_fetch_cycle(
     """CLI rejects a bounded third fetch proven unable to advance."""
     source = tmp_path / "third-step-stuck.malbolge"
     _ = source.write_bytes(_THIRD_STUCK_SOURCE)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [sys.executable, str(_ANALYZER), str(source)],
         cwd=_ROOT,
         check=False,
@@ -5532,7 +5532,7 @@ def test_cli_rejects_provable_fourth_step_fixed_fetch_cycle(
     """CLI rejects a bounded fourth fetch proven unable to advance."""
     source = tmp_path / "fourth-step-stuck.malbolge"
     _ = source.write_bytes(_FOURTH_STUCK_SOURCE)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [sys.executable, str(_ANALYZER), str(source)],
         cwd=_ROOT,
         check=False,
@@ -5555,7 +5555,7 @@ def test_cli_rejects_provable_fifth_step_fixed_fetch_cycle(
     """CLI rejects a bounded fifth fetch proven unable to advance."""
     source = tmp_path / "fifth-step-stuck.malbolge"
     _ = source.write_bytes(_FIFTH_TRANSFER_SOURCE)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [sys.executable, str(_ANALYZER), str(source)],
         cwd=_ROOT,
         check=False,
@@ -5582,7 +5582,7 @@ def test_cli_rejects_statically_invalid_second_transition(
         _source_byte_for_decode(ord("<"), 0),
         _source_byte_for_decode(ord("*"), 1),
     )))
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [sys.executable, str(_ANALYZER), str(source)],
         cwd=_ROOT,
         check=False,
@@ -5605,7 +5605,7 @@ def test_cli_rejected_image_returns_failure_with_report(
     """Semantic rejection is visible in JSON and process status."""
     source = tmp_path / "invalid.malbolge"
     _ = source.write_bytes(bytes((_GRAPHICAL_INVALID_BYTE, 38)))
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [sys.executable, str(_ANALYZER), str(source)],
         cwd=_ROOT,
         check=False,
@@ -5623,7 +5623,7 @@ def test_cli_rejected_image_returns_failure_with_report(
 def test_cli_rejects_missing_source(tmp_path: Path) -> None:
     """Filesystem failures remain outside the semantic report."""
     missing = tmp_path / "missing.malbolge"
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [sys.executable, str(_ANALYZER), str(missing)],
         cwd=_ROOT,
         check=False,

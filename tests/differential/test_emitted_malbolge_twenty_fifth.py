@@ -47,7 +47,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from typing import Final
 from typing import TYPE_CHECKING
@@ -445,7 +445,7 @@ def _expected_trace(
 def _report(tmp_path: Path, source: bytes) -> tuple[int, dict[str, object]]:
     path = tmp_path / "twenty-fifth.malbolge"
     _ = path.write_bytes(source)
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [
             sys.executable,
             str(_ANALYZER),

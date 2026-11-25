@@ -41,7 +41,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from typing import Final
 from typing import TYPE_CHECKING
@@ -538,7 +538,7 @@ def _report(
     if transition_limit is not None:
         command.extend(("--transition-limit", str(transition_limit)))
     command.append(str(path))
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         command,
         cwd=_ROOT,
         check=False,

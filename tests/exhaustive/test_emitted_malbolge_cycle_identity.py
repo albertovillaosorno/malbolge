@@ -32,7 +32,6 @@
 
 """White-box exact-state identity tests for bounded Malbolge cycle proofs."""
 
-# ruff: file-ignore[private-member-access]
 # pyright: reportPrivateUsage=false
 
 from __future__ import annotations
