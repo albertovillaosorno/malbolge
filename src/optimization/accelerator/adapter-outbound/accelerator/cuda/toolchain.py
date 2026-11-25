@@ -161,27 +161,57 @@ def _read_regular_document(path: Path, label: str) -> bytes:
 
 
 def _same_native_json(actual: object, source: object) -> bool:
-    """Compare complete source JSON without calling untrusted equality hooks."""
+    """Compare complete source JSON without calling foreign equality hooks.
+
+    Returns:
+        Whether the provider tree matches the native source tree.
+
+    """
     kind = type(source)
     if type(actual) is not kind:
         return False
     if kind is dict:
-        received = cast("dict[object, object]", actual)
-        original = cast("dict[object, object]", source)
-        if any(type(key) is not str for key in received):
-            return False
-        return len(received) == len(original) and all(
-            key in received and _same_native_json(received[key], value)
-            for key, value in original.items()
-        )
+        return _same_json_mapping(actual, source)
+    return _same_json_nonmapping(actual, source, kind)
+
+
+def _same_json_mapping(actual: object, source: object) -> bool:
+    received = cast("dict[object, object]", actual)
+    original = cast("dict[object, object]", source)
+    if any(type(key) is not str for key in received):
+        return False
+    return len(received) == len(original) and all(
+        key in received and _same_native_json(received[key], value)
+        for key, value in original.items()
+    )
+
+
+def _same_json_nonmapping(actual: object, source: object, kind: type) -> bool:
     if kind is list:
         received_items = cast("list[object]", actual)
         original_items = cast("list[object]", source)
         return len(received_items) == len(original_items) and all(
-            _same_native_json(left, right)
-            for left, right in zip(received_items, original_items, strict=True)
+            map(_same_native_json, received_items, original_items, strict=True)
         )
-    return kind in (str, int, float, bool, type(None)) and actual == source
+    return kind in {str, int, float, bool, type(None)} and actual == source
+
+
+def _decode_source_document(text: str, label: str) -> object:
+    parsed = cast(
+        "object", json.loads(text, object_pairs_hook=_reject_duplicate_pairs)
+    )
+    # json.loads consults the mutable public JSONDecoder class even when
+    # the function itself is import-bound. Decode the original file bytes
+    # with the class bound at import, then reject every forged nested value.
+    original = cast(
+        "object",
+        _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
+            text
+        ),
+    )
+    if not _same_native_json(parsed, original):
+        _fail(f"CUDA toolchain JSON decoder differs from source: {label}")
+    return original
 
 
 def _read_document_and_bytes(
@@ -193,24 +223,14 @@ def _read_document_and_bytes(
     Returns:
         Validated object and its unchanged source byte snapshot.
 
+    Raises:
+        CudaToolchainSelectionError: The source cannot be admitted.
+
     """
     try:
         source = _read_regular_document(path, label)
         text = source.decode("utf-8")
-        parsed = cast(
-            "object", json.loads(text, object_pairs_hook=_reject_duplicate_pairs)
-        )
-        # json.loads consults the mutable public JSONDecoder class even when
-        # the function itself is import-bound. Decode the original file bytes
-        # with the class bound at import, then reject every forged nested value.
-        original = cast(
-            "object",
-            _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
-                text
-            ),
-        )
-        if not _same_native_json(parsed, original):
-            _fail(f"CUDA toolchain JSON decoder differs from source: {label}")
+        original = _decode_source_document(text, label)
     except CudaToolchainSelectionError:
         raise
     except (
@@ -224,9 +244,8 @@ def _read_document_and_bytes(
         ValueError,
     ) as error:
         # Do not invoke formatter hooks of foreign host exception subclasses.
-        raise CudaToolchainSelectionError(
-            f"cannot read {label}: {type(error).__name__}"
-        ) from error
+        message = f"cannot read {label}: {type(error).__name__}"
+        raise CudaToolchainSelectionError(message) from error
     # Only the independent source tree is admitted, never a public parser alias.
     return _mapping(original, label), source
 

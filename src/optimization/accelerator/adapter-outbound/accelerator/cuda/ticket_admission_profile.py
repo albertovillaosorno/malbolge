@@ -37,7 +37,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import cache
 import json
-from json import JSONDecoder as _SOURCE_JSON_DECODER
 import os
 from pathlib import Path
 from stat import S_ISREG
@@ -57,6 +56,8 @@ if TYPE_CHECKING:
     from accelerator.exact_primitives import AcceleratorCapability
     from accelerator.ticket_admission import TicketAdmissionPlan
     from accelerator.ticket_admission import TicketAdmissionReport
+
+_SOURCE_JSON_DECODER = json.JSONDecoder
 
 PROFILE_SCHEMA_VERSION = 4
 MAX_PROFILE_MANIFEST_BYTES = 1024 * 1024
@@ -486,6 +487,9 @@ def _json_document(text: str) -> dict[str, object]:
     Returns:
         A source-owned parsed JSON object, independent of a public decoder.
 
+    Raises:
+        TicketAdmissionError: The profile cannot be independently decoded.
+
     """
     try:
         # Bind the actual JSONDecoder class at import time, not json.loads:
@@ -505,14 +509,16 @@ def _json_document(text: str) -> dict[str, object]:
     except (json.JSONDecodeError, RecursionError) as error:
         message = f"invalid CUDA ticket admission profile JSON: {error}"
         raise TicketAdmissionError(message) from error
-    except Exception as error:  # noqa: BLE001 - provider errors stay typed
+    except Exception as error:
         message = (
             "invalid CUDA ticket admission profile JSON decoder: "
             + type(error).__name__
         )
         raise TicketAdmissionError(message) from error
     if not _native_json_equal(provider_document, source_document):
-        message = "CUDA ticket admission profile parser disagrees with source JSON"
+        message = (
+            "CUDA ticket admission profile parser disagrees with source JSON"
+        )
         raise TicketAdmissionError(message)
     return _expect_mapping(source_document, "profile document")
 
@@ -527,33 +533,59 @@ def _native_json_equal(provider: object, source: object) -> bool:
     pending: list[tuple[object, object]] = [(provider, source)]
     while pending:
         found, expected = pending.pop()
-        if type(found) is not type(expected):
+        if not _compare_json_node(found, expected, pending):
             return False
-        if type(expected) is dict:
-            found_map = cast("dict[object, object]", found)
-            source_map = cast("dict[str, object]", expected)
-            if len(found_map) != len(source_map):
-                return False
-            if any(type(key) is not str for key in found_map):
-                return False
-            for key, value in source_map.items():
-                if key not in found_map:
-                    return False
-                pending.append((found_map[key], value))
-        elif type(expected) is list:
-            found_list = cast("list[object]", found)
-            source_list = cast("list[object]", expected)
-            if len(found_list) != len(source_list):
-                return False
-            pending.extend(zip(found_list, source_list, strict=True))
-        elif type(expected) is float:
-            if cast("float", found).hex() != cast("float", expected).hex():
-                return False
-        elif type(expected) in {str, int, bool, type(None)}:
-            if found != expected:
-                return False
-        else:
+    return True
+
+
+def _compare_json_node(
+    found: object, expected: object, pending: list[tuple[object, object]]
+) -> bool:
+    if type(found) is not type(expected):
+        return False
+    if type(expected) is dict:
+        return _queue_json_mapping(
+            found, cast("dict[str, object]", expected), pending
+        )
+    return _compare_json_nonmapping(found, expected, pending)
+
+
+def _queue_json_mapping(
+    found: object,
+    expected: dict[str, object],
+    pending: list[tuple[object, object]],
+) -> bool:
+    found_map = cast("dict[object, object]", found)
+    if len(found_map) != len(expected) or any(
+        type(key) is not str for key in found_map
+    ):
+        return False
+    for key, value in expected.items():
+        if key not in found_map:
             return False
+        pending.append((found_map[key], value))
+    return True
+
+
+def _compare_json_nonmapping(
+    found: object, expected: object, pending: list[tuple[object, object]]
+) -> bool:
+    if type(expected) is list:
+        return _queue_json_sequence(
+            found, cast("list[object]", expected), pending
+        )
+    if type(expected) is float:
+        return cast("float", found).hex() == expected.hex()
+    return type(expected) in {str, int, bool, type(None)} and found == expected
+
+
+def _queue_json_sequence(
+    found: object, expected: list[object], pending: list[tuple[object, object]]
+) -> bool:
+    found_list = cast("list[object]", found)
+    if len(found_list) != len(expected):
+        return False
+    pending.extend(zip(found_list, expected, strict=True))
     return True
 
 
