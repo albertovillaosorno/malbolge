@@ -117,7 +117,9 @@ RUNTIME_IDENTITY = CudaRuntimeIdentity(
 )
 
 
-@pytest.mark.parametrize("providers", ("dumps-only", "encoder-only", "joint", "self-restoring"))
+@pytest.mark.parametrize(
+    "providers", ("dumps-only", "encoder-only", "joint", "self-restoring")
+)
 def test_generated_manifest_json_writer_cannot_forge_product_profile(
     monkeypatch: pytest.MonkeyPatch, providers: str
 ) -> None:
@@ -760,7 +762,9 @@ def test_retained_generator_rejects_forged_json_parser_route(
         decoded = original_loads(text, **kwargs)
         if isinstance(decoded, dict) and "routes" in decoded:
             routes = cast("dict[str, object]", decoded["routes"])
-            baseline = cast("dict[str, object]", routes["synchronous-sequential-1"])
+            baseline = cast(
+                "dict[str, object]", routes["synchronous-sequential-1"]
+            )
             median = baseline["median_ns"]
             assert type(median) is int
             baseline["median_ns"] = median + 1
@@ -796,7 +800,9 @@ def test_retained_generator_rejects_json_decoder_class_substitution(
             decoded = super().decode(text, **kwargs)
             if isinstance(decoded, dict) and "routes" in decoded:
                 routes = cast("dict[str, object]", decoded["routes"])
-                baseline = cast("dict[str, object]", routes["synchronous-sequential-1"])
+                baseline = cast(
+                    "dict[str, object]", routes["synchronous-sequential-1"]
+                )
                 baseline["median_ns"] = 1
             return decoded
 

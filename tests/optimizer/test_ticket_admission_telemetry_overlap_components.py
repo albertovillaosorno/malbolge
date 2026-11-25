@@ -464,7 +464,9 @@ def test_component_fingerprint_rejects_forged_json_encoder(
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONEncoder", ForgedEncoder)
         if providers == "encoder-and-dumps":
-            patch.setattr(components_module, "dumps", lambda *_args, **_kwargs: "{}")
+            patch.setattr(
+                components_module, "dumps", lambda *_args, **_kwargs: "{}"
+            )
         with pytest.raises(
             TicketAdmissionTelemetryOverlapComponentsError,
             match="JSON serializer disagrees with source",

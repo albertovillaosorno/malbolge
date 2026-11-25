@@ -40,24 +40,26 @@ import hashlib
 import importlib.util
 import json
 import os
+from pathlib import Path
 import subprocess as sp
 import sys
-from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Protocol, cast, override
+from typing import Protocol
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 import pytest
 
-from scripts.validate import (
-    c_abi_source,
-    c_frontend_build,
-    c_frontend_build_linux,
-    c_libc_source,
-    target_profile,
-)
+from scripts.validate import c_abi_source
+from scripts.validate import c_frontend_build
+from scripts.validate import c_frontend_build_linux
+from scripts.validate import c_libc_source
+from scripts.validate import target_profile
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
+    from collections.abc import Iterator
 
 _ROOT = Path(__file__).resolve().parents[2]
 _GENERATOR = _ROOT / "benchmarks" / "challenges" / "generate.py"
@@ -88,9 +90,7 @@ _GRID_ACCUMULATE_SUBSCRIPTS = 1
 _BINARY_TREE_FRONTEND_LOOPS = 2
 _BINARY_TREE_SUBSCRIPTS = 7
 _BINARY_TREE_LEFT_MARKER = "states[parent * UINT32_C(2)]"
-_BINARY_TREE_RIGHT_MARKER = (
-    "states[(parent * UINT32_C(2)) + UINT32_C(1)]"
-)
+_BINARY_TREE_RIGHT_MARKER = "states[(parent * UINT32_C(2)) + UINT32_C(1)]"
 _BINARY_TREE_RETURN_MARKER = "return states[UINT32_C(1)];"
 _SORT_REDUCE_FRONTEND_LOOPS = 3
 _SORT_REDUCE_SUBSCRIPTS = 5
@@ -416,9 +416,7 @@ def test_new_v1_families_preserve_known_replay_vectors(
 ) -> None:
     """Pin v1 family bytes under the immutable replay profile."""
     family, source_sha256, oracle_sha256, manifest_sha256 = vector
-    generated = _GENERATOR_MODULE.generate(
-        _replay_identity(family=family)
-    )
+    generated = _GENERATOR_MODULE.generate(_replay_identity(family=family))
     assert hashlib.sha256(generated.source).hexdigest() == source_sha256
     assert hashlib.sha256(generated.oracle).hexdigest() == oracle_sha256
     assert hashlib.sha256(generated.manifest).hexdigest() == manifest_sha256
@@ -581,9 +579,7 @@ def test_composed_pipeline_keeps_mixed_pressure_live() -> None:
     assert source.count("addends[index]") == (
         _COMPOSED_PIPELINE_INDEX_REFERENCES
     )
-    assert source.count("masks[index]") == (
-        _COMPOSED_PIPELINE_INDEX_REFERENCES
-    )
+    assert source.count("masks[index]") == (_COMPOSED_PIPELINE_INDEX_REFERENCES)
 
 
 def test_identity_dimensions_change_artifact_identity() -> None:
@@ -917,15 +913,16 @@ def test_stream_family_is_admitted_by_normalized_frontend(
     assert completed.returncode == 0, completed.stderr
     artifact = cast("dict[str, object]", json.loads(completed.stdout))
     normalized = cast("list[dict[str, object]]", artifact["nodes"])
-    assert sum(
-        node.get("kind") == _FOR_STATEMENT_KIND for node in normalized
-    ) == 1
-    assert sum(
-        node.get("kind") == _IF_STATEMENT_KIND for node in normalized
-    ) == 1
-    assert sum(
-        node.get("kind") == _ARRAY_SUBSCRIPT_KIND for node in normalized
-    ) == 1
+    assert (
+        sum(node.get("kind") == _FOR_STATEMENT_KIND for node in normalized) == 1
+    )
+    assert (
+        sum(node.get("kind") == _IF_STATEMENT_KIND for node in normalized) == 1
+    )
+    assert (
+        sum(node.get("kind") == _ARRAY_SUBSCRIPT_KIND for node in normalized)
+        == 1
+    )
 
 
 @pytest.mark.skipif(
@@ -959,12 +956,13 @@ def test_graph_family_is_admitted_by_normalized_frontend(
     assert completed.returncode == 0, completed.stderr
     artifact = cast("dict[str, object]", json.loads(completed.stdout))
     normalized = cast("list[dict[str, object]]", artifact["nodes"])
-    assert sum(
-        node.get("kind") == _FOR_STATEMENT_KIND for node in normalized
-    ) == 1
-    assert sum(
-        node.get("kind") == _ARRAY_SUBSCRIPT_KIND for node in normalized
-    ) == _GRAPH_REDUCE_SUBSCRIPTS
+    assert (
+        sum(node.get("kind") == _FOR_STATEMENT_KIND for node in normalized) == 1
+    )
+    assert (
+        sum(node.get("kind") == _ARRAY_SUBSCRIPT_KIND for node in normalized)
+        == _GRAPH_REDUCE_SUBSCRIPTS
+    )
 
 
 @pytest.mark.skipif(
@@ -1040,9 +1038,7 @@ def test_ternary_family_is_admitted_by_normalized_frontend(
     assert completed.returncode == 0, completed.stderr
     artifact = cast("dict[str, object]", json.loads(completed.stdout))
     normalized = cast("list[dict[str, object]]", artifact["nodes"])
-    loops = sum(
-        node.get("kind") == _FOR_STATEMENT_KIND for node in normalized
-    )
+    loops = sum(node.get("kind") == _FOR_STATEMENT_KIND for node in normalized)
     subscripts = sum(
         node.get("kind") == _ARRAY_SUBSCRIPT_KIND for node in normalized
     )
@@ -1081,9 +1077,7 @@ def test_sort_reduce_family_is_admitted_by_normalized_frontend(
     assert completed.returncode == 0, completed.stderr
     artifact = cast("dict[str, object]", json.loads(completed.stdout))
     normalized = cast("list[dict[str, object]]", artifact["nodes"])
-    loops = sum(
-        node.get("kind") == _FOR_STATEMENT_KIND for node in normalized
-    )
+    loops = sum(node.get("kind") == _FOR_STATEMENT_KIND for node in normalized)
     subscripts = sum(
         node.get("kind") == _ARRAY_SUBSCRIPT_KIND for node in normalized
     )
@@ -1126,9 +1120,7 @@ def test_binary_tree_family_is_admitted_by_normalized_frontend(
     assert completed.returncode == 0, completed.stderr
     artifact = cast("dict[str, object]", json.loads(completed.stdout))
     normalized = cast("list[dict[str, object]]", artifact["nodes"])
-    loops = sum(
-        node.get("kind") == _FOR_STATEMENT_KIND for node in normalized
-    )
+    loops = sum(node.get("kind") == _FOR_STATEMENT_KIND for node in normalized)
     subscripts = sum(
         node.get("kind") == _ARRAY_SUBSCRIPT_KIND for node in normalized
     )
@@ -1167,9 +1159,7 @@ def test_grid_accumulate_family_is_admitted_by_normalized_frontend(
     assert completed.returncode == 0, completed.stderr
     artifact = cast("dict[str, object]", json.loads(completed.stdout))
     normalized = cast("list[dict[str, object]]", artifact["nodes"])
-    loops = sum(
-        node.get("kind") == _FOR_STATEMENT_KIND for node in normalized
-    )
+    loops = sum(node.get("kind") == _FOR_STATEMENT_KIND for node in normalized)
     subscripts = sum(
         node.get("kind") == _ARRAY_SUBSCRIPT_KIND for node in normalized
     )
@@ -1208,9 +1198,7 @@ def test_nested_state_family_is_admitted_by_normalized_frontend(
     assert completed.returncode == 0, completed.stderr
     artifact = cast("dict[str, object]", json.loads(completed.stdout))
     normalized = cast("list[dict[str, object]]", artifact["nodes"])
-    loops = sum(
-        node.get("kind") == _FOR_STATEMENT_KIND for node in normalized
-    )
+    loops = sum(node.get("kind") == _FOR_STATEMENT_KIND for node in normalized)
     subscripts = sum(
         node.get("kind") == _ARRAY_SUBSCRIPT_KIND for node in normalized
     )
@@ -1416,9 +1404,7 @@ def test_public_api_rejects_foreign_identity_and_output_types() -> None:
         _GENERATOR_MODULE.ChallengeError,
         match="identity must use the exact immutable type",
     ):
-        _ = _GENERATOR_MODULE.generate(
-            cast("_ChallengeIdentity", object())
-        )
+        _ = _GENERATOR_MODULE.generate(cast("_ChallengeIdentity", object()))
     with pytest.raises(
         _GENERATOR_MODULE.ChallengeError,
         match="output root must use pathlib Path",
@@ -1988,9 +1974,12 @@ def test_challenge_manifest_rejects_forged_json_artifact_hashes(
     original = cast("dict[str, object]", json.loads(baseline.manifest))
     artifacts = cast("dict[str, object]", original["artifacts"])
     oracle_sha = cast("str", artifacts["oracle_sha256"])
-    forged = baseline.manifest.decode("utf-8").replace(
-        oracle_sha, "0" * _SHA256_HEX_LENGTH
-    ).removesuffix("\n")
+    forged = (
+        baseline.manifest
+        .decode("utf-8")
+        .replace(oracle_sha, "0" * _SHA256_HEX_LENGTH)
+        .removesuffix("\n")
+    )
     assert oracle_sha not in forged
 
     class ForgedEncoder:
@@ -2011,8 +2000,12 @@ def test_challenge_manifest_rejects_forged_json_artifact_hashes(
             _GENERATOR_MODULE,
             "json",
             SimpleNamespace(
-                JSONEncoder=ForgedEncoder if provider != "writer" else json.JSONEncoder,
-                dumps=encoder_writer if provider == "encoder" else forged_writer,
+                JSONEncoder=ForgedEncoder
+                if provider != "writer"
+                else json.JSONEncoder,
+                dumps=encoder_writer
+                if provider == "encoder"
+                else forged_writer,
             ),
         )
         with pytest.raises(
@@ -2049,6 +2042,7 @@ def test_challenge_manifest_rejects_nontext_json_writer_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Foreign writer receipts cannot be published as a canonical manifest."""
+
     def invalid_writer(*_args: object, **_kwargs: object) -> object:
         return object()
 

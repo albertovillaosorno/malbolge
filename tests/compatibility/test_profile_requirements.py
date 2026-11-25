@@ -39,12 +39,14 @@
 
 from __future__ import annotations
 
-import json
-import sys
 from copy import deepcopy
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError
+from dataclasses import replace
+import json
 from pathlib import Path
-from typing import cast, override
+import sys
+from typing import cast
+from typing import override
 
 import pytest
 

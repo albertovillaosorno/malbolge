@@ -38,7 +38,8 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-from typing import Callable, cast
+from typing import Callable
+from typing import cast
 
 from accelerator.cuda import toolchain
 import pytest
@@ -132,9 +133,10 @@ def test_selects_windows_runtime_contract(tmp_path: Path) -> None:
     assert selected.loader_kind == WINDOWS_LOADER
     assert selected.driver_library == WINDOWS_DRIVER
     assert selected.manifest_path.name == WINDOWS_MANIFEST
-    assert selected.manifest_sha256 == sha256(
-        selected.manifest_path.read_bytes()
-    ).hexdigest()
+    assert (
+        selected.manifest_sha256
+        == sha256(selected.manifest_path.read_bytes()).hexdigest()
+    )
     assert selected.toolkit_root == tmp_path / TOOLKIT_ROOT
     assert selected.nvrtc_library == (
         selected.toolkit_root / "bin/x64/nvrtc64_130_0.dll"
@@ -152,9 +154,10 @@ def test_selects_linux_runtime_contract(tmp_path: Path) -> None:
     assert selected.loader_kind == LINUX_LOADER
     assert selected.driver_library == LINUX_DRIVER
     assert selected.manifest_path.name == LINUX_MANIFEST
-    assert selected.manifest_sha256 == sha256(
-        selected.manifest_path.read_bytes()
-    ).hexdigest()
+    assert (
+        selected.manifest_sha256
+        == sha256(selected.manifest_path.read_bytes()).hexdigest()
+    )
     assert selected.nvrtc_library == (
         selected.toolkit_root / "lib/libnvrtc.so.13"
     )
@@ -210,7 +213,9 @@ def test_cuda_selector_json_reference_rejects_forged_loader(
             match="JSON decoder differs from source",
         ):
             if entrypoint == "reader":
-                _ = toolchain._read_document_and_bytes(index, "CUDA toolchain index")
+                _ = toolchain._read_document_and_bytes(
+                    index, "CUDA toolchain index"
+                )
             else:
                 _ = toolchain.select_cuda_toolchain(tmp_path, LINUX_PLATFORM)
 
@@ -227,14 +232,17 @@ def test_cuda_selector_equivalent_adapter_returns_source_owned_tree(
         result = native_loads(
             text,
             object_pairs_hook=cast(
-                "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                "Callable[[list[tuple[str, object]]], object]",
+                object_pairs_hook,
             ),
         )
         received.append(result)
         return result
 
     monkeypatch.setattr(json, "loads", delegated)
-    selected, _ = toolchain._read_document_and_bytes(index, "CUDA toolchain index")
+    selected, _ = toolchain._read_document_and_bytes(
+        index, "CUDA toolchain index"
+    )
     assert selected == received[0]
     assert selected is not received[0]
     returned_platforms = cast(
@@ -265,7 +273,9 @@ def test_cuda_selector_rejects_foreign_key_without_equality_hook(
     value = forged.pop("platforms")
     forged[HostileKey("platforms")] = value
     monkeypatch.setattr(json, "loads", lambda _text, **_kwargs: forged)
-    with pytest.raises(toolchain.CudaToolchainSelectionError, match="decoder differs"):
+    with pytest.raises(
+        toolchain.CudaToolchainSelectionError, match="decoder differs"
+    ):
         _ = toolchain._read_document_and_bytes(index, "CUDA toolchain index")
 
 

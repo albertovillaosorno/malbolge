@@ -35,7 +35,6 @@
 
 """Canonical key-free detached signature trust manifest tests."""
 
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -984,11 +983,15 @@ def test_signature_manifest_rejects_joint_json_provider_substitution(
     forged = _mapping(encode_manifest(_rotation_manifest()))
     original_text = original_bytes.decode("utf-8").removesuffix("\n")
 
-    monkeypatch.setattr(manifest.json, "loads", lambda *_args, **_kwargs: forged)
+    monkeypatch.setattr(
+        manifest.json, "loads", lambda *_args, **_kwargs: forged
+    )
     monkeypatch.setattr(
         manifest.json, "dumps", lambda *_args, **_kwargs: original_text
     )
-    with pytest.raises(SignatureTrustManifestError, match="serializer|canonical"):
+    with pytest.raises(
+        SignatureTrustManifestError, match="serializer|canonical"
+    ):
         _ = decode_manifest(original_bytes)
 
 
@@ -1102,7 +1105,9 @@ def test_signature_manifest_rejects_non_native_json_writer_receipt(
     receipt: object,
 ) -> None:
     """Only exact native canonical text can publish trusted references."""
-    monkeypatch.setattr(manifest.json, "dumps", lambda *_args, **_kwargs: receipt)
+    monkeypatch.setattr(
+        manifest.json, "dumps", lambda *_args, **_kwargs: receipt
+    )
     with pytest.raises(SignatureTrustManifestError, match="serializer"):
         _ = encode_manifest(_rotation_manifest())
 
@@ -1121,7 +1126,9 @@ def test_signature_manifest_contains_json_writer_errors(
         raise failure
 
     monkeypatch.setattr(manifest.json, "dumps", fail_writer)
-    with pytest.raises(SignatureTrustManifestError, match="serializer failed") as caught:
+    with pytest.raises(
+        SignatureTrustManifestError, match="serializer failed"
+    ) as caught:
         _ = encode_manifest(_rotation_manifest())
     assert caught.value.__cause__ is failure
 
@@ -1132,7 +1139,9 @@ def test_signature_manifest_accepts_equivalent_json_writer(
     """A distinct equivalent writer preserves exact signature trust metadata."""
     original_dumps = manifest.json.dumps
     monkeypatch.setattr(
-        manifest.json, "dumps", lambda *args, **kwargs: original_dumps(*args, **kwargs)
+        manifest.json,
+        "dumps",
+        lambda *args, **kwargs: original_dumps(*args, **kwargs),
     )
     original = _rotation_manifest()
     assert decode_manifest(encode_manifest(original)) == original

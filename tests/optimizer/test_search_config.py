@@ -35,7 +35,6 @@
 from __future__ import annotations
 
 import contextlib
-
 import os
 from pathlib import Path
 import tomllib
@@ -448,7 +447,9 @@ def test_search_config_rejects_foreign_metadata_before_fields(
             del name
             raise AssertionError("foreign stat fields accessed")
 
-    def fake_stat(selected: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+    def fake_stat(
+        selected: Path, *, follow_symlinks: bool = True
+    ) -> os.stat_result:
         nonlocal reached
         if selected == path and probe == "preflight":
             reached = True
@@ -477,7 +478,9 @@ def test_search_config_rejects_foreign_metadata_before_fields(
     assert reached
 
 
-@pytest.mark.parametrize("cleanup_type", [OSError, ValueError, IndexError, OverflowError])
+@pytest.mark.parametrize(
+    "cleanup_type", [OSError, ValueError, IndexError, OverflowError]
+)
 def test_search_config_stream_failure_preserves_primary_over_close_fault(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -508,13 +511,16 @@ def test_search_config_stream_failure_preserves_primary_over_close_fault(
     monkeypatch.setattr(os, "fdopen", failed_fdopen)
     monkeypatch.setattr(os, "close", failed_close)
     try:
-        with pytest.raises(SearchConfigurationError, match="stream transfer") as caught:
+        with pytest.raises(
+            SearchConfigurationError, match="stream transfer"
+        ) as caught:
             _ = load_search_configuration(path)
         source = caught.value.__cause__
         assert type(source) is ValueError
         assert "primary stream constructor fault" in str(source)
         assert any(
-            cleanup_type.__name__ in note for note in getattr(source, "__notes__", ())
+            cleanup_type.__name__ in note
+            for note in getattr(source, "__notes__", ())
         )
     finally:
         if descriptor is not None:
@@ -559,7 +565,12 @@ def test_search_config_stream_interruption_closes_descriptor_before_reraising(
 
 @pytest.mark.parametrize(
     "foreign_text",
-    [b"schema_version = 1", True, 7, type("ForeignText", (str,), {})("schema_version = 1")],
+    [
+        b"schema_version = 1",
+        True,
+        7,
+        type("ForeignText", (str,), {})("schema_version = 1"),
+    ],
     ids=["bytes", "boolean", "integer", "string-subclass"],
 )
 def test_search_configuration_rejects_foreign_toml_text_before_parser(
@@ -587,7 +598,9 @@ def test_search_configuration_rejects_deep_toml_parser_stack_exhaustion(
             _ = load_search_configuration(path)
 
 
-@pytest.mark.parametrize("foreign_path", [None, "search.toml", b"search.toml", True])
+@pytest.mark.parametrize(
+    "foreign_path", [None, "search.toml", b"search.toml", True]
+)
 def test_search_configuration_load_rejects_foreign_path_before_file_calls(
     foreign_path: object,
 ) -> None:
@@ -638,7 +651,9 @@ def test_search_config_wraps_hostile_os_errors_without_string_hooks(
         def __str__(self) -> str:
             raise AssertionError("foreign OSError __str__ called")
 
-    def failing_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+    def failing_stat(
+        path: Path, *, follow_symlinks: bool = True
+    ) -> os.stat_result:
         nonlocal raised
         if path == source and phase == "stat":
             raised = True
@@ -654,7 +669,9 @@ def test_search_config_wraps_hostile_os_errors_without_string_hooks(
 
     monkeypatch.setattr(Path, "stat", failing_stat)
     monkeypatch.setattr(os, "open", failing_open)
-    with pytest.raises(SearchConfigurationError, match="HostileOsError") as caught:
+    with pytest.raises(
+        SearchConfigurationError, match="HostileOsError"
+    ) as caught:
         _ = load_search_configuration(source)
     assert raised
     assert type(caught.value.__cause__) is HostileOsError
@@ -679,7 +696,9 @@ def test_search_config_rejects_non_native_binary_read_receipts(
         def __enter__(self) -> ForgedStream:
             return self
 
-        def __exit__(self, exc_type: object, exc_value: object, trace: object) -> None:
+        def __exit__(
+            self, exc_type: object, exc_value: object, trace: object
+        ) -> None:
             del exc_type, exc_value, trace
             cast("BinaryIO", self.inner).close()
 
@@ -724,7 +743,9 @@ def test_search_config_rejects_foreign_opened_stream_descriptor(
         def __enter__(self) -> ForgedStream:
             return self
 
-        def __exit__(self, exc_type: object, exc_value: object, trace: object) -> None:
+        def __exit__(
+            self, exc_type: object, exc_value: object, trace: object
+        ) -> None:
             del exc_type, exc_value, trace
             self.inner.close()
 
@@ -766,7 +787,9 @@ def test_search_config_contains_stream_read_and_close_faults(
         def __enter__(self) -> FaultyStream:
             return self
 
-        def __exit__(self, exc_type: object, exc_value: object, trace: object) -> None:
+        def __exit__(
+            self, exc_type: object, exc_value: object, trace: object
+        ) -> None:
             nonlocal reached
             del exc_type, exc_value, trace
             self.inner.close()
@@ -788,7 +811,9 @@ def test_search_config_contains_stream_read_and_close_faults(
         return FaultyStream(cast("BinaryIO", real_fdopen(descriptor, mode)))
 
     monkeypatch.setattr(os, "fdopen", fake_fdopen)
-    with pytest.raises(SearchConfigurationError, match="stream I/O failed") as caught:
+    with pytest.raises(
+        SearchConfigurationError, match="stream I/O failed"
+    ) as caught:
         _ = load_search_configuration(source)
     assert reached
     assert type(caught.value.__cause__) is fault
@@ -798,6 +823,7 @@ def test_search_config_rejects_foreign_toml_table_before_iteration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A parser dependency cannot inject a mapping with executable hooks."""
+
     class ForeignTable(dict[str, object]):
         @override
         def items(self) -> Never:  # type: ignore[override]
@@ -812,6 +838,7 @@ def test_search_config_rejects_foreign_toml_key_before_hash_hooks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Parser-provided string subclasses cannot influence key comparisons."""
+
     class ForeignKey(str):
         @override
         def __eq__(self, other: object) -> bool:
@@ -822,7 +849,10 @@ def test_search_config_rejects_foreign_toml_key_before_hash_hooks(
 
     malformed: dict[str, object] = {
         "schema_version": SEARCH_CONFIGURATION_SCHEMA,
-        "search": {ForeignKey("algorithm_id"): ALGORITHM, "backend_id": BACKEND},
+        "search": {
+            ForeignKey("algorithm_id"): ALGORITHM,
+            "backend_id": BACKEND,
+        },
     }
     monkeypatch.setattr(tomllib, "loads", lambda text: malformed)
     with pytest.raises(SearchConfigurationError, match="native string key"):

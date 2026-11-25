@@ -35,9 +35,12 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, cast, final, override
+import sys
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import final
+from typing import override
 
 import pytest
 
@@ -201,14 +204,12 @@ def test_canonical_id_cannot_be_redefined_externally() -> None:
 
 def test_artifact_fingerprint_mismatch_has_stable_diagnostic() -> None:
     """An external config mismatch is detected instead of reinterpreted."""
-    expected = " ".join(
-        (
-            "MALBOLGE-PROFILE-ID-001",
-            f"profile={CUSTOM_PROFILE}",
-            f"expected={MISMATCH_FINGERPRINT}",
-            f"observed={EXAMPLE_FINGERPRINT}",
-        )
-    )
+    expected = " ".join((
+        "MALBOLGE-PROFILE-ID-001",
+        f"profile={CUSTOM_PROFILE}",
+        f"expected={MISMATCH_FINGERPRINT}",
+        f"observed={EXAMPLE_FINGERPRINT}",
+    ))
     assert _mismatch_message(_example()) == expected
 
 
@@ -251,9 +252,13 @@ def test_profile_identity_cli_never_formats_foreign_failure(
 
     def unsafe_str(self: Exception) -> str:
         del self
-        raise AssertionError("foreign profile identity error formatter executed")
+        raise AssertionError(
+            "foreign profile identity error formatter executed"
+        )
 
-    foreign = type("ForeignIdentityFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignIdentityFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("unsafe profile identity diagnostic")
 
     def fail_load(_path: Path) -> None:
@@ -271,7 +276,9 @@ def test_profile_identity_cli_native_failure_retains_diagnostic(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Exact built-in profile errors retain useful operator details."""
-    fault = validator.ProfileValidationError("external profile fingerprint mismatch")
+    fault = validator.ProfileValidationError(
+        "external profile fingerprint mismatch"
+    )
 
     def fail_load(_path: Path) -> None:
         raise fault
@@ -315,7 +322,16 @@ class _ForeignWriteCount(int):
 @pytest.mark.parametrize("invocation", ("fingerprint", "help"))
 @pytest.mark.parametrize(
     "receipt",
-    ("short", "excess", "bool", "subclass", "none", "write-error", "flush-error", "flush-receipt"),
+    (
+        "short",
+        "excess",
+        "bool",
+        "subclass",
+        "none",
+        "write-error",
+        "flush-error",
+        "flush-receipt",
+    ),
 )
 def test_profile_identity_cli_requires_exact_output_receipts(
     monkeypatch: pytest.MonkeyPatch,
@@ -348,7 +364,10 @@ def test_profile_identity_cli_requires_exact_output_receipts(
                 return cast("None", cast("object", True))
             return None
 
-    argv = ["profile_identity", "--help" if invocation == "help" else str(EXAMPLE_PATH)]
+    argv = [
+        "profile_identity",
+        "--help" if invocation == "help" else str(EXAMPLE_PATH),
+    ]
     monkeypatch.setattr(sys, "argv", argv)
     monkeypatch.setattr(sys, "stdout", HostileWriter())
     assert profile_identity.main() == 1
@@ -356,7 +375,9 @@ def test_profile_identity_cli_requires_exact_output_receipts(
     assert bool(flushes) == (receipt in ("flush-error", "flush-receipt"))
 
 
-@pytest.mark.parametrize("receipt", ("short", "write-error", "flush-error", "bad-flush"))
+@pytest.mark.parametrize(
+    "receipt", ("short", "write-error", "flush-error", "bad-flush")
+)
 def test_profile_identity_cli_diagnostic_delivery_cannot_flip_failed_status(
     monkeypatch: pytest.MonkeyPatch,
     receipt: str,
@@ -391,7 +412,10 @@ def test_profile_identity_cli_native_output_has_exact_fingerprint(
     assert profile_identity.main() == 0
     result = capsys.readouterr()
     assert not result.err
-    assert result.out == f"profile={CUSTOM_PROFILE} fingerprint={EXAMPLE_FINGERPRINT}\n"
+    assert (
+        result.out
+        == f"profile={CUSTOM_PROFILE} fingerprint={EXAMPLE_FINGERPRINT}\n"
+    )
 
 
 @final

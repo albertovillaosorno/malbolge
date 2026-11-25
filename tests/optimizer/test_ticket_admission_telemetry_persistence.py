@@ -453,7 +453,9 @@ def test_telemetry_persistence_rejects_forged_json_encoder(
 ) -> None:
     """Mutable JSONEncoder cannot erase source-recorded FIFO events."""
     empty = capture_ticket_admission_telemetry_document(_attempts())
-    forged = encode_ticket_admission_telemetry_document(empty).decode().rstrip("\n")
+    forged = (
+        encode_ticket_admission_telemetry_document(empty).decode().rstrip("\n")
+    )
     attempts = _attempts()
     _ = attempts.record_completed(_report(), elapsed_ns=FIRST_ELAPSED_NS)
     recorded = capture_ticket_admission_telemetry_document(attempts)
@@ -495,9 +497,12 @@ def test_telemetry_persistence_accepts_equivalent_json_encoder(
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONEncoder", EquivalentEncoder)
         document = capture_ticket_admission_telemetry_document(_attempts())
-        assert decode_ticket_admission_telemetry_document(
-            encode_ticket_admission_telemetry_document(document)
-        ) == document
+        assert (
+            decode_ticket_admission_telemetry_document(
+                encode_ticket_admission_telemetry_document(document)
+            )
+            == document
+        )
 
 
 def test_telemetry_persistence_rejects_modified_json_serialization(
@@ -515,7 +520,9 @@ def test_telemetry_persistence_rejects_modified_json_serialization(
         return original_dumps(document, **kwargs)
 
     monkeypatch.setattr(json, "dumps", forged_writer)
-    with pytest.raises(TicketAdmissionTelemetryPersistenceError, match="serializer"):
+    with pytest.raises(
+        TicketAdmissionTelemetryPersistenceError, match="serializer"
+    ):
         _ = encode_ticket_admission_telemetry_document(
             capture_ticket_admission_telemetry_document(attempts)
         )
@@ -530,9 +537,12 @@ def test_telemetry_persistence_accepts_equivalent_json_writer(
         json, "dumps", lambda *args, **kwargs: original_dumps(*args, **kwargs)
     )
     document = capture_ticket_admission_telemetry_document(_attempts())
-    assert decode_ticket_admission_telemetry_document(
-        encode_ticket_admission_telemetry_document(document)
-    ) == document
+    assert (
+        decode_ticket_admission_telemetry_document(
+            encode_ticket_admission_telemetry_document(document)
+        )
+        == document
+    )
 
 
 class _ForeignJsonText(str):
@@ -559,7 +569,9 @@ def test_telemetry_persistence_rejects_non_native_json_receipts(
 ) -> None:
     """Only a native writer receipt can be compared with source-owned text."""
     monkeypatch.setattr(json, "dumps", lambda *_args, **_kwargs: receipt)
-    with pytest.raises(TicketAdmissionTelemetryPersistenceError, match="serializer"):
+    with pytest.raises(
+        TicketAdmissionTelemetryPersistenceError, match="serializer"
+    ):
         _ = encode_ticket_admission_telemetry_document(
             capture_ticket_admission_telemetry_document(_attempts())
         )

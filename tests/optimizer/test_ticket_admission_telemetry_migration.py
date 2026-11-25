@@ -723,13 +723,18 @@ def test_versioned_v2_rejects_joint_json_provider_substitution(
         return parsed
 
     def injected_encoder(value: object, **kwargs: object) -> str:
-        if isinstance(value, dict) and value.get("document_id") == DOCUMENT_V2_ID:
+        if (
+            isinstance(value, dict)
+            and value.get("document_id") == DOCUMENT_V2_ID
+        ):
             return empty_json
         return original_dumps(value, **kwargs)
 
     monkeypatch.setattr(json, "loads", injected_decoder)
     monkeypatch.setattr(json, "dumps", injected_encoder)
-    with pytest.raises(TicketAdmissionTelemetryMigrationError, match="serializer|canonical"):
+    with pytest.raises(
+        TicketAdmissionTelemetryMigrationError, match="serializer|canonical"
+    ):
         _ = decode_ticket_admission_telemetry_document_versioned(empty)
 
 
@@ -750,13 +755,19 @@ def test_versioned_migration_rejects_public_encoder_forgery(
             self.kwargs = kwargs
 
         def encode(self, value: object) -> str:
-            if isinstance(value, dict) and value.get("document_id") == DOCUMENT_V2_ID:
+            if (
+                isinstance(value, dict)
+                and value.get("document_id") == DOCUMENT_V2_ID
+            ):
                 return "{}"
             encoder = cast("Callable[..., json.JSONEncoder]", native_encoder)
             return encoder(**self.kwargs).encode(value)
 
     def forged_dumps(value: object, **kwargs: object) -> str:
-        if isinstance(value, dict) and value.get("document_id") == DOCUMENT_V2_ID:
+        if (
+            isinstance(value, dict)
+            and value.get("document_id") == DOCUMENT_V2_ID
+        ):
             return "{}"
         return cast("Callable[..., str]", native_dumps)(value, **kwargs)
 
@@ -778,12 +789,17 @@ def test_versioned_v2_rejects_altered_json_writer(
     original_dumps = json.dumps
 
     def bogus_writer(value: object, **kwargs: object) -> str:
-        if isinstance(value, dict) and value.get("document_id") == DOCUMENT_V2_ID:
+        if (
+            isinstance(value, dict)
+            and value.get("document_id") == DOCUMENT_V2_ID
+        ):
             return "{}"
         return original_dumps(value, **kwargs)
 
     monkeypatch.setattr(json, "dumps", bogus_writer)
-    with pytest.raises(TicketAdmissionTelemetryMigrationError, match="serializer"):
+    with pytest.raises(
+        TicketAdmissionTelemetryMigrationError, match="serializer"
+    ):
         _ = encode_ticket_admission_telemetry_document_versioned(_v2())
 
 
@@ -794,12 +810,17 @@ def test_versioned_v2_rejects_mutating_json_writer(
     original_dumps = json.dumps
 
     def forged_writer(value: object, **kwargs: object) -> str:
-        if isinstance(value, dict) and value.get("document_id") == DOCUMENT_V2_ID:
+        if (
+            isinstance(value, dict)
+            and value.get("document_id") == DOCUMENT_V2_ID
+        ):
             value["source_document_fingerprint"] = "forged"
         return original_dumps(value, **kwargs)
 
     monkeypatch.setattr(json, "dumps", forged_writer)
-    with pytest.raises(TicketAdmissionTelemetryMigrationError, match="serializer"):
+    with pytest.raises(
+        TicketAdmissionTelemetryMigrationError, match="serializer"
+    ):
         _ = encode_ticket_admission_telemetry_document_versioned(_v2())
 
 
@@ -829,12 +850,17 @@ def test_versioned_v2_rejects_non_native_writer_receipts(
     original_dumps = json.dumps
 
     def injected_writer(value: object, **kwargs: object) -> object:
-        if isinstance(value, dict) and value.get("document_id") == DOCUMENT_V2_ID:
+        if (
+            isinstance(value, dict)
+            and value.get("document_id") == DOCUMENT_V2_ID
+        ):
             return receipt
         return original_dumps(value, **kwargs)
 
     monkeypatch.setattr(json, "dumps", injected_writer)
-    with pytest.raises(TicketAdmissionTelemetryMigrationError, match="serializer"):
+    with pytest.raises(
+        TicketAdmissionTelemetryMigrationError, match="serializer"
+    ):
         _ = encode_ticket_admission_telemetry_document_versioned(_v2())
 
 
@@ -850,7 +876,10 @@ def test_versioned_v2_contains_json_writer_faults(
     original_dumps = json.dumps
 
     def injected_writer(value: object, **kwargs: object) -> str:
-        if isinstance(value, dict) and value.get("document_id") == DOCUMENT_V2_ID:
+        if (
+            isinstance(value, dict)
+            and value.get("document_id") == DOCUMENT_V2_ID
+        ):
             raise failure
         return original_dumps(value, **kwargs)
 
@@ -872,4 +901,7 @@ def test_versioned_v2_accepts_equivalent_json_writer(
     )
     document = _v2(_document(populated=True))
     encoded = encode_ticket_admission_telemetry_document_versioned(document)
-    assert decode_ticket_admission_telemetry_document_versioned(encoded) == document
+    assert (
+        decode_ticket_admission_telemetry_document_versioned(encoded)
+        == document
+    )

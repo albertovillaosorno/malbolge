@@ -35,7 +35,6 @@
 
 """Detached caller-supplied public-key lineage signature tests."""
 
-
 from __future__ import annotations
 
 from base64 import b64encode
@@ -479,8 +478,10 @@ def test_signature_attestation_rejects_substituted_json_encoder(
 ) -> None:
     """Public JSON providers cannot rewrite signed attestation identities."""
     attestation = _attestation(_document(), _claim(GENESIS_SEQUENCE_ID))
-    original_bytes = encode_ticket_admission_telemetry_lineage_signature_attestation(
-        attestation
+    original_bytes = (
+        encode_ticket_admission_telemetry_lineage_signature_attestation(
+            attestation
+        )
     )
     forged_mapping = _mapping(original_bytes)
     forged_mapping["public_key_id"] = ROTATED_PUBLIC_KEY_ID
@@ -525,14 +526,19 @@ def test_signature_attestation_accepts_equivalent_json_encoder(
         pass
 
     attestation = _attestation(_document(), _claim(GENESIS_SEQUENCE_ID))
-    original_bytes = encode_ticket_admission_telemetry_lineage_signature_attestation(
-        attestation
+    original_bytes = (
+        encode_ticket_admission_telemetry_lineage_signature_attestation(
+            attestation
+        )
     )
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONEncoder", EquivalentEncoder)
-        assert encode_ticket_admission_telemetry_lineage_signature_attestation(
-            attestation
-        ) == original_bytes
+        assert (
+            encode_ticket_admission_telemetry_lineage_signature_attestation(
+                attestation
+            )
+            == original_bytes
+        )
 
 
 def test_signature_attestation_accepts_equivalent_json_writer(
@@ -541,8 +547,10 @@ def test_signature_attestation_accepts_equivalent_json_writer(
     """A public writer delegating exact canonical text remains compatible."""
     native_dumps = json.dumps
     attestation = _attestation(_document(), _claim(GENESIS_SEQUENCE_ID))
-    original_bytes = encode_ticket_admission_telemetry_lineage_signature_attestation(
-        attestation
+    original_bytes = (
+        encode_ticket_admission_telemetry_lineage_signature_attestation(
+            attestation
+        )
     )
     with monkeypatch.context() as patch:
         patch.setattr(
@@ -550,9 +558,12 @@ def test_signature_attestation_accepts_equivalent_json_writer(
             "dumps",
             lambda *args, **kwargs: native_dumps(*args, **kwargs),
         )
-        assert encode_ticket_admission_telemetry_lineage_signature_attestation(
-            attestation
-        ) == original_bytes
+        assert (
+            encode_ticket_admission_telemetry_lineage_signature_attestation(
+                attestation
+            )
+            == original_bytes
+        )
 
 
 def test_signature_attestation_rejects_mutating_json_writer(

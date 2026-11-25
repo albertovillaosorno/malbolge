@@ -618,7 +618,9 @@ def test_search_checkpoint_rejects_joint_json_decoder_encoder_substitution(
     request = _request()
     batch = _batch()
     empty_checkpoint = encode_search_checkpoint(request, batch, ())
-    fabricated = json.loads(encode_search_checkpoint(request, batch, _evidence()))
+    fabricated = json.loads(
+        encode_search_checkpoint(request, batch, _evidence())
+    )
     empty_json = empty_checkpoint.decode("utf-8").removesuffix("\n")
 
     def invented_decoder(_text: str, *, object_pairs_hook: object) -> object:
@@ -684,7 +686,10 @@ def test_search_checkpoint_admits_equivalent_json_serializer(
     batch = _batch()
     evidence = _evidence()
     encoded = encode_search_checkpoint(request, batch, evidence)
-    assert decode_search_checkpoint(encoded, request, batch).completed_evidence == evidence
+    assert (
+        decode_search_checkpoint(encoded, request, batch).completed_evidence
+        == evidence
+    )
 
 
 class _ForeignJsonText(str):

@@ -83,6 +83,7 @@ from scripts import progress_sidecar as progress
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
     from accelerator.cuda import CudaExactPrimitiveAdapter as CudaAdapter
     from accelerator.search_config import SearchConfiguration
 
@@ -398,7 +399,9 @@ def test_search_record_rejects_forged_json_provider(
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
         if providers != "encoder-only":
             patch.setattr(json, "dumps", lambda *_args, **_kwargs: forged)
-        with pytest.raises(SearchCliError, match="search JSON writer disagrees"):
+        with pytest.raises(
+            SearchCliError, match="search JSON writer disagrees"
+        ):
             _ = search_record_json(configuration, problem, record)
 
 
@@ -788,9 +791,9 @@ def test_main_reads_resume_checkpoint_and_records_provenance(
 
     assert status == 0
     payload = _json_object(stdout.getvalue())
-    assert payload[RESUME_CHECKPOINT_SHA_FIELD] == sha256(
-        checkpoint
-    ).hexdigest()
+    assert (
+        payload[RESUME_CHECKPOINT_SHA_FIELD] == sha256(checkpoint).hexdigest()
+    )
     assert payload[RESUME_EXECUTION_FIELD] == resumable_evaluated_search_id()
     assert payload["actual_backend_id"] == CPU_BACKEND
     assert not stderr.getvalue()
@@ -883,9 +886,9 @@ def test_progress_extraction_bridges_to_optimizer_resume_cli(
     )
 
     assert extracted == checkpoint
-    assert payload[RESUME_CHECKPOINT_SHA_FIELD] == sha256(
-        checkpoint
-    ).hexdigest()
+    assert (
+        payload[RESUME_CHECKPOINT_SHA_FIELD] == sha256(checkpoint).hexdigest()
+    )
     assert payload["actual_backend_id"] == CPU_BACKEND
     assert payload["proposals"] == [
         {"logical_id": "corpus-1", "payload_hex": ROTATE_ONE_PAYLOAD_HEX}
@@ -983,8 +986,14 @@ def _file_input_cli(
     stderr = StringIO()
     with redirect_stdout(stdout), redirect_stderr(stderr):
         status = main((
-            "--config", str(config), "--problem", str(problem),
-            "--budget", "5", "--resume-checkpoint", str(checkpoint),
+            "--config",
+            str(config),
+            "--problem",
+            str(problem),
+            "--budget",
+            "5",
+            "--resume-checkpoint",
+            str(checkpoint),
         ))
     return status, stdout.getvalue(), stderr.getvalue()
 
@@ -1234,8 +1243,14 @@ def test_cli_fdopen_failure_releases_binary_source_descriptor(
 def _write_failure_cli_args(tmp_path: Path) -> tuple[str, ...]:
     config, problem, checkpoint, _ = _resume_cli_inputs(tmp_path)
     return (
-        "--config", str(config), "--problem", str(problem),
-        "--budget", "5", "--resume-checkpoint", str(checkpoint),
+        "--config",
+        str(config),
+        "--problem",
+        str(problem),
+        "--budget",
+        "5",
+        "--resume-checkpoint",
+        str(checkpoint),
     )
 
 
@@ -1246,6 +1261,7 @@ def test_cli_rejects_incomplete_search_json_write(
     claimed: object,
 ) -> None:
     """Operator success requires the full text write, not a forged count."""
+
     class BrokenOutput(StringIO):
         flush_calls: int = 0
 
@@ -1278,6 +1294,7 @@ def test_cli_rejects_noncanonical_search_json_flush(
     claimed: object,
 ) -> None:
     """A nonnative flush receipt cannot certify output completion."""
+
     class BrokenOutput(StringIO):
         flush_calls: int = 0
 
@@ -1299,7 +1316,9 @@ def test_cli_rejects_noncanonical_search_json_flush(
 
 
 @pytest.mark.parametrize("phase", ["write", "flush"])
-@pytest.mark.parametrize("failure", [OSError, ValueError, RuntimeError, IndexError])
+@pytest.mark.parametrize(
+    "failure", [OSError, ValueError, RuntimeError, IndexError]
+)
 def test_cli_contains_search_json_output_dependency_failures(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1307,6 +1326,7 @@ def test_cli_contains_search_json_output_dependency_failures(
     failure: type[Exception],
 ) -> None:
     """Ordinary output faults cannot exit with success or an uncaught error."""
+
     class BrokenOutput(StringIO):
         flush_calls: int = 0
 
@@ -1340,6 +1360,7 @@ def test_cli_preserves_configuration_failure_when_stderr_unavailable(
     phase: str,
 ) -> None:
     """An unavailable diagnostic sink cannot erase a rejected CLI request."""
+
     class BrokenDiagnostic(StringIO):
         @override
         def write(self, content: str) -> int:
@@ -1381,7 +1402,9 @@ def test_cli_rejects_foreign_binary_file_metadata_before_field_access(
             del name
             raise AssertionError("foreign stat fields were accessed")
 
-    def fake_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+    def fake_stat(
+        path: Path, *, follow_symlinks: bool = True
+    ) -> os.stat_result:
         nonlocal rejected_receipt
         if path == selected and probe == "preflight":
             rejected_receipt = True
@@ -1414,6 +1437,7 @@ def test_cli_rejects_foreign_binary_file_metadata_before_field_access(
 
 def test_search_cli_rejects_foreign_argument_vectors_before_argparse() -> None:
     """Direct CLI callers cannot execute foreign comparison/iteration hooks."""
+
     class HostileArguments(list[str]):
         @override
         def __iter__(self) -> Iterator[str]:
@@ -1425,8 +1449,14 @@ def test_search_cli_rejects_foreign_argument_vectors_before_argparse() -> None:
             raise AssertionError("foreign CLI string conversion executed")
 
     malformed: tuple[object, ...] = (
-        [42], [None], [b"--budget"], ["--config", 42],
-        (42,), "--budget", b"--budget", HostileArguments(["--help"]),
+        [42],
+        [None],
+        [b"--budget"],
+        ["--config", 42],
+        (42,),
+        "--budget",
+        b"--budget",
+        HostileArguments(["--help"]),
         [HostileText("--help")],
     )
     for supplied in malformed:
@@ -1474,7 +1504,9 @@ def test_cli_wraps_hostile_binary_source_os_errors_without_string_hooks(
         def __str__(self) -> str:
             raise AssertionError("foreign OSError __str__ called")
 
-    def failing_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+    def failing_stat(
+        path: Path, *, follow_symlinks: bool = True
+    ) -> os.stat_result:
         nonlocal raised
         if path == selected and phase == "stat":
             raised = True
@@ -1520,7 +1552,9 @@ def test_cli_rejects_non_native_binary_read_receipts(
         def __enter__(self) -> ForgedStream:
             return self
 
-        def __exit__(self, exc_type: object, exc_value: object, trace: object) -> None:
+        def __exit__(
+            self, exc_type: object, exc_value: object, trace: object
+        ) -> None:
             del exc_type, exc_value, trace
             self.inner.close()
 
@@ -1582,7 +1616,9 @@ def test_cli_rejects_foreign_opened_stream_descriptor(
         def __enter__(self) -> ForgedStream:
             return self
 
-        def __exit__(self, exc_type: object, exc_value: object, trace: object) -> None:
+        def __exit__(
+            self, exc_type: object, exc_value: object, trace: object
+        ) -> None:
             del exc_type, exc_value, trace
             self.inner.close()
 
@@ -1641,7 +1677,9 @@ def test_cli_contains_binary_stream_read_and_close_faults(
         def __enter__(self) -> FaultyStream:
             return self
 
-        def __exit__(self, exc_type: object, exc_value: object, trace: object) -> None:
+        def __exit__(
+            self, exc_type: object, exc_value: object, trace: object
+        ) -> None:
             nonlocal reached
             del exc_type, exc_value, trace
             self.inner.close()
