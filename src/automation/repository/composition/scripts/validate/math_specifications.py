@@ -34,18 +34,24 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 import io
 import os
+from pathlib import Path
 import re
 import shutil
+from stat import S_ISDIR
+from stat import S_ISLNK
+from stat import S_ISREG
 
 # jig-ignore-next-line: indivisible reviewed identifier
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed TeX argv, never a shell command.
 import sys
 import tempfile
-from pathlib import Path
-from stat import S_ISDIR, S_ISLNK, S_ISREG
-from typing import TYPE_CHECKING, Never, TextIO, cast
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import TextIO
+from typing import cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -94,7 +100,7 @@ def _host_error_detail(error: Exception) -> str:
         Native exception text, or the foreign exception's type name.
 
     """
-    if type(error) in (
+    native_types = (
         MathSpecificationError,
         OSError,
         ValueError,
@@ -105,7 +111,8 @@ def _host_error_detail(error: Exception) -> str:
         FileExistsError,
         IsADirectoryError,
         NotADirectoryError,
-    ):
+    )
+    if any(type(error) is native for native in native_types):
         return str(error)
     return type(error).__name__
 
@@ -175,41 +182,70 @@ def _source_relative_path(path: Path) -> Path:
     return relative
 
 
+def _physical_source_component(
+    current: Path,
+    relative: Path,
+    path: Path,
+    *,
+    directory: bool,
+) -> None:
+    """Check one physical source ancestor or leaf.
+
+    Raises:
+        MathSpecificationError: On source status failure.
+
+    """
+    try:
+        status = current.lstat()
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
+        raise MathSpecificationError(
+            f"mathematics source status failed: {detail}"
+        ) from error
+    status = _native_stat(status, "mathematics source")
+    junction = _math_junction_status(current, "mathematics source")
+    if S_ISLNK(status.st_mode) or junction:
+        _fail(f"mathematics source must not redirect: {relative.as_posix()}")
+    is_expected = (
+        S_ISDIR(status.st_mode) if directory else S_ISREG(status.st_mode)
+    )
+    if not is_expected:
+        reason = "mathematics source must be a physical regular artifact"
+        _fail(f"{reason}: {path}")
+
+
+def _math_junction_status(path: Path, context: str) -> bool:
+    """Authenticate one junction receipt with context-specific diagnostics.
+
+    Returns:
+        The admitted native boolean.
+
+    Raises:
+        MathSpecificationError: If the host cannot inspect the path.
+
+    """
+    try:
+        junction = path.is_junction()
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
+        raise MathSpecificationError(
+            f"{context} redirect status failed: {detail}"
+        ) from error
+    return _native_boolean(junction, context, "junction")
+
+
 def _physical_math_status(path: Path, *, directory: bool) -> None:
     """Require physical in-root TeX artifacts, without filesystem redirects."""
     relative = _source_relative_path(path)
     current = ROOT
     for index, component in enumerate(relative.parts):
         current /= component
-        try:
-            status = current.lstat()
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            raise MathSpecificationError(
-                f"mathematics source status failed: {_host_error_detail(error)}"
-            ) from error
-        status = _native_stat(status, "mathematics source")
-        try:
-            junction = current.is_junction()
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            raise MathSpecificationError(
-                f"mathematics source redirect status failed: {_host_error_detail(error)}"
-            ) from error
-        junction = _native_boolean(junction, "mathematics source", "junction")
-        if S_ISLNK(status.st_mode) or junction:
-            _fail(
-                f"mathematics source must not redirect: {relative.as_posix()}"
-            )
         expect_directory = (
             directory if index == len(relative.parts) - 1 else True
         )
-        is_expected = (
-            S_ISDIR(status.st_mode)
-            if expect_directory
-            else S_ISREG(status.st_mode)
+        _physical_source_component(
+            current, relative, path, directory=expect_directory
         )
-        if not is_expected:
-            reason = "mathematics source must be a physical regular artifact"
-            _fail(f"{reason}: {path}")
 
 
 def _admit_tex_candidate(candidate: Path, sources: list[Path]) -> None:
@@ -230,6 +266,20 @@ def _admit_tex_candidate(candidate: Path, sources: list[Path]) -> None:
                 _fail(f"{reason}: {candidate}")
 
 
+def _admit_tex_walk_entry(
+    parent: Path,
+    directories: list[str],
+    filenames: list[str],
+    *,
+    sources: list[Path],
+) -> None:
+    _physical_math_status(parent, directory=True)
+    for name in directories:
+        _physical_math_status(parent / name, directory=True)
+    for name in filenames:
+        _admit_tex_candidate(parent / name, sources)
+
+
 def _discovered_tex_paths() -> tuple[Path, ...]:
     _physical_math_status(MATH_ROOT, directory=True)
     sources: list[Path] = []
@@ -243,11 +293,9 @@ def _discovered_tex_paths() -> tuple[Path, ...]:
         for parent, directories, filenames in MATH_ROOT.walk(
             on_error=fail_walk
         ):
-            _physical_math_status(parent, directory=True)
-            for name in directories:
-                _physical_math_status(parent / name, directory=True)
-            for name in filenames:
-                _admit_tex_candidate(parent / name, sources)
+            _admit_tex_walk_entry(
+                parent, directories, filenames, sources=sources
+            )
     except MathSpecificationError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -280,6 +328,59 @@ def _tex_source_identity(
     )
 
 
+def _close_descriptor_after_rejection(descriptor: int) -> None:
+    """Best-effort cleanup must not replace the primary diagnostic."""
+    with suppress(OSError):
+        os.close(descriptor)
+
+
+def _native_tex_reader_owns_descriptor(
+    stream: io.BufferedReader,
+    descriptor: int,
+) -> bool:
+    """Bind the exact native buffered reader and raw stream to our descriptor.
+
+    Returns:
+        Whether the native reader owns the admitted descriptor.
+
+    """
+    raw_stream = stream.raw
+    if type(raw_stream) is not io.FileIO:
+        return False
+    if type(raw_stream.name) is not int or raw_stream.name != descriptor:
+        return False
+    return raw_stream.fileno() == descriptor and stream.fileno() == descriptor
+
+
+def _open_native_tex_reader(descriptor: int) -> io.BufferedReader:
+    """Wrap the descriptor, rejecting a substituted stream receipt.
+
+    Returns:
+        The native buffered reader of the opened descriptor.
+
+    Raises:
+        OSError: If the native wrapper fails.
+        ValueError: If the native wrapper rejects the descriptor.
+        TypeError: If the native wrapper rejects its arguments.
+        RuntimeError: If the native wrapper cannot complete.
+
+    """
+    try:
+        stream = os.fdopen(descriptor, "rb")
+    except OSError, ValueError, TypeError, RuntimeError:
+        _close_descriptor_after_rejection(descriptor)
+        raise
+    # Fileno equality alone cannot certify bytes from an fdopen replacement.
+    if type(stream) is not io.BufferedReader:
+        _close_descriptor_after_rejection(descriptor)
+        _fail("mathematics source requires native stream receipt")
+    if not _native_tex_reader_owns_descriptor(stream, descriptor):
+        # A substituted native stream may own another descriptor: close ours.
+        _close_descriptor_after_rejection(descriptor)
+        _fail("mathematics source requires native stream receipt")
+    return stream
+
+
 def _read_open_tex_bytes(
     path: Path,
     admitted: tuple[int, int, int, int, int],
@@ -297,37 +398,7 @@ def _read_open_tex_bytes(
         | getattr(os, "O_BINARY", 0)
     )
     descriptor = _native_descriptor(os.open(path, flags), "mathematics source")
-    try:
-        stream = os.fdopen(descriptor, "rb")
-    except OSError, ValueError, TypeError, RuntimeError:
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        raise
-    # Fileno equality alone cannot certify bytes from an fdopen replacement.
-    # The native buffered reader and raw FileIO must own the opened descriptor.
-    if type(stream) is not io.BufferedReader:
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        _fail("mathematics source requires native stream receipt")
-    raw_stream = stream.raw
-    if (
-        type(raw_stream) is not io.FileIO
-        or type(raw_stream.name) is not int
-        or raw_stream.name != descriptor
-        or raw_stream.fileno() != descriptor
-        or stream.fileno() != descriptor
-    ):
-        # A substituted native stream may own another descriptor: close ours.
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        _fail("mathematics source requires native stream receipt")
-    with stream:
+    with _open_native_tex_reader(descriptor) as stream:
         stream_descriptor = _owned_stream_descriptor(
             stream.fileno(), descriptor, "mathematics source"
         )
@@ -366,6 +437,9 @@ def _read_tex(path: Path) -> str:
     Returns:
         UTF-8 text only when the named source remains unchanged.
 
+    Raises:
+        MathSpecificationError: On invalid bytes or a host read failure.
+
     """
     try:
         return _stable_tex_source_bytes(path).decode("utf-8")
@@ -381,8 +455,9 @@ def _read_tex(path: Path) -> str:
     except MathSpecificationError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
         raise MathSpecificationError(
-            f"mathematics source read failed: {path}: {_host_error_detail(error)}"
+            f"mathematics source read failed: {path}: {detail}"
         ) from error
 
 
@@ -408,6 +483,9 @@ def _cache_component_is_physical(path: Path, relative: Path) -> bool:
     Returns:
         True when the physical directory exists; false when still absent.
 
+    Raises:
+        MathSpecificationError: On cache ancestor status failure.
+
     """
     try:
         status = path.lstat()
@@ -418,13 +496,7 @@ def _cache_component_is_physical(path: Path, relative: Path) -> bool:
             f"mathematics cache status failed: {_host_error_detail(error)}"
         ) from error
     status = _native_stat(status, "mathematics cache")
-    try:
-        junction = path.is_junction()
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise MathSpecificationError(
-            f"mathematics cache redirect status failed: {_host_error_detail(error)}"
-        ) from error
-    junction = _native_boolean(junction, "mathematics cache", "junction")
+    junction = _math_junction_status(path, "mathematics cache")
     if S_ISLNK(status.st_mode) or junction:
         _fail(
             f"mathematics cache path must not redirect: {relative.as_posix()}"
@@ -450,6 +522,9 @@ def document_sources() -> tuple[Path, ...]:
     Returns:
         Repository-owned `.tex` files containing a document class declaration.
 
+    Raises:
+        MathSpecificationError: On missing or unreadable documents.
+
     """
     try:
         _ = MATH_ROOT.lstat()
@@ -469,7 +544,7 @@ def document_sources() -> tuple[Path, ...]:
     return sources
 
 
-def _validate_notation() -> None:
+def _require_notation_status() -> None:
     try:
         _ = NOTATION.lstat()
     except FileNotFoundError:
@@ -478,6 +553,10 @@ def _validate_notation() -> None:
         raise MathSpecificationError(
             f"mathematics notation status failed: {_host_error_detail(error)}"
         ) from error
+
+
+def _validate_notation() -> None:
+    _require_notation_status()
     _physical_math_status(NOTATION, directory=False)
     notation_text = _read_tex(NOTATION)
     if DOCUMENT_MARKER in notation_text:
@@ -535,6 +614,9 @@ def latex_compiler(
     Returns:
         Absolute or PATH-resolved `pdflatex` executable.
 
+    Raises:
+        MathSpecificationError: On lookup or executable status failure.
+
     """
     try:
         compiler = lookup(LATEX_COMPILER)
@@ -550,6 +632,11 @@ def latex_compiler(
         or not Path(compiler).is_absolute()
     ):
         _fail("LaTeX compiler resolver must return an absolute executable path")
+    _require_latex_executable(compiler)
+    return compiler
+
+
+def _require_latex_executable(compiler: str) -> None:
     try:
         is_file = Path(compiler).is_file()
         can_execute = (
@@ -567,22 +654,37 @@ def latex_compiler(
     )
     if not (is_file and can_execute):
         _fail(f"LaTeX compiler is not an executable file: {compiler}")
-    return compiler
 
 
-def _admit_math_build_log(log_path: Path) -> None:
-    """Reject a redirected or nonregular existing cache-log destination."""
+def _reject_math_log_redirects(log_path: Path) -> None:
+    """Reject a redirected cache-log destination.
+
+    Raises:
+        MathSpecificationError: On a redirect inspection failure.
+
+    """
     try:
         symlink = log_path.is_symlink()
         junction = log_path.is_junction()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
         raise MathSpecificationError(
-            f"mathematics cache log redirect status failed: {_host_error_detail(error)}"
+            f"mathematics cache log redirect status failed: {detail}"
         ) from error
     symlink = _native_boolean(symlink, "mathematics cache log", "redirect")
     junction = _native_boolean(junction, "mathematics cache log", "redirect")
     if symlink or junction:
         _fail(f"mathematics cache log must not redirect: {log_path}")
+
+
+def _admit_math_build_log(log_path: Path) -> None:
+    """Reject a redirected or nonregular existing cache-log destination.
+
+    Raises:
+        MathSpecificationError: On a destination status failure.
+
+    """
+    _reject_math_log_redirects(log_path)
     try:
         observed = log_path.lstat()
     except FileNotFoundError:
@@ -596,6 +698,63 @@ def _admit_math_build_log(log_path: Path) -> None:
         _fail(f"mathematics cache log must be a regular file: {log_path}")
 
 
+def _math_log_temporary_path(log_path: Path, name: object) -> Path:
+    """Admit the exact generated staging name.
+
+    Returns:
+        The staging path in the intended log directory.
+
+    """
+    if type(name) is not str:
+        _fail("mathematics build log temporary path receipt must be a string")
+    temporary = Path(name)
+    # mkstemp reports an absolute name even for a relative requested dir.
+    parent = Path(os.path.abspath(log_path.parent))  # ruff: ignore[os-path-abspath]
+    if not temporary.is_absolute():
+        _fail("mathematics build log temporary path receipt is outside staging")
+    if (
+        temporary != Path(os.path.abspath(temporary))  # ruff: ignore[os-path-abspath]
+        or temporary.parent != parent
+        or re.fullmatch(r"\.build\.stdout\.[a-z0-9_]{8}", temporary.name)
+        is None
+    ):
+        _fail("mathematics build log temporary path receipt is outside staging")
+    return temporary
+
+
+def _single_link_regular(status: os.stat_result) -> bool:
+    """Recognize an already native, exclusive regular staging file.
+
+    Returns:
+        Whether its mode and link count permit staging ownership.
+
+    """
+    return S_ISREG(status.st_mode) and status.st_nlink == 1
+
+
+def _math_log_stage_identity(
+    temporary: Path,
+    descriptor: int,
+) -> tuple[int, int]:
+    """Bind the newly created staging inode to its exact descriptor.
+
+    Returns:
+        Device and inode of the empty exclusive regular file.
+
+    """
+    opened = os.fstat(descriptor)
+    named = temporary.lstat()
+    message = "mathematics build log temporary path receipt has wrong inode"
+    if type(opened) is not os.stat_result or type(named) is not os.stat_result:
+        _fail(message)
+    if not _single_link_regular(opened) or not _single_link_regular(named):
+        _fail(message)
+    identity = (opened.st_dev, opened.st_ino)
+    if opened.st_size != 0 or identity != (named.st_dev, named.st_ino):
+        _fail(message)
+    return identity
+
+
 def _admit_math_log_temporary(
     log_path: Path,
     descriptor: int,
@@ -606,42 +765,15 @@ def _admit_math_log_temporary(
     Returns:
         The admitted path and its regular-file device/inode identity.
 
+    Raises:
+        MathSpecificationError: If the staging receipt cannot be admitted.
+
     """
     # An invalid receipt never owns a descriptor, especially fd 0 or fd 1.
     descriptor = _native_descriptor(descriptor, "mathematics build log")
     try:
-        if type(name) is not str:
-            _fail(
-                "mathematics build log temporary path receipt must be a string"
-            )
-        temporary = Path(name)
-        # mkstemp reports an absolute name even for a relative requested dir.
-        parent = Path(os.path.abspath(log_path.parent))  # ruff: ignore[os-path-abspath]
-        if (
-            not temporary.is_absolute()
-            or temporary != Path(os.path.abspath(temporary))  # ruff: ignore[os-path-abspath]
-            or temporary.parent != parent
-            or re.fullmatch(r"\.build\.stdout\.[a-z0-9_]{8}", temporary.name)
-            is None
-        ):
-            _fail(
-                "mathematics build log temporary path receipt is outside staging"
-            )
-        opened = os.fstat(descriptor)
-        named = temporary.lstat()
-        if (
-            type(opened) is not os.stat_result
-            or type(named) is not os.stat_result
-            or not S_ISREG(opened.st_mode)
-            or not S_ISREG(named.st_mode)
-            or opened.st_nlink != 1
-            or named.st_nlink != 1
-            or opened.st_size != 0
-            or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)
-        ):
-            _fail(
-                "mathematics build log temporary path receipt has wrong inode"
-            )
+        temporary = _math_log_temporary_path(log_path, name)
+        identity = _math_log_stage_identity(temporary, descriptor)
     except (
         MathSpecificationError,
         OSError,
@@ -653,31 +785,38 @@ def _admit_math_log_temporary(
         try:
             os.close(descriptor)
         except (OSError, ValueError, TypeError) as close_error:
+            detail = _host_error_detail(close_error)
             error.add_note(
-                f"mathematics temporary descriptor close failed: {_host_error_detail(close_error)}"
+                f"mathematics temporary descriptor close failed: {detail}"
             )
         if isinstance(error, MathSpecificationError):
             raise
+        detail = _host_error_detail(error)
         raise MathSpecificationError(
-            f"mathematics build log temporary path receipt failed: {_host_error_detail(error)}"
+            f"mathematics build log temporary path receipt failed: {detail}"
         ) from error
-    return temporary, (opened.st_dev, opened.st_ino)
+    return temporary, identity
 
 
 def _check_math_log_temporary_identity(
     temporary: Path, identity: tuple[int, int]
 ) -> None:
-    """Reject staged file replacement before publishing a captured log."""
+    """Reject staged file replacement before publishing a captured log.
+
+    Raises:
+        MathSpecificationError: If the staging status cannot be admitted.
+
+    """
     try:
         observed = temporary.lstat()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
         raise MathSpecificationError(
-            f"mathematics build log temporary status failed: {_host_error_detail(error)}"
+            f"mathematics build log temporary status failed: {detail}"
         ) from error
     if (
         type(observed) is not os.stat_result
-        or not S_ISREG(observed.st_mode)
-        or observed.st_nlink != 1
+        or not _single_link_regular(observed)
         or (observed.st_dev, observed.st_ino) != identity
     ):
         _fail(
@@ -685,29 +824,40 @@ def _check_math_log_temporary_identity(
         )
 
 
-def _cleanup_math_log_temporary(
-    temporary: Path, identity: tuple[int, int]
+def _require_math_log_cleanup_identity(
+    temporary: Path,
+    identity: tuple[int, int],
 ) -> None:
-    """Remove only the originally admitted staging inode, if still present."""
+    """Require the admitted staging inode if the name remains present.
+
+    Raises:
+        MathSpecificationError: If the staging status cannot be admitted.
+
+    """
     try:
         observed = temporary.lstat()
     except FileNotFoundError:
-        # Preserve missing_ok cleanup for already-committed publication.
-        pass
+        return
     except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
         raise MathSpecificationError(
-            f"mathematics build log temporary cleanup status failed: {_host_error_detail(error)}"
+            f"mathematics build log temporary cleanup status failed: {detail}"
         ) from error
-    else:
-        if (
-            type(observed) is not os.stat_result
-            or not S_ISREG(observed.st_mode)
-            or observed.st_nlink != 1
-            or (observed.st_dev, observed.st_ino) != identity
-        ):
-            _fail(
-                "mathematics build log temporary inode changed before cleanup"
-            )
+    if (
+        type(observed) is not os.stat_result
+        or not _single_link_regular(observed)
+        or (observed.st_dev, observed.st_ino) != identity
+    ):
+        _fail("mathematics build log temporary inode changed before cleanup")
+
+
+def _cleanup_math_log_temporary(
+    temporary: Path,
+    identity: tuple[int, int],
+) -> None:
+    """Remove only the originally admitted staging inode, if still present."""
+    _require_math_log_cleanup_identity(temporary, identity)
+    # Preserve missing_ok cleanup for already-committed publication.
     temporary.unlink(missing_ok=True)
 
 
@@ -722,73 +872,144 @@ def _verify_math_log_payload(descriptor: int, expected_text: str) -> None:
         _fail("mathematics build log payload differs from submitted text")
 
 
+def _allocate_math_log(log_path: Path) -> tuple[int, str]:
+    """Allocate a new staging file in the intended cache directory.
+
+    Returns:
+        The host's descriptor and temporary path receipt.
+
+    Raises:
+        MathSpecificationError: On staging allocation failure.
+
+    """
+    try:
+        descriptor, temporary = tempfile.mkstemp(
+            dir=log_path.parent, prefix=".build.stdout."
+        )
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
+        raise MathSpecificationError(
+            f"mathematics build log temporary creation failed: {detail}"
+        ) from error
+    else:
+        return descriptor, temporary
+
+
+def _open_math_log_stream(descriptor: int) -> TextIO:
+    """Transfer the owned staging descriptor to a text stream.
+
+    Returns:
+        The text stream wrapping the owned descriptor.
+
+    Raises:
+        OSError: If the native wrapper fails.
+        ValueError: If the native wrapper rejects the descriptor.
+        TypeError: If the native wrapper rejects its arguments.
+        RuntimeError: If the native wrapper cannot complete.
+
+    """
+    try:
+        return os.fdopen(descriptor, "w", encoding="utf-8", newline="\n")
+    except OSError, ValueError, TypeError, RuntimeError:
+        _close_descriptor_after_rejection(descriptor)
+        raise
+
+
+def _write_math_log_stream(
+    descriptor: int,
+    log_path: Path,
+    log: str,
+) -> None:
+    with _open_math_log_stream(descriptor) as stream:
+        _ = _owned_stream_descriptor(
+            stream.fileno(), descriptor, "mathematics build log"
+        )
+        written = stream.write(log)
+        if type(written) is not int or written != len(log):
+            _fail(f"incomplete LaTeX build log write: {log_path}")
+        stream.flush()
+        _verify_math_log_payload(descriptor, log)
+
+
+def _write_math_log_stage(descriptor: int, log_path: Path, log: str) -> None:
+    """Write and verify staged bytes before publication.
+
+    Raises:
+        MathSpecificationError: If the staged write or verification fails.
+
+    """
+    try:
+        _write_math_log_stream(descriptor, log_path, log)
+    except MathSpecificationError:
+        raise
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
+        raise MathSpecificationError(
+            f"mathematics build log write failed: {log_path}: {detail}"
+        ) from error
+
+
+def _publish_math_log(
+    temporary: Path,
+    identity: tuple[int, int],
+    log_path: Path,
+) -> None:
+    """Recheck staging ownership and atomically publish the log.
+
+    Raises:
+        MathSpecificationError: If replacement fails.
+
+    """
+    _reject_cache_redirects(log_path.parent)
+    _admit_math_build_log(log_path)
+    _check_math_log_temporary_identity(temporary, identity)
+    try:
+        _ = temporary.replace(log_path)
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
+        raise MathSpecificationError(
+            f"mathematics build log replace failed: {detail}"
+        ) from error
+
+
+def _finish_math_log(
+    temporary: Path,
+    identity: tuple[int, int],
+    primary: BaseException | None,
+) -> None:
+    """Clean the owned staging path without masking the primary error.
+
+    Raises:
+        MathSpecificationError: On cleanup failure without a primary error.
+
+    """
+    try:
+        _cleanup_math_log_temporary(temporary, identity)
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
+        if primary is None:
+            raise MathSpecificationError(
+                f"mathematics build log cleanup failed: {detail}"
+            ) from error
+        if type(primary) is MathSpecificationError:
+            primary.add_note(f"mathematics build log cleanup failed: {detail}")
+
+
 def _write_math_build_log(log_path: Path, log: str) -> None:
     """Atomically replace one physical log without opening a linked leaf."""
     if type(log) is not str:
         _fail("malformed mathematics build log text")
     _reject_cache_redirects(log_path.parent)
     _admit_math_build_log(log_path)
-    try:
-        descriptor, temporary_name = tempfile.mkstemp(
-            dir=log_path.parent, prefix=".build.stdout."
-        )
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise MathSpecificationError(
-            f"mathematics build log temporary creation failed: {_host_error_detail(error)}"
-        ) from error
+    descriptor, temporary_name = _allocate_math_log(log_path)
     temporary, temporary_identity = _admit_math_log_temporary(
         log_path, descriptor, temporary_name
     )
     try:
-        try:
-            try:
-                stream = os.fdopen(
-                    descriptor, "w", encoding="utf-8", newline="\n"
-                )
-            except OSError, ValueError, TypeError, RuntimeError:
-                try:
-                    os.close(descriptor)
-                except OSError:
-                    pass
-                raise
-            with stream:
-                _ = _owned_stream_descriptor(
-                    stream.fileno(), descriptor, "mathematics build log"
-                )
-                written = stream.write(log)
-                if type(written) is not int or written != len(log):
-                    _fail(f"incomplete LaTeX build log write: {log_path}")
-                stream.flush()
-                _verify_math_log_payload(descriptor, log)
-        except MathSpecificationError:
-            raise
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            raise MathSpecificationError(
-                f"mathematics build log write failed: {log_path}: {_host_error_detail(error)}"
-            ) from error
-        _reject_cache_redirects(log_path.parent)
-        _admit_math_build_log(log_path)
-        _check_math_log_temporary_identity(temporary, temporary_identity)
-        try:
-            _ = temporary.replace(log_path)
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            raise MathSpecificationError(
-                f"mathematics build log replace failed: {_host_error_detail(error)}"
-            ) from error
+        _write_math_log_stage(descriptor, log_path, log)
+        _publish_math_log(temporary, temporary_identity, log_path)
     finally:
-        primary = sys.exception()
-        try:
-            _cleanup_math_log_temporary(temporary, temporary_identity)
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            detail = _host_error_detail(error)
-            if primary is None:
-                raise MathSpecificationError(
-                    f"mathematics build log cleanup failed: {detail}"
-                ) from error
-            if type(primary) is MathSpecificationError:
-                primary.add_note(
-                    f"mathematics build log cleanup failed: {detail}"
-                )
+        _finish_math_log(temporary, temporary_identity, sys.exception())
 
 
 def _require_latex_command_receipt(receipt: object, command: list[str]) -> None:
@@ -835,9 +1056,10 @@ def _run_latex_process(command: list[str], directory: Path) -> tuple[int, str]:
             f"LaTeX compiler execution failed: {_host_error_detail(error)}"
         )
         raise MathSpecificationError(message) from error
+    if type(completed) is not subprocess.CompletedProcess:
+        _fail("malformed LaTeX compiler process receipt")
     if (
-        type(completed) is not subprocess.CompletedProcess
-        or type(completed.returncode) is not int
+        type(completed.returncode) is not int
         or type(completed.stdout) is not str
         or type(completed.stderr) is not str
     ):
@@ -937,7 +1159,12 @@ def build_documents() -> tuple[Path, ...]:
 
 
 def _write_cli_record(stream: TextIO, message: str) -> bool:
-    """Return whether an exact native text write and flush both completed."""
+    """Deliver a complete native CLI text record.
+
+    Returns:
+        True only when the exact write and flush both complete.
+
+    """
     try:
         written = stream.write(message)
         if type(written) is not int or written != len(message):

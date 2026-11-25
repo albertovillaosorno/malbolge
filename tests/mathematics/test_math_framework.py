@@ -786,6 +786,38 @@ def test_math_log_temporary_creation_host_faults_are_typed(
 
 
 @pytest.mark.parametrize(
+    ("receipt", "cause_type"),
+    [
+        (None, TypeError),
+        ((), ValueError),
+        ((0,), ValueError),
+        ((0, "x", 1), ValueError),
+    ],
+)
+def test_math_log_malformed_allocation_receipt_is_typed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    receipt: object,
+    cause_type: type[Exception],
+) -> None:
+    """Unpacking a malformed staging receipt must remain a typed failure."""
+    _, log = _math_log_fixture(tmp_path, monkeypatch)
+    _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
+
+    def malformed_mkstemp(*_args: object, **_kwargs: object) -> object:
+        return receipt
+
+    monkeypatch.setattr(tempfile, "mkstemp", malformed_mkstemp)
+    with pytest.raises(
+        validator.MathSpecificationError, match="temporary creation failed"
+    ) as caught:
+        validator._write_math_build_log(log, COMPILED_LOG_TEXT)
+    assert type(caught.value.__cause__) is cause_type
+    assert log.read_text(encoding="utf-8") == OUTSIDE_LOG_TEXT
+    assert tuple(log.parent.iterdir()) == (log,)
+
+
+@pytest.mark.parametrize(
     "forgery", ("foreign-parent", "foreign-name", "foreign-inode")
 )
 def test_math_log_rejects_forged_temporary_path_receipt(
