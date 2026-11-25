@@ -218,7 +218,9 @@ def test_host_c_reference_reader_requires_nonempty_binary_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A fake zero-byte executable is not a compiled artifact."""
-    monkeypatch.setattr(evidence, "read_bounded_regular", lambda *_args, **_kwargs: b"")
+    monkeypatch.setattr(
+        evidence, "read_bounded_regular", lambda *_args, **_kwargs: b""
+    )
     with pytest.raises(host_c_oracle.HostOracleError, match="executable"):
         _ = host_c_oracle._read_reference_executable(tmp_path)
 
@@ -315,7 +317,9 @@ def test_host_c_reference_executable_preserves_admission_failure_cause(
         raise fault("injected reference read failure")
 
     monkeypatch.setattr(evidence, "read_bounded_regular", broken_reader)
-    with pytest.raises(host_c_oracle.HostOracleError, match="executable") as error:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="executable"
+    ) as error:
         _ = host_c_oracle._read_reference_executable(tmp_path)
     assert type(error.value.__cause__) is fault
 
@@ -330,7 +334,9 @@ def test_host_c_replay_requires_canonical_bundle_preflight(
         evidence.validate_links(
             admitted,
             tmp_path,
-            policy=evidence.EvidencePolicy(require_host_c_challenge_oracle=True),
+            policy=evidence.EvidencePolicy(
+                require_host_c_challenge_oracle=True
+            ),
         )
 
 
@@ -382,7 +388,9 @@ def test_direct_host_oracle_rejects_spoofed_mode_before_execution(
         raise AssertionError(message)
 
     monkeypatch.setattr(host_c_oracle, "_replay_mode", forbidden)
-    identity = generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES)
+    identity = generate.ChallengeIdentity(
+        "arithmetic-dag", 1, 7, PROFILE, NODES
+    )
     action = (
         host_c_oracle.measure_reference
         if method == "measure_reference"
@@ -449,7 +457,9 @@ def test_host_c_oracle_refuses_nonphysical_scratch_root_before_execution(
     monkeypatch.setattr(
         host_c_oracle.tempfile, "TemporaryDirectory", forbidden_workspace
     )
-    identity = generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES)
+    identity = generate.ChallengeIdentity(
+        "arithmetic-dag", 1, 7, PROFILE, NODES
+    )
     with pytest.raises(host_c_oracle.HostOracleError, match="physical"):
         if operation == "replay":
             _ = host_c_oracle.replay_one(_case(), PROFILE, _digest())
@@ -487,7 +497,9 @@ def test_host_oracle_host_preflight_faults_are_typed(
 
     def forbidden_workspace(*args: object, **kwargs: object) -> None:
         _ = (args, kwargs)
-        pytest.fail("host oracle reached native workspace after failed preflight")
+        pytest.fail(
+            "host oracle reached native workspace after failed preflight"
+        )
 
     if source == "compiler":
         monkeypatch.setattr(Path, "is_file", fail_compiler)
@@ -496,8 +508,12 @@ def test_host_oracle_host_preflight_faults_are_typed(
     monkeypatch.setattr(
         host_c_oracle.tempfile, "TemporaryDirectory", forbidden_workspace
     )
-    identity = generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES)
-    with pytest.raises(host_c_oracle.HostOracleError, match="unavailable") as caught:
+    identity = generate.ChallengeIdentity(
+        "arithmetic-dag", 1, 7, PROFILE, NODES
+    )
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="unavailable"
+    ) as caught:
         if operation == "replay":
             _ = host_c_oracle.replay_one(_case(), PROFILE, _digest())
         elif operation == "rebuild":
@@ -524,7 +540,8 @@ def test_host_oracle_never_executes_after_nonexact_source_write(
         written = original_write(path, payload)
         if path.name == filename:
             return cast(
-                "int", len(payload) + 1 if invalid_count == "extra" else invalid_count
+                "int",
+                len(payload) + 1 if invalid_count == "extra" else invalid_count,
             )
         return written
 
@@ -535,9 +552,13 @@ def test_host_oracle_never_executes_after_nonexact_source_write(
     monkeypatch.setattr(Path, "write_bytes", report_incomplete)
     monkeypatch.setattr(host_c_oracle, "_replay_mode", pretend_native)
     monkeypatch.setattr(
-        host_c_oracle, "_read_reference_executable", lambda _dir: b"synthetic-artifact"
+        host_c_oracle,
+        "_read_reference_executable",
+        lambda _dir: b"synthetic-artifact",
     )
-    identity = generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES)
+    identity = generate.ChallengeIdentity(
+        "arithmetic-dag", 1, 7, PROFILE, NODES
+    )
     with pytest.raises(host_c_oracle.HostOracleError, match="source write"):
         if operation == "replay":
             _ = host_c_oracle.replay_one(_case(), PROFILE, _digest())
@@ -566,8 +587,12 @@ def test_direct_host_oracle_workspace_faults_are_typed(
         monkeypatch.setattr(host_c_oracle.tempfile, "TemporaryDirectory", fail)
     else:
         monkeypatch.setattr(Path, "write_bytes", fail)
-    identity = generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES)
-    with pytest.raises(host_c_oracle.HostOracleError, match="workspace") as caught:
+    identity = generate.ChallengeIdentity(
+        "arithmetic-dag", 1, 7, PROFILE, NODES
+    )
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="workspace"
+    ) as caught:
         if operation == "replay":
             _ = host_c_oracle.replay_one(_case(), PROFILE, _digest())
         elif operation == "rebuild":
@@ -640,7 +665,9 @@ def test_host_c_reference_rejects_invalid_identity_before_native_execution(
         nodes=cast("int", bad_nodes),
     )
     action = (
-        host_c_oracle.rebuild_reference if rebuild else host_c_oracle.measure_reference
+        host_c_oracle.rebuild_reference
+        if rebuild
+        else host_c_oracle.measure_reference
     )
     with pytest.raises(host_c_oracle.HostOracleError, match=r"identity|nodes"):
         _ = action(identity, "-O0")
@@ -682,13 +709,19 @@ def test_host_c_canonical_generation_host_faults_are_typed(
         raise fault
 
     monkeypatch.setattr(generate, "generate", fail_generate)
-    monkeypatch.setattr(host_c_oracle, "_require_local_scratch_root", lambda: None)
-    with pytest.raises(host_c_oracle.HostOracleError, match="regenerat") as caught:
+    monkeypatch.setattr(
+        host_c_oracle, "_require_local_scratch_root", lambda: None
+    )
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="regenerat"
+    ) as caught:
         if route == "replay":
             host_c_oracle._canonical_payload(_case(), PROFILE, original_digest)
         else:
             host_c_oracle._reference_source(
-                generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES),
+                generate.ChallengeIdentity(
+                    "arithmetic-dag", 1, 7, PROFILE, NODES
+                ),
                 "-O0",
             )
     assert caught.value.__cause__ is fault
@@ -707,13 +740,19 @@ def test_host_c_canonical_generation_does_not_format_hostile_errors(
         raise fault
 
     monkeypatch.setattr(generate, "generate", fail_generate)
-    monkeypatch.setattr(host_c_oracle, "_require_local_scratch_root", lambda: None)
-    with pytest.raises(host_c_oracle.HostOracleError, match="regenerat") as caught:
+    monkeypatch.setattr(
+        host_c_oracle, "_require_local_scratch_root", lambda: None
+    )
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="regenerat"
+    ) as caught:
         if route == "replay":
             host_c_oracle._canonical_payload(_case(), PROFILE, original_digest)
         else:
             host_c_oracle._reference_source(
-                generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES),
+                generate.ChallengeIdentity(
+                    "arithmetic-dag", 1, 7, PROFILE, NODES
+                ),
                 "-O0",
             )
     assert caught.value.__cause__ is fault
@@ -739,13 +778,17 @@ def test_host_c_canonical_generation_rejects_foreign_byte_subclass(
     payload[field] = _ForgedCanonicalBytes(b"forged")
     forged = generate.GeneratedChallenge(**payload)
     monkeypatch.setattr(generate, "generate", lambda _identity: forged)
-    monkeypatch.setattr(host_c_oracle, "_require_local_scratch_root", lambda: None)
+    monkeypatch.setattr(
+        host_c_oracle, "_require_local_scratch_root", lambda: None
+    )
     with pytest.raises(host_c_oracle.HostOracleError, match="payload"):
         if route == "replay":
             host_c_oracle._canonical_payload(_case(), PROFILE, original_digest)
         else:
             host_c_oracle._reference_source(
-                generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES),
+                generate.ChallengeIdentity(
+                    "arithmetic-dag", 1, 7, PROFILE, NODES
+                ),
                 "-O0",
             )
 
@@ -762,13 +805,17 @@ def test_host_c_canonical_generation_rejects_malformed_result(
     """Canonical generator result shape must be exact before execution."""
     original_digest = _digest()
     monkeypatch.setattr(generate, "generate", lambda _identity: result)
-    monkeypatch.setattr(host_c_oracle, "_require_local_scratch_root", lambda: None)
+    monkeypatch.setattr(
+        host_c_oracle, "_require_local_scratch_root", lambda: None
+    )
     with pytest.raises(host_c_oracle.HostOracleError, match="payload"):
         if route == "replay":
             host_c_oracle._canonical_payload(_case(), PROFILE, original_digest)
         else:
             host_c_oracle._reference_source(
-                generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES),
+                generate.ChallengeIdentity(
+                    "arithmetic-dag", 1, 7, PROFILE, NODES
+                ),
                 "-O0",
             )
 
@@ -781,7 +828,9 @@ def test_host_c_rejects_incomplete_native_generator_result(
     missing: str,
 ) -> None:
     """An incompletely initialized native result fails through typed replay."""
-    identity = generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES)
+    identity = generate.ChallengeIdentity(
+        "arithmetic-dag", 1, 7, PROFILE, NODES
+    )
     original = generate.generate(identity)
     partial = object.__new__(generate.GeneratedChallenge)
     for field in ("source", "oracle", "manifest"):
@@ -789,8 +838,12 @@ def test_host_c_rejects_incomplete_native_generator_result(
             object.__setattr__(partial, field, getattr(original, field))
     expected_digest = sha256(original.source).hexdigest()
     monkeypatch.setattr(generate, "generate", lambda _identity: partial)
-    monkeypatch.setattr(host_c_oracle, "_require_local_scratch_root", lambda: None)
-    with pytest.raises(host_c_oracle.HostOracleError, match="generator.*payload") as caught:
+    monkeypatch.setattr(
+        host_c_oracle, "_require_local_scratch_root", lambda: None
+    )
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="generator.*payload"
+    ) as caught:
         if route == "replay":
             host_c_oracle._canonical_payload(_case(), PROFILE, expected_digest)
         else:
@@ -804,15 +857,21 @@ def test_host_c_rejects_substituted_native_generator_source(
     route: str,
 ) -> None:
     """A replaced generator cannot establish its own canonical C bytes."""
-    identity = generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES)
+    identity = generate.ChallengeIdentity(
+        "arithmetic-dag", 1, 7, PROFILE, NODES
+    )
     original = generate.generate(identity)
     fake_source = original.source + b"\n/* invented source */\n"
     forged = generate.GeneratedChallenge(
         source=fake_source, oracle=original.oracle, manifest=original.manifest
     )
     monkeypatch.setattr(generate, "generate", lambda _identity: forged)
-    monkeypatch.setattr(host_c_oracle, "_require_local_scratch_root", lambda: None)
-    with pytest.raises(host_c_oracle.HostOracleError, match="generator.*provider"):
+    monkeypatch.setattr(
+        host_c_oracle, "_require_local_scratch_root", lambda: None
+    )
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="generator.*provider"
+    ):
         if route == "replay":
             host_c_oracle._canonical_payload(
                 _case(), PROFILE, sha256(fake_source).hexdigest()
@@ -827,20 +886,28 @@ def test_host_c_rejects_rebound_generator_result_type(
     route: str,
 ) -> None:
     """A mutable result-class alias cannot certify fabricated native C."""
-    identity = generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES)
+    identity = generate.ChallengeIdentity(
+        "arithmetic-dag", 1, 7, PROFILE, NODES
+    )
     original = generate.generate(identity)
     fake_source = original.source + b"\n/* result alias changed */\n"
 
     class ForgedResult:
-        def __init__(self, *, source: bytes, oracle: bytes, manifest: bytes) -> None:
+        def __init__(
+            self, *, source: bytes, oracle: bytes, manifest: bytes
+        ) -> None:
             del source
             self.source = fake_source
             self.oracle = oracle
             self.manifest = manifest
 
     monkeypatch.setattr(generate, "GeneratedChallenge", ForgedResult)
-    monkeypatch.setattr(host_c_oracle, "_require_local_scratch_root", lambda: None)
-    with pytest.raises(host_c_oracle.HostOracleError, match="generator.*payload"):
+    monkeypatch.setattr(
+        host_c_oracle, "_require_local_scratch_root", lambda: None
+    )
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="generator.*payload"
+    ):
         if route == "replay":
             host_c_oracle._canonical_payload(
                 _case(), PROFILE, sha256(fake_source).hexdigest()
@@ -961,7 +1028,9 @@ def test_host_c_forged_source_hash_never_enters_native_workspace(
         raise AssertionError(message)
 
     monkeypatch.setattr(host_c_oracle, "sha256", lambda _source: Digest())
-    monkeypatch.setattr(host_c_oracle, "_require_local_scratch_root", lambda: None)
+    monkeypatch.setattr(
+        host_c_oracle, "_require_local_scratch_root", lambda: None
+    )
     monkeypatch.setattr(host_c_oracle, "_native_workspace", forbidden_workspace)
     with pytest.raises(host_c_oracle.HostOracleError, match="source.*identity"):
         host_c_oracle.replay_one(_case(), PROFILE, expected)
@@ -987,7 +1056,9 @@ def test_host_c_canonical_replay_hash_faults_are_typed(
         return Digest()
 
     monkeypatch.setattr(host_c_oracle, "sha256", forge_hash)
-    with pytest.raises(host_c_oracle.HostOracleError, match="source.*hash") as caught:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="source.*hash"
+    ) as caught:
         host_c_oracle._canonical_payload(_case(), PROFILE, expected)
     assert caught.value.__cause__ is fault
 
@@ -1041,10 +1112,14 @@ def test_host_c_source_node_cap_survives_public_alias_mutation(
 
     monkeypatch.setattr(host_c_oracle, "MAX_REPLAY_NODES", substitute)
     monkeypatch.setattr(host_c_oracle, "_generate_canonical", regenerate)
-    monkeypatch.setattr(host_c_oracle, "_require_local_scratch_root", lambda: None)
+    monkeypatch.setattr(
+        host_c_oracle, "_require_local_scratch_root", lambda: None
+    )
     if route == "replay":
         native_case["difficulty"] = nodes
-        run = lambda: host_c_oracle._canonical_payload(native_case, PROFILE, digest)
+        run = lambda: host_c_oracle._canonical_payload(
+            native_case, PROFILE, digest
+        )
     else:
         run = lambda: host_c_oracle._reference_source(requested, "-O0")
     if rejected:
@@ -1110,13 +1185,20 @@ def test_host_c_reference_mode_admission_preserves_source_policy(
 
     monkeypatch.setattr(host_c_oracle, "OPTIMIZATION_MODES", substituted_modes)
     monkeypatch.setattr(host_c_oracle, "_generate_canonical", regeneration)
-    monkeypatch.setattr(host_c_oracle, "_require_local_scratch_root", lambda: None)
+    monkeypatch.setattr(
+        host_c_oracle, "_require_local_scratch_root", lambda: None
+    )
     if rejected:
-        with pytest.raises(host_c_oracle.HostOracleError, match="optimization mode"):
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="optimization mode"
+        ):
             host_c_oracle._reference_source(identity, requested_mode)
         assert not invoked
     else:
-        assert host_c_oracle._reference_source(identity, requested_mode) is generated
+        assert (
+            host_c_oracle._reference_source(identity, requested_mode)
+            is generated
+        )
         assert invoked
 
 
@@ -1159,7 +1241,9 @@ def test_child_timeout_is_reported_as_replay_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A sleeping Linux child exceeds its deadline and is reaped."""
-    monkeypatch.setattr(host_c_oracle, "_SOURCE_SUBPROCESS_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(
+        host_c_oracle, "_SOURCE_SUBPROCESS_TIMEOUT_SECONDS", 0.2
+    )
     with pytest.raises(host_c_oracle.HostOracleError, match="timed out"):
         host_c_oracle._run(
             [sys.executable, "-c", "import time; time.sleep(4)"],
@@ -1215,7 +1299,8 @@ def test_host_child_requires_consistent_native_exit_receipts(
 
 
 @pytest.mark.parametrize(
-    "failure_type", [OSError, ValueError, RuntimeError, TypeError, AttributeError]
+    "failure_type",
+    [OSError, ValueError, RuntimeError, TypeError, AttributeError],
 )
 def test_host_child_wait_host_faults_are_typed(
     monkeypatch: pytest.MonkeyPatch,
@@ -1236,7 +1321,9 @@ def test_host_child_wait_host_faults_are_typed(
             raise fault
 
     monkeypatch.setattr(host_c_oracle, "_kill_child_group", lambda _child: None)
-    with pytest.raises(host_c_oracle.HostOracleError, match="cleanup failed") as caught:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="cleanup failed"
+    ) as caught:
         host_c_oracle._wait_child(cast("Any", ChildProbe()), "O0 compile")
     assert caught.value.__cause__ is fault
 
@@ -1252,8 +1339,15 @@ class _ForeignHostPid(int):
     "invalid_pid",
     [None, False, True, 0, -1, -123, 1.5, "123", _ForeignHostPid(123)],
     ids=[
-        "missing", "false", "true", "zero", "negative", "foreign-group",
-        "float", "text", "integer-subclass",
+        "missing",
+        "false",
+        "true",
+        "zero",
+        "negative",
+        "foreign-group",
+        "float",
+        "text",
+        "integer-subclass",
     ],
 )
 def test_host_group_cleanup_rejects_invalid_pid_before_signaling(
@@ -1282,7 +1376,9 @@ def test_host_group_cleanup_rejects_invalid_pid_before_signaling(
         events.append("unsafe-signal")
 
     monkeypatch.setattr(host_c_oracle.os, "kill", forbidden_signal)
-    with pytest.raises(host_c_oracle.HostOracleError, match="cleanup failed") as error:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="cleanup failed"
+    ) as error:
         host_c_oracle._finish_child(cast("Any", ChildProbe()))
     assert isinstance(error.value.__cause__, host_c_oracle.HostOracleError)
     assert "PID" in str(error.value.__cause__)
@@ -1316,7 +1412,9 @@ def test_host_group_cleanup_rejects_caller_process_group_before_signaling(
         events.append("unsafe-signal")
 
     monkeypatch.setattr(host_c_oracle.os, "kill", forbidden_signal)
-    with pytest.raises(host_c_oracle.HostOracleError, match="cleanup failed") as error:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="cleanup failed"
+    ) as error:
         host_c_oracle._finish_child(cast("Any", ChildProbe()))
     assert isinstance(error.value.__cause__, host_c_oracle.HostOracleError)
     assert "caller process group" in str(error.value.__cause__)
@@ -1350,13 +1448,17 @@ def test_host_group_cleanup_rejects_forged_caller_group_receipt(
             events.append("wait")
             return 0
 
-    monkeypatch.setattr(host_c_oracle.os, "getpgid", lambda _pid: caller_group_receipt)
+    monkeypatch.setattr(
+        host_c_oracle.os, "getpgid", lambda _pid: caller_group_receipt
+    )
     monkeypatch.setattr(
         host_c_oracle.os,
         "kill",
         lambda _pid, _signal: events.append("unsafe-signal"),
     )
-    with pytest.raises(host_c_oracle.HostOracleError, match="cleanup failed") as error:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="cleanup failed"
+    ) as error:
         host_c_oracle._finish_child(cast("Any", ChildProbe()))
     assert isinstance(error.value.__cause__, host_c_oracle.HostOracleError)
     assert "caller group identity" in str(error.value.__cause__)
@@ -1395,13 +1497,17 @@ def test_host_group_lookup_subclass_cannot_claim_absent_group(
             return 0
 
     monkeypatch.setattr(host_c_oracle.os, "kill", forged_missing_group)
-    with pytest.raises(host_c_oracle.HostOracleError, match="cleanup failed") as error:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="cleanup failed"
+    ) as error:
         host_c_oracle._finish_child(cast("Any", ChildProbe()))
     assert error.value.__cause__ is fault
     assert events == ["signal", "poll", "kill", "wait"]
 
 
-@pytest.mark.parametrize("poll_receipt", [False, True, 0.0, "exited", b"exited"])
+@pytest.mark.parametrize(
+    "poll_receipt", [False, True, 0.0, "exited", b"exited"]
+)
 def test_host_group_signal_failure_rejects_forged_poll_before_direct_kill(
     monkeypatch: pytest.MonkeyPatch,
     poll_receipt: object,
@@ -1430,7 +1536,9 @@ def test_host_group_signal_failure_rejects_forged_poll_before_direct_kill(
             return 0
 
     monkeypatch.setattr(host_c_oracle, "_kill_child_group", failed_group_signal)
-    with pytest.raises(host_c_oracle.HostOracleError, match="cleanup failed") as caught:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="cleanup failed"
+    ) as caught:
         host_c_oracle._finish_child(cast("Any", ChildProbe()))
     assert caught.value.__cause__ is fault
     assert events == ["group", "poll", "kill", "wait"]
@@ -1462,8 +1570,12 @@ def test_host_group_signal_failure_respects_native_exited_poll(
             events.append("wait")
             return 0
 
-    monkeypatch.setattr(host_c_oracle, "_kill_child_group", refused_group_signal)
-    with pytest.raises(host_c_oracle.HostOracleError, match="cleanup failed") as caught:
+    monkeypatch.setattr(
+        host_c_oracle, "_kill_child_group", refused_group_signal
+    )
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="cleanup failed"
+    ) as caught:
         host_c_oracle._finish_child(cast("Any", ChildProbe()))
     assert caught.value.__cause__ is fault
     assert events == ["group", "poll", "wait"]
@@ -1497,7 +1609,9 @@ def test_host_group_signal_requires_native_void_completion(
         return cast("None", receipt)
 
     monkeypatch.setattr(host_c_oracle.os, "kill", forged_signal)
-    with pytest.raises(host_c_oracle.HostOracleError, match="cleanup failed") as error:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="cleanup failed"
+    ) as error:
         host_c_oracle._finish_child(cast("Any", ChildProbe()))
     assert type(error.value.__cause__) is host_c_oracle.HostOracleError
     assert "group signal" in str(error.value.__cause__)
@@ -1558,7 +1672,9 @@ def test_host_direct_timeout_retry_requires_native_void_kill_receipt(
         "_kill_child_group",
         lambda _child: events.append("group"),
     )
-    with pytest.raises(host_c_oracle.HostOracleError, match="cleanup failed") as error:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="cleanup failed"
+    ) as error:
         host_c_oracle._finish_child(cast("Any", ChildProbe()))
     assert type(error.value.__cause__) is host_c_oracle.HostOracleError
     assert "direct kill" in str(error.value.__cause__)
@@ -1598,7 +1714,9 @@ def test_host_foreign_wait_timeout_cannot_certify_cleanup(
         "_kill_child_group",
         lambda _child: events.append("group"),
     )
-    with pytest.raises(host_c_oracle.HostOracleError, match="cleanup failed") as error:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="cleanup failed"
+    ) as error:
         host_c_oracle._finish_child(cast("Any", ChildProbe()))
     assert error.value.__cause__ is fault
     assert events == ["group", "wait", "kill", "wait"]
@@ -1621,7 +1739,10 @@ def test_host_cleanup_reaps_direct_child_when_group_signal_refused(
 
         def communicate(self, *, timeout: int) -> tuple[bytes, bytes]:
             events.append("communicate")
-            if timeout == host_c_oracle.SUBPROCESS_TIMEOUT_SECONDS and timed_out:
+            if (
+                timeout == host_c_oracle.SUBPROCESS_TIMEOUT_SECONDS
+                and timed_out
+            ):
                 raise sp.TimeoutExpired("fake-child", timeout)
             return (b"", b"")
 
@@ -1651,7 +1772,9 @@ def test_host_cleanup_reaps_direct_child_when_group_signal_refused(
     assert events == ["communicate", "poll", "kill", "wait"]
     if timeout:
         assert isinstance(error.value.__cause__, sp.TimeoutExpired)
-        assert any("cleanup also failed" in note for note in error.value.__notes__)
+        assert any(
+            "cleanup also failed" in note for note in error.value.__notes__
+        )
     else:
         assert isinstance(error.value.__cause__, PermissionError)
 
@@ -1730,13 +1853,21 @@ def test_host_c_stage_requires_exact_launched_command_receipt(
             receipt = command
         return ChildProbe(receipt)
 
-    monkeypatch.setattr(host_c_oracle, "_limited_command", lambda command: command)
-    monkeypatch.setattr(host_c_oracle, "_system_tool", lambda _name: "/usr/bin/time")
+    monkeypatch.setattr(
+        host_c_oracle, "_limited_command", lambda command: command
+    )
+    monkeypatch.setattr(
+        host_c_oracle, "_system_tool", lambda _name: "/usr/bin/time"
+    )
     monkeypatch.setattr(host_c_oracle.sp, "Popen", forged_popen)
-    monkeypatch.setattr(host_c_oracle, "_wait_child", lambda _child, _label: None)
+    monkeypatch.setattr(
+        host_c_oracle, "_wait_child", lambda _child, _label: None
+    )
     monkeypatch.setattr(host_c_oracle, "_read_stage_rss", lambda _path: 4096)
     if forgery == "valid":
-        assert host_c_oracle._bounded_child(["guest"], tmp_path, "compile") == 4096
+        assert (
+            host_c_oracle._bounded_child(["guest"], tmp_path, "compile") == 4096
+        )
     else:
         with pytest.raises(host_c_oracle.HostOracleError, match="command"):
             host_c_oracle._bounded_child(["guest"], tmp_path, "compile")
@@ -1809,7 +1940,9 @@ def test_host_c_rss_upper_bound_and_units_are_source_bound(
         "KIB_BYTES": 512,
     }
     monkeypatch.setattr(host_c_oracle, policy, alternate[policy])
-    with pytest.raises(host_c_oracle.HostOracleError, match="outside child limits"):
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="outside child limits"
+    ):
         host_c_oracle._read_stage_rss(receipt)
     _ = receipt.write_bytes(b"2\n")
     assert host_c_oracle._read_stage_rss(receipt) == 2048
@@ -1836,7 +1969,9 @@ def test_host_child_missing_limit_tool_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Unbounded native execution cannot silently replace guarded mode."""
-    monkeypatch.setattr(host_c_oracle.shutil, "which", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        host_c_oracle.shutil, "which", lambda *_args, **_kwargs: None
+    )
     with pytest.raises(host_c_oracle.HostOracleError, match="prlimit"):
         host_c_oracle._run([sys.executable, "-c", "pass"], tmp_path, "limits")
 
@@ -1889,7 +2024,9 @@ def test_host_c_resource_preflight_types_resolver_errors(
 
 
 @pytest.mark.parametrize("tool", ["prlimit", "time"])
-@pytest.mark.parametrize("kind", ["missing", "directory", "nonexecutable", "symlink"])
+@pytest.mark.parametrize(
+    "kind", ["missing", "directory", "nonexecutable", "symlink"]
+)
 def test_host_c_resource_preflight_requires_physical_executable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1984,7 +2121,9 @@ def test_evidence_cli_opt_in_host_oracle_adds_separate_audit_claim(
     )
     assert evidence.main() == 0
     output = json.loads(capsys.readouterr().out)
-    assert output["evidence_preflight"]["host_c_challenge_oracles_replayed"] == 1
+    assert (
+        output["evidence_preflight"]["host_c_challenge_oracles_replayed"] == 1
+    )
     assert output["pareto_frontiers"][0]["algorithms"] == [
         "baseline",
         "candidate",
@@ -2048,7 +2187,9 @@ def test_replay_executes_compiled_oracle_instead_of_only_matching_hash(
         )
 
     monkeypatch.setattr(host_c_oracle, "_harness", wrong_harness)
-    with pytest.raises(host_c_oracle.HostOracleError, match="O0 execute failed"):
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="O0 execute failed"
+    ):
         host_c_oracle.replay_one(_case(), PROFILE, _digest())
 
 
@@ -2166,7 +2307,9 @@ def _check_grandchild_stopped(pid: int) -> None:
     proc = Path(f"/proc/{pid}/stat")
     for _ in range(25):
         try:
-            state = proc.read_text(encoding="ascii").split(") ", maxsplit=1)[1][0]
+            state = proc.read_text(encoding="ascii").split(") ", maxsplit=1)[1][
+                0
+            ]
         except ProcessLookupError, FileNotFoundError:
             return
         if state == ZOMBIE_STATE:
@@ -2177,7 +2320,9 @@ def _check_grandchild_stopped(pid: int) -> None:
     raise AssertionError(message)
 
 
-@pytest.mark.skipif(sys.platform != LINUX_PLATFORM, reason="Linux proc child state")
+@pytest.mark.skipif(
+    sys.platform != LINUX_PLATFORM, reason="Linux proc child state"
+)
 @pytest.mark.parametrize("timeout", [False, True])
 def test_host_c_group_termination_reaps_spawned_descendants(
     tmp_path: Path,
@@ -2205,11 +2350,17 @@ def test_host_c_group_termination_reaps_spawned_descendants(
         "[(time.sleep(0.01)) for _ in range(200) if not p.exists()]"
     )
     if timeout:
-        monkeypatch.setattr(host_c_oracle, "_SOURCE_SUBPROCESS_TIMEOUT_SECONDS", 0.6)
+        monkeypatch.setattr(
+            host_c_oracle, "_SOURCE_SUBPROCESS_TIMEOUT_SECONDS", 0.6
+        )
         with pytest.raises(host_c_oracle.HostOracleError, match="timed out"):
-            host_c_oracle._run([sys.executable, "-c", parent], tmp_path, "descendant")
+            host_c_oracle._run(
+                [sys.executable, "-c", parent], tmp_path, "descendant"
+            )
     else:
-        host_c_oracle._run([sys.executable, "-c", parent], tmp_path, "descendant")
+        host_c_oracle._run(
+            [sys.executable, "-c", parent], tmp_path, "descendant"
+        )
     assert marker.exists()
     _check_grandchild_stopped(int(marker.read_text()))
 
@@ -2261,7 +2412,11 @@ def test_host_c_child_rss_is_kernel_observed_not_reported_magic(
         "RSS check",
     )
     minimum_bytes = 16 * 1024 * 1024
-    assert minimum_bytes <= peak <= host_c_oracle.CHILD_VIRTUAL_MEMORY_MIB * 1024 * 1024
+    assert (
+        minimum_bytes
+        <= peak
+        <= host_c_oracle.CHILD_VIRTUAL_MEMORY_MIB * 1024 * 1024
+    )
 
 
 @pytest.mark.parametrize("invalid", [b"", b"0", b"unknown", b"2" * 40])
@@ -2291,7 +2446,9 @@ def test_host_c_rss_rejects_noncanonical_gnu_time_bytes(
         host_c_oracle._read_stage_rss(report)
 
 
-@pytest.mark.parametrize("fault", [ValueError, RuntimeError, TypeError, AttributeError])
+@pytest.mark.parametrize(
+    "fault", [ValueError, RuntimeError, TypeError, AttributeError]
+)
 def test_host_c_rss_read_fault_is_typed_with_original_cause(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2304,7 +2461,9 @@ def test_host_c_rss_read_fault_is_typed_with_original_cause(
         raise fault("injected RSS evidence reader fault")
 
     monkeypatch.setattr(evidence, "read_bounded_regular", refuse_read)
-    with pytest.raises(host_c_oracle.HostOracleError, match="RSS observation") as error:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="RSS observation"
+    ) as error:
         _ = host_c_oracle._read_stage_rss(tmp_path / "rss.txt")
     assert type(error.value.__cause__) is fault
 
@@ -2329,14 +2488,20 @@ def test_host_c_rss_temp_cleanup_is_typed_and_preserves_primary_error(
 
         def reject_rss(path: Path) -> int:
             del path
-            raise host_c_oracle.HostOracleError("primary RSS validation failure")
+            raise host_c_oracle.HostOracleError(
+                "primary RSS validation failure"
+            )
 
         monkeypatch.setattr(host_c_oracle, "_read_stage_rss", reject_rss)
     with pytest.raises(host_c_oracle.HostOracleError) as error:
-        _ = host_c_oracle._run([sys.executable, "-c", "pass"], tmp_path, "RSS cleanup")
+        _ = host_c_oracle._run(
+            [sys.executable, "-c", "pass"], tmp_path, "RSS cleanup"
+        )
     if primary_fails:
         assert "primary RSS validation failure" in str(error.value)
-        assert any("cleanup also failed" in note for note in error.value.__notes__)
+        assert any(
+            "cleanup also failed" in note for note in error.value.__notes__
+        )
     else:
         assert "RSS receipt cleanup" in str(error.value)
         assert isinstance(error.value.__cause__, PermissionError)
@@ -2528,7 +2693,9 @@ def test_host_c_rss_temp_creation_fault_is_typed(
         raise fault("injected RSS temp creation failure")
 
     monkeypatch.setattr(host_c_oracle.tempfile, "mkstemp", refuse_temp)
-    with pytest.raises(host_c_oracle.HostOracleError, match="temporary") as error:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="temporary"
+    ) as error:
         _ = host_c_oracle._run([sys.executable, "-c", "pass"], tmp_path, "RSS")
     assert type(error.value.__cause__) is fault
 
@@ -2559,7 +2726,9 @@ def test_host_c_resource_policy_record_keeps_registered_tool_labels(
     monkeypatch.setattr(host_c_oracle, "LINUX_PLATFORM", "other")
     record = host_c_oracle.resource_controls_record()
     assert (record["platform"], record["limiter"], record["rss_tool"]) == (
-        "linux", "prlimit", "time"
+        "linux",
+        "prlimit",
+        "time",
     )
 
 
@@ -2579,7 +2748,9 @@ def test_host_c_resource_lookup_requires_registered_search_path(
     assert received == [os.defpath]
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux source platform policy")
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="Linux source platform policy"
+)
 def test_host_c_limiter_platform_guard_ignores_rebound_label(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2609,7 +2780,8 @@ def test_host_c_group_termination_keeps_original_signal(
 
 
 def test_host_c_rss_source_byte_cap_rejects_widened_public_policy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A public alias cannot authorize an oversized numeric RSS receipt."""
     report = tmp_path / "rss.txt"
@@ -2620,7 +2792,8 @@ def test_host_c_rss_source_byte_cap_rejects_widened_public_policy(
 
 
 def test_host_c_rss_source_byte_cap_admits_native_report_when_alias_lowers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Lowering a public reader cap cannot exclude a native report."""
     report = tmp_path / "rss.txt"
@@ -2630,7 +2803,8 @@ def test_host_c_rss_source_byte_cap_admits_native_report_when_alias_lowers(
 
 
 def test_host_c_rss_temporary_descriptor_source_cap_rejects_widened_alias(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A forged oversized descriptor must not reach a native host syscall."""
     foreign = host_c_oracle.MAX_NATIVE_DESCRIPTOR + 1
@@ -2645,12 +2819,14 @@ def test_host_c_rss_temporary_descriptor_source_cap_rejects_widened_alias(
             host_c_oracle.HostOracleError, match="temporary descriptor"
         ):
             host_c_oracle._admit_rss_temporary_receipt(
-                (foreign, str(tmp_path / "host-c-stage-rss-foreign.txt")), tmp_path
+                (foreign, str(tmp_path / "host-c-stage-rss-foreign.txt")),
+                tmp_path,
             )
 
 
 def test_host_c_rss_temporary_descriptor_ignores_reduced_public_cap(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A valid opened native fd stays admissible under public alias drift."""
     fd, path = host_c_oracle.tempfile.mkstemp(
@@ -2680,7 +2856,9 @@ def test_host_c_child_timeout_receipt_keeps_original_source_policy(
 ) -> None:
     """Retained per-child wall cap does not track a mutable timeout alias."""
     monkeypatch.setattr(host_c_oracle, "SUBPROCESS_TIMEOUT_SECONDS", 60)
-    assert host_c_oracle.resource_controls_record()["wall_timeout_seconds"] == 15
+    assert (
+        host_c_oracle.resource_controls_record()["wall_timeout_seconds"] == 15
+    )
 
 
 def test_host_c_child_communicate_deadline_ignores_widened_public_cap(
@@ -2715,7 +2893,9 @@ def test_host_c_rss_rejects_impossible_peak_above_address_space_limit(
     _ = report.write_bytes(f"{maximum}\n".encode("ascii"))
     assert host_c_oracle._read_stage_rss(report) == maximum * 1024
     _ = report.write_bytes(f"{maximum + 1}\n".encode("ascii"))
-    with pytest.raises(host_c_oracle.HostOracleError, match="outside child limits"):
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="outside child limits"
+    ):
         host_c_oracle._read_stage_rss(report)
 
 
@@ -2850,7 +3030,9 @@ def test_host_c_cleanup_diagnostic_rejects_foreign_errno_argument() -> None:
     assert host_c_oracle._cleanup_error_detail(error) == type(error).__name__
 
 
-def test_host_c_cleanup_diagnostic_bounds_and_sanitizes_native_message() -> None:
+def test_host_c_cleanup_diagnostic_bounds_and_sanitizes_native_message() -> (
+    None
+):
     """A very long native error does not inject multiline cleanup annotations."""
     error = host_c_oracle.HostOracleError("host\n" + "x" * 1000)
     detail = host_c_oracle._cleanup_error_detail(error)
@@ -2875,7 +3057,9 @@ def test_host_c_child_cleanup_note_preserves_timeout_with_foreign_native_argumen
         raise cleanup
 
     monkeypatch.setattr(host_c_oracle, "_finish_child", fail_cleanup)
-    with pytest.raises(host_c_oracle.HostOracleError, match="timed out") as caught:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="timed out"
+    ) as caught:
         host_c_oracle._wait_child(cast("Any", ChildProbe()), "O0 compile")
     assert isinstance(caught.value.__cause__, sp.TimeoutExpired)
     assert any("HostOracleError" in note for note in caught.value.__notes__)
@@ -2889,7 +3073,9 @@ def test_host_c_child_cleanup_note_never_formats_foreign_failure(
 
     class ForeignCleanupError(host_c_oracle.HostOracleError):
         def __str__(self) -> str:
-            raise AssertionError("foreign host-C child cleanup formatter executed")
+            raise AssertionError(
+                "foreign host-C child cleanup formatter executed"
+            )
 
     cleanup = ForeignCleanupError("cleanup denied")
 
@@ -2901,13 +3087,17 @@ def test_host_c_child_cleanup_note_never_formats_foreign_failure(
         raise cleanup
 
     monkeypatch.setattr(host_c_oracle, "_finish_child", fail_cleanup)
-    with pytest.raises(host_c_oracle.HostOracleError, match="timed out") as caught:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="timed out"
+    ) as caught:
         host_c_oracle._wait_child(cast("Any", ChildProbe()), "O0 compile")
     assert isinstance(caught.value.__cause__, sp.TimeoutExpired)
     assert any("ForeignCleanupError" in note for note in caught.value.__notes__)
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_host_c_rss_cleanup_note_never_formats_foreign_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2919,7 +3109,9 @@ def test_host_c_rss_cleanup_note_never_formats_foreign_failure(
         del self
         raise AssertionError("foreign host-C RSS cleanup formatter executed")
 
-    foreign = type("ForeignHostRssCleanup", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignHostRssCleanup", (fault_type,), {"__str__": unsafe_str}
+    )
     cleanup = foreign("RSS cleanup refused")
     primary = host_c_oracle.HostOracleError("primary host-C stage failure")
     original_unlink = Path.unlink
@@ -2932,9 +3124,15 @@ def test_host_c_rss_cleanup_note_never_formats_foreign_failure(
     def fail_stage(_child: object, _label: str) -> None:
         raise primary
 
-    monkeypatch.setattr(host_c_oracle, "_limited_command", lambda command: command)
-    monkeypatch.setattr(host_c_oracle, "_system_tool", lambda _name: "/usr/bin/time")
-    monkeypatch.setattr(host_c_oracle.sp, "Popen", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(
+        host_c_oracle, "_limited_command", lambda command: command
+    )
+    monkeypatch.setattr(
+        host_c_oracle, "_system_tool", lambda _name: "/usr/bin/time"
+    )
+    monkeypatch.setattr(
+        host_c_oracle.sp, "Popen", lambda *_args, **_kwargs: object()
+    )
     monkeypatch.setattr(host_c_oracle, "_wait_child", fail_stage)
     monkeypatch.setattr(Path, "unlink", fail_unlink)
     try:
@@ -2943,7 +3141,9 @@ def test_host_c_rss_cleanup_note_never_formats_foreign_failure(
         ) as caught:
             _ = host_c_oracle._bounded_child(["fake"], tmp_path, "RSS")
         assert caught.value is primary
-        assert any("ForeignHostRssCleanup" in note for note in caught.value.__notes__)
+        assert any(
+            "ForeignHostRssCleanup" in note for note in caught.value.__notes__
+        )
     finally:
         monkeypatch.setattr(Path, "unlink", original_unlink)
         for artifact in tmp_path.glob("host-c-stage-rss-*"):
@@ -2964,9 +3164,13 @@ def test_host_c_native_child_cleanup_note_retains_message(
         raise host_c_oracle.HostOracleError("native child cleanup denied")
 
     monkeypatch.setattr(host_c_oracle, "_finish_child", fail_cleanup)
-    with pytest.raises(host_c_oracle.HostOracleError, match="timed out") as caught:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="timed out"
+    ) as caught:
         host_c_oracle._wait_child(cast("Any", ChildProbe()), "O0 compile")
-    assert any("native child cleanup denied" in note for note in caught.value.__notes__)
+    assert any(
+        "native child cleanup denied" in note for note in caught.value.__notes__
+    )
 
 
 def test_host_c_child_cleanup_bypasses_hostile_primary_note(
@@ -3022,9 +3226,15 @@ def test_host_c_rss_cleanup_bypasses_hostile_primary_note(
     def fail_stage(_child: object, _label: str) -> None:
         raise primary
 
-    monkeypatch.setattr(host_c_oracle, "_limited_command", lambda command: command)
-    monkeypatch.setattr(host_c_oracle, "_system_tool", lambda _name: "/usr/bin/time")
-    monkeypatch.setattr(host_c_oracle.sp, "Popen", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(
+        host_c_oracle, "_limited_command", lambda command: command
+    )
+    monkeypatch.setattr(
+        host_c_oracle, "_system_tool", lambda _name: "/usr/bin/time"
+    )
+    monkeypatch.setattr(
+        host_c_oracle.sp, "Popen", lambda *_args, **_kwargs: object()
+    )
     monkeypatch.setattr(host_c_oracle, "_wait_child", fail_stage)
     monkeypatch.setattr(Path, "unlink", fail_unlink)
     try:
@@ -3078,7 +3288,9 @@ def test_host_c_workspace_scandir_cannot_certify_unsafe_entry(
 
     monkeypatch.setattr(host_c_oracle, "_TEMP", tmp_path)
     with monkeypatch.context() as scoped:
-        scoped.setattr(host_c_oracle.os, "scandir", lambda _directory: ForgedScan())
+        scoped.setattr(
+            host_c_oracle.os, "scandir", lambda _directory: ForgedScan()
+        )
         with pytest.raises(host_c_oracle.HostOracleError, match="workspace"):
             host_c_oracle._admit_native_workspace_receipt(
                 str(folder), prefix="arena-host-c-oracle-"
@@ -3113,7 +3325,11 @@ def test_host_c_workspace_rejects_substituted_empty_scanner_provider(
             closed = True
 
     def fake_scandir(_path: Path) -> object:
-        return native_scandir(decoy) if forgery == "redirected-native" else FalseEmptyScan()
+        return (
+            native_scandir(decoy)
+            if forgery == "redirected-native"
+            else FalseEmptyScan()
+        )
 
     monkeypatch.setattr(host_c_oracle, "_TEMP", tmp_path)
     with monkeypatch.context() as scoped:
@@ -3293,7 +3509,9 @@ def _allocated_workspace(root: Path, prefix: str) -> Path:
 
 
 @pytest.mark.parametrize("operation", ["replay", "rebuild", "measure"])
-@pytest.mark.parametrize("stage", ["workspace", "source-write", "workspace-cleanup"])
+@pytest.mark.parametrize(
+    "stage", ["workspace", "source-write", "workspace-cleanup"]
+)
 def test_host_c_direct_workspaces_contain_unexpected_host_faults(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3348,8 +3566,12 @@ def test_host_c_direct_workspaces_contain_unexpected_host_faults(
         monkeypatch.setattr(
             host_c_oracle, "_read_reference_executable", lambda _dir: b"checked"
         )
-    identity = generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES)
-    with pytest.raises(host_c_oracle.HostOracleError, match="workspace") as caught:
+    identity = generate.ChallengeIdentity(
+        "arithmetic-dag", 1, 7, PROFILE, NODES
+    )
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="workspace"
+    ) as caught:
         if operation == "replay":
             host_c_oracle.replay_one(_case(), PROFILE, _digest())
         elif operation == "rebuild":
@@ -3389,12 +3611,18 @@ def test_host_c_workspace_cleanup_cannot_mask_primary_rejection(
         raise primary
 
     def fake_workspace(**kwargs: object) -> FailingCleanup:
-        return FailingCleanup(_allocated_workspace(tmp_path, str(kwargs["prefix"])))
+        return FailingCleanup(
+            _allocated_workspace(tmp_path, str(kwargs["prefix"]))
+        )
 
     monkeypatch.setattr(host_c_oracle, "_TEMP", tmp_path)
-    monkeypatch.setattr(host_c_oracle.tempfile, "TemporaryDirectory", fake_workspace)
+    monkeypatch.setattr(
+        host_c_oracle.tempfile, "TemporaryDirectory", fake_workspace
+    )
     monkeypatch.setattr(host_c_oracle, "_replay_mode", fail_replay)
-    identity = generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES)
+    identity = generate.ChallengeIdentity(
+        "arithmetic-dag", 1, 7, PROFILE, NODES
+    )
     with pytest.raises(
         host_c_oracle.HostOracleError, match="native oracle stage"
     ) as caught:
@@ -3421,8 +3649,12 @@ def test_host_c_child_setup_rejects_unexpected_dependency_faults(
 ) -> None:
     """Unknown ordinary host setup failures cannot leak outside the replay API."""
     fault = _ForeignHostTransportFault("untrusted host details")
-    monkeypatch.setattr(host_c_oracle, "_limited_command", lambda command: command)
-    monkeypatch.setattr(host_c_oracle, "_system_tool", lambda _name: "/usr/bin/time")
+    monkeypatch.setattr(
+        host_c_oracle, "_limited_command", lambda command: command
+    )
+    monkeypatch.setattr(
+        host_c_oracle, "_system_tool", lambda _name: "/usr/bin/time"
+    )
 
     def fail_start(*_args: object, **_kwargs: object) -> None:
         raise fault
@@ -3493,7 +3725,9 @@ def test_host_c_unexpected_group_fault_still_kills_and_reaps_child(
         raise fault
 
     monkeypatch.setattr(host_c_oracle, "_kill_child_group", fail_group)
-    with pytest.raises(host_c_oracle.HostOracleError, match="cleanup failed") as caught:
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="cleanup failed"
+    ) as caught:
         host_c_oracle._finish_child(cast("Any", ChildProbe()))
     assert caught.value.__cause__ is fault
     assert events == ["group", "poll", "kill", "wait"]
@@ -3508,7 +3742,9 @@ def test_host_c_unexpected_rss_unlink_fault_retains_primary_failure(
 ) -> None:
     """Foreign receipt cleanup faults are typed without erasing child errors."""
     fault = _ForeignHostTransportFault("untrusted RSS receipt cleanup")
-    primary = host_c_oracle.HostOracleError("original child transport rejection")
+    primary = host_c_oracle.HostOracleError(
+        "original child transport rejection"
+    )
     original_unlink = Path.unlink
 
     def fail_unlink(path: Path, *, missing_ok: bool = False) -> None:
@@ -3520,12 +3756,18 @@ def test_host_c_unexpected_rss_unlink_fault_retains_primary_failure(
         if primary_failure:
             raise primary
 
-    monkeypatch.setattr(host_c_oracle, "_limited_command", lambda command: command)
-    monkeypatch.setattr(host_c_oracle, "_system_tool", lambda _name: "/usr/bin/time")
+    monkeypatch.setattr(
+        host_c_oracle, "_limited_command", lambda command: command
+    )
+    monkeypatch.setattr(
+        host_c_oracle, "_system_tool", lambda _name: "/usr/bin/time"
+    )
     monkeypatch.setattr(
         host_c_oracle.sp,
         "Popen",
-        lambda command, **_kwargs: host_c_oracle.sp.CompletedProcess(command, 0),
+        lambda command, **_kwargs: host_c_oracle.sp.CompletedProcess(
+            command, 0
+        ),
     )
     monkeypatch.setattr(host_c_oracle, "_wait_child", finish)
     monkeypatch.setattr(host_c_oracle, "_read_stage_rss", lambda _path: 1024)
@@ -3536,7 +3778,8 @@ def test_host_c_unexpected_rss_unlink_fault_retains_primary_failure(
         if primary_failure:
             assert caught.value is primary
             assert any(
-                "_ForeignHostTransportFault" in note for note in primary.__notes__
+                "_ForeignHostTransportFault" in note
+                for note in primary.__notes__
             )
         else:
             assert "receipt cleanup failed" in str(caught.value)
@@ -3549,7 +3792,14 @@ def test_host_c_unexpected_rss_unlink_fault_retains_primary_failure(
 
 @pytest.mark.parametrize(
     "boundary",
-    ["compiler", "scratch", "resource-tool", "canonical", "rss-read", "artifact-read"],
+    [
+        "compiler",
+        "scratch",
+        "resource-tool",
+        "canonical",
+        "rss-read",
+        "artifact-read",
+    ],
 )
 def test_host_c_preflight_contains_unexpected_foreign_dependency_failures(
     tmp_path: Path,
@@ -3587,8 +3837,12 @@ def test_host_c_preflight_contains_unexpected_foreign_dependency_failures(
         action = lambda: host_c_oracle._system_tool("prlimit")
     elif boundary == "canonical":
         monkeypatch.setattr(generate, "generate", fail)
-        identity = generate.ChallengeIdentity("arithmetic-dag", 1, 7, PROFILE, NODES)
-        action = lambda: host_c_oracle._generate_canonical(identity, scope="reference")
+        identity = generate.ChallengeIdentity(
+            "arithmetic-dag", 1, 7, PROFILE, NODES
+        )
+        action = lambda: host_c_oracle._generate_canonical(
+            identity, scope="reference"
+        )
     elif boundary == "rss-read":
         monkeypatch.setattr(evidence, "read_bounded_regular", fail)
         action = lambda: host_c_oracle._read_stage_rss(tmp_path / "rss.txt")
@@ -3635,7 +3889,9 @@ def test_host_c_scratch_preflight_requires_native_host_receipts(
     monkeypatch.setattr(host_c_oracle, "_TEMP", scratch)
     monkeypatch.setattr(Path, "is_file", forged_file)
     monkeypatch.setattr(Path, "lstat", forged_stat)
-    with pytest.raises(host_c_oracle.HostOracleError, match="compiler|physical"):
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="compiler|physical"
+    ):
         host_c_oracle._require_local_scratch_root()
 
 
@@ -3660,10 +3916,14 @@ def test_host_c_tool_preflight_requires_native_host_receipts(
             return cast("bool", cast("object", 1))
         return original_access(path, mode)
 
-    monkeypatch.setattr(host_c_oracle.shutil, "which", lambda *_args, **_kwargs: str(tool))
+    monkeypatch.setattr(
+        host_c_oracle.shutil, "which", lambda *_args, **_kwargs: str(tool)
+    )
     monkeypatch.setattr(Path, "lstat", forged_stat)
     monkeypatch.setattr(host_c_oracle.os, "access", forged_access)
-    with pytest.raises(host_c_oracle.HostOracleError, match="inspection|executable"):
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="inspection|executable"
+    ):
         host_c_oracle._system_tool(host_c_oracle.RESOURCE_LIMIT_TOOL)
 
 
@@ -3695,8 +3955,12 @@ def test_host_c_direct_calls_reject_suppressed_workspace_body(
         nodes=NODES,
     )
     with monkeypatch.context() as context:
-        context.setattr(host_c_oracle, "_native_workspace", lambda _: SuppressingWorkspace())
-        context.setattr(host_c_oracle, "_write_canonical_source", forbidden_source_write)
+        context.setattr(
+            host_c_oracle, "_native_workspace", lambda _: SuppressingWorkspace()
+        )
+        context.setattr(
+            host_c_oracle, "_write_canonical_source", forbidden_source_write
+        )
         with pytest.raises(host_c_oracle.HostOracleError) as captured:
             if route == "replay":
                 _ = host_c_oracle.replay_one(_case(), PROFILE, _digest())
@@ -3712,7 +3976,9 @@ def test_host_c_direct_workspace_preserves_rejection_over_exit_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A second foreign context failure must not replace source rejection."""
-    primary = host_c_oracle.HostOracleError("original source verification failure")
+    primary = host_c_oracle.HostOracleError(
+        "original source verification failure"
+    )
     secondary = OSError("injected foreign cleanup failure")
 
     class FailingWorkspace:
@@ -3726,7 +3992,9 @@ def test_host_c_direct_workspace_preserves_rejection_over_exit_failure(
         raise primary
 
     with monkeypatch.context() as context:
-        context.setattr(host_c_oracle, "_native_workspace", lambda _: FailingWorkspace())
+        context.setattr(
+            host_c_oracle, "_native_workspace", lambda _: FailingWorkspace()
+        )
         context.setattr(host_c_oracle, "_write_canonical_source", fail_source)
         with pytest.raises(host_c_oracle.HostOracleError) as caught:
             _ = host_c_oracle.replay_one(_case(), PROFILE, _digest())
@@ -3792,7 +4060,8 @@ def test_host_c_public_error_alias_does_not_hide_native_cleanup_detail(
     with monkeypatch.context() as patched:
         patched.setattr(host_c_oracle, "HostOracleError", replacement)
         assert (
-            host_c_oracle._cleanup_error_detail(error) == "native source cleanup failed"
+            host_c_oracle._cleanup_error_detail(error)
+            == "native source cleanup failed"
         )
 
 
@@ -3847,7 +4116,9 @@ def test_host_c_system_tool_rejects_rebound_regular_mode(
         target = tmp_path / "real-utility"
         target.write_bytes(b"native")
         utility.symlink_to(target)
-    monkeypatch.setattr(host_c_oracle.shutil, "which", lambda *_a, **_kw: str(utility))
+    monkeypatch.setattr(
+        host_c_oracle.shutil, "which", lambda *_a, **_kw: str(utility)
+    )
     monkeypatch.setattr(host_c_oracle.os, "access", lambda *_a, **_kw: True)
     monkeypatch.setattr(
         host_c_oracle, "stat", SimpleNamespace(S_ISREG=lambda _mode: True)
@@ -3863,7 +4134,9 @@ def test_host_c_system_tool_valid_file_ignores_late_regular_denial(
     utility = tmp_path / "utility"
     utility.write_bytes(b"native")
     utility.chmod(0o700)
-    monkeypatch.setattr(host_c_oracle.shutil, "which", lambda *_a, **_kw: str(utility))
+    monkeypatch.setattr(
+        host_c_oracle.shutil, "which", lambda *_a, **_kw: str(utility)
+    )
     monkeypatch.setattr(
         host_c_oracle, "stat", SimpleNamespace(S_ISREG=lambda _mode: False)
     )
@@ -3893,7 +4166,9 @@ def test_host_c_workspace_rejects_rebound_directory_mode_before_scan(
         pytest.fail("nonphysical workspace reached inventory scan")
 
     monkeypatch.setattr(host_c_oracle.os, "scandir", forbidden)
-    with pytest.raises(host_c_oracle.HostOracleError, match="physical directory"):
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match="physical directory"
+    ):
         host_c_oracle._admit_native_workspace_receipt(
             str(workspace), prefix="arena-host-c-oracle-"
         )
@@ -3952,7 +4227,9 @@ def test_host_c_preflight_rejects_foreign_receipts_under_replaced_type(
         monkeypatch.setattr(host_c_oracle, "_TEMP", workspace)
         native_is_file = Path.is_file
         monkeypatch.setattr(
-            Path, "is_file", lambda path: 1 if path == tool else native_is_file(path)
+            Path,
+            "is_file",
+            lambda path: 1 if path == tool else native_is_file(path),
         )
         with pytest.raises(host_c_oracle.HostOracleError, match="presence"):
             host_c_oracle._require_local_scratch_root()
@@ -3960,10 +4237,14 @@ def test_host_c_preflight_rejects_foreign_receipts_under_replaced_type(
         monkeypatch.setattr(
             host_c_oracle.shutil,
             "which",
-            lambda *_a, **_kw: foreign if boundary == "tool-name" else str(tool),
+            lambda *_a, **_kw: (
+                foreign if boundary == "tool-name" else str(tool)
+            ),
         )
         if boundary == "tool-access":
-            monkeypatch.setattr(host_c_oracle.os, "access", lambda *_a, **_kw: 1)
+            monkeypatch.setattr(
+                host_c_oracle.os, "access", lambda *_a, **_kw: 1
+            )
         with pytest.raises(
             host_c_oracle.HostOracleError, match="access|invalid executable"
         ):
@@ -3989,7 +4270,9 @@ def test_host_c_owned_receipt_rejects_rebound_type_helper(
             lambda item: str if item is foreign else native_type(item),
             raising=False,
         )
-        with pytest.raises(host_c_oracle.HostOracleError, match="invalid path receipt"):
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="invalid path receipt"
+        ):
             host_c_oracle._admit_native_workspace_receipt(
                 cast("str", foreign), prefix="arena-host-c-oracle-"
             )
@@ -4017,12 +4300,16 @@ def test_host_c_owned_receipt_rejects_rebound_type_helper(
             os.close(fd)
 
 
-@pytest.mark.parametrize("boundary", ["compiler", "tool", "workspace", "rss-tuple"])
+@pytest.mark.parametrize(
+    "boundary", ["compiler", "tool", "workspace", "rss-tuple"]
+)
 def test_host_c_native_receipts_ignore_rebound_type_helper(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, boundary: str
 ) -> None:
     """Native file and workspace evidence survive public type alias drift."""
-    monkeypatch.setattr(host_c_oracle, "type", lambda _item: object, raising=False)
+    monkeypatch.setattr(
+        host_c_oracle, "type", lambda _item: object, raising=False
+    )
     if boundary == "compiler":
         compiler = tmp_path / "compiler"
         compiler.write_bytes(b"compiler")

@@ -280,7 +280,11 @@ def test_missing_rss_tool_refuses_before_study_is_created(
     original = target_process.shutil.which
 
     def missing(name: str, *, path: str | None = None) -> str | None:
-        return None if name == target_process.RSS_TOOL else original(name, path=path)
+        return (
+            None
+            if name == target_process.RSS_TOOL
+            else original(name, path=path)
+        )
 
     def forbidden(*args: object, **kwargs: object) -> None:
         _ = (args, kwargs)

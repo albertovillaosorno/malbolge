@@ -97,7 +97,9 @@ def test_measured_rss_reader_close_fault_is_typed(
         raise fault("injected RSS receipt close failure")
 
     monkeypatch.setattr(evidence, "_open_evidence", fail_after_close)
-    with pytest.raises(target_process.TargetProcessError, match="RSS report") as error:
+    with pytest.raises(
+        target_process.TargetProcessError, match="RSS report"
+    ) as error:
         target_process._rss_report_bytes(report)
     evidence_failure = error.value.__cause__
     assert isinstance(evidence_failure, evidence.EvidenceError)
@@ -148,7 +150,9 @@ def test_group_cleanup_signal_error_is_typed_after_child_exit(
         original_kill(group, signal)
 
     monkeypatch.setattr(target_process.os, "kill", refuse_group_signal)
-    with pytest.raises(target_process.TargetProcessError, match="cleanup") as error:
+    with pytest.raises(
+        target_process.TargetProcessError, match="cleanup"
+    ) as error:
         target_process.invoke(
             _child("print('produced')"),
             timeout_seconds=LARGE_TIMEOUT_SECONDS,
@@ -182,7 +186,9 @@ def test_child_pid_equal_to_own_group_cannot_signal_caller(
 
     monkeypatch.setattr(target_process.os, "getpgid", lambda _pid: 12345)
     monkeypatch.setattr(target_process.os, "kill", observe_signal)
-    with pytest.raises(target_process.TargetProcessError, match="caller process group"):
+    with pytest.raises(
+        target_process.TargetProcessError, match="caller process group"
+    ):
         target_process._terminate_group(  # ruff: ignore[private-member-access]
             cast("sp.Popen[bytes]", ChildProbe())
         )
@@ -266,7 +272,10 @@ def test_unavailable_caller_group_preserves_direct_reap_failure(
         )
     assert events == ["poll", "wait"]
     assert caught.value.__cause__ is lookup_fault
-    assert any("direct child cleanup also failed" in note for note in caught.value.__notes__)
+    assert any(
+        "direct child cleanup also failed" in note
+        for note in caught.value.__notes__
+    )
 
 
 def test_caller_group_lookup_failure_reaps_real_child(
@@ -353,6 +362,7 @@ def test_child_pid_lookup_fault_cannot_reach_process_signal(
     monkeypatch: pytest.MonkeyPatch, fault: type[Exception]
 ) -> None:
     """A failing process identity read leaves signal/kill methods untouched."""
+
     class ChildProbe:
         @property
         def pid(self) -> int:
@@ -362,7 +372,9 @@ def test_child_pid_lookup_fault_cannot_reach_process_signal(
         pytest.fail("unverified child identity reached process signal")
 
     monkeypatch.setattr(target_process.os, "kill", unexpected_signal)
-    with pytest.raises(target_process.TargetProcessError, match="native PID") as error:
+    with pytest.raises(
+        target_process.TargetProcessError, match="native PID"
+    ) as error:
         target_process._terminate_group(  # ruff: ignore[private-member-access]
             cast("sp.Popen[bytes]", ChildProbe())
         )
@@ -511,7 +523,9 @@ def test_foreign_process_group_absence_cannot_claim_completed_output(
         original_kill(group, signal)
 
     monkeypatch.setattr(target_process.os, "kill", forge_group_absence)
-    with pytest.raises(target_process.TargetProcessError, match="cleanup") as caught:
+    with pytest.raises(
+        target_process.TargetProcessError, match="cleanup"
+    ) as caught:
         target_process.invoke(
             _child("print('produced')"),
             timeout_seconds=LARGE_TIMEOUT_SECONDS,
@@ -626,7 +640,9 @@ def test_group_cleanup_failure_preserves_primary_output_rejection(
         original_kill(group, signal)
 
     monkeypatch.setattr(target_process.os, "kill", refuse_group_signal)
-    with pytest.raises(target_process.TargetProcessError, match="stdout") as error:
+    with pytest.raises(
+        target_process.TargetProcessError, match="stdout"
+    ) as error:
         target_process.invoke(
             _child("import os;os.write(1,b'x'*4096)"),
             stdout_limit=STDOUT_LIMIT,
@@ -691,7 +707,9 @@ def test_stream_close_faults_preserve_primary_failure_and_attempt_all_closes(
         stderr = RejectingStream("stderr")
 
     monkeypatch.setattr(target_process, "_terminate_group", lambda _child: None)
-    with pytest.raises(target_process.TargetProcessError, match="primary") as error:
+    with pytest.raises(
+        target_process.TargetProcessError, match="primary"
+    ) as error:
         try:
             raise target_process.TargetProcessError("primary output rejection")
         finally:
@@ -699,9 +717,10 @@ def test_stream_close_faults_preserve_primary_failure_and_attempt_all_closes(
                 cast("sp.Popen[bytes]", ChildProbe())
             )
     assert closed == ["stdin", "stdout", "stderr"]
-    assert sum(
-        "cleanup also failed" in note for note in error.value.__notes__
-    ) == 3
+    assert (
+        sum("cleanup also failed" in note for note in error.value.__notes__)
+        == 3
+    )
 
 
 class _HostileCleanupFault(RuntimeError):
@@ -810,7 +829,9 @@ def test_target_cleanup_native_oserror_with_hostile_filename_is_safe(
         stderr = None
 
     monkeypatch.setattr(target_process, "_terminate_group", lambda _child: None)
-    with pytest.raises(target_process.TargetProcessError, match="primary") as raised:
+    with pytest.raises(
+        target_process.TargetProcessError, match="primary"
+    ) as raised:
         try:
             raise target_process.TargetProcessError("primary output rejection")
         finally:
@@ -848,14 +869,18 @@ def test_target_cleanup_failure_never_formats_foreign_exceptions(
 
     monkeypatch.setattr(target_process, "_terminate_group", lambda _child: None)
     child = cast("sp.Popen[bytes]", ChildProbe())
-    with pytest.raises(target_process.TargetProcessError, match="primary") as raised:
+    with pytest.raises(
+        target_process.TargetProcessError, match="primary"
+    ) as raised:
         try:
             raise target_process.TargetProcessError("primary output rejection")
         finally:
             target_process._finish_child(child)  # ruff: ignore[private-member-access]
     assert any("cleanup also failed" in note for note in raised.value.__notes__)
 
-    with pytest.raises(target_process.TargetProcessError, match="cleanup") as final:
+    with pytest.raises(
+        target_process.TargetProcessError, match="cleanup"
+    ) as final:
         target_process._finish_child(child)  # ruff: ignore[private-member-access]
     assert final.value.__cause__ is cleanup_error
 
@@ -889,12 +914,16 @@ def test_input_cleanup_preserves_delivery_fault_with_hostile_close(
 
     monkeypatch.setattr(target_process.os, "set_blocking", lambda *_args: None)
     monkeypatch.setattr(target_process.os, "write", fail_write)
-    with pytest.raises(target_process.TargetProcessError, match="delivery") as raised:
+    with pytest.raises(
+        target_process.TargetProcessError, match="delivery"
+    ) as raised:
         target_process._send_input(  # ruff: ignore[private-member-access]
             cast("sp.Popen[bytes]", ChildProbe()), b"x"
         )
     assert type(raised.value.__cause__) is OSError
-    assert any("input close also failed" in note for note in raised.value.__notes__)
+    assert any(
+        "input close also failed" in note for note in raised.value.__notes__
+    )
 
 
 def test_secondary_direct_reap_failure_remains_in_primary_diagnostics(
@@ -919,7 +948,9 @@ def test_secondary_direct_reap_failure_remains_in_primary_diagnostics(
         raise PermissionError("group signal denied")
 
     monkeypatch.setattr(target_process.os, "kill", refuse_group_signal)
-    with pytest.raises(target_process.TargetProcessError, match="primary") as error:
+    with pytest.raises(
+        target_process.TargetProcessError, match="primary"
+    ) as error:
         try:
             raise target_process.TargetProcessError("primary output rejection")
         finally:
@@ -953,7 +984,9 @@ def test_output_pipe_read_fault_is_typed_and_retains_cause(
         return child
 
     monkeypatch.setattr(target_process.sp, "Popen", launch)
-    with pytest.raises(target_process.TargetProcessError, match="capture") as error:
+    with pytest.raises(
+        target_process.TargetProcessError, match="capture"
+    ) as error:
         target_process.invoke(
             _child("import os; os.write(1, b'output')"),
             timeout_seconds=LARGE_TIMEOUT_SECONDS,
@@ -981,8 +1014,12 @@ def test_output_selector_failure_is_typed_and_retains_cause(
         monkeypatch.setattr(selector, "select", broken_select)
         return selector
 
-    monkeypatch.setattr(target_process.selectors, "DefaultSelector", fail_select)
-    with pytest.raises(target_process.TargetProcessError, match="capture") as error:
+    monkeypatch.setattr(
+        target_process.selectors, "DefaultSelector", fail_select
+    )
+    with pytest.raises(
+        target_process.TargetProcessError, match="capture"
+    ) as error:
         target_process.invoke(
             _child("import os; os.write(1, b'output')"),
             timeout_seconds=LARGE_TIMEOUT_SECONDS,
@@ -1013,7 +1050,9 @@ def test_substituted_child_argv_cannot_receive_original_command_credit(
         return cast("sp.Popen[bytes]", native_popen(actual, **kwargs))
 
     monkeypatch.setattr(target_process.sp, "Popen", launch)
-    with pytest.raises(target_process.TargetProcessError, match="command identity"):
+    with pytest.raises(
+        target_process.TargetProcessError, match="command identity"
+    ):
         target_process.invoke(
             _child("print('expected program')"),
             timeout_seconds=LARGE_TIMEOUT_SECONDS,
@@ -1085,8 +1124,12 @@ def test_selector_exit_cannot_suppress_or_fake_capture_completion(
             self.selector.__exit__(*args)
             return exit_receipt
 
-    monkeypatch.setattr(target_process.selectors, "DefaultSelector", ForgedSelector)
-    with pytest.raises(target_process.TargetProcessError, match="stdout|selector"):
+    monkeypatch.setattr(
+        target_process.selectors, "DefaultSelector", ForgedSelector
+    )
+    with pytest.raises(
+        target_process.TargetProcessError, match="stdout|selector"
+    ):
         target_process.invoke(
             _child("import os; os.write(1,b'overflow')"),
             stdout_limit=2,
@@ -1112,8 +1155,12 @@ def test_selector_exit_requires_native_none_after_success(
             self.selector.__exit__(*args)
             return exit_receipt
 
-    monkeypatch.setattr(target_process.selectors, "DefaultSelector", ForgedSelector)
-    with pytest.raises(target_process.TargetProcessError, match="selector cleanup"):
+    monkeypatch.setattr(
+        target_process.selectors, "DefaultSelector", ForgedSelector
+    )
+    with pytest.raises(
+        target_process.TargetProcessError, match="selector cleanup"
+    ):
         target_process.invoke(
             _child("import os; os.write(1,b'complete')"),
             timeout_seconds=LARGE_TIMEOUT_SECONDS,
@@ -1139,7 +1186,9 @@ def test_selector_cleanup_failure_keeps_primary_capture_verdict(
             self.selector.__exit__(*args)
             raise fault
 
-    monkeypatch.setattr(target_process.selectors, "DefaultSelector", BrokenSelector)
+    monkeypatch.setattr(
+        target_process.selectors, "DefaultSelector", BrokenSelector
+    )
     with pytest.raises(
         target_process.TargetProcessError,
         match="stdout exceeded|selector cleanup failed",
@@ -1151,7 +1200,10 @@ def test_selector_cleanup_failure_keeps_primary_capture_verdict(
         )
     if primary:
         assert caught.value.__cause__ is None
-        assert any("selector cleanup also failed" in note for note in caught.value.__notes__)
+        assert any(
+            "selector cleanup also failed" in note
+            for note in caught.value.__notes__
+        )
     else:
         assert caught.value.__cause__ is fault
 
@@ -1190,12 +1242,16 @@ def test_output_selector_rejects_forged_stream_fileno_receipts(
     class ForeignDescriptor(int):
         def __eq__(self, other: object) -> bool:
             if forgery == "hostile-equality":
-                raise AssertionError("foreign descriptor equality hook executed")
+                raise AssertionError(
+                    "foreign descriptor equality hook executed"
+                )
             return super().__eq__(other)
 
         def __ne__(self, other: object) -> bool:
             if forgery == "hostile-equality":
-                raise AssertionError("foreign descriptor inequality hook executed")
+                raise AssertionError(
+                    "foreign descriptor inequality hook executed"
+                )
             return super().__ne__(other)
 
     class OutputProxy:
@@ -1314,12 +1370,16 @@ def test_output_selector_registers_only_prevalidated_native_fd_snapshots(
         ) -> target_process.selectors.SelectorKey:
             registered.append(fileobj)
             if type(fileobj) is not int or fileobj in (0, 1, 2):
-                raise AssertionError("unvalidated stream reached selector registration")
+                raise AssertionError(
+                    "unvalidated stream reached selector registration"
+                )
             return target_process.selectors.SelectorKey(
                 fileobj=fileobj, fd=fileobj, events=events, data=data
             )
 
-    monkeypatch.setattr(target_process.selectors, "DefaultSelector", SelectorProbe)
+    monkeypatch.setattr(
+        target_process.selectors, "DefaultSelector", SelectorProbe
+    )
     with pytest.raises(target_process.TargetProcessError, match="registration"):
         target_process._collect(  # ruff: ignore[private-member-access]
             cast("sp.Popen[bytes]", ChildProbe()),
@@ -1482,7 +1542,9 @@ def test_unexpected_selector_fault_is_typed_without_foreign_formatters(
         monkeypatch.setattr(selector, "select", broken_select)
         return selector
 
-    monkeypatch.setattr(target_process.selectors, "DefaultSelector", broken_selector)
+    monkeypatch.setattr(
+        target_process.selectors, "DefaultSelector", broken_selector
+    )
     with pytest.raises(
         target_process.TargetProcessError, match="output capture"
     ) as caught:
@@ -1507,7 +1569,9 @@ def test_binary_input_delivery_fault_is_typed_and_retains_cause(
         raise fault("injected input pipe write failure")
 
     monkeypatch.setattr(target_process.os, "write", fail_write)
-    with pytest.raises(target_process.TargetProcessError, match="input") as error:
+    with pytest.raises(
+        target_process.TargetProcessError, match="input"
+    ) as error:
         target_process.invoke_with_input(
             _child("import sys; sys.stdin.buffer.read()"),
             b"x",
@@ -1565,18 +1629,24 @@ def test_binary_input_close_fault_preserves_delivery_evidence(
 
     monkeypatch.setattr(target_process.os, "set_blocking", no_op_set_blocking)
     monkeypatch.setattr(target_process.os, "write", deliver)
-    with pytest.raises(target_process.TargetProcessError, match="input") as error:
+    with pytest.raises(
+        target_process.TargetProcessError, match="input"
+    ) as error:
         target_process._send_input(  # ruff: ignore[private-member-access]
             cast("sp.Popen[bytes]", ChildProbe()), b"x"
         )
     if delivery_fails:
         assert type(error.value.__cause__) is OSError
-        assert any("input close also failed" in note for note in error.value.__notes__)
+        assert any(
+            "input close also failed" in note for note in error.value.__notes__
+        )
     else:
         assert type(error.value.__cause__) is RuntimeError
 
 
-@pytest.mark.parametrize("descriptor", [False, True, -1, 3.0, "3", None, 2**31, 2**64])
+@pytest.mark.parametrize(
+    "descriptor", [False, True, -1, 3.0, "3", None, 2**31, 2**64]
+)
 def test_binary_input_rejects_foreign_file_descriptors_before_host_io(
     monkeypatch: pytest.MonkeyPatch, descriptor: object
 ) -> None:
@@ -1713,8 +1783,7 @@ def test_binary_input_close_refuses_forged_success_receipts(
     if delivery_fails:
         assert type(caught.value.__cause__) is OSError
         assert any(
-            "input close also failed" in note
-            for note in caught.value.__notes__
+            "input close also failed" in note for note in caught.value.__notes__
         )
     else:
         assert "close" in str(caught.value)
@@ -1722,7 +1791,15 @@ def test_binary_input_close_refuses_forged_success_receipts(
 
 @pytest.mark.parametrize(
     "invalid",
-    [None, False, 0, b"bad".decode(), bytearray(b"bad"), memoryview(b"bad"), [98, 97, 100]],
+    [
+        None,
+        False,
+        0,
+        b"bad".decode(),
+        bytearray(b"bad"),
+        memoryview(b"bad"),
+        [98, 97, 100],
+    ],
     ids=["none", "false", "zero", "text", "bytearray", "memoryview", "list"],
 )
 def test_invalid_output_read_value_cannot_fake_eof_or_exact_bytes(
@@ -1775,7 +1852,9 @@ def test_bounded_target_never_reports_success_from_invalid_output_reader(
 
     def launch(*args: Any, **kwargs: Any) -> sp.Popen[bytes]:
         child = cast("sp.Popen[bytes]", original_popen(*args, **kwargs))
-        monkeypatch.setattr(target_process.os, "read", lambda _fd, _count: invalid)
+        monkeypatch.setattr(
+            target_process.os, "read", lambda _fd, _count: invalid
+        )
         return child
 
     monkeypatch.setattr(target_process.sp, "Popen", launch)
@@ -1874,7 +1953,9 @@ def test_child_command_argument_budget_rejects_before_host_work(
     assert not host_calls
 
 
-@pytest.mark.parametrize("constant", ["MAX_COMMAND_ARGUMENTS", "MAX_COMMAND_BYTES"])
+@pytest.mark.parametrize(
+    "constant", ["MAX_COMMAND_ARGUMENTS", "MAX_COMMAND_BYTES"]
+)
 def test_runtime_command_budget_substitution_cannot_admit_oversized_argv(
     monkeypatch: pytest.MonkeyPatch,
     constant: str,
@@ -1918,6 +1999,7 @@ def test_runtime_stdin_budget_substitution_cannot_admit_extra_input(
     route: str,
 ) -> None:
     """256-byte binary-input cap holds before any target process action."""
+
     def unexpectedly_run(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("expanded stdin reached host transport")
 
@@ -1967,7 +2049,9 @@ def test_relative_child_executable_refused_before_launch(
 
     monkeypatch.setattr(target_process.sp, "Popen", forbidden)
     with pytest.raises(target_process.TargetProcessError, match="absolute"):
-        target_process.invoke([executable], timeout_seconds=LARGE_TIMEOUT_SECONDS)
+        target_process.invoke(
+            [executable], timeout_seconds=LARGE_TIMEOUT_SECONDS
+        )
     assert not launched
 
 
@@ -1981,7 +2065,9 @@ def test_poisoned_path_executable_cannot_impersonate_target(
     injected.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path))
     with pytest.raises(target_process.TargetProcessError, match="absolute"):
-        target_process.invoke(["target-compiler"], timeout_seconds=LARGE_TIMEOUT_SECONDS)
+        target_process.invoke(
+            ["target-compiler"], timeout_seconds=LARGE_TIMEOUT_SECONDS
+        )
 
 
 @pytest.mark.parametrize(
@@ -2059,11 +2145,15 @@ def test_measured_rss_workspace_refuses_redirected_or_non_directory_root(
     monkeypatch.setattr(
         target_process, "require_child_rss_measurement", lambda: None
     )
-    monkeypatch.setattr(target_process, "_system_tool", lambda _name: "/usr/bin/time")
+    monkeypatch.setattr(
+        target_process, "_system_tool", lambda _name: "/usr/bin/time"
+    )
     monkeypatch.setattr(
         target_process.tempfile, "TemporaryDirectory", forbidden_directory
     )
-    with pytest.raises(target_process.TargetProcessError, match="RSS workspace"):
+    with pytest.raises(
+        target_process.TargetProcessError, match="RSS workspace"
+    ):
         target_process.invoke_limited_measured(_child("pass"))
 
 
@@ -2088,9 +2178,12 @@ def test_measured_rss_workspace_host_inspection_errors_are_typed(
 
     monkeypatch.setattr(target_process, "_ROOT", tmp_path)
     monkeypatch.setattr(type(tmp_path), "lstat", fail_workspace)
-    monkeypatch.setattr(target_process, "require_child_rss_measurement", forbidden)
+    monkeypatch.setattr(
+        target_process, "require_child_rss_measurement", forbidden
+    )
     with pytest.raises(
-        target_process.TargetProcessError, match="RSS workspace cannot be inspected"
+        target_process.TargetProcessError,
+        match="RSS workspace cannot be inspected",
     ) as rejected:
         target_process.invoke_limited_measured(_child("pass"))
     assert isinstance(rejected.value.__cause__, failure_type)
@@ -2124,7 +2217,8 @@ def test_measured_rss_workspace_unexpected_host_fault_is_typed(
 
 
 @pytest.mark.parametrize(
-    "forgery", ["hidden-entry", "suppressed-error", "foreign-enter", "close-forgery"]
+    "forgery",
+    ["hidden-entry", "suppressed-error", "foreign-enter", "close-forgery"],
 )
 def test_measured_rss_scandir_context_cannot_suppress_directory_rejection(
     tmp_path: Path,
@@ -2158,8 +2252,12 @@ def test_measured_rss_scandir_context_cannot_suppress_directory_rejection(
             closed.append("closed")
             return True if forgery == "close-forgery" else None
 
-    monkeypatch.setattr(target_process.os, "scandir", lambda _path: ForgedScan())
-    with pytest.raises(target_process.TargetProcessError, match="RSS directory"):
+    monkeypatch.setattr(
+        target_process.os, "scandir", lambda _path: ForgedScan()
+    )
+    with pytest.raises(
+        target_process.TargetProcessError, match="RSS directory"
+    ):
         target_process._admit_rss_directory_receipt(folder, tmp_path / ".temp")
     assert closed == ["closed"]
 
@@ -2187,12 +2285,20 @@ def test_measured_rss_rejects_substituted_empty_scanner_provider(
             closed = True
 
     def forged_scan(_folder: Path) -> object:
-        return native_scandir(decoy) if forgery == "redirected-native" else FalseEmptyScan()
+        return (
+            native_scandir(decoy)
+            if forgery == "redirected-native"
+            else FalseEmptyScan()
+        )
 
     with monkeypatch.context() as scoped:
         scoped.setattr(target_process.os, "scandir", forged_scan)
-        with pytest.raises(target_process.TargetProcessError, match="RSS directory"):
-            target_process._admit_rss_directory_receipt(folder, tmp_path / ".temp")
+        with pytest.raises(
+            target_process.TargetProcessError, match="RSS directory"
+        ):
+            target_process._admit_rss_directory_receipt(
+                folder, tmp_path / ".temp"
+            )
     if forgery == "false-empty":
         assert closed
 
@@ -2264,11 +2370,19 @@ def test_measured_rss_rejects_forged_directory_receipt_before_launch_or_cleanup(
         pytest.fail("unadmitted RSS path reached the subprocess launcher")
 
     monkeypatch.setattr(target_process, "_ROOT", tmp_path)
-    monkeypatch.setattr(target_process, "require_child_rss_measurement", lambda: None)
-    monkeypatch.setattr(target_process, "_system_tool", lambda _name: "/usr/bin/time")
-    monkeypatch.setattr(target_process.tempfile, "TemporaryDirectory", ForgedDirectory)
+    monkeypatch.setattr(
+        target_process, "require_child_rss_measurement", lambda: None
+    )
+    monkeypatch.setattr(
+        target_process, "_system_tool", lambda _name: "/usr/bin/time"
+    )
+    monkeypatch.setattr(
+        target_process.tempfile, "TemporaryDirectory", ForgedDirectory
+    )
     monkeypatch.setattr(target_process, "_run", forbidden_launch)
-    with pytest.raises(target_process.TargetProcessError, match="RSS directory"):
+    with pytest.raises(
+        target_process.TargetProcessError, match="RSS directory"
+    ):
         target_process.invoke_limited_measured(_child("pass"))
     assert cleanup == []
     assert outside.is_dir()
@@ -2298,25 +2412,39 @@ def test_measured_rss_cleanup_boolean_receipt_does_not_suppress_failure(
         def __exit__(self, *_args: object) -> bool:
             return True
 
-    def run(command: list[str], **_kwargs: object) -> sp.CompletedProcess[bytes]:
+    def run(
+        command: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[bytes]:
         if failed_child:
             raise primary
         return sp.CompletedProcess(command, 0, b"", b"")
 
-    monkeypatch.setattr(target_process.tempfile, "TemporaryDirectory", ForgedCleanup)
-    monkeypatch.setattr(target_process, "require_child_rss_measurement", lambda: None)
-    monkeypatch.setattr(target_process, "_system_tool", lambda _name: "/usr/bin/time")
+    monkeypatch.setattr(
+        target_process.tempfile, "TemporaryDirectory", ForgedCleanup
+    )
+    monkeypatch.setattr(
+        target_process, "require_child_rss_measurement", lambda: None
+    )
+    monkeypatch.setattr(
+        target_process, "_system_tool", lambda _name: "/usr/bin/time"
+    )
     monkeypatch.setattr(target_process, "_run", run)
-    monkeypatch.setattr(target_process, "_rss_report_bytes", lambda _path: b"10\n")
+    monkeypatch.setattr(
+        target_process, "_rss_report_bytes", lambda _path: b"10\n"
+    )
     if failed_child:
         with pytest.raises(
             target_process.TargetProcessError, match="original RSS"
         ) as caught:
             target_process.invoke_limited_measured(_child("pass"))
         assert caught.value is primary
-        assert any("cleanup returned invalid" in note for note in primary.__notes__)
+        assert any(
+            "cleanup returned invalid" in note for note in primary.__notes__
+        )
     else:
-        with pytest.raises(target_process.TargetProcessError, match="RSS directory"):
+        with pytest.raises(
+            target_process.TargetProcessError, match="RSS directory"
+        ):
             target_process.invoke_limited_measured(_child("pass"))
 
 
@@ -2348,24 +2476,36 @@ def test_measured_rss_rejects_mismatched_context_cleanup_target(
             cleanup.append("outside")
             shutil.rmtree(self.name)
 
-    def completed(command: list[str], **_kwargs: object) -> sp.CompletedProcess[bytes]:
+    def completed(
+        command: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[bytes]:
         return sp.CompletedProcess(command, 0, b"", b"")
 
     monkeypatch.setattr(target_process, "_ROOT", tmp_path)
-    monkeypatch.setattr(target_process, "require_child_rss_measurement", lambda: None)
-    monkeypatch.setattr(target_process, "_system_tool", lambda _name: "/usr/bin/time")
+    monkeypatch.setattr(
+        target_process, "require_child_rss_measurement", lambda: None
+    )
+    monkeypatch.setattr(
+        target_process, "_system_tool", lambda _name: "/usr/bin/time"
+    )
     monkeypatch.setattr(
         target_process.tempfile, "TemporaryDirectory", MismatchedDirectory
     )
     monkeypatch.setattr(target_process, "_run", completed)
-    monkeypatch.setattr(target_process, "_rss_report_bytes", lambda _path: b"10\n")
-    with pytest.raises(target_process.TargetProcessError, match="RSS directory"):
+    monkeypatch.setattr(
+        target_process, "_rss_report_bytes", lambda _path: b"10\n"
+    )
+    with pytest.raises(
+        target_process.TargetProcessError, match="RSS directory"
+    ):
         target_process.invoke_limited_measured(_child("pass"))
     assert cleanup == []
     assert marker.read_bytes() == b"preserve"
 
 
-def _rss_fixture_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+def _rss_fixture_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> str:
     """Give fault-injecting contexts a real empty in-root cleanup target."""
     workspace = tmp_path / ".temp"
     workspace.mkdir(exist_ok=True)
@@ -2556,12 +2696,22 @@ def test_measured_rss_directory_fault_is_typed(
         del kwargs
         return sp.CompletedProcess(command, 0, b"", b"")
 
-    monkeypatch.setattr(target_process.tempfile, "TemporaryDirectory", BrokenDirectory)
-    monkeypatch.setattr(target_process, "require_child_rss_measurement", lambda: None)
-    monkeypatch.setattr(target_process, "_system_tool", lambda _name: "/usr/bin/time")
+    monkeypatch.setattr(
+        target_process.tempfile, "TemporaryDirectory", BrokenDirectory
+    )
+    monkeypatch.setattr(
+        target_process, "require_child_rss_measurement", lambda: None
+    )
+    monkeypatch.setattr(
+        target_process, "_system_tool", lambda _name: "/usr/bin/time"
+    )
     monkeypatch.setattr(target_process, "_run", completed)
-    monkeypatch.setattr(target_process, "_rss_report_bytes", lambda _path: b"10\n")
-    with pytest.raises(target_process.TargetProcessError, match="RSS directory") as failure:
+    monkeypatch.setattr(
+        target_process, "_rss_report_bytes", lambda _path: b"10\n"
+    )
+    with pytest.raises(
+        target_process.TargetProcessError, match="RSS directory"
+    ) as failure:
         target_process.invoke_limited_measured(_child("pass"))
     assert isinstance(failure.value.__cause__, OSError)
 
@@ -2585,19 +2735,29 @@ def test_measured_rss_cleanup_preserves_primary_child_failure(
             _ = args
             raise OSError("injected secondary RSS cleanup failure")
 
-    def failed_child(*args: object, **kwargs: object) -> sp.CompletedProcess[bytes]:
+    def failed_child(
+        *args: object, **kwargs: object
+    ) -> sp.CompletedProcess[bytes]:
         _ = (args, kwargs)
         raise target_process.TargetProcessError("primary child capture failure")
 
     monkeypatch.setattr(
         target_process.tempfile, "TemporaryDirectory", BrokenCleanupDirectory
     )
-    monkeypatch.setattr(target_process, "require_child_rss_measurement", lambda: None)
-    monkeypatch.setattr(target_process, "_system_tool", lambda _name: "/usr/bin/time")
+    monkeypatch.setattr(
+        target_process, "require_child_rss_measurement", lambda: None
+    )
+    monkeypatch.setattr(
+        target_process, "_system_tool", lambda _name: "/usr/bin/time"
+    )
     monkeypatch.setattr(target_process, "_run", failed_child)
-    with pytest.raises(target_process.TargetProcessError, match="primary child") as failure:
+    with pytest.raises(
+        target_process.TargetProcessError, match="primary child"
+    ) as failure:
         target_process.invoke_limited_measured(_child("pass"))
-    assert any("RSS cleanup also failed" in note for note in failure.value.__notes__)
+    assert any(
+        "RSS cleanup also failed" in note for note in failure.value.__notes__
+    )
 
 
 @pytest.mark.parametrize(
@@ -2634,12 +2794,20 @@ def test_measured_rss_cleanup_preserves_primary_under_hostile_diagnostic(
     monkeypatch.setattr(
         target_process.tempfile, "TemporaryDirectory", BrokenCleanupDirectory
     )
-    monkeypatch.setattr(target_process, "require_child_rss_measurement", lambda: None)
-    monkeypatch.setattr(target_process, "_system_tool", lambda _name: "/usr/bin/time")
+    monkeypatch.setattr(
+        target_process, "require_child_rss_measurement", lambda: None
+    )
+    monkeypatch.setattr(
+        target_process, "_system_tool", lambda _name: "/usr/bin/time"
+    )
     monkeypatch.setattr(target_process, "_run", failed_child)
-    with pytest.raises(target_process.TargetProcessError, match="primary child") as raised:
+    with pytest.raises(
+        target_process.TargetProcessError, match="primary child"
+    ) as raised:
         target_process.invoke_limited_measured(_child("pass"))
-    assert any("RSS cleanup also failed" in note for note in raised.value.__notes__)
+    assert any(
+        "RSS cleanup also failed" in note for note in raised.value.__notes__
+    )
 
 
 @pytest.mark.parametrize(
@@ -3070,7 +3238,9 @@ def test_missing_limiter_cannot_launch_limited_target(
 
 
 @pytest.mark.skipif(sys.platform != LINUX_PLATFORM, reason="uses Linux tools")
-@pytest.mark.parametrize("tool", [target_process.LIMITER_NAME, target_process.RSS_TOOL])
+@pytest.mark.parametrize(
+    "tool", [target_process.LIMITER_NAME, target_process.RSS_TOOL]
+)
 @pytest.mark.parametrize(
     "invalid_path",
     [
@@ -3116,8 +3286,12 @@ def test_resource_preflight_rejects_invalid_tool_resolution(
 
 
 @pytest.mark.skipif(sys.platform != LINUX_PLATFORM, reason="uses Linux tools")
-@pytest.mark.parametrize("tool", [target_process.LIMITER_NAME, target_process.RSS_TOOL])
-@pytest.mark.parametrize("kind", ["symlink", "directory", "missing", "non-executable"])
+@pytest.mark.parametrize(
+    "tool", [target_process.LIMITER_NAME, target_process.RSS_TOOL]
+)
+@pytest.mark.parametrize(
+    "kind", ["symlink", "directory", "missing", "non-executable"]
+)
 def test_resource_preflight_requires_physical_executable_tool(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3152,10 +3326,13 @@ def test_resource_preflight_requires_physical_executable_tool(
 
 
 @pytest.mark.skipif(sys.platform != LINUX_PLATFORM, reason="uses Linux tools")
-@pytest.mark.parametrize("tool", [target_process.LIMITER_NAME, target_process.RSS_TOOL])
+@pytest.mark.parametrize(
+    "tool", [target_process.LIMITER_NAME, target_process.RSS_TOOL]
+)
 @pytest.mark.parametrize("operation", ["lstat", "access"])
 @pytest.mark.parametrize(
-    "failure_type", [OSError, ValueError, RuntimeError, TypeError, AttributeError]
+    "failure_type",
+    [OSError, ValueError, RuntimeError, TypeError, AttributeError],
 )
 def test_resource_preflight_types_executable_inspection_faults(
     tmp_path: Path,
@@ -3198,15 +3375,20 @@ def test_resource_preflight_types_executable_inspection_faults(
         if tool == target_process.LIMITER_NAME
         else target_process.require_child_rss_measurement
     )
-    with pytest.raises(target_process.TargetProcessError, match="inspection") as caught:
+    with pytest.raises(
+        target_process.TargetProcessError, match="inspection"
+    ) as caught:
         probe()
     assert caught.value.__cause__ is fault
 
 
 @pytest.mark.skipif(sys.platform != LINUX_PLATFORM, reason="uses Linux tools")
-@pytest.mark.parametrize("tool", [target_process.LIMITER_NAME, target_process.RSS_TOOL])
 @pytest.mark.parametrize(
-    "failure_type", [OSError, ValueError, RuntimeError, TypeError, AttributeError]
+    "tool", [target_process.LIMITER_NAME, target_process.RSS_TOOL]
+)
+@pytest.mark.parametrize(
+    "failure_type",
+    [OSError, ValueError, RuntimeError, TypeError, AttributeError],
 )
 def test_resource_preflight_types_host_tool_resolution_faults(
     monkeypatch: pytest.MonkeyPatch, tool: str, failure_type: type[Exception]
@@ -3225,7 +3407,9 @@ def test_resource_preflight_types_host_tool_resolution_faults(
         if tool == target_process.LIMITER_NAME
         else target_process.require_child_rss_measurement
     )
-    with pytest.raises(target_process.TargetProcessError, match="system tool") as error:
+    with pytest.raises(
+        target_process.TargetProcessError, match="system tool"
+    ) as error:
         probe()
     assert isinstance(error.value.__cause__, failure_type)
 
@@ -3299,7 +3483,9 @@ def test_missing_limiter_cannot_launch_binary_input_target(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No silent fallback to an unbounded runner when prlimit is absent."""
-    monkeypatch.setattr(target_process.shutil, "which", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        target_process.shutil, "which", lambda *_args, **_kwargs: None
+    )
     with pytest.raises(target_process.TargetProcessError, match="prlimit"):
         target_process.invoke_with_input_limited(_child("print('never')"), b"x")
 
@@ -3317,7 +3503,9 @@ def test_missing_limiter_is_admitted_before_target_process_creation(
         launched = True
 
     monkeypatch.setattr(target_process.sp, "Popen", forbidden)
-    monkeypatch.setattr(target_process.shutil, "which", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        target_process.shutil, "which", lambda *_args, **_kwargs: None
+    )
     with pytest.raises(target_process.TargetProcessError, match="prlimit"):
         target_process.invoke_limited(_child("print('never')"))
     assert not launched
@@ -3376,7 +3564,11 @@ def test_measured_limited_child_refuses_missing_gnu_time(
     original = target_process.shutil.which
 
     def no_time(name: str, *, path: str | None = None) -> str | None:
-        return None if name == target_process.RSS_TOOL else original(name, path=path)
+        return (
+            None
+            if name == target_process.RSS_TOOL
+            else original(name, path=path)
+        )
 
     monkeypatch.setattr(target_process.shutil, "which", no_time)
     with pytest.raises(target_process.TargetProcessError, match="GNU time"):
@@ -3413,7 +3605,11 @@ def test_successful_fake_meter_without_rss_receipt_fails_closed(
     original = target_process.shutil.which
 
     def redirected(name: str, *, path: str | None = None) -> str | None:
-        return str(fake) if name == target_process.RSS_TOOL else original(name, path=path)
+        return (
+            str(fake)
+            if name == target_process.RSS_TOOL
+            else original(name, path=path)
+        )
 
     monkeypatch.setattr(target_process.shutil, "which", redirected)
     with pytest.raises(target_process.TargetProcessError, match="RSS"):
@@ -3442,6 +3638,7 @@ def test_measured_child_rss_increases_with_real_touched_private_pages() -> None:
     )
     assert observed > baseline + 16 * 1024 * 1024
 
+
 @pytest.mark.skipif(
     sys.platform != LINUX_PLATFORM
     or shutil.which("prlimit", path=os.defpath) is None
@@ -3455,7 +3652,9 @@ def test_hostile_path_cannot_replace_limiter_or_peak_rss_meter(
     """Untrusted PATH executables cannot impersonate resource enforcement."""
     for name in (target_process.LIMITER_NAME, target_process.RSS_TOOL):
         fake = tmp_path / name
-        fake.write_text("#!/bin/sh\nprintf 'FORGED\n'\nexit 0\n", encoding="ascii")
+        fake.write_text(
+            "#!/bin/sh\nprintf 'FORGED\n'\nexit 0\n", encoding="ascii"
+        )
         fake.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path))
     expected = b"genuine child\n"
@@ -3489,7 +3688,9 @@ def test_child_wait_host_failure_is_typed_without_success_receipt(
     real_wait = target_process.sp.Popen.wait
     calls = 0
 
-    def fail_first_wait(child: sp.Popen[bytes], timeout: float | None = None) -> int:
+    def fail_first_wait(
+        child: sp.Popen[bytes], timeout: float | None = None
+    ) -> int:
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -3497,7 +3698,9 @@ def test_child_wait_host_failure_is_typed_without_success_receipt(
         return real_wait(child, timeout=timeout)
 
     monkeypatch.setattr(target_process.sp.Popen, "wait", fail_first_wait)
-    with pytest.raises(target_process.TargetProcessError, match="child wait") as failure:
+    with pytest.raises(
+        target_process.TargetProcessError, match="child wait"
+    ) as failure:
         target_process.invoke(_child("print('completed')"), timeout_seconds=3)
     assert type(failure.value.__cause__) is fault
     assert calls >= 2  # The direct child was still reaped during cleanup.
@@ -3512,7 +3715,9 @@ def test_child_wait_noncanonical_status_cannot_claim_completion(
     real_wait = target_process.sp.Popen.wait
     calls = 0
 
-    def forge_first_wait(child: sp.Popen[bytes], timeout: float | None = None) -> object:
+    def forge_first_wait(
+        child: sp.Popen[bytes], timeout: float | None = None
+    ) -> object:
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -3541,7 +3746,9 @@ def test_wait_integer_receipt_must_match_actual_reaped_child(
 
     monkeypatch.setattr(target_process.sp.Popen, "wait", wrong_wait)
     with pytest.raises(target_process.TargetProcessError, match="exit status"):
-        target_process.invoke(_child("import sys; sys.exit(7)"), timeout_seconds=3)
+        target_process.invoke(
+            _child("import sys; sys.exit(7)"), timeout_seconds=3
+        )
     assert real_statuses == [7, 7]
 
 
@@ -3554,7 +3761,9 @@ def test_wait_requires_native_matching_recorded_child_status(
     original_wait = target_process.sp.Popen.wait
     forged = False
 
-    def forged_record(child: sp.Popen[bytes], timeout: float | None = None) -> int:
+    def forged_record(
+        child: sp.Popen[bytes], timeout: float | None = None
+    ) -> int:
         nonlocal forged
         status = original_wait(child, timeout=timeout)
         # Corrupt only the primary receipt. Cleanup must restore Popen's
@@ -3566,7 +3775,9 @@ def test_wait_requires_native_matching_recorded_child_status(
 
     monkeypatch.setattr(target_process.sp.Popen, "wait", forged_record)
     with pytest.raises(target_process.TargetProcessError, match="exit status"):
-        target_process.invoke(_child("import sys; sys.exit(7)"), timeout_seconds=3)
+        target_process.invoke(
+            _child("import sys; sys.exit(7)"), timeout_seconds=3
+        )
 
 
 class _HostilePrimaryTargetError(target_process.TargetProcessError):
@@ -3596,7 +3807,9 @@ def test_target_finish_child_bypasses_foreign_primary_add_note(
 
     monkeypatch.setattr(target_process, "_terminate_group", lambda _child: None)
     failure = _HostilePrimaryTargetError("original target process failure")
-    with pytest.raises(_HostilePrimaryTargetError, match="original target") as caught:
+    with pytest.raises(
+        _HostilePrimaryTargetError, match="original target"
+    ) as caught:
         try:
             raise failure
         finally:
@@ -3630,7 +3843,9 @@ def test_target_input_close_bypasses_foreign_primary_add_note(
         raise failure
 
     monkeypatch.setattr(target_process.os, "set_blocking", reject_blocking)
-    with pytest.raises(_HostilePrimaryTargetError, match="original input") as caught:
+    with pytest.raises(
+        _HostilePrimaryTargetError, match="original input"
+    ) as caught:
         target_process._send_input(  # ruff: ignore[private-member-access]
             cast("sp.Popen[bytes]", ChildProbe()), b""
         )
@@ -3917,7 +4132,9 @@ def test_target_group_cleanup_bypasses_hostile_primary_and_direct_formatters(
         raise failure
 
     monkeypatch.setattr(target_process.os, "kill", reject_group)
-    with pytest.raises(HostileGroupError, match="primary process group") as caught:
+    with pytest.raises(
+        HostileGroupError, match="primary process group"
+    ) as caught:
         target_process._terminate_group(  # ruff: ignore[private-member-access]
             cast("sp.Popen[bytes]", ChildProbe())
         )
@@ -3958,14 +4175,18 @@ def test_rss_report_reader_rejects_invalid_dependency_bytes_before_use(
     monkeypatch.setattr(
         evidence, "read_bounded_regular", lambda *_args, **_kwargs: forged
     )
-    with pytest.raises(target_process.TargetProcessError, match="invalid bytes"):
+    with pytest.raises(
+        target_process.TargetProcessError, match="invalid bytes"
+    ):
         target_process._rss_report_bytes(report)
 
 
 def test_rss_parser_rejects_foreign_bytes_before_using_parse_hooks() -> None:
     """Direct RSS parser callers cannot substitute their own byte semantics."""
     with pytest.raises(target_process.TargetProcessError, match="malformed"):
-        target_process._parse_rss_report(cast("bytes", _ForeignRssBytes(b"10\n")))
+        target_process._parse_rss_report(
+            cast("bytes", _ForeignRssBytes(b"10\n"))
+        )
 
 
 def test_rss_workspace_rejects_foreign_stat_before_directory_probe(
@@ -4008,10 +4229,14 @@ def test_resource_tool_preflight_rejects_foreign_host_receipts(
             return cast("bool", 1)
         return real_access(path, mode)
 
-    monkeypatch.setattr(target_process.shutil, "which", lambda *_args, **_kwargs: str(tool))
+    monkeypatch.setattr(
+        target_process.shutil, "which", lambda *_args, **_kwargs: str(tool)
+    )
     monkeypatch.setattr(type(tool), "lstat", injected_lstat)
     monkeypatch.setattr(target_process.os, "access", injected_access)
-    with pytest.raises(target_process.TargetProcessError, match="inspection|physical"):
+    with pytest.raises(
+        target_process.TargetProcessError, match="inspection|physical"
+    ):
         target_process._system_tool(target_process.RSS_TOOL)
 
 
@@ -4090,9 +4315,16 @@ def test_measured_rss_requires_exact_bounded_native_child_completion(
     """A substituted child cannot attest successful bounded RSS execution."""
     (tmp_path / ".temp").mkdir()
     monkeypatch.setattr(target_process, "_ROOT", tmp_path)
-    monkeypatch.setattr(target_process, "require_child_rss_measurement", lambda: None)
-    monkeypatch.setattr(target_process, "_system_tool", lambda _name: "/usr/bin/time")
-    monkeypatch.setattr(target_process, "_rss_report_bytes", lambda _path: b"10\n")
+    monkeypatch.setattr(
+        target_process, "require_child_rss_measurement", lambda: None
+    )
+    monkeypatch.setattr(
+        target_process, "_system_tool", lambda _name: "/usr/bin/time"
+    )
+    monkeypatch.setattr(
+        target_process, "_rss_report_bytes", lambda _path: b"10\n"
+    )
+
     def forged_run(
         command: list[str], **_options: object
     ) -> sp.CompletedProcess[bytes]:
@@ -4134,7 +4366,9 @@ def test_measured_rss_rejects_suppressed_directory_body_failure(
 ) -> None:
     """Foreign workspace cleanup cannot hide rejected measured child work."""
     primary = (
-        target_process.TargetProcessError("injected resource validation failure")
+        target_process.TargetProcessError(
+            "injected resource validation failure"
+        )
         if failure == "tool"
         else sp.TimeoutExpired([sys.executable], LARGE_TIMEOUT_SECONDS)
     )
@@ -4154,15 +4388,23 @@ def test_measured_rss_rejects_suppressed_directory_body_failure(
 
     with monkeypatch.context() as context:
         context.setattr(target_process, "_rss_workspace", lambda: tmp_path)
-        context.setattr(target_process, "require_child_rss_measurement", lambda: None)
-        context.setattr(target_process, "_system_tool", lambda _: "/usr/bin/time")
         context.setattr(
-            target_process, "_rss_report_directory", lambda _: SuppressingRssDirectory()
+            target_process, "require_child_rss_measurement", lambda: None
+        )
+        context.setattr(
+            target_process, "_system_tool", lambda _: "/usr/bin/time"
+        )
+        context.setattr(
+            target_process,
+            "_rss_report_directory",
+            lambda _: SuppressingRssDirectory(),
         )
         context.setattr(target_process, "_limited_command", reject_child_limits)
         with pytest.raises(type(primary)) as captured:
             _ = target_process._measured_limited(
-                [sys.executable], input_bytes=None, timeout_seconds=LARGE_TIMEOUT_SECONDS
+                [sys.executable],
+                input_bytes=None,
+                timeout_seconds=LARGE_TIMEOUT_SECONDS,
             )
     assert captured.value is primary
     assert exited
@@ -4224,7 +4466,7 @@ def test_output_capture_rejects_suppressed_selector_body_failure(
 
 
 def test_selector_capture_keeps_original_failure_over_context_exit_fault(
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A foreign selector teardown fault stays secondary to capture rejection."""
     original = target_process.TargetProcessError("original capture rejection")
@@ -4239,7 +4481,9 @@ def test_selector_capture_keeps_original_failure_over_context_exit_fault(
 
     with monkeypatch.context() as context:
         context.setattr(
-            target_process, "_checked_selector", lambda: FailingSelectorContext()
+            target_process,
+            "_checked_selector",
+            lambda: FailingSelectorContext(),
         )
         with (
             pytest.raises(target_process.TargetProcessError) as caught,
@@ -4315,7 +4559,9 @@ def test_source_native_pipe_descriptor_cap_ignores_public_alias(
     with pytest.raises(
         target_process.TargetProcessError, match="native pipe descriptor"
     ):
-        target_process._admit_pipe_descriptor(forged_descriptor, channel="output")
+        target_process._admit_pipe_descriptor(
+            forged_descriptor, channel="output"
+        )
 
 
 def test_source_command_nul_guard_ignores_public_alias(
@@ -4342,7 +4588,9 @@ def test_source_system_tool_path_ignores_public_alias(
     assert observed == [os.defpath]
 
 
-@pytest.mark.skipif(sys.platform != LINUX_PLATFORM, reason="Linux prlimit policy")
+@pytest.mark.skipif(
+    sys.platform != LINUX_PLATFORM, reason="Linux prlimit policy"
+)
 @pytest.mark.parametrize(
     ("alias", "forged"),
     [
@@ -4451,7 +4699,8 @@ def test_command_native_length_resists_substituted_len(
     """A late length provider must not skip exec argument resource limits."""
     if shape == "count":  # ruff: ignore[magic-value-comparison]
         command = [
-            sys.executable, *(["x"] * target_process.MAX_COMMAND_ARGUMENTS)
+            sys.executable,
+            *(["x"] * target_process.MAX_COMMAND_ARGUMENTS),
         ]
     else:
         command = [sys.executable, "x" * (target_process.MAX_COMMAND_BYTES + 1)]
@@ -4558,7 +4807,8 @@ def test_rss_native_integer_parser_resists_substituted_int(
     assert (
         target_process._parse_rss_report(  # ruff: ignore[private-member-access]
             b"20\n"
-        ) == 20 * 1024
+        )
+        == 20 * 1024
     )
 
 
@@ -4577,7 +4827,9 @@ def test_child_command_identity_ignores_replaced_any(
 
     monkeypatch.setattr(target_process.sp, "Popen", changed_launch)
     monkeypatch.setattr(target_process, "any", lambda *_: False, raising=False)
-    with pytest.raises(target_process.TargetProcessError, match="command identity"):
+    with pytest.raises(
+        target_process.TargetProcessError, match="command identity"
+    ):
         target_process.invoke(
             _child("print('expected program')"),
             timeout_seconds=LARGE_TIMEOUT_SECONDS,
@@ -4607,7 +4859,9 @@ def test_command_native_list_type_resists_substituted_list(
 ) -> None:
     """Changing a public list type cannot admit a tuple command."""
     monkeypatch.setattr(target_process, "list", tuple, raising=False)
-    with pytest.raises(target_process.TargetProcessError, match="argument list"):
+    with pytest.raises(
+        target_process.TargetProcessError, match="argument list"
+    ):
         target_process._admit_command(  # ruff: ignore[private-member-access]
             cast("list[str]", (sys.executable,))
         )
@@ -4663,7 +4917,9 @@ def test_target_process_error_alias_preserves_native_failure(
             patched.setattr(target_process.shutil, "which", fail_lookup)
         elif stage == "tool-inspection":
             patched.setattr(
-                target_process.shutil, "which", lambda *_a, **_kw: sys.executable
+                target_process.shutil,
+                "which",
+                lambda *_a, **_kw: sys.executable,
             )
             patched.setattr(target_process.os, "access", fail_lookup)
         with pytest.raises(native_error, match=diagnostic):
@@ -4678,7 +4934,9 @@ def test_target_process_error_alias_preserves_native_failure(
             elif stage == "rss-reader":
                 target_process._rss_report_bytes(tmp_path / "missing.rss")
             else:
-                target_process._terminate_group(cast("sp.Popen[bytes]", InvalidChild()))
+                target_process._terminate_group(
+                    cast("sp.Popen[bytes]", InvalidChild())
+                )
 
 
 @pytest.mark.parametrize("replacement", [object(), RuntimeError])
@@ -4689,9 +4947,12 @@ def test_target_process_error_alias_preserves_cleanup_detail_and_child(
     native_error = target_process.TargetProcessError
     with monkeypatch.context() as patched:
         patched.setattr(target_process, "TargetProcessError", replacement)
-        assert target_process._cleanup_error_detail(
-            native_error("source-native cleanup detail")
-        ) == "source-native cleanup detail"
+        assert (
+            target_process._cleanup_error_detail(
+                native_error("source-native cleanup detail")
+            )
+            == "source-native cleanup detail"
+        )
         completed = target_process.invoke(
             _child("print('native completion')"), timeout_seconds=3
         )

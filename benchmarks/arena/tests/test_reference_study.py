@@ -152,7 +152,9 @@ def test_host_reference_rejects_shared_encoder_method_forgery(
     ["encode_basestring_ascii", "c_make_encoder", "_make_iterencode"],
 )
 def test_host_reference_rejects_shared_json_factory_substitution(
-    monkeypatch: pytest.MonkeyPatch, writer_name: str, provider: str,
+    monkeypatch: pytest.MonkeyPatch,
+    writer_name: str,
+    provider: str,
 ) -> None:
     """Matching mutable JSON factory receipts do not authenticate values."""
     original = getattr(json.encoder, provider, None)
@@ -174,7 +176,8 @@ def test_host_reference_rejects_shared_json_factory_substitution(
 
 @pytest.mark.parametrize("writer_name", ["_quote", "_retained_json_text"])
 def test_host_reference_rejects_midcall_json_factory_swap(
-    monkeypatch: pytest.MonkeyPatch, writer_name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    writer_name: str,
 ) -> None:
     """A public writer cannot swap source factories after its own call."""
     native_dumps = json.dumps
@@ -212,7 +215,9 @@ class _ForeignQuote(str):
     __hash__ = str.__hash__
 
 
-@pytest.mark.parametrize("receipt", (None, b'"forged"', _ForeignQuote('"forged"')))
+@pytest.mark.parametrize(
+    "receipt", (None, b'"forged"', _ForeignQuote('"forged"'))
+)
 def test_host_reference_quoted_provenance_rejects_foreign_receipt(
     monkeypatch: pytest.MonkeyPatch,
     receipt: object,
@@ -273,7 +278,9 @@ def test_host_reference_quoted_provenance_accepts_equivalent_json_encoder(
         "\tbackslash\\tab",
     ),
 )
-def test_host_reference_quoted_provenance_preserves_exact_text(text: str) -> None:
+def test_host_reference_quoted_provenance_preserves_exact_text(
+    text: str,
+) -> None:
     """Canonical TOML quote bytes retain all escaped source characters."""
     quoted = reference_study._quote(text)  # ruff: ignore[private-member-access]
     assert json.loads(quoted) == text
@@ -286,7 +293,9 @@ def test_host_reference_quoted_provenance_accepts_equivalent_cached_encoder(
     text = 'commit\nwith "quotes"'
     expected = reference_study._quote(text)  # ruff: ignore[private-member-access]
     with monkeypatch.context() as patch:
-        patch.setattr(json, "_default_encoder", json.JSONEncoder(ensure_ascii=True))
+        patch.setattr(
+            json, "_default_encoder", json.JSONEncoder(ensure_ascii=True)
+        )
         assert reference_study._quote(text) == expected  # ruff: ignore[private-member-access]
 
 
@@ -320,8 +329,12 @@ def test_host_reference_retained_json_rejects_forged_evidence(
     monkeypatch.setattr(reference_study, "_ROOT", tmp_path)
     monkeypatch.setattr(reference_study, "_write_case", lambda *_args: ([], {}))
     monkeypatch.setattr(reference_study, "_verify_report", lambda *_args: None)
-    monkeypatch.setattr(reference_study, "check_retained_artifacts", lambda *_args: 0)
-    monkeypatch.setattr(reference_study, "check_retained_failures", lambda *_args: 0)
+    monkeypatch.setattr(
+        reference_study, "check_retained_artifacts", lambda *_args: 0
+    )
+    monkeypatch.setattr(
+        reference_study, "check_retained_failures", lambda *_args: 0
+    )
     native_dumps = json.dumps
     native_encoder = json.JSONEncoder
     forged = '{"forged_verified_evidence":true}'
@@ -347,7 +360,9 @@ def test_host_reference_retained_json_rejects_forged_evidence(
             match="retained JSON serializer disagrees with source",
         ):
             _ = reference_study._run_study(  # ruff: ignore[private-member-access]
-                root, reference_study.StudyPlan(FAMILY, (4,), 7, 1), commit="a" * 40
+                root,
+                reference_study.StudyPlan(FAMILY, (4,), 7, 1),
+                commit="a" * 40,
             )
     assert not (root / filename).exists()
 
@@ -454,7 +469,9 @@ def test_reference_host_identity_rejects_invalid_platform_receipt_before_measure
     monkeypatch.setattr(reference_study, "_ROOT", tmp_path)
     monkeypatch.setattr(reference_study, "_write_case", forbidden)
     monkeypatch.setattr(reference_study.platform, field, lambda: invalid)
-    with pytest.raises(reference_study.ReferenceStudyError, match="host identity"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="host identity"
+    ):
         reference_study._run_study(  # ruff: ignore[private-member-access]
             root, reference_study.StudyPlan(FAMILY, (4,), 7, 1), commit="a" * 40
         )
@@ -492,7 +509,9 @@ def test_reference_host_identity_types_unexpected_platform_failure(
     monkeypatch.setattr(reference_study, "_ROOT", tmp_path)
     monkeypatch.setattr(reference_study, "_write_case", forbidden)
     monkeypatch.setattr(reference_study.platform, field, fail_probe)
-    with pytest.raises(reference_study.ReferenceStudyError, match="host identity") as caught:
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="host identity"
+    ) as caught:
         reference_study._run_study(  # ruff: ignore[private-member-access]
             root, reference_study.StudyPlan(FAMILY, (4,), 7, 1), commit="a" * 40
         )
@@ -632,7 +651,9 @@ def test_retained_host_c_writer_errors_are_typed_and_preserve_causes(
         monkeypatch.setattr(reference_study.Path, "write_bytes", fail_write)
     else:
         monkeypatch.setattr(reference_study.Path, "write_text", fail_write)
-    with pytest.raises(reference_study.ReferenceStudyError, match="write failed") as caught:
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="write failed"
+    ) as caught:
         if kind == "binary":
             reference_study._write_retained_bytes(  # ruff: ignore[private-member-access]
                 path, b"binary evidence"
@@ -658,7 +679,9 @@ def test_retained_writer_does_not_trust_complete_count_without_matching_file(
 ) -> None:
     """Exact host write counts cannot certify a missing or corrupted sidecar."""
     path = tmp_path / "study.json"
-    payload = b"original study evidence" if kind == "binary" else "study Ω evidence"
+    payload = (
+        b"original study evidence" if kind == "binary" else "study Ω evidence"
+    )
     actual = b"X" * len(payload) if kind == "binary" else "X" * len(payload)
     original_write_bytes = type(tmp_path).write_bytes
     original_write_text = type(tmp_path).write_text
@@ -672,7 +695,9 @@ def test_retained_writer_does_not_trust_complete_count_without_matching_file(
         target: Path, content: str, encoding: str | None = None
     ) -> int:
         if fault == "altered":
-            _ = original_write_text(target, cast("str", actual), encoding=encoding)
+            _ = original_write_text(
+                target, cast("str", actual), encoding=encoding
+            )
         return len(content)
 
     if kind == "binary":
@@ -743,7 +768,9 @@ def test_retained_writers_reject_invalid_payload_before_host_write(
     else:
         monkeypatch.setattr(type(path), "write_text", writing)
         writer = reference_study._write_retained_text
-    with pytest.raises(reference_study.ReferenceStudyError, match="bounded|UTF-8"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="bounded|UTF-8"
+    ):
         writer(path, cast("Any", payload))
     assert attempted == []
     assert not path.exists()
@@ -765,7 +792,9 @@ def test_retained_writer_rejects_expanded_utf8_before_write(
         return len(content)
 
     monkeypatch.setattr(type(path), "write_text", writing)
-    with pytest.raises(reference_study.ReferenceStudyError, match="bounded UTF-8"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="bounded UTF-8"
+    ):
         reference_study._write_retained_text(path, "🦉🦉🦉")
     assert attempted == []
     assert not path.exists()
@@ -822,8 +851,12 @@ def test_host_c_study_never_completes_after_forged_sidecar_write_count(
     monkeypatch.setattr(type(root), "write_text", fake_write)
     monkeypatch.setattr(reference_study, "_write_case", lambda *_: ([], {}))
     monkeypatch.setattr(reference_study, "_verify_report", lambda *_: None)
-    monkeypatch.setattr(reference_study, "check_retained_artifacts", lambda *_: 0)
-    monkeypatch.setattr(reference_study, "check_retained_failures", lambda *_: 0)
+    monkeypatch.setattr(
+        reference_study, "check_retained_artifacts", lambda *_: 0
+    )
+    monkeypatch.setattr(
+        reference_study, "check_retained_failures", lambda *_: 0
+    )
     with pytest.raises(reference_study.ReferenceStudyError, match="retained"):
         _ = reference_study._run_study(  # ruff: ignore[private-member-access]
             root,
@@ -959,7 +992,9 @@ def test_direct_host_reference_rejects_foreign_plan_before_native_probe(
     monkeypatch.setattr(
         host_c_oracle, "require_child_resource_controls", forbidden_probe
     )
-    with pytest.raises(reference_study.ReferenceStudyError, match="exact StudyPlan"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="exact StudyPlan"
+    ):
         reference_study.run_study(cast("reference_study.StudyPlan", foreign))
 
 
@@ -982,7 +1017,9 @@ def test_direct_host_reference_rejects_foreign_difficulties_before_native_probe(
     plan = reference_study.StudyPlan(
         FAMILY, cast("tuple[int, ...]", foreign), 7, 1
     )
-    with pytest.raises(reference_study.ReferenceStudyError, match="integer tuple"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="integer tuple"
+    ):
         reference_study.run_study(plan)
 
 
@@ -1005,7 +1042,9 @@ def test_invalid_host_reference_identity_rejects_before_native_probe(
     """Invalid generated workloads never trigger host resource discovery."""
 
     def forbidden_probe() -> None:
-        pytest.fail("invalid challenge identity reached native resource admission")
+        pytest.fail(
+            "invalid challenge identity reached native resource admission"
+        )
 
     monkeypatch.setattr(
         host_c_oracle, "require_child_resource_controls", forbidden_probe
@@ -1030,7 +1069,9 @@ def test_noninteger_trial_count_rejects_before_native_or_output_setup(
     monkeypatch.setattr(
         host_c_oracle, "require_child_resource_controls", forbid_resource_probe
     )
-    with pytest.raises(reference_study.ReferenceStudyError, match="trial count"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="trial count"
+    ):
         reference_study.run_study(
             reference_study.StudyPlan(FAMILY, (4,), 7, cast("int", trial_count))
         )
@@ -1038,7 +1079,16 @@ def test_noninteger_trial_count_rejects_before_native_or_output_setup(
 
 @pytest.mark.parametrize(
     "invalid",
-    [True, 0, b"/usr/bin/git", "", "git", "../git", "/usr/bin/git\0bad", "\ud800"],
+    [
+        True,
+        0,
+        b"/usr/bin/git",
+        "",
+        "git",
+        "../git",
+        "/usr/bin/git\0bad",
+        "\ud800",
+    ],
     ids=[
         "boolean",
         "integer",
@@ -1063,11 +1113,15 @@ def test_reference_git_resolver_rejects_invalid_executable_before_launch(
         reference_study.shutil, "which", lambda *_args, **_kwargs: invalid
     )
     monkeypatch.setattr(reference_study.sp, "run", forbidden)
-    with pytest.raises(reference_study.ReferenceStudyError, match="Git executable"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="Git executable"
+    ):
         reference_study._commit()  # ruff: ignore[private-member-access]
 
 
-@pytest.mark.parametrize("kind", ["symlink", "directory", "non-executable", "missing"])
+@pytest.mark.parametrize(
+    "kind", ["symlink", "directory", "non-executable", "missing"]
+)
 def test_reference_git_rejects_nonphysical_executable_before_launch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
@@ -1088,15 +1142,21 @@ def test_reference_git_rejects_nonphysical_executable_before_launch(
         del args, kwargs
         pytest.fail("untrusted physical Git executable reached child launch")
 
-    monkeypatch.setattr(reference_study.shutil, "which", lambda *_args, **_kw: str(path))
+    monkeypatch.setattr(
+        reference_study.shutil, "which", lambda *_args, **_kw: str(path)
+    )
     monkeypatch.setattr(reference_study.sp, "run", forbidden)
-    with pytest.raises(reference_study.ReferenceStudyError, match="Git executable") as error:
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="Git executable"
+    ) as error:
         reference_study._commit()  # ruff: ignore[private-member-access]
     if kind == "missing":
         assert isinstance(error.value.__cause__, FileNotFoundError)
 
 
-@pytest.mark.parametrize("access_result", [False, None, True, 1, "yes", object()])
+@pytest.mark.parametrize(
+    "access_result", [False, None, True, 1, "yes", object()]
+)
 def test_reference_git_requires_native_positive_executable_access(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, access_result: object
 ) -> None:
@@ -1104,8 +1164,12 @@ def test_reference_git_requires_native_positive_executable_access(
     path = tmp_path / "git"
     _ = path.write_bytes(b"bin")
     path.chmod(0o700)
-    monkeypatch.setattr(reference_study.shutil, "which", lambda *_args, **_kw: str(path))
-    monkeypatch.setattr(reference_study.os, "access", lambda *_args: access_result)
+    monkeypatch.setattr(
+        reference_study.shutil, "which", lambda *_args, **_kw: str(path)
+    )
+    monkeypatch.setattr(
+        reference_study.os, "access", lambda *_args: access_result
+    )
     if access_result is True:
         monkeypatch.setattr(
             reference_study.sp,
@@ -1116,12 +1180,15 @@ def test_reference_git_requires_native_positive_executable_access(
         )
         assert reference_study._commit() == "a" * 40  # ruff: ignore[private-member-access]
     else:
+
         def forbidden(*args: object, **kwargs: object) -> object:
             del args, kwargs
             pytest.fail("invalid Git execute receipt reached child launch")
 
         monkeypatch.setattr(reference_study.sp, "run", forbidden)
-        with pytest.raises(reference_study.ReferenceStudyError, match="Git executable"):
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="Git executable"
+        ):
             reference_study._commit()  # ruff: ignore[private-member-access]
 
 
@@ -1147,7 +1214,9 @@ def test_reference_git_physical_preflight_faults_are_typed(
     path = tmp_path / "git"
     _ = path.write_bytes(b"bin")
     path.chmod(0o700)
-    monkeypatch.setattr(reference_study.shutil, "which", lambda *_args, **_kw: str(path))
+    monkeypatch.setattr(
+        reference_study.shutil, "which", lambda *_args, **_kw: str(path)
+    )
 
     def broken(*args: object, **kwargs: object) -> object:
         del args, kwargs
@@ -1164,7 +1233,9 @@ def test_reference_git_physical_preflight_faults_are_typed(
         monkeypatch.setattr(type(path), "lstat", injected_lstat)
     else:
         monkeypatch.setattr(reference_study.os, "access", broken)
-    with pytest.raises(reference_study.ReferenceStudyError, match="Git executable") as caught:
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="Git executable"
+    ) as caught:
         reference_study._commit()  # ruff: ignore[private-member-access]
     assert type(caught.value.__cause__) is fault_type
 
@@ -1204,7 +1275,9 @@ class _HostileGitEnvironmentKey(str):
         raise AssertionError("foreign Git environment key method called")
 
 
-@pytest.mark.parametrize("scenario", ["read-fault", "foreign-key", "foreign-value"])
+@pytest.mark.parametrize(
+    "scenario", ["read-fault", "foreign-key", "foreign-value"]
+)
 def test_reference_git_environment_admission_precedes_child_launch(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1228,10 +1301,14 @@ def test_reference_git_environment_admission_precedes_child_launch(
         del args, kwargs
         pytest.fail("invalid Git environment reached child launch")
 
-    monkeypatch.setattr(reference_study.shutil, "which", lambda *_a, **_k: str(executable))
+    monkeypatch.setattr(
+        reference_study.shutil, "which", lambda *_a, **_k: str(executable)
+    )
     monkeypatch.setattr(reference_study.os, "environ", ForeignEnvironment())
     monkeypatch.setattr(reference_study.sp, "run", forbidden)
-    with pytest.raises(reference_study.ReferenceStudyError, match="Git environment") as caught:
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="Git environment"
+    ) as caught:
         reference_study._commit()  # ruff: ignore[private-member-access]
     if scenario == "read-fault":
         assert caught.value.__cause__ is fault
@@ -1256,7 +1333,9 @@ def test_reference_git_environment_sanitizer_preserves_native_values(
             command, 0, stdout="a" * 40 + "\n", stderr=""
         )
 
-    monkeypatch.setattr(reference_study.shutil, "which", lambda *_a, **_k: str(executable))
+    monkeypatch.setattr(
+        reference_study.shutil, "which", lambda *_a, **_k: str(executable)
+    )
     monkeypatch.setattr(reference_study.os, "environ", NativeEnvironment())
     monkeypatch.setattr(reference_study.sp, "run", fake_git)
     assert reference_study._commit() == "a" * 40  # ruff: ignore[private-member-access]
@@ -1275,11 +1354,15 @@ def test_reference_git_rejects_nontext_revision_receipts(
         return type("FakeCompleted", (), {"stdout": bad_output})()
 
     monkeypatch.setattr(reference_study.sp, "run", fake_run)
-    with pytest.raises(reference_study.ReferenceStudyError, match="source commit"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="source commit"
+    ):
         reference_study._commit()  # ruff: ignore[private-member-access]
 
 
-@pytest.mark.parametrize("exit_status", [None, False, True, "0", 1, -1, float("nan")])
+@pytest.mark.parametrize(
+    "exit_status", [None, False, True, "0", 1, -1, float("nan")]
+)
 def test_reference_git_rejects_malformed_or_failed_exit_receipts(
     monkeypatch: pytest.MonkeyPatch, exit_status: object
 ) -> None:
@@ -1295,7 +1378,9 @@ def test_reference_git_rejects_malformed_or_failed_exit_receipts(
         )
 
     monkeypatch.setattr(reference_study.sp, "run", fake_run)
-    with pytest.raises(reference_study.ReferenceStudyError, match="source commit exit"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="source commit exit"
+    ):
         reference_study._commit()  # ruff: ignore[private-member-access]
 
 
@@ -1327,7 +1412,9 @@ def test_reference_git_rejects_copied_successful_command_receipt(
         )
 
     monkeypatch.setattr(reference_study.sp, "run", forged)
-    with pytest.raises(reference_study.ReferenceStudyError, match="Git completion"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="Git completion"
+    ):
         reference_study._commit()  # ruff: ignore[private-member-access]
 
 
@@ -1386,7 +1473,9 @@ def test_reference_git_rejects_forged_process_completion(
         )
 
     monkeypatch.setattr(reference_study.sp, "run", forged)
-    with pytest.raises(reference_study.ReferenceStudyError, match="Git completion"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="Git completion"
+    ):
         reference_study._commit()  # ruff: ignore[private-member-access]
 
 
@@ -1406,7 +1495,9 @@ def test_reference_git_rejects_noncanonical_revision_line(
         )
 
     monkeypatch.setattr(reference_study.sp, "run", forged)
-    with pytest.raises(reference_study.ReferenceStudyError, match="source commit"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="source commit"
+    ):
         reference_study._commit()  # ruff: ignore[private-member-access]
 
 
@@ -1417,7 +1508,9 @@ def test_reference_git_rejects_foreign_file_metadata_before_field_hooks(
     path = tmp_path / "git"
     path.write_bytes(b"native Git executable")
     path.chmod(0o700)
-    monkeypatch.setattr(reference_study.shutil, "which", lambda *_a, **_kw: str(path))
+    monkeypatch.setattr(
+        reference_study.shutil, "which", lambda *_a, **_kw: str(path)
+    )
     native_lstat = type(path).lstat
 
     class ForeignStat:
@@ -1432,7 +1525,9 @@ def test_reference_git_rejects_foreign_file_metadata_before_field_hooks(
         return native_lstat(candidate)
 
     monkeypatch.setattr(type(path), "lstat", forged)
-    with pytest.raises(reference_study.ReferenceStudyError, match="Git executable"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="Git executable"
+    ):
         reference_study._commit()  # ruff: ignore[private-member-access]
 
 
@@ -1459,7 +1554,8 @@ def test_reference_git_process_fault_preserves_typed_source_error(
 
     monkeypatch.setattr(reference_study.sp, "run", broken)
     with pytest.raises(
-        reference_study.ReferenceStudyError, match="cannot identify source commit"
+        reference_study.ReferenceStudyError,
+        match="cannot identify source commit",
     ) as captured:
         reference_study._commit()  # ruff: ignore[private-member-access]
     assert type(captured.value.__cause__) is failure_type
@@ -1479,7 +1575,9 @@ def test_host_reference_source_commit_preflight_does_not_orphan_output(
 
     monkeypatch.setattr(reference_study, "_validate_plan", lambda plan: None)
     monkeypatch.setattr(reference_study, "_commit", rejected_commit)
-    monkeypatch.setattr(reference_study.tempfile, "mkdtemp", forbidden_workspace)
+    monkeypatch.setattr(
+        reference_study.tempfile, "mkdtemp", forbidden_workspace
+    )
     with pytest.raises(
         reference_study.ReferenceStudyError, match="source commit unavailable"
     ):
@@ -1503,7 +1601,9 @@ def test_host_reference_refuses_redirected_evidence_root_before_allocation(
     monkeypatch.setattr(reference_study, "_validate_plan", lambda plan: None)
     monkeypatch.setattr(reference_study, "_commit", lambda: "0" * 40)
     monkeypatch.setattr(reference_study, "_LOCAL", link)
-    monkeypatch.setattr(reference_study.tempfile, "mkdtemp", forbidden_workspace)
+    monkeypatch.setattr(
+        reference_study.tempfile, "mkdtemp", forbidden_workspace
+    )
     with pytest.raises(reference_study.ReferenceStudyError, match="physical"):
         reference_study.run_study(reference_study.StudyPlan(FAMILY, (4,), 7, 1))
     assert list(outside.iterdir()) == []
@@ -1527,12 +1627,16 @@ def test_host_reference_requires_an_existing_directory_for_output(
     monkeypatch.setattr(reference_study, "_validate_plan", lambda plan: None)
     monkeypatch.setattr(reference_study, "_commit", lambda: "0" * 40)
     monkeypatch.setattr(reference_study, "_LOCAL", root)
-    monkeypatch.setattr(reference_study.tempfile, "mkdtemp", forbidden_workspace)
+    monkeypatch.setattr(
+        reference_study.tempfile, "mkdtemp", forbidden_workspace
+    )
     with pytest.raises(reference_study.ReferenceStudyError, match="workspace"):
         reference_study.run_study(reference_study.StudyPlan(FAMILY, (4,), 7, 1))
 
 
-@pytest.mark.parametrize("error_type", [ValueError, RuntimeError, _UnexpectedHostFault])
+@pytest.mark.parametrize(
+    "error_type", [ValueError, RuntimeError, _UnexpectedHostFault]
+)
 def test_host_reference_types_workspace_root_inspection_failures(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1596,7 +1700,9 @@ def test_host_reference_rejects_forged_workspace_root_metadata_before_allocation
     monkeypatch.setattr(reference_study, "_LOCAL", root)
     monkeypatch.setattr(reference_study.Path, "lstat", forged_stat)
     monkeypatch.setattr(reference_study.tempfile, "mkdtemp", forbid_allocate)
-    with pytest.raises(reference_study.ReferenceStudyError, match="workspace root"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="workspace root"
+    ):
         reference_study.run_study(reference_study.StudyPlan(FAMILY, (4,), 7, 1))
     assert not allocated
     assert list(outside.iterdir()) == []
@@ -1638,8 +1744,12 @@ def test_host_reference_workspace_scandir_cannot_certify_unsafe_entry(
 
     monkeypatch.setattr(reference_study, "_LOCAL", tmp_path)
     with monkeypatch.context() as scoped:
-        scoped.setattr(reference_study.os, "scandir", lambda _directory: ForgedScan())
-        with pytest.raises(reference_study.ReferenceStudyError, match="workspace"):
+        scoped.setattr(
+            reference_study.os, "scandir", lambda _directory: ForgedScan()
+        )
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="workspace"
+        ):
             reference_study._admit_study_workspace(str(folder))
     assert closed == ["closed"]
     assert marker.read_bytes() == b"untouched"
@@ -1668,8 +1778,12 @@ def test_host_reference_workspace_rejects_forged_empty_scandir_inventory(
 
     monkeypatch.setattr(reference_study, "_LOCAL", tmp_path)
     with monkeypatch.context() as scoped:
-        scoped.setattr(reference_study.os, "scandir", lambda _folder: FalseEmptyScan())
-        with pytest.raises(reference_study.ReferenceStudyError, match="workspace"):
+        scoped.setattr(
+            reference_study.os, "scandir", lambda _folder: FalseEmptyScan()
+        )
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="workspace"
+        ):
             reference_study._admit_study_workspace(str(folder))
     assert closed
     assert marker.read_bytes() == b"untouched"
@@ -1692,7 +1806,9 @@ def test_host_reference_workspace_rejects_redirected_native_scandir_inventory(
         scoped.setattr(
             reference_study.os, "scandir", lambda _folder: native_scandir(decoy)
         )
-        with pytest.raises(reference_study.ReferenceStudyError, match="workspace"):
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="workspace"
+        ):
             reference_study._admit_study_workspace(str(folder))
     assert marker.read_bytes() == b"untouched"
 
@@ -1778,7 +1894,9 @@ def test_host_reference_rejects_unowned_workspace_before_writes_or_cleanup(
 @pytest.mark.parametrize(
     "error_type", [OSError, ValueError, RuntimeError, _UnexpectedHostFault]
 )
-@pytest.mark.parametrize("failed_stage", ["allocate", "raw", "runs", "candidates"])
+@pytest.mark.parametrize(
+    "failed_stage", ["allocate", "raw", "runs", "candidates"]
+)
 def test_host_reference_workspace_failures_are_typed_and_cleanup_own_output(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1799,7 +1917,10 @@ def test_host_reference_workspace_failures_are_typed_and_cleanup_own_output(
         return str(directory)
 
     def faulty_mkdir(
-        path: Path, mode: int = 0o777, parents: bool = False, exist_ok: bool = False
+        path: Path,
+        mode: int = 0o777,
+        parents: bool = False,
+        exist_ok: bool = False,
     ) -> None:
         if path.parent == directory and path.name == failed_stage:
             raise error_type("injected workspace child failure")
@@ -1815,7 +1936,9 @@ def test_host_reference_workspace_failures_are_typed_and_cleanup_own_output(
     monkeypatch.setattr(reference_study.tempfile, "mkdtemp", faulty_mkdtemp)
     monkeypatch.setattr(reference_study.Path, "mkdir", faulty_mkdir)
     monkeypatch.setattr(reference_study, "_run_study", forbidden_measurement)
-    with pytest.raises(reference_study.ReferenceStudyError, match="workspace") as error:
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="workspace"
+    ) as error:
         reference_study.run_study(reference_study.StudyPlan(FAMILY, (4,), 7, 1))
     assert isinstance(error.value.__cause__, error_type)
     assert not directory.exists()
@@ -1823,7 +1946,9 @@ def test_host_reference_workspace_failures_are_typed_and_cleanup_own_output(
 
 class _UnsafeWorkspaceCleanupError(ValueError):
     def __str__(self) -> str:
-        raise AssertionError("workspace cleanup exception must not be formatted")
+        raise AssertionError(
+            "workspace cleanup exception must not be formatted"
+        )
 
 
 class _UnsafeWorkspaceCleanupArgument:
@@ -2052,8 +2177,16 @@ def _tamper(
         None,
         {},
         {"observations": [None]},
-        {"observations": [{"outcome": "unexpected", "experiment_manifest": "runs/a.toml"}]},
-        {"observations": [{"outcome": "verified", "experiment_manifest": object()}]},
+        {
+            "observations": [
+                {"outcome": "unexpected", "experiment_manifest": "runs/a.toml"}
+            ]
+        },
+        {
+            "observations": [
+                {"outcome": "verified", "experiment_manifest": object()}
+            ]
+        },
     ],
     ids=[
         "missing-document",
@@ -2106,7 +2239,9 @@ def test_direct_retained_checks_reject_foreign_observation_keys(
 
 
 @pytest.mark.parametrize("check", ["artifacts", "failures"])
-def test_direct_retained_checks_reject_foreign_sidecar_container(check: str) -> None:
+def test_direct_retained_checks_reject_foreign_sidecar_container(
+    check: str,
+) -> None:
     """An empty list cannot substitute for an empty retained metadata map."""
     checker = (
         reference_study.check_retained_artifacts
@@ -2122,9 +2257,11 @@ def test_direct_retained_checks_reject_sidecar_foreign_keys(check: str) -> None:
     """Retained sidecars must not execute caller-defined key equality."""
     manifest = "runs/forged.toml"
     outcome = analyze.VERIFIED if check == "artifacts" else FAILED
-    document = {"observations": [
-        {"outcome": outcome, "experiment_manifest": manifest},
-    ]}
+    document = {
+        "observations": [
+            {"outcome": outcome, "experiment_manifest": manifest},
+        ]
+    }
     payload: object = {"path": "unused", "sha256": "unused"}
     if check == "failures":
         payload = "compiler rejected"
@@ -2141,10 +2278,14 @@ def test_direct_retained_checks_reject_sidecar_foreign_keys(check: str) -> None:
 def test_direct_retained_artifacts_reject_non_mapping_artifact_entry() -> None:
     """An artifact leaf must be a native metadata map before I/O."""
     manifest = "runs/missing-metadata.toml"
-    document = {"observations": [{
-        "outcome": analyze.VERIFIED,
-        "experiment_manifest": manifest,
-    }]}
+    document = {
+        "observations": [
+            {
+                "outcome": analyze.VERIFIED,
+                "experiment_manifest": manifest,
+            }
+        ]
+    }
     with pytest.raises(reference_study.ReferenceStudyError):
         _ = reference_study.check_retained_artifacts(
             document, cast("Any", {manifest: []})
@@ -2189,7 +2330,9 @@ def test_retained_artifact_check_rejects_duplicate_verified_manifests(
 
     def forbidden(*args: object, **kwargs: object) -> None:
         del args, kwargs
-        pytest.fail("duplicate manifest reached artifact filesystem verification")
+        pytest.fail(
+            "duplicate manifest reached artifact filesystem verification"
+        )
 
     monkeypatch.setattr(reference_study, "_checked_artifact", forbidden)
     with pytest.raises(reference_study.ReferenceStudyError, match="duplicate"):
@@ -2335,7 +2478,9 @@ class _UnsafeCliReportError(report_output.ReportOutputError):
         ("study", _UnsafeCliStudyError("foreign study")),
         (
             "study",
-            reference_study.ReferenceStudyError(_UnsafeWorkspaceCleanupArgument()),
+            reference_study.ReferenceStudyError(
+                _UnsafeWorkspaceCleanupArgument()
+            ),
         ),
         ("study", reference_study.ReferenceStudyError("native study failure")),
         ("publish", _UnsafeCliReportError("foreign report")),
@@ -2368,7 +2513,9 @@ def test_reference_cli_never_formats_foreign_errors(
     if stage == "study":
         monkeypatch.setattr(reference_study, "run_study", reject)
     else:
-        monkeypatch.setattr(reference_study, "run_study", _fake_study_for_stdout)
+        monkeypatch.setattr(
+            reference_study, "run_study", _fake_study_for_stdout
+        )
         monkeypatch.setattr(report_output, "publish", reject)
     with pytest.raises(SystemExit) as caught:
         reference_study.main()
@@ -2413,7 +2560,9 @@ def test_reference_cli_unexpected_dependency_fault_is_status_two_without_stdout(
     if stage == "study":
         monkeypatch.setattr(reference_study, "run_study", reject)
     else:
-        monkeypatch.setattr(reference_study, "run_study", _fake_study_for_stdout)
+        monkeypatch.setattr(
+            reference_study, "run_study", _fake_study_for_stdout
+        )
         monkeypatch.setattr(report_output, "publish", reject)
     with pytest.raises(SystemExit) as caught:
         reference_study.main()
@@ -2500,8 +2649,12 @@ def test_reference_resource_admission_types_unexpected_dependency_fault(
     def fail_probe() -> None:
         raise fault
 
-    monkeypatch.setattr(host_c_oracle, "require_child_resource_controls", fail_probe)
-    with pytest.raises(reference_study.ReferenceStudyError, match="child limits") as caught:
+    monkeypatch.setattr(
+        host_c_oracle, "require_child_resource_controls", fail_probe
+    )
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="child limits"
+    ) as caught:
         reference_study._validate_plan(  # ruff: ignore[private-member-access]
             reference_study.StudyPlan(FAMILY, (4,), 7, 1)
         )
@@ -2549,7 +2702,9 @@ def test_host_reference_workspace_cleanup_never_dispatches_primary_add_note(
     ) as caught:
         reference_study.run_study(reference_study.StudyPlan(FAMILY, (4,), 7, 1))
     assert caught.value.__cause__ is primary
-    assert primary.__notes__ == ["host-C workspace cleanup also failed: cleanup failed"]
+    assert primary.__notes__ == [
+        "host-C workspace cleanup also failed: cleanup failed"
+    ]
 
 
 class _ForgedArtifactLength(bytes):
@@ -2641,7 +2796,9 @@ def test_retained_artifact_never_trusts_unverified_hash_receipt(
             }[receipt]
 
     monkeypatch.setattr(reference_study, "sha256", lambda _raw: ForgedHash())
-    with pytest.raises(reference_study.ReferenceStudyError, match="SHA-256") as caught:
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="SHA-256"
+    ) as caught:
         _ = reference_study.check_retained_artifacts(document, artifacts)
     if receipt == "raised":
         assert caught.value.__cause__ is fault
@@ -2705,8 +2862,12 @@ def test_producer_hash_receipts_cannot_mislabel_generated_evidence(
     """Do not retain fake source, executable or raw-file digests as evidence."""
     monkeypatch.setattr(reference_study, "_ROOT", tmp_path)
     monkeypatch.setattr(reference_study, "sha256", lambda _raw: _FixedHash())
-    monkeypatch.setattr(reference_study, "_write_retained_bytes", lambda *_args: None)
-    monkeypatch.setattr(reference_study, "_write_retained_text", lambda *_args: None)
+    monkeypatch.setattr(
+        reference_study, "_write_retained_bytes", lambda *_args: None
+    )
+    monkeypatch.setattr(
+        reference_study, "_write_retained_text", lambda *_args: None
+    )
     root = tmp_path / "study"
     root.mkdir()
     with pytest.raises(reference_study.ReferenceStudyError, match="SHA-256"):
@@ -2716,7 +2877,9 @@ def test_producer_hash_receipts_cannot_mislabel_generated_evidence(
             monkeypatch.setattr(
                 host_c_oracle,
                 "measure_reference",
-                lambda *_args: host_c_oracle.ReferenceMeasurement(10, b"compiled", 1024),
+                lambda *_args: host_c_oracle.ReferenceMeasurement(
+                    10, b"compiled", 1024
+                ),
             )
             _ = reference_study._successful(
                 root,
@@ -2725,8 +2888,12 @@ def test_producer_hash_receipts_cannot_mislabel_generated_evidence(
                 mode="-O0",
             )
         else:
-            monkeypatch.setattr(reference_study, "_raw_csv", lambda _row: b"raw")
-            monkeypatch.setattr(reference_study, "_manifest", lambda *_args: "run")
+            monkeypatch.setattr(
+                reference_study, "_raw_csv", lambda _row: b"raw"
+            )
+            monkeypatch.setattr(
+                reference_study, "_manifest", lambda *_args: "run"
+            )
             monkeypatch.setattr(
                 reference_study,
                 "_measure",
@@ -2802,7 +2969,9 @@ class _ForeignExecutableBytes(bytes):
     "measurement",
     [
         object(),
-        host_c_oracle.ReferenceMeasurement(_ForeignReferenceInteger(1), b"C", 1024),
+        host_c_oracle.ReferenceMeasurement(
+            _ForeignReferenceInteger(1), b"C", 1024
+        ),
         host_c_oracle.ReferenceMeasurement(0, b"C", 1024),
         host_c_oracle.ReferenceMeasurement(
             reference_study.BUDGET_SECONDS * 1_000_000_000 + 1, b"C", 1024
@@ -2813,7 +2982,9 @@ class _ForeignExecutableBytes(bytes):
         ),
         host_c_oracle.ReferenceMeasurement(1, b"C", True),
         host_c_oracle.ReferenceMeasurement(1, b"", 1024),
-        host_c_oracle.ReferenceMeasurement(1, _ForeignExecutableBytes(b"forged"), 1024),
+        host_c_oracle.ReferenceMeasurement(
+            1, _ForeignExecutableBytes(b"forged"), 1024
+        ),
         host_c_oracle.ReferenceMeasurement(1, b"longer", 1024),
     ],
 )
@@ -2822,13 +2993,17 @@ def test_host_c_measurement_receipt_rejects_foreign_or_invalid_data_before_write
 ) -> None:
     """Never publish artifacts or report costs from untrusted native measurements."""
     monkeypatch.setattr(reference_study, "MAX_ARTIFACT_BYTES", 4)
-    monkeypatch.setattr(host_c_oracle, "measure_reference", lambda *_args: measurement)
+    monkeypatch.setattr(
+        host_c_oracle, "measure_reference", lambda *_args: measurement
+    )
 
     def forbid_write(*_args: object, **_kwargs: object) -> None:
         pytest.fail("invalid measurement reached artifact publication")
 
     monkeypatch.setattr(reference_study, "_write_retained_bytes", forbid_write)
-    with pytest.raises(reference_study.ReferenceStudyError, match="measurement receipt"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="measurement receipt"
+    ):
         reference_study._successful(
             reference_study._ROOT,
             cast("generate.ChallengeIdentity", object()),
@@ -2843,8 +3018,12 @@ def test_host_c_measurement_receipt_accepts_exact_bounded_native_values(
     """Valid native measurement receipts retain cost and binary identities."""
     receipt = host_c_oracle.ReferenceMeasurement(10, b"good", 1024)
     captured: list[bytes] = []
-    monkeypatch.setattr(reference_study, "MAX_ARTIFACT_BYTES", len(receipt.executable))
-    monkeypatch.setattr(host_c_oracle, "measure_reference", lambda *_args: receipt)
+    monkeypatch.setattr(
+        reference_study, "MAX_ARTIFACT_BYTES", len(receipt.executable)
+    )
+    monkeypatch.setattr(
+        host_c_oracle, "measure_reference", lambda *_args: receipt
+    )
     monkeypatch.setattr(
         reference_study,
         "_write_retained_bytes",
@@ -2857,7 +3036,11 @@ def test_host_c_measurement_receipt_accepts_exact_bounded_native_values(
         mode="-O0",
     )
     assert captured == [b"good"]
-    assert metrics == {"elapsed_ns": 10, "artifact_bytes": 4, "peak_rss_bytes": 1024}
+    assert metrics == {
+        "elapsed_ns": 10,
+        "artifact_bytes": 4,
+        "peak_rss_bytes": 1024,
+    }
     assert artifact["sha256"] == sha256(b"good").hexdigest()
 
 
@@ -2883,13 +3066,17 @@ def test_reference_study_git_rejects_mutated_launch_command(
         )
 
     monkeypatch.setattr(reference_study.sp, "run", forged)
-    with pytest.raises(reference_study.ReferenceStudyError, match="Git completion receipt"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="Git completion receipt"
+    ):
         reference_study._commit()  # ruff: ignore[private-member-access]
     assert len(launched) == 1
     assert launched[0][1] in ("rev-parse", "cat-file")
 
 
-@pytest.mark.parametrize("tamper", ["forged_digest", "invalid_source", "nonnative_digest"])
+@pytest.mark.parametrize(
+    "tamper", ["forged_digest", "invalid_source", "nonnative_digest"]
+)
 def test_host_c_bundle_fingerprint_rejects_substituted_json_receipt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2901,10 +3088,20 @@ def test_host_c_bundle_fingerprint_rejects_substituted_json_receipt(
         + "a" * analyze.SHA256_HEX_LENGTH
     )
     actual = {"identity": {"target_profile_fingerprint": expected}}
-    manifest = json.dumps(actual).encode() if tamper != "invalid_source" else b"not JSON"
-    bundle = reference_study.generate.GeneratedChallenge(b"source", b"oracle", manifest)
-    monkeypatch.setattr(reference_study.generate, "generate", lambda _identity: bundle)
-    monkeypatch.setattr(reference_study, "_write_retained_bytes", lambda *_a: None)
+    manifest = (
+        json.dumps(actual).encode()
+        if tamper != "invalid_source"
+        else b"not JSON"
+    )
+    bundle = reference_study.generate.GeneratedChallenge(
+        b"source", b"oracle", manifest
+    )
+    monkeypatch.setattr(
+        reference_study.generate, "generate", lambda _identity: bundle
+    )
+    monkeypatch.setattr(
+        reference_study, "_write_retained_bytes", lambda *_a: None
+    )
     receipt = {
         "identity": {
             "target_profile_fingerprint": (
@@ -2914,12 +3111,22 @@ def test_host_c_bundle_fingerprint_rejects_substituted_json_receipt(
         }
     }
     if tamper == "nonnative_digest":
+
         class ForeignFingerprint(str):
             def __eq__(self, _other: object) -> bool:
-                raise AssertionError("foreign fingerprint comparison hook executed")
-        receipt["identity"]["target_profile_fingerprint"] = ForeignFingerprint(expected)
-    monkeypatch.setattr(reference_study.json, "loads", lambda *_a, **_kw: receipt)
-    with pytest.raises(reference_study.ReferenceStudyError, match="manifest|fingerprint"):
+                raise AssertionError(
+                    "foreign fingerprint comparison hook executed"
+                )
+
+        receipt["identity"]["target_profile_fingerprint"] = ForeignFingerprint(
+            expected
+        )
+    monkeypatch.setattr(
+        reference_study.json, "loads", lambda *_a, **_kw: receipt
+    )
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="manifest|fingerprint"
+    ):
         reference_study._generate_bundle(tmp_path, FAMILY, 4, seed=7)
     assert not (tmp_path / "bundles").exists()
 
@@ -2933,7 +3140,9 @@ def test_host_c_bundle_fingerprint_rejects_replaced_cached_decoder(
     actual = prefix + "a" * analyze.SHA256_HEX_LENGTH
     fabricated = prefix + "b" * analyze.SHA256_HEX_LENGTH
     manifest = (
-        json.dumps({"identity": {"target_profile_fingerprint": actual}}).encode()
+        json.dumps({
+            "identity": {"target_profile_fingerprint": actual}
+        }).encode()
         if source_kind == "forged"
         else b"invalid generated challenge manifest"
     )
@@ -2946,7 +3155,10 @@ def test_host_c_bundle_fingerprint_rejects_replaced_cached_decoder(
         patch.setattr(json, "_default_decoder", ForgedCachedDecoder())
         # This really forges the captured json.loads function used before
         # source-class corroboration; a JSONDecoder-class-only patch does not.
-        assert json.loads(manifest)["identity"]["target_profile_fingerprint"] == fabricated
+        assert (
+            json.loads(manifest)["identity"]["target_profile_fingerprint"]
+            == fabricated
+        )
         with pytest.raises(
             reference_study.ReferenceStudyError,
             match="bundle fingerprint differs from source|manifest source JSON is invalid",
@@ -2956,15 +3168,16 @@ def test_host_c_bundle_fingerprint_rejects_replaced_cached_decoder(
 
 @pytest.mark.parametrize("method", ["decode", "raw_decode"])
 def test_host_c_bundle_fingerprint_rejects_shared_decoder_method_forgery(
-    monkeypatch: pytest.MonkeyPatch, method: str,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
 ) -> None:
     """Two agreeing cached and source decoders cannot forge a fingerprint."""
     prefix = reference_study.target_profile.PROFILE_FINGERPRINT_PREFIX
     original = prefix + "a" * analyze.SHA256_HEX_LENGTH
     forged = prefix + "b" * analyze.SHA256_HEX_LENGTH
-    manifest = json.dumps(
-        {"identity": {"target_profile_fingerprint": original}}
-    ).encode()
+    manifest = json.dumps({
+        "identity": {"target_profile_fingerprint": original}
+    }).encode()
     fake: dict[str, object] = {
         "identity": {"target_profile_fingerprint": forged}
     }
@@ -3001,9 +3214,9 @@ def test_host_c_bundle_fingerprint_rejects_replaced_scanner(
     """A changed JSON scanner cannot authorize a generated profile identity."""
     prefix = reference_study.target_profile.PROFILE_FINGERPRINT_PREFIX
     original = prefix + "a" * analyze.SHA256_HEX_LENGTH
-    manifest = json.dumps(
-        {"identity": {"target_profile_fingerprint": original}}
-    ).encode()
+    manifest = json.dumps({
+        "identity": {"target_profile_fingerprint": original}
+    }).encode()
     scanner_name = "scanner"
     scanner_module = getattr(json, scanner_name)
     scanner_factory = scanner_module.make_scanner
@@ -3031,13 +3244,25 @@ def test_host_c_bundle_fingerprint_accepts_equivalent_json_decoder(
         reference_study.target_profile.PROFILE_FINGERPRINT_PREFIX
         + "a" * analyze.SHA256_HEX_LENGTH
     )
-    manifest = json.dumps({"identity": {"target_profile_fingerprint": expected}}).encode()
-    bundle = reference_study.generate.GeneratedChallenge(b"source", b"oracle", manifest)
-    monkeypatch.setattr(reference_study.generate, "generate", lambda _identity: bundle)
-    monkeypatch.setattr(reference_study, "_write_retained_bytes", lambda *_a: None)
+    manifest = json.dumps({
+        "identity": {"target_profile_fingerprint": expected}
+    }).encode()
+    bundle = reference_study.generate.GeneratedChallenge(
+        b"source", b"oracle", manifest
+    )
+    monkeypatch.setattr(
+        reference_study.generate, "generate", lambda _identity: bundle
+    )
+    monkeypatch.setattr(
+        reference_study, "_write_retained_bytes", lambda *_a: None
+    )
     original = reference_study.json.loads
-    monkeypatch.setattr(reference_study.json, "loads", lambda data: original(data))
-    case, fingerprint = reference_study._generate_bundle(tmp_path, FAMILY, 4, seed=7)
+    monkeypatch.setattr(
+        reference_study.json, "loads", lambda data: original(data)
+    )
+    case, fingerprint = reference_study._generate_bundle(
+        tmp_path, FAMILY, 4, seed=7
+    )
     assert case["family"] == FAMILY
     assert fingerprint == expected
 
@@ -3074,13 +3299,17 @@ def test_host_c_artifact_source_cap_survives_public_limit_substitution(
     monkeypatch.setattr(reference_study, "MAX_ARTIFACT_BYTES", len(raw))
     if entrypoint == "measurement":
         receipt = host_c_oracle.ReferenceMeasurement(1, raw, 1024)
-        monkeypatch.setattr(host_c_oracle, "measure_reference", lambda *_args: receipt)
+        monkeypatch.setattr(
+            host_c_oracle, "measure_reference", lambda *_args: receipt
+        )
         monkeypatch.setattr(
             reference_study,
             "_write_retained_bytes",
             lambda *_args: pytest.fail("oversized binary reached publication"),
         )
-        with pytest.raises(reference_study.ReferenceStudyError, match="measurement"):
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="measurement"
+        ):
             reference_study._successful(
                 reference_study._ROOT,
                 cast("generate.ChallengeIdentity", object()),
@@ -3091,7 +3320,9 @@ def test_host_c_artifact_source_cap_survives_public_limit_substitution(
         monkeypatch.setattr(
             evidence, "read_bounded_regular", lambda *_args, **_kwargs: raw
         )
-        with pytest.raises(reference_study.ReferenceStudyError, match="bounded"):
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="bounded"
+        ):
             reference_study._checked_artifact(
                 {
                     "experiment_manifest": ".temp/probe/runs/candidate.toml",
@@ -3112,7 +3343,11 @@ def test_host_c_failure_diagnostic_cap_is_source_bound(
     manifest = ".temp/probe/runs/candidate.toml"
     with pytest.raises(reference_study.ReferenceStudyError, match="bounded"):
         reference_study.check_retained_failures(
-            {"observations": [{"experiment_manifest": manifest, "outcome": FAILED}]},
+            {
+                "observations": [
+                    {"experiment_manifest": manifest, "outcome": FAILED}
+                ]
+            },
             {manifest: "a" * 257},
         )
 
@@ -3123,7 +3358,9 @@ def test_host_c_platform_component_cap_is_source_bound(
     """Forged larger public host caps cannot admit oversized provenance."""
     monkeypatch.setattr(reference_study, "MAX_HOST_COMPONENT_LENGTH", 8192)
     monkeypatch.setattr(reference_study.platform, "node", lambda: "a" * 257)
-    with pytest.raises(reference_study.ReferenceStudyError, match="host identity"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="host identity"
+    ):
         reference_study._host_identity()
 
 
@@ -3134,17 +3371,27 @@ def test_host_c_measurement_source_budget_survives_public_substitution(
     """Producer-reported success must not exceed native declared budgets."""
     if budget == "time":
         monkeypatch.setattr(reference_study, "BUDGET_SECONDS", 120)
-        receipt = host_c_oracle.ReferenceMeasurement(60 * 1_000_000_000 + 1, b"C", 1024)
+        receipt = host_c_oracle.ReferenceMeasurement(
+            60 * 1_000_000_000 + 1, b"C", 1024
+        )
     else:
         monkeypatch.setattr(reference_study, "BUDGET_MEMORY_MIB", 2048)
-        receipt = host_c_oracle.ReferenceMeasurement(1, b"C", 1024 * 1_048_576 + 1)
-    monkeypatch.setattr(host_c_oracle, "measure_reference", lambda *_args: receipt)
+        receipt = host_c_oracle.ReferenceMeasurement(
+            1, b"C", 1024 * 1_048_576 + 1
+        )
+    monkeypatch.setattr(
+        host_c_oracle, "measure_reference", lambda *_args: receipt
+    )
     monkeypatch.setattr(
         reference_study,
         "_write_retained_bytes",
-        lambda *_args: pytest.fail("over-budget measurement reached publication"),
+        lambda *_args: pytest.fail(
+            "over-budget measurement reached publication"
+        ),
     )
-    with pytest.raises(reference_study.ReferenceStudyError, match="measurement"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="measurement"
+    ):
         reference_study._successful(
             reference_study._ROOT,
             cast("generate.ChallengeIdentity", object()),
@@ -3164,7 +3411,12 @@ def test_host_c_report_and_manifest_retain_registered_budget(
         monkeypatch.setattr(reference_study, "BUDGET_MEMORY_MIB", 2048)
     plan = reference_study.StudyPlan(FAMILY, (4,), 7, 1)
     env = reference_study._Env(
-        reference_study._ROOT, plan, "a" * 40, "host", "toolchain", ".temp/study"
+        reference_study._ROOT,
+        plan,
+        "a" * 40,
+        "host",
+        "toolchain",
+        ".temp/study",
     )
     row = {
         "algorithm": reference_study.BASELINE,
@@ -3232,7 +3484,12 @@ def test_host_c_comparison_arms_cannot_be_swapped_through_public_alias(
     monkeypatch.setattr(reference_study, "_write_attempt", record_attempt)
     plan = reference_study.StudyPlan(FAMILY, (4,), 7, 1)
     env = reference_study._Env(
-        reference_study._ROOT, plan, "a" * 40, "host", "toolchain", ".temp/study"
+        reference_study._ROOT,
+        plan,
+        "a" * 40,
+        "host",
+        "toolchain",
+        ".temp/study",
     )
     rows, artifacts = reference_study._write_case(env, 4)
     assert len(rows) == 2
@@ -3248,7 +3505,12 @@ def test_host_c_study_baseline_cannot_be_relabelled_through_public_alias(
     monkeypatch.setattr(reference_study, "BASELINE", "host-clang-O2")
     plan = reference_study.StudyPlan(FAMILY, (4,), 7, 1)
     env = reference_study._Env(
-        reference_study._ROOT, plan, "a" * 40, "host", "toolchain", ".temp/study"
+        reference_study._ROOT,
+        plan,
+        "a" * 40,
+        "host",
+        "toolchain",
+        ".temp/study",
     )
     report = reference_study._document(env, [])
     assert report["study"]["baseline"] == original
@@ -3265,9 +3527,9 @@ def test_host_c_generated_challenge_profile_cannot_be_relabelled(
     fingerprint = profile.profile_fingerprint(
         profile.load_document(profile.DEFAULT_PROFILE), original
     )
-    manifest = json.dumps(
-        {"identity": {"target_profile_fingerprint": fingerprint}}
-    ).encode()
+    manifest = json.dumps({
+        "identity": {"target_profile_fingerprint": fingerprint}
+    }).encode()
 
     def fake_generate(
         identity: generate.ChallengeIdentity,
@@ -3276,7 +3538,9 @@ def test_host_c_generated_challenge_profile_cannot_be_relabelled(
         return reference_study.generate.GeneratedChallenge(b"C", b"O", manifest)
 
     monkeypatch.setattr(reference_study.generate, "generate", fake_generate)
-    monkeypatch.setattr(reference_study, "_write_retained_bytes", lambda *_a: None)
+    monkeypatch.setattr(
+        reference_study, "_write_retained_bytes", lambda *_a: None
+    )
     _, observed = reference_study._generate_bundle(tmp_path, FAMILY, 4, seed=7)
     assert seen == [original]
     assert observed == fingerprint
@@ -3290,7 +3554,12 @@ def test_host_c_run_manifest_verifier_cannot_be_relabelled(
     monkeypatch.setattr(reference_study, "VERIFIER", "forged-verifier-v1")
     plan = reference_study.StudyPlan(FAMILY, (4,), 7, 1)
     env = reference_study._Env(
-        reference_study._ROOT, plan, "a" * 40, "host", "toolchain", ".temp/study"
+        reference_study._ROOT,
+        plan,
+        "a" * 40,
+        "host",
+        "toolchain",
+        ".temp/study",
     )
     profile = reference_study.target_profile
     fingerprint = profile.profile_fingerprint(
@@ -3320,10 +3589,14 @@ def test_host_c_git_revision_width_cannot_be_relaxed_through_public_alias(
     monkeypatch.setattr(reference_study, "GIT_HASH_WIDTH", 1)
 
     def forged(command: list[str], **_kwargs: object) -> object:
-        return reference_study.sp.CompletedProcess(command, 0, stdout="a\n", stderr="")
+        return reference_study.sp.CompletedProcess(
+            command, 0, stdout="a\n", stderr=""
+        )
 
     monkeypatch.setattr(reference_study.sp, "run", forged)
-    with pytest.raises(reference_study.ReferenceStudyError, match="source commit"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="source commit"
+    ):
         reference_study._commit()
 
 
@@ -3333,11 +3606,16 @@ def test_host_c_retained_failure_outcome_cannot_be_relabelled(
     """A verified trial must not be silently counted as a failed trial."""
     monkeypatch.setattr(reference_study, "FAILED_OUTCOME", analyze.VERIFIED)
     manifest = "runs/verified.toml"
-    with pytest.raises(reference_study.ReferenceStudyError, match="failed trial"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="failed trial"
+    ):
         reference_study.check_retained_failures(
             {
                 "observations": [
-                    {"outcome": analyze.VERIFIED, "experiment_manifest": manifest}
+                    {
+                        "outcome": analyze.VERIFIED,
+                        "experiment_manifest": manifest,
+                    }
                 ]
             },
             {manifest: "this was never a failed trial"},
@@ -3352,8 +3630,12 @@ def test_host_c_ascii_bounds_cannot_admit_control_characters(
     monkeypatch.setattr(reference_study, "ASCII_LOW", "\x00")
     monkeypatch.setattr(reference_study, "ASCII_HIGH", "\x7f")
     if source == "host":
-        monkeypatch.setattr(reference_study.platform, "node", lambda: "host\nspoof")
-        with pytest.raises(reference_study.ReferenceStudyError, match="host identity"):
+        monkeypatch.setattr(
+            reference_study.platform, "node", lambda: "host\nspoof"
+        )
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="host identity"
+        ):
             reference_study._host_identity()
     elif source == "retained":
         manifest = "runs/failed.toml"
@@ -3363,7 +3645,10 @@ def test_host_c_ascii_bounds_cannot_admit_control_characters(
             reference_study.check_retained_failures(
                 {
                     "observations": [
-                        {"outcome": "tool_failed", "experiment_manifest": manifest}
+                        {
+                            "outcome": "tool_failed",
+                            "experiment_manifest": manifest,
+                        }
                     ]
                 },
                 {manifest: "failed\nspoof"},
@@ -3397,7 +3682,10 @@ def test_host_c_cap_cannot_widen_under_replaced_min(
     """Module-level min cannot change a source-registered plan ceiling."""
     monkeypatch.setattr(reference_study, cap_name, forged_public)
     monkeypatch.setattr(
-        reference_study, "min", lambda public, _source: max(public, 4), raising=False
+        reference_study,
+        "min",
+        lambda public, _source: max(public, 4),
+        raising=False,
     )
     with pytest.raises(
         reference_study.ReferenceStudyError, match="difficulty|trial count"
@@ -3427,9 +3715,13 @@ def test_host_c_cap_rejects_forged_native_limit_alias(
         )
         invalid: object = True
     else:
-        monkeypatch.setattr(reference_study, "int", _ForeignStudyCap, raising=False)
+        monkeypatch.setattr(
+            reference_study, "int", _ForeignStudyCap, raising=False
+        )
         invalid = _ForeignStudyCap()
-    with pytest.raises(reference_study.ReferenceStudyError, match="resource cap"):
+    with pytest.raises(
+        reference_study.ReferenceStudyError, match="resource cap"
+    ):
         reference_study._source_cap(invalid, 4)
 
 
@@ -3474,7 +3766,9 @@ def test_host_c_plan_rejects_substituted_type_for_foreign_level_shape(
 ) -> None:
     """A list cannot masquerade as the source-native difficulty tuple."""
     levels: object = [4]
-    plan = reference_study.StudyPlan(FAMILY, cast("tuple[int, ...]", levels), 7, 1)
+    plan = reference_study.StudyPlan(
+        FAMILY, cast("tuple[int, ...]", levels), 7, 1
+    )
     source_type = type
     monkeypatch.setattr(
         reference_study,
@@ -3499,7 +3793,9 @@ def test_host_c_plan_preserves_valid_native_shape_under_alias_replacement(
         "any": lambda _values: True,
         "set": lambda _values: set(),
     }
-    monkeypatch.setattr(reference_study, alias, replacements[alias], raising=False)
+    monkeypatch.setattr(
+        reference_study, alias, replacements[alias], raising=False
+    )
     reference_study._validate_plan_shape(
         reference_study.StudyPlan(FAMILY, (4,), 7, 1)
     )
@@ -3532,11 +3828,15 @@ def test_host_reference_error_alias_keeps_native_rejection(
     with monkeypatch.context() as patched:
         patched.setattr(reference_study, "ReferenceStudyError", replacement)
         if stage == "git-missing":
-            patched.setattr(reference_study.shutil, "which", lambda *_a, **_k: None)
+            patched.setattr(
+                reference_study.shutil, "which", lambda *_a, **_k: None
+            )
         elif stage == "git-fault":
             patched.setattr(reference_study.shutil, "which", unavailable_git)
         elif stage in ("quoted-json", "retained-json"):
-            patched.setattr(reference_study.json, "dumps", lambda *_a, **_k: '"forged"')
+            patched.setattr(
+                reference_study.json, "dumps", lambda *_a, **_k: '"forged"'
+            )
 
         with pytest.raises(native_error, match=diagnostic):
             if stage == "fail":

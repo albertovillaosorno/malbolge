@@ -87,7 +87,9 @@ NOT_AUTHENTICATED = "not authenticated"
 AUDIT_MESSAGE = "target audit"
 RSS_RUN_RELATIVE = "run.toml"
 BAD_PROFILE_PROVENANCE = 'implementation = "forged/fake_compiler.py"'
-REAL_PROFILE_PROVENANCE = 'implementation = "benchmarks/arena/target_echo_reference.py"'
+REAL_PROFILE_PROVENANCE = (
+    'implementation = "benchmarks/arena/target_echo_reference.py"'
+)
 
 
 class _ForeignTargetFingerprint(str):
@@ -112,8 +114,12 @@ def test_target_source_rejects_invalid_or_forged_hash_receipt(
     monkeypatch: pytest.MonkeyPatch, receipt: object
 ) -> None:
     """Source hashes must be native, canonical, and bound to actual bytes."""
-    monkeypatch.setattr(audit, "_native_regular_bytes", lambda *_args, **_kw: b"source")
-    monkeypatch.setattr(audit, "_admit_source_bytes", lambda *_args, **_kw: None)
+    monkeypatch.setattr(
+        audit, "_native_regular_bytes", lambda *_args, **_kw: b"source"
+    )
+    monkeypatch.setattr(
+        audit, "_admit_source_bytes", lambda *_args, **_kw: None
+    )
 
     class HashReceipt:
         def hexdigest(self) -> object:
@@ -152,8 +158,12 @@ def test_target_source_hash_fault_is_typed_without_foreign_formatting(
     monkeypatch: pytest.MonkeyPatch, stage: str
 ) -> None:
     """A failed hash dependency cannot leak its hostile exception formatter."""
-    monkeypatch.setattr(audit, "_native_regular_bytes", lambda *_args, **_kw: b"source")
-    monkeypatch.setattr(audit, "_admit_source_bytes", lambda *_args, **_kw: None)
+    monkeypatch.setattr(
+        audit, "_native_regular_bytes", lambda *_args, **_kw: b"source"
+    )
+    monkeypatch.setattr(
+        audit, "_admit_source_bytes", lambda *_args, **_kw: None
+    )
 
     class HashFault(RuntimeError):
         def __str__(self) -> str:
@@ -190,7 +200,9 @@ def test_target_study_reader_rejects_foreign_byte_receipts(
         "read_bounded_regular",
         lambda *_args, **_kwargs: foreign,
     )
-    with pytest.raises(audit.TargetEchoAuditError, match="native bounded bytes"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="native bounded bytes"
+    ):
         audit._document(".temp/arena-target-echo-forged/study.json")
 
 
@@ -208,7 +220,9 @@ def test_target_study_reader_does_not_run_foreign_decode(
         "read_bounded_regular",
         lambda *_args, **_kwargs: ForgedBytes(b"{}"),
     )
-    with pytest.raises(audit.TargetEchoAuditError, match="native bounded bytes"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="native bounded bytes"
+    ):
         audit._document(".temp/arena-target-echo-forged/study.json")
 
 
@@ -229,7 +243,9 @@ def test_target_linked_snapshot_rejects_untrusted_hashable_bytes(
             {"experiment_manifest": "runs/a.toml", "raw_sample": "raw/a.csv"}
         ],
     }
-    with pytest.raises(audit.TargetEchoAuditError, match="native bounded bytes"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="native bounded bytes"
+    ):
         audit._snapshot_linked_inputs(
             document, ".temp/arena-target-echo-forged/study.json", "0" * 64
         )
@@ -244,7 +260,9 @@ def test_target_evidence_reader_rejects_oversized_native_bytes(
         "read_bounded_regular",
         lambda *_args, **_kwargs: b"x" * 4,
     )
-    with pytest.raises(audit.TargetEchoAuditError, match="native bounded bytes"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="native bounded bytes"
+    ):
         audit._native_regular_bytes(audit._ROOT, "forged", limit=3)
 
 
@@ -337,7 +355,9 @@ def test_direct_target_audit_rejects_nonboolean_options_before_access(
 
     monkeypatch.setattr(audit, "_prefix", forbidden_prefix)
     with pytest.raises(audit.TargetEchoAuditError, match="exact booleans"):
-        audit.audit(".temp/arena-target-echo-options/study.json", options=options)
+        audit.audit(
+            ".temp/arena-target-echo-options/study.json", options=options
+        )
 
 
 @pytest.mark.parametrize("invalid", [None, False, 0, "disabled", object()])
@@ -386,7 +406,9 @@ def test_direct_target_audit_rejects_foreign_tool_locator_before_access(
 
     monkeypatch.setattr(audit, "_prefix", forbidden_prefix)
     with pytest.raises(audit.TargetEchoAuditError, match="exact Paths"):
-        audit.audit(".temp/arena-target-echo-options/study.json", options=options)
+        audit.audit(
+            ".temp/arena-target-echo-options/study.json", options=options
+        )
 
 
 class _UntrustedSource(bytes):  # ruff: ignore[subclass-builtin]
@@ -477,7 +499,12 @@ class _UntrustedReplayList(list[bytes]):
 @pytest.mark.parametrize(
     ("source", "runner", "case", "settings"),
     [
-        (None, audit._ROOT / "runner", (1, audit.WALK), (104, False, False, None)),
+        (
+            None,
+            audit._ROOT / "runner",
+            (1, audit.WALK),
+            (104, False, False, None),
+        ),
         (
             Path("relative.malbolge"),
             audit._ROOT / "runner",
@@ -680,8 +707,12 @@ def test_retained_rss_manifest_rejects_substituted_toml_source_receipt(
     monkeypatch.setattr(audit.tomllib, "loads", lambda *_a, **_kw: parsed)
     version = None if case == "hidden_link" else 1
 
-    with pytest.raises(audit.TargetEchoAuditError, match="source TOML|invalid TOML"):
-        audit._rss_digest({"experiment_manifest": RSS_RUN_RELATIVE}, version=version)
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="source TOML|invalid TOML"
+    ):
+        audit._rss_digest(
+            {"experiment_manifest": RSS_RUN_RELATIVE}, version=version
+        )
 
 
 @pytest.mark.parametrize("fault_type", [RuntimeError, TypeError, OverflowError])
@@ -691,7 +722,9 @@ def test_retained_rss_manifest_contains_foreign_decoder_faults(
 ) -> None:
     """A public TOML decoder fault must remain typed without formatting it."""
     pinned = "a" * 64
-    manifest = f'[arena_rss]\nschema_version = 1\nsha256 = "{pinned}"\n'.encode()
+    manifest = (
+        f'[arena_rss]\nschema_version = 1\nsha256 = "{pinned}"\n'.encode()
+    )
     monkeypatch.setattr(
         audit.evidence, "read_bounded_regular", lambda *_a, **_kw: manifest
     )
@@ -708,7 +741,9 @@ def test_retained_rss_manifest_contains_foreign_decoder_faults(
         raise fault
 
     monkeypatch.setattr(audit.tomllib, "loads", failing_decoder)
-    with pytest.raises(audit.TargetEchoAuditError, match="invalid TOML") as caught:
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="invalid TOML"
+    ) as caught:
         audit._rss_digest({"experiment_manifest": RSS_RUN_RELATIVE}, version=1)
     assert caught.value.__cause__ is fault
 
@@ -718,7 +753,9 @@ def test_retained_rss_manifest_accepts_equivalent_toml_decoder_wrapper(
 ) -> None:
     """Decoder adapter identity is not itself an evidence mismatch."""
     pinned = "a" * 64
-    manifest = f'[arena_rss]\nschema_version = 1\nsha256 = "{pinned}"\n'.encode()
+    manifest = (
+        f'[arena_rss]\nschema_version = 1\nsha256 = "{pinned}"\n'.encode()
+    )
     monkeypatch.setattr(
         audit.evidence, "read_bounded_regular", lambda *_a, **_kw: manifest
     )
@@ -751,7 +788,8 @@ def test_tool_fingerprint_rejects_fifo_substitution_without_blocking(
     assert callable(mkfifo)
     mkfifo(emitter)
     with pytest.raises(
-        audit.TargetEchoAuditError, match="target audit executable identity changed"
+        audit.TargetEchoAuditError,
+        match="target audit executable identity changed",
     ):
         audit._tool_identity(emitter, runner)
 
@@ -881,7 +919,9 @@ def test_tool_fingerprint_rejects_noncanonical_host_read_chunks(
 
     with monkeypatch.context() as patch:
         patch.setattr(audit.os, "read", altered_read)
-        with pytest.raises(audit.TargetEchoAuditError, match="executable identity"):
+        with pytest.raises(
+            audit.TargetEchoAuditError, match="executable identity"
+        ):
             _ = audit._tool_identity(emitter, runner)
 
 
@@ -907,7 +947,9 @@ def test_tool_fingerprint_rejects_foreign_trailing_read_result(
 
     with monkeypatch.context() as patch:
         patch.setattr(audit.os, "read", altered_read)
-        with pytest.raises(audit.TargetEchoAuditError, match="executable identity"):
+        with pytest.raises(
+            audit.TargetEchoAuditError, match="executable identity"
+        ):
             _ = audit._tool_identity(emitter, runner)
 
 
@@ -962,7 +1004,9 @@ def test_tool_fingerprint_close_does_not_call_foreign_primary_note_hook(
         raise AssertionError("foreign primary note hook executed")
 
     foreign_type = type(
-        "ForeignPrimaryReadError", (failure_type,), {"add_note": hostile_add_note}
+        "ForeignPrimaryReadError",
+        (failure_type,),
+        {"add_note": hostile_add_note},
     )
     primary = foreign_type("read failed")
     secondary = OSError("close failed")
@@ -1038,7 +1082,9 @@ def test_tool_fingerprint_rejects_foreign_open_descriptor_before_host_io(
         patch.setattr(audit.os, "fstat", fail_downstream)
         patch.setattr(audit.os, "read", fail_downstream)
         patch.setattr(audit.os, "close", fail_downstream)
-        with pytest.raises(audit.TargetEchoAuditError, match="executable identity"):
+        with pytest.raises(
+            audit.TargetEchoAuditError, match="executable identity"
+        ):
             audit._tool_identity(emitter, runner)
 
 
@@ -1063,7 +1109,9 @@ def test_tool_fingerprint_requires_native_void_close_receipt(
 
     with monkeypatch.context() as patch:
         patch.setattr(audit.os, "close", forged_close)
-        with pytest.raises(audit.TargetEchoAuditError, match="executable identity"):
+        with pytest.raises(
+            audit.TargetEchoAuditError, match="executable identity"
+        ):
             audit._tool_identity(emitter, runner)
     assert len(closed) == 1
 
@@ -1100,7 +1148,9 @@ def test_tool_fingerprint_forged_close_preserves_primary_read_failure(
     assert any("cleanup" in note for note in primary.__notes__)
 
 
-def test_tool_fingerprint_preserves_stable_byte_identity(tmp_path: Path) -> None:
+def test_tool_fingerprint_preserves_stable_byte_identity(
+    tmp_path: Path,
+) -> None:
     """Descriptor hashing preserves existing size-prefixed toolchain digests."""
     emitter = tmp_path / "emitter"
     runner = tmp_path / "runner"
@@ -1125,7 +1175,9 @@ class _ForgedToolFingerprint(str):  # ruff: ignore[subclass-builtin]
         return False
 
 
-@pytest.mark.parametrize("receipt", ["wrong", "foreign", "short", "nonnative", "fault"])
+@pytest.mark.parametrize(
+    "receipt", ["wrong", "foreign", "short", "nonnative", "fault"]
+)
 def test_tool_fingerprint_rejects_unverified_hash_provider_receipts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1214,7 +1266,8 @@ def test_tool_fingerprint_rejects_symlink_substitution_after_admission(
     emitter.unlink()
     emitter.symlink_to(foreign)
     with pytest.raises(
-        audit.TargetEchoAuditError, match="target audit executable identity changed"
+        audit.TargetEchoAuditError,
+        match="target audit executable identity changed",
     ):
         audit._tool_identity(emitter, runner)
 
@@ -1229,7 +1282,10 @@ def retained(
         Local output root, recorded study and canonical relative path.
 
     """
-    if not producer.DEFAULT_EMITTER.is_file() or not producer.DEFAULT_RUNNER.is_file():
+    if (
+        not producer.DEFAULT_EMITTER.is_file()
+        or not producer.DEFAULT_RUNNER.is_file()
+    ):
         pytest.skip("repository Malbolge binaries are not built")
     with tempfile.TemporaryDirectory(
         dir=producer._TEMP,
@@ -1265,7 +1321,10 @@ def patterned(
         Local output root, recorded study and canonical relative path.
 
     """
-    if not producer.DEFAULT_EMITTER.is_file() or not producer.DEFAULT_RUNNER.is_file():
+    if (
+        not producer.DEFAULT_EMITTER.is_file()
+        or not producer.DEFAULT_RUNNER.is_file()
+    ):
         pytest.skip("repository Malbolge binaries are not built")
     with tempfile.TemporaryDirectory(
         dir=producer._TEMP,
@@ -1300,7 +1359,10 @@ def counted_study(
         The source root, counted study, and canonical relative path.
 
     """
-    if not producer.DEFAULT_EMITTER.is_file() or not producer.DEFAULT_RUNNER.is_file():
+    if (
+        not producer.DEFAULT_EMITTER.is_file()
+        or not producer.DEFAULT_RUNNER.is_file()
+    ):
         pytest.skip("built emitter and normative VM required")
     mode = str(request.param)
     with tempfile.TemporaryDirectory(
@@ -1334,7 +1396,10 @@ def forward_skip(
         Local study directory, retained document, canonical study path.
 
     """
-    if not producer.DEFAULT_EMITTER.is_file() or not producer.DEFAULT_RUNNER.is_file():
+    if (
+        not producer.DEFAULT_EMITTER.is_file()
+        or not producer.DEFAULT_RUNNER.is_file()
+    ):
         pytest.skip("repository Malbolge emitter and VM are not available")
     with tempfile.TemporaryDirectory(
         dir=producer._TEMP, prefix="arena-forward-test-tools-"
@@ -1373,7 +1438,10 @@ def timed_forward(
         Retained study directory, canonical document, relative study path.
 
     """
-    if not producer.DEFAULT_EMITTER.is_file() or not producer.DEFAULT_RUNNER.is_file():
+    if (
+        not producer.DEFAULT_EMITTER.is_file()
+        or not producer.DEFAULT_RUNNER.is_file()
+    ):
         pytest.skip("built layout emitter and VM are required")
     with tempfile.TemporaryDirectory(
         dir=producer._TEMP, prefix="arena-verifier-test-tools-"
@@ -1413,7 +1481,10 @@ def replay_forward(
         Retained study directory, document and canonical relative location.
 
     """
-    if not producer.DEFAULT_EMITTER.is_file() or not producer.DEFAULT_RUNNER.is_file():
+    if (
+        not producer.DEFAULT_EMITTER.is_file()
+        or not producer.DEFAULT_RUNNER.is_file()
+    ):
         pytest.skip("built Malbolge emitter and VM required")
     with tempfile.TemporaryDirectory(
         dir=producer._TEMP, prefix="arena-replay-cost-tools-"
@@ -1454,7 +1525,7 @@ def _save(directory: Path, document: dict[str, Any]) -> None:
 def _first_source(directory: Path, document: dict[str, Any]) -> Path:
     row = document["observations"][0]
     case, trial = row["case"], row["trial"]
-    stem = f"{row['algorithm']}-pairs-{case['difficulty']}-trial-{trial}"
+    stem = f"{row["algorithm"]}-pairs-{case["difficulty"]}-trial-{trial}"
     return directory / "candidates" / f"{stem}.malbolge"
 
 
@@ -1486,7 +1557,9 @@ def test_replay_verifier_measures_second_normative_vm_with_true_work_savings(
     assert len(document["observations"]) == ROWS
     for row in document["observations"]:
         assert row["outcome"] == analyze.VERIFIED
-        assert 0 < row["metrics"][VERIFIER_COST_METRIC] <= row["metrics"][ELAPSED]
+        assert (
+            0 < row["metrics"][VERIFIER_COST_METRIC] <= row["metrics"][ELAPSED]
+        )
     for level in (1, 4, 16, 64):
         rows = {
             row["algorithm"]: row
@@ -1494,7 +1567,10 @@ def test_replay_verifier_measures_second_normative_vm_with_true_work_savings(
             if row["case"]["difficulty"] == level
         }
         walked, skipped = rows[producer.WALK], rows[producer.SKIP]
-        assert walked["metrics"][ARTIFACT_BYTES] == skipped["metrics"][ARTIFACT_BYTES]
+        assert (
+            walked["metrics"][ARTIFACT_BYTES]
+            == skipped["metrics"][ARTIFACT_BYTES]
+        )
         assert (
             walked["metrics"][RUNTIME_STEPS] - skipped["metrics"][RUNTIME_STEPS]
             == EXPECTED_GUEST_SAVINGS
@@ -1591,7 +1667,9 @@ def test_static_audit_rejects_missing_forged_or_unmeasured_verifier_cost(
         with pytest.raises(audit.TargetEchoAuditError, match="verifier timing"):
             audit._check_verifier_cost_claims(forged)
     _save(directory, forged)
-    with pytest.raises(audit.TargetEchoAuditError, match=r"verifier|objective|metric"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match=r"verifier|objective|metric"
+    ):
         audit.audit(relative)
 
 
@@ -1617,8 +1695,14 @@ def test_forward_jump_and_walk_have_equal_code_size_but_distinct_work(
         walked, skipped = level[producer.WALK], level[producer.SKIP]
         assert walked["outcome"] == analyze.VERIFIED
         assert skipped["outcome"] == analyze.VERIFIED
-        assert walked["metrics"][ARTIFACT_BYTES] == skipped["metrics"][ARTIFACT_BYTES]
-        assert walked["metrics"]["runtime_steps"] == walked["metrics"][ARTIFACT_BYTES]
+        assert (
+            walked["metrics"][ARTIFACT_BYTES]
+            == skipped["metrics"][ARTIFACT_BYTES]
+        )
+        assert (
+            walked["metrics"]["runtime_steps"]
+            == walked["metrics"][ARTIFACT_BYTES]
+        )
         assert (
             skipped["metrics"]["runtime_steps"] + producer.SKIPPED_NOOPS
             == (walked["metrics"]["runtime_steps"])
@@ -1776,7 +1860,9 @@ def test_retained_vm_replay_binds_native_child_to_invocation(
     )
     monkeypatch.setattr(audit, "_invoke_runner_command", forged)
     monkeypatch.setattr(audit.target_process, "invoke_with_input", forged)
-    monkeypatch.setattr(audit.target_process, "invoke_with_input_limited", forged)
+    monkeypatch.setattr(
+        audit.target_process, "invoke_with_input_limited", forged
+    )
     with pytest.raises(audit.TargetEchoAuditError, match="replay.*command"):
         audit._replay_execution(row, runner, source)
 
@@ -1811,12 +1897,16 @@ def test_retained_vm_replay_accepts_matching_native_child_command(
     )
     monkeypatch.setattr(audit, "_invoke_runner_command", native)
     monkeypatch.setattr(audit.target_process, "invoke_with_input", native)
-    monkeypatch.setattr(audit.target_process, "invoke_with_input_limited", native)
+    monkeypatch.setattr(
+        audit.target_process, "invoke_with_input_limited", native
+    )
     result, _ = audit._replay_execution(row, runner, source)
     assert result.args[0] == str(runner)
     assert result.args[1] == str(source)
     assert ("--report-steps" in result.args) is steps
-    assert ("--input-stdin" in result.args) is (family == audit.PATTERNED_FAMILY)
+    assert ("--input-stdin" in result.args) is (
+        family == audit.PATTERNED_FAMILY
+    )
 
 
 @pytest.mark.parametrize(
@@ -1949,7 +2039,9 @@ def test_retained_vm_replay_rejects_forged_completed_process(
         cast("Any", values["stderr"]),
     )
     monkeypatch.setattr(
-        audit, "_replay_execution", lambda *_args, **_kwargs: (receipt, expected)
+        audit,
+        "_replay_execution",
+        lambda *_args, **_kwargs: (receipt, expected),
     )
     monkeypatch.setattr(
         audit, "_native_regular_bytes", lambda *_args, **_kwargs: b"source"
@@ -1980,7 +2072,9 @@ def test_retained_vm_replay_rejects_forged_expected_output(
         audit, "_native_regular_bytes", lambda *_args, **_kwargs: b"source"
     )
     monkeypatch.setattr(audit, "_source_sha256", lambda _raw: "expected digest")
-    with pytest.raises(audit.TargetEchoAuditError, match="expected output receipt"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="expected output receipt"
+    ):
         audit._replay_one(
             {"metrics": {}},
             "candidate.malbolge",
@@ -2018,7 +2112,9 @@ def test_forward_skipped_source_tampering_fails_after_valid_raw_links(
     """A same-length graphical source forgery cannot pass source admission."""
     directory, document, relative = forward_skip
     skip_row = next(
-        row for row in document["observations"] if row["algorithm"] == producer.SKIP
+        row
+        for row in document["observations"]
+        if row["algorithm"] == producer.SKIP
     )
     source = _first_source(directory, {"observations": [skip_row]})
     forged = bytearray(source.read_bytes())
@@ -2031,7 +2127,9 @@ def test_forward_skipped_source_tampering_fails_after_valid_raw_links(
             else producer.SKIPPED_NOOPS + 1
         )
         forged[index] = (
-            INVALID_SOURCE if forged[index] != INVALID_SOURCE else SECOND_INVALID_SOURCE
+            INVALID_SOURCE
+            if forged[index] != INVALID_SOURCE
+            else SECOND_INVALID_SOURCE
         )
     source.write_bytes(forged)
     _recheck_generic(document)
@@ -2049,7 +2147,9 @@ def test_forward_jump_forged_step_savings_rejected_by_static_oracle(
     directory, document, relative = forward_skip
     altered = copy.deepcopy(document)
     jump_row = next(
-        row for row in altered["observations"] if row["algorithm"] == producer.SKIP
+        row
+        for row in altered["observations"]
+        if row["algorithm"] == producer.SKIP
     )
     jump_row["metrics"]["runtime_steps"] -= 1
     _save(directory, altered)
@@ -2071,7 +2171,9 @@ def test_counted_vm_study_has_three_actual_costs_and_replay(
         ARTIFACT_BYTES,
         "runtime_steps",
     ]
-    assert all(row["outcome"] == analyze.VERIFIED for row in document["observations"])
+    assert all(
+        row["outcome"] == analyze.VERIFIED for row in document["observations"]
+    )
     assert all(
         row["metrics"]["runtime_steps"] == row["metrics"][ARTIFACT_BYTES]
         for row in document["observations"]
@@ -2127,7 +2229,9 @@ def test_replay_rejects_changed_vm_receipt_with_correct_guest_stdout(
 
     monkeypatch.setattr(audit, "_replay_execution", altered)
     with pytest.raises(audit.TargetEchoAuditError, match="step receipt"):
-        audit.audit(relative, options=audit.AuditOptions(replay_candidates=True))
+        audit.audit(
+            relative, options=audit.AuditOptions(replay_candidates=True)
+        )
 
 
 def test_patterned_source_audit_replays_real_input_and_eof(
@@ -2196,7 +2300,9 @@ def test_real_retained_target_study_passes_offline_and_replay(
     assert checked["evidence_preflight"]["raw_rows_matched"] == ROWS
     assert checked["reported_failed_trials_not_replayed"] == 0
     assert NOT_AUTHENTICATED in checked["scope"]
-    replay = audit.audit(relative, options=audit.AuditOptions(replay_candidates=True))
+    replay = audit.audit(
+        relative, options=audit.AuditOptions(replay_candidates=True)
+    )
     assert replay["target_sources_replayed"] == REPLAYED
     assert replay["source_sha256"] == checked["source_sha256"]
     assert replay["capacity_curve"] == checked["capacity_curve"]
@@ -2204,7 +2310,8 @@ def test_real_retained_target_study_passes_offline_and_replay(
 
 
 @pytest.mark.skipif(
-    not producer.DEFAULT_EMITTER.is_file() or not producer.DEFAULT_RUNNER.is_file(),
+    not producer.DEFAULT_EMITTER.is_file()
+    or not producer.DEFAULT_RUNNER.is_file(),
     reason="repository Malbolge binaries are not built",
 )
 def test_real_64_pair_echo_crosses_two_classic_decode_phases() -> None:
@@ -2232,7 +2339,9 @@ def test_real_64_pair_echo_crosses_two_classic_decode_phases() -> None:
                     runner=runner,
                 ),
             )
-            assert checked["verified_target_sources_checked"] == MAX_PHASE_TRIALS
+            assert (
+                checked["verified_target_sources_checked"] == MAX_PHASE_TRIALS
+            )
             assert checked["target_sources_replayed"] == MAX_PHASE_TRIALS
             assert {
                 row["algorithm"]: row["metrics"][ARTIFACT_BYTES]
@@ -2249,7 +2358,9 @@ def test_same_length_source_rewrite_passes_generic_but_fails_target_decode(
     directory, document, relative = retained
     path = _first_source(directory, document)
     source = bytearray(path.read_bytes())
-    source[0] = INVALID_SOURCE if source[0] != INVALID_SOURCE else INVALID_SOURCE + 1
+    source[0] = (
+        INVALID_SOURCE if source[0] != INVALID_SOURCE else INVALID_SOURCE + 1
+    )
     path.write_bytes(source)
     _recheck_generic(document)
     with pytest.raises(audit.TargetEchoAuditError, match="source instruction"):
@@ -2262,7 +2373,9 @@ def test_missing_verified_source_is_rejected(
     """A reported verified trial must retain its actual guest source."""
     directory, document, relative = retained
     _first_source(directory, document).unlink()
-    with pytest.raises(audit.TargetEchoAuditError, match=r"must be|No such file"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match=r"must be|No such file"
+    ):
         audit.audit(relative)
 
 
@@ -2280,7 +2393,9 @@ def test_extra_or_linked_candidate_is_rejected(
         )
     else:
         other = next(
-            path for path in (directory / "candidates").iterdir() if path != existing
+            path
+            for path in (directory / "candidates").iterdir()
+            if path != existing
         )
         existing.unlink()
         existing.symlink_to(other)
@@ -2366,7 +2481,9 @@ def test_real_study_profile_binary_digest_required_for_vm_replay(
     _recheck_generic(modified)
     assert audit.audit(relative)["verified_target_sources_checked"] == ROWS
     with pytest.raises(audit.TargetEchoAuditError, match="toolchain differs"):
-        audit.audit(relative, options=audit.AuditOptions(replay_candidates=True))
+        audit.audit(
+            relative, options=audit.AuditOptions(replay_candidates=True)
+        )
 
 
 @pytest.mark.parametrize(
@@ -2391,7 +2508,9 @@ def test_target_audit_git_object_rejects_malformed_resolver_receipts(
         audit._require_git_commit("a" * 40)
 
 
-@pytest.mark.parametrize("kind", ["missing", "directory", "nonexecutable", "symlink"])
+@pytest.mark.parametrize(
+    "kind", ["missing", "directory", "nonexecutable", "symlink"]
+)
 def test_target_audit_git_object_requires_physical_executable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2409,7 +2528,9 @@ def test_target_audit_git_object_requires_physical_executable(
         _ = target.write_bytes(b"#!/bin/sh\nexit 0\n")
         target.chmod(0o700)
         git.symlink_to(target)
-    monkeypatch.setattr(audit.shutil, "which", lambda *_args, **_kwargs: str(git))
+    monkeypatch.setattr(
+        audit.shutil, "which", lambda *_args, **_kwargs: str(git)
+    )
 
     def forbidden(*_args: object, **_kwargs: object) -> None:
         pytest.fail("unsafe audit Git path reached process execution")
@@ -2481,7 +2602,9 @@ class _HostileGitCommand(list[str]):
     """Hostile returned arguments cannot define equality for source identity."""
 
     def __eq__(self, other: object) -> bool:
-        raise AssertionError("foreign target Git command equality hook executed")
+        raise AssertionError(
+            "foreign target Git command equality hook executed"
+        )
 
 
 @pytest.mark.parametrize(
@@ -2631,7 +2754,9 @@ def test_target_audit_git_environment_iteration_faults_stay_typed(
             raise fault
 
     monkeypatch.setattr(audit.os, "environ", BrokenEnvironment())
-    with pytest.raises(audit.TargetEchoAuditError, match="Git environment") as caught:
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="Git environment"
+    ) as caught:
         audit._require_git_commit("a" * 40)
     assert caught.value.__cause__ is fault
 
@@ -2734,13 +2859,17 @@ def test_mutated_retained_source_during_report_is_rejected(
     def mutate_after_decode(study: dict[str, Any]) -> dict[str, Any]:
         contents = bytearray(target.read_bytes())
         contents[0] = (
-            INVALID_SOURCE if contents[0] != INVALID_SOURCE else INVALID_SOURCE + 1
+            INVALID_SOURCE
+            if contents[0] != INVALID_SOURCE
+            else INVALID_SOURCE + 1
         )
         target.write_bytes(contents)
         return actual_analyze(study)
 
     monkeypatch.setattr(audit.analyze, "analyze", mutate_after_decode)
-    with pytest.raises(audit.TargetEchoAuditError, match="changed before report"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="changed before report"
+    ):
         audit.audit(relative)
 
 
@@ -2766,7 +2895,9 @@ def test_retained_evidence_changed_after_preflight_is_rejected(
         return real_analyze(study)
 
     monkeypatch.setattr(audit.analyze, "analyze", mutate_after_preflight)
-    with pytest.raises(audit.TargetEchoAuditError, match="changed before report"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="changed before report"
+    ):
         audit.audit(relative)
 
 
@@ -2809,7 +2940,9 @@ def test_replay_runner_output_overflow_is_typed_failure(
 ) -> None:
     """VM replay cannot buffer an unbounded successful-output impostor."""
     fake_runner = tmp_path / "flooding-vm"
-    fake_runner.write_text(f"#!{sys.executable}\nimport os\nos.write(1,b'Z'*8192)\n")
+    fake_runner.write_text(
+        f"#!{sys.executable}\nimport os\nos.write(1,b'Z'*8192)\n"
+    )
     fake_runner.chmod(0o700)
     with pytest.raises(target_process.TargetProcessError, match="stdout"):
         audit._invoke_runner(fake_runner, tmp_path / "source.malbolge")
@@ -2832,7 +2965,9 @@ def test_injected_mismatched_vm_replay_fails_closed(
 
     monkeypatch.setattr(audit, "_invoke_runner", wrong_output)
     with pytest.raises(audit.TargetEchoAuditError, match="VM replay rejected"):
-        audit.audit(relative, options=audit.AuditOptions(replay_candidates=True))
+        audit.audit(
+            relative, options=audit.AuditOptions(replay_candidates=True)
+        )
 
 
 @pytest.mark.parametrize(
@@ -2866,7 +3001,9 @@ def test_audit_cli_rejects_bad_path_without_stdout(
 
 
 @pytest.mark.parametrize("stage", ["admission", "report"])
-@pytest.mark.parametrize("fault_type", [IndexError, RuntimeError, AssertionError])
+@pytest.mark.parametrize(
+    "fault_type", [IndexError, RuntimeError, AssertionError]
+)
 def test_target_audit_types_unexpected_dependency_faults(
     monkeypatch: pytest.MonkeyPatch,
     stage: str,
@@ -2889,7 +3026,14 @@ def test_target_audit_types_unexpected_dependency_faults(
         monkeypatch.setattr(
             audit,
             "_admit_study",
-            lambda *_args, **_kwargs: ({"observations": []}, {}, {}, {}, "commit", 0),
+            lambda *_args, **_kwargs: (
+                {"observations": []},
+                {},
+                {},
+                {},
+                "commit",
+                0,
+            ),
         )
         monkeypatch.setattr(audit, "_checked_report", fail)
     with pytest.raises(
@@ -2900,7 +3044,9 @@ def test_target_audit_types_unexpected_dependency_faults(
     assert caught.value.__cause__ is failure
 
 
-@pytest.mark.parametrize("fault_type", [IndexError, RuntimeError, AssertionError])
+@pytest.mark.parametrize(
+    "fault_type", [IndexError, RuntimeError, AssertionError]
+)
 def test_target_audit_cli_types_unexpected_dependency_faults(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -2919,7 +3065,9 @@ def test_target_audit_cli_types_unexpected_dependency_faults(
 
     monkeypatch.setattr(audit, "audit", fail)
     monkeypatch.setattr(
-        sys, "argv", ["target-audit", ".temp/arena-target-echo-fault/study.json"]
+        sys,
+        "argv",
+        ["target-audit", ".temp/arena-target-echo-fault/study.json"],
     )
     with pytest.raises(SystemExit) as caught:
         audit.main()
@@ -2948,9 +3096,13 @@ def test_target_audit_never_formats_foreign_dependency_errors(
 
     def unsafe_str(self: Exception) -> str:
         del self
-        raise AssertionError("foreign target audit dependency formatter executed")
+        raise AssertionError(
+            "foreign target audit dependency formatter executed"
+        )
 
-    foreign = type("ForeignTargetAuditFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignTargetAuditFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("unsafe target dependency fault")
 
     def fail_study(*_args: object, **_kwargs: object) -> None:
@@ -2958,7 +3110,8 @@ def test_target_audit_never_formats_foreign_dependency_errors(
 
     monkeypatch.setattr(audit, "_admit_study", fail_study)
     with pytest.raises(
-        audit.TargetEchoAuditError, match="target echo retained study audit failed"
+        audit.TargetEchoAuditError,
+        match="target echo retained study audit failed",
     ) as caught:
         audit.audit(".temp/arena-target-echo-foreign/study.json")
     assert caught.value.__cause__ is fault
@@ -2979,7 +3132,9 @@ def test_target_audit_cli_never_formats_foreign_errors(
         del self
         raise AssertionError("foreign target audit CLI formatter executed")
 
-    foreign = type("ForeignTargetAuditCliFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignTargetAuditCliFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("unsafe target CLI fault")
 
     def fail_audit(*_args: object, **_kwargs: object) -> None:
@@ -2999,19 +3154,25 @@ def test_target_audit_cli_never_formats_foreign_errors(
     assert "ForeignTargetAuditCliFault" in output.err
 
 
-def test_target_audit_native_target_process_error_preserves_safe_detail() -> None:
+def test_target_audit_native_target_process_error_preserves_safe_detail() -> (
+    None
+):
     """Trusted bounded-process rejection keeps a useful native reason."""
     reason = "bounded target child resource controls require prlimit"
     error = target_process.TargetProcessError(reason)
     assert audit._safe_error_detail(error) == reason
 
 
-def test_target_audit_native_process_error_never_formats_foreign_argument() -> None:
+def test_target_audit_native_process_error_never_formats_foreign_argument() -> (
+    None
+):
     """A native exception class does not authenticate foreign message values."""
 
     class HostileArgument:
         def __str__(self) -> str:
-            raise AssertionError("foreign target process argument formatter executed")
+            raise AssertionError(
+                "foreign target process argument formatter executed"
+            )
 
     error = target_process.TargetProcessError(HostileArgument())
     assert audit._safe_error_detail(error) == "TargetProcessError"
@@ -3052,7 +3213,9 @@ def test_target_audit_exact_error_does_not_render_foreign_arguments(
 
     class HostileArgument:
         def __str__(self) -> str:
-            raise AssertionError("foreign target audit argument formatter executed")
+            raise AssertionError(
+                "foreign target audit argument formatter executed"
+            )
 
         def __repr__(self) -> str:
             raise AssertionError("foreign target audit argument repr executed")
@@ -3189,16 +3352,22 @@ def test_audit_git_rejects_mutated_launch_command(
         else:
             command.append("--unexpected")
         launched.append(expected)
-        return audit.sp.CompletedProcess(command, 0, stdout=b"commit\n", stderr=b"")
+        return audit.sp.CompletedProcess(
+            command, 0, stdout=b"commit\n", stderr=b""
+        )
 
     monkeypatch.setattr(audit.sp, "run", forged)
-    with pytest.raises(audit.TargetEchoAuditError, match="local Git commit object"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="local Git commit object"
+    ):
         audit._require_git_commit("a" * 40)  # ruff: ignore[private-member-access]
     assert len(launched) == 1
     assert launched[0][1] in ("rev-parse", "cat-file")
 
 
-def _synthetic_rss_canonicality_inputs() -> tuple[dict[str, Any], dict[str, Any]]:
+def _synthetic_rss_canonicality_inputs() -> tuple[
+    dict[str, Any], dict[str, Any]
+]:
     identity = {
         "algorithm": "direct",
         "pairs": 1,
@@ -3277,9 +3446,9 @@ def test_rss_receipt_rejects_substituted_json_decoder(
 def test_rss_receipt_accepts_original_canonical_source_bytes() -> None:
     """A normal synthetic v6 receipt maintains exact RSS byte authority."""
     document, row = _synthetic_rss_canonicality_inputs()
-    data = (json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n").encode(
-        "utf-8"
-    )
+    data = (
+        json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n"
+    ).encode("utf-8")
     audit._validate_rss_stage_bytes(data, row, raw=False)
 
 
@@ -3288,7 +3457,11 @@ def test_rss_receipt_accepts_original_canonical_source_bytes() -> None:
     [
         ("ROOT_PART", "other", "other/arena-target-echo-1/study.json"),
         ("RUN_PREFIX", "foreign-", ".temp/foreign-1/study.json"),
-        ("STUDY_LEAF", "payload.json", ".temp/arena-target-echo-1/payload.json"),
+        (
+            "STUDY_LEAF",
+            "payload.json",
+            ".temp/arena-target-echo-1/payload.json",
+        ),
         ("UNDERSCORE", "-", ".temp/arena-target-echo-a-b/study.json"),
     ],
 )
@@ -3300,7 +3473,9 @@ def test_target_audit_path_policy_cannot_be_rebound_by_public_names(
 ) -> None:
     """A changed module spelling cannot authorize another evidence namespace."""
     monkeypatch.setattr(audit, policy_name, replacement)
-    with pytest.raises(audit.TargetEchoAuditError, match="canonical|directory|study"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="canonical|directory|study"
+    ):
         audit._prefix(foreign_path)
     assert audit._prefix(".temp/arena-target-echo-1/study.json") == (
         ".temp/arena-target-echo-1"
@@ -3343,7 +3518,9 @@ def _three_cell_target_source() -> tuple[bytes, dict[str, Any]]:
     return source, row
 
 
-@pytest.mark.parametrize("policy_name", ["SOURCE_INSTRUCTIONS", "CLASSIC_DECODE"])
+@pytest.mark.parametrize(
+    "policy_name", ["SOURCE_INSTRUCTIONS", "CLASSIC_DECODE"]
+)
 def test_target_audit_decoder_cannot_be_rebound_to_accept_corrupt_source(
     monkeypatch: pytest.MonkeyPatch, policy_name: str
 ) -> None:
@@ -3393,7 +3570,11 @@ def test_target_audit_level_policy_cannot_be_raised_through_producer(
     """Source-bound research capacity is not increased by producer aliases."""
     original = getattr(producer, policy_name)
     monkeypatch.setattr(producer, policy_name, original + 1)
-    values = range(1, original + 2) if policy_name == "MAX_LEVELS" else [original + 1]
+    values = (
+        range(1, original + 2)
+        if policy_name == "MAX_LEVELS"
+        else [original + 1]
+    )
     rows = [{"case": {"difficulty": value}} for value in values]
     with pytest.raises(audit.TargetEchoAuditError, match="difficulty|pair"):
         audit._check_levels(rows)
@@ -3507,7 +3688,9 @@ def test_target_audit_manifest_provenance_cannot_follow_rebound_policy(
         audit.experiment_manifest, "parse_manifest", lambda _text: manifest
     )
     document = {"observations": [{"experiment_manifest": "runs/1.toml"}]}
-    with pytest.raises(audit.TargetEchoAuditError, match="foreign producer provenance"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="foreign producer provenance"
+    ):
         audit._check_provenance(document, prefix)
 
 
@@ -3521,7 +3704,9 @@ def test_target_audit_linked_input_caps_do_not_follow_mutable_dependencies(
     monkeypatch.setattr(audit.evidence, "MAX_MANIFEST_BYTES", manifest_cap + 1)
     monkeypatch.setattr(audit.raw_samples, "MAX_RAW_BYTES", raw_cap + 1)
     monkeypatch.setattr(audit, "RSS_REPORT_LIMIT", rss_cap + 1)
-    monkeypatch.setattr(audit, "_rss_receipt_paths", lambda *_args: {"rss/sample.json"})
+    monkeypatch.setattr(
+        audit, "_rss_receipt_paths", lambda *_args: {"rss/sample.json"}
+    )
     monkeypatch.setattr(
         audit, "_native_regular_bytes", lambda *_args, **_kwargs: b"same"
     )
@@ -3591,9 +3776,13 @@ def test_target_study_uses_source_parser_not_replaced_public_provider(
     source = json.loads(raw)
     forged = copy.deepcopy(source)
     forged["study"]["question"] = "Forged research claim"
-    monkeypatch.setattr(audit, "_native_regular_bytes", lambda *_args, **_kwargs: raw)
+    monkeypatch.setattr(
+        audit, "_native_regular_bytes", lambda *_args, **_kwargs: raw
+    )
     monkeypatch.setattr(audit.analyze, "parse_document", lambda _text: forged)
-    document, digest = audit._document(".temp/arena-target-echo-test/study.json")
+    document, digest = audit._document(
+        ".temp/arena-target-echo-test/study.json"
+    )
     assert document == source
     assert digest == sha256(raw).hexdigest()
 
@@ -3602,7 +3791,9 @@ def test_target_study_rejects_invalid_json_even_if_public_parser_forgets_shape(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Malformed source bytes cannot inherit a forged admitted document."""
-    monkeypatch.setattr(audit, "_native_regular_bytes", lambda *_args, **_kwargs: b"{}")
+    monkeypatch.setattr(
+        audit, "_native_regular_bytes", lambda *_args, **_kwargs: b"{}"
+    )
     monkeypatch.setattr(
         audit.analyze, "parse_document", lambda _text: {"schema_version": 1}
     )
@@ -3659,7 +3850,9 @@ def test_target_replay_retains_original_tool_error_after_public_rebinding(
         if failure == "exit_code"
         else b"untrusted steps\n"
     )
-    receipt = sp.CompletedProcess(["vm"], int(failure == "exit_code"), output, stderr)
+    receipt = sp.CompletedProcess(
+        ["vm"], int(failure == "exit_code"), output, stderr
+    )
     with pytest.raises(original) as observed:
         audit._check_forward_replay_result(receipt, b"", 1)
     assert type(observed.value) is original
@@ -3678,9 +3871,9 @@ def test_target_audit_safe_detail_preserves_original_not_rebound_error(
     assert audit._safe_error_detail(original("original safe detail")) == (
         "original safe detail"
     )
-    assert audit._safe_error_detail(ForeignAuditError("forged safe detail")) == (
-        "ForeignAuditError"
-    )
+    assert audit._safe_error_detail(
+        ForeignAuditError("forged safe detail")
+    ) == ("ForeignAuditError")
 
 
 @pytest.mark.parametrize(
@@ -3707,9 +3900,9 @@ def test_target_audit_preserves_native_dependency_diagnostics_after_rebinding(
     assert audit._safe_error_detail(original("original dependency detail")) == (
         "original dependency detail"
     )
-    assert audit._safe_error_detail(ForeignDependencyError("forged detail")) == (
-        "ForeignDependencyError"
-    )
+    assert audit._safe_error_detail(
+        ForeignDependencyError("forged detail")
+    ) == ("ForeignDependencyError")
 
 
 @pytest.mark.parametrize("provider", ["type", "any"])
@@ -3751,7 +3944,9 @@ def test_target_audit_reader_rejects_forged_native_byte_identity(
     monkeypatch.setattr(
         audit.evidence, "read_bounded_regular", lambda *_a, **_k: foreign
     )
-    with pytest.raises(audit.TargetEchoAuditError, match="native bounded bytes"):
+    with pytest.raises(
+        audit.TargetEchoAuditError, match="native bounded bytes"
+    ):
         audit._native_regular_bytes(Path("."), "raw/sample", limit=1024)
 
 
@@ -3764,12 +3959,19 @@ def test_target_audit_reader_retains_native_length_boundary(
     monkeypatch.setattr(
         audit.evidence, "read_bounded_regular", lambda *_a, **_k: source
     )
-    monkeypatch.setattr(audit, "len", lambda _value: forged_length, raising=False)
+    monkeypatch.setattr(
+        audit, "len", lambda _value: forged_length, raising=False
+    )
     if forged_length == 0:
-        with pytest.raises(audit.TargetEchoAuditError, match="native bounded bytes"):
+        with pytest.raises(
+            audit.TargetEchoAuditError, match="native bounded bytes"
+        ):
             audit._native_regular_bytes(Path("."), "raw/sample", limit=5)
     else:
-        assert audit._native_regular_bytes(Path("."), "raw/sample", limit=6) == source
+        assert (
+            audit._native_regular_bytes(Path("."), "raw/sample", limit=6)
+            == source
+        )
 
 
 def test_target_audit_path_rejects_replaced_full_scan(
@@ -3851,7 +4053,9 @@ def test_target_audit_metadata_uses_original_stat_result_class(
     if native:
         assert audit._tool_file_identity(original)[0] == original.st_dev
     else:
-        with pytest.raises(audit.TargetEchoAuditError, match="invalid metadata"):
+        with pytest.raises(
+            audit.TargetEchoAuditError, match="invalid metadata"
+        ):
             audit._tool_file_identity(cast("Any", ForeignStat()))
 
 
@@ -3867,7 +4071,9 @@ def test_target_audit_tool_admission_rejects_rebound_regular_mode(
         target = tmp_path / "real-binary"
         target.write_bytes(b"valid executable")
         binary.symlink_to(target)
-    monkeypatch.setattr(audit, "stat", SimpleNamespace(S_ISREG=lambda _mode: True))
+    monkeypatch.setattr(
+        audit, "stat", SimpleNamespace(S_ISREG=lambda _mode: True)
+    )
     with pytest.raises(audit.TargetEchoAuditError, match="regular"):
         audit._admit_tool(binary)
 
@@ -3880,7 +4086,9 @@ def test_target_audit_tool_identity_rejects_rebound_mode_before_open(
     directory.mkdir()
     runner = tmp_path / "runner"
     runner.write_bytes(b"runner")
-    monkeypatch.setattr(audit, "stat", SimpleNamespace(S_ISREG=lambda _mode: True))
+    monkeypatch.setattr(
+        audit, "stat", SimpleNamespace(S_ISREG=lambda _mode: True)
+    )
 
     def forbidden(*_args: object, **_kwargs: object) -> Never:
         pytest.fail("nonregular target reached descriptor open")
@@ -3902,9 +4110,13 @@ def test_target_audit_git_rejects_rebound_executable_mode(
         target = tmp_path / "real-git"
         target.write_bytes(b"#!/bin/sh\nexit 0\n")
         executable.symlink_to(target)
-    monkeypatch.setattr(audit.shutil, "which", lambda *_a, **_kw: str(executable))
+    monkeypatch.setattr(
+        audit.shutil, "which", lambda *_a, **_kw: str(executable)
+    )
     monkeypatch.setattr(audit.os, "access", lambda *_a, **_kw: True)
-    monkeypatch.setattr(audit, "stat", SimpleNamespace(S_ISREG=lambda _mode: True))
+    monkeypatch.setattr(
+        audit, "stat", SimpleNamespace(S_ISREG=lambda _mode: True)
+    )
 
     def forbidden(*_args: object, **_kwargs: object) -> Never:
         pytest.fail("nonphysical Git path reached process execution")
@@ -3922,9 +4134,13 @@ def test_target_audit_valid_executables_ignore_rebound_regular_mode(
     runner = tmp_path / "runner"
     emitter.write_bytes(b"emitter")
     runner.write_bytes(b"runner")
-    monkeypatch.setattr(audit, "stat", SimpleNamespace(S_ISREG=lambda _mode: False))
+    monkeypatch.setattr(
+        audit, "stat", SimpleNamespace(S_ISREG=lambda _mode: False)
+    )
     assert audit._admit_tool(emitter) == emitter
-    assert audit._tool_identity(emitter, runner).startswith("local-compiler-vm-sha256:")
+    assert audit._tool_identity(emitter, runner).startswith(
+        "local-compiler-vm-sha256:"
+    )
 
 
 def test_target_audit_valid_git_ignores_rebound_regular_mode(
@@ -3935,7 +4151,9 @@ def test_target_audit_valid_git_ignores_rebound_regular_mode(
     git.write_bytes(b"#!/bin/sh\nexit 0\n")
     git.chmod(0o700)
     monkeypatch.setattr(audit.shutil, "which", lambda *_a, **_kw: str(git))
-    monkeypatch.setattr(audit, "stat", SimpleNamespace(S_ISREG=lambda _mode: False))
+    monkeypatch.setattr(
+        audit, "stat", SimpleNamespace(S_ISREG=lambda _mode: False)
+    )
 
     def original_receipt(command: list[str], **_kwargs: object) -> object:
         return sp.CompletedProcess(command, 0, b"commit\n", b"")
