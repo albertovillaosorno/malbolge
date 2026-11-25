@@ -122,7 +122,9 @@ RUNTIME_STEPS = "runtime_steps"
 FORWARD_STUDY = "classic-patterned-forward-skip-steps-v1"
 FORWARD_VERIFIER_COST_STUDY = "classic-patterned-forward-skip-verifier-cost-v2"
 FORWARD_REPLAY_COST_STUDY = "classic-patterned-forward-skip-replay-cost-v3"
-FORWARD_LIMITED_REPLAY_STUDY = "classic-patterned-forward-skip-limited-replay-v4"
+FORWARD_LIMITED_REPLAY_STUDY = (
+    "classic-patterned-forward-skip-limited-replay-v4"
+)
 FORWARD_RSS_STUDY = "classic-patterned-forward-skip-limited-rss-v5"
 FORWARD_RSS_RECEIPTS_STUDY = "classic-patterned-forward-skip-rss-receipts-v6"
 FORWARD_RAW_RSS_STUDY = "classic-patterned-forward-skip-raw-rss-v7"
@@ -303,7 +305,10 @@ def _safe_error_detail(error: Exception) -> str:
         # The exception class is native, but caller-owned arguments are not.
         # Never invoke their __str__ or __repr__ while reporting rejection.
         arguments = error.args
-        if _NATIVE_LEN(arguments) == 1 and _NATIVE_TYPE(arguments[0]) is _NATIVE_STR:
+        if (
+            _NATIVE_LEN(arguments) == 1
+            and _NATIVE_TYPE(arguments[0]) is _NATIVE_STR
+        ):
             return arguments[0]
         if (
             _NATIVE_TYPE(error) in (OSError, PermissionError, FileNotFoundError)
@@ -349,7 +354,8 @@ def _prefix(relative: str) -> str:
     if not label.startswith(_SOURCE_RUN_PREFIX) or not suffix:
         _fail("target audit requires an arena-target-echo study directory")
     if not suffix.isascii() or not _NATIVE_ALL(
-        character.isalnum() or character == _SOURCE_UNDERSCORE for character in suffix
+        character.isalnum() or character == _SOURCE_UNDERSCORE
+        for character in suffix
     ):
         _fail("target audit requires a canonical generated directory")
     return "/".join(parts[:2])
@@ -516,7 +522,8 @@ def _producer_study(document: dict[str, Any]) -> None:
         study["toolchain"] != f"local-compiler-vm-sha256:{fingerprint}"
         or _NATIVE_LEN(fingerprint) != DIGEST_HEX_LENGTH
         or _NATIVE_ANY(
-            character not in analyze.SHA256_ALPHABET for character in fingerprint
+            character not in analyze.SHA256_ALPHABET
+            for character in fingerprint
         )
     ):
         _fail("target study has an invalid producer toolchain fingerprint")
@@ -532,7 +539,9 @@ def _expected_case(
             f"input={payload.hex()}:eof-after"
         ).encode("ascii")
     elif mode == _SOURCE_EOF_MODE:
-        identity = f"classic-eof-echo-v1:pairs={pairs}:empty-input".encode("ascii")
+        identity = f"classic-eof-echo-v1:pairs={pairs}:empty-input".encode(
+            "ascii"
+        )
     else:
         payload = _pattern_bytes(pairs)
         identity = (
@@ -577,7 +586,7 @@ def _expected_operations(
 
 def _row_stem(row: dict[str, Any]) -> str:
     case = row["case"]
-    return f"{row['algorithm']}-pairs-{case['difficulty']}-trial-{row['trial']}"
+    return f"{row["algorithm"]}-pairs-{case["difficulty"]}-trial-{row["trial"]}"
 
 
 def _check_row(
@@ -640,7 +649,10 @@ def _check_plan(
         _fail("target audit requires one to three trial indices")
     if trials != set(range(_NATIVE_LEN(trials))):
         _fail("target audit requires consecutive repetition indices")
-    if _NATIVE_LEN(rows) != _NATIVE_LEN(levels) * _NATIVE_LEN(trials) * algorithm_count:
+    if (
+        _NATIVE_LEN(rows)
+        != _NATIVE_LEN(levels) * _NATIVE_LEN(trials) * algorithm_count
+    ):
         _fail("target audit requires complete matched echo repetitions")
     return levels, trials
 
@@ -706,7 +718,9 @@ def _check_runtime_step_claims(document: dict[str, Any]) -> None:
     mode = _mode(document)
     forward = _forward(document)
     for row in document["observations"]:
-        _check_one_step_claim(row, measured=measured, mode=mode, forward=forward)
+        _check_one_step_claim(
+            row, measured=measured, mode=mode, forward=forward
+        )
 
 
 def _protocol(
@@ -750,7 +764,8 @@ def _producer_rows(document: dict[str, Any], prefix: str) -> set[str]:
     _check_peak_rss_claims(document)
     mode = _mode(document)
     names = {
-        _check_row(row, prefix, mode, protocol=_protocol(document)) for row in rows
+        _check_row(row, prefix, mode, protocol=_protocol(document))
+        for row in rows
     }
     expected = {
         f"{algorithm}-pairs-{level}-trial-{trial}"
@@ -825,7 +840,13 @@ def _require_git_commit(commit: str) -> None:
     """
     try:
         executable = shutil.which("git", path=os.defpath)
-    except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ) as error:
         message = "target audit Git commit object resolver failed"
         raise _SOURCE_TARGET_ECHO_AUDIT_ERROR(message) from error
     if executable is None:
@@ -852,7 +873,9 @@ def _require_git_commit(commit: str) -> None:
         message = "target audit Git commit object executable unavailable"
         raise _SOURCE_TARGET_ECHO_AUDIT_ERROR(message) from error
     if _NATIVE_TYPE(metadata) is not _NATIVE_STAT_RESULT:
-        _fail("target audit Git commit object requires native executable metadata")
+        _fail(
+            "target audit Git commit object requires native executable metadata"
+        )
     if not _NATIVE_S_ISREG(metadata.st_mode) or allowed is not True:
         _fail("target audit Git commit object requires physical executable")
     # Ambient Git object/database selectors cannot redirect local admission.
@@ -901,7 +924,8 @@ def _require_git_commit(commit: str) -> None:
         or _NATIVE_TYPE(completed.args) is not _NATIVE_LIST
         or completed.args is not prepared
         or _NATIVE_ANY(
-            _NATIVE_TYPE(argument) is not _NATIVE_STR for argument in completed.args
+            _NATIVE_TYPE(argument) is not _NATIVE_STR
+            for argument in completed.args
         )
         or completed.args != command
         or _NATIVE_TYPE(completed.returncode) is not _NATIVE_INT
@@ -942,7 +966,10 @@ def check_forward_candidate_source(
         or not 0 < _NATIVE_LEN(source) <= _SOURCE_TARGET_BYTES
     ):
         _fail("target forward source requires bounded native bytes")
-    if _NATIVE_TYPE(pairs) is not _NATIVE_INT or not 1 <= pairs <= _SOURCE_MAX_PAIRS:
+    if (
+        _NATIVE_TYPE(pairs) is not _NATIVE_INT
+        or not 1 <= pairs <= _SOURCE_MAX_PAIRS
+    ):
         _fail("target forward source requires bounded integer pairs")
     if (
         _NATIVE_TYPE(algorithm) is not _NATIVE_STR
@@ -976,7 +1003,9 @@ def _admit_source_bytes(
         _fail("target audit source length differs from echo layout")
     if _NATIVE_ANY(
         _decoded_instruction(cell, position) != _SOURCE_INSTRUCTIONS[token]
-        for position, (cell, token) in enumerate(zip(source, operations, strict=True))
+        for position, (cell, token) in enumerate(
+            zip(source, operations, strict=True)
+        )
     ):
         _fail("target audit source instruction differs from echo layout")
     if row["metrics"]["artifact_bytes"] != _NATIVE_LEN(source):
@@ -1029,7 +1058,9 @@ def _source_checks(
     forward = _forward(document)
     for row in document["observations"]:
         if row["outcome"] == analyze.VERIFIED:
-            relative, fingerprint = _check_source(row, prefix, mode, forward=forward)
+            relative, fingerprint = _check_source(
+                row, prefix, mode, forward=forward
+            )
             fingerprints[relative] = fingerprint
     return fingerprints
 
@@ -1047,7 +1078,9 @@ def _admit_tool(path: Path) -> Path:
     return path
 
 
-def _tool_file_identity(details: os.stat_result) -> tuple[int, int, int, int, int]:
+def _tool_file_identity(
+    details: os.stat_result,
+) -> tuple[int, int, int, int, int]:
     if _NATIVE_TYPE(details) is not _NATIVE_STAT_RESULT:
         _fail("target audit executable identity changed: invalid metadata")
     return (
@@ -1073,7 +1106,9 @@ def _tool_identity(emitter: Path, runner: Path) -> str:
         try:
             original = path.lstat()
             if _NATIVE_TYPE(original) is not _NATIVE_STAT_RESULT:
-                _fail("target audit executable identity changed: invalid metadata")
+                _fail(
+                    "target audit executable identity changed: invalid metadata"
+                )
             if not _NATIVE_S_ISREG(original.st_mode) or original.st_size <= 0:
                 _fail("target audit executable identity changed")
             if original.st_size > _SOURCE_TOOL_BYTES:
@@ -1088,11 +1123,15 @@ def _tool_identity(emitter: Path, runner: Path) -> str:
                 _NATIVE_TYPE(descriptor) is not _NATIVE_INT
                 or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR
             ):
-                _fail("target audit executable identity changed: invalid descriptor")
+                _fail(
+                    "target audit executable identity changed: invalid descriptor"
+                )
             try:
                 opened = os.fstat(descriptor)
                 if _NATIVE_TYPE(opened) is not _NATIVE_STAT_RESULT:
-                    _fail("target audit executable identity changed: invalid metadata")
+                    _fail(
+                        "target audit executable identity changed: invalid metadata"
+                    )
                 if not _NATIVE_S_ISREG(opened.st_mode) or (
                     _tool_file_identity(opened) != _tool_file_identity(original)
                 ):
@@ -1149,7 +1188,9 @@ def _tool_identity(emitter: Path, runner: Path) -> str:
                     )
             latest = path.lstat()
             if _NATIVE_TYPE(latest) is not _NATIVE_STAT_RESULT:
-                _fail("target audit executable identity changed: invalid metadata")
+                _fail(
+                    "target audit executable identity changed: invalid metadata"
+                )
             if not _NATIVE_S_ISREG(latest.st_mode) or (
                 _tool_file_identity(latest) != _tool_file_identity(original)
             ):
@@ -1190,7 +1231,9 @@ def _tool_identity(emitter: Path, runner: Path) -> str:
 
 
 def _invoke_runner_command(command: list[str]) -> sp.CompletedProcess[bytes]:
-    return target_process.invoke(command, timeout_seconds=_SOURCE_TIMEOUT_SECONDS)
+    return target_process.invoke(
+        command, timeout_seconds=_SOURCE_TIMEOUT_SECONDS
+    )
 
 
 def _invoke_runner(runner: Path, source: Path) -> sp.CompletedProcess[bytes]:
@@ -1244,7 +1287,8 @@ def _admit_vm_replay_receipt(
         _NATIVE_TYPE(result) is not _NATIVE_COMPLETED_PROCESS
         or _NATIVE_TYPE(result.args) is not _NATIVE_LIST
         or _NATIVE_ANY(
-            _NATIVE_TYPE(argument) is not _NATIVE_STR for argument in result.args
+            _NATIVE_TYPE(argument) is not _NATIVE_STR
+            for argument in result.args
         )
         or _NATIVE_TYPE(result.returncode) is not _NATIVE_INT
         or _NATIVE_TYPE(result.stdout) is not _NATIVE_BYTES
@@ -1264,7 +1308,9 @@ def _admit_vm_replay_receipt(
         else:
             matching = actual == command
         if not matching:
-            _fail("target VM replay child receipt differs from launched command")
+            _fail(
+                "target VM replay child receipt differs from launched command"
+            )
     return result
 
 
@@ -1292,8 +1338,10 @@ def _run_forward_guest(
 ) -> tuple[sp.CompletedProcess[bytes], int | None]:
     limited, measured = mode
     if measured and raw_rss is not None:
-        result, peak, raw = target_process.invoke_with_input_limited_measured_raw(
-            command, payload, timeout_seconds=_SOURCE_TIMEOUT_SECONDS
+        result, peak, raw = (
+            target_process.invoke_with_input_limited_measured_raw(
+                command, payload, timeout_seconds=_SOURCE_TIMEOUT_SECONDS
+            )
         )
         raw_rss.append(raw)
         return result, peak
@@ -1326,7 +1374,9 @@ def _replay_forward_result(
         mode=options[:2],
         raw_rss=options[2],
     )
-    _admit_vm_replay_receipt(result, command=expected_command, measured=options[1])
+    _admit_vm_replay_receipt(
+        result, command=expected_command, measured=options[1]
+    )
     _check_forward_replay_result(result, payload, steps)
     return peak
 
@@ -1397,11 +1447,15 @@ def check_forward_vm_replay(
         or _NATIVE_TYPE(raw_rss) is not _NATIVE_LIST
         or _NATIVE_LEN(raw_rss)
         > _SOURCE_MAX_LEVELS * _SOURCE_MAX_TRIALS * _SOURCE_RSS_MEASURED_STAGES
-        or _NATIVE_ANY(_NATIVE_TYPE(entry) is not _NATIVE_BYTES for entry in raw_rss)
+        or _NATIVE_ANY(
+            _NATIVE_TYPE(entry) is not _NATIVE_BYTES for entry in raw_rss
+        )
     ):
         _fail("target replay requires a bounded native raw RSS witness list")
     relative = source.relative_to(_ROOT).as_posix()
-    original = _native_regular_bytes(_ROOT, relative, limit=_SOURCE_TARGET_BYTES)
+    original = _native_regular_bytes(
+        _ROOT, relative, limit=_SOURCE_TARGET_BYTES
+    )
     check_forward_candidate_source(original, pairs=pairs, algorithm=algorithm)
     payload = _pattern_bytes(pairs)
     peak = _replay_forward_result(
@@ -1580,7 +1634,8 @@ def _rss_digest(
     if version is None:
         if table is not None or source_table is not None:
             _fail(
-                "unmeasured target run has unexpected RSS receipt link in source TOML"
+                "unmeasured target run has unexpected"
+                " RSS receipt link in source TOML"
             )
         return None
     digest = _admit_rss_manifest_table(table, version=version)
@@ -1665,7 +1720,10 @@ def _read_original_time_line(raw: object) -> int:
     if (
         not 0
         < kib
-        <= (target_process.CHILD_VIRTUAL_MEMORY_BYTES // target_process.KIB_BYTES)
+        <= (
+            target_process.CHILD_VIRTUAL_MEMORY_BYTES
+            // target_process.KIB_BYTES
+        )
     ):
         _fail("v7 raw GNU time RSS exceeds child resource limits")
     return kib * target_process.KIB_BYTES
@@ -1693,7 +1751,9 @@ def _validate_rss_stage_bytes(
     record = _rss_record(data, raw=raw)
     _validate_rss_identity(record["identity"], row)
     stages = record["stages"]
-    if _NATIVE_TYPE(stages) is not _NATIVE_DICT or set(stages) != set(RSS_STAGE_NAMES):
+    if _NATIVE_TYPE(stages) is not _NATIVE_DICT or set(stages) != set(
+        RSS_STAGE_NAMES
+    ):
         _fail("v6 RSS stage receipt has foreign stage names")
     if _NATIVE_ANY(
         _NATIVE_TYPE(value) is not _NATIVE_INT
@@ -1708,11 +1768,16 @@ def _validate_rss_stage_bytes(
         source_text = _SOURCE_JSON_ENCODER(
             sort_keys=True, separators=(",", ":")
         ).encode(record)
-        observed_text = json.dumps(record, sort_keys=True, separators=(",", ":"))
+        observed_text = json.dumps(
+            record, sort_keys=True, separators=(",", ":")
+        )
     except Exception as error:
         message = "v6 RSS receipt JSON writer failed"
         raise _SOURCE_TARGET_ECHO_AUDIT_ERROR(message) from error
-    if _NATIVE_TYPE(observed_text) is not _NATIVE_STR or observed_text != source_text:
+    if (
+        _NATIVE_TYPE(observed_text) is not _NATIVE_STR
+        or observed_text != source_text
+    ):
         _fail("v6 RSS receipt JSON writer differs from source")
     canonical = (source_text + "\n").encode("utf-8")
     if data != canonical or max(stages.values()) != row["metrics"][PEAK_RSS]:
@@ -1729,7 +1794,9 @@ def _check_rss_receipts(document: dict[str, Any], prefix: str) -> None:
         if not required:
             continue
         relative = f"{prefix}/{RSS_RECEIPT_DIR}/{_row_stem(row)}.json"
-        data = _native_regular_bytes(_ROOT, relative, limit=_SOURCE_RSS_REPORT_BYTES)
+        data = _native_regular_bytes(
+            _ROOT, relative, limit=_SOURCE_RSS_REPORT_BYTES
+        )
         if _source_sha256(data) != digest:
             _fail("v6 RSS receipt digest differs from linked run manifest")
         _validate_rss_stage_bytes(data, row, raw=raw)
@@ -1751,15 +1818,14 @@ def _snapshot_linked_inputs(
         (row["experiment_manifest"], _SOURCE_MANIFEST_BYTES)
         for row in document["observations"]
     }
-    linked.update(
-        {(row["raw_sample"], _SOURCE_RAW_BYTES) for row in document["observations"]}
-    )
-    linked.update(
-        {
-            (relative, _SOURCE_RSS_REPORT_BYTES)
-            for relative in _rss_receipt_paths(document, _prefix(relative_study))
-        }
-    )
+    linked.update({
+        (row["raw_sample"], _SOURCE_RAW_BYTES)
+        for row in document["observations"]
+    })
+    linked.update({
+        (relative, _SOURCE_RSS_REPORT_BYTES)
+        for relative in _rss_receipt_paths(document, _prefix(relative_study))
+    })
     for relative, limit in sorted(linked):
         data = _native_regular_bytes(_ROOT, relative, limit=limit)
         snapshots[relative] = (_source_sha256(data), limit)
@@ -1773,7 +1839,9 @@ def _recheck_linked_inputs(
     for relative, (original, limit) in snapshots.items():
         current = _native_regular_bytes(_ROOT, relative, limit=limit)
         if _source_sha256(current) != original:
-            _fail(f"target audit linked input changed before report: {relative}")
+            _fail(
+                f"target audit linked input changed before report: {relative}"
+            )
 
 
 def _admit_study(
@@ -1910,25 +1978,21 @@ def _stage_rss_pairs(
         deltas = (
             {
                 name: int(
-                    median(
-                        [
-                            candidate[name] - baseline[name]
-                            for baseline, candidate in both
-                        ]
-                    )
+                    median([
+                        candidate[name] - baseline[name]
+                        for baseline, candidate in both
+                    ])
                 )
                 for name in RSS_STAGE_NAMES
             }
             if both
             else {}
         )
-        report.append(
-            {
-                "difficulty": difficulty,
-                "both_verified": _NATIVE_LEN(both),
-                "median_skip_minus_walk_bytes": deltas,
-            }
-        )
+        report.append({
+            "difficulty": difficulty,
+            "both_verified": _NATIVE_LEN(both),
+            "median_skip_minus_walk_bytes": deltas,
+        })
     return report
 
 
@@ -1991,8 +2055,8 @@ def audit(
     """
     _admit_options(options)
     try:
-        (document, checked, source_hashes, snapshots, commit, replayed) = _admit_study(
-            relative_study, options=options
+        (document, checked, source_hashes, snapshots, commit, replayed) = (
+            _admit_study(relative_study, options=options)
         )
         report, stage_rss = _checked_report(document, relative_study, options)
         _recheck_sources(source_hashes)
@@ -2005,7 +2069,8 @@ def audit(
         if _NATIVE_TYPE(error) is _SOURCE_TARGET_ECHO_AUDIT_ERROR:
             raise
         message = (
-            f"target echo retained study audit failed: {_safe_error_detail(error)}"
+            "target echo retained study audit "
+            f"failed: {_safe_error_detail(error)}"
         )
         raise _SOURCE_TARGET_ECHO_AUDIT_ERROR(message) from error
     answer = {

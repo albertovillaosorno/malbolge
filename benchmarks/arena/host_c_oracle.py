@@ -218,7 +218,8 @@ def resource_controls_record() -> dict[str, str | int]:
         "platform": _SOURCE_LINUX_PLATFORM,
         "limiter": _SOURCE_RESOURCE_LIMIT_TOOL,
         "scope": "per-child-inherited-not-aggregate",
-        "virtual_address_space_bytes": _SOURCE_CHILD_VIRTUAL_MEMORY_MIB * _SOURCE_MIB_BYTES,
+        "virtual_address_space_bytes": _SOURCE_CHILD_VIRTUAL_MEMORY_MIB
+        * _SOURCE_MIB_BYTES,
         "cpu_seconds": _SOURCE_CHILD_CPU_SECONDS,
         "output_file_bytes": _SOURCE_CHILD_FILE_BYTES,
         "wall_timeout_seconds": _SOURCE_SUBPROCESS_TIMEOUT_SECONDS,
@@ -298,7 +299,9 @@ def _kill_child_group(child: sp.Popen[bytes]) -> None:
     # its direct-child fallback and bounded reap on this typed failure.
     pid = child.pid
     if type(pid) is not int or pid <= 0:
-        _fail("host-C challenge oracle child PID was not a native positive integer")
+        _fail(
+            "host-C challenge oracle child PID was not a native positive integer"
+        )
     # This is a Linux-only transport, but the cross-platform type-checking
     # profile does not expose os.getpgid. Require the host capability at runtime.
     group_lookup = getattr(os, "getpgid", None)
@@ -341,7 +344,9 @@ def _read_stage_rss(path: Path) -> int:
         _fail("host-C child RSS observation missing or malformed")
     peak_kib = int(raw[:-1])
     maximum_peak_kib = (
-        _SOURCE_CHILD_VIRTUAL_MEMORY_MIB * _SOURCE_MIB_BYTES // _SOURCE_KIB_BYTES
+        _SOURCE_CHILD_VIRTUAL_MEMORY_MIB
+        * _SOURCE_MIB_BYTES
+        // _SOURCE_KIB_BYTES
     )
     if not 0 < peak_kib <= maximum_peak_kib:
         _fail("host-C child RSS observation outside child limits")
@@ -374,7 +379,9 @@ def _finish_child(child: sp.Popen[bytes]) -> int:
             if polled is None or type(polled) is not int:
                 direct_receipt = child.kill()
                 if direct_receipt is not None:
-                    _fail("host-C challenge oracle direct kill returned nonnative receipt")
+                    _fail(
+                        "host-C challenge oracle direct kill returned nonnative receipt"
+                    )
         except Exception as direct_error:
             failures.append(direct_error)
     try:
@@ -392,7 +399,9 @@ def _finish_child(child: sp.Popen[bytes]) -> int:
             # Attempt the bounded reap even after a forged kill acknowledgement.
             reaped = child.wait(timeout=1)
             if direct_receipt is not None:
-                _fail("host-C challenge oracle direct kill returned nonnative receipt")
+                _fail(
+                    "host-C challenge oracle direct kill returned nonnative receipt"
+                )
         except Exception as error:
             failures.append(error)
     except Exception as error:
@@ -438,7 +447,9 @@ def _wait_child(child: sp.Popen[bytes], label: str) -> None:
                 f"host-C cleanup also failed: {_cleanup_error_detail(error)}",
             )
     if type(observed) is not int or reaped is None or observed != reaped:
-        _fail(f"host-C challenge oracle {label} inconsistent child exit receipt")
+        _fail(
+            f"host-C challenge oracle {label} inconsistent child exit receipt"
+        )
     if reaped != 0:
         _fail(f"host-C challenge oracle {label} failed")
 
@@ -542,7 +553,9 @@ def _bounded_child(command: list[str], cwd: Path, label: str) -> int:
         try:
             launched_arguments = child.args
         except Exception as error:
-            message = "host-C challenge oracle child command receipt unavailable"
+            message = (
+                "host-C challenge oracle child command receipt unavailable"
+            )
             raise _SOURCE_HOST_ORACLE_ERROR(message) from error
         if (
             type(launched_arguments) is not list
@@ -566,7 +579,8 @@ def _bounded_child(command: list[str], cwd: Path, label: str) -> int:
                 # Cleanup cannot dispatch a foreign primary note method.
                 BaseException.add_note(
                     primary,
-                    f"host-C RSS receipt cleanup also failed: {_cleanup_error_detail(error)}",
+                    "host-C RSS receipt cleanup also "
+                    f"failed: {_cleanup_error_detail(error)}",
                 )
             else:
                 message = "host-C challenge oracle RSS receipt cleanup failed"
@@ -642,7 +656,9 @@ def _generate_canonical(
     except Exception as error:
         # Even an exact native dataclass may have unset slots; the missing
         # payload must not escape as an untyped host attribute error.
-        message = "host-C canonical challenge generator returned invalid payload"
+        message = (
+            "host-C canonical challenge generator returned invalid payload"
+        )
         raise _SOURCE_HOST_ORACLE_ERROR(message) from error
     if any(type(payload) is not bytes for payload in payloads):
         _fail("host-C canonical challenge generator returned invalid payload")
@@ -668,14 +684,20 @@ def _canonical_payload(
     if type(case["family"]) is not str:
         _fail("host-C challenge oracle identity requires a string family")
     if type(case["version"]) is not int or type(case["seed"]) is not int:
-        _fail("host-C challenge oracle identity requires integer version and seed")
+        _fail(
+            "host-C challenge oracle identity requires integer version and seed"
+        )
     if (
         type(source_sha256) is not str
         or len(source_sha256) != 64
         or any(char not in "0123456789abcdef" for char in source_sha256)
     ):
         _fail("host-C challenge oracle source requires canonical SHA-256")
-    _bounded_nodes(case["difficulty"], limit=_SOURCE_MAX_REPLAY_NODES, scope="challenge oracle")
+    _bounded_nodes(
+        case["difficulty"],
+        limit=_SOURCE_MAX_REPLAY_NODES,
+        scope="challenge oracle",
+    )
     generated = _generate_canonical(
         _CANONICAL_IDENTITY(
             family=case["family"],
@@ -724,7 +746,11 @@ def _admit_native_workspace_receipt(receipt: object, *, prefix: str) -> Path:
     not proof of race-free ownership. A rejected path must never reach
     TemporaryDirectory.__exit__, which could recursively remove it.
     """
-    if _NATIVE_TYPE(receipt) is not str or not receipt or _NATIVE_TYPE(prefix) is not str:
+    if (
+        _NATIVE_TYPE(receipt) is not str
+        or not receipt
+        or _NATIVE_TYPE(prefix) is not str
+    ):
         _fail("host-C workspace context returned invalid path receipt")
     try:
         directory = Path(receipt)
@@ -742,7 +768,9 @@ def _admit_native_workspace_receipt(receipt: object, *, prefix: str) -> Path:
     except Exception as error:
         message = "host-C workspace context path unavailable"
         raise _SOURCE_HOST_ORACLE_ERROR(message) from error
-    if _NATIVE_TYPE(details) is not _NATIVE_STAT_RESULT or not _NATIVE_S_ISDIR(details.st_mode):
+    if _NATIVE_TYPE(details) is not _NATIVE_STAT_RESULT or not _NATIVE_S_ISDIR(
+        details.st_mode
+    ):
         _fail("host-C workspace context requires a physical directory")
     try:
         # The scanner's context hooks can redirect entry or suppress a failed
@@ -756,7 +784,9 @@ def _admit_native_workspace_receipt(receipt: object, *, prefix: str) -> Path:
             if entries.close() is not None:
                 _fail("host-C workspace context scan close receipt invalid")
         if occupied:
-            _fail("host-C workspace context requires an initially empty directory")
+            _fail(
+                "host-C workspace context requires an initially empty directory"
+            )
     except _SOURCE_HOST_ORACLE_ERROR:
         raise
     except Exception as error:
@@ -792,7 +822,8 @@ def _native_workspace(prefix: str) -> Iterator[Path]:
         except Exception as cleanup:
             BaseException.add_note(
                 primary,
-                f"host-C workspace cleanup also failed: {_cleanup_error_detail(cleanup)}",
+                "host-C workspace cleanup also failed:"
+                f" {_cleanup_error_detail(cleanup)}",
             )
         else:
             if receipt is not None:
@@ -825,7 +856,8 @@ def _checked_native_workspace(prefix: str) -> Iterator[Path]:
         if primary is not None and error is not primary:
             BaseException.add_note(
                 primary,
-                "host-C workspace cleanup also failed: " + _cleanup_error_detail(error),
+                "host-C workspace cleanup also failed: "
+                + _cleanup_error_detail(error),
             )
             raise primary
         raise
@@ -878,7 +910,9 @@ def _reference_source(
         or type(identity.profile) is not str
     ):
         _fail("host-C reference identity requires native challenge fields")
-    _bounded_nodes(identity.nodes, limit=_SOURCE_MAX_REPLAY_NODES, scope="reference")
+    _bounded_nodes(
+        identity.nodes, limit=_SOURCE_MAX_REPLAY_NODES, scope="reference"
+    )
     _require_local_scratch_root()
     return _generate_canonical(identity, scope="reference")
 
@@ -894,7 +928,9 @@ def _write_canonical_source(
     ):
         written = (directory / name).write_bytes(payload)
         if type(written) is not int or written != len(payload):
-            _fail("host-C canonical source write did not accept exact byte count")
+            _fail(
+                "host-C canonical source write did not accept exact byte count"
+            )
 
 
 def _read_reference_executable(directory: Path) -> bytes:

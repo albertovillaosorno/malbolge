@@ -140,12 +140,10 @@ _SOURCE_RESOURCE_CONTROL_POLICY = tuple(
 REQUIRED_OBJECTIVES = ["elapsed_ns", "artifact_bytes"]
 CURRENT_OBJECTIVES = [*REQUIRED_OBJECTIVES, "peak_rss_bytes"]
 RSS_RESOURCE_POLICY_VERSION = 2
-REQUIRED_ALGORITHMS = frozenset(
-    {
-        reference_study.BASELINE,
-        reference_study.CANDIDATE,
-    }
-)
+REQUIRED_ALGORITHMS = frozenset({
+    reference_study.BASELINE,
+    reference_study.CANDIDATE,
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,7 +218,10 @@ def _safe_error_detail(error: Exception) -> str:
         # Exact native exception types can still carry caller-owned arguments.
         # Never let their default __str__ format a foreign object.
         arguments = error.args
-        if _NATIVE_LEN(arguments) == 1 and _NATIVE_TYPE(arguments[0]) is _NATIVE_STR:
+        if (
+            _NATIVE_LEN(arguments) == 1
+            and _NATIVE_TYPE(arguments[0]) is _NATIVE_STR
+        ):
             return arguments[0]
         if (
             error_type in _SOURCE_OS_DIAGNOSTIC_ERRORS
@@ -228,7 +229,9 @@ def _safe_error_detail(error: Exception) -> str:
             and _NATIVE_TYPE(arguments[0]) is _NATIVE_INT
             and _NATIVE_TYPE(arguments[1]) is _NATIVE_STR
         ):
-            return f"{error_type.__name__}: [Errno {arguments[0]}] {arguments[1]}"
+            return (
+                f"{error_type.__name__}: [Errno {arguments[0]}] {arguments[1]}"
+            )
     return error_type.__name__
 
 
@@ -284,7 +287,9 @@ def _read_bounded_evidence(relative: str, *, limit: int) -> bytes:
     """Admit exact bounded native reader bytes before hashing or interpretation."""
     raw = evidence.read_bounded_regular(_ROOT, relative, limit=limit)
     if _NATIVE_TYPE(raw) is not _NATIVE_BYTES or _NATIVE_LEN(raw) > limit:
-        _fail(f"host-C retained evidence requires exact bounded bytes: {relative}")
+        _fail(
+            f"host-C retained evidence requires exact bounded bytes: {relative}"
+        )
     return raw
 
 
@@ -337,18 +342,27 @@ def _matches_native_json_tree(received: object, original: object) -> bool:
     if kind is _NATIVE_DICT:
         received_map = cast("dict[object, object]", received)
         original_map = cast("dict[object, object]", original)
-        if _NATIVE_ANY(_NATIVE_TYPE(key) is not _NATIVE_STR for key in received_map):
+        if _NATIVE_ANY(
+            _NATIVE_TYPE(key) is not _NATIVE_STR for key in received_map
+        ):
             _fail("host-C retained JSON decoder returned non-native key")
-        return _NATIVE_LEN(received_map) == _NATIVE_LEN(original_map) and _NATIVE_ALL(
-            key in received_map and _matches_native_json_tree(received_map[key], value)
+        return _NATIVE_LEN(received_map) == _NATIVE_LEN(
+            original_map
+        ) and _NATIVE_ALL(
+            key in received_map
+            and _matches_native_json_tree(received_map[key], value)
             for key, value in original_map.items()
         )
     if kind is _NATIVE_LIST:
         received_items = cast("list[object]", received)
         original_items = cast("list[object]", original)
-        return _NATIVE_LEN(received_items) == _NATIVE_LEN(original_items) and _NATIVE_ALL(
+        return _NATIVE_LEN(received_items) == _NATIVE_LEN(
+            original_items
+        ) and _NATIVE_ALL(
             _matches_native_json_tree(left, right)
-            for left, right in _NATIVE_ZIP(received_items, original_items, strict=True)
+            for left, right in _NATIVE_ZIP(
+                received_items, original_items, strict=True
+            )
         )
     if kind is _NATIVE_FLOAT:
         left = cast("float", received)
@@ -357,9 +371,12 @@ def _matches_native_json_tree(received: object, original: object) -> bool:
             right != 0.0
             or _NATIVE_COPYSIGN(1.0, left) == _NATIVE_COPYSIGN(1.0, right)
         )
-    return kind in (_NATIVE_STR, _NATIVE_INT, _NATIVE_BOOL, _NATIVE_NONE_TYPE) and (
-        received == original
-    )
+    return kind in (
+        _NATIVE_STR,
+        _NATIVE_INT,
+        _NATIVE_BOOL,
+        _NATIVE_NONE_TYPE,
+    ) and (received == original)
 
 
 def _require_source_json_decoder() -> None:
@@ -376,7 +393,9 @@ def _require_source_json_decoder() -> None:
         is not _NATIVE_JSON_STRING_PARSER
         or getattr(json.decoder, _JSON_SCANNER_MODULE_NAME)
         is not _NATIVE_JSON_SCANNER_MODULE
-        or getattr(getattr(json, _JSON_SCANNER_MODULE_NAME), _JSON_SCANNER_FACTORY_NAME)
+        or getattr(
+            getattr(json, _JSON_SCANNER_MODULE_NAME), _JSON_SCANNER_FACTORY_NAME
+        )
         is not _NATIVE_JSON_SCANNER_FACTORY
     ):
         _fail("host-C retained JSON decoder provider differs from source")
@@ -405,7 +424,9 @@ def _read_json(
         ).decode(source_text)
         _require_source_json_decoder()
         if not _matches_native_json_tree(parsed, original):
-            _fail(f"host-C retained JSON decoder differs from source: {relative}")
+            _fail(
+                f"host-C retained JSON decoder differs from source: {relative}"
+            )
         # Never return a mutable object still owned by a substituted decoder.
         parsed = original
     except _SOURCE_REFERENCE_AUDIT_ERROR:
@@ -437,12 +458,14 @@ def _check_trials(
         if row["verifier"] != reference_study.VERIFIER:
             _fail("host-C reference audit requires native C entry oracle")
         case = row["case"]
-        name = f"{row['algorithm']}-nodes-{case['difficulty']}-trial-{row['trial']}"
+        name = f"{row["algorithm"]}-nodes-{case["difficulty"]}-trial-{row["trial"]}"
         if (
             row["experiment_manifest"] != f"{prefix}/runs/{name}.toml"
             or row["raw_sample"] != f"{prefix}/raw/{name}.csv"
         ):
-            _fail("host-C reference audit trial paths differ from native producer")
+            _fail(
+                "host-C reference audit trial paths differ from native producer"
+            )
 
 
 def _check_plan_trials(rows: list[dict[str, Any]]) -> None:
@@ -487,12 +510,15 @@ def _check_stage(document: dict[str, Any], prefix: str) -> None:
     ):
         _fail("host-C reference audit stage or target profile differs")
     if any(
-        study[field] != expected for field, expected in _SOURCE_PRODUCER_RESEARCH_CLAIMS
+        study[field] != expected
+        for field, expected in _SOURCE_PRODUCER_RESEARCH_CLAIMS
     ):
         _fail("host-C reference producer research claims differ")
     if study["toolchain"] != _SOURCE_TOOLCHAIN:
         _fail("host-C reference audit toolchain differs from source")
-    if study["baseline"] != reference_study.BASELINE or study["objectives"] not in (
+    if study["baseline"] != reference_study.BASELINE or study[
+        "objectives"
+    ] not in (
         REQUIRED_OBJECTIVES,
         CURRENT_OBJECTIVES,
     ):
@@ -549,7 +575,8 @@ def _check_trial_file_inventory(
             for row in document["observations"]
         },
         "candidates": {
-            value["path"].rsplit("/", maxsplit=1)[1] for value in artifacts.values()
+            value["path"].rsplit("/", maxsplit=1)[1]
+            for value in artifacts.values()
         },
     }
     for folder, names in expected.items():
@@ -559,7 +586,9 @@ def _check_trial_file_inventory(
         observed: set[str] = set()
         for entry in directory.iterdir():
             if entry.name not in names:
-                _fail(f"unregistered host-C trial file in {folder}: {entry.name}")
+                _fail(
+                    f"unregistered host-C trial file in {folder}: {entry.name}"
+                )
             observed.add(entry.name)
         if observed != names:
             _fail(f"host-C trial file inventory missing entries in {folder}")
@@ -602,7 +631,9 @@ def _recorded_source_commit(
 def _require_unchanged_manifests(fingerprints: dict[str, bytes]) -> None:
     """Reject retained run-manifest drift across a host-C audit pass."""
     for relative, fingerprint in sorted(fingerprints.items()):
-        data = _read_bounded_evidence(relative, limit=evidence.MAX_MANIFEST_BYTES)
+        data = _read_bounded_evidence(
+            relative, limit=evidence.MAX_MANIFEST_BYTES
+        )
         if _source_fingerprint(data) != fingerprint:
             _fail("host-C run manifest changed during audit")
 
@@ -628,7 +659,9 @@ def _require_unchanged_sidecars(
                 # remained absent; foreign subclasses may forge missing files.
                 if type(error) is FileNotFoundError:
                     continue
-                message = f"host-C retained sidecar changed during audit: {relative}"
+                message = (
+                    f"host-C retained sidecar changed during audit: {relative}"
+                )
                 raise _SOURCE_REFERENCE_AUDIT_ERROR(message) from error
             _fail(f"host-C retained sidecar changed during audit: {relative}")
         try:
@@ -636,7 +669,9 @@ def _require_unchanged_sidecars(
         except Exception as error:
             # An unanticipated bounded-reader fault must not leak as a raw
             # exception or invoke foreign exception diagnostic hooks.
-            message = f"host-C retained sidecar changed during audit: {relative}"
+            message = (
+                f"host-C retained sidecar changed during audit: {relative}"
+            )
             raise _SOURCE_REFERENCE_AUDIT_ERROR(message) from error
         if _source_fingerprint(current) != original:
             _fail(f"host-C retained sidecar changed during audit: {relative}")
@@ -661,7 +696,9 @@ def _require_git_commit(commit: str) -> None:
     try:
         _ = os.fsencode(executable)
     except UnicodeError as error:
-        message = "host-C source commit admission requires encodable Git executable"
+        message = (
+            "host-C source commit admission requires encodable Git executable"
+        )
         raise _SOURCE_REFERENCE_AUDIT_ERROR(message) from error
     try:
         metadata = Path(executable).lstat()
@@ -679,7 +716,9 @@ def _require_git_commit(commit: str) -> None:
         clean_env: dict[str, str] = {}
         for name, value in os.environ.items():
             if _NATIVE_TYPE(name) is not str or _NATIVE_TYPE(value) is not str:
-                _fail("host-C source commit requires native Git environment strings")
+                _fail(
+                    "host-C source commit requires native Git environment strings"
+                )
             if not name.startswith("GIT_"):
                 clean_env[name] = value
     except _SOURCE_REFERENCE_AUDIT_ERROR:
@@ -713,7 +752,9 @@ def _require_git_commit(commit: str) -> None:
     if (
         _NATIVE_TYPE(completed.args) is not list
         or completed.args is not prepared
-        or _NATIVE_ANY(_NATIVE_TYPE(argument) is not str for argument in completed.args)
+        or _NATIVE_ANY(
+            _NATIVE_TYPE(argument) is not str for argument in completed.args
+        )
         or completed.args != command
         or _NATIVE_TYPE(returncode) is not int
         or returncode != 0
@@ -803,7 +844,9 @@ def _check_resource_controls(
         fingerprints[relative] = None
         return 0  # Legacy measurements predate controlled child launches.
     recorded = _read_json(
-        relative, limit=_SOURCE_MAX_RESOURCE_CONTROLS_BYTES, fingerprints=fingerprints
+        relative,
+        limit=_SOURCE_MAX_RESOURCE_CONTROLS_BYTES,
+        fingerprints=fingerprints,
     )
     if not isinstance(recorded, dict):
         _fail("host-C reference child resource-control policy differs")
@@ -957,14 +1000,18 @@ def audit(
         evidence.recheck_evidence_snapshot(data.evidence_snapshot)
         _require_unchanged_manifests(data.manifest_fingerprints)
         _require_unchanged_sidecars(prefix, data.sidecar_fingerprints)
-        current = _read_bounded_evidence(relative_study, limit=analyze.MAX_INPUT_BYTES)
+        current = _read_bounded_evidence(
+            relative_study, limit=analyze.MAX_INPUT_BYTES
+        )
         if _source_fingerprint(current) != data.study_fingerprint:
             _fail("host-C retained study JSON changed during audit")
         # Recheck original native binary claims after any optional rebuild or
         # oracle replay. The preflight may have admitted bytes that are no
         # longer present when this report is returned.
         if (
-            reference_study.check_retained_artifacts(data.document, data.artifacts)
+            reference_study.check_retained_artifacts(
+                data.document, data.artifacts
+            )
             != data.verified_binaries
         ):
             _fail("host-C retained artifact count changed during audit")
@@ -974,7 +1021,10 @@ def audit(
         raise
     except Exception as error:
         # Dependency faults must remain typed and safe to render at the CLI.
-        message = f"host-C reference evidence audit failed: {_safe_error_detail(error)}"
+        message = (
+            "host-C reference evidence audit "
+            f"failed: {_safe_error_detail(error)}"
+        )
         raise _SOURCE_REFERENCE_AUDIT_ERROR(message) from error
     return {
         "schema_version": 1,
@@ -1010,7 +1060,9 @@ def main() -> int:
     parser.add_argument("--replay-oracles", action="store_true")
     parser.add_argument("--rebuild-binaries", action="store_true")
     parser.add_argument("--require-source-commit-object", action="store_true")
-    parser.add_argument("--require-resource-controls-record", action="store_true")
+    parser.add_argument(
+        "--require-resource-controls-record", action="store_true"
+    )
     args = parser.parse_args()
     try:
         report = audit(

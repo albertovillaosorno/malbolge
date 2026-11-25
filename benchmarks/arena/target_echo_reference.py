@@ -118,7 +118,9 @@ FORWARD_ALGORITHMS = (WALK, SKIP)
 FORWARD_STUDY = "classic-patterned-forward-skip-steps-v1"
 FORWARD_VERIFIER_COST_STUDY = "classic-patterned-forward-skip-verifier-cost-v2"
 FORWARD_REPLAY_COST_STUDY = "classic-patterned-forward-skip-replay-cost-v3"
-FORWARD_LIMITED_REPLAY_STUDY = "classic-patterned-forward-skip-limited-replay-v4"
+FORWARD_LIMITED_REPLAY_STUDY = (
+    "classic-patterned-forward-skip-limited-replay-v4"
+)
 FORWARD_RSS_STUDY = "classic-patterned-forward-skip-limited-rss-v5"
 FORWARD_RSS_RECEIPTS_STUDY = "classic-patterned-forward-skip-rss-receipts-v6"
 FORWARD_RAW_RSS_STUDY = "classic-patterned-forward-skip-raw-rss-v7"
@@ -200,7 +202,10 @@ def _quote(text: str) -> str:
         source = _SOURCE_JSON_ENCODER(ensure_ascii=True).encode(text)
         observed = json.dumps(text)
     except Exception as error:
-        message = f"target echo JSON quote serializer failed: {_SOURCE_TYPE(error).__name__}"
+        message = (
+            "target echo JSON quote serializer "
+            f"failed: {_SOURCE_TYPE(error).__name__}"
+        )
         raise _SOURCE_TARGET_ECHO_STUDY_ERROR(message) from error
     if _SOURCE_TYPE(observed) is not str or observed != source:
         _fail("target echo JSON quote serializer disagrees with source")
@@ -221,7 +226,10 @@ def _read_source_bytes(relative: str, *, limit: int) -> bytes:
 
 
 def _admit_child_result(
-    result: sp.CompletedProcess[bytes], *, command: list[str], measured: bool = False
+    result: sp.CompletedProcess[bytes],
+    *,
+    command: list[str],
+    measured: bool = False,
 ) -> sp.CompletedProcess[bytes]:
     """Bind a native child completion to the exact prepared invocation.
 
@@ -236,9 +244,8 @@ def _admit_child_result(
         or _SOURCE_TYPE(result.stderr) is not bytes
     ):
         _fail("target echo requires native child result receipts")
-    if (
-        _SOURCE_TYPE(result.args) is not list
-        or any(_SOURCE_TYPE(argument) is not str for argument in result.args)
+    if _SOURCE_TYPE(result.args) is not list or any(
+        _SOURCE_TYPE(argument) is not str for argument in result.args
     ):
         _fail("target echo child result does not match launched command")
     actual = tuple(result.args)
@@ -290,7 +297,9 @@ def _safe_error_detail(
             and type(arguments[0]) is int
             and type(arguments[1]) is str
         ):
-            return f"{type(error).__name__}: [Errno {arguments[0]}] {arguments[1]}"
+            return (
+                f"{type(error).__name__}: [Errno {arguments[0]}] {arguments[1]}"
+            )
     return type(error).__name__
 
 
@@ -347,7 +356,9 @@ def _admit_executable(path: Path) -> Path:
     return path
 
 
-def _tool_file_identity(details: os.stat_result) -> tuple[int, int, int, int, int]:
+def _tool_file_identity(
+    details: os.stat_result,
+) -> tuple[int, int, int, int, int]:
     if type(details) is not _SOURCE_STAT_RESULT:
         _fail("target echo executable identity changed: invalid metadata")
     return (
@@ -373,7 +384,9 @@ def _tool_identity(emitter: Path, runner: Path) -> str:
         try:
             original = path.lstat()
             if type(original) is not _SOURCE_STAT_RESULT:
-                _fail("target echo executable identity changed: invalid metadata")
+                _fail(
+                    "target echo executable identity changed: invalid metadata"
+                )
             if not _SOURCE_S_ISREG(original.st_mode) or original.st_size <= 0:
                 _fail("target echo executable identity changed")
             if original.st_size > MAX_TOOL_BYTES:
@@ -393,7 +406,9 @@ def _tool_identity(emitter: Path, runner: Path) -> str:
             try:
                 opened = os.fstat(descriptor)
                 if type(opened) is not _SOURCE_STAT_RESULT:
-                    _fail("target echo executable identity changed: invalid metadata")
+                    _fail(
+                        "target echo executable identity changed: invalid metadata"
+                    )
                 if not _SOURCE_S_ISREG(opened.st_mode) or (
                     _tool_file_identity(opened) != _tool_file_identity(original)
                 ):
@@ -406,7 +421,10 @@ def _tool_identity(emitter: Path, runner: Path) -> str:
                 while remaining:
                     requested = min(remaining, 1024 * 1024)
                     chunk = os.read(descriptor, requested)
-                    if type(chunk) is not bytes or not 0 < len(chunk) <= requested:
+                    if (
+                        type(chunk) is not bytes
+                        or not 0 < len(chunk) <= requested
+                    ):
                         _fail("target echo executable identity changed")
                     digest.update(chunk)
                     independent.update(chunk)
@@ -439,7 +457,9 @@ def _tool_identity(emitter: Path, runner: Path) -> str:
                     )
             latest = path.lstat()
             if type(latest) is not _SOURCE_STAT_RESULT:
-                _fail("target echo executable identity changed: invalid metadata")
+                _fail(
+                    "target echo executable identity changed: invalid metadata"
+                )
             if not _SOURCE_S_ISREG(latest.st_mode) or (
                 _tool_file_identity(latest) != _tool_file_identity(original)
             ):
@@ -493,7 +513,12 @@ def _commit() -> str:
         raise _SOURCE_TARGET_ECHO_STUDY_ERROR(message) from error
     if git is None:
         _fail("target echo reference requires Git")
-    if _SOURCE_TYPE(git) is not str or not git or "\0" in git or not Path(git).is_absolute():
+    if (
+        _SOURCE_TYPE(git) is not str
+        or not git
+        or "\0" in git
+        or not Path(git).is_absolute()
+    ):
         _fail("target echo source revision has invalid Git executable path")
     try:
         _ = os.fsencode(git)
@@ -510,7 +535,9 @@ def _commit() -> str:
         message = "target echo source revision Git executable unavailable"
         raise _SOURCE_TARGET_ECHO_STUDY_ERROR(message) from error
     if not _SOURCE_S_ISREG(mode) or not executable:
-        _fail("target echo source revision Git executable is not an ordinary file")
+        _fail(
+            "target echo source revision Git executable is not an ordinary file"
+        )
     # Source revision must belong to this checkout, not an ambient Git dir.
     try:
         clean_env: dict[str, str] = {}
@@ -567,7 +594,9 @@ def _commit() -> str:
 def _input_bytes(pairs: int, mode: str) -> bytes:
     if mode == EOF_MODE:
         return b""
-    return bytes(PATTERN_BYTES[index % len(PATTERN_BYTES)] for index in range(pairs))
+    return bytes(
+        PATTERN_BYTES[index % len(PATTERN_BYTES)] for index in range(pairs)
+    )
 
 
 def _parse_step_receipt(stderr: bytes) -> int:
@@ -590,7 +619,9 @@ def _parse_step_receipt(stderr: bytes) -> int:
 
 
 def _algorithms(layout_mode: str) -> tuple[str, str]:
-    return FORWARD_ALGORITHMS if layout_mode == FORWARD_SKIP_LAYOUT else ALGORITHMS
+    return (
+        FORWARD_ALGORITHMS if layout_mode == FORWARD_SKIP_LAYOUT else ALGORITHMS
+    )
 
 
 def _operations(
@@ -628,7 +659,9 @@ def _case(
             f"input={payload.hex()}:eof-after"
         ).encode("ascii")
     elif mode == EOF_MODE:
-        workload = f"classic-eof-echo-v1:pairs={pairs}:empty-input".encode("ascii")
+        workload = f"classic-eof-echo-v1:pairs={pairs}:empty-input".encode(
+            "ascii"
+        )
     else:
         payload = _input_bytes(pairs, mode)
         workload = (
@@ -657,10 +690,12 @@ def _measure_guest_rss(
     if stages is None:
         _fail("target echo RSS measurement missing per-trial stage witness")
     if context.retain_raw_rss:
-        result, peak, raw = target_process.invoke_with_input_limited_measured_raw(
-            command,
-            _input_bytes(pairs, context.input_mode),
-            timeout_seconds=TIMEOUT_SECONDS,
+        result, peak, raw = (
+            target_process.invoke_with_input_limited_measured_raw(
+                command,
+                _input_bytes(pairs, context.input_mode),
+                timeout_seconds=TIMEOUT_SECONDS,
+            )
         )
         if context.raw_rss_stages is None:
             _fail("target echo raw RSS measurements need an owned stage list")
@@ -684,13 +719,17 @@ def _guest_command(context: _Context, path: Path) -> list[str]:
     return command
 
 
-def _run_guest(context: _Context, path: Path, pairs: int) -> sp.CompletedProcess[bytes]:
+def _run_guest(
+    context: _Context, path: Path, pairs: int
+) -> sp.CompletedProcess[bytes]:
     command = _guest_command(context, path)
     if context.measure_child_rss:
         return _measure_guest_rss(context, command, pairs)
     if context.input_mode == EOF_MODE:
         return (
-            target_process.invoke_limited(command, timeout_seconds=TIMEOUT_SECONDS)
+            target_process.invoke_limited(
+                command, timeout_seconds=TIMEOUT_SECONDS
+            )
             if context.limit_child_resources
             else _invoke(command)
         )
@@ -719,7 +758,9 @@ def _verified_steps(
         return "tool_failed", None
 
 
-def _emit_attempt(context: _Context, command: list[str]) -> sp.CompletedProcess[bytes]:
+def _emit_attempt(
+    context: _Context, command: list[str]
+) -> sp.CompletedProcess[bytes]:
     if context.measure_child_rss:
         stages = context.rss_stages
         if stages is None:
@@ -729,7 +770,9 @@ def _emit_attempt(context: _Context, command: list[str]) -> sp.CompletedProcess[
                 command, timeout_seconds=TIMEOUT_SECONDS
             )
             if context.raw_rss_stages is None:
-                _fail("target echo raw RSS measurements need an owned stage list")
+                _fail(
+                    "target echo raw RSS measurements need an owned stage list"
+                )
             context.raw_rss_stages.append(raw)
         else:
             result, peak = target_process.invoke_limited_measured(
@@ -759,7 +802,10 @@ def _classify_attempt(
         str(path),
         "--",
     ]
-    if context.layout_mode == FORWARD_SKIP_LAYOUT and operations[0] == JUMP_OPERATION:
+    if (
+        context.layout_mode == FORWARD_SKIP_LAYOUT
+        and operations[0] == JUMP_OPERATION
+    ):
         command.append("--auto-layout")
     prepared = [*command, *operations]
     emitted = _admit_child_result(
@@ -954,7 +1000,9 @@ def _complete_raw_rss_stages(context: _Context) -> bool:
     return readings is not None and len(readings) == RSS_MEASURED_STAGES
 
 
-def _admit_peak_rss(context: _Context, outcome: str, metrics: dict[str, int]) -> str:
+def _admit_peak_rss(
+    context: _Context, outcome: str, metrics: dict[str, int]
+) -> str:
     if not context.measure_child_rss or outcome != analyze.VERIFIED:
         return outcome
     stages = context.rss_stages or []
@@ -1013,14 +1061,14 @@ def _manifest(
         "schema_version = 1",
         "",
         "[experiment]",
-        f"id = {quote(row['algorithm'])}",
+        f"id = {quote(row["algorithm"])}",
         'record_kind = "run"',
         'method_class = "benchmarking"',
         "seed = 0",
         "",
         "[challenge]",
-        f"family = {quote(case['family'])}",
-        f"difficulty = {case['difficulty']}",
+        f"family = {quote(case["family"])}",
+        f"difficulty = {case["difficulty"]}",
         f"target_profile = {quote(PROFILE)}",
         f"target_profile_fingerprint = {quote(context.fingerprint)}",
         "",
@@ -1030,7 +1078,7 @@ def _manifest(
         "",
         "[verification]",
         "required = true",
-        f"oracle = {quote(row['verifier'])}",
+        f"oracle = {quote(row["verifier"])}",
         "",
         "[provenance]",
         'implementation = "benchmarks/arena/target_echo_reference.py"',
@@ -1039,30 +1087,28 @@ def _manifest(
         "",
         "[run]",
         f"commit = {quote(context.commit)}",
-        f"workload_sha256 = {quote(case['workload_sha256'])}",
+        f"workload_sha256 = {quote(case["workload_sha256"])}",
         f"host = {quote(context.host)}",
         'accelerator = "none"',
         f"toolchain = {quote(context.toolchain)}",
-        f"outcome = {quote(evidence.RUN_OUTCOMES[row['outcome']])}",
-        f"raw_output = {quote(row['raw_sample'])}",
+        f"outcome = {quote(evidence.RUN_OUTCOMES[row["outcome"]])}",
+        f"raw_output = {quote(row["raw_sample"])}",
         "",
         "[arena_trial]",
         "schema_version = 1",
-        f"trial = {row['trial']}",
+        f"trial = {row["trial"]}",
         f"raw_sha256 = {quote(raw_hash)}",
         "",
     ]
     if context.retain_rss_stages and row["outcome"] == analyze.VERIFIED:
         if rss_hash is None:
             _fail("retained RSS stage receipt digest is required")
-        lines.extend(
-            [
-                "[arena_rss]",
-                f"schema_version = {2 if context.retain_raw_rss else 1}",
-                f"sha256 = {quote(rss_hash)}",
-                "",
-            ]
-        )
+        lines.extend([
+            "[arena_rss]",
+            f"schema_version = {2 if context.retain_raw_rss else 1}",
+            f"sha256 = {quote(rss_hash)}",
+            "",
+        ])
     text = "\n".join(lines)
     experiment_manifest.parse_manifest(text)
     return text
@@ -1098,7 +1144,9 @@ def _admit_new_study_workspace(receipt: object) -> Path:
     except Exception as error:
         message = "target echo study workspace path unavailable"
         raise _SOURCE_TARGET_ECHO_STUDY_ERROR(message) from error
-    if type(details) is not _SOURCE_STAT_RESULT or not _SOURCE_S_ISDIR(details.st_mode):
+    if type(details) is not _SOURCE_STAT_RESULT or not _SOURCE_S_ISDIR(
+        details.st_mode
+    ):
         _fail("target echo study workspace must be a physical directory")
     try:
         # A substituted scanner context cannot redirect the inventory or
@@ -1106,7 +1154,9 @@ def _admit_new_study_workspace(receipt: object) -> Path:
         entries = os.scandir(directory)
         try:
             if os.scandir is not _SYSTEM_SCANDIR:
-                _fail("target echo study workspace returned foreign scan provider")
+                _fail(
+                    "target echo study workspace returned foreign scan provider"
+                )
             occupied = next(entries, None) is not None
         finally:
             if entries.close() is not None:
@@ -1121,7 +1171,9 @@ def _admit_new_study_workspace(receipt: object) -> Path:
     return directory
 
 
-def _initialize_workspace_folders(directory: Path, names: tuple[str, ...]) -> None:
+def _initialize_workspace_folders(
+    directory: Path, names: tuple[str, ...]
+) -> None:
     """Create study subdirectories with typed failure and owned cleanup."""
     try:
         for name in names:
@@ -1154,7 +1206,9 @@ def _prepare_context(emitter: Path, runner: Path) -> _Context:
         message = "target echo reference requires repository .temp directory"
         raise _SOURCE_TARGET_ECHO_STUDY_ERROR(message) from error
     if type(workspace) is not _SOURCE_STAT_RESULT:
-        _fail("target echo reference repository .temp returned invalid metadata")
+        _fail(
+            "target echo reference repository .temp returned invalid metadata"
+        )
     if not _SOURCE_S_ISDIR(workspace.st_mode):
         _fail("target echo reference requires repository .temp directory")
     # Validate identity before retaining any study output.
@@ -1172,7 +1226,9 @@ def _prepare_context(emitter: Path, runner: Path) -> _Context:
         or host.strip() != host
         or any(not " " <= char <= "~" for char in host)
     ):
-        _fail("target echo host identity requires bounded printable native text")
+        _fail(
+            "target echo host identity requires bounded printable native text"
+        )
     toolchain = _tool_identity(emitter, runner)
     try:
         directory = _admit_new_study_workspace(
@@ -1194,7 +1250,6 @@ def _prepare_context(emitter: Path, runner: Path) -> _Context:
     )
 
 
-
 def _confirm_retained_bytes(path: Path, expected: bytes) -> None:
     """Reopen a bounded physical file before claiming successful retention.
 
@@ -1212,10 +1267,14 @@ def _confirm_retained_bytes(path: Path, expected: bytes) -> None:
             path.parent, path.name, limit=evidence.MAX_EVIDENCE_BYTES
         )
     except Exception as error:
-        message = f"target echo retained {path.name} cannot confirm written bytes"
+        message = (
+            f"target echo retained {path.name} cannot confirm written bytes"
+        )
         raise _SOURCE_TARGET_ECHO_STUDY_ERROR(message) from error
     if type(actual) is not bytes or actual != expected:
-        _fail(f"target echo retained {path.name} written bytes differ from claim")
+        _fail(
+            f"target echo retained {path.name} written bytes differ from claim"
+        )
 
 
 def _write_retained_bytes(path: Path, content: bytes) -> None:
@@ -1255,7 +1314,9 @@ def _study_json_text(document: dict[str, Any]) -> str:
         observed = json.dumps(document, sort_keys=True, indent=2)
         after = encoder.encode(document)
     except Exception as error:
-        message = f"target echo study JSON serializer failed: {type(error).__name__}"
+        message = (
+            f"target echo study JSON serializer failed: {type(error).__name__}"
+        )
         raise _SOURCE_TARGET_ECHO_STUDY_ERROR(message) from error
     if (
         type(source) is not str
@@ -1283,7 +1344,9 @@ def _rss_json_bytes(receipt: dict[str, object]) -> bytes:
             separators=(",", ":"),
         )
     except Exception as error:
-        message = f"target echo RSS JSON serializer failed: {type(error).__name__}"
+        message = (
+            f"target echo RSS JSON serializer failed: {type(error).__name__}"
+        )
         raise _SOURCE_TARGET_ECHO_STUDY_ERROR(message) from error
     if type(observed) is not str or observed != source:
         _fail("target echo RSS JSON serializer disagrees with source")
@@ -1300,7 +1363,9 @@ def _write_rss_stages(
         return None
     if values is None or len(values) != RSS_MEASURED_STAGES:
         _fail("retained RSS stage receipt requires all three samples")
-    stages = dict(zip(("emitter", "primary_vm", "verifier_vm"), values, strict=True))
+    stages = dict(
+        zip(("emitter", "primary_vm", "verifier_vm"), values, strict=True)
+    )
     case = row["case"]
     identity = {
         "algorithm": row["algorithm"],
@@ -1322,7 +1387,7 @@ def _write_rss_stages(
             )
         )
     content = _rss_json_bytes(receipt)
-    stem = f"{row['algorithm']}-pairs-{case['difficulty']}-trial-{row['trial']}"
+    stem = f"{row["algorithm"]}-pairs-{case["difficulty"]}-trial-{row["trial"]}"
     path = context.directory / "rss" / f"{stem}.json"
     digest = _checked_sha256(content, source="RSS sidecar")
     _write_retained_bytes(path, content)
@@ -1347,7 +1412,9 @@ def _write_attempt(
         if context.measure_child_rss
         else context
     )
-    outcome, metrics = _measure(artifact, observed_context, pairs, algorithm=algorithm)
+    outcome, metrics = _measure(
+        artifact, observed_context, pairs, algorithm=algorithm
+    )
     verdict = {
         analyze.VERIFIED: analyze.ACCEPTED,
         analyze.VERIFIER_REJECTED: analyze.REJECTED,
@@ -1408,7 +1475,8 @@ def _make_document(
         else FORWARD_LIMITED_REPLAY_STUDY
         if context.limit_child_resources
         else FORWARD_REPLAY_COST_STUDY
-        if context.measure_verifier and context.verifier_mode == REPLAY_VERIFIER_MODE
+        if context.measure_verifier
+        and context.verifier_mode == REPLAY_VERIFIER_MODE
         else FORWARD_VERIFIER_COST_STUDY
         if context.measure_verifier
         else FORWARD_STUDY
@@ -1424,9 +1492,13 @@ def _make_document(
             "question": (
                 "Can a forward jump skip otherwise executed graphical padding?"
                 if context.layout_mode == FORWARD_SKIP_LAYOUT
-                else ("Does padding worsen the classic patterned byte-echo frontier?")
+                else (
+                    "Does padding worsen the classic patterned byte-echo frontier?"
+                )
                 if patterned
-                else ("Does redundant no-op padding worsen the classic VM frontier?")
+                else (
+                    "Does redundant no-op padding worsen the classic VM frontier?"
+                )
             ),
             "hypothesis": (
                 "Equal-sized forward-jump code executes fewer guest steps."
@@ -1557,7 +1629,10 @@ def _validate_verifier_measurement(plan: StudyPlan) -> None:
         _fail("target echo requires a boolean verifier timing selection")
     if plan.measure_verifier and plan.layout_mode != FORWARD_SKIP_LAYOUT:
         _fail("target echo verifier cost requires the forward-skip study")
-    if type(plan.verifier_mode) is not str or plan.verifier_mode not in VERIFIER_MODES:
+    if (
+        type(plan.verifier_mode) is not str
+        or plan.verifier_mode not in VERIFIER_MODES
+    ):
         _fail("target echo verifier mode must be source or replay")
     if plan.verifier_mode == REPLAY_VERIFIER_MODE and not plan.measure_verifier:
         _fail("target echo replay verifier requires measured verifier cost")
@@ -1595,7 +1670,10 @@ def _validate_study_options(plan: StudyPlan) -> None:
     _validate_input_mode(plan.input_mode)
     if type(plan.measure_steps) is not bool:
         _fail("target echo requires a boolean measure_steps selection")
-    if type(plan.layout_mode) is not str or plan.layout_mode not in LAYOUT_MODES:
+    if (
+        type(plan.layout_mode) is not str
+        or plan.layout_mode not in LAYOUT_MODES
+    ):
         _fail("target echo layout mode must be linear or forward-skip")
     if plan.layout_mode == FORWARD_SKIP_LAYOUT and (
         plan.input_mode != PATTERNED_MODE or not plan.measure_steps
@@ -1669,7 +1747,9 @@ def main() -> int:
     parser.add_argument("--trials", type=int, default=2)
     parser.add_argument("--input-mode", choices=INPUT_MODES, default=EOF_MODE)
     parser.add_argument("--measure-steps", action="store_true")
-    parser.add_argument("--layout-mode", choices=LAYOUT_MODES, default=LINEAR_LAYOUT)
+    parser.add_argument(
+        "--layout-mode", choices=LAYOUT_MODES, default=LINEAR_LAYOUT
+    )
     parser.add_argument("--measure-verifier", action="store_true")
     parser.add_argument(
         "--verifier-mode", choices=VERIFIER_MODES, default=SOURCE_VERIFIER_MODE
@@ -1697,7 +1777,9 @@ def main() -> int:
         )
         report_output.publish(
             {
-                "study": (directory / "study.json").relative_to(_ROOT).as_posix(),
+                "study": (directory / "study.json")
+                .relative_to(_ROOT)
+                .as_posix(),
                 "observations": len(document["observations"]),
                 "scope": (
                     "Actual classic VM execution with bounded I/O oracle; "

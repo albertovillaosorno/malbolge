@@ -190,7 +190,9 @@ def _admit_command(command: list[str]) -> None:
         try:
             total_bytes += _SOURCE_LEN(os.fsencode(argument)) + 1
         except UnicodeError as error:
-            message = "bounded target command requires encodable filesystem text"
+            message = (
+                "bounded target command requires encodable filesystem text"
+            )
             raise _SOURCE_TARGET_PROCESS_ERROR(message) from error
         if total_bytes > _SOURCE_MAX_COMMAND_BYTES:
             _fail("bounded target command exceeds argument bytes limit")
@@ -225,7 +227,9 @@ def _system_tool(name: str) -> str | None:
         mode = metadata.st_mode
         executable = os.access(resolved, os.X_OK)
         if _SOURCE_TYPE(executable) is not _SOURCE_BOOL:
-            _fail(f"bounded target system tool access inspection invalid: {name}")
+            _fail(
+                f"bounded target system tool access inspection invalid: {name}"
+            )
     except _SOURCE_TARGET_PROCESS_ERROR:
         raise
     except Exception as error:
@@ -233,7 +237,9 @@ def _system_tool(name: str) -> str | None:
         message = f"bounded target system tool path inspection failed: {name}"
         raise _SOURCE_TARGET_PROCESS_ERROR(message) from error
     if not S_ISREG(mode) or not executable:
-        _fail(f"bounded target system tool requires a physical executable: {name}")
+        _fail(
+            f"bounded target system tool requires a physical executable: {name}"
+        )
     return resolved
 
 
@@ -354,7 +360,8 @@ def _terminate_group(child: sp.Popen[bytes]) -> None:
         if direct_error is not None:
             BaseException.add_note(
                 group_error,
-                "direct child cleanup also failed: " + _cleanup_error_detail(direct_error),
+                "direct child cleanup also failed: "
+                + _cleanup_error_detail(direct_error),
             )
         if caller_lookup_error is not None:
             raise group_error from caller_lookup_error
@@ -413,7 +420,8 @@ def _checked_selector() -> Iterator[selectors.BaseSelector]:
         else:
             if receipt is not None:
                 BaseException.add_note(
-                    primary, "bounded target selector cleanup returned invalid receipt"
+                    primary,
+                    "bounded target selector cleanup returned invalid receipt",
                 )
         raise
     else:
@@ -507,7 +515,9 @@ def _collect(
             while open_streams:
                 remaining = deadline - monotonic()
                 if remaining <= 0:
-                    raise _NATIVE_TIMEOUT_EXPIRED(child.args, limits.timeout_seconds)
+                    raise _NATIVE_TIMEOUT_EXPIRED(
+                        child.args, limits.timeout_seconds
+                    )
                 for key, mask in watched.select(remaining):
                     if (
                         (key is not registered[0] and key is not registered[1])
@@ -519,15 +529,13 @@ def _collect(
                         )
                     slot = 0 if key is registered[0] else 1
                     if slot not in open_streams:
-                        _fail(
-                            "bounded target output selector repeated EOF"
-                        )
+                        _fail("bounded target output selector repeated EOF")
                     reached_eof = _read_ready(
                         key, watched, buffers=buffers, limits=limits
                     )
                     if reached_eof:
                         open_streams.remove(slot)
-    except (_SOURCE_TARGET_PROCESS_ERROR, _NATIVE_TIMEOUT_EXPIRED):
+    except _SOURCE_TARGET_PROCESS_ERROR, _NATIVE_TIMEOUT_EXPIRED:
         # Preserve exact quota and deadline failures from our own transport.
         raise
     except Exception as error:
@@ -579,13 +587,14 @@ def _send_input(child: sp.Popen[bytes], data: bytes) -> None:
             child.stdin.fileno(), channel="input"
         )
         if os.set_blocking(descriptor, False) is not None:
-            _fail("bounded target input nonblocking setup returned invalid receipt")
+            _fail(
+                "bounded target input nonblocking setup returned invalid receipt"
+            )
         if data:
             written = os.write(descriptor, data)
-            if (
-                _SOURCE_TYPE(written) is not _SOURCE_INT
-                or written != _SOURCE_LEN(data)
-            ):
+            if _SOURCE_TYPE(
+                written
+            ) is not _SOURCE_INT or written != _SOURCE_LEN(data):
                 _fail("bounded target input could not be delivered completely")
     except BrokenPipeError as error:
         message = "bounded target input pipe closed before delivery"
@@ -609,7 +618,7 @@ def _send_input(child: sp.Popen[bytes], data: bytes) -> None:
                 BaseException.add_note(
                     primary,
                     "bounded target input close also failed: "
-                + _cleanup_error_detail(error)
+                    + _cleanup_error_detail(error),
                 )
             else:
                 message = "bounded target input pipe close failed"
@@ -633,7 +642,9 @@ def _finish_child(child: sp.Popen[bytes]) -> None:
                 if _SOURCE_TYPE(closed) is not _SOURCE_BOOL:
                     _fail("bounded target stream closed state invalid")
                 if not closed and stream.close() is not None:
-                    _fail("bounded target stream close returned invalid receipt")
+                    _fail(
+                        "bounded target stream close returned invalid receipt"
+                    )
             except Exception as error:
                 # Preserve the primary failure even if close or its state
                 # inspection raises an unexpected ordinary exception.
@@ -645,17 +656,22 @@ def _finish_child(child: sp.Popen[bytes]) -> None:
             BaseException.add_note(
                 primary,
                 "bounded target cleanup also failed: "
-                + _cleanup_error_detail(error)
+                + _cleanup_error_detail(error),
             )
             # Only native errors have trustworthy, inert note containers.
             if _SOURCE_TYPE(error) in (
-                OSError, PermissionError, _SOURCE_TARGET_PROCESS_ERROR
+                OSError,
+                PermissionError,
+                _SOURCE_TARGET_PROCESS_ERROR,
             ):
                 notes = getattr(error, "__notes__", ())
                 if _SOURCE_TYPE(notes) is _SOURCE_LIST:
                     for detail in notes:
                         if _SOURCE_TYPE(detail) is _SOURCE_STR:
-                            BaseException.add_note(primary, f"bounded target cleanup detail: {detail}")
+                            BaseException.add_note(
+                                primary,
+                                f"bounded target cleanup detail: {detail}",
+                            )
         return
     message = "bounded target cleanup failed: " + _cleanup_error_detail(
         cleanup_errors[0]
@@ -705,7 +721,9 @@ def _run(
         try:
             launched_arguments = child.args
         except Exception as error:
-            message = "bounded target child launch command identity inspection failed"
+            message = (
+                "bounded target child launch command identity inspection failed"
+            )
             raise _SOURCE_TARGET_PROCESS_ERROR(message) from error
         if (
             _SOURCE_TYPE(launched_arguments) is not _SOURCE_LIST
@@ -720,7 +738,9 @@ def _run(
                 )
             )
         ):
-            _fail("bounded target child launch returned invalid command identity")
+            _fail(
+                "bounded target child launch returned invalid command identity"
+            )
         deadline = started + limits.timeout_seconds
         if input_bytes is not None:
             _send_input(child, input_bytes)
@@ -730,7 +750,7 @@ def _run(
             raise _NATIVE_TIMEOUT_EXPIRED(command, limits.timeout_seconds)
         try:
             status = child.wait(timeout=remaining)
-        except (_NATIVE_TIMEOUT_EXPIRED, _SOURCE_TARGET_PROCESS_ERROR):
+        except _NATIVE_TIMEOUT_EXPIRED, _SOURCE_TARGET_PROCESS_ERROR:
             # An actual deadline or our own rejection remains authoritative.
             raise
         except Exception as error:
@@ -886,7 +906,10 @@ def _parse_rss_report(raw: bytes) -> int:
     ):
         _fail("bounded target GNU time RSS report missing or malformed")
     kib = _SOURCE_INT(raw[:-1])
-    if kib <= 0 or kib > _SOURCE_CHILD_VIRTUAL_MEMORY_BYTES // _SOURCE_KIB_BYTES:
+    if (
+        kib <= 0
+        or kib > _SOURCE_CHILD_VIRTUAL_MEMORY_BYTES // _SOURCE_KIB_BYTES
+    ):
         _fail("bounded target GNU time RSS observation outside child limits")
     return kib * _SOURCE_KIB_BYTES
 
@@ -938,9 +961,8 @@ def _admit_rss_directory_receipt(receipt: object, workspace: Path) -> Path:
         _fail("bounded target RSS directory returned foreign path receipt")
     try:
         details = folder.lstat()
-        if (
-            _SOURCE_TYPE(details) is not os.stat_result
-            or not S_ISDIR(details.st_mode)
+        if _SOURCE_TYPE(details) is not os.stat_result or not S_ISDIR(
+            details.st_mode
         ):
             _fail("bounded target RSS directory must be physical")
         # A substituted scan object's __enter__ can redirect inspection and
@@ -949,7 +971,9 @@ def _admit_rss_directory_receipt(receipt: object, workspace: Path) -> Path:
         entries = os.scandir(folder)
         try:
             if os.scandir is not _SYSTEM_SCANDIR:
-                _fail("bounded target RSS directory returned foreign scan provider")
+                _fail(
+                    "bounded target RSS directory returned foreign scan provider"
+                )
             occupied = next(entries, None) is not None
         finally:
             if entries.close() is not None:
@@ -967,7 +991,9 @@ def _admit_rss_directory_receipt(receipt: object, workspace: Path) -> Path:
 @contextmanager
 def _rss_report_directory(workspace: Path) -> Iterator[Path]:
     """Never pass an unadmitted temp path to recursive context cleanup."""
-    temporary = tempfile.TemporaryDirectory(dir=workspace, prefix="arena-child-rss-")
+    temporary = tempfile.TemporaryDirectory(
+        dir=workspace, prefix="arena-child-rss-"
+    )
     receipt = temporary.__enter__()
     folder = _admit_rss_directory_receipt(receipt, workspace)
     # TemporaryDirectory removes its own name in __exit__, not the name
@@ -986,12 +1012,15 @@ def _rss_report_directory(workspace: Path) -> Iterator[Path]:
         )
         if cleanup is not None:
             BaseException.add_note(
-                primary, "bounded target RSS directory cleanup returned invalid receipt"
+                primary,
+                "bounded target RSS directory cleanup returned invalid receipt",
             )
         raise
     else:
         if temporary.__exit__(None, None, None) is not None:
-            _fail("bounded target RSS directory cleanup returned invalid receipt")
+            _fail(
+                "bounded target RSS directory cleanup returned invalid receipt"
+            )
 
 
 def _measured_limited(
@@ -1042,7 +1071,7 @@ def _measured_limited(
                     or _SOURCE_LEN(result.args) != _SOURCE_LEN(expected_command)
                     or _SOURCE_ANY(
                         _SOURCE_TYPE(argument) is not _SOURCE_STR
-                or argument != expected
+                        or argument != expected
                         for argument, expected in zip(
                             result.args, expected_command, strict=True
                         )
@@ -1053,9 +1082,13 @@ def _measured_limited(
                     or _SOURCE_LEN(result.stdout) > DEFAULT_STDOUT_LIMIT
                     or _SOURCE_LEN(result.stderr) > DEFAULT_STDERR_LIMIT
                 ):
-                    _fail("bounded target GNU time returned invalid child completion")
+                    _fail(
+                        "bounded target GNU time returned invalid child completion"
+                    )
                 if result.returncode != 0:
-                    _fail("bounded target GNU time requires successful child exit")
+                    _fail(
+                        "bounded target GNU time requires successful child exit"
+                    )
                 raw = _rss_report_bytes(report)
                 return result, _parse_rss_report(raw), raw
             except BaseException as error:
@@ -1072,7 +1105,7 @@ def _measured_limited(
             BaseException.add_note(
                 primary,
                 "bounded target RSS cleanup also failed: "
-                + _cleanup_error_detail(error)
+                + _cleanup_error_detail(error),
             )
             raise primary from error
         message = "bounded target RSS directory access failed"
