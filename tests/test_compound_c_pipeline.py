@@ -45,14 +45,18 @@ from typing import cast
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "tests/compiler/c-frontend/accepted/conditional_fibonacci.c"
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 EXPECTED = bytes.fromhex("02595f08574f226d0390b323")
-LOOP_OUTPUT = ROOT / "tests/compiler/c-frontend/accepted/local_loop_branch_output.c"
+LOOP_OUTPUT = (
+    ROOT / "tests/compiler/c-frontend/accepted/local_loop_branch_output.c"
+)
 MASKED_FIBONACCI = (
     ROOT / "tests/compiler/c-frontend/accepted/"
     "local_masked_fibonacci_branch_stream.c"
@@ -79,10 +83,7 @@ def root_scoped_shadowed_fibonacci_source() -> str:
     assert source.count(beginning) == source.count(ending) == 1
     return source.replace(
         beginning,
-        "    unsigned b = 77U;\n"
-        "    {\n"
-        "    unsigned b = 1U;\n"
-        "    for (",
+        "    unsigned b = 77U;\n    {\n    unsigned b = 1U;\n    for (",
     ).replace(ending, "        b = next;\n    }\n    }\n}")
 
 
@@ -188,21 +189,20 @@ def assigning_switch_fibonacci_source(*, compound: bool, grouped: bool) -> str:
     """Select a local write in C switch; emit only after the switch exits."""
     source = (
         grouped_default_switch_fibonacci_source()
-        if grouped else multiway_switch_fibonacci_source()
+        if grouped
+        else multiway_switch_fibonacci_source()
     )
     replacement = (
         "        unsigned selected = next & 31U;\n"
-        if compound else "        unsigned selected;\n"
+        if compound
+        else "        unsigned selected;\n"
     )
     source = source.replace(
         "        switch (next & 3U) {",
         replacement + "        switch (next & 3U) {",
     )
     even = "selected ^= 0U;" if compound else "selected = next & 31U;"
-    odd = (
-        "selected ^= 26U;" if compound
-        else "selected = (next ^ 0x1AU) & 31U;"
-    )
+    odd = "selected ^= 26U;" if compound else "selected = (next ^ 0x1AU) & 31U;"
     source = source.replace("putchar((int)(next & 31U));", even)
     source = source.replace("putchar((int)((next ^ 0x1AU) & 31U));", odd)
     assert source.count("        }\n        a = b;") == 1
@@ -213,7 +213,9 @@ def assigning_switch_fibonacci_source(*, compound: bool, grouped: bool) -> str:
 
 
 def multi_effect_switch_fibonacci_source(
-    *, grouped: bool = False, output_in_arm: bool = False,
+    *,
+    grouped: bool = False,
+    output_in_arm: bool = False,
 ) -> str:
     """A complete recurrence with dependent C switch-local state transfers."""
     source = assigning_switch_fibonacci_source(compound=False, grouped=grouped)
@@ -229,7 +231,9 @@ def multi_effect_switch_fibonacci_source(
     )
     if output_in_arm:
         return source.replace("        putchar((int)selected);\n", "")
-    return source.replace("putchar((int)selected);", "putchar((int)transferred);")
+    return source.replace(
+        "putchar((int)selected);", "putchar((int)transferred);"
+    )
 
 
 def switch_without_default_fibonacci_source(*, grouped: bool) -> str:
@@ -245,19 +249,16 @@ def switch_without_default_fibonacci_source(*, grouped: bool) -> str:
     case_body = "            selected = next & 31U;\n            break;\n"
     labels = (
         "        case 0U:\n        case 2U:\n" + case_body
-        if grouped else
-        "        case 0U:\n" + case_body + "        case 2U:\n" + case_body
+        if grouped
+        else "        case 0U:\n" + case_body + "        case 2U:\n" + case_body
     )
     replacement = (
         "        unsigned selected = (next ^ 0x1AU) & 31U;\n"
-        "        switch (next & 3U) {\n"
-        + labels +
-        "        }\n"
+        "        switch (next & 3U) {\n" + labels + "        }\n"
         "        putchar((int)selected);"
     )
     assert source.count(original) == 1
     return source.replace(original, replacement)
-
 
 
 def fallthrough_switch_fibonacci_source() -> str:
@@ -435,7 +436,10 @@ def unbraced_conditional_do_fibonacci_source() -> str:
     assert source.count("    while (i < 12U)\n") == 1
     assert source.endswith("        }\n}\n")
     source = source.replace("    while (i < 12U)\n", "    do\n")
-    return source.removesuffix("        }\n}\n") + "        } while (i < 12U);\n}\n"
+    return (
+        source.removesuffix("        }\n}\n")
+        + "        } while (i < 12U);\n}\n"
+    )
 
 
 def unbraced_do_for_fibonacci_source() -> str:
@@ -450,7 +454,8 @@ def unbraced_do_for_fibonacci_source() -> str:
         "    do\n"
         "        for (unsigned i = 0U; i < 4U; ++i) {",
     ).replace(
-        tail, "        b = next;\n        ++outer;\n    } while (outer < 12U);\n}"
+        tail,
+        "        b = next;\n        ++outer;\n    } while (outer < 12U);\n}",
     )
 
 
@@ -618,16 +623,19 @@ def exiting_masked_fibonacci_do_source(*, keyword: str) -> str:
     assert original.count("    }\n}") == 1
     bound = 13 if keyword == "break" else 12
     exit_at = 12 if keyword == "break" else 7
-    return original.replace(
-        induction, "unsigned i = 0U;\n    do {"
-    ).replace(
-        transfer,
-        f"{transfer}\n"
-        "        i = i + 1U;\n"
-        f"        if (i == {exit_at}U) {{\n"
-        f"            {keyword};\n"
-        "        }",
-    ).replace("    }\n}", f"    }} while (i < {bound}U);\n}}")
+    return (
+        original
+        .replace(induction, "unsigned i = 0U;\n    do {")
+        .replace(
+            transfer,
+            f"{transfer}\n"
+            "        i = i + 1U;\n"
+            f"        if (i == {exit_at}U) {{\n"
+            f"            {keyword};\n"
+            "        }",
+        )
+        .replace("    }\n}", f"    }} while (i < {bound}U);\n}}")
+    )
 
 
 def returning_masked_fibonacci_source(*, exit_at: int = 11) -> str:
@@ -708,27 +716,43 @@ class CompoundCPipelineTests(unittest.TestCase):
         for _ in range(12):
             following = (previous + current) & 255
             expected.append(
-                following & 31 if following % 2 == 0
-                else (following ^ 26) & 31
+                following & 31 if following % 2 == 0 else (following ^ 26) & 31
             )
             previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "comma-fibonacci.malbolge"
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/comma-fibonacci-v1", "--capsule",
-                 "--output", str(guest),
-                 str(ROOT / "tests/compiler/c-frontend/accepted/"
-                     "local_comma_fibonacci_stream.c")],
-                capture_output=True, check=False, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/comma-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(
+                        ROOT / "tests/compiler/c-frontend/accepted/"
+                        "local_comma_fibonacci_stream.c"
+                    ),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for data in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=data, capture_output=True, check=False, timeout=30,
+                    input=data,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, bytes(expected))
@@ -738,8 +762,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A comma operand must be a complete, source-backed local write."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (ROOT / "tests/compiler/c-frontend/accepted/"
-                    "local_comma_fibonacci_stream.c").read_text()
+        original = (
+            ROOT / "tests/compiler/c-frontend/accepted/"
+            "local_comma_fibonacci_stream.c"
+        ).read_text()
         token = "        a = b, b = next;"
         self.assertEqual(original.count(token), 1)
         variants = {
@@ -757,49 +783,85 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source = Path(scratch) / f"comma-invalid-{label}.c"
                     source.write_text(original.replace(token, replacement))
                     frontend = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/comma-invalid-{label}-v1", str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/comma-invalid-{label}-v1",
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = source.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)], input=frontend.stdout,
-                        capture_output=True, check=False, timeout=40,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
+                        input=frontend.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=40,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "comma-proof.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/comma-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/comma-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast("list[dict[str, object]]",
-                         json.loads(frontend.stdout)["nodes"])
-            comma = next(node for node in nodes
-                         if node["kind"] == "binary-expression"
-                         and node.get("operation") == ",")
-            children = [node for node in nodes
-                        if node["parent"] == comma["id"]]
+            nodes = cast(
+                "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+            )
+            comma = next(
+                node
+                for node in nodes
+                if node["kind"] == "binary-expression"
+                and node.get("operation") == ","
+            )
+            children = [node for node in nodes if node["parent"] == comma["id"]]
             self.assertEqual(len(children), 2)
-            for label in ("comma-type", "comma-span", "right-parent",
-                          "right-operator", "right-reference"):
+            for label in (
+                "comma-type",
+                "comma-span",
+                "right-parent",
+                "right-operator",
+                "right-reference",
+            ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]",
-                                  json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     altered = cast("list[dict[str, object]]", forged["nodes"])
                     target = altered[cast("int", comma["id"]) - 1]
                     if label == "comma-type":
                         target["type"] = "i32"
                     elif label == "comma-span":
-                        cast("dict[str, dict[str, int]]",
-                             target["span"])["end"]["byte"] += 1
+                        cast("dict[str, dict[str, int]]", target["span"])[
+                            "end"
+                        ]["byte"] += 1
                     else:
                         target = altered[cast("int", children[1]["id"]) - 1]
                         if label == "right-parent":
@@ -807,17 +869,27 @@ class CompoundCPipelineTests(unittest.TestCase):
                         elif label == "right-operator":
                             target["operation"] = "*="
                         else:
-                            read = next(n for n in altered
-                                        if n["parent"] == target["id"]
-                                        and n["kind"] ==
-                                        "declaration-reference-expression")
+                            read = next(
+                                n
+                                for n in altered
+                                if n["parent"] == target["id"]
+                                and n["kind"]
+                                == "declaration-reference-expression"
+                            )
                             read["reference"] = "unknown@999999"
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -841,19 +913,34 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".dependencies") as scratch:
             guest = Path(scratch) / "unbraced-comma-fibonacci.malbolge"
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/unbraced-comma-branch-v1", "--capsule",
-                 "--output", str(guest),
-                 str(ROOT / "tests/compiler/c-frontend/accepted/"
-                     "local_unbraced_comma_branch_fibonacci.c")],
-                capture_output=True, check=False, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/unbraced-comma-branch-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(
+                        ROOT / "tests/compiler/c-frontend/accepted/"
+                        "local_unbraced_comma_branch_fibonacci.c"
+                    ),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for data in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=data, capture_output=True, check=False, timeout=30,
+                    input=data,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, bytes(expected))
@@ -863,32 +950,40 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A complete comma arm cannot erase effectful or forged operands."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        original = (ROOT / "tests/compiler/c-frontend/accepted/"
-                    "local_unbraced_comma_branch_fibonacci.c").read_text()
+        original = (
+            ROOT / "tests/compiler/c-frontend/accepted/"
+            "local_unbraced_comma_branch_fibonacci.c"
+        ).read_text()
         then_arm = "            selected ^= 0U, a = b;"
         else_arm = "            selected ^= 26U, a = b;"
         self.assertEqual(original.count(then_arm), 1)
         self.assertEqual(original.count(else_arm), 1)
         variants = {
             "call-first": original.replace(
-                then_arm, "            putchar(65), a = b;"),
+                then_arm, "            putchar(65), a = b;"
+            ),
             "call-second": original.replace(
-                then_arm, "            selected ^= 0U, putchar(65);"),
+                then_arm, "            selected ^= 0U, putchar(65);"
+            ),
             "input-second": original.replace(
-                then_arm,
-                "            selected ^= 0U, a = (unsigned)getchar();"),
+                then_arm, "            selected ^= 0U, a = (unsigned)getchar();"
+            ),
             "readonly-second": original.replace(
-                then_arm, "            selected ^= 0U, a;"),
+                then_arm, "            selected ^= 0U, a;"
+            ),
             "else-output": original.replace(
-                else_arm, "            selected ^= 26U, putchar(65);"),
+                else_arm, "            selected ^= 26U, putchar(65);"
+            ),
             "else-readonly": original.replace(
-                else_arm, "            selected ^= 26U, a;"),
+                else_arm, "            selected ^= 26U, a;"
+            ),
             "fifth-write": original.replace(
                 then_arm,
-                "            selected ^= 0U, a = b, b ^= 0U, "
-                "a ^= 0U, a ^= 0U;"),
+                "            selected ^= 0U, a = b, b ^= 0U, a ^= 0U, a ^= 0U;",
+            ),
             "effectful-predicate": original.replace(
-                "if ((next & 1U) == 0U)", "if ((next += 1U) == 0U)"),
+                "if ((next & 1U) == 0U)", "if ((next += 1U) == 0U)"
+            ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".dependencies") as scratch:
             for label, text in variants.items():
@@ -896,17 +991,34 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source = Path(scratch) / f"bad-unbraced-{label}.c"
                     source.write_text(text)
                     frontend = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/unbraced-bad-{label}-v1", str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/unbraced-bad-{label}-v1",
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = source.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)], input=frontend.stdout,
-                        capture_output=True, check=False, timeout=40,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
+                        input=frontend.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=40,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -914,28 +1026,49 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "unbraced-proof.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/unbraced-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/unbraced-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast("list[dict[str, object]]",
-                         json.loads(frontend.stdout)["nodes"])
+            nodes = cast(
+                "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+            )
             branches = [n for n in nodes if n["kind"] == "if-statement"]
-            commas = [n for n in nodes if n["kind"] == "binary-expression"
-                      and n.get("operation") == ","]
+            commas = [
+                n
+                for n in nodes
+                if n["kind"] == "binary-expression"
+                and n.get("operation") == ","
+            ]
             self.assertEqual(len(branches), 1)
             self.assertEqual(len(commas), 2)
-            self.assertTrue(all(n["parent"] == branches[0]["id"]
-                                for n in commas))
+            self.assertTrue(
+                all(n["parent"] == branches[0]["id"] for n in commas)
+            )
             for label in (
-                "then-parent", "else-parent", "then-type", "else-span",
-                "then-right-parent", "else-left-operator",
-                          "then-right-symbol"):
+                "then-parent",
+                "else-parent",
+                "then-type",
+                "else-span",
+                "then-right-parent",
+                "else-left-operator",
+                "then-right-symbol",
+            ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]",
-                                  json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     altered = cast("list[dict[str, object]]", forged["nodes"])
                     then = altered[cast("int", commas[0]["id"]) - 1]
                     otherwise = altered[cast("int", commas[1]["id"]) - 1]
@@ -946,8 +1079,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "then-type":
                         then["type"] = "i32"
                     elif label == "else-span":
-                        cast("dict[str, dict[str, int]]",
-                             otherwise["span"])["end"]["byte"] += 1
+                        cast("dict[str, dict[str, int]]", otherwise["span"])[
+                            "end"
+                        ]["byte"] += 1
                     else:
                         comma = then if label.startswith("then") else otherwise
                         children = [
@@ -962,17 +1096,27 @@ class CompoundCPipelineTests(unittest.TestCase):
                                 "operation"
                             ] = "**="
                         else:
-                            read = next(n for n in altered
-                                        if n["parent"] == right["id"]
-                                        and n["kind"] ==
-                                        "declaration-reference-expression")
+                            read = next(
+                                n
+                                for n in altered
+                                if n["parent"] == right["id"]
+                                and n["kind"]
+                                == "declaration-reference-expression"
+                            )
                             read["reference"] = "foreign@99999"
                     guest = Path(scratch) / f"forged-unbraced-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -988,8 +1132,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         for _ in range(12):
             following = (previous + current) & 255
             expected.append(
-                following & 31 if following % 2 == 0
-                else (following ^ 26) & 31
+                following & 31 if following % 2 == 0 else (following ^ 26) & 31
             )
             previous, current = current, following
         self.assertEqual(
@@ -998,20 +1141,34 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".dependencies") as scratch:
             guest = Path(scratch) / "function-comma-fibonacci.malbolge"
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/function-comma-fibonacci-v1",
-                 "--capsule",
-                 "--output", str(guest),
-                 str(ROOT / "tests/compiler/c-frontend/accepted/"
-                     "local_function_comma_fibonacci.c")],
-                capture_output=True, check=False, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/function-comma-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(
+                        ROOT / "tests/compiler/c-frontend/accepted/"
+                        "local_function_comma_fibonacci.c"
+                    ),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for data in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=data, capture_output=True, check=False, timeout=30,
+                    input=data,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, bytes(expected))
@@ -1021,8 +1178,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         """No function-body comma operand may be discarded silently."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        original = (ROOT / "tests/compiler/c-frontend/accepted/"
-                    "local_function_comma_fibonacci.c").read_text()
+        original = (
+            ROOT / "tests/compiler/c-frontend/accepted/"
+            "local_function_comma_fibonacci.c"
+        ).read_text()
         token = "    a = 1U, b = a;"
         self.assertEqual(original.count(token), 1)
         variants = {
@@ -1038,17 +1197,34 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source = Path(scratch) / f"bad-function-comma-{label}.c"
                     source.write_text(original.replace(token, replacement))
                     frontend = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/function-comma-bad-{label}-v1", str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/function-comma-bad-{label}-v1",
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = source.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)], input=frontend.stdout,
-                        capture_output=True, check=False, timeout=40,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
+                        input=frontend.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=40,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -1057,26 +1233,47 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "function-comma-proof.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/function-comma-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/function-comma-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast("list[dict[str, object]]",
-                         json.loads(frontend.stdout)["nodes"])
-            commas = [n for n in nodes if n["kind"] == "binary-expression"
-                      and n.get("operation") == ","]
+            nodes = cast(
+                "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+            )
+            commas = [
+                n
+                for n in nodes
+                if n["kind"] == "binary-expression"
+                and n.get("operation") == ","
+            ]
             self.assertEqual(len(commas), 1)
             comma = commas[0]
             self.assertEqual(comma["parent"], 2)
             children = [n for n in nodes if n["parent"] == comma["id"]]
             self.assertEqual(len(children), 2)
-            for label in ("comma-parent", "comma-type", "comma-span",
-                          "left-parent", "right-operation", "right-reference"):
+            for label in (
+                "comma-parent",
+                "comma-type",
+                "comma-span",
+                "left-parent",
+                "right-operation",
+                "right-reference",
+            ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]",
-                                  json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     altered = cast("list[dict[str, object]]", forged["nodes"])
                     target = altered[cast("int", comma["id"]) - 1]
                     if label == "comma-parent":
@@ -1084,8 +1281,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "comma-type":
                         target["type"] = "i32"
                     elif label == "comma-span":
-                        cast("dict[str, dict[str, int]]",
-                             target["span"])["end"]["column"] += 1
+                        cast("dict[str, dict[str, int]]", target["span"])[
+                            "end"
+                        ]["column"] += 1
                     else:
                         right = altered[cast("int", children[1]["id"]) - 1]
                         if label == "left-parent":
@@ -1095,17 +1293,27 @@ class CompoundCPipelineTests(unittest.TestCase):
                         elif label == "right-operation":
                             right["operation"] = "**="
                         else:
-                            read = next(n for n in altered
-                                        if n["parent"] == right["id"]
-                                        and n["kind"] ==
-                                        "declaration-reference-expression")
+                            read = next(
+                                n
+                                for n in altered
+                                if n["parent"] == right["id"]
+                                and n["kind"]
+                                == "declaration-reference-expression"
+                            )
                             read["reference"] = "foreign@99999"
                     guest = Path(scratch) / f"forged-function-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -1119,19 +1327,33 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(original.count("i < limit; i += stride"), 1)
         self.assertEqual(original.count("stride = 2U;"), 1)
         label = "assignment" if assignment else "compound"
-        source_text = original.replace(
-            "i < limit; i += stride", "i < limit; i = i + stride"
-        ) if assignment else original
+        source_text = (
+            original.replace(
+                "i < limit; i += stride", "i < limit; i = i + stride"
+            )
+            if assignment
+            else original
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".dependencies") as scratch:
             source = Path(scratch) / f"{label}-stride.c"
             source.write_text(source_text)
             guest = Path(scratch) / f"{label}-stride.malbolge"
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER),
-                 "--repository-tools", "--capsule", "--source-id",
-                 f"tests/{label}-stride-v1", "--output",
-                 str(guest), str(source)],
-                capture_output=True, check=False, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--capsule",
+                    "--source-id",
+                    f"tests/{label}-stride-v1",
+                    "--output",
+                    str(guest),
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
@@ -1140,7 +1362,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             while i < limit:
                 following = (a + b) & 255
                 expected.append(
-                    following & 31 if following % 2 == 0
+                    following & 31
+                    if following % 2 == 0
                     else (following ^ 26) & 31
                 )
                 if i == 2:
@@ -1152,15 +1375,15 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(expected, bytes.fromhex("02191f08170f"))
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
-                    [str(VM), str(guest), "--input-stdin",
-                     "--report-steps"], input=supplied,
-                    capture_output=True, check=False, timeout=30,
+                    [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
-                self.assertEqual(
-                    executed.stderr, b"malbolge-steps-v1:97\n"
-                )
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:97\n")
 
     def test_source_local_for_compound_stride_rechecks_guest(self) -> None:
         """The selected `i += stride` is not frozen at loop entry."""
@@ -1178,20 +1401,25 @@ class CompoundCPipelineTests(unittest.TestCase):
         guard = "i < limit; i += stride"
         self.assertEqual(original.count(guard), 1)
         source_mutations = {
-            "postfix-effect": original.replace(guard,
-                "i < limit; i += stride++"),
-            "input-effect": original.replace(guard,
-                "i < limit; i += (unsigned)getchar()"),
-            "zero-step": original.replace("unsigned stride = 1U;",
-                "unsigned stride = 0U;"),
-            "overwide-step": original.replace("unsigned stride = 1U;",
-                "unsigned stride = 300U;"),
-            "changed-to-zero": original.replace("stride = 2U;",
-                "stride = 0U;"),
-            "changed-to-thirteen": original.replace("stride = 2U;",
-                "stride = 13U;"),
-            "wrong-direction": original.replace(guard,
-                "i < limit; i -= stride"),
+            "postfix-effect": original.replace(
+                guard, "i < limit; i += stride++"
+            ),
+            "input-effect": original.replace(
+                guard, "i < limit; i += (unsigned)getchar()"
+            ),
+            "zero-step": original.replace(
+                "unsigned stride = 1U;", "unsigned stride = 0U;"
+            ),
+            "overwide-step": original.replace(
+                "unsigned stride = 1U;", "unsigned stride = 300U;"
+            ),
+            "changed-to-zero": original.replace("stride = 2U;", "stride = 0U;"),
+            "changed-to-thirteen": original.replace(
+                "stride = 2U;", "stride = 13U;"
+            ),
+            "wrong-direction": original.replace(
+                guard, "i < limit; i -= stride"
+            ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".dependencies") as scratch:
             for label, text in source_mutations.items():
@@ -1199,18 +1427,34 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source = Path(scratch) / f"invalid-stride-{label}.c"
                     source.write_text(text)
                     frontend = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/invalid-stride-{label}-v1", str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/invalid-stride-{label}-v1",
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
-                    self.assertEqual(frontend.returncode, 0,
-                                     frontend.stderr)
+                    self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = source.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)], input=frontend.stdout,
-                        capture_output=True, check=False, timeout=35,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
+                        input=frontend.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=35,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -1219,34 +1463,52 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "source-stride-proof.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/source-stride-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/source-stride-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            normalized = cast("dict[str, object]",
-                              json.loads(frontend.stdout))
+            normalized = cast("dict[str, object]", json.loads(frontend.stdout))
             nodes = cast("list[dict[str, object]]", normalized["nodes"])
-            induction = next(n for n in nodes
-                             if n["kind"] == "compound-assignment-expression"
-                             and n.get("operation") == "+=")
-            step_read = next(n for n in nodes
-                             if n["kind"] == "declaration-reference-expression"
-                             and str(n.get("reference", "")).startswith("stride@")
-                             and cast("dict[str, object]",
-                                      n["span"])["begin"]["line"] ==
-                             cast("dict[str, object]",
-                                  induction["span"])["begin"]["line"])
+            induction = next(
+                n
+                for n in nodes
+                if n["kind"] == "compound-assignment-expression"
+                and n.get("operation") == "+="
+            )
+            step_read = next(
+                n
+                for n in nodes
+                if n["kind"] == "declaration-reference-expression"
+                and str(n.get("reference", "")).startswith("stride@")
+                and cast("dict[str, object]", n["span"])["begin"]["line"]
+                == cast("dict[str, object]", induction["span"])["begin"]["line"]
+            )
             step_cast = nodes[cast("int", step_read["parent"]) - 1]
             for label in (
-                "induction-parent", "induction-operation", "step-parent",
-                "step-reference", "step-cast-type", "step-cast-operation",
-                "step-begin-column", "step-cast-end-column",
+                "induction-parent",
+                "induction-operation",
+                "step-parent",
+                "step-reference",
+                "step-cast-type",
+                "step-cast-operation",
+                "step-begin-column",
+                "step-cast-end-column",
             ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]",
-                                  json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     altered = cast("list[dict[str, object]]", forged["nodes"])
                     changed_induction = altered[
                         cast("int", induction["id"]) - 1
@@ -1266,17 +1528,26 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "step-cast-operation":
                         conversion["operation"] = "integral-cast"
                     elif label == "step-begin-column":
-                        cast("dict[str, dict[str, int]]",
-                             read["span"])["begin"]["column"] += 1
+                        cast("dict[str, dict[str, int]]", read["span"])[
+                            "begin"
+                        ]["column"] += 1
                     else:
-                        cast("dict[str, dict[str, int]]",
-                             conversion["span"])["end"]["column"] += 1
+                        cast("dict[str, dict[str, int]]", conversion["span"])[
+                            "end"
+                        ]["column"] += 1
                     guest = Path(scratch) / f"forged-stride-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
@@ -1308,11 +1579,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source.write_text(source_text)
                     guest = Path(scratch) / f"{label}-bound.malbolge"
                     compiled = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--capsule", "--source-id",
-                         f"tests/{label}-bound-fibonacci-v1", "--output",
-                         str(guest), str(source)],
-                        capture_output=True, check=False, timeout=180,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--capsule",
+                            "--source-id",
+                            f"tests/{label}-bound-fibonacci-v1",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
@@ -1323,7 +1604,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                     while i < limit:
                         following = (a + b) & 255
                         expected.append(
-                            following & 31 if following % 2 == 0
+                            following & 31
+                            if following % 2 == 0
                             else (following ^ 26) & 31
                         )
                         if moving_bound and i < 3:
@@ -1334,16 +1616,25 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertEqual(len(expected), 6 if moving_bound else 12)
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin",
-                             "--report-steps"], input=supplied,
-                            capture_output=True, check=False, timeout=30,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0,
-                                         executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertEqual(
                             executed.stderr,
-                            b"malbolge-steps-v1:97\n" if moving_bound
+                            b"malbolge-steps-v1:97\n"
+                            if moving_bound
                             else b"malbolge-steps-v1:47\n",
                         )
 
@@ -1375,18 +1666,34 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source = Path(scratch) / f"invalid-bound-{label}.c"
                     source.write_text(text)
                     frontend = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/invalid-bound-{label}-v1", str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/invalid-bound-{label}-v1",
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
-                    self.assertEqual(frontend.returncode, 0,
-                                     frontend.stderr)
+                    self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = source.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)], input=frontend.stdout,
-                        capture_output=True, check=False, timeout=50,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
+                        input=frontend.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=50,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -1395,27 +1702,45 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "local-bound-proof.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/local-bound-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/local-bound-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast("list[dict[str, object]]",
-                         json.loads(frontend.stdout)["nodes"])
-            references = [n for n in nodes
-                          if n["kind"] == "declaration-reference-expression"
-                          and str(n.get("reference", "")).startswith("limit@")]
+            nodes = cast(
+                "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+            )
+            references = [
+                n
+                for n in nodes
+                if n["kind"] == "declaration-reference-expression"
+                and str(n.get("reference", "")).startswith("limit@")
+            ]
             self.assertEqual(len(references), 1)
             read_id = cast("int", references[0]["id"])
             cast_id = cast("int", references[0]["parent"])
             for label in (
-                "bound-reference", "bound-parent", "cast-type",
-                "cast-operation", "bound-end-column", "cast-end-column",
+                "bound-reference",
+                "bound-parent",
+                "cast-type",
+                "cast-operation",
+                "bound-end-column",
+                "cast-end-column",
             ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]",
-                                  json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     altered = cast("list[dict[str, object]]", forged["nodes"])
                     read = altered[read_id - 1]
                     conversion = altered[cast_id - 1]
@@ -1428,17 +1753,26 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "cast-operation":
                         conversion["operation"] = "integral-cast"
                     elif label == "bound-end-column":
-                        cast("dict[str, dict[str, int]]",
-                             read["span"])["end"]["column"] += 1
+                        cast("dict[str, dict[str, int]]", read["span"])["end"][
+                            "column"
+                        ] += 1
                     else:
-                        cast("dict[str, dict[str, int]]",
-                             conversion["span"])["end"]["column"] += 1
+                        cast("dict[str, dict[str, int]]", conversion["span"])[
+                            "end"
+                        ]["column"] += 1
                     guest = Path(scratch) / f"forged-bound-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
@@ -1458,7 +1792,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 else ((next_value ^ 0x1A) & 31)
             )
             a, b = b, next_value
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "root-shadow.c"
             source.write_text(root_scoped_shadowed_fibonacci_source())
@@ -1560,21 +1896,27 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            parsed = cast("dict[str, list[dict[str, object]]]", json.loads(frontend.stdout))
+            parsed = cast(
+                "dict[str, list[dict[str, object]]]",
+                json.loads(frontend.stdout),
+            )
             nodes = parsed["nodes"]
             outer_b, inner_b = [
-                n for n in nodes
-                if n["kind"] == "variable-declaration"
-                and n.get("name") == "b"
+                n
+                for n in nodes
+                if n["kind"] == "variable-declaration" and n.get("name") == "b"
             ]
             # The final b read is after the inner block. Rebinding it to
             # the expired inner symbol must refuse, not output 90.
             post_scope_read = next(
-                n for n in nodes
+                n
+                for n in nodes
                 if n["kind"] == "declaration-reference-expression"
                 and n.get("reference") == outer_b["reference"]
             )
-            parsed["nodes"][int(post_scope_read["id"]) - 1]["reference"] = inner_b["reference"]
+            parsed["nodes"][int(post_scope_read["id"]) - 1]["reference"] = (
+                inner_b["reference"]
+            )
             forged_guest = Path(scratch) / "forged-expired-binding.malbolge"
             refused = subprocess.run(
                 [
@@ -1594,16 +1936,30 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
             self.assertFalse(forged_guest.exists())
 
-    def test_root_lexical_shadow_rejects_bad_source_and_forged_ast(self) -> None:
+    def test_root_lexical_shadow_rejects_bad_source_and_forged_ast(
+        self,
+    ) -> None:
         """Reject uninitialized shadow reads and forged scope/symbol identity."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = root_scoped_shadowed_fibonacci_source()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, altered in (
-                ("uninitialized-inner", source.replace("unsigned b = 1U;", "unsigned b;")),
-                ("undefined-inner", source.replace("unsigned b = 1U;", "unsigned b = 1U / 0U;")),
-                ("unproven-effect", source.replace("    unsigned b = 1U;", '    unsigned b = 1U; puts("extra");')),
+                (
+                    "uninitialized-inner",
+                    source.replace("unsigned b = 1U;", "unsigned b;"),
+                ),
+                (
+                    "undefined-inner",
+                    source.replace("unsigned b = 1U;", "unsigned b = 1U / 0U;"),
+                ),
+                (
+                    "unproven-effect",
+                    source.replace(
+                        "    unsigned b = 1U;",
+                        '    unsigned b = 1U; puts("extra");',
+                    ),
+                ),
             ):
                 with self.subTest(label=label):
                     candidate = Path(scratch) / f"{label}.c"
@@ -1656,11 +2012,14 @@ class CompoundCPipelineTests(unittest.TestCase):
                 and node["parent"] == root["id"]
             )
             outer_b, inner_b = [
-                node for node in nodes
-                if node["kind"] == "variable-declaration" and node.get("name") == "b"
+                node
+                for node in nodes
+                if node["kind"] == "variable-declaration"
+                and node.get("name") == "b"
             ]
             inner_read = next(
-                node for node in nodes
+                node
+                for node in nodes
                 if node["kind"] == "declaration-reference-expression"
                 and node.get("reference") == inner_b["reference"]
             )
@@ -1668,9 +2027,19 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("scope-parent", scope["id"], "parent", 1),
                 ("scope-end", scope["id"], "span", root["span"]),
                 ("scope-operation", scope["id"], "operation", "+"),
-                ("shadow-alias", inner_b["id"], "reference", outer_b["reference"]),
+                (
+                    "shadow-alias",
+                    inner_b["id"],
+                    "reference",
+                    outer_b["reference"],
+                ),
                 ("shadow-parent", inner_b["id"], "parent", outer_b["parent"]),
-                ("shadow-read", inner_read["id"], "reference", outer_b["reference"]),
+                (
+                    "shadow-read",
+                    inner_read["id"],
+                    "reference",
+                    outer_b["reference"],
+                ),
             ):
                 with self.subTest(label=label):
                     altered = cast(
@@ -1779,7 +2148,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 else ((next_value ^ 0x1A) & 31)
             )
             a, b = b, next_value
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-fib.c"
             source.write_text(unbraced_masked_fibonacci_source())
@@ -1815,7 +2186,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(executed.stdout, expected)
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
-    def test_unbraced_conditional_assignments_full_fibonacci_guest(self) -> None:
+    def test_unbraced_conditional_assignments_full_fibonacci_guest(
+        self,
+    ) -> None:
         """Two direct C writes select a later proven guest byte at each step."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -1823,9 +2196,13 @@ class CompoundCPipelineTests(unittest.TestCase):
         oracle = bytearray()
         for _ in range(12):
             value = (a + b) & 255
-            oracle.append((value & 31) if value % 2 == 0 else ((value ^ 0x1A) & 31))
+            oracle.append(
+                (value & 31) if value % 2 == 0 else ((value ^ 0x1A) & 31)
+            )
             a, b = b, value
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-assign.c"
             source.write_text(unbraced_assigning_fibonacci_source())
@@ -1870,7 +2247,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, changed in (
                 (
                     "uninitialized-compound",
-                    source.replace("selected = next & 31U;", "selected += next & 31U;"),
+                    source.replace(
+                        "selected = next & 31U;", "selected += next & 31U;"
+                    ),
                 ),
                 (
                     "missing-selected-write",
@@ -2052,7 +2431,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             calls = [
                 n
                 for n in nodes
-                if n["kind"] == "call-expression" and n["parent"] == branch["id"]
+                if n["kind"] == "call-expression"
+                and n["parent"] == branch["id"]
             ]
             self.assertEqual(len(calls), 2)
             for label, target, changes in (
@@ -2090,7 +2470,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertRegex(rejected.stderr, rb"Unsupported|Malformed")
                     self.assertFalse(guest.exists(), label)
 
-    def test_multi_declarator_unsigned_fibonacci_preserves_guest_oracle(self) -> None:
+    def test_multi_declarator_unsigned_fibonacci_preserves_guest_oracle(
+        self,
+    ) -> None:
         """A single C declaration creates two ordered unsigned local states."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -2106,7 +2488,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 (following if following % 2 == 0 else following ^ 0x1A) & 31
             )
             previous, current = current, following
-        self.assertEqual(bytes(independent), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(independent), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "multi-declarator-fibonacci.c"
             candidate.write_text(source)
@@ -2196,7 +2580,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(executed.stdout, expected)
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
-    def test_multi_declarator_unsigned_refuses_unproved_sources_and_ast(self) -> None:
+    def test_multi_declarator_unsigned_refuses_unproved_sources_and_ast(
+        self,
+    ) -> None:
         """No deferred reads, hidden writes or forged declarator topology."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -2226,7 +2612,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             parsed = cast("dict[str, object]", json.loads(frontend.stdout))
             nodes = cast("list[dict[str, object]]", parsed["nodes"])
             statement = next(
-                node for node in nodes if node["kind"] == "declaration-statement"
+                node
+                for node in nodes
+                if node["kind"] == "declaration-statement"
             )
             variables = [
                 node
@@ -2236,9 +2624,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             ]
             self.assertEqual([node["name"] for node in variables], ["a", "b"])
             for label, changed in {
-                "uninitialized-source": source.replace("a = 1U, b = a", "a, b = a"),
+                "uninitialized-source": source.replace(
+                    "a = 1U, b = a", "a, b = a"
+                ),
                 "self-read": source.replace("a = 1U, b = a", "a = 1U, b = b"),
-                "hidden-effect": source.replace("a = 1U, b = a", "a = 1U, b = a++"),
+                "hidden-effect": source.replace(
+                    "a = 1U, b = a", "a = 1U, b = a++"
+                ),
             }.items():
                 invalid = Path(scratch) / f"invalid-multi-{label}.c"
                 invalid.write_text(changed)
@@ -2269,8 +2661,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("first-metadata", variables[0]["id"], "operation", "="),
                 ("first-end", variables[0]["id"], "span", variables[1]["span"]),
                 ("second-offset", variables[1]["id"], "reference", "b@0"),
-                ("second-start", variables[1]["id"], "span", variables[0]["span"]),
-                ("statement-end", statement["id"], "span", variables[1]["span"]),
+                (
+                    "second-start",
+                    variables[1]["id"],
+                    "span",
+                    variables[0]["span"],
+                ),
+                (
+                    "statement-end",
+                    statement["id"],
+                    "span",
+                    variables[1]["span"],
+                ),
             ):
                 self.assertIsInstance(node_id, int)
                 forged = cast("dict[str, object]", json.loads(frontend.stdout))
@@ -2295,7 +2697,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
                 self.assertFalse(guest.exists(), label)
 
-    def test_ordinary_int_literals_convert_to_unsigned_fibonacci_guest(self) -> None:
+    def test_ordinary_int_literals_convert_to_unsigned_fibonacci_guest(
+        self,
+    ) -> None:
         """Implicit C int->unsigned constants survive the full guest pipeline."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -2401,19 +2805,27 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_unsuffixed_assignment_for_step_preserves_guest(self) -> None:
         self._check_unsuffixed_for_step("assignment", "i = i + 1")
 
-    def test_int_to_unsigned_literal_rejects_unproved_source_and_ast(self) -> None:
+    def test_int_to_unsigned_literal_rejects_unproved_source_and_ast(
+        self,
+    ) -> None:
         """Never trust an implicit C conversion without its exact i32 leaf."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = ordinary_int_masked_fibonacci_source()
         variants = {
             "signed-local": source.replace("unsigned a = 1;", "int a = 1;"),
-            "negative-int": source.replace("unsigned a = 1;", "unsigned a = -1;"),
-            "long-int": source.replace("unsigned a = 1;", "unsigned a = 2147483648;"),
+            "negative-int": source.replace(
+                "unsigned a = 1;", "unsigned a = -1;"
+            ),
+            "long-int": source.replace(
+                "unsigned a = 1;", "unsigned a = 2147483648;"
+            ),
             "explicit-cast": source.replace(
                 "unsigned a = 1;", "unsigned a = (unsigned)1;"
             ),
-            "effectful-mask": source.replace("(a + b) & 255", "(a + b) & (b++)"),
+            "effectful-mask": source.replace(
+                "(a + b) & 255", "(a + b) & (b++)"
+            ),
             "wide-loop-bound": source.replace("i < 12;", "i < 256;"),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -2465,7 +2877,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             declaration = next(
                 node
                 for node in nodes
-                if node["kind"] == "variable-declaration" and node.get("name") == "a"
+                if node["kind"] == "variable-declaration"
+                and node.get("name") == "a"
             )
             converted = next(
                 node
@@ -2521,7 +2934,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
 
-    def test_uninitialized_unsigned_local_written_before_guest_use(self) -> None:
+    def test_uninitialized_unsigned_local_written_before_guest_use(
+        self,
+    ) -> None:
         """A declared-then-assigned C local must reach the real guest."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -2549,11 +2964,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                     )
                     guest = source.with_suffix(".malbolge")
                     compiled = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/uninitialized-{variant}-fibonacci-v1",
-                         "--capsule", "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=150,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/uninitialized-{variant}-fibonacci-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=150,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
@@ -2562,26 +2987,37 @@ class CompoundCPipelineTests(unittest.TestCase):
                     for _ in range(12):
                         following = (previous + current) & 255
                         oracle.append(
-                            following & 31 if following % 2 == 0
+                            following & 31
+                            if following % 2 == 0
                             else (following ^ 0x1A) & 31
                         )
                         previous, current = current, following
                     self.assertEqual(oracle.hex(), "02191f08170f020d03101303")
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin",
-                             "--report-steps"],
-                            input=supplied, capture_output=True,
-                            check=False, timeout=30,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, oracle)
                         self.assertRegex(
                             executed.stderr,
                             rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
-    def test_uninitialized_unsigned_local_rejects_reads_and_forgery(self) -> None:
+    def test_uninitialized_unsigned_local_rejects_reads_and_forgery(
+        self,
+    ) -> None:
         """An uninitialized local is not an implicit zero or a valid read."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -2601,49 +3037,84 @@ class CompoundCPipelineTests(unittest.TestCase):
                 source.write_text(original.replace(declaration, replacement))
                 guest = source.with_suffix(".malbolge")
                 result = subprocess.run(
-                    [sys.executable, "-B", str(DRIVER),
-                     "--repository-tools", "--source-id",
-                     f"tests/uninitialized-invalid-{label}-v1",
-                     "--capsule", "--output", str(guest), str(source)],
-                    capture_output=True, check=False, timeout=45,
+                    [
+                        sys.executable,
+                        "-B",
+                        str(DRIVER),
+                        "--repository-tools",
+                        "--source-id",
+                        f"tests/uninitialized-invalid-{label}-v1",
+                        "--capsule",
+                        "--output",
+                        str(guest),
+                        str(source),
+                    ],
+                    capture_output=True,
+                    check=False,
+                    timeout=45,
                 )
                 self.assertNotEqual(result.returncode, 0, label)
                 self.assertFalse(guest.exists(), label)
             valid = Path(scratch) / "uninitialized-ast.c"
-            valid.write_text(original.replace(
-                declaration,
-                "unsigned next;\n        next = (a + b) & 255U;",
-            ))
+            valid.write_text(
+                original.replace(
+                    declaration,
+                    "unsigned next;\n        next = (a + b) & 255U;",
+                )
+            )
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/uninitialized-ast-v1", str(valid)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/uninitialized-ast-v1",
+                    str(valid),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             parsed = json.loads(normalized.stdout)
-            node = next(n for n in parsed["nodes"] if
-                        n["kind"] == "variable-declaration" and
-                        n.get("name") == "next")
+            node = next(
+                n
+                for n in parsed["nodes"]
+                if n["kind"] == "variable-declaration"
+                and n.get("name") == "next"
+            )
             for label, updates in {
                 "wrong-type": {"type": "i32"},
                 "extra-metadata": {"operation": "="},
-                "past-name-end": {"span": {
-                    **node["span"], "end": {
-                        **node["span"]["end"],
-                        "byte": node["span"]["end"]["byte"] + 1,
-                        "column": node["span"]["end"]["column"] + 1,
-                    },
-                }},
+                "past-name-end": {
+                    "span": {
+                        **node["span"],
+                        "end": {
+                            **node["span"]["end"],
+                            "byte": node["span"]["end"]["byte"] + 1,
+                            "column": node["span"]["end"]["column"] + 1,
+                        },
+                    }
+                },
             }.items():
                 forged = json.loads(normalized.stdout)
                 forged["nodes"][node["id"] - 1].update(updates)
                 guest = Path(scratch) / f"uninitialized-forged-{label}.malbolge"
                 result = subprocess.run(
-                    [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                     "--capsule", "--output", str(guest)],
+                    [
+                        str(ADAPTER),
+                        "--layout-backend",
+                        str(LAYOUT),
+                        "--capsule",
+                        "--output",
+                        str(guest),
+                    ],
                     input=json.dumps(forged).encode(),
-                    capture_output=True, check=False, timeout=30,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertNotEqual(result.returncode, 0, label)
                 self.assertFalse(guest.exists(), label)
@@ -2675,25 +3146,38 @@ class CompoundCPipelineTests(unittest.TestCase):
             _written = source.write_text(else_if_masked_fibonacci_source())
             guest = Path(scratch) / "fibonacci-else-if.malbolge"
             command = [
-                sys.executable, "-B", str(DRIVER), "--repository-tools",
-                "--source-id", "tests/fibonacci-else-if-v1", "--capsule",
-                "--output", str(guest), str(source),
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--source-id",
+                "tests/fibonacci-else-if-v1",
+                "--capsule",
+                "--output",
+                str(guest),
+                str(source),
             ]
             compiled = subprocess.run(
-                command, capture_output=True, check=False, timeout=180,
+                command,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
                 self.assertRegex(
-                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
+                    executed.stderr,
+                    rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                 )
 
     def test_else_if_chain_refuses_unproved_source_and_forged_ast(self) -> None:
@@ -2723,8 +3207,11 @@ class CompoundCPipelineTests(unittest.TestCase):
             "excessive-chain-depth": source_text.replace(
                 "} else {\n"
                 + "            putchar((int)((next & 31U) ^ 0x1AU));",
-                ("} else if ((next & 4U) != 0U) {\n"
-                 + "            putchar((int)((next ^ 0x1AU) & 31U));\n") * 4
+                (
+                    "} else if ((next & 4U) != 0U) {\n"
+                    + "            putchar((int)((next ^ 0x1AU) & 31U));\n"
+                )
+                * 4
                 + "        } else {\n"
                 + "            putchar((int)((next & 31U) ^ 0x1AU));",
             ),
@@ -2736,22 +3223,44 @@ class CompoundCPipelineTests(unittest.TestCase):
                     _written = source.write_text(variant)
                     guest = Path(scratch) / f"{label}.malbolge"
                     rejected = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/else-if-{label}-v1", "--capsule",
-                         "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/else-if-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
-                    self.assertIn(b"normalized frontend rejected: Unsupported", rejected.stderr)
+                    self.assertIn(
+                        b"normalized frontend rejected: Unsupported",
+                        rejected.stderr,
+                    )
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "else-if-ast.c"
             _written = source.write_text(source_text)
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/else-if-ast-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/else-if-ast-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             parsed = cast("dict[str, object]", json.loads(normalized.stdout))
@@ -2766,24 +3275,41 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("wrong-parent", {"parent": outer["parent"]}),
                 ("unexpected-metadata", {"operation": "="}),
                 ("wrong-kind", {"kind": "while-statement"}),
-                ("truncated-else-if", {"span": {
-                    **nested_span, "end": {
-                        **nested_span["end"], "byte": altered_end,
+                (
+                    "truncated-else-if",
+                    {
+                        "span": {
+                            **nested_span,
+                            "end": {
+                                **nested_span["end"],
+                                "byte": altered_end,
+                            },
+                        }
                     },
-                }}),
+                ),
             ):
                 with self.subTest(label=label):
                     altered = cast(
                         "dict[str, list[dict[str, object]]]",
                         json.loads(normalized.stdout),
                     )
-                    altered["nodes"][cast("int", nested["id"]) - 1].update(mutation)
+                    altered["nodes"][cast("int", nested["id"]) - 1].update(
+                        mutation
+                    )
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     result = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(altered).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(result.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -2796,7 +3322,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         oracle = bytearray()
         for _ in range(12):
             following = (previous + current) % 256
-            oracle.append((following if following % 2 == 0 else following ^ 26) & 31)
+            oracle.append(
+                (following if following % 2 == 0 else following ^ 26) & 31
+            )
             previous, current = current, following
         expected = bytes(oracle)
         self.assertEqual(expected, bytes.fromhex("02191f08170f020d03101303"))
@@ -2814,24 +3342,44 @@ class CompoundCPipelineTests(unittest.TestCase):
                     )
                     guest = Path(scratch) / f"wide-{name}.malbolge"
                     compiled = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/fibonacci-{name}-v1", "--capsule",
-                         "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=180,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/fibonacci-{name}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                            input=supplied, capture_output=True, check=False,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertRegex(
-                            executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
+                            executed.stderr,
+                            rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
     def test_stored_unsigned_c_values_reach_real_fibonacci_guest(self) -> None:
@@ -2845,7 +3393,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             selected = following if following % 2 == 0 else following ^ 26
             expected.append(selected & 31)
             previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         cases = {
             "wide-read": (
                 "unsigned wide = a + b + 65536U;\n"
@@ -2876,27 +3426,49 @@ class CompoundCPipelineTests(unittest.TestCase):
                     )
                     guest = Path(scratch) / f"stored-{label}.malbolge"
                     compiled = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/stored-{label}-v1", "--capsule",
-                         "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=180,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/stored-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                            input=supplied, capture_output=True, check=False,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, bytes(expected))
                         self.assertRegex(
-                            executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
+                            executed.stderr,
+                            rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
-    def test_stored_unsigned_c_values_refuse_invalid_source_and_ast(self) -> None:
+    def test_stored_unsigned_c_values_refuse_invalid_source_and_ast(
+        self,
+    ) -> None:
         """Unproved source types, arithmetic and output ranges remain closed."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -2906,7 +3478,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         cases = {
             "unproved-u64-local": original.replace("65536U", "4294967296UL"),
-            "undefined-wide-divisor": original.replace("wide % 256U", "wide % 0U"),
+            "undefined-wide-divisor": original.replace(
+                "wide % 256U", "wide % 0U"
+            ),
             "out-of-range-guest-output": original.replace(
                 "putchar((int)(next & 31U));", "putchar((int)wide);"
             ),
@@ -2918,27 +3492,47 @@ class CompoundCPipelineTests(unittest.TestCase):
                     _written = source.write_text(variant)
                     guest = Path(scratch) / f"invalid-stored-{label}.malbolge"
                     rejected = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/invalid-stored-{label}-v1", "--capsule",
-                         "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/invalid-stored-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, rejected.stderr)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "stored-ast.c"
             _written = source.write_text(original)
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/stored-wide-ast-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/stored-wide-ast-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             parsed = cast("dict[str, object]", json.loads(normalized.stdout))
             nodes = cast("list[dict[str, object]]", parsed["nodes"])
             wide = next(
-                node for node in nodes
+                node
+                for node in nodes
                 if node["kind"] == "integer-literal"
                 and node.get("literal") == "65536"
             )
@@ -2956,15 +3550,25 @@ class CompoundCPipelineTests(unittest.TestCase):
                     forged["nodes"][cast("int", wide["id"]) - 1].update(change)
                     guest = Path(scratch) / f"forged-stored-{label}.malbolge"
                     rejected = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
 
-    def test_wide_unsigned_c_literals_refuse_invalid_source_and_ast(self) -> None:
+    def test_wide_unsigned_c_literals_refuse_invalid_source_and_ast(
+        self,
+    ) -> None:
         """Unproved widths, malformed leaves and guest outputs fail closed."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -2985,34 +3589,56 @@ class CompoundCPipelineTests(unittest.TestCase):
                     _written = source.write_text(variant)
                     guest = Path(scratch) / f"invalid-{name}.malbolge"
                     rejected = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/invalid-wide-{name}-v1", "--capsule",
-                         "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/invalid-wide-{name}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, rejected.stderr)
                     self.assertFalse(guest.exists())
             source = Path(scratch) / "wide-ast.c"
             _written = source.write_text(original)
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/wide-unsigned-ast-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/wide-unsigned-ast-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             parsed = cast("dict[str, object]", json.loads(normalized.stdout))
             nodes = cast("list[dict[str, object]]", parsed["nodes"])
             wide = next(
-                node for node in nodes
+                node
+                for node in nodes
                 if node["kind"] == "integer-literal"
                 and node.get("literal") == "65536"
             )
             for label, change in (
                 ("mismatched-value", {"constant_integer": "65537"}),
-                ("out-of-range", {"literal": "4294967296",
-                                  "constant_integer": "4294967296"}),
+                (
+                    "out-of-range",
+                    {"literal": "4294967296", "constant_integer": "4294967296"},
+                ),
                 ("wrong-width", {"type": "u64"}),
                 ("wrong-parent", {"parent": cast("int", wide["parent"]) + 1}),
                 ("unexpected-effect", {"operation": "+"}),
@@ -3025,10 +3651,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     forged["nodes"][cast("int", wide["id"]) - 1].update(change)
                     guest = Path(scratch) / f"forged-wide-{label}.malbolge"
                     rejected = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -3049,16 +3683,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             selected = following if following % 2 == 0 else following ^ 0x1A
             expected.append(selected & 31)
             previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         # The two high-bit masks are deliberately distinct. For either
         # branch, masking five low bits after XOR must remove the mutation.
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for seed in (0x20, 0x40):
                 with self.subTest(seed=seed):
                     for value in (0, 1, 2, 31, 32, 63, 255):
-                        self.assertEqual(
-                            ((value ^ seed) & 31), value & 31
-                        )
+                        self.assertEqual(((value ^ seed) & 31), value & 31)
                     changed = original.replace(
                         even,
                         f"putchar((int)((next ^ 0x{seed:02X}U) & 31U));",
@@ -3102,14 +3736,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                             capture_output=True,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertRegex(
                             executed.stderr,
                             rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
-    def test_postfix_for_induction_preserves_complete_c_guest_stream(self) -> None:
+    def test_postfix_for_induction_preserves_complete_c_guest_stream(
+        self,
+    ) -> None:
         """A discarded i++ controls twelve actual source-proven byte effects."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -3123,7 +3761,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             selected = following if following % 2 == 0 else following ^ 0x1A
             oracle.append(selected & 31)
             previous, current = current, following
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-postfix.c"
             source.write_text(changed)
@@ -3155,8 +3795,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, oracle)
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
-            for label, variant in (("decrement", changed.replace("i++", "i--")),):
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
+            for label, variant in (
+                ("decrement", changed.replace("i++", "i--")),
+            ):
                 rejected = Path(scratch) / f"rejected-{label}.c"
                 rejected.write_text(variant)
                 rejected_guest = Path(scratch) / f"rejected-{label}.malbolge"
@@ -3170,7 +3814,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertIn(b"Unsupported", attempt.stderr, label)
                 self.assertFalse(rejected_guest.exists(), label)
 
-    def test_compound_for_induction_emits_complete_masked_fibonacci(self) -> None:
+    def test_compound_for_induction_emits_complete_masked_fibonacci(
+        self,
+    ) -> None:
         """A proven i += 1U controls twelve real guest output effects."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -3184,7 +3830,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             selected = following if following % 2 == 0 else following ^ 0x1A
             oracle.append(selected & 31)
             previous, current = current, following
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-compound.c"
             source.write_text(changed)
@@ -3216,7 +3864,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, oracle)
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             for label, variant in (
                 ("two-step", changed.replace("i += 1U", "i += 2U")),
                 ("subtraction", changed.replace("i += 1U", "i -= 1U")),
@@ -3234,7 +3884,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(attempt.returncode, 0, label)
                 self.assertFalse(refused.exists(), label)
 
-    def test_source_local_boolean_for_guard_replays_complete_c_guest(self) -> None:
+    def test_source_local_boolean_for_guard_replays_complete_c_guest(
+        self,
+    ) -> None:
         """A second checked for guard stops an otherwise overlong C loop."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -3249,8 +3901,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         outputs = bytearray()
         while i < limit and a < 9:
             next_value = (a + b) & 255
-            outputs.append((next_value if next_value % 2 == 0
-                            else next_value ^ 26) & 31)
+            outputs.append(
+                (next_value if next_value % 2 == 0 else next_value ^ 26) & 31
+            )
             if i == 2:
                 stride = 2
             a, b = b, next_value
@@ -3263,9 +3916,15 @@ class CompoundCPipelineTests(unittest.TestCase):
             scratch_path = Path(scratch)
             guest = scratch_path / "guarded-fibonacci.malbolge"
             command = [
-                sys.executable, "-B", str(DRIVER), "--repository-tools",
-                "--source-id", "tests/source-local-boolean-for-guard-v1",
-                "--capsule", "--output", str(guest),
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--source-id",
+                "tests/source-local-boolean-for-guard-v1",
+                "--capsule",
+                "--output",
+                str(guest),
                 str(LOCAL_GUARDED_FOR_FIBONACCI),
             ]
             compiled = subprocess.run(
@@ -3276,7 +3935,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             for supplied in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, check=False, capture_output=True,
+                    input=supplied,
+                    check=False,
+                    capture_output=True,
                     timeout=12,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
@@ -3284,52 +3945,78 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:97\n")
             for label, changed in (
                 ("logical-or", source_text.replace("&&", "||", 1)),
-                ("swapped-guards", source_text.replace(
-                    "i < limit && a < 9U", "a < 9U && i < limit")),
-                ("effectful-guard", source_text.replace(
-                    "a < 9U", "a++ < 9U")),
-                ("input-guard", source_text.replace(
-                    "a < 9U", "getchar() != -1")),
-                ("comma-guard", source_text.replace(
-                    "a < 9U", "(a < 9U, b < 13U)")),
+                (
+                    "swapped-guards",
+                    source_text.replace(
+                        "i < limit && a < 9U", "a < 9U && i < limit"
+                    ),
+                ),
+                ("effectful-guard", source_text.replace("a < 9U", "a++ < 9U")),
+                (
+                    "input-guard",
+                    source_text.replace("a < 9U", "getchar() != -1"),
+                ),
+                (
+                    "comma-guard",
+                    source_text.replace("a < 9U", "(a < 9U, b < 13U)"),
+                ),
             ):
                 changed_source = scratch_path / f"invalid-{label}.c"
                 changed_source.write_text(changed)
                 refused = scratch_path / f"invalid-{label}.malbolge"
                 result = subprocess.run(
                     [*command[:-2], str(refused), str(changed_source)],
-                    check=False, capture_output=True, timeout=12,
+                    check=False,
+                    capture_output=True,
+                    timeout=12,
                 )
                 self.assertNotEqual(result.returncode, 0, label)
                 self.assertIn(b"Unsupported", result.stderr, label)
                 self.assertFalse(refused.exists(), label)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/source-local-boolean-guard-ast-v1",
-                 str(LOCAL_GUARDED_FOR_FIBONACCI)],
-                check=False, capture_output=True, timeout=12,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/source-local-boolean-guard-ast-v1",
+                    str(LOCAL_GUARDED_FOR_FIBONACCI),
+                ],
+                check=False,
+                capture_output=True,
+                timeout=12,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             document = cast("dict[str, object]", json.loads(frontend.stdout))
             nodes = cast("list[dict[str, object]]", document["nodes"])
             loop = next(n for n in nodes if n["kind"] == "for-statement")
             guard = next(
-                n for n in nodes if n["parent"] == loop["id"]
-                and n.get("operation") == "&&"
+                n
+                for n in nodes
+                if n["parent"] == loop["id"] and n.get("operation") == "&&"
             )
             subguards = [
-                n for n in nodes if n["parent"] == guard["id"]
+                n
+                for n in nodes
+                if n["parent"] == guard["id"]
                 and n["kind"] == "binary-expression"
             ]
             self.assertEqual(len(subguards), 2)
             right = subguards[1]
             for label in (
-                "wrong-operator", "guard-type", "guard-end",
-                "right-parent", "right-gap", "right-operator",
+                "wrong-operator",
+                "guard-type",
+                "guard-end",
+                "right-parent",
+                "right-gap",
+                "right-operator",
             ):
-                forged = cast("dict[str, list[dict[str, object]]]",
-                              json.loads(frontend.stdout))
+                forged = cast(
+                    "dict[str, list[dict[str, object]]]",
+                    json.loads(frontend.stdout),
+                )
                 copied_guard = forged["nodes"][cast("int", guard["id"]) - 1]
                 copied_right = forged["nodes"][cast("int", right["id"]) - 1]
                 if label == "wrong-operator":
@@ -3352,10 +4039,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     copied_right["operation"] = "/"
                 refused = scratch_path / f"forged-{label}.malbolge"
                 result = subprocess.run(
-                    [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                     "--output", str(refused), "--capsule"],
+                    [
+                        str(ADAPTER),
+                        "--layout-backend",
+                        str(LAYOUT),
+                        "--output",
+                        str(refused),
+                        "--capsule",
+                    ],
                     input=json.dumps(forged).encode(),
-                    check=False, capture_output=True, timeout=12,
+                    check=False,
+                    capture_output=True,
+                    timeout=12,
                 )
                 self.assertNotEqual(result.returncode, 0, label)
                 self.assertIn(b"Unsupported", result.stderr, label)
@@ -3378,8 +4073,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         expected = bytearray()
         while limit > i and b < 20:
             following = (a + b) & 255
-            expected.append((following if following % 2 == 0
-                             else following ^ 26) & 31)
+            expected.append(
+                (following if following % 2 == 0 else following ^ 26) & 31
+            )
             if i == 2:
                 stride = 2
             a, b = b, following
@@ -3391,53 +4087,82 @@ class CompoundCPipelineTests(unittest.TestCase):
             directory = Path(scratch)
             guest = directory / "reversed-guard.malbolge"
             command = [
-                sys.executable, "-B", str(DRIVER), "--repository-tools",
-                "--source-id", "tests/reversed-for-guard-fibonacci-v1",
-                "--capsule", "--output", str(guest), str(source),
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--source-id",
+                "tests/reversed-for-guard-fibonacci-v1",
+                "--capsule",
+                "--output",
+                str(guest),
+                str(source),
             ]
             compiled = subprocess.run(
-                command, check=False, capture_output=True, timeout=180,
+                command,
+                check=False,
+                capture_output=True,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=12,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:97\n")
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/reversed-guard-forged-v1", str(source)],
-                capture_output=True, check=False, timeout=12,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/reversed-guard-forged-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=12,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast("list[dict[str, object]]",
-                         json.loads(frontend.stdout)["nodes"])
+            nodes = cast(
+                "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+            )
             condition = next(
-                n for n in nodes if n.get("operation") == ">"
+                n
+                for n in nodes
+                if n.get("operation") == ">"
                 and n["kind"] == "binary-expression"
             )
             first = next(n for n in nodes if n["parent"] == condition["id"])
             last = [n for n in nodes if n["parent"] == condition["id"]][-1]
-            right_ref = next(
-                n for n in nodes if n["parent"] == last["id"]
-            )
+            right_ref = next(n for n in nodes if n["parent"] == last["id"])
             wrong_symbol = next(
-                n["reference"] for n in nodes
+                n["reference"]
+                for n in nodes
                 if n["kind"] == "declaration-reference-expression"
                 and str(n.get("reference", "")).startswith("b@")
             )
             for label in (
-                "wrong-operator", "wrong-counter", "left-operator",
-                "left-gap", "right-gap", "comparison-end",
+                "wrong-operator",
+                "wrong-counter",
+                "left-operator",
+                "left-gap",
+                "right-gap",
+                "comparison-end",
             ):
-                forged = cast("dict[str, list[dict[str, object]]]",
-                              json.loads(frontend.stdout))
+                forged = cast(
+                    "dict[str, list[dict[str, object]]]",
+                    json.loads(frontend.stdout),
+                )
                 records = forged["nodes"]
                 comparison = records[cast("int", condition["id"]) - 1]
                 left = records[cast("int", first["id"]) - 1]
@@ -3460,30 +4185,45 @@ class CompoundCPipelineTests(unittest.TestCase):
                     span["end"]["column"] += 1
                 refused_guest = directory / f"forged-{label}.malbolge"
                 refused = subprocess.run(
-                    [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                     "--output", str(refused_guest), "--capsule"],
+                    [
+                        str(ADAPTER),
+                        "--layout-backend",
+                        str(LAYOUT),
+                        "--output",
+                        str(refused_guest),
+                        "--capsule",
+                    ],
                     input=json.dumps(forged).encode(),
-                    capture_output=True, check=False, timeout=12,
+                    capture_output=True,
+                    check=False,
+                    timeout=12,
                 )
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertIn(b"Unsupported", refused.stderr, label)
                 self.assertFalse(refused_guest.exists(), label)
             for label, mutated in (
-                ("reversed-direction", original.replace(
-                    "limit > i", "limit < i")),
-                ("effectful-bound", original.replace(
-                    "limit > i", "limit++ > i")),
-                ("effectful-guard", original.replace(
-                    "b < 20U", "b++ < 20U")),
-                ("wrong-induction", original.replace(
-                    "limit > i", "limit > (i + 1U)")),
+                (
+                    "reversed-direction",
+                    original.replace("limit > i", "limit < i"),
+                ),
+                (
+                    "effectful-bound",
+                    original.replace("limit > i", "limit++ > i"),
+                ),
+                ("effectful-guard", original.replace("b < 20U", "b++ < 20U")),
+                (
+                    "wrong-induction",
+                    original.replace("limit > i", "limit > (i + 1U)"),
+                ),
             ):
                 changed = directory / f"invalid-{label}.c"
                 changed.write_text(mutated)
                 denied = directory / f"invalid-{label}.malbolge"
                 refused = subprocess.run(
                     [*command[:-2], str(denied), str(changed)],
-                    capture_output=True, check=False, timeout=16,
+                    capture_output=True,
+                    check=False,
+                    timeout=16,
                 )
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertIn(b"Unsupported", refused.stderr, label)
@@ -3506,8 +4246,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         expected = bytearray()
         while limit > i or b < 20:
             following = (a + b) & 255
-            expected.append((following if following % 2 == 0
-                             else following ^ 26) & 31)
+            expected.append(
+                (following if following % 2 == 0 else following ^ 26) & 31
+            )
             if i == 2:
                 stride = 2
             a, b = b, following
@@ -3520,35 +4261,45 @@ class CompoundCPipelineTests(unittest.TestCase):
             directory = Path(scratch)
             guest = directory / "disjunctive-guard.malbolge"
             command = [
-                sys.executable, "-B", str(DRIVER), "--repository-tools",
-                "--source-id", "tests/disjunctive-for-guard-v1",
-                "--capsule", "--output", str(guest), str(source),
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--source-id",
+                "tests/disjunctive-for-guard-v1",
+                "--capsule",
+                "--output",
+                str(guest),
+                str(source),
             ]
             compiled = subprocess.run(
-                command, check=False, capture_output=True, timeout=210,
+                command,
+                check=False,
+                capture_output=True,
+                timeout=210,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=12,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:97\n")
             for label, mutated in (
-                ("effectful-guard", original.replace(
-                    "b < 20U", "b++ < 20U")),
-                ("input-guard", original.replace(
-                    "b < 20U", "getchar() != -1")),
-                ("always-true", original.replace(
-                    "b < 20U", "b < 255U")),
-                ("bad-separator", original.replace(
-                    "i || b", "i  || b")),
-                ("wrong-induction", original.replace(
-                    "limit > i", "limit > (i + 1U)")),
+                ("effectful-guard", original.replace("b < 20U", "b++ < 20U")),
+                ("input-guard", original.replace("b < 20U", "getchar() != -1")),
+                ("always-true", original.replace("b < 20U", "b < 255U")),
+                ("bad-separator", original.replace("i || b", "i  || b")),
+                (
+                    "wrong-induction",
+                    original.replace("limit > i", "limit > (i + 1U)"),
+                ),
             ):
                 with self.subTest(source=label):
                     changed = directory / f"bad-{label}.c"
@@ -3556,36 +4307,60 @@ class CompoundCPipelineTests(unittest.TestCase):
                     denied = directory / f"bad-{label}.malbolge"
                     refused = subprocess.run(
                         [*command[:-2], str(denied), str(changed)],
-                        capture_output=True, check=False, timeout=20,
+                        capture_output=True,
+                        check=False,
+                        timeout=20,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(denied.exists(), label)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/disjunctive-guard-ast-v1", str(source)],
-                capture_output=True, check=False, timeout=12,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/disjunctive-guard-ast-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=12,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast("list[dict[str, object]]",
-                         json.loads(frontend.stdout)["nodes"])
+            nodes = cast(
+                "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+            )
             loop = next(
                 node for node in nodes if node["kind"] == "for-statement"
             )
-            guard = next(node for node in nodes
-                         if node["parent"] == loop["id"]
-                         and node.get("operation") == "||")
-            right = next(node for node in nodes
-                         if node["parent"] == guard["id"]
-                         and node.get("operation") == "<")
+            guard = next(
+                node
+                for node in nodes
+                if node["parent"] == loop["id"]
+                and node.get("operation") == "||"
+            )
+            right = next(
+                node
+                for node in nodes
+                if node["parent"] == guard["id"]
+                and node.get("operation") == "<"
+            )
             for label in (
-                "unsupported-operator", "guard-type", "guard-end",
-                "right-parent", "right-begin-column", "right-end-column",
+                "unsupported-operator",
+                "guard-type",
+                "guard-end",
+                "right-parent",
+                "right-begin-column",
+                "right-end-column",
                 "right-operator",
             ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, list[dict[str, object]]]",
-                                  json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, list[dict[str, object]]]",
+                        json.loads(frontend.stdout),
+                    )
                     records = forged["nodes"]
                     changed_guard = records[cast("int", guard["id"]) - 1]
                     changed_right = records[cast("int", right["id"]) - 1]
@@ -3594,24 +4369,35 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "guard-type":
                         changed_guard["type"] = "u32"
                     elif label == "guard-end":
-                        cast("dict[str, dict[str, int]]",
-                             changed_guard["span"])["end"]["byte"] += 1
+                        cast(
+                            "dict[str, dict[str, int]]", changed_guard["span"]
+                        )["end"]["byte"] += 1
                     elif label == "right-parent":
                         changed_right["parent"] = loop["id"]
                     elif label == "right-begin-column":
-                        cast("dict[str, dict[str, int]]",
-                             changed_right["span"])["begin"]["column"] += 1
+                        cast(
+                            "dict[str, dict[str, int]]", changed_right["span"]
+                        )["begin"]["column"] += 1
                     elif label == "right-end-column":
-                        cast("dict[str, dict[str, int]]",
-                             changed_right["span"])["end"]["column"] += 1
+                        cast(
+                            "dict[str, dict[str, int]]", changed_right["span"]
+                        )["end"]["column"] += 1
                     else:
                         changed_right["operation"] = "/"
                     refused_path = directory / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(refused_path), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(refused_path),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=20,
+                        capture_output=True,
+                        check=False,
+                        timeout=20,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(refused_path.exists(), label)
@@ -3635,7 +4421,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         while i < limit and a < 40 and b < 20:
             following = (a + b) & 255
             oracle.append(
-                (following & 31) if following % 2 == 0
+                (following & 31)
+                if following % 2 == 0
                 else ((following ^ 26) & 31)
             )
             if i == 2:
@@ -3650,9 +4437,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             scratch_path = Path(scratch)
             guest = scratch_path / "chained-guards.malbolge"
             command = [
-                sys.executable, "-B", str(DRIVER), "--repository-tools",
-                "--source-id", "tests/chained-for-guards-v1",
-                "--capsule", "--output", str(guest), str(source),
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--source-id",
+                "tests/chained-for-guards-v1",
+                "--capsule",
+                "--output",
+                str(guest),
+                str(source),
             ]
             compiled = subprocess.run(
                 command, capture_output=True, check=False, timeout=210
@@ -3662,32 +4456,53 @@ class CompoundCPipelineTests(unittest.TestCase):
             for payload in (b"", bytes((0, 255, 128))):
                 guest_vm = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=payload, capture_output=True, check=False,
+                    input=payload,
+                    capture_output=True,
+                    check=False,
                     timeout=20,
                 )
                 self.assertEqual(guest_vm.returncode, 0, guest_vm.stderr)
                 self.assertEqual(guest_vm.stdout, oracle)
                 self.assertEqual(guest_vm.stderr, b"malbolge-steps-v1:97\n")
             for label, changed in (
-                ("or-in-middle", source_text.replace(
-                    "i < limit && a < 40U", "i < limit || a < 40U")),
-                ("or-at-end", source_text.replace(
-                    "&& b < 20U", "|| b < 20U")),
-                ("wrong-order", source_text.replace(
-                    "i < limit && a < 40U && b < 20U",
-                    "a < 40U && i < limit && b < 20U")),
-                ("too-many", source_text.replace(
-                    "&& b < 20U", "&& b < 20U && a < 255U")),
-                ("effectful-middle", source_text.replace(
-                    "a < 40U", "a++ < 40U")),
-                ("effectful-final", source_text.replace(
-                    "b < 20U", "b++ < 20U")),
-                ("input-final", source_text.replace(
-                    "b < 20U", "getchar() != -1")),
-                ("comma-final", source_text.replace(
-                    "b < 20U", "(b < 20U, a < 40U)")),
-                ("noncanonical-space", source_text.replace(
-                    "i < limit && a", "i < limit  && a")),
+                (
+                    "or-in-middle",
+                    source_text.replace(
+                        "i < limit && a < 40U", "i < limit || a < 40U"
+                    ),
+                ),
+                ("or-at-end", source_text.replace("&& b < 20U", "|| b < 20U")),
+                (
+                    "wrong-order",
+                    source_text.replace(
+                        "i < limit && a < 40U && b < 20U",
+                        "a < 40U && i < limit && b < 20U",
+                    ),
+                ),
+                (
+                    "too-many",
+                    source_text.replace("&& b < 20U", "&& b < 20U && a < 255U"),
+                ),
+                (
+                    "effectful-middle",
+                    source_text.replace("a < 40U", "a++ < 40U"),
+                ),
+                (
+                    "effectful-final",
+                    source_text.replace("b < 20U", "b++ < 20U"),
+                ),
+                (
+                    "input-final",
+                    source_text.replace("b < 20U", "getchar() != -1"),
+                ),
+                (
+                    "comma-final",
+                    source_text.replace("b < 20U", "(b < 20U, a < 40U)"),
+                ),
+                (
+                    "noncanonical-space",
+                    source_text.replace("i < limit && a", "i < limit  && a"),
+                ),
             ):
                 with self.subTest(source=label):
                     changed_path = scratch_path / f"bad-{label}.c"
@@ -3695,41 +4510,63 @@ class CompoundCPipelineTests(unittest.TestCase):
                     refused = scratch_path / f"bad-{label}.malbolge"
                     result = subprocess.run(
                         [*command[:-2], str(refused), str(changed_path)],
-                        capture_output=True, check=False, timeout=20,
+                        capture_output=True,
+                        check=False,
+                        timeout=20,
                     )
                     self.assertNotEqual(result.returncode, 0, result.stderr)
                     self.assertIn(b"Unsupported", result.stderr)
                     self.assertFalse(refused.exists())
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/chained-for-guard-ast-v1", str(source)],
-                capture_output=True, check=False, timeout=20,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/chained-for-guard-ast-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=20,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             document = cast("dict[str, object]", json.loads(frontend.stdout))
             nodes = cast("list[dict[str, object]]", document["nodes"])
             loop = next(n for n in nodes if n["kind"] == "for-statement")
             outer = next(
-                n for n in nodes if n["parent"] == loop["id"]
-                and n.get("operation") == "&&"
+                n
+                for n in nodes
+                if n["parent"] == loop["id"] and n.get("operation") == "&&"
             )
             inner = next(
-                n for n in nodes if n["parent"] == outer["id"]
-                and n.get("operation") == "&&"
+                n
+                for n in nodes
+                if n["parent"] == outer["id"] and n.get("operation") == "&&"
             )
             last = next(
-                n for n in nodes if n["parent"] == outer["id"]
-                and n.get("operation") == "<"
+                n
+                for n in nodes
+                if n["parent"] == outer["id"] and n.get("operation") == "<"
             )
             for label in (
-                "outer-or", "inner-or", "inner-type", "outer-end",
-                "inner-end", "last-parent", "last-begin-column",
-                "last-end-column", "last-operator",
+                "outer-or",
+                "inner-or",
+                "inner-type",
+                "outer-end",
+                "inner-end",
+                "last-parent",
+                "last-begin-column",
+                "last-end-column",
+                "last-operator",
             ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, list[dict[str, object]]]",
-                                  json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, list[dict[str, object]]]",
+                        json.loads(frontend.stdout),
+                    )
                     changed_outer = forged["nodes"][
                         cast("int", outer["id"]) - 1
                     ]
@@ -3744,46 +4581,63 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "inner-type":
                         changed_inner["type"] = "u32"
                     elif label == "outer-end":
-                        span = cast("dict[str, dict[str, int]]",
-                                    changed_outer["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", changed_outer["span"]
+                        )
                         span["end"]["byte"] += 1
                     elif label == "inner-end":
-                        span = cast("dict[str, dict[str, int]]",
-                                    changed_inner["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", changed_inner["span"]
+                        )
                         span["end"]["byte"] += 1
                     elif label == "last-parent":
                         changed_last["parent"] = loop["id"]
                     elif label == "last-begin-column":
-                        span = cast("dict[str, dict[str, int]]",
-                                    changed_last["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", changed_last["span"]
+                        )
                         span["begin"]["column"] += 1
                     elif label == "last-end-column":
-                        span = cast("dict[str, dict[str, int]]",
-                                    changed_last["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", changed_last["span"]
+                        )
                         span["end"]["column"] += 1
                     else:
                         changed_last["operation"] = "/"
                     refused = scratch_path / f"forged-{label}.malbolge"
                     result = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(refused), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(refused),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=20,
+                        capture_output=True,
+                        check=False,
+                        timeout=20,
                     )
                     self.assertNotEqual(result.returncode, 0, label)
                     self.assertIn(b"Unsupported", result.stderr)
                     self.assertFalse(refused.exists())
 
-    def test_strided_for_induction_emits_complete_masked_fibonacci(self) -> None:
+    def test_strided_for_induction_emits_complete_masked_fibonacci(
+        self,
+    ) -> None:
         """A two-step induction controls a twelve-effect C recurrence."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = MASKED_FIBONACCI.read_text()
         self.assertEqual(original.count("i = 0U"), 1)
         self.assertEqual(original.count("++i"), 1)
-        changed = original.replace("i = 0U", "i = 1U").replace(
-            "++i", "i += 2U"
-        ).replace("i < 12U", "i < 25U")
+        changed = (
+            original
+            .replace("i = 0U", "i = 1U")
+            .replace("++i", "i += 2U")
+            .replace("i < 12U", "i < 25U")
+        )
         previous, current = 1, 1
         oracle = bytearray()
         for _ in range(1, 25, 2):
@@ -3791,7 +4645,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             selected = following if following % 2 == 0 else following ^ 0x1A
             oracle.append(selected & 31)
             previous, current = current, following
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-stride-two.c"
             source.write_text(changed)
@@ -3823,7 +4679,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, oracle)
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             for label, variant in (
                 ("zero-step", changed.replace("i += 2U", "i += 0U")),
                 ("decrement", changed.replace("i += 2U", "i -= 2U")),
@@ -3843,7 +4701,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(attempt.returncode, 0, label)
                 self.assertFalse(refused.exists(), label)
 
-    def test_assignment_form_for_induction_full_fibonacci_guest_parity(self) -> None:
+    def test_assignment_form_for_induction_full_fibonacci_guest_parity(
+        self,
+    ) -> None:
         """Ordinary C assignment can advance a bounded, source-checked for."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -3853,12 +4713,17 @@ class CompoundCPipelineTests(unittest.TestCase):
         oracle = bytearray()
         for _ in range(12):
             following = (previous + current) & 255
-            oracle.append((following if following % 2 == 0 else following ^ 26) & 31)
+            oracle.append(
+                (following if following % 2 == 0 else following ^ 26) & 31
+            )
             previous, current = current, following
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         ascending = original.replace("++i", "i = i + 1U")
         descending = (
-            original.replace("i = 0U", "i = 24U")
+            original
+            .replace("i = 0U", "i = 24U")
             .replace("i < 12U", "i > 0U")
             .replace("++i", "i = i - 2U")
         )
@@ -3892,19 +4757,29 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=supplied,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, oracle)
                         self.assertRegex(
-                            executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                            executed.stderr,
+                            rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
-    def test_assignment_form_for_induction_refuses_unproved_source(self) -> None:
+    def test_assignment_form_for_induction_refuses_unproved_source(
+        self,
+    ) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         original = MASKED_FIBONACCI.read_text()
@@ -3914,17 +4789,28 @@ class CompoundCPipelineTests(unittest.TestCase):
             ("large-stride", source_text.replace("i = i + 1U", "i = i + 13U")),
             ("backward", source_text.replace("i = i + 1U", "i = i - 1U")),
             ("foreign-read", source_text.replace("i = i + 1U", "i = b + 1U")),
-            ("different-operator", source_text.replace("i = i + 1U", "i = i * 1U")),
-            ("nested-expression", source_text.replace("i = i + 1U", "i = i + (1U)")),
+            (
+                "different-operator",
+                source_text.replace("i = i + 1U", "i = i * 1U"),
+            ),
+            (
+                "nested-expression",
+                source_text.replace("i = i + 1U", "i = i + (1U)"),
+            ),
             ("unproved-spacing", source_text.replace("i = i + 1U", "i=i+1U")),
-            ("extra-effect", source_text.replace("i = i + 1U", "i = i + 1U, b = 0U")),
+            (
+                "extra-effect",
+                source_text.replace("i = i + 1U", "i = i + 1U, b = 0U"),
+            ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, text in invalid:
                 with self.subTest(case=label):
                     source = Path(scratch) / f"invalid-for-assign-{label}.c"
                     source.write_text(text)
-                    guest = Path(scratch) / f"invalid-for-assign-{label}.malbolge"
+                    guest = (
+                        Path(scratch) / f"invalid-for-assign-{label}.malbolge"
+                    )
                     rejected = subprocess.run(
                         [
                             sys.executable,
@@ -3950,7 +4836,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "for-assignment.c"
-            source.write_text(MASKED_FIBONACCI.read_text().replace("++i", "i = i + 1U"))
+            source.write_text(
+                MASKED_FIBONACCI.read_text().replace("++i", "i = i + 1U")
+            )
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -4009,12 +4897,15 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(case=label):
                     forged = cast(
-                        "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
+                        "dict[str, list[dict[str, object]]]",
+                        json.loads(frontend.stdout),
                     )
                     forged["nodes"][cast("int", node_id) - 1][field] = (
                         replacement
                     )
-                    guest = Path(scratch) / f"forged-for-assign-{label}.malbolge"
+                    guest = (
+                        Path(scratch) / f"forged-for-assign-{label}.malbolge"
+                    )
                     refused = subprocess.run(
                         [
                             str(ADAPTER),
@@ -4048,7 +4939,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             selected = following if following % 2 == 0 else following ^ 0x1A
             expected.append(selected & 31)
             previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, start, guard, step in (
                 ("prefix-up", 0, "<", "++i"),
@@ -4060,9 +4953,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                     text = original.replace(
                         induction,
                         f"unsigned i = {start}U;\n    while (i {guard} "
-                        f"{12 if guard == '<' else 0}U) {{",
+                        f"{12 if guard == "<" else 0}U) {{",
                     ).replace(
-                        "        b = next;", f"        b = next;\n        {step};"
+                        "        b = next;",
+                        f"        b = next;\n        {step};",
                     )
                     source = Path(scratch) / f"while-step-{label}.c"
                     source.write_text(text)
@@ -4088,13 +4982,20 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((0, 255, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=supplied,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertRegex(
                             executed.stderr,
@@ -4133,7 +5034,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             step = next(
                 node
                 for node in parsed["nodes"]
-                if node["kind"] == "unary-expression" and node.get("operation") == "++"
+                if node["kind"] == "unary-expression"
+                and node.get("operation") == "++"
             )
             read = next(
                 node for node in parsed["nodes"] if node["parent"] == step["id"]
@@ -4141,19 +5043,26 @@ class CompoundCPipelineTests(unittest.TestCase):
             foreign = next(
                 node
                 for node in parsed["nodes"]
-                if node["kind"] == "variable-declaration" and node.get("name") == "next"
+                if node["kind"] == "variable-declaration"
+                and node.get("name") == "next"
             )
             for label, target, mutation in (
                 ("wrong-parent", step, {"parent": 2}),
                 ("wrong-operator", step, {"operation": "~"}),
                 ("extra-metadata", step, {"name": "not-a-write"}),
-                ("wrong-destination", read, {"reference": foreign["reference"]}),
+                (
+                    "wrong-destination",
+                    read,
+                    {"reference": foreign["reference"]},
+                ),
                 ("forged-prefix", read, {"span": step["span"]}),
             ):
                 with self.subTest(case=label):
                     changed = json.loads(normalized.stdout)
                     changed["nodes"][target["id"] - 1].update(mutation)
-                    guest = Path(scratch) / f"while-step-forged-{label}.malbolge"
+                    guest = (
+                        Path(scratch) / f"while-step-forged-{label}.malbolge"
+                    )
                     refused = subprocess.run(
                         [
                             str(ADAPTER),
@@ -4224,27 +5133,48 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, expression in expressions.items():
                 with self.subTest(case=label):
                     source = Path(scratch) / f"boolean-{label}.c"
-                    source.write_text(original.replace(
-                        condition,
-                        f"unsigned even = {expression};\n        if (even) {{",
-                    ))
+                    source.write_text(
+                        original.replace(
+                            condition,
+                            f"unsigned even = {expression};\n        if (even) {{",
+                        )
+                    )
                     guest = source.with_suffix(".malbolge")
                     compiled = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/boolean-{label}-fibonacci-v1", "--capsule",
-                         "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=120,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/boolean-{label}-fibonacci-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=120,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                            input=supplied, capture_output=True, check=False,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, oracle)
                         self.assertRegex(
                             executed.stderr,
@@ -4257,17 +5187,29 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "impure-call": "((putchar(70) & 1) == 0)",
             }.items():
                 source = Path(scratch) / f"invalid-boolean-{label}.c"
-                source.write_text(original.replace(
-                    condition,
-                    f"unsigned even = {expression};\n        if (even) {{",
-                ))
+                source.write_text(
+                    original.replace(
+                        condition,
+                        f"unsigned even = {expression};\n        if (even) {{",
+                    )
+                )
                 guest = source.with_suffix(".malbolge")
                 refused = subprocess.run(
-                    [sys.executable, "-B", str(DRIVER),
-                     "--repository-tools", "--source-id",
-                     f"tests/invalid-boolean-{label}-v1", "--capsule",
-                     "--output", str(guest), str(source)],
-                    capture_output=True, check=False, timeout=45,
+                    [
+                        sys.executable,
+                        "-B",
+                        str(DRIVER),
+                        "--repository-tools",
+                        "--source-id",
+                        f"tests/invalid-boolean-{label}-v1",
+                        "--capsule",
+                        "--output",
+                        str(guest),
+                        str(source),
+                    ],
+                    capture_output=True,
+                    check=False,
+                    timeout=45,
                 )
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertIn(b"Unsupported", refused.stderr, label)
@@ -4286,31 +5228,44 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "boolean-ast.c"
             source.write_text(source_text)
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/boolean-forged-ast-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/boolean-forged-ast-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             parsed = json.loads(normalized.stdout)
             nodes = parsed["nodes"]
             boolean = next(
-                node for node in nodes
+                node
+                for node in nodes
                 if node["kind"] == "variable-declaration"
                 and node.get("name") == "even"
             )
             cast = next(
-                node for node in nodes
+                node
+                for node in nodes
                 if node["parent"] == boolean["id"]
                 and node["kind"] == "cast-expression"
             )
             group = next(
-                node for node in nodes
+                node
+                for node in nodes
                 if node["parent"] == cast["id"]
                 and node["kind"] == "parenthesized-expression"
             )
             comparison = next(
-                node for node in nodes
+                node
+                for node in nodes
                 if node["parent"] == group["id"]
                 and node["kind"] == "binary-expression"
             )
@@ -4321,14 +5276,20 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("unsupported-predicate", comparison, {"operation": "&"}),
                 ("wrong-parent", comparison, {"parent": boolean["id"]}),
                 ("extra-metadata", cast, {"name": "forged"}),
-                ("cast-span", cast, {"span": {
-                    **cast["span"],
-                    "end": {
-                        **cast["span"]["end"],
-                        "byte": cast["span"]["end"]["byte"] + 1,
-                        "column": cast["span"]["end"]["column"] + 1,
+                (
+                    "cast-span",
+                    cast,
+                    {
+                        "span": {
+                            **cast["span"],
+                            "end": {
+                                **cast["span"]["end"],
+                                "byte": cast["span"]["end"]["byte"] + 1,
+                                "column": cast["span"]["end"]["column"] + 1,
+                            },
+                        }
                     },
-                }}),
+                ),
             )
             for label, target, update in cases:
                 with self.subTest(case=label):
@@ -4336,10 +5297,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     changed["nodes"][target["id"] - 1].update(update)
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     rejected = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(changed).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertIn(b"Unsupported", rejected.stderr, label)
@@ -4358,7 +5327,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             selected = following if following % 2 == 0 else following ^ 0x1A
             expected.append(selected & 31)
             previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, transfer in (
                 ("xor", "b ^= b ^ next;"),
@@ -4390,13 +5361,20 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=supplied,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertRegex(
                             executed.stderr,
@@ -4417,10 +5395,13 @@ class CompoundCPipelineTests(unittest.TestCase):
         oracle = bytearray()
         for _ in range(12):
             following = (previous + current) & 255
-            oracle.append((following if following % 2 == 0 else
-                           following ^ 0x1A) & 31)
+            oracle.append(
+                (following if following % 2 == 0 else following ^ 0x1A) & 31
+            )
             previous, current = current, (current | following) & following
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
 
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-bitwise-compound.c"
@@ -4428,58 +5409,92 @@ class CompoundCPipelineTests(unittest.TestCase):
             guest = Path(scratch) / "fibonacci-bitwise-compound.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER), "--repository-tools",
-                    "--source-id", "tests/bitwise-compound-fibonacci-v1",
-                    "--capsule", "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/bitwise-compound-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False, timeout=30,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, oracle)
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
             for label, altered in (
-                ("split-token", source_text.replace("b |= next;", "b | = next;")),
-                ("zero-divisor", source_text.replace(
-                    "b &= next;", "b &= (next / 0U);"
-                )),
-                ("signed-cast", source_text.replace(
-                    "b &= next;", "b &= (int)next;"
-                )),
+                (
+                    "split-token",
+                    source_text.replace("b |= next;", "b | = next;"),
+                ),
+                (
+                    "zero-divisor",
+                    source_text.replace("b &= next;", "b &= (next / 0U);"),
+                ),
+                (
+                    "signed-cast",
+                    source_text.replace("b &= next;", "b &= (int)next;"),
+                ),
             ):
                 invalid = Path(scratch) / f"{label}.c"
                 invalid.write_text(altered)
                 rejected = Path(scratch) / f"{label}.malbolge"
                 refused = subprocess.run(
                     [
-                        sys.executable, "-B", str(DRIVER), "--repository-tools",
-                        "--source-id", f"tests/bitwise-{label}-invalid-v1",
-                        "--capsule", "--output", str(rejected), str(invalid),
+                        sys.executable,
+                        "-B",
+                        str(DRIVER),
+                        "--repository-tools",
+                        "--source-id",
+                        f"tests/bitwise-{label}-invalid-v1",
+                        "--capsule",
+                        "--output",
+                        str(rejected),
+                        str(invalid),
                     ],
-                    capture_output=True, check=False, timeout=45,
+                    capture_output=True,
+                    check=False,
+                    timeout=45,
                 )
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertFalse(rejected.exists(), label)
 
             normalized = subprocess.run(
                 [
-                    str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                    "--resource-dir", str(RESOURCE), "--source-id",
-                    "tests/bitwise-ast-v1", str(source),
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/bitwise-ast-v1",
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=30,
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             parsed = json.loads(normalized.stdout)
             target = next(
-                node for node in parsed["nodes"]
+                node
+                for node in parsed["nodes"]
                 if node["kind"] == "compound-assignment-expression"
                 and node.get("operation") == "&="
             )
@@ -4493,11 +5508,17 @@ class CompoundCPipelineTests(unittest.TestCase):
                 rejected = Path(scratch) / f"{label}.malbolge"
                 refused = subprocess.run(
                     [
-                        str(ADAPTER), "--layout-backend", str(LAYOUT),
-                        "--output", str(rejected), "--capsule",
+                        str(ADAPTER),
+                        "--layout-backend",
+                        str(LAYOUT),
+                        "--output",
+                        str(rejected),
+                        "--capsule",
                     ],
                     input=json.dumps(changed).encode(),
-                    capture_output=True, check=False, timeout=30,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertIn(b"Unsupported", refused.stderr, label)
@@ -4523,68 +5544,109 @@ class CompoundCPipelineTests(unittest.TestCase):
         oracle = bytearray()
         for _ in range(12):
             following = (previous + current) & 255
-            oracle.append((following if following % 2 == 0 else
-                           following ^ 0x1A) & 31)
+            oracle.append(
+                (following if following % 2 == 0 else following ^ 0x1A) & 31
+            )
             wide = (following + 65536) % 256
             wide = (wide << 1) & 0xFFFFFFFF
             wide >>= 1
             previous, current = current, ((current * 0) + wide) // 1
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-wide-compound.c"
             source.write_text(source_text)
             guest = Path(scratch) / "fibonacci-wide-compound.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER), "--repository-tools",
-                    "--source-id", "tests/wide-compound-fibonacci-v1",
-                    "--capsule", "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/wide-compound-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False, timeout=30,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, oracle)
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
             for label, altered in (
-                ("shift32", source_text.replace("wide <<= 1U;", "wide <<= 32U;")),
+                (
+                    "shift32",
+                    source_text.replace("wide <<= 1U;", "wide <<= 32U;"),
+                ),
                 ("divzero", source_text.replace("b /= 1U;", "b /= 0U;")),
-                ("modzero", source_text.replace("wide %= 256U;", "wide %= 0U;")),
-                ("split-shift", source_text.replace("wide <<= 1U;", "wide << = 1U;")),
+                (
+                    "modzero",
+                    source_text.replace("wide %= 256U;", "wide %= 0U;"),
+                ),
+                (
+                    "split-shift",
+                    source_text.replace("wide <<= 1U;", "wide << = 1U;"),
+                ),
             ):
                 invalid = Path(scratch) / f"{label}.c"
                 invalid.write_text(altered)
                 rejected = Path(scratch) / f"{label}.malbolge"
                 refused = subprocess.run(
                     [
-                        sys.executable, "-B", str(DRIVER), "--repository-tools",
-                        "--source-id", f"tests/wide-{label}-invalid-v1",
-                        "--capsule", "--output", str(rejected), str(invalid),
+                        sys.executable,
+                        "-B",
+                        str(DRIVER),
+                        "--repository-tools",
+                        "--source-id",
+                        f"tests/wide-{label}-invalid-v1",
+                        "--capsule",
+                        "--output",
+                        str(rejected),
+                        str(invalid),
                     ],
-                    capture_output=True, check=False, timeout=45,
+                    capture_output=True,
+                    check=False,
+                    timeout=45,
                 )
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertFalse(rejected.exists(), label)
 
             normalized = subprocess.run(
                 [
-                    str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                    "--resource-dir", str(RESOURCE), "--source-id",
-                    "tests/wide-compound-ast-v1", str(source),
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/wide-compound-ast-v1",
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=30,
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             parsed = json.loads(normalized.stdout)
             shift = next(
-                node for node in parsed["nodes"]
+                node
+                for node in parsed["nodes"]
                 if node["kind"] == "compound-assignment-expression"
                 and node.get("operation") == "<<="
             )
@@ -4598,11 +5660,17 @@ class CompoundCPipelineTests(unittest.TestCase):
                 rejected = Path(scratch) / f"{label}.malbolge"
                 refused = subprocess.run(
                     [
-                        str(ADAPTER), "--layout-backend", str(LAYOUT),
-                        "--output", str(rejected), "--capsule",
+                        str(ADAPTER),
+                        "--layout-backend",
+                        str(LAYOUT),
+                        "--output",
+                        str(rejected),
+                        "--capsule",
                     ],
                     input=json.dumps(changed).encode(),
-                    capture_output=True, check=False, timeout=30,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertIn(b"Unsupported", refused.stderr, label)
@@ -4649,12 +5717,17 @@ class CompoundCPipelineTests(unittest.TestCase):
             transfer = next(
                 node
                 for node in parsed["nodes"]
-                if node["kind"] == "variable-declaration" and node.get("name") == "next"
+                if node["kind"] == "variable-declaration"
+                and node.get("name") == "next"
             )
             for label, target, update in (
                 ("wrong-operator", assignment, {"operation": "/="}),
                 ("wrong-parent", assignment, {"parent": 2}),
-                ("wrong-destination", left, {"reference": transfer["reference"]}),
+                (
+                    "wrong-destination",
+                    left,
+                    {"reference": transfer["reference"]},
+                ),
                 ("extra-metadata", assignment, {"name": "forged"}),
                 (
                     "broken-operator-width",
@@ -4693,7 +5766,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
             invalid = Path(scratch) / "invalid-compound.c"
-            invalid.write_text(original.replace("b = next;", "b /= (next - next);"))
+            invalid.write_text(
+                original.replace("b = next;", "b /= (next - next);")
+            )
             guest = Path(scratch) / "invalid-compound.malbolge"
             refused = subprocess.run(
                 [
@@ -4727,40 +5802,64 @@ class CompoundCPipelineTests(unittest.TestCase):
             shadow = (following ^ 0x1A) & 31
             expected.append((following & 31) if following % 2 == 0 else shadow)
             previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         source_text = shadowed_masked_fibonacci_source()
         updated = source_text.replace(
             "            unsigned b = (next ^ 0x1AU) & 31U;",
-            "            unsigned b = next & 31U;\n"
-            "            b = b ^ 0x1AU;",
+            "            unsigned b = next & 31U;\n            b = b ^ 0x1AU;",
         )
         self.assertNotEqual(updated, source_text)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
-            for label, variant in (("declaration", source_text), ("write", updated)):
+            for label, variant in (
+                ("declaration", source_text),
+                ("write", updated),
+            ):
                 with self.subTest(label=label):
                     source = Path(scratch) / f"shadowed-{label}.c"
                     source.write_text(variant)
                     guest = Path(scratch) / f"shadowed-{label}.malbolge"
                     command = [
-                        sys.executable, "-B", str(DRIVER), "--repository-tools",
-                        "--source-id", f"tests/shadowed-{label}-v1", "--capsule",
-                        "--output", str(guest), str(source),
+                        sys.executable,
+                        "-B",
+                        str(DRIVER),
+                        "--repository-tools",
+                        "--source-id",
+                        f"tests/shadowed-{label}-v1",
+                        "--capsule",
+                        "--output",
+                        str(guest),
+                        str(source),
                     ]
                     compiled = subprocess.run(
-                        command, capture_output=True, check=False, timeout=180,
+                        command,
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                            input=supplied, capture_output=True, check=False,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertRegex(
-                            executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                            executed.stderr,
+                            rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
     def test_shadowed_local_rejects_forged_binding_and_bad_source(self) -> None:
@@ -4772,29 +5871,49 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "shadowed-fibonacci.c"
             source.write_text(text)
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/shadowed-fibonacci-ast-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/shadowed-fibonacci-ast-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             parsed = json.loads(normalized.stdout)
             declarations = [
-                node for node in parsed["nodes"]
-                if node["kind"] == "variable-declaration" and node.get("name") == "b"
+                node
+                for node in parsed["nodes"]
+                if node["kind"] == "variable-declaration"
+                and node.get("name") == "b"
             ]
             self.assertEqual(len(declarations), 2)
             outer, inner = declarations
             self.assertNotEqual(outer["reference"], inner["reference"])
             reads = [
-                node for node in parsed["nodes"]
+                node
+                for node in parsed["nodes"]
                 if node["kind"] == "declaration-reference-expression"
                 and node.get("reference") == inner["reference"]
             ]
             self.assertEqual(len(reads), 1)
             for label, original, update in (
-                ("retarget-inner-read", reads[0], {"reference": outer["reference"]}),
-                ("retarget-inner-declaration", inner, {"reference": outer["reference"]}),
+                (
+                    "retarget-inner-read",
+                    reads[0],
+                    {"reference": outer["reference"]},
+                ),
+                (
+                    "retarget-inner-declaration",
+                    inner,
+                    {"reference": outer["reference"]},
+                ),
                 ("forged-parent", inner, {"parent": outer["parent"]}),
                 ("forged-metadata", inner, {"operation": "="}),
             ):
@@ -4803,10 +5922,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     altered["nodes"][original["id"] - 1].update(update)
                     guest = Path(scratch) / f"{label}.malbolge"
                     result = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(altered).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(result.returncode, 0, label)
                     self.assertIn(b"Unsupported", result.stderr, label)
@@ -4819,23 +5946,39 @@ class CompoundCPipelineTests(unittest.TestCase):
             rewritten = Path(scratch) / "shadowed-write.c"
             rewritten.write_text(updated_text)
             write_frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/shadowed-write-ast-v1", str(rewritten)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/shadowed-write-ast-v1",
+                    str(rewritten),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
-            self.assertEqual(write_frontend.returncode, 0, write_frontend.stderr)
+            self.assertEqual(
+                write_frontend.returncode, 0, write_frontend.stderr
+            )
             write_nodes = json.loads(write_frontend.stdout)["nodes"]
             assignments = [
-                node for node in write_nodes
+                node
+                for node in write_nodes
                 if node["kind"] == "binary-expression"
                 and node.get("operation") == "="
                 and node["span"]["begin"]["line"]
-                == updated_text[:updated_text.index("b = b ^ 0x1AU;")].count("\n") + 1
+                == updated_text[: updated_text.index("b = b ^ 0x1AU;")].count(
+                    "\n"
+                )
+                + 1
             ]
             self.assertEqual(len(assignments), 1)
             written = next(
-                node for node in write_nodes
+                node
+                for node in write_nodes
                 if node["parent"] == assignments[0]["id"]
                 and node["kind"] == "declaration-reference-expression"
             )
@@ -4844,22 +5987,43 @@ class CompoundCPipelineTests(unittest.TestCase):
             forged["nodes"][written["id"] - 1]["reference"] = outer["reference"]
             refused = Path(scratch) / "retarget-shadow-write.malbolge"
             attempt = subprocess.run(
-                [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                 "--output", str(refused), "--capsule"],
+                [
+                    str(ADAPTER),
+                    "--layout-backend",
+                    str(LAYOUT),
+                    "--output",
+                    str(refused),
+                    "--capsule",
+                ],
                 input=json.dumps(forged).encode(),
-                capture_output=True, check=False, timeout=30,
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertNotEqual(attempt.returncode, 0)
             self.assertIn(b"Unsupported", attempt.stderr)
             self.assertFalse(refused.exists())
             invalid = Path(scratch) / "shadow-undefined.c"
-            invalid.write_text(text.replace("(next ^ 0x1AU) & 31U", "next / 0U"))
+            invalid.write_text(
+                text.replace("(next ^ 0x1AU) & 31U", "next / 0U")
+            )
             guest = Path(scratch) / "undefined.malbolge"
             failed = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/shadow-undefined-v1", "--capsule",
-                 "--output", str(guest), str(invalid)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/shadow-undefined-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(invalid),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertNotEqual(failed.returncode, 0)
             self.assertFalse(guest.exists())
@@ -4875,7 +6039,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             chosen = following if following % 2 == 0 else following ^ 0x1A
             expected.append(chosen & 31)
             previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-branch-local.c"
             source.write_text(branch_local_masked_fibonacci_source())
@@ -4909,7 +6075,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
 
     def test_branch_local_shadow_and_ast_refusal(self) -> None:
         """Skipped branches remain checked; forged scopes never publish."""
@@ -4955,7 +6123,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, mutant in (
                 (
                     "unselected-undefined",
-                    zero_trip.replace("(next ^ 0x1AU) & 31U", "(next ^ 0x1AU) / 0U"),
+                    zero_trip.replace(
+                        "(next ^ 0x1AU) & 31U", "(next ^ 0x1AU) / 0U"
+                    ),
                 ),
                 (
                     "scope-over-depth",
@@ -5008,7 +6178,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                     child["parent"] == node["id"]
                     and child["kind"] == "declaration-statement"
                     and any(
-                        decl["parent"] == child["id"] and decl.get("name") == "selected"
+                        decl["parent"] == child["id"]
+                        and decl.get("name") == "selected"
                         for decl in nodes
                     )
                     for child in nodes
@@ -5055,7 +6226,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             selected = following if following % 2 == 0 else following ^ 0x1A
             expected.append(selected & 31)
             previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-scope.c"
             source.write_text(source_text)
@@ -5087,7 +6260,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
 
     def test_loop_scoped_shadow_and_negative_admission(self) -> None:
         """Skipped blocks prove source, and forged lexical identity refuses."""
@@ -5132,7 +6307,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             bad = Path(scratch) / "fibonacci-scope-invalid.c"
             bad.write_text(
                 zero_trip.replace(
-                    "unsigned transfer = next;", "unsigned transfer = next / 0U;"
+                    "unsigned transfer = next;",
+                    "unsigned transfer = next / 0U;",
                 )
             )
             rejected_guest = Path(scratch) / "fibonacci-scope-invalid.malbolge"
@@ -5186,7 +6362,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
+            nodes = cast(
+                "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+            )
             scoped = next(
                 node
                 for node in nodes
@@ -5231,7 +6409,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", attempt.stderr, label)
                     self.assertFalse(output.exists(), label)
 
-    def test_conditional_void_return_ends_complete_c_guest_recurrence(self) -> None:
+    def test_conditional_void_return_ends_complete_c_guest_recurrence(
+        self,
+    ) -> None:
         """An actual function return stops C before a thirteenth output."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -5244,25 +6424,39 @@ class CompoundCPipelineTests(unittest.TestCase):
             previous, current = current, following
             if index == 11:
                 break
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-return.c"
             source.write_text(returning_masked_fibonacci_source())
             guest = Path(scratch) / "fibonacci-return.malbolge"
             command = [
-                sys.executable, "-B", str(DRIVER), "--repository-tools",
-                "--source-id", "tests/fibonacci-conditional-return-v1",
-                "--capsule", "--output", str(guest), str(source),
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--source-id",
+                "tests/fibonacci-conditional-return-v1",
+                "--capsule",
+                "--output",
+                str(guest),
+                str(source),
             ]
             compiled = subprocess.run(
-                command, capture_output=True, check=False, timeout=180,
+                command,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
@@ -5271,7 +6465,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                 )
 
-    def test_conditional_return_preserves_early_pair_across_loop_forms(self) -> None:
+    def test_conditional_return_preserves_early_pair_across_loop_forms(
+        self,
+    ) -> None:
         """Early C function return differs from an exhausted loop bound."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -5286,38 +6482,65 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(expected, b"Q.")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for loop_kind, selected in (
-                ("for", True), ("for", False),
-                ("while", True), ("do", True),
+                ("for", True),
+                ("for", False),
+                ("while", True),
+                ("do", True),
             ):
                 with self.subTest(loop=loop_kind, selected=selected):
                     label = f"{loop_kind}-{selected}"
                     source = Path(scratch) / f"return-pair-{label}.c"
-                    source.write_text(returning_pair_source(
-                        loop_kind=loop_kind, selected=selected,
-                    ))
+                    source.write_text(
+                        returning_pair_source(
+                            loop_kind=loop_kind,
+                            selected=selected,
+                        )
+                    )
                     guest = Path(scratch) / f"return-pair-{label}.malbolge"
                     compiled = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                         "--source-id", f"tests/return-pair-{label}-v1",
-                         "--capsule", "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=120,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/return-pair-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=120,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                            input=supplied, capture_output=True,
-                            check=False, timeout=30,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertRegex(
                             executed.stderr,
                             rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
-    def test_conditional_void_return_rejects_unproved_suffix_and_ast(self) -> None:
+    def test_conditional_void_return_rejects_unproved_suffix_and_ast(
+        self,
+    ) -> None:
         """Returned control cannot silently drop later C effects."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -5326,15 +6549,25 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "conditional-return.c"
             source.write_text(text)
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/conditional-return-ast-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/conditional-return-ast-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             original = json.loads(normalized.stdout)
             returns = [
-                node for node in original["nodes"]
+                node
+                for node in original["nodes"]
                 if node["kind"] == "return-statement"
             ]
             self.assertEqual(len(returns), 1)
@@ -5342,45 +6575,77 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("parent", {"parent": 1}),
                 ("kind", {"kind": "break-statement"}),
                 ("metadata", {"operation": "="}),
-                ("span", {"span": {
-                    **returns[0]["span"],
-                    "end": {**returns[0]["span"]["end"],
-                            "byte": returns[0]["span"]["end"]["byte"] + 1},
-                }}),
+                (
+                    "span",
+                    {
+                        "span": {
+                            **returns[0]["span"],
+                            "end": {
+                                **returns[0]["span"]["end"],
+                                "byte": returns[0]["span"]["end"]["byte"] + 1,
+                            },
+                        }
+                    },
+                ),
             ):
                 with self.subTest(label=label):
                     forged = json.loads(normalized.stdout)
                     forged["nodes"][returns[0]["id"] - 1].update(update)
                     guest = Path(scratch) / f"return-{label}.malbolge"
                     rejected = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertIn(b"Unsupported", rejected.stderr, label)
                     self.assertFalse(guest.exists(), label)
             for label, invalid in (
-                ("return-tail", text.replace(
-                    "            return;",
-                    "            return;\n"
-                    "            putchar((int)(next & 31U));",
-                )),
-                ("after-loop", text.replace(
-                    "    }\n}", "    }\n    putchar((int)(a & 31U));\n}",
-                )),
+                (
+                    "return-tail",
+                    text.replace(
+                        "            return;",
+                        "            return;\n"
+                        "            putchar((int)(next & 31U));",
+                    ),
+                ),
+                (
+                    "after-loop",
+                    text.replace(
+                        "    }\n}",
+                        "    }\n    putchar((int)(a & 31U));\n}",
+                    ),
+                ),
             ):
                 with self.subTest(label=label):
                     invalid_source = Path(scratch) / f"return-{label}.c"
                     invalid_source.write_text(invalid)
                     guest = Path(scratch) / f"return-{label}.malbolge"
                     rejected = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/return-{label}-v1", "--capsule",
-                         "--output", str(guest), str(invalid_source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/return-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(invalid_source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertIn(b"Unsupported", rejected.stderr, label)
@@ -5400,12 +6665,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     expected = bytearray()
                     for index in range(12):
                         following = (previous + current) & 255
-                        chosen = following if following % 2 == 0 else following ^ 0x1A
+                        chosen = (
+                            following
+                            if following % 2 == 0
+                            else following ^ 0x1A
+                        )
                         expected.append(chosen & 31)
                         previous, current = current, following
                         if index == exit_at and keyword == "break":
                             break
-                    self.assertEqual(len(expected), 7 if keyword == "break" else 12)
+                    self.assertEqual(
+                        len(expected), 7 if keyword == "break" else 12
+                    )
                     source = Path(scratch) / f"fibonacci-{keyword}.c"
                     source.write_text(source_text)
                     guest = Path(scratch) / f"fibonacci-{keyword}.malbolge"
@@ -5428,16 +6699,24 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=supplied,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertRegex(
-                            executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                            executed.stderr,
+                            rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
                     # An effect after the selected exit is not silently dropped.
@@ -5446,13 +6725,19 @@ class CompoundCPipelineTests(unittest.TestCase):
                         f"            {keyword};\n"
                         "            putchar((int)(next & 31U));",
                     )
-                    invalid_source = Path(scratch) / f"fibonacci-{keyword}-trailing.c"
+                    invalid_source = (
+                        Path(scratch) / f"fibonacci-{keyword}-trailing.c"
+                    )
                     invalid_source.write_text(trailing)
                     rejected_guest = (
                         Path(scratch) / f"fibonacci-{keyword}-trailing.malbolge"
                     )
                     rejected = subprocess.run(
-                        [*command[:-2], str(rejected_guest), str(invalid_source)],
+                        [
+                            *command[:-2],
+                            str(rejected_guest),
+                            str(invalid_source),
+                        ],
                         capture_output=True,
                         check=False,
                         timeout=30,
@@ -5469,16 +6754,12 @@ class CompoundCPipelineTests(unittest.TestCase):
             tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch,
             self.subTest(keyword=keyword),
         ):
-            source_text = exiting_masked_fibonacci_while_source(
-                keyword=keyword
-            )
+            source_text = exiting_masked_fibonacci_while_source(keyword=keyword)
             previous, current = 1, 1
             expected = bytearray()
             for iteration in range(12):
                 following = (previous + current) & 255
-                selected = (
-                    following if following % 2 == 0 else following ^ 0x1A
-                )
+                selected = following if following % 2 == 0 else following ^ 0x1A
                 expected.append(selected & 31)
                 previous, current = current, following
                 if keyword == "break" and iteration + 1 == 12:
@@ -5488,9 +6769,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             source.write_text(source_text)
             guest = Path(scratch) / f"while-{keyword}.malbolge"
             command = [
-                sys.executable, "-B", str(DRIVER), "--repository-tools",
-                "--source-id", f"tests/while-{keyword}-exit-v1",
-                "--capsule", "--output", str(guest), str(source),
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--source-id",
+                f"tests/while-{keyword}-exit-v1",
+                "--capsule",
+                "--output",
+                str(guest),
+                str(source),
             ]
             compiled = subprocess.run(
                 command, capture_output=True, check=False, timeout=180
@@ -5500,7 +6788,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
@@ -5510,15 +6800,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
 
             invalid = Path(scratch) / f"while-{keyword}-trailing.c"
-            invalid.write_text(source_text.replace(
-                f"            {keyword};",
-                f"            {keyword};\n"
-                "            putchar((int)(next & 31U));",
-            ))
-            rejected_guest = Path(scratch) / f"while-{keyword}-trailing.malbolge"
+            invalid.write_text(
+                source_text.replace(
+                    f"            {keyword};",
+                    f"            {keyword};\n"
+                    "            putchar((int)(next & 31U));",
+                )
+            )
+            rejected_guest = (
+                Path(scratch) / f"while-{keyword}-trailing.malbolge"
+            )
             rejected = subprocess.run(
                 [*command[:-2], str(rejected_guest), str(invalid)],
-                capture_output=True, check=False, timeout=30,
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn(b"Unsupported", rejected.stderr)
@@ -5553,9 +6849,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             source.write_text(text)
             guest = Path(scratch) / f"do-{keyword}-fib.malbolge"
             command = [
-                sys.executable, "-B", str(DRIVER), "--repository-tools",
-                "--source-id", f"tests/do-{keyword}-fib-v1",
-                "--capsule", "--output", str(guest), str(source),
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--source-id",
+                f"tests/do-{keyword}-fib-v1",
+                "--capsule",
+                "--output",
+                str(guest),
+                str(source),
             ]
             compiled = subprocess.run(
                 command, capture_output=True, check=False, timeout=180
@@ -5565,7 +6868,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
@@ -5574,15 +6879,19 @@ class CompoundCPipelineTests(unittest.TestCase):
                     executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                 )
             invalid = Path(scratch) / f"do-{keyword}-trailing.c"
-            invalid.write_text(text.replace(
-                f"            {keyword};",
-                f"            {keyword};\n"
-                "            putchar((int)(next & 31U));",
-            ))
+            invalid.write_text(
+                text.replace(
+                    f"            {keyword};",
+                    f"            {keyword};\n"
+                    "            putchar((int)(next & 31U));",
+                )
+            )
             rejected_guest = Path(scratch) / f"do-{keyword}-trailing.malbolge"
             rejected = subprocess.run(
                 [*command[:-2], str(rejected_guest), str(invalid)],
-                capture_output=True, check=False, timeout=30,
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn(b"Unsupported", rejected.stderr)
@@ -5606,16 +6915,19 @@ class CompoundCPipelineTests(unittest.TestCase):
         transfer = "        b = next;"
         self.assertEqual(original.count(induction), 1)
         self.assertEqual(original.count(transfer), 1)
-        source_text = original.replace(
-            induction, "unsigned i = 0U;\n    do {"
-        ).replace(
-            transfer,
-            f"{transfer}\n"
-            "        i = i + 1U;\n"
-            "        if (i == 2U) {\n"
-            "            break;\n"
-            "        }",
-        ).replace("    }\n}", "    } while (i < 3U);\n}")
+        source_text = (
+            original
+            .replace(induction, "unsigned i = 0U;\n    do {")
+            .replace(
+                transfer,
+                f"{transfer}\n"
+                "        i = i + 1U;\n"
+                "        if (i == 2U) {\n"
+                "            break;\n"
+                "        }",
+            )
+            .replace("    }\n}", "    } while (i < 3U);\n}")
+        )
         a, b = 1, 1
         oracle = bytearray()
         for iteration in range(3):
@@ -5630,17 +6942,30 @@ class CompoundCPipelineTests(unittest.TestCase):
             source.write_text(source_text)
             guest = Path(scratch) / "do-early-pair.malbolge"
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/do-early-pair-v1", "--capsule",
-                 "--output", str(guest), str(source)],
-                capture_output=True, check=False, timeout=120,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/do-early-pair-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=120,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
@@ -5659,15 +6984,25 @@ class CompoundCPipelineTests(unittest.TestCase):
                 exiting_masked_fibonacci_do_source(keyword="break")
             )
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/do-exit-forged-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/do-exit-forged-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             original = json.loads(normalized.stdout)
             exits = [
-                node for node in original["nodes"]
+                node
+                for node in original["nodes"]
                 if node["kind"] == "break-statement"
             ]
             self.assertEqual(len(exits), 1)
@@ -5681,10 +7016,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     forged["nodes"][exits[0]["id"] - 1].update(change)
                     guest = Path(scratch) / f"do-exit-forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0)
                     self.assertIn(b"Unsupported", refused.stderr)
@@ -5695,7 +7038,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
         ).read_text()
         induction = "for (unsigned i = 0U; i < 2U; ++i) {"
         transfer = "        b = next;"
@@ -5726,18 +7070,29 @@ class CompoundCPipelineTests(unittest.TestCase):
             guest = Path(scratch) / "while-early-pair.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER), "--repository-tools",
-                    "--source-id", "tests/while-early-pair-v1",
-                    "--capsule", "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/while-early-pair-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=100,
+                capture_output=True,
+                check=False,
+                timeout=100,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
@@ -5755,7 +7110,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(original.count("if (i == 12U)"), 1)
         self.assertEqual(original.count("    }\n}"), 1)
         skipped = (
-            original.replace("while (i < 13U)", "while (i < 0U)")
+            original
+            .replace("while (i < 13U)", "while (i < 0U)")
             .replace("if (i == 12U)", "if (i == 1U)")
             .replace("    }\n}", "    }\n    putchar((int)(a ^ 64U));\n}")
         )
@@ -5764,9 +7120,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             source.write_text(skipped)
             guest = Path(scratch) / "while-skipped-break.malbolge"
             command = [
-                sys.executable, "-B", str(DRIVER), "--repository-tools",
-                "--source-id", "tests/while-skipped-break-v1",
-                "--capsule", "--output", str(guest), str(source),
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--source-id",
+                "tests/while-skipped-break-v1",
+                "--capsule",
+                "--output",
+                str(guest),
+                str(source),
             ]
             compiled = subprocess.run(
                 command, capture_output=True, check=False, timeout=85
@@ -5775,8 +7138,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertTrue(guest.is_file())
             executed = subprocess.run(
                 [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                input=bytes((255, 0, 128)), capture_output=True,
-                check=False, timeout=30,
+                input=bytes((255, 0, 128)),
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(executed.returncode, 0, executed.stderr)
             self.assertEqual(executed.stdout, b"A")
@@ -5788,7 +7153,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             rejected_guest = Path(scratch) / "while-skipped-invalid.malbolge"
             refused = subprocess.run(
                 [*command[:-2], str(rejected_guest), str(invalid)],
-                capture_output=True, check=False, timeout=30,
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertNotEqual(refused.returncode, 0)
             self.assertIn(b"Unsupported", refused.stderr)
@@ -5800,17 +7167,30 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "while-break-forged.c"
-            source.write_text(exiting_masked_fibonacci_while_source(keyword="break"))
+            source.write_text(
+                exiting_masked_fibonacci_while_source(keyword="break")
+            )
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/while-exit-forged-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/while-exit-forged-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             original = json.loads(normalized.stdout)
             exits = [
-                node for node in original["nodes"] if node["kind"] == "break-statement"
+                node
+                for node in original["nodes"]
+                if node["kind"] == "break-statement"
             ]
             self.assertEqual(len(exits), 1)
             for label, change in (
@@ -5823,10 +7203,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     forged["nodes"][exits[0]["id"] - 1].update(change)
                     guest = Path(scratch) / f"while-forged-{label}.malbolge"
                     rejected = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0)
                     self.assertIn(b"Unsupported", rejected.stderr)
@@ -5859,7 +7247,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             original = json.loads(normalized.stdout)
             exits = [
-                node for node in original["nodes"] if node["kind"] == "break-statement"
+                node
+                for node in original["nodes"]
+                if node["kind"] == "break-statement"
             ]
             self.assertEqual(len(exits), 1)
             target = exits[0]
@@ -5890,7 +7280,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", result.stderr, label)
                     self.assertFalse(output.exists(), label)
 
-    def test_unbraced_for_conditional_emits_complete_fibonacci_guest(self) -> None:
+    def test_unbraced_for_conditional_emits_complete_fibonacci_guest(
+        self,
+    ) -> None:
         """An unbraced for may directly parent one source-checked if/else."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -5900,10 +7292,14 @@ class CompoundCPipelineTests(unittest.TestCase):
         for _ in range(12):
             next_value = (a + b) & 255
             expected.append(
-                (next_value & 31) if next_value % 2 == 0 else ((next_value ^ 0x1A) & 31)
+                (next_value & 31)
+                if next_value % 2 == 0
+                else ((next_value ^ 0x1A) & 31)
             )
             a, b = b, next_value
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-for-if.c"
             source.write_text(source_text)
@@ -5944,7 +7340,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 (
                     "counter-write",
                     source_text.replace(
-                        "            a = b;", "            i = 0U;\n            a = b;"
+                        "            a = b;",
+                        "            i = 0U;\n            a = b;",
                     ),
                 ),
                 (
@@ -5997,7 +7394,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "dict[str, list[dict[str, object]]]",
                 json.loads(frontend.stdout),
             )
-            outer = next(n for n in original["nodes"] if n["kind"] == "for-statement")
+            outer = next(
+                n for n in original["nodes"] if n["kind"] == "for-statement"
+            )
             conditional = next(
                 n for n in original["nodes"] if n["kind"] == "if-statement"
             )
@@ -6060,7 +7459,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", rejected.stderr, label)
                     self.assertFalse(guest.exists(), label)
 
-    def test_unbraced_while_conditional_emits_full_fibonacci_guest(self) -> None:
+    def test_unbraced_while_conditional_emits_full_fibonacci_guest(
+        self,
+    ) -> None:
         """A bounded while's sole direct if keeps real C state and output."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -6070,10 +7471,14 @@ class CompoundCPipelineTests(unittest.TestCase):
         while i < 12:
             following = (a + b) & 255
             expected.append(
-                (following & 31) if following % 2 == 0 else (following ^ 0x1A) & 31
+                (following & 31)
+                if following % 2 == 0
+                else (following ^ 0x1A) & 31
             )
             a, b, i = b, following, i + 1
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-while-if.c"
             source.write_text(source_text)
@@ -6166,10 +7571,17 @@ class CompoundCPipelineTests(unittest.TestCase):
                 if node["kind"] == "while-statement"
             )
             conditional = next(
-                node for node in normalized["nodes"] if node["kind"] == "if-statement"
+                node
+                for node in normalized["nodes"]
+                if node["kind"] == "if-statement"
             )
             self.assertEqual(conditional["parent"], enclosing["id"])
-            for label in ("wrong-parent", "while-tail", "if-tail", "if-operator"):
+            for label in (
+                "wrong-parent",
+                "while-tail",
+                "if-tail",
+                "if-operator",
+            ):
                 with self.subTest(label=label):
                     forged = cast(
                         "dict[str, list[dict[str, object]]]",
@@ -6209,7 +7621,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", rejected.stderr, label)
                     self.assertFalse(guest.exists(), label)
 
-    def test_unbraced_nested_for_emits_complete_fibonacci_on_guest(self) -> None:
+    def test_unbraced_nested_for_emits_complete_fibonacci_on_guest(
+        self,
+    ) -> None:
         """An outer for may contain exactly one unbraced inner for body."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -6220,11 +7634,15 @@ class CompoundCPipelineTests(unittest.TestCase):
             for _col in range(4):
                 following = (a + b) & 255
                 selected = (
-                    following & 31 if following % 2 == 0 else (following ^ 0x1A) & 31
+                    following & 31
+                    if following % 2 == 0
+                    else (following ^ 0x1A) & 31
                 )
                 expected.append(selected)
                 a, b = b, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-nested.c"
             source.write_text(source_text)
@@ -6263,7 +7681,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "        a = b;", "        row = 0U;\n        a = b;"
                 )
             )
-            refused_guest = Path(scratch) / "unbraced-nested-counter-write.malbolge"
+            refused_guest = (
+                Path(scratch) / "unbraced-nested-counter-write.malbolge"
+            )
             refused = subprocess.run(
                 [*command[:-2], str(refused_guest), str(bad)],
                 capture_output=True,
@@ -6302,7 +7722,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 json.loads(frontend.stdout),
             )
             outer, inner = [
-                node for node in parsed["nodes"] if node["kind"] == "for-statement"
+                node
+                for node in parsed["nodes"]
+                if node["kind"] == "for-statement"
             ]
             self.assertEqual(inner["parent"], outer["id"])
             for label in ("wrong-parent", "outer-tail", "inner-tail"):
@@ -6354,7 +7776,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 selected = following if following % 2 == 0 else following ^ 0x1A
                 expected.append(selected & 31)
                 previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-nested.c"
             source.write_text(source_text)
@@ -6389,7 +7813,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             for label, mutation in (
                 ("outer-write", "row = 0U;"),
                 ("inner-write", "col = 0U;"),
@@ -6548,7 +7974,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 for n in nodes
                 if n["parent"] == inner["id"] and n.get("operation") == "++"
             )
-            inner_read = next(n for n in nodes if n["parent"] == inner_increment["id"])
+            inner_read = next(
+                n for n in nodes if n["parent"] == inner_increment["id"]
+            )
             for label in ("parent", "outer-counter", "step"):
                 with self.subTest(label=label):
                     forged = cast(
@@ -6557,13 +7985,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                     )
                     changed_nodes = forged["nodes"]
                     if label == "parent":
-                        changed_nodes[cast("int", inner["id"]) - 1]["parent"] = outer[
-                            "id"
-                        ]
+                        changed_nodes[cast("int", inner["id"]) - 1][
+                            "parent"
+                        ] = outer["id"]
                     elif label == "outer-counter":
-                        changed_nodes[cast("int", inner_read["id"]) - 1]["reference"] = (
-                            outer_symbol
-                        )
+                        changed_nodes[cast("int", inner_read["id"]) - 1][
+                            "reference"
+                        ] = outer_symbol
                     else:
                         changed_nodes[cast("int", inner_increment["id"]) - 1][
                             "operation"
@@ -6587,7 +8015,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", attempt.stderr, label)
                     self.assertFalse(guest.exists(), label)
 
-    def test_not_equal_for_induction_emits_complete_masked_fibonacci(self) -> None:
+    def test_not_equal_for_induction_emits_complete_masked_fibonacci(
+        self,
+    ) -> None:
         """A bounded != loop must reach its endpoint in real guest output."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -6599,7 +8029,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             selected = following if following % 2 == 0 else following ^ 0x1A
             expected.append(selected & 31)
             previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, start, condition, step in (
                 ("ascending", "0U", "i != 12U", "++i"),
@@ -6608,7 +8040,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     changed = (
-                        original.replace("i = 0U", f"i = {start}")
+                        original
+                        .replace("i = 0U", f"i = {start}")
                         .replace("i < 12U", condition)
                         .replace("++i", step)
                     )
@@ -6636,19 +8069,29 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=supplied,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertRegex(
-                            executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                            executed.stderr,
+                            rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
-    def test_not_equal_for_zero_trip_preserves_following_guest_effect(self) -> None:
+    def test_not_equal_for_zero_trip_preserves_following_guest_effect(
+        self,
+    ) -> None:
         """Equality at entry skips checked C effects, not later output."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -6696,7 +8139,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 # The skipped putchar is not emitted. The three-iteration
                 # following do-while computes ASCII A independently.
                 self.assertEqual(executed.stdout, b"A")
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
 
     def test_not_equal_for_induction_rejects_unreachable_bounds(self) -> None:
         """Do not publish guest effects for invalid or nonterminating != loops."""
@@ -6710,13 +8155,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             ("wrong-counter", unequal.replace("++i", "++b")),
             (
                 "overshoot",
-                unequal.replace("i != 12U", "i != 11U").replace("++i", "i += 2U"),
+                unequal.replace("i != 12U", "i != 11U").replace(
+                    "++i", "i += 2U"
+                ),
             ),
             ("zero-stride", unequal.replace("++i", "i += 0U")),
             ("wrong-test", unequal.replace("i != 12U", "i == 12U")),
             (
                 "descending-overshoot",
-                unequal.replace("i = 0U", "i = 12U")
+                unequal
+                .replace("i = 0U", "i = 12U")
                 .replace("i != 12U", "i != 1U")
                 .replace("++i", "i -= 2U"),
             ),
@@ -6806,7 +8254,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                         span = cast("dict[str, dict[str, int]]", comp["span"])
                         span["end"]["byte"] -= 1
                     else:
-                        increment_copy = changed_nodes[cast("int", increment["id"]) - 1]
+                        increment_copy = changed_nodes[
+                            cast("int", increment["id"]) - 1
+                        ]
                         read = next(
                             n
                             for n in changed_nodes
@@ -6833,7 +8283,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", attempt.stderr, label)
                     self.assertFalse(guest.exists(), label)
 
-    def test_inclusive_for_induction_emits_complete_masked_fibonacci(self) -> None:
+    def test_inclusive_for_induction_emits_complete_masked_fibonacci(
+        self,
+    ) -> None:
         """Inclusive ascending/descending bounds preserve a full C recurrence."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -6855,7 +8307,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     changed = (
-                        original.replace("i = 0U", f"i = {start}")
+                        original
+                        .replace("i = 0U", f"i = {start}")
                         .replace("i < 12U", comparison)
                         .replace("++i", step)
                     )
@@ -6883,13 +8336,20 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=supplied,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, oracle)
                         self.assertRegex(
                             executed.stderr,
@@ -6915,7 +8375,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             ),
             (
                 "descending-underflow",
-                inclusive.replace("i = 0U", "i = 12U")
+                inclusive
+                .replace("i = 0U", "i = 12U")
                 .replace("i <= 11U", "i >= 0U")
                 .replace("++i", "--i"),
             ),
@@ -6925,7 +8386,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(label=label):
                     source = Path(scratch) / f"inclusive-invalid-{label}.c"
                     source.write_text(variant)
-                    guest = Path(scratch) / f"inclusive-invalid-{label}.malbolge"
+                    guest = (
+                        Path(scratch) / f"inclusive-invalid-{label}.malbolge"
+                    )
                     compiled = subprocess.run(
                         [
                             sys.executable,
@@ -6973,7 +8436,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             parsed = cast("dict[str, object]", json.loads(frontend.stdout))
             nodes = cast("list[dict[str, object]]", parsed["nodes"])
-            loop = next(node for node in nodes if node["kind"] == "for-statement")
+            loop = next(
+                node for node in nodes if node["kind"] == "for-statement"
+            )
             comparison = next(
                 node
                 for node in nodes
@@ -6993,7 +8458,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                         json.loads(frontend.stdout),
                     )
                     changed_nodes = forged["nodes"]
-                    comparison_copy = changed_nodes[cast("int", comparison["id"]) - 1]
+                    comparison_copy = changed_nodes[
+                        cast("int", comparison["id"]) - 1
+                    ]
                     bound_copy = changed_nodes[cast("int", bound["id"]) - 1]
                     if label == "shortened":
                         comparison_copy["operation"] = "<"
@@ -7026,7 +8493,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", attempt.stderr, label)
                     self.assertFalse(guest.exists(), label)
 
-    def test_descending_for_induction_emits_complete_masked_fibonacci(self) -> None:
+    def test_descending_for_induction_emits_complete_masked_fibonacci(
+        self,
+    ) -> None:
         """Real guest parity for a source-proven bounded C countdown."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -7041,7 +8510,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             selected = following if following % 2 == 0 else following ^ 0x1A
             oracle.append(selected & 31)
             previous, current = current, following
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, start, step in (
                 ("prefix", "12U", "--i"),
@@ -7050,7 +8521,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     changed = (
-                        original.replace("i = 0U", f"i = {start}")
+                        original
+                        .replace("i = 0U", f"i = {start}")
                         .replace("i < 12U", "i > 0U")
                         .replace("++i", step)
                     )
@@ -7076,16 +8548,24 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=supplied,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, oracle)
                         self.assertRegex(
-                            executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                            executed.stderr,
+                            rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
     def test_descending_for_induction_invalid_sources_fail_closed(self) -> None:
@@ -7094,7 +8574,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         original = MASKED_FIBONACCI.read_text()
         changed = (
-            original.replace("i = 0U", "i = 24U")
+            original
+            .replace("i = 0U", "i = 24U")
             .replace("i < 12U", "i > 0U")
             .replace("++i", "i -= 2U")
         )
@@ -7144,7 +8625,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         changed = (
-            MASKED_FIBONACCI.read_text()
+            MASKED_FIBONACCI
+            .read_text()
             .replace("i = 0U", "i = 24U")
             .replace("i < 12U", "i > 0U")
             .replace("++i", "i -= 2U")
@@ -7170,7 +8652,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             parsed = cast("dict[str, object]", json.loads(frontend.stdout))
             nodes = cast("list[dict[str, object]]", parsed["nodes"])
-            loop = next(node for node in nodes if node["kind"] == "for-statement")
+            loop = next(
+                node for node in nodes if node["kind"] == "for-statement"
+            )
             comparison = next(
                 node
                 for node in nodes
@@ -7182,7 +8666,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 if node["parent"] == loop["id"]
                 and node["kind"] == "compound-assignment-expression"
             )
-            children = [node for node in nodes if node["parent"] == increment["id"]]
+            children = [
+                node for node in nodes if node["parent"] == increment["id"]
+            ]
             self.assertEqual(
                 [node["kind"] for node in children],
                 ["declaration-reference-expression", "integer-literal"],
@@ -7203,8 +8689,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                         json.loads(frontend.stdout),
                     )
                     changed_nodes = forged["nodes"]
-                    comparison_copy = changed_nodes[cast("int", comparison["id"]) - 1]
-                    increment_copy = changed_nodes[cast("int", increment["id"]) - 1]
+                    comparison_copy = changed_nodes[
+                        cast("int", comparison["id"]) - 1
+                    ]
+                    increment_copy = changed_nodes[
+                        cast("int", increment["id"]) - 1
+                    ]
                     literal_copy = changed_nodes[cast("int", literal["id"]) - 1]
                     if label == "comparison":
                         comparison_copy["operation"] = ">="
@@ -7216,14 +8706,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "operand":
                         literal_copy["literal"] = "1"
                     elif label == "symbol":
-                        changed_nodes[cast("int", read["id"]) - 1]["reference"] = (
-                            "other@0"
-                        )
+                        changed_nodes[cast("int", read["id"]) - 1][
+                            "reference"
+                        ] = "other@0"
                     elif label == "increment-span":
-                        span = cast("dict[str, dict[str, int]]", increment_copy["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", increment_copy["span"]
+                        )
                         span["begin"]["byte"] += 1
                     else:
-                        span = cast("dict[str, dict[str, int]]", literal_copy["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", literal_copy["span"]
+                        )
                         span["end"]["byte"] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     attempt = subprocess.run(
@@ -7270,7 +8764,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             parsed = cast("dict[str, object]", json.loads(frontend.stdout))
             nodes = cast("list[dict[str, object]]", parsed["nodes"])
-            loop = next(node for node in nodes if node["kind"] == "for-statement")
+            loop = next(
+                node for node in nodes if node["kind"] == "for-statement"
+            )
             increment = next(
                 node
                 for node in nodes
@@ -7278,7 +8774,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 and node["kind"] == "compound-assignment-expression"
             )
             self.assertEqual(increment["operation"], "+=")
-            children = [node for node in nodes if node["parent"] == increment["id"]]
+            children = [
+                node for node in nodes if node["parent"] == increment["id"]
+            ]
             self.assertEqual(
                 [node["kind"] for node in children],
                 ["declaration-reference-expression", "integer-literal"],
@@ -7311,12 +8809,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "literal":
                         step_copy["literal"] = "2"
                     elif label == "symbol":
-                        modified[cast("int", read["id"]) - 1]["reference"] = "other@0"
+                        modified[cast("int", read["id"]) - 1]["reference"] = (
+                            "other@0"
+                        )
                     elif label == "increment-span":
-                        span = cast("dict[str, dict[str, int]]", increment_copy["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", increment_copy["span"]
+                        )
                         span["begin"]["byte"] += 1
                     else:
-                        span = cast("dict[str, dict[str, int]]", step_copy["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", step_copy["span"]
+                        )
                         span["end"]["byte"] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     attempt = subprocess.run(
@@ -7363,7 +8867,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             parsed = cast("dict[str, object]", json.loads(frontend.stdout))
             nodes = cast("list[dict[str, object]]", parsed["nodes"])
-            loop = next(node for node in nodes if node["kind"] == "for-statement")
+            loop = next(
+                node for node in nodes if node["kind"] == "for-statement"
+            )
             increment = next(
                 node
                 for node in nodes
@@ -7371,7 +8877,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 and node["kind"] == "unary-expression"
                 and node.get("operation") == "++"
             )
-            read = next(node for node in nodes if node["parent"] == increment["id"])
+            read = next(
+                node for node in nodes if node["parent"] == increment["id"]
+            )
             self.assertEqual(read["kind"], "declaration-reference-expression")
             for label in ("decrement", "extra-suffix", "foreign-symbol"):
                 tampered = cast(
@@ -7386,9 +8894,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     span["end"]["byte"] += 1
                     span["end"]["column"] += 1
                 else:
-                    tampered["nodes"][cast("int", read["id"]) - 1]["reference"] = (
-                        "unknown@0"
-                    )
+                    tampered["nodes"][cast("int", read["id"]) - 1][
+                        "reference"
+                    ] = "unknown@0"
                 guest = Path(scratch) / f"forged-{label}.malbolge"
                 attempt = subprocess.run(
                     [
@@ -7421,7 +8929,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             else:
                 expected.append((following ^ 0x1A) & 63)
             previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f222d03103323"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f222d03103323")
+        )
         original = MASKED_FIBONACCI.read_text()
         self.assertIn("next & 31U", original)
         self.assertIn("(next ^ 0x1AU) & 31U", original)
@@ -7456,7 +8966,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             altered = Path(scratch) / "six-bit-unsupported.c"
             altered.write_text(
                 source.read_text().replace(
@@ -7521,9 +9033,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(replay.returncode, 0, replay.stderr)
                 self.assertEqual(replay.stdout, expected)
-                self.assertRegex(replay.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    replay.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             invalid = Path(scratch) / "three-relocations-invalid.c"
-            invalid.write_text(source.read_text().replace("next * 46U", "next / 0U"))
+            invalid.write_text(
+                source.read_text().replace("next * 46U", "next / 0U")
+            )
             rejected_guest = Path(scratch) / "rejected.malbolge"
             rejected = subprocess.run(
                 [*command[:-2], str(rejected_guest), str(invalid)],
@@ -7535,7 +9051,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertIn(b"Unsupported", rejected.stderr)
             self.assertFalse(rejected_guest.exists())
 
-    def test_five_effect_recurrence_reaches_guest_after_layout_fix(self) -> None:
+    def test_five_effect_recurrence_reaches_guest_after_layout_fix(
+        self,
+    ) -> None:
         """Project a complete stateful loop, branch and five guest bytes."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -7585,9 +9103,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(replay.returncode, 0, replay.stderr)
                 self.assertEqual(replay.stdout, expected)
-                self.assertRegex(replay.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    replay.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             invalid = Path(scratch) / "five-effects-invalid.c"
-            invalid.write_text(source.read_text().replace("next / 2U", "next / 0U"))
+            invalid.write_text(
+                source.read_text().replace("next / 2U", "next / 0U")
+            )
             rejected_guest = Path(scratch) / "rejected.malbolge"
             rejected = subprocess.run(
                 [*command[:-2], str(rejected_guest), str(invalid)],
@@ -7599,7 +9121,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertIn(b"Unsupported", rejected.stderr)
             self.assertFalse(rejected_guest.exists())
 
-    def test_original_fibonacci_two_iterations_use_guest_source_scratch(self) -> None:
+    def test_original_fibonacci_two_iterations_use_guest_source_scratch(
+        self,
+    ) -> None:
         """The actual C recurrence emits two guest bytes after a forward jump."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
@@ -7640,7 +9164,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(replay.returncode, 0, replay.stderr)
                 self.assertEqual(replay.stdout, expected)
-                self.assertRegex(replay.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    replay.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
 
     def test_whole_program_guest_parity(self) -> None:
         """Whole C recurrence must emit the independent twelve-byte oracle."""
@@ -7652,10 +9178,21 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "fibonacci.malbolge"
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/conditional-fibonacci-v1",
-                 "--capsule", "--output", str(guest), str(SOURCE)],
-                check=False, capture_output=True, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/conditional-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(SOURCE),
+                ],
+                check=False,
+                capture_output=True,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
@@ -7669,7 +9206,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             for supplied in inputs:
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, check=False, capture_output=True, timeout=30,
+                    input=supplied,
+                    check=False,
+                    capture_output=True,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, EXPECTED)
@@ -7682,15 +9222,24 @@ class CompoundCPipelineTests(unittest.TestCase):
             original = SOURCE.read_text()
             self.assertEqual(original.count("next ^ 0x5AU"), 1)
             invalid = Path(scratch) / "fibonacci-selected-div-zero.c"
-            invalid.write_text(
-                original.replace("next ^ 0x5AU", "next / 0U")
-            )
+            invalid.write_text(original.replace("next ^ 0x5AU", "next / 0U"))
             refused_guest = Path(scratch) / "fibonacci-invalid.malbolge"
             rejected = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/fibonacci-div-zero-refusal-v1",
-                 "--capsule", "--output", str(refused_guest), str(invalid)],
-                check=False, capture_output=True, timeout=30,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/fibonacci-div-zero-refusal-v1",
+                    "--capsule",
+                    "--output",
+                    str(refused_guest),
+                    str(invalid),
+                ],
+                check=False,
+                capture_output=True,
+                timeout=30,
             )
             self.assertNotEqual(rejected.returncode, 0)
             self.assertFalse(refused_guest.exists())
@@ -7706,14 +9255,22 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-three-scratch.c"
             source.write_text(
-                original.replace("i < 12U", "i < 3U")
-                .replace("next ^ 0x5AU", expression)
+                original.replace("i < 12U", "i < 3U").replace(
+                    "next ^ 0x5AU", expression
+                )
             )
             guest = Path(scratch) / "fibonacci-three-scratch.malbolge"
             command = [
-                sys.executable, "-B", str(DRIVER), "--repository-tools",
-                "--source-id", "tests/conditional-fibonacci-three-scratch-v1",
-                "--capsule", "--output", str(guest), str(source),
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--source-id",
+                "tests/conditional-fibonacci-three-scratch-v1",
+                "--capsule",
+                "--output",
+                str(guest),
+                str(source),
             ]
             compiled = subprocess.run(
                 command, check=False, capture_output=True, timeout=180
@@ -7723,12 +9280,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             for supplied in (b"", bytes((255, 0, 128))):
                 replay = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, check=False, capture_output=True,
+                    input=supplied,
+                    check=False,
+                    capture_output=True,
                     timeout=30,
                 )
                 self.assertEqual(replay.returncode, 0, replay.stderr)
                 self.assertEqual(replay.stdout, expected)
-                self.assertRegex(replay.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    replay.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
 
     def test_original_fibonacci_three_output_prefix_on_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -7774,11 +9335,17 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             # An unsupported source operation must not inherit the witness.
             altered = Path(scratch) / "fibonacci-three-unsupported.c"
-            altered.write_text(source.read_text().replace("next ^ 0x3DU", "next / 0U"))
-            refused_guest = Path(scratch) / "fibonacci-three-unsupported.malbolge"
+            altered.write_text(
+                source.read_text().replace("next ^ 0x3DU", "next / 0U")
+            )
+            refused_guest = (
+                Path(scratch) / "fibonacci-three-unsupported.malbolge"
+            )
             refused = subprocess.run(
                 [
                     sys.executable,
@@ -7816,7 +9383,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-four-masked.c"
             source.write_text(
-                original.replace("i < 12U", "i < 4U")
+                original
+                .replace("i < 12U", "i < 4U")
                 .replace("putchar((int)next);", "putchar((int)(next ^ 26U));")
                 .replace("next ^ 0x5AU", "next ^ 61U")
             )
@@ -7848,11 +9416,17 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, bytes(expected))
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             # An unsupported C effect may not inherit the source witness.
             altered = Path(scratch) / "fibonacci-four-unsupported.c"
-            altered.write_text(source.read_text().replace("next ^ 61U", "next / 0U"))
-            refused_guest = Path(scratch) / "fibonacci-four-unsupported.malbolge"
+            altered.write_text(
+                source.read_text().replace("next ^ 61U", "next / 0U")
+            )
+            refused_guest = (
+                Path(scratch) / "fibonacci-four-unsupported.malbolge"
+            )
             refused = subprocess.run(
                 [*command[:-2], str(refused_guest), str(altered)],
                 check=False,
@@ -7892,7 +9466,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertNotEqual(compiled.returncode, 0)
             self.assertIn(b"Layout(UnsupportedEffectTrace)", compiled.stderr)
-            self.assertFalse(guest.exists(), "unwitnessed program published a guest")
+            self.assertFalse(
+                guest.exists(), "unwitnessed program published a guest"
+            )
 
     def test_zero_prefix_conditional_loop_reaches_guest(self) -> None:
         """Real guest output may precede data relocation without host I/O."""
@@ -7941,7 +9517,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             altered = Path(scratch) / "zero-prefix-unsupported.c"
             original = source.read_text()
             self.assertIn("next == 3U", original)
@@ -7957,7 +9535,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertIn(b"Unsupported", refused.stderr)
             self.assertFalse(refused_guest.exists())
 
-    def test_wrapping_unsigned_recurrence_four_outputs_reach_guest(self) -> None:
+    def test_wrapping_unsigned_recurrence_four_outputs_reach_guest(
+        self,
+    ) -> None:
         """Source C's unsigned +, - and * wrap at 32 bits before masking."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -8018,7 +9598,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             for label, changed in {
                 "unmasked-wide-local": original.replace(
                     "unsigned next = ((0U - (a + b)) * 255U) & 255U;",
@@ -8091,7 +9673,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             unsupported = Path(scratch) / "wide-loop-divide-zero.c"
             unsupported.write_text(
                 WIDE_STREAM.read_text().replace("next / 2U", "next / 0U")
@@ -8107,7 +9691,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertIn(b"Unsupported", refused.stderr)
             self.assertFalse(refused_guest.exists())
 
-    def test_branch_selected_output_inside_bounded_loop_reaches_guest(self) -> None:
+    def test_branch_selected_output_inside_bounded_loop_reaches_guest(
+        self,
+    ) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = LOOP_OUTPUT.read_text()
@@ -8165,7 +9751,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_loop_repeated_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_loop_repeated_output.c"
         )
         previous, current = 1, 1
         expected = bytearray()
@@ -8202,11 +9789,15 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(execution.returncode, 0, execution.stderr)
             self.assertEqual(execution.stdout, bytes(expected))
-            self.assertRegex(execution.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+            self.assertRegex(
+                execution.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+            )
             # Shifts lie outside the source-proven arithmetic slice;
             # a modified program must not inherit the valid guest witness.
             mutated = Path(scratch) / "repeated-mutation.c"
-            mutated.write_text(source.read_text().replace("next ^ 58U", "next >> 1U"))
+            mutated.write_text(
+                source.read_text().replace("next ^ 58U", "next >> 1U")
+            )
             rejected = Path(scratch) / "repeated-mutation.malbolge"
             refused = subprocess.run(
                 [
@@ -8233,13 +9824,16 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_loop_nonadjacent_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_loop_nonadjacent_output.c"
         )
         previous, current = 1, 1
         expected = bytearray()
         for index in range(3):
             following = (previous + current) & 255
-            expected.append((following - following) + (90 if index % 2 == 0 else 37))
+            expected.append(
+                (following - following) + (90 if index % 2 == 0 else 37)
+            )
             previous, current = current, following
         self.assertEqual(bytes(expected), b"Z%Z")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -8301,11 +9895,14 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertIn(b"Unsupported", refused.stderr)
             self.assertFalse(rejected.exists())
 
-    def test_three_source_effects_with_identical_bytes_reach_guest(self) -> None:
+    def test_three_source_effects_with_identical_bytes_reach_guest(
+        self,
+    ) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_loop_nonadjacent_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_loop_nonadjacent_output.c"
         ).read_text()
         self.assertIn("+ 90U", original)
         self.assertIn("+ 37U", original)
@@ -8372,7 +9969,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
         ).read_text()
         self.assertIn("next ^ 83U", original)
         self.assertIn("next ^ 45U", original)
@@ -8418,9 +10016,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(execution.returncode, 0, execution.stderr)
             self.assertEqual(execution.stdout, bytes(expected))
-            self.assertRegex(execution.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+            self.assertRegex(
+                execution.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+            )
             mutation = Path(scratch) / "unsupported-equal-branch.c"
-            mutation.write_text(source.read_text().replace("next ^ 59U", "next >> 1U"))
+            mutation.write_text(
+                source.read_text().replace("next ^ 59U", "next >> 1U")
+            )
             rejected = Path(scratch) / "unsupported-equal-branch.malbolge"
             refused = subprocess.run(
                 [
@@ -8447,7 +10049,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
         )
         previous, current = 1, 1
         expected = bytearray()
@@ -8484,13 +10087,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(executed.returncode, 0, executed.stderr)
             self.assertEqual(executed.stdout, bytes(expected))
-            self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+            self.assertRegex(
+                executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+            )
 
     def test_other_source_proven_loop_pair_reaches_real_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
         ).read_text()
         self.assertIn("next ^ 83U", original)
         self.assertIn("next ^ 45U", original)
@@ -8530,9 +10136,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(executed.returncode, 0, executed.stderr)
             self.assertEqual(executed.stdout, expected)
-            self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+            self.assertRegex(
+                executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+            )
 
-    def test_original_fibonacci_prefix_with_composed_guest_arithmetic(self) -> None:
+    def test_original_fibonacci_prefix_with_composed_guest_arithmetic(
+        self,
+    ) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = SOURCE.read_text()
@@ -8574,18 +10184,25 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(executed.returncode, 0, executed.stderr)
             self.assertEqual(executed.stdout, expected)
-            self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+            self.assertRegex(
+                executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+            )
 
-    def test_unwitnessed_distinct_loop_stream_does_not_publish_guest(self) -> None:
+    def test_unwitnessed_distinct_loop_stream_does_not_publish_guest(
+        self,
+    ) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
         ).read_text()
         self.assertIn("next ^ 83U", original)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             changed = Path(scratch) / "unwitnessed-loop.c"
-            _written = changed.write_text(original.replace("next ^ 83U", "next ^ 82U"))
+            _written = changed.write_text(
+                original.replace("next ^ 83U", "next ^ 82U")
+            )
             guest = Path(scratch) / "unwitnessed-loop.malbolge"
             compiled = subprocess.run(
                 [
@@ -8612,14 +10229,18 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertNotIn(b"normalized frontend rejected", compiled.stderr)
             self.assertFalse(guest.exists())
 
-    def test_nonzero_conditional_loop_stream_does_not_publish_guest(self) -> None:
+    def test_nonzero_conditional_loop_stream_does_not_publish_guest(
+        self,
+    ) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = LOOP_OUTPUT.read_text()
         self.assertIn("next - next", original)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "nonzero-loop.c"
-            _written = source.write_text(original.replace("next - next", "next ^ 1U"))
+            _written = source.write_text(
+                original.replace("next - next", "next ^ 1U")
+            )
             guest = Path(scratch) / "nonzero.malbolge"
             result = subprocess.run(
                 [
@@ -8645,7 +10266,10 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_unsupported_shift_rejects_guest_artifact(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = ROOT / "tests/compiler/c-frontend/accepted/local_initialized_output.c"
+        source = (
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_initialized_output.c"
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             altered = Path(scratch) / "changed.c"
             text = source.read_text()
@@ -8725,7 +10349,10 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_masked_wide_sum_branch_reaches_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = ROOT / "tests/compiler/c-frontend/accepted/local_masked_sum_output.c"
+        source = (
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_masked_sum_output.c"
+        )
         original = source.read_text()
         self.assertIn("unsigned a = 233U;", original)
         self.assertIn("next = next ^ 3U;", original)
@@ -8733,9 +10360,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         cases = (
             (original, ((233 + 144) & 255) ^ 56, 31),
             (
-                original.replace("unsigned a = 233U;", "unsigned a = 232U;").replace(
-                    "next = next ^ 3U;", "next = next ^ 58U;"
-                ),
+                original.replace(
+                    "unsigned a = 233U;", "unsigned a = 232U;"
+                ).replace("next = next ^ 3U;", "next = next ^ 58U;"),
                 ((232 + 144) & 255) ^ 58,
                 69,
             ),
@@ -8779,7 +10406,10 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_source_proven_static_loop_reaches_real_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = ROOT / "tests/compiler/c-frontend/accepted/local_static_loop_output.c"
+        source = (
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_static_loop_output.c"
+        )
         original = source.read_text()
         self.assertIn("for (unsigned i = 0U; i < 8U; ++i)", original)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -8827,18 +10457,16 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(execution.stdout, bytes([expected]))
                 self.assertEqual(execution.stderr, b"malbolge-steps-v1:31\n")
 
-            for index, changed in enumerate(
-                (
-                    original.replace("i < 8U", "i < 13U"),
-                    original.replace("++i", "--i"),
-                    original.replace(
-                        "        a = b;", "        i = i + 1U;\n        a = b;"
-                    ),
-                    original.replace(
-                        "        a = b;", "        putchar(65);\n        a = b;"
-                    ),
-                )
-            ):
+            for index, changed in enumerate((
+                original.replace("i < 8U", "i < 13U"),
+                original.replace("++i", "--i"),
+                original.replace(
+                    "        a = b;", "        i = i + 1U;\n        a = b;"
+                ),
+                original.replace(
+                    "        a = b;", "        putchar(65);\n        a = b;"
+                ),
+            )):
                 altered = Path(scratch) / f"unsupported-loop-{index}.c"
                 _written = altered.write_text(changed)
                 guest = Path(scratch) / f"unsupported-loop-{index}.malbolge"
@@ -8865,16 +10493,22 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_unmasked_wide_sum_and_shift_refuse_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = ROOT / "tests/compiler/c-frontend/accepted/local_masked_sum_output.c"
+        source = (
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_masked_sum_output.c"
+        )
         original = source.read_text()
         pattern = "unsigned next = (a + b) & 255U;"
         self.assertIn(pattern, original)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
-            for index, changed in enumerate(
-                ("unsigned next = (a + b);", "unsigned next = (a >> b) & 255U;")
-            ):
+            for index, changed in enumerate((
+                "unsigned next = (a + b);",
+                "unsigned next = (a >> b) & 255U;",
+            )):
                 altered = Path(scratch) / f"unsupported-{index}.c"
-                _written = altered.write_text(original.replace(pattern, changed))
+                _written = altered.write_text(
+                    original.replace(pattern, changed)
+                )
                 guest = Path(scratch) / f"unsupported-{index}.malbolge"
                 compiled = subprocess.run(
                     [
@@ -8900,7 +10534,10 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_expression_argument_branches_reach_real_guest_output(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = ROOT / "tests/compiler/c-frontend/accepted/local_expression_output.c"
+        source = (
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_expression_output.c"
+        )
         original = source.read_text()
         self.assertIn("unsigned b = 6U;", original)
         self.assertIn("result = result ^ 1U;", original)
@@ -8909,10 +10546,12 @@ class CompoundCPipelineTests(unittest.TestCase):
         cases = (
             (original, (60 + 6) ^ 0 ^ 3),
             (
-                original.replace("unsigned b = 6U;", "unsigned b = 7U;")
+                original
+                .replace("unsigned b = 6U;", "unsigned b = 7U;")
                 .replace("result = result ^ 1U;", "result = result ^ 0U;")
                 .replace(
-                    "putchar((int)(result ^ 3U));", "putchar((int)(result ^ 1U));"
+                    "putchar((int)(result ^ 3U));",
+                    "putchar((int)(result ^ 1U));",
                 ),
                 (60 + 7) ^ 0 ^ 1,
             ),
@@ -8983,7 +10622,9 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_multi_local_constant_flow_reaches_real_guest_output(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = ROOT / "tests/compiler/c-frontend/accepted/local_multi_output.c"
+        source = (
+            ROOT / "tests/compiler/c-frontend/accepted/local_multi_output.c"
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "multi-local.malbolge"
             compiled = subprocess.run(
@@ -9019,7 +10660,10 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_ordered_arithmetic_reaches_real_guest_output(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = ROOT / "tests/compiler/c-frontend/accepted/local_arithmetic_output.c"
+        source = (
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_arithmetic_output.c"
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "local-arithmetic.malbolge"
             compiled = subprocess.run(
@@ -9055,7 +10699,10 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_ordered_literal_reassignment_reaches_guest_output(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = ROOT / "tests/compiler/c-frontend/accepted/local_reassigned_output.c"
+        source = (
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_reassigned_output.c"
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "local-reassignment.malbolge"
             compiled = subprocess.run(
@@ -9157,7 +10804,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_or_recurrence_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_or_recurrence_output.c"
         )
         original = source.read_text()
         self.assertIn("((a * b) | 16U) & 255U", original)
@@ -9203,7 +10851,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     capture_output=True,
                     timeout=90,
                 )
-                self.assertEqual(compiled.returncode, 0, (mask, compiled.stderr))
+                self.assertEqual(
+                    compiled.returncode, 0, (mask, compiled.stderr)
+                )
                 self.assertTrue(guest.is_file())
                 for data in (b"", bytes((255, 0, 128))):
                     executed = subprocess.run(
@@ -9317,11 +10967,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                 compiled = subprocess.run(
                     command, check=False, capture_output=True, timeout=90
                 )
-                self.assertEqual(compiled.returncode, 0, (operator, compiled.stderr))
+                self.assertEqual(
+                    compiled.returncode, 0, (operator, compiled.stderr)
+                )
                 self.assertTrue(guest.is_file())
                 for data in (b"", bytes((255, 0, 128))):
                     executed = subprocess.run(
-                        [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(guest),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=data,
                         check=False,
                         capture_output=True,
@@ -9369,8 +11026,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A descending unsigned `for` scalar guard evaluates until zero."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (ROOT / "tests/compiler/c-frontend/accepted/"
-                  "local_scalar_guard_fibonacci.c")
+        source = (
+            ROOT / "tests/compiler/c-frontend/accepted/"
+            "local_scalar_guard_fibonacci.c"
+        )
         original = source.read_text()
         self.assertIn("for (unsigned i = 12U; i; --i)", original)
         a = b = 1
@@ -9378,25 +11037,40 @@ class CompoundCPipelineTests(unittest.TestCase):
         for remaining in range(12, 0, -1):
             self.assertGreater(remaining, 0)
             following = (a + b) & 255
-            expected.append((following if following % 2 == 0
-                             else following ^ 0x1A) & 31)
+            expected.append(
+                (following if following % 2 == 0 else following ^ 0x1A) & 31
+            )
             a, b = b, following
-        self.assertEqual(bytes(expected), bytes.fromhex(
-            "02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "scalar-guard.malbolge"
-            compiled = subprocess.run([
-                sys.executable, "-B", str(DRIVER),
-                "--repository-tools", "--source-id",
-                "tests/scalar-guard-fibonacci-v1", "--capsule",
-                "--output", str(guest), str(source),
-            ], capture_output=True, check=False, timeout=150)
+            compiled = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/scalar-guard-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=150,
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for input_bytes in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=input_bytes, capture_output=True, check=False,
+                    input=input_bytes,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
@@ -9407,8 +11081,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A scalar guard may only be the exact protected counter."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (ROOT / "tests/compiler/c-frontend/accepted/"
-                    "local_scalar_guard_fibonacci.c").read_text()
+        original = (
+            ROOT / "tests/compiler/c-frontend/accepted/"
+            "local_scalar_guard_fibonacci.c"
+        ).read_text()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, changed in {
                 "foreign-local": original.replace("i; --i", "b; --i"),
@@ -9420,13 +11096,23 @@ class CompoundCPipelineTests(unittest.TestCase):
                     candidate = Path(scratch) / f"invalid-{label}.c"
                     candidate.write_text(changed)
                     guest = candidate.with_suffix(".malbolge")
-                    compiled = subprocess.run([
-                        sys.executable, "-B", str(DRIVER),
-                        "--repository-tools", "--source-id",
-                        f"tests/scalar-guard-invalid-{label}-v1",
-                        "--capsule", "--output", str(guest),
-                        str(candidate),
-                    ], capture_output=True, check=False, timeout=60)
+                    compiled = subprocess.run(
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/scalar-guard-invalid-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(candidate),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=60,
+                    )
                     self.assertNotEqual(compiled.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
 
@@ -9434,47 +11120,77 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A normalized scalar guard cannot forge its source or symbol."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (ROOT / "tests/compiler/c-frontend/accepted/"
-                    "local_scalar_guard_fibonacci.c").read_text()
+        original = (
+            ROOT / "tests/compiler/c-frontend/accepted/"
+            "local_scalar_guard_fibonacci.c"
+        ).read_text()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "scalar-guard.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/scalar-guard-forged-v1", str(source)],
-                capture_output=True, check=False, timeout=25,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/scalar-guard-forged-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=25,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             baseline = json.loads(frontend.stdout)
-            loop = next(node for node in baseline["nodes"]
-                        if node["kind"] == "for-statement")
-            guard = next(node for node in baseline["nodes"]
-                         if node["parent"] == loop["id"]
-                         and node["kind"] == "cast-expression"
-                         and node.get("operation") == "lvalue-to-rvalue")
-            counter = next(node for node in baseline["nodes"]
-                           if node["parent"] == guard["id"])
-            self.assertEqual(counter["kind"],
-                             "declaration-reference-expression")
-            other = next(node for node in baseline["nodes"]
-                         if node.get("reference", "").startswith("b@"))
+            loop = next(
+                node
+                for node in baseline["nodes"]
+                if node["kind"] == "for-statement"
+            )
+            guard = next(
+                node
+                for node in baseline["nodes"]
+                if node["parent"] == loop["id"]
+                and node["kind"] == "cast-expression"
+                and node.get("operation") == "lvalue-to-rvalue"
+            )
+            counter = next(
+                node
+                for node in baseline["nodes"]
+                if node["parent"] == guard["id"]
+            )
+            self.assertEqual(
+                counter["kind"], "declaration-reference-expression"
+            )
+            other = next(
+                node
+                for node in baseline["nodes"]
+                if node.get("reference", "").startswith("b@")
+            )
             self.assertNotEqual(counter["reference"], other["reference"])
             for label, edit in {
                 "guard-operator": lambda g, r: g.update(
-                    operation="integral-cast"),
+                    operation="integral-cast"
+                ),
                 "guard-type": lambda g, r: g.update(type="i32"),
                 "guard-parent": lambda g, r: g.update(parent=loop["parent"]),
                 "guard-byte": lambda g, r: g["span"]["begin"].update(
-                    byte=g["span"]["begin"]["byte"] + 1),
+                    byte=g["span"]["begin"]["byte"] + 1
+                ),
                 "guard-column": lambda g, r: g["span"]["begin"].update(
-                    column=g["span"]["begin"]["column"] + 1),
+                    column=g["span"]["begin"]["column"] + 1
+                ),
                 "guard-end-column": lambda g, r: g["span"]["end"].update(
-                    column=g["span"]["end"]["column"] + 1),
+                    column=g["span"]["end"]["column"] + 1
+                ),
                 "read-symbol": lambda g, r: r.update(
-                    reference=other["reference"]),
+                    reference=other["reference"]
+                ),
                 "read-column": lambda g, r: r["span"]["end"].update(
-                    column=r["span"]["end"]["column"] + 1),
+                    column=r["span"]["end"]["column"] + 1
+                ),
             }.items():
                 with self.subTest(ast=label):
                     forged = json.loads(frontend.stdout)
@@ -9482,22 +11198,32 @@ class CompoundCPipelineTests(unittest.TestCase):
                     edit(altered[guard["id"]], altered[counter["id"]])
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertRegex(
-                        refused.stderr, rb"Unsupported|Malformed|rejected")
+                        refused.stderr, rb"Unsupported|Malformed|rejected"
+                    )
                     self.assertFalse(guest.exists(), label)
 
     def test_scalar_counter_guard_alternate_steps_normalize(self) -> None:
         """Pinned Clang preserves the three alternative decrement ASTs."""
         if not FRONTEND.is_file():
             self.skipTest("pinned C frontend is not built")
-        original = (ROOT / "tests/compiler/c-frontend/accepted/"
-                    "local_scalar_guard_fibonacci.c").read_text()
+        original = (
+            ROOT / "tests/compiler/c-frontend/accepted/"
+            "local_scalar_guard_fibonacci.c"
+        ).read_text()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, change, kind, operation in (
                 ("postfix", "i--", "unary-expression", "--"),
@@ -9506,25 +11232,42 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(step=label):
                     source = Path(scratch) / f"scalar-{label}.c"
-                    source.write_text(original.replace(
-                        "i = 12U; i; --i", f"i = 12U; i; {change}"
-                    ))
+                    source.write_text(
+                        original.replace(
+                            "i = 12U; i; --i", f"i = 12U; i; {change}"
+                        )
+                    )
                     parsed = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/scalar-guard-{label}-v1", str(source)],
-                        capture_output=True, check=False, timeout=25,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/scalar-guard-{label}-v1",
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=25,
                     )
                     self.assertEqual(parsed.returncode, 0, parsed.stderr)
                     nodes = json.loads(parsed.stdout)["nodes"]
-                    loop = next(node for node in nodes
-                                if node["kind"] == "for-statement")
-                    self.assertTrue(any(
-                        node["parent"] == loop["id"]
-                        and node["kind"] == kind
-                        and node.get("operation") == operation
+                    loop = next(
+                        node
                         for node in nodes
-                    ), label)
+                        if node["kind"] == "for-statement"
+                    )
+                    self.assertTrue(
+                        any(
+                            node["parent"] == loop["id"]
+                            and node["kind"] == kind
+                            and node.get("operation") == operation
+                            for node in nodes
+                        ),
+                        label,
+                    )
 
     def test_unsigned_scalar_logical_fibonacci_reaches_real_guest(self) -> None:
         """A pure unsigned scalar may participate in a checked C &&/||."""
@@ -9536,8 +11279,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         original = source.read_text()
         predicate = (
-            "((~next) & 1U) && (((next & 2U) != 0U) || "
-            "((next & 2U) == 0U))"
+            "((~next) & 1U) && (((next & 2U) != 0U) || ((next & 2U) == 0U))"
         )
         self.assertIn(predicate, original)
         # Independent unsigned-C recurrence: every nonzero even-branch
@@ -9553,9 +11295,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 (next_value if selected else next_value ^ 0x1A) & 31
             )
             a, b = b, next_value
-        self.assertEqual(bytes(expected), bytes.fromhex(
-            "02191f08170f020d03101303"
-        ))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         variants = {"nested": original}
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, text in variants.items():
@@ -9564,22 +11306,40 @@ class CompoundCPipelineTests(unittest.TestCase):
                     candidate.write_text(text)
                     guest = candidate.with_suffix(".malbolge")
                     compiled = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/unsigned-logic-{label}-v1",
-                         "--capsule", "--output", str(guest),
-                         str(candidate)], capture_output=True, check=False,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/unsigned-logic-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(candidate),
+                        ],
+                        capture_output=True,
+                        check=False,
                         timeout=150,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for input_bytes in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin",
-                             "--report-steps"], input=input_bytes,
-                            capture_output=True, check=False, timeout=30,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=input_bytes,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertEqual(
                             executed.stderr, b"malbolge-steps-v1:47\n"
@@ -9589,8 +11349,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Mixed Boolean admission must reject impure and forged C nodes."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (ROOT / "tests/compiler/c-frontend/accepted/"
-                    "local_unsigned_scalar_logic_fibonacci.c").read_text()
+        original = (
+            ROOT / "tests/compiler/c-frontend/accepted/"
+            "local_unsigned_scalar_logic_fibonacci.c"
+        ).read_text()
         scalar = "((~next) & 1U)"
         self.assertIn(scalar, original)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -9605,18 +11367,34 @@ class CompoundCPipelineTests(unittest.TestCase):
                     candidate = Path(scratch) / f"invalid-{label}.c"
                     candidate.write_text(changed)
                     frontend = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/unsigned-scalar-invalid-{label}-v1",
-                         str(candidate)], capture_output=True, check=False,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/unsigned-scalar-invalid-{label}-v1",
+                            str(candidate),
+                        ],
+                        capture_output=True,
+                        check=False,
                         timeout=20,
                     )
                     self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = candidate.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)], input=frontend.stdout,
-                        capture_output=True, check=False, timeout=25,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
+                        input=frontend.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=25,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr)
@@ -9624,27 +11402,48 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "forged.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/unsigned-scalar-forged-v1", str(source)],
-                capture_output=True, check=False, timeout=20,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/unsigned-scalar-forged-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=20,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             for label, change in {"operator": "==", "type": "u32"}.items():
                 with self.subTest(ast=label):
                     artifact = json.loads(frontend.stdout)
-                    logical = next(node for node in artifact["nodes"]
-                                   if node.get("operation") == "&&")
+                    logical = next(
+                        node
+                        for node in artifact["nodes"]
+                        if node.get("operation") == "&&"
+                    )
                     logical[change] = "==" if change == "operator" else "u32"
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
                         input=json.dumps(artifact).encode(),
-                        capture_output=True, check=False, timeout=25,
+                        capture_output=True,
+                        check=False,
+                        timeout=25,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
-                    self.assertIn(b"normalized frontend rejected", refused.stderr)
+                    self.assertIn(
+                        b"normalized frontend rejected", refused.stderr
+                    )
                     self.assertFalse(guest.exists())
 
     def test_pure_logical_recurrence_reaches_real_guest(self) -> None:
@@ -9733,7 +11532,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertEqual(executed.stdout, b"A", label)
                     self.assertEqual(executed.stderr, b"malbolge-steps-v1:31\n")
             for label, changed in {
-                "side-effect-in-right-operand": original.replace("b & 4U", "b++ & 4U"),
+                "side-effect-in-right-operand": original.replace(
+                    "b & 4U", "b++ & 4U"
+                ),
                 "unsupported-bitwise-combine": original.replace(" && ", " & "),
                 "unsupported-call-in-right-operand": original.replace(
                     "(b & 4U) != 0U", "(putchar(70) & 4U) != 0U"
@@ -9815,11 +11616,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     capture_output=True,
                     timeout=90,
                 )
-                self.assertEqual(compiled.returncode, 0, (label, compiled.stderr))
+                self.assertEqual(
+                    compiled.returncode, 0, (label, compiled.stderr)
+                )
                 self.assertTrue(guest.is_file())
                 for data in (b"", bytes((255, 0, 128))):
                     executed = subprocess.run(
-                        [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(guest),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=data,
                         check=False,
                         capture_output=True,
@@ -10003,11 +11811,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     capture_output=True,
                     timeout=90,
                 )
-                self.assertEqual(compiled.returncode, 0, (label, compiled.stderr))
+                self.assertEqual(
+                    compiled.returncode, 0, (label, compiled.stderr)
+                )
                 self.assertTrue(guest.is_file())
                 for data in (b"", bytes((255, 0, 128))):
                     executed = subprocess.run(
-                        [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(guest),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=data,
                         check=False,
                         capture_output=True,
@@ -10047,7 +11862,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertIn(b"Unsupported", refused.stderr)
                 self.assertFalse(guest.exists(), label)
 
-    def test_unsigned_unary_signs_preserve_complete_c_guest_oracle(self) -> None:
+    def test_unsigned_unary_signs_preserve_complete_c_guest_oracle(
+        self,
+    ) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = unary_unsigned_masked_fibonacci_source()
@@ -10061,11 +11878,15 @@ class CompoundCPipelineTests(unittest.TestCase):
             following = (-wide) & 0xFFFF_FFFF
             following &= 255
             reference.append(
-                (following & 31) if (following & 1) == 0 else ((following ^ 0x1A) & 31)
+                (following & 31)
+                if (following & 1) == 0
+                else ((following ^ 0x1A) & 31)
             )
             a, b = b, following
         self.assertTrue(saw_wrapping_negative)
-        self.assertEqual(bytes(reference), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(reference), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "unsigned-unary-complete.c"
             candidate.write_text(original)
@@ -10166,7 +11987,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             outer = next(node for node in unary if node["operation"] == "+")
             first = next(node for node in unary if node["operation"] == "-")
             first_id = cast("int", first["id"])
-            first_operand = next(node for node in nodes if node["parent"] == first_id)
+            first_operand = next(
+                node for node in nodes if node["parent"] == first_id
+            )
             self.assertEqual(first_operand["kind"], "parenthesized-expression")
             changes = (
                 ("operator", first_id, "operation", "*"),
@@ -10185,7 +12008,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 forged = cast("dict[str, object]", json.loads(frontend.stdout))
                 forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
                 forged_nodes[node_id - 1][field] = value
-                guest = Path(scratch) / f"forged-unsigned-unary-{label}.malbolge"
+                guest = (
+                    Path(scratch) / f"forged-unsigned-unary-{label}.malbolge"
+                )
                 refused = subprocess.run(
                     [
                         str(ADAPTER),
@@ -10224,7 +12049,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
                 (
                     "double",
-                    original.replace("~next", "~~next").replace("^ 88U", "^ 64U"),
+                    original.replace("~next", "~~next").replace(
+                        "^ 88U", "^ 64U"
+                    ),
                     64,
                     [(60, True, 60), (64, False, 9), (0, False, 1)],
                 ),
@@ -10269,7 +12096,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertTrue(guest.is_file())
                 for guest_input in (b"", bytes((255, 0, 128))):
                     executed = subprocess.run(
-                        [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(guest),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=guest_input,
                         check=False,
                         capture_output=True,
@@ -10341,7 +12173,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         unary = [
             node
             for node in nodes
-            if node["kind"] == "unary-expression" and node.get("operation") == "~"
+            if node["kind"] == "unary-expression"
+            and node.get("operation") == "~"
         ]
         self.assertEqual(len(unary), 1)
         expression = unary[0]
@@ -10366,7 +12199,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "list[dict[str, object]]", tampered["nodes"]
                 )
                 changed_nodes[node_id - 1][field] = value
-                guest = Path(scratch) / f"invalid-complement-ast-{label}.malbolge"
+                guest = (
+                    Path(scratch) / f"invalid-complement-ast-{label}.malbolge"
+                )
                 refused = subprocess.run(
                     [
                         str(ADAPTER),
@@ -10437,10 +12272,16 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, b"A")
-                self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
             for label, changed in {
-                "impure-condition": original.replace("next & 8U", "next++ & 8U"),
-                "impure-unselected-arm": original.replace("next - 1U", "next++ - 1U"),
+                "impure-condition": original.replace(
+                    "next & 8U", "next++ & 8U"
+                ),
+                "impure-unselected-arm": original.replace(
+                    "next - 1U", "next++ - 1U"
+                ),
                 "undefined-unselected-arm": original.replace(
                     "next - 1U", "next / (b - b)"
                 ),
@@ -10496,7 +12337,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
-        nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
+        nodes = cast(
+            "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+        )
         conditional = [
             node for node in nodes if node["kind"] == "conditional-expression"
         ]
@@ -10590,11 +12433,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     capture_output=True,
                     timeout=90,
                 )
-                self.assertEqual(compiled.returncode, 0, (label, compiled.stderr))
+                self.assertEqual(
+                    compiled.returncode, 0, (label, compiled.stderr)
+                )
                 self.assertTrue(guest.is_file())
                 for guest_input in (b"", bytes((255, 0, 128))):
                     executed = subprocess.run(
-                        [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(guest),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=guest_input,
                         check=False,
                         capture_output=True,
@@ -10636,7 +12486,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertIn(b"Unsupported", refused.stderr)
                 self.assertFalse(guest.exists(), label)
 
-    def test_computed_unsigned_comparison_ast_mutations_fail_closed(self) -> None:
+    def test_computed_unsigned_comparison_ast_mutations_fail_closed(
+        self,
+    ) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
@@ -10663,7 +12515,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         comparisons = [
             node
             for node in canonical["nodes"]
-            if node["kind"] == "binary-expression" and node.get("operation") == ">="
+            if node["kind"] == "binary-expression"
+            and node.get("operation") == ">="
         ]
         self.assertEqual(len(comparisons), 1)
         comparison = comparisons[0]
@@ -10672,7 +12525,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             for node in canonical["nodes"]
             if node["parent"] == comparison["id"]
             and node["kind"] == "parenthesized-expression"
-            and node["span"]["begin"]["byte"] > comparison["span"]["begin"]["byte"]
+            and node["span"]["begin"]["byte"]
+            > comparison["span"]["begin"]["byte"]
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, field, value in (
@@ -10728,7 +12582,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         unary_positions = [
             index
             for index, node in enumerate(normalized["nodes"])
-            if node["kind"] == "unary-expression" and node.get("operation") == "!"
+            if node["kind"] == "unary-expression"
+            and node.get("operation") == "!"
         ]
         self.assertEqual(len(unary_positions), 1)
         index = unary_positions[0]
@@ -10764,7 +12619,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_shift_recurrence_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_shift_recurrence_output.c"
         )
         original = source.read_text()
         self.assertIn("((a * b) << 2U) & 255U", original)
@@ -10791,7 +12647,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(a, final)
                 self.assertEqual(a ^ xor_key, 65)
                 changed = (
-                    original.replace("<< 2U", f"<< {left_shift}U")
+                    original
+                    .replace("<< 2U", f"<< {left_shift}U")
                     .replace(">> 3U", f">> {right_shift}U")
                     .replace("a ^ 88U", f"a ^ {xor_key}U")
                     # Both conditional arms must produce byte-sized local
@@ -10801,9 +12658,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                         "next + 1U" if left_shift == 31 else "next - 1U",
                     )
                 )
-                candidate = Path(scratch) / f"shift-{left_shift}-{right_shift}.c"
+                candidate = (
+                    Path(scratch) / f"shift-{left_shift}-{right_shift}.c"
+                )
                 candidate.write_text(changed)
-                guest = Path(scratch) / f"shift-{left_shift}-{right_shift}.malbolge"
+                guest = (
+                    Path(scratch) / f"shift-{left_shift}-{right_shift}.malbolge"
+                )
                 command = [
                     sys.executable,
                     "-B",
@@ -10827,7 +12688,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertTrue(guest.is_file())
                 for data in (b"", bytes((255, 0, 128))):
                     execution = subprocess.run(
-                        [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(guest),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=data,
                         check=False,
                         capture_output=True,
@@ -10835,11 +12701,15 @@ class CompoundCPipelineTests(unittest.TestCase):
                     )
                     self.assertEqual(execution.returncode, 0, execution.stderr)
                     self.assertEqual(execution.stdout, b"A")
-                    self.assertEqual(execution.stderr, b"malbolge-steps-v1:31\n")
+                    self.assertEqual(
+                        execution.stderr, b"malbolge-steps-v1:31\n"
+                    )
             for label, changed in {
                 "left-count-32": original.replace("<< 2U", "<< 32U"),
                 "right-count-32": original.replace(">> 3U", ">> 32U"),
-                "unsupported-logical-and": original.replace("next - 1U", "next && 1U"),
+                "unsupported-logical-and": original.replace(
+                    "next - 1U", "next && 1U"
+                ),
             }.items():
                 invalid = Path(scratch) / f"{label}.c"
                 invalid.write_text(changed)
@@ -10876,7 +12746,11 @@ class CompoundCPipelineTests(unittest.TestCase):
         for _ in range(3):
             next_value = (a * b) & 255
             visited.append(next_value)
-            a = (next_value // 17) ^ 1 if next_value % 2 == 0 else next_value - 1
+            a = (
+                (next_value // 17) ^ 1
+                if next_value % 2 == 0
+                else next_value - 1
+            )
             b = next_value
         self.assertEqual(visited, [15, 210, 170])
         self.assertEqual(a, 11)
@@ -11003,7 +12877,10 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_automatic_unsigned_local_reaches_guest_output(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = ROOT / "tests/compiler/c-frontend/accepted/local_initialized_output.c"
+        source = (
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_initialized_output.c"
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "local-output.malbolge"
             compiled = subprocess.run(
@@ -11033,13 +12910,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertEqual(executed.returncode, 0, executed.stderr)
             self.assertEqual(executed.stdout, b"A")
-            self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+            self.assertRegex(
+                executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+            )
 
     def test_bounded_while_state_and_branch_stream_reach_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_while_recurrence_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_while_recurrence_output.c"
         )
         original = source.read_text()
         self.assertIn("while (i < 3U)", original)
@@ -11058,13 +12938,16 @@ class CompoundCPipelineTests(unittest.TestCase):
         # The same while replay must preserve distinct selected output
         # effects, not merely a single final byte of compile-time state.
         pair_source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
         ).read_text()
         self.assertIn("for (unsigned i = 0U; i < 2U; ++i)", pair_source)
         pair_source = pair_source.replace(
             "for (unsigned i = 0U; i < 2U; ++i) {",
             "unsigned i = 0U;\n    while (i < 2U) {",
-        ).replace("        b = next;\n", "        b = next;\n        i = i + 1U;\n")
+        ).replace(
+            "        b = next;\n", "        b = next;\n        i = i + 1U;\n"
+        )
         previous, current = 1, 1
         expected_pair = bytearray()
         for _ in range(2):
@@ -11098,11 +12981,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     capture_output=True,
                     timeout=100,
                 )
-                self.assertEqual(compiled.returncode, 0, (label, compiled.stderr))
+                self.assertEqual(
+                    compiled.returncode, 0, (label, compiled.stderr)
+                )
                 self.assertTrue(guest.is_file(), label)
                 for guest_input in (b"", bytes((255, 0, 128))):
                     executed = subprocess.run(
-                        [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(guest),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=guest_input,
                         check=False,
                         capture_output=True,
@@ -11152,7 +13042,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_while_recurrence_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_while_recurrence_output.c"
         )
         frontend = subprocess.run(
             [
@@ -11177,7 +13068,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         condition = next(
             node for node in children if node["kind"] == "binary-expression"
         )
-        body = next(node for node in children if node["kind"] == "compound-statement")
+        body = next(
+            node for node in children if node["kind"] == "compound-statement"
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, node_id, field, value in (
                 ("wrong-loop-kind", loop["id"], "kind", "for-statement"),
@@ -11212,7 +13105,6 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
                 self.assertFalse(guest.exists(), label)
 
-
     def _check_bounded_do_while_guest(self, selected_label: str) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -11240,15 +13132,20 @@ class CompoundCPipelineTests(unittest.TestCase):
         one_a = (one_next >> 3) ^ 1
         self.assertEqual(one_a ^ 71, 65)
         pair_source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
         ).read_text()
         self.assertIn("for (unsigned i = 0U; i < 2U; ++i)", pair_source)
         pair_source = (
-            pair_source.replace(
+            pair_source
+            .replace(
                 "for (unsigned i = 0U; i < 2U; ++i) {",
                 "unsigned i = 0U;\n    do {",
             )
-            .replace("        b = next;\n", "        b = next;\n        i = i + 1U;\n")
+            .replace(
+                "        b = next;\n",
+                "        b = next;\n        i = i + 1U;\n",
+            )
             .replace("    }\n}\n", "    } while (i < 2U);\n}\n")
         )
         previous, current = 1, 1
@@ -11265,9 +13162,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 # This test starts false, yet a do-loop executes once.
                 (
                     "mandatory-first-trip",
-                    original.replace("unsigned i = 0U;", "unsigned i = 3U;").replace(
-                        "a ^ 62U", "a ^ 71U"
-                    ),
+                    original.replace(
+                        "unsigned i = 0U;", "unsigned i = 3U;"
+                    ).replace("a ^ 62U", "a ^ 71U"),
                     b"A",
                 ),
             ):
@@ -11297,7 +13194,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertTrue(guest.is_file())
                 for guest_input in (b"", bytes((0, 255, 128))):
                     execution = subprocess.run(
-                        [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(guest),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=guest_input,
                         check=False,
                         capture_output=True,
@@ -11388,7 +13290,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         nodes = cast("list[dict[str, object]]", parsed["nodes"])
         loop = next(node for node in nodes if node["kind"] == "do-statement")
         children = [node for node in nodes if node["parent"] == loop["id"]]
-        body = next(node for node in children if node["kind"] == "compound-statement")
+        body = next(
+            node for node in children if node["kind"] == "compound-statement"
+        )
         condition = next(
             node for node in children if node["kind"] == "binary-expression"
         )
@@ -11426,7 +13330,6 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
                 self.assertFalse(guest.exists(), label)
-
 
     def test_bounded_if_without_else_reaches_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -11627,7 +13530,6 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
                 self.assertFalse(guest.exists(), label)
 
-
     def test_zero_trip_while_skips_checked_body_and_reaches_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -11647,14 +13549,22 @@ class CompoundCPipelineTests(unittest.TestCase):
             while i < 3:
                 skipped += 1
                 next_value = ((a * b) << 2) & 255
-                a = ((next_value >> 3) ^ 1) if next_value & 8 else next_value - 1
+                a = (
+                    ((next_value >> 3) ^ 1)
+                    if next_value & 8
+                    else next_value - 1
+                )
                 b = next_value
                 i += 1
             visited: list[int] = []
             while True:
                 next_value = ((a * b) << 2) & 255
                 visited.append(next_value)
-                a = ((next_value >> 3) ^ 1) if next_value & 8 else next_value - 1
+                a = (
+                    ((next_value >> 3) ^ 1)
+                    if next_value & 8
+                    else next_value - 1
+                )
                 b = next_value
                 i += 1
                 if i >= 6:
@@ -11662,7 +13572,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             return bytes((a ^ 62,)), visited, skipped
 
         expected, visited, skipped = oracle()
-        self.assertEqual((expected, visited, skipped), (b"A", [60, 160, 128], 0))
+        self.assertEqual(
+            (expected, visited, skipped), (b"A", [60, 160, 128], 0)
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, source in (
                 ("true-shadow", original),
@@ -11688,11 +13600,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     capture_output=True,
                     timeout=100,
                 )
-                self.assertEqual(compiled.returncode, 0, (label, compiled.stderr))
+                self.assertEqual(
+                    compiled.returncode, 0, (label, compiled.stderr)
+                )
                 self.assertTrue(guest.is_file(), label)
                 for guest_input in (b"", b"\xff\x00\x80"):
                     executed = subprocess.run(
-                        [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(guest),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=guest_input,
                         check=False,
                         capture_output=True,
@@ -11715,7 +13634,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         ).read_text()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, changed in {
-                "impure-guard": original.replace("while (i < 3U)", "while (i++ < 3U)"),
+                "impure-guard": original.replace(
+                    "while (i < 3U)", "while (i++ < 3U)"
+                ),
                 "undefined-skipped-expression": original.replace(
                     "putchar((int)(next ^ 1U));", "putchar((int)(next / 0U));"
                 ),
@@ -11777,12 +13698,16 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
         parsed = cast("dict[str, object]", json.loads(frontend.stdout))
         nodes = cast("list[dict[str, object]]", parsed["nodes"])
-        zero_loop = next(node for node in nodes if node["kind"] == "while-statement")
+        zero_loop = next(
+            node for node in nodes if node["kind"] == "while-statement"
+        )
         children = [node for node in nodes if node["parent"] == zero_loop["id"]]
         condition = next(
             node for node in children if node["kind"] == "binary-expression"
         )
-        body = next(node for node in children if node["kind"] == "compound-statement")
+        body = next(
+            node for node in children if node["kind"] == "compound-statement"
+        )
         skipped_call = next(
             node
             for node in nodes
@@ -11827,7 +13752,6 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
                 self.assertFalse(guest.exists(), label)
-
 
     def test_zero_trip_for_skips_body_and_reaches_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -11958,11 +13882,14 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             parsed = cast("dict[str, object]", json.loads(frontend.stdout))
             nodes = cast("list[dict[str, object]]", parsed["nodes"])
-            loop = next(node for node in nodes if node["kind"] == "for-statement")
+            loop = next(
+                node for node in nodes if node["kind"] == "for-statement"
+            )
             body = next(
                 node
                 for node in nodes
-                if node["parent"] == loop["id"] and node["kind"] == "compound-statement"
+                if node["parent"] == loop["id"]
+                and node["kind"] == "compound-statement"
             )
             for label, node_id, field, value in (
                 ("for-parent", loop["id"], "parent", 0),
@@ -11993,7 +13920,6 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
                 self.assertFalse(guest.exists(), label)
-
 
     def test_multi_assignment_conditional_recurrence_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -12029,7 +13955,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             ("both-arms", original, 3, 5, True, 254, b"A", [60, 208, 192]),
             (
                 "false-first",
-                original.replace("unsigned a = 3U;", "unsigned a = 1U;")
+                original
+                .replace("unsigned a = 3U;", "unsigned a = 1U;")
                 .replace("unsigned b = 5U;", "unsigned b = 1U;")
                 .replace("a ^ 254U", "a ^ 125U"),
                 1,
@@ -12051,7 +13978,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             ),
             (
                 "no-else-skipped",
-                no_else.replace("unsigned a = 3U;", "unsigned a = 1U;")
+                no_else
+                .replace("unsigned a = 3U;", "unsigned a = 1U;")
                 .replace("unsigned b = 5U;", "unsigned b = 1U;")
                 .replace("a ^ 254U", "a ^ 64U"),
                 1,
@@ -12091,7 +14019,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertTrue(guest.is_file(), label)
                 for guest_input in (b"", b"\xff\x00\x80"):
                     executed = subprocess.run(
-                        [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(guest),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=guest_input,
                         check=False,
                         capture_output=True,
@@ -12104,7 +14037,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                         rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                     )
 
-    def test_multi_assignment_conditional_rejects_unproved_effects(self) -> None:
+    def test_multi_assignment_conditional_rejects_unproved_effects(
+        self,
+    ) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
@@ -12113,14 +14048,18 @@ class CompoundCPipelineTests(unittest.TestCase):
             / "local_multi_assignment_branch_recurrence.c"
         ).read_text()
         for label, changed in {
-            "unselected-increment": original.replace("b = next ^ 2U;", "b = next++;"),
+            "unselected-increment": original.replace(
+                "b = next ^ 2U;", "b = next++;"
+            ),
             "unselected-undefined": original.replace(
                 "b = next ^ 2U;", "b = next / 0U;"
             ),
             "branch-extra-unsupported-call": original.replace(
                 "b = next ^ 2U;", 'b = next ^ 2U; puts("extra");'
             ),
-            "else-compound-assignment": original.replace("b = next;", "b += next;"),
+            "else-compound-assignment": original.replace(
+                "b = next;", "b += next;"
+            ),
             "unbraced-nested-branch": original.replace(
                 "b = next;", "if (next & 1U) b = next;"
             ),
@@ -12208,10 +14147,25 @@ class CompoundCPipelineTests(unittest.TestCase):
                 and n["kind"] == "declaration-reference-expression"
             )
             for label, node_id, field, value in (
-                ("then-second-parent", then_second["id"], "parent", conditional["id"]),
-                ("else-second-parent", else_second["id"], "parent", conditional["id"]),
+                (
+                    "then-second-parent",
+                    then_second["id"],
+                    "parent",
+                    conditional["id"],
+                ),
+                (
+                    "else-second-parent",
+                    else_second["id"],
+                    "parent",
+                    conditional["id"],
+                ),
                 ("then-second-operator", then_second["id"], "operation", "+="),
-                ("then-second-reference", then_left["id"], "reference", "foreign@0"),
+                (
+                    "then-second-reference",
+                    then_left["id"],
+                    "reference",
+                    "foreign@0",
+                ),
             ):
                 assert isinstance(node_id, int)
                 altered = cast(
@@ -12242,7 +14196,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
         ).read_text()
 
         else_arm = (
@@ -12303,13 +14258,20 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for guest_input in (b"", bytes((255, 0, 128))):
                         execution = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=guest_input,
                             check=False,
                             capture_output=True,
                             timeout=30,
                         )
-                        self.assertEqual(execution.returncode, 0, execution.stderr)
+                        self.assertEqual(
+                            execution.returncode, 0, execution.stderr
+                        )
                         self.assertEqual(
                             execution.stdout, oracle(bound, with_else=with_else)
                         )
@@ -12322,10 +14284,13 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
         ).read_text()
         variants = {
-            "selected-postincrement": source.replace("a = next;", "a = next++;"),
+            "selected-postincrement": source.replace(
+                "a = next;", "a = next++;"
+            ),
             "unselected-postincrement": source.replace(
                 "b = (next + 1U) & 255U;", "b = next++;"
             ),
@@ -12369,7 +14334,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
+            ROOT
+            / "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             frontend = subprocess.run(
@@ -12394,14 +14360,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             arms = [
                 n
                 for n in nodes
-                if n["kind"] == "compound-statement" and n["parent"] == branch["id"]
+                if n["kind"] == "compound-statement"
+                and n["parent"] == branch["id"]
             ]
             self.assertEqual(len(arms), 2)
             calls = [
                 next(
                     n
                     for n in nodes
-                    if n["kind"] == "call-expression" and n["parent"] == arm["id"]
+                    if n["kind"] == "call-expression"
+                    and n["parent"] == arm["id"]
                 )
                 for arm in arms
             ]
@@ -12724,10 +14692,16 @@ class CompoundCPipelineTests(unittest.TestCase):
         expected = bytearray()
         for _ in range(12):
             following = (a + b) & 255
-            byte = (following & 31) if following % 2 == 0 else ((following ^ 26) & 31)
+            byte = (
+                (following & 31)
+                if following % 2 == 0
+                else ((following ^ 26) & 31)
+            )
             expected.append(byte)
             a, b = b, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "unbraced-do-fib.c"
             candidate.write_text(original)
@@ -12770,7 +14744,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, changed in {
                 "unbounded": original.replace("++i;", "i += 0U;"),
-                "side-effecting-condition": original.replace("i < 12U", "i++ < 12U"),
+                "side-effecting-condition": original.replace(
+                    "i < 12U", "i++ < 12U"
+                ),
                 "nested-while": original.replace(
                     "do\n", "do\n        while (i < 12U)\n"
                 ),
@@ -12822,7 +14798,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             condition = next(
                 n
                 for n in nodes
-                if n["kind"] == "binary-expression" and n.get("operation") == "<"
+                if n["kind"] == "binary-expression"
+                and n.get("operation") == "<"
             )
             self.assertEqual(branch["parent"], loop["id"])
             self.assertEqual(condition["parent"], loop["id"])
@@ -12834,7 +14811,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("do-metadata", loop, "operation", "++"),
             ):
                 changed = cast(
-                    "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
+                    "dict[str, list[dict[str, object]]]",
+                    json.loads(frontend.stdout),
                 )
                 node_id = cast("int", node["id"])
                 changed["nodes"][node_id - 1][field] = value
@@ -12867,14 +14845,18 @@ class CompoundCPipelineTests(unittest.TestCase):
             for _ in range(4):
                 following = (a + b) & 255
                 expected.append(
-                    following & 31 if following % 2 == 0 else (following ^ 26) & 31
+                    following & 31
+                    if following % 2 == 0
+                    else (following ^ 26) & 31
                 )
                 a, b = b, following
                 outer += 1
             if outer >= 12:
                 break
         self.assertEqual(outer, 12)
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "unbraced-do-for.c"
             candidate.write_text(source)
@@ -12917,8 +14899,12 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, changed in {
                 "zero-trip-inner": source.replace("i < 4U", "i < 0U"),
-                "unknown-outer-progress": source.replace("++outer;", "outer += 0U;"),
-                "impure-condition": source.replace("outer < 12U", "outer++ < 12U"),
+                "unknown-outer-progress": source.replace(
+                    "++outer;", "outer += 0U;"
+                ),
+                "impure-condition": source.replace(
+                    "outer < 12U", "outer++ < 12U"
+                ),
             }.items():
                 candidate = Path(scratch) / f"invalid-do-for-{label}.c"
                 candidate.write_text(changed)
@@ -12980,7 +14966,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("do-operation", loop, "operation", "+="),
             ):
                 changed = cast(
-                    "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
+                    "dict[str, list[dict[str, object]]]",
+                    json.loads(frontend.stdout),
                 )
                 node_id = cast("int", node["id"])
                 changed["nodes"][node_id - 1][field] = value
@@ -13002,7 +14989,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertFalse(guest.exists(), label)
 
-    def test_unbraced_loop_exits_preserve_complete_fibonacci_guest(self) -> None:
+    def test_unbraced_loop_exits_preserve_complete_fibonacci_guest(
+        self,
+    ) -> None:
         """Unbraced break/continue select four of five or six inner trips."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -13012,15 +15001,21 @@ class CompoundCPipelineTests(unittest.TestCase):
             for _col in range(4):
                 following = (a + b) & 255
                 expected.append(
-                    following & 31 if following % 2 == 0 else (following ^ 26) & 31
+                    following & 31
+                    if following % 2 == 0
+                    else (following ^ 26) & 31
                 )
                 a, b = b, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for keyword in ("continue", "break"):
                 with self.subTest(keyword=keyword):
                     source = Path(scratch) / f"direct-{keyword}.c"
-                    source.write_text(unbraced_loop_exit_fibonacci_source(keyword))
+                    source.write_text(
+                        unbraced_loop_exit_fibonacci_source(keyword)
+                    )
                     guest = Path(scratch) / f"direct-{keyword}.malbolge"
                     compiled = subprocess.run(
                         [
@@ -13043,15 +15038,24 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for data in (b"", bytes((255, 0, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=data,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, bytes(expected))
-                        self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
+                        self.assertEqual(
+                            executed.stderr, b"malbolge-steps-v1:47\n"
+                        )
 
     def test_unbraced_loop_exits_refuse_unproved_source_and_ast(self) -> None:
         """Only the source-anchored control keyword may exit its own loop."""
@@ -13093,7 +15097,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(frontend.returncode, 0, frontend.stderr)
+                        self.assertEqual(
+                            frontend.returncode, 0, frontend.stderr
+                        )
                         guest = Path(scratch) / f"{keyword}-{label}.malbolge"
                         rejected = subprocess.run(
                             [
@@ -13136,10 +15142,14 @@ class CompoundCPipelineTests(unittest.TestCase):
                 parsed = cast("dict[str, object]", json.loads(frontend.stdout))
                 nodes = cast("list[dict[str, object]]", parsed["nodes"])
                 selected = next(
-                    node for node in nodes if node["kind"] == f"{keyword}-statement"
+                    node
+                    for node in nodes
+                    if node["kind"] == f"{keyword}-statement"
                 )
                 self.assertEqual(
-                    next(n for n in nodes if n["id"] == selected["parent"])["kind"],
+                    next(n for n in nodes if n["id"] == selected["parent"])[
+                        "kind"
+                    ],
                     "if-statement",
                 )
                 arm = next(
@@ -13156,7 +15166,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "else-parent",
                 ):
                     with self.subTest(keyword=keyword, forged=label):
-                        forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                        forged = cast(
+                            "dict[str, object]", json.loads(frontend.stdout)
+                        )
                         changed = cast(
                             "list[dict[str, object]]", forged["nodes"]
                         )
@@ -13174,10 +15186,14 @@ class CompoundCPipelineTests(unittest.TestCase):
                         elif label == "else-parent":
                             changed[cast("int", arm["id"]) - 1]["parent"] = 2
                         else:
-                            span = cast("dict[str, dict[str, int]]", control["span"])
+                            span = cast(
+                                "dict[str, dict[str, int]]", control["span"]
+                            )
                             span["end"]["byte"] -= 1
                             span["end"]["column"] -= 1
-                        guest = Path(scratch) / f"forged-{keyword}-{label}.malbolge"
+                        guest = (
+                            Path(scratch) / f"forged-{keyword}-{label}.malbolge"
+                        )
                         rejected = subprocess.run(
                             [
                                 str(ADAPTER),
@@ -13197,7 +15213,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                         self.assertFalse(guest.exists(), label)
 
     def check_switch_local_assignment_guest(
-        self, *, compound: bool, grouped: bool,
+        self,
+        *,
+        compound: bool,
+        grouped: bool,
     ) -> None:
         """Replay complete C, verifying both inputs against an independent oracle."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -13214,26 +15233,45 @@ class CompoundCPipelineTests(unittest.TestCase):
             oracle.append(selected)
             a, b = b, next_value
         self.assertEqual(seen, {0, 1, 2, 3})
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         label = f"assign-{int(compound)}-group-{int(grouped)}"
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / f"{label}.c"
-            source.write_text(assigning_switch_fibonacci_source(
-                compound=compound, grouped=grouped,
-            ))
+            source.write_text(
+                assigning_switch_fibonacci_source(
+                    compound=compound,
+                    grouped=grouped,
+                )
+            )
             guest = Path(scratch) / f"{label}.malbolge"
             result = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", f"tests/{label}-v1", "--capsule",
-                 "--output", str(guest), str(source)],
-                capture_output=True, check=False, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    f"tests/{label}-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(guest.is_file())
             for data in (b"", bytes((255, 0, 128))):
                 replay = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=data, capture_output=True, check=False, timeout=30,
+                    input=data,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(replay.returncode, 0, replay.stderr)
                 self.assertEqual(replay.stdout, bytes(oracle))
@@ -13252,7 +15290,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.check_switch_local_assignment_guest(compound=True, grouped=True)
 
     def check_switch_multi_effect_guest(
-        self, *, grouped: bool, output_in_arm: bool,
+        self,
+        *,
+        grouped: bool,
+        output_in_arm: bool,
     ) -> None:
         """Real C switch arms transfer two dependent locals before output."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -13263,32 +15304,53 @@ class CompoundCPipelineTests(unittest.TestCase):
         for _ in range(12):
             following = (a + b) & 255
             seen.add(following & 3)
-            first = (following & 31) if following % 2 == 0 else (
-                (following ^ 26) & 31
+            first = (
+                (following & 31)
+                if following % 2 == 0
+                else ((following ^ 26) & 31)
             )
             transferred = first ^ 0
             expected.append(transferred)
             a, b = b, following
         self.assertEqual(seen, {0, 1, 2, 3})
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / f"multi-{grouped}-{output_in_arm}.c"
-            source.write_text(multi_effect_switch_fibonacci_source(
-                grouped=grouped, output_in_arm=output_in_arm,
-            ))
+            source.write_text(
+                multi_effect_switch_fibonacci_source(
+                    grouped=grouped,
+                    output_in_arm=output_in_arm,
+                )
+            )
             guest = source.with_suffix(".malbolge")
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", f"tests/switch-multi-{grouped}-{output_in_arm}-v1",
-                 "--capsule", "--output", str(guest), str(source)],
-                capture_output=True, check=False, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    f"tests/switch-multi-{grouped}-{output_in_arm}-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False, timeout=30,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, bytes(expected))
@@ -13331,23 +15393,39 @@ class CompoundCPipelineTests(unittest.TestCase):
             oracle.append(selected)
             a, b = b, following
         self.assertEqual(dispatched, {0, 1, 2, 3})
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "switch-fallthrough.c"
             source.write_text(fallthrough_switch_fibonacci_source())
             guest = source.with_suffix(".malbolge")
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/switch-case-fallthrough-v1",
-                 "--capsule", "--output", str(guest), str(source)],
-                capture_output=True, check=False, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/switch-case-fallthrough-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for data in (b"", bytes((255, 0, 128))):
                 replay = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=data, capture_output=True, check=False, timeout=30,
+                    input=data,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(replay.returncode, 0, replay.stderr)
                 self.assertEqual(replay.stdout, bytes(oracle))
@@ -13370,7 +15448,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             expected.append(selected)
             first, second = second, following
         self.assertEqual(dispatched, {0, 1, 2, 3})
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "middle-default.malbolge"
             source = (
@@ -13521,11 +15601,14 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "line"
                 ]
             )
-            switch = next(n for n in original_nodes if n["kind"] == "switch-statement")
+            switch = next(
+                n for n in original_nodes if n["kind"] == "switch-statement"
+            )
             scope = next(
                 n
                 for n in original_nodes
-                if n["kind"] == "compound-statement" and n["parent"] == switch["id"]
+                if n["kind"] == "compound-statement"
+                and n["parent"] == switch["id"]
             )
             default_effect = next(
                 n
@@ -13550,7 +15633,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "default-effect-operation",
             ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     nodes = cast("list[dict[str, object]]", forged["nodes"])
                     middle = nodes[cast("int", default["id"]) - 1]
                     after = nodes[cast("int", case_after["id"]) - 1]
@@ -13560,11 +15645,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                         span = cast("dict[str, dict[str, int]]", middle["span"])
                         span["end"]["byte"] += 1
                     elif label == "default-effect-parent":
-                        nodes[cast("int", default_effect["id"]) - 1]["parent"] = scope[
-                            "id"
-                        ]
+                        nodes[cast("int", default_effect["id"]) - 1][
+                            "parent"
+                        ] = scope["id"]
                     elif label == "default-break-parent":
-                        nodes[cast("int", breaks[1]["id"]) - 1]["parent"] = default["id"]
+                        nodes[cast("int", breaks[1]["id"]) - 1]["parent"] = (
+                            default["id"]
+                        )
                     elif label == "case-after-parent":
                         after["parent"] = default["id"]
                     elif label == "case-after-span":
@@ -13577,7 +15664,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                         )
                         span["end"]["byte"] -= 1
                     else:
-                        nodes[cast("int", default_effect["id"]) - 1]["operation"] = "?="
+                        nodes[cast("int", default_effect["id"]) - 1][
+                            "operation"
+                        ] = "?="
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     result = subprocess.run(
                         [
@@ -13608,28 +15697,44 @@ class CompoundCPipelineTests(unittest.TestCase):
             dispatch = following & 3
             seen.add(dispatch)
             oracle.append(
-                following & 31 if dispatch % 2 == 0
-                else ((following ^ 26) & 31)
+                following & 31 if dispatch % 2 == 0 else ((following ^ 26) & 31)
             )
             a, b = b, following
         self.assertEqual(seen, {0, 1, 2, 3})
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "default-fallthrough.malbolge"
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/default-fallthrough-v1", "--capsule",
-                 "--output", str(guest),
-                 str(ROOT / "tests/compiler/c-frontend/accepted/"
-                     "local_default_fallthrough_fibonacci.c")],
-                capture_output=True, check=False, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/default-fallthrough-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(
+                        ROOT / "tests/compiler/c-frontend/accepted/"
+                        "local_default_fallthrough_fibonacci.c"
+                    ),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False, timeout=30,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, bytes(oracle))
@@ -13646,14 +15751,19 @@ class CompoundCPipelineTests(unittest.TestCase):
             following = (first + second) & 255
             dispatches.add(following & 3)
             expected.append(
-                following & 31 if following % 2 == 0
+                following & 31
+                if following % 2 == 0
                 else ((following ^ 26) & 31)
             )
             first, second = second, following
         self.assertEqual(dispatches, {0, 1, 2, 3})
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
-        original = (ROOT / "tests/compiler/c-frontend/accepted/"
-                    "local_chained_default_fibonacci.c").read_text()
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
+        original = (
+            ROOT / "tests/compiler/c-frontend/accepted/"
+            "local_chained_default_fibonacci.c"
+        ).read_text()
         self.assertIn("case 0U:", original)
         self.assertIn("case 2U:", original)
         self.assertIn("default:", original)
@@ -13662,17 +15772,31 @@ class CompoundCPipelineTests(unittest.TestCase):
             source.write_text(original)
             guest = Path(scratch) / "chained-default.malbolge"
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/chained-default-v1", "--capsule",
-                 "--output", str(guest), str(source)],
-                capture_output=True, check=False, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/chained-default-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((0, 255, 128))):
                 result = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False, timeout=30,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, bytes(expected))
@@ -13690,12 +15814,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             dispatch = following & 3
             seen.add(dispatch)
             oracle.append(
-                following & 31 if dispatch % 2 == 0
-                else (following ^ 26) & 31
+                following & 31 if dispatch % 2 == 0 else (following ^ 26) & 31
             )
             previous, current = current, following
         self.assertEqual(seen, {0, 1, 2, 3})
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         source_text = (
             ROOT / "tests/compiler/c-frontend/accepted/"
             "local_three_edge_default_fibonacci.c"
@@ -13706,8 +15831,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for total_cases in (3, 8):
                 with self.subTest(case_count=total_cases):
                     extras = "".join(
-                        f"        case {value}U:\n"
-                        "            selected ^= 0U;\n"
+                        f"        case {value}U:\n            selected ^= 0U;\n"
                         for value in range(3, total_cases)
                     )
                     candidate = source_text.replace(
@@ -13717,25 +15841,44 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source.write_text(candidate)
                     guest = source.with_suffix(".malbolge")
                     compiled = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/chain-{total_cases}-v1", "--capsule",
-                         "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=180,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/chain-{total_cases}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for data in (b"", bytes((0, 255, 128))):
                         execution = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin",
-                             "--report-steps"],
-                            input=data, capture_output=True, check=False,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=data,
+                            capture_output=True,
+                            check=False,
                             timeout=30,
                         )
-                        self.assertEqual(execution.returncode, 0, execution.stderr)
+                        self.assertEqual(
+                            execution.returncode, 0, execution.stderr
+                        )
                         self.assertEqual(execution.stdout, bytes(oracle))
-                        self.assertEqual(execution.stderr,
-                                         b"malbolge-steps-v1:47\n")
+                        self.assertEqual(
+                            execution.stderr, b"malbolge-steps-v1:47\n"
+                        )
 
     def test_switch_long_case_chain_refuses_unproved_paths(self) -> None:
         """The eight-label proof does not admit a ninth or forged ancestry."""
@@ -13753,7 +15896,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         eight = original.replace(insertion, extras + insertion, 1)
         nine = original.replace(
             insertion,
-            extras + "        case 8U:\n            selected ^= 0U;\n" + insertion,
+            extras
+            + "        case 8U:\n            selected ^= 0U;\n"
+            + insertion,
             1,
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -13761,40 +15906,70 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "ninth-case": nine,
                 "output-before-carried-label": eight.replace(
                     "        case 7U:\n            selected ^= 0U;",
-                    "        case 7U:\n            putchar(65);", 1,
+                    "        case 7U:\n            putchar(65);",
+                    1,
                 ),
                 "input-in-last-case": eight.replace(
                     "        case 7U:\n            selected ^= 0U;",
-                    "        case 7U:\n            selected = (unsigned)getchar();", 1,
+                    "        case 7U:\n            selected = (unsigned)getchar();",
+                    1,
                 ),
             }.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"invalid-{label}.c"
                     source.write_text(candidate)
                     frontend = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/chain-invalid-{label}-v1", str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/chain-invalid-{label}-v1",
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = source.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/chain-invalid-{label}-v1", "--capsule",
-                         "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=40,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/chain-invalid-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=40,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "eight-case-proof.c"
             source.write_text(eight)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/chain-eight-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/chain-eight-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             original_tree = cast(
@@ -13803,18 +15978,30 @@ class CompoundCPipelineTests(unittest.TestCase):
             source_nodes = cast(
                 "list[dict[str, object]]", original_tree["nodes"]
             )
-            cases = [node for node in source_nodes
-                     if node["kind"] == "case-statement"]
+            cases = [
+                node
+                for node in source_nodes
+                if node["kind"] == "case-statement"
+            ]
             self.assertEqual(len(cases), 8)
             last = cases[-1]
             first = cases[0]
-            child = next(node for node in source_nodes
-                         if node["parent"] == last["id"]
-                         and node["kind"] == "compound-assignment-expression")
-            for label in ("last-parent", "last-span", "late-effect-parent",
-                          "late-effect-operation"):
+            child = next(
+                node
+                for node in source_nodes
+                if node["parent"] == last["id"]
+                and node["kind"] == "compound-assignment-expression"
+            )
+            for label in (
+                "last-parent",
+                "last-span",
+                "late-effect-parent",
+                "late-effect-operation",
+            ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     nodes = cast("list[dict[str, object]]", forged["nodes"])
                     target = nodes[cast("int", last["id"]) - 1]
                     if label == "last-parent":
@@ -13830,10 +16017,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                             target["operation"] = "?="
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--capsule", "--output", str(guest)],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -13842,30 +16037,37 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Require checked AST ancestry and effect-free fallthrough to default."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (ROOT / "tests/compiler/c-frontend/accepted/"
-                    "local_default_fallthrough_fibonacci.c").read_text()
+        original = (
+            ROOT / "tests/compiler/c-frontend/accepted/"
+            "local_default_fallthrough_fibonacci.c"
+        ).read_text()
         invalid = {
             "output-before-default": original.replace(
                 "            carry ^= 7U;\n        default:",
-                "            putchar(65);\n        default:", 1,
+                "            putchar(65);\n        default:",
+                1,
             ),
             "input-before-default": original.replace(
                 "            carry ^= 7U;\n        default:",
-                "            carry = (unsigned)getchar();\n        default:", 1,
+                "            carry = (unsigned)getchar();\n        default:",
+                1,
             ),
             "input-in-default": original.replace(
                 "            selected ^= carry;",
-                "            selected = (unsigned)getchar();", 1,
+                "            selected = (unsigned)getchar();",
+                1,
             ),
             "output-in-default-with-tail": original.replace(
                 "            selected ^= carry;",
-                "            putchar(65);", 1,
+                "            putchar(65);",
+                1,
             ),
             "too-many-default-effects": original.replace(
                 "            selected ^= 0U;\n            break;\n        }",
                 "            selected ^= 0U;\n"
                 + "            selected ^= carry;\n" * 4
-                + "            break;\n        }", 1,
+                + "            break;\n        }",
+                1,
             ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -13875,11 +16077,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source.write_text(source_text)
                     guest = source.with_suffix(".malbolge")
                     rejected = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/invalid-default-{label}-v1",
-                         "--capsule", "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=40,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/invalid-default-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=40,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -13887,10 +16099,19 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "default-proof.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/default-fallthrough-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/default-fallthrough-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             original_nodes = cast(
@@ -13898,53 +16119,95 @@ class CompoundCPipelineTests(unittest.TestCase):
                 cast("dict[str, object]", json.loads(frontend.stdout))["nodes"],
             )
             cases = [n for n in original_nodes if n["kind"] == "case-statement"]
-            default = next(n for n in original_nodes
-                           if n["kind"] == "default-statement")
-            scope = next(n for n in original_nodes
-                         if n["kind"] == "compound-statement"
-                         and n["parent"] == next(sw["id"] for sw in original_nodes
-                         if sw["kind"] == "switch-statement"))
-            default_effect = next(n for n in original_nodes
-                                  if n["kind"] == "compound-assignment-expression"
-                                  and n["parent"] == default["id"])
-            carried_effect = next(n for n in original_nodes
-                                  if n["kind"] == "compound-assignment-expression"
-                                  and n["parent"] == cases[1]["id"])
-            default_break = next(n for n in original_nodes
-                                 if n["kind"] == "break-statement"
-                                 and n["span"]["begin"]["byte"]
-                                 > default["span"]["end"]["byte"])
+            default = next(
+                n for n in original_nodes if n["kind"] == "default-statement"
+            )
+            scope = next(
+                n
+                for n in original_nodes
+                if n["kind"] == "compound-statement"
+                and n["parent"]
+                == next(
+                    sw["id"]
+                    for sw in original_nodes
+                    if sw["kind"] == "switch-statement"
+                )
+            )
+            default_effect = next(
+                n
+                for n in original_nodes
+                if n["kind"] == "compound-assignment-expression"
+                and n["parent"] == default["id"]
+            )
+            carried_effect = next(
+                n
+                for n in original_nodes
+                if n["kind"] == "compound-assignment-expression"
+                and n["parent"] == cases[1]["id"]
+            )
+            default_break = next(
+                n
+                for n in original_nodes
+                if n["kind"] == "break-statement"
+                and n["span"]["begin"]["byte"] > default["span"]["end"]["byte"]
+            )
             self.assertEqual(len(cases), 2)
             for label in (
-                "default-parent", "default-span", "default-effect-parent",
-                "carried-effect-parent", "carried-label-parent",
-                "default-break-parent", "default-effect-operation",
+                "default-parent",
+                "default-span",
+                "default-effect-parent",
+                "carried-effect-parent",
+                "carried-label-parent",
+                "default-break-parent",
+                "default-effect-operation",
             ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     nodes = cast("list[dict[str, object]]", forged["nodes"])
                     if label == "default-parent":
-                        nodes[cast("int", default["id"]) - 1]["parent"] = cases[1]["id"]
+                        nodes[cast("int", default["id"]) - 1]["parent"] = cases[
+                            1
+                        ]["id"]
                     elif label == "default-span":
                         node = nodes[cast("int", default["id"]) - 1]
                         span = cast("dict[str, dict[str, int]]", node["span"])
                         span["end"]["byte"] += 1
                     elif label == "default-effect-parent":
-                        nodes[cast("int", default_effect["id"]) - 1]["parent"] = scope["id"]
+                        nodes[cast("int", default_effect["id"]) - 1][
+                            "parent"
+                        ] = scope["id"]
                     elif label == "carried-effect-parent":
-                        nodes[cast("int", carried_effect["id"]) - 1]["parent"] = scope["id"]
+                        nodes[cast("int", carried_effect["id"]) - 1][
+                            "parent"
+                        ] = scope["id"]
                     elif label == "carried-label-parent":
-                        nodes[cast("int", cases[1]["id"]) - 1]["parent"] = cases[0]["id"]
+                        nodes[cast("int", cases[1]["id"]) - 1]["parent"] = (
+                            cases[0]["id"]
+                        )
                     elif label == "default-break-parent":
-                        nodes[cast("int", default_break["id"]) - 1]["parent"] = default["id"]
+                        nodes[cast("int", default_break["id"]) - 1][
+                            "parent"
+                        ] = default["id"]
                     elif label == "default-effect-operation":
-                        nodes[cast("int", default_effect["id"]) - 1]["operation"] = "?="
+                        nodes[cast("int", default_effect["id"]) - 1][
+                            "operation"
+                        ] = "?="
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     rejected = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--capsule", "--output", str(guest)],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -13963,28 +16226,44 @@ class CompoundCPipelineTests(unittest.TestCase):
             # The case chain enters at 0, 2 or 1, while 3 takes default.
             # In each path the selected output is the original masked byte.
             oracle.append(
-                following & 31 if dispatch % 2 == 0
-                else ((following ^ 26) & 31)
+                following & 31 if dispatch % 2 == 0 else ((following ^ 26) & 31)
             )
             a, b = b, following
         self.assertEqual(seen, {0, 1, 2, 3})
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "chained.malbolge"
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/switch-chain-fibonacci-v1", "--capsule",
-                 "--output", str(guest),
-                 str(ROOT / "tests/compiler/c-frontend/accepted/"
-                     "local_chained_switch_fibonacci.c")],
-                capture_output=True, check=False, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/switch-chain-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(
+                        ROOT / "tests/compiler/c-frontend/accepted/"
+                        "local_chained_switch_fibonacci.c"
+                    ),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((255, 0, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False, timeout=30,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, bytes(oracle))
@@ -13994,23 +16273,30 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Reject a longer chain, hidden effects and forged Clang ancestry."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (ROOT / "tests/compiler/c-frontend/accepted/"
-                    "local_chained_switch_fibonacci.c").read_text()
+        original = (
+            ROOT / "tests/compiler/c-frontend/accepted/"
+            "local_chained_switch_fibonacci.c"
+        ).read_text()
         invalid = {
             "output-before-default": original.replace(
                 "            selected ^= 0U;\n            break;\n        default:",
-                "            putchar(65);\n        default:", 1,
+                "            putchar(65);\n        default:",
+                1,
             ),
             "output-before-middle": original.replace(
-                "            carry ^= 7U;", "            putchar(65);", 1,
+                "            carry ^= 7U;",
+                "            putchar(65);",
+                1,
             ),
             "effectful-middle": original.replace(
                 "            carry ^= 0U;",
-                "            carry = (unsigned)getchar();", 1,
+                "            carry = (unsigned)getchar();",
+                1,
             ),
             "effectful-final": original.replace(
                 "            selected ^= carry;",
-                "            selected = (unsigned)getchar();", 1,
+                "            selected = (unsigned)getchar();",
+                1,
             ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -14020,11 +16306,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source.write_text(source_text)
                     guest = source.with_suffix(".malbolge")
                     rejected = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/invalid-switch-chain-{label}-v1",
-                         "--capsule", "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=40,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/invalid-switch-chain-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=40,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -14032,10 +16328,19 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "chained-proof.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/switch-chain-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/switch-chain-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             original_nodes = cast(
@@ -14044,24 +16349,38 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             cases = [n for n in original_nodes if n["kind"] == "case-statement"]
             self.assertEqual(len(cases), 3)
-            switch = next(n for n in original_nodes
-                          if n["kind"] == "switch-statement")
-            scope = next(n for n in original_nodes
-                         if n["kind"] == "compound-statement"
-                         and n["parent"] == switch["id"])
+            switch = next(
+                n for n in original_nodes if n["kind"] == "switch-statement"
+            )
+            scope = next(
+                n
+                for n in original_nodes
+                if n["kind"] == "compound-statement"
+                and n["parent"] == switch["id"]
+            )
             effects = [
-                next(n for n in original_nodes
-                     if n["kind"] == "compound-assignment-expression"
-                     and n["parent"] == case["id"])
+                next(
+                    n
+                    for n in original_nodes
+                    if n["kind"] == "compound-assignment-expression"
+                    and n["parent"] == case["id"]
+                )
                 for case in cases
             ]
             for label in (
-                "first-parent", "middle-parent", "last-parent",
-                "second-label-parent", "third-label-parent", "middle-span",
-                "middle-operation", "last-span",
+                "first-parent",
+                "middle-parent",
+                "last-parent",
+                "second-label-parent",
+                "third-label-parent",
+                "middle-span",
+                "middle-operation",
+                "last-span",
             ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     nodes = cast("list[dict[str, object]]", forged["nodes"])
                     target = None
                     if label == "first-parent":
@@ -14083,16 +16402,26 @@ class CompoundCPipelineTests(unittest.TestCase):
                         target = nodes[cast("int", effects[1]["id"]) - 1]
                         target["operation"] = "+="
                     else:
-                        source_node = cases[1] if label == "middle-span" else cases[2]
+                        source_node = (
+                            cases[1] if label == "middle-span" else cases[2]
+                        )
                         target = nodes[cast("int", source_node["id"]) - 1]
                         span = cast("dict[str, dict[str, int]]", target["span"])
                         span["end"]["byte"] += 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     rejected = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--capsule", "--output", str(guest)],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -14104,25 +16433,31 @@ class CompoundCPipelineTests(unittest.TestCase):
         original = fallthrough_switch_fibonacci_source()
         invalid = {
             "output-before-label": original.replace(
-                "            carry ^= 7U;", "            putchar(65);", 1,
+                "            carry ^= 7U;",
+                "            putchar(65);",
+                1,
             ),
             "output-before-next-case": original.replace(
                 "            selected ^= 0U;\n            break;",
-                "            putchar(65);", 1,
+                "            putchar(65);",
+                1,
             ),
             "input-before-default": original.replace(
                 "            selected ^= 26U;\n            break;\n        default:",
-                "            selected = (unsigned)getchar();\n        default:", 1,
+                "            selected = (unsigned)getchar();\n        default:",
+                1,
             ),
             "side-effectful-carry": original.replace(
                 "            carry ^= 7U;",
-                "            carry = (unsigned)getchar();", 1,
+                "            carry = (unsigned)getchar();",
+                1,
             ),
             "too-many-followup-effects": original.replace(
                 "            selected ^= 0U;\n            break;",
                 "            selected ^= 0U;\n"
                 + "            selected ^= carry;\n" * 4
-                + "            break;", 1,
+                + "            break;",
+                1,
             ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -14132,11 +16467,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source.write_text(candidate)
                     guest = source.with_suffix(".malbolge")
                     rejected = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER),
-                         "--repository-tools", "--source-id",
-                         f"tests/fallthrough-bad-{label}-v1", "--capsule",
-                         "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=40,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/fallthrough-bad-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=40,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -14144,10 +16489,19 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "fallthrough-proof.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/fallthrough-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/fallthrough-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             nodes = cast(
@@ -14156,10 +16510,18 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             cases = [node for node in nodes if node["kind"] == "case-statement"]
             self.assertEqual(len(cases), 3)
-            first = next(node for node in nodes if node["parent"] == cases[0]["id"]
-                         and node["kind"] == "compound-assignment-expression")
-            second = next(node for node in nodes if node["parent"] == cases[1]["id"]
-                          and node["kind"] == "compound-assignment-expression")
+            first = next(
+                node
+                for node in nodes
+                if node["parent"] == cases[0]["id"]
+                and node["kind"] == "compound-assignment-expression"
+            )
+            second = next(
+                node
+                for node in nodes
+                if node["parent"] == cases[1]["id"]
+                and node["kind"] == "compound-assignment-expression"
+            )
             second_span = cast("dict[str, dict[str, int]]", second["span"])
             second_read = next(
                 node
@@ -14172,40 +16534,69 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ]
                 < second_span["end"]["byte"]
             )
-            scope = next(node for node in nodes if node["kind"] == "compound-statement"
-                         and node["parent"] == next(n for n in nodes
-                         if n["kind"] == "switch-statement")["id"])
+            scope = next(
+                node
+                for node in nodes
+                if node["kind"] == "compound-statement"
+                and node["parent"]
+                == next(n for n in nodes if n["kind"] == "switch-statement")[
+                    "id"
+                ]
+            )
             for label in (
-                "fallthrough-parent", "fallthrough-operation", "next-parent",
-                "next-read-symbol", "next-effect-parent", "first-extent",
+                "fallthrough-parent",
+                "fallthrough-operation",
+                "next-parent",
+                "next-read-symbol",
+                "next-effect-parent",
+                "first-extent",
             ):
                 with self.subTest(ast=label):
                     forged = cast(
-                        "dict[str, list[dict[str, object]]]", json.loads(frontend.stdout)
+                        "dict[str, list[dict[str, object]]]",
+                        json.loads(frontend.stdout),
                     )
                     changed = forged["nodes"]
                     if label == "fallthrough-parent":
-                        changed[cast("int", first["id"]) - 1]["parent"] = scope["id"]
+                        changed[cast("int", first["id"]) - 1]["parent"] = scope[
+                            "id"
+                        ]
                     elif label == "fallthrough-operation":
                         changed[cast("int", first["id"]) - 1]["operation"] = (
                             "++"
                         )
                     elif label == "next-parent":
-                        changed[cast("int", cases[1]["id"]) - 1]["parent"] = cases[0]["id"]
+                        changed[cast("int", cases[1]["id"]) - 1]["parent"] = (
+                            cases[0]["id"]
+                        )
                     elif label == "next-read-symbol":
-                        changed[cast("int", second_read["id"]) - 1]["reference"] = "next@0"
+                        changed[cast("int", second_read["id"]) - 1][
+                            "reference"
+                        ] = "next@0"
                     elif label == "next-effect-parent":
-                        changed[cast("int", second["id"]) - 1]["parent"] = scope["id"]
+                        changed[cast("int", second["id"]) - 1]["parent"] = (
+                            scope["id"]
+                        )
                     else:
-                        span = cast("dict[str, dict[str, int]]",
-                                    changed[cast("int", cases[0]["id"]) - 1]["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]",
+                            changed[cast("int", cases[0]["id"]) - 1]["span"],
+                        )
                         span["end"]["byte"] += 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--capsule", "--output", str(guest)],
-                        input=json.dumps(forged).encode(), capture_output=True,
-                        check=False, timeout=30,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                        ],
+                        input=json.dumps(forged).encode(),
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -14225,7 +16616,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             oracle.append(following & 31 if dispatch in (0, 2) else fallback)
             a, b = b, following
         self.assertEqual(seen, {0, 1, 2, 3})
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for grouped in (False, True):
                 with self.subTest(grouped=grouped):
@@ -14235,21 +16628,42 @@ class CompoundCPipelineTests(unittest.TestCase):
                     )
                     guest = source.with_suffix(".malbolge")
                     compiled = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                         "--source-id", f"tests/switch-no-default-{grouped}-v1",
-                         "--capsule", "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=180,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/switch-no-default-{grouped}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((255, 0, 128))):
                         replay = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                            input=supplied, capture_output=True, check=False, timeout=30,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
                         )
                         self.assertEqual(replay.returncode, 0, replay.stderr)
                         self.assertEqual(replay.stdout, bytes(oracle))
-                        self.assertEqual(replay.stderr, b"malbolge-steps-v1:47\n")
+                        self.assertEqual(
+                            replay.stderr, b"malbolge-steps-v1:47\n"
+                        )
 
     def test_switch_without_default_rejects_unproved_effects(self) -> None:
         """No-default switch must prove every arm, scope and fallback read."""
@@ -14259,7 +16673,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         bad_sources = {
             "output-before-fallthrough": original.replace(
                 "            selected = next & 31U;\n            break;\n        case 2U:",
-                "            putchar((int)next);\n        case 2U:", 1,
+                "            putchar((int)next);\n        case 2U:",
+                1,
             ),
             "uninitialized-fallback": original.replace(
                 "unsigned selected = (next ^ 0x1AU) & 31U;",
@@ -14277,60 +16692,118 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source.write_text(text)
                     guest = source.with_suffix(".malbolge")
                     rejected = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                         "--source-id", f"tests/no-default-invalid-{label}-v1",
-                         "--capsule", "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/no-default-invalid-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "no-default-proof.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/switch-no-default-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/switch-no-default-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             normalized = cast("dict[str, object]", json.loads(frontend.stdout))
             nodes = cast("list[dict[str, object]]", normalized["nodes"])
             switch = next(n for n in nodes if n["kind"] == "switch-statement")
-            scope = next(n for n in nodes if n["kind"] == "compound-statement"
-                         and n["parent"] == switch["id"])
+            scope = next(
+                n
+                for n in nodes
+                if n["kind"] == "compound-statement"
+                and n["parent"] == switch["id"]
+            )
             breaks = [n for n in nodes if n["kind"] == "break-statement"]
             self.assertEqual(len(breaks), 2)
             for label in (
-                "break-parent", "break-end", "closing-column", "closing-line",
-                "closing-byte", "second-case-parent",
+                "break-parent",
+                "break-end",
+                "closing-column",
+                "closing-line",
+                "closing-byte",
+                "second-case-parent",
             ):
                 with self.subTest(forged=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     changed = cast("list[dict[str, object]]", forged["nodes"])
                     last = changed[cast("int", breaks[-1]["id"]) - 1]
                     container = changed[cast("int", scope["id"]) - 1]
                     if label == "break-parent":
                         last["parent"] = breaks[0]["id"]
                     elif label == "break-end":
-                        end = cast("dict[str, dict[str, int]]", last["span"])["end"]
+                        end = cast("dict[str, dict[str, int]]", last["span"])[
+                            "end"
+                        ]
                         end["byte"] -= 1
                         end["column"] -= 1
-                    elif label in ("closing-column", "closing-line", "closing-byte"):
-                        end = cast("dict[str, dict[str, int]]", container["span"])["end"]
-                        end[{"closing-column": "column", "closing-line": "line",
-                             "closing-byte": "byte"}[label]] += 1
+                    elif label in (
+                        "closing-column",
+                        "closing-line",
+                        "closing-byte",
+                    ):
+                        end = cast(
+                            "dict[str, dict[str, int]]", container["span"]
+                        )["end"]
+                        end[
+                            {
+                                "closing-column": "column",
+                                "closing-line": "line",
+                                "closing-byte": "byte",
+                            }[label]
+                        ] += 1
                     else:
-                        second = next(n for n in changed
-                                      if n["kind"] == "case-statement"
-                                      and n["id"] != next(n for n in changed
-                                      if n["kind"] == "case-statement")["id"])
+                        second = next(
+                            n
+                            for n in changed
+                            if n["kind"] == "case-statement"
+                            and n["id"]
+                            != next(
+                                n
+                                for n in changed
+                                if n["kind"] == "case-statement"
+                            )["id"]
+                        )
                         second["parent"] = switch["id"]
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     rejected = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -14346,33 +16819,39 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "            transferred = selected ^ 0U;\n            break;",
                     "            transferred = selected ^ 0U;\n"
                     + "            transferred ^= 0U;\n" * 3
-                    + "            break;", 1,
+                    + "            break;",
+                    1,
                 ),
                 "uninitialized-read": original.replace(
                     "transferred = selected ^ 0U;",
-                    "transferred = transferred ^ 0U;", 1,
+                    "transferred = transferred ^ 0U;",
+                    1,
                 ),
                 "input-side-effect": original.replace(
                     "transferred = selected ^ 0U;",
-                    "transferred = (unsigned)getchar();", 1,
+                    "transferred = (unsigned)getchar();",
+                    1,
                 ),
                 "output-before-fallthrough": original.replace(
                     "            break;\n        case 1U:",
-                    "            putchar((int)transferred);\n        case 1U:", 1,
+                    "            putchar((int)transferred);\n        case 1U:",
+                    1,
                 ),
                 "output-then-write": multi_effect_switch_fibonacci_source(
                     output_in_arm=True,
                 ).replace(
                     "            putchar((int)transferred);\n            break;",
                     "            putchar((int)transferred);\n"
-                    "            transferred ^= 0U;\n            break;", 1,
+                    "            transferred ^= 0U;\n            break;",
+                    1,
                 ),
                 "second-output": multi_effect_switch_fibonacci_source(
                     output_in_arm=True,
                 ).replace(
                     "            putchar((int)transferred);\n            break;",
                     "            putchar((int)transferred);\n"
-                    "            putchar((int)transferred);\n            break;", 1,
+                    "            putchar((int)transferred);\n            break;",
+                    1,
                 ),
             }
             for label, text in bad_sources.items():
@@ -14380,22 +16859,44 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source = Path(scratch) / f"invalid-{label}.c"
                     source.write_text(text)
                     normalized = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/switch-multi-bad-{label}-v1", str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/switch-multi-bad-{label}-v1",
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     if label == "uninitialized-read":
                         # Pinned Clang correctly rejects undefined C here.
                         self.assertNotEqual(normalized.returncode, 0)
                     else:
-                        self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                        self.assertEqual(
+                            normalized.returncode, 0, normalized.stderr
+                        )
                     guest = source.with_suffix(".malbolge")
                     rejected = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                         "--source-id", f"tests/switch-multi-bad-{label}-v1",
-                         "--capsule", "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/switch-multi-bad-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -14403,40 +16904,62 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "multi-proof.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/switch-multi-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/switch-multi-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             ast = cast("dict[str, object]", json.loads(frontend.stdout))
             nodes = cast("list[dict[str, object]]", ast["nodes"])
             scope = next(n for n in nodes if n["kind"] == "switch-statement")
             switch_body = next(
-                n for n in nodes
-                if n["kind"] == "compound-statement" and n["parent"] == scope["id"]
+                n
+                for n in nodes
+                if n["kind"] == "compound-statement"
+                and n["parent"] == scope["id"]
             )
             first_case = next(n for n in nodes if n["kind"] == "case-statement")
             first_write = next(
-                n for n in nodes
-                if n["kind"] == "binary-expression" and n["parent"] == first_case["id"]
+                n
+                for n in nodes
+                if n["kind"] == "binary-expression"
+                and n["parent"] == first_case["id"]
             )
             second_write = next(
-                n for n in nodes
-                if n["kind"] == "binary-expression" and n["parent"] == switch_body["id"]
+                n
+                for n in nodes
+                if n["kind"] == "binary-expression"
+                and n["parent"] == switch_body["id"]
             )
             second_left = next(
-                n for n in nodes
+                n
+                for n in nodes
                 if n["kind"] == "declaration-reference-expression"
                 and n["parent"] == second_write["id"]
             )
             for label in (
-                "sibling-parent", "sibling-operation", "sibling-start",
-                "sibling-overlap", "sibling-destination", "first-extent",
+                "sibling-parent",
+                "sibling-operation",
+                "sibling-start",
+                "sibling-overlap",
+                "sibling-destination",
+                "first-extent",
                 "break-parent",
             ):
                 with self.subTest(forged=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     changed = cast("list[dict[str, object]]", forged["nodes"])
                     sibling = changed[cast("int", second_write["id"]) - 1]
                     if label == "sibling-parent":
@@ -14455,24 +16978,39 @@ class CompoundCPipelineTests(unittest.TestCase):
                             else 0
                         )
                     elif label == "sibling-destination":
-                        changed[cast("int", second_left["id"]) - 1]["reference"] = (
-                            next(cast("str", n["reference"]) for n in nodes
-                                 if n["kind"] == "declaration-reference-expression"
-                                 and cast("str", n["reference"]).startswith("next@"))
+                        changed[cast("int", second_left["id"]) - 1][
+                            "reference"
+                        ] = next(
+                            cast("str", n["reference"])
+                            for n in nodes
+                            if n["kind"] == "declaration-reference-expression"
+                            and cast("str", n["reference"]).startswith("next@")
                         )
                     elif label == "first-extent":
-                        span = cast("dict[str, dict[str, int]]",
-                                    changed[cast("int", first_write["id"]) - 1]["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]",
+                            changed[cast("int", first_write["id"]) - 1]["span"],
+                        )
                         span["end"]["byte"] -= 1
                     else:
-                        brk = next(n for n in changed if n["kind"] == "break-statement")
+                        brk = next(
+                            n for n in changed if n["kind"] == "break-statement"
+                        )
                         brk["parent"] = first_case["id"]
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     rejected = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertRegex(rejected.stderr, rb"Unsupported|Malformed")
@@ -14482,7 +17020,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Wrong C effects or forged case ancestry cannot publish guest code."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        original = assigning_switch_fibonacci_source(compound=False, grouped=False)
+        original = assigning_switch_fibonacci_source(
+            compound=False, grouped=False
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             bad_sources = {
                 "unproved-preincrement": original.replace(
@@ -14490,21 +17030,25 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "        unsigned selected = 0U;",
                 ).replace(
                     "            selected = next & 31U;\n            break;",
-                    "            ++selected;\n            break;", 1,
+                    "            ++selected;\n            break;",
+                    1,
                 ),
                 "fallthrough": original.replace(
                     "            selected = next & 31U;\n            break;",
-                    "            selected = next & 31U;", 1,
+                    "            selected = next & 31U;",
+                    1,
                 ),
                 "excess-arm-effects": original.replace(
                     "            selected = next & 31U;\n            break;",
                     "            selected = next & 31U;\n"
                     + "            selected ^= 0U;\n" * 4
-                    + "            break;", 1,
+                    + "            break;",
+                    1,
                 ),
                 "input-side-effect": original.replace(
                     "            selected = next & 31U;",
-                    "            selected = (unsigned)getchar();", 1,
+                    "            selected = (unsigned)getchar();",
+                    1,
                 ),
             }
             for label, body in bad_sources.items():
@@ -14513,18 +17057,38 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source = Path(scratch) / f"bad-{label}.c"
                     source.write_text(body)
                     frontend = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/bad-switch-local-{label}-v1", str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/bad-switch-local-{label}-v1",
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = Path(scratch) / f"bad-{label}.malbolge"
                     refused = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                         "--source-id", f"tests/bad-switch-local-{label}-v1",
-                         "--capsule", "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/bad-switch-local-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -14532,10 +17096,19 @@ class CompoundCPipelineTests(unittest.TestCase):
             source = Path(scratch) / "switch-local-proof.c"
             source.write_text(original)
             frontend = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/switch-local-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/switch-local-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             nodes = cast(
@@ -14545,52 +17118,78 @@ class CompoundCPipelineTests(unittest.TestCase):
             case = next(n for n in nodes if n["kind"] == "case-statement")
             default = next(n for n in nodes if n["kind"] == "default-statement")
             case_write = next(
-                n for n in nodes
-                if n["kind"] == "binary-expression" and n["parent"] == case["id"]
+                n
+                for n in nodes
+                if n["kind"] == "binary-expression"
+                and n["parent"] == case["id"]
             )
             default_write = next(
-                n for n in nodes
-                if n["kind"] == "binary-expression" and n["parent"] == default["id"]
+                n
+                for n in nodes
+                if n["kind"] == "binary-expression"
+                and n["parent"] == default["id"]
             )
             case_destination = next(
-                n for n in nodes
+                n
+                for n in nodes
                 if n["kind"] == "declaration-reference-expression"
                 and n["parent"] == case_write["id"]
             )
             next_symbol = next(
-                cast("str", n["reference"]) for n in nodes
+                cast("str", n["reference"])
+                for n in nodes
                 if n["kind"] == "declaration-reference-expression"
                 and cast("str", n["reference"]).startswith("next@")
             )
             for label in (
-                "case-write-parent", "default-write-parent", "case-write-operator",
-                "case-destination", "case-write-extent", "break-parent",
+                "case-write-parent",
+                "default-write-parent",
+                "case-write-operator",
+                "case-destination",
+                "case-write-extent",
+                "break-parent",
             ):
                 with self.subTest(forged=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     changed = cast("list[dict[str, object]]", forged["nodes"])
                     write = changed[cast("int", case_write["id"]) - 1]
                     if label == "case-write-parent":
                         write["parent"] = case["parent"]
                     elif label == "default-write-parent":
-                        changed[cast("int", default_write["id"]) - 1]["parent"] = case["id"]
+                        changed[cast("int", default_write["id"]) - 1][
+                            "parent"
+                        ] = case["id"]
                     elif label == "case-write-operator":
                         write["operation"] = "+="
                     elif label == "case-destination":
-                        changed[cast("int", case_destination["id"]) - 1]["reference"] = next_symbol
+                        changed[cast("int", case_destination["id"]) - 1][
+                            "reference"
+                        ] = next_symbol
                     elif label == "case-write-extent":
                         span = cast("dict[str, dict[str, int]]", write["span"])
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     else:
-                        brk = next(n for n in changed if n["kind"] == "break-statement")
+                        brk = next(
+                            n for n in changed if n["kind"] == "break-statement"
+                        )
                         brk["parent"] = case["id"]
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
@@ -14607,36 +17206,53 @@ class CompoundCPipelineTests(unittest.TestCase):
             next_value = (a + b) & 255
             seen.add(next_value & 3)
             expected.append(
-                next_value & 31 if (next_value & 3) in (0, 2)
+                next_value & 31
+                if (next_value & 3) in (0, 2)
                 else (next_value ^ 26) & 31
             )
             a, b = b, next_value
         self.assertEqual(seen, {0, 1, 2, 3})
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "grouped-switch.c"
             source.write_text(grouped_switch_fibonacci_source())
             guest = Path(scratch) / "grouped-switch.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER), "--repository-tools",
-                    "--source-id", "tests/grouped-switch-v1", "--capsule",
-                    "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/grouped-switch-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for data in (b"", bytes((255, 0, 128))):
                 replay = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=data, capture_output=True, check=False, timeout=30,
+                    input=data,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(replay.returncode, 0, replay.stderr)
                 self.assertEqual(replay.stdout, bytes(expected))
                 self.assertEqual(replay.stderr, b"malbolge-steps-v1:47\n")
 
-    def test_grouped_switch_refuses_effectful_fallthrough_and_forgery(self) -> None:
+    def test_grouped_switch_refuses_effectful_fallthrough_and_forgery(
+        self,
+    ) -> None:
         """Clang nesting is proof, not permission for arbitrary fallthrough."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -14657,28 +17273,57 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source = Path(scratch) / f"invalid-{label}.c"
                     source.write_text(body)
                     frontend = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/grouped-invalid-{label}-v1", str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/grouped-invalid-{label}-v1",
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = Path(scratch) / f"invalid-{label}.malbolge"
                     compiled = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                         "--source-id", f"tests/grouped-invalid-{label}-v1",
-                         "--capsule", "--output", str(guest), str(source)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/grouped-invalid-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(compiled.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "grouped-proof.c"
             source.write_text(original)
             result = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/grouped-proof-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/grouped-proof-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             original_nodes = cast(
@@ -14690,8 +17335,12 @@ class CompoundCPipelineTests(unittest.TestCase):
             outer, inner = cases[:2]
             self.assertEqual(inner["parent"], outer["id"])
             for label in (
-                "nested-parent", "nested-extent", "nested-value",
-                "duplicate-label", "nested-output-parent", "outer-extent",
+                "nested-parent",
+                "nested-extent",
+                "nested-value",
+                "duplicate-label",
+                "nested-output-parent",
+                "outer-extent",
             ):
                 with self.subTest(forged=label):
                     forged = cast(
@@ -14707,19 +17356,23 @@ class CompoundCPipelineTests(unittest.TestCase):
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     elif label == "outer-extent":
-                        span = cast("dict[str, dict[str, int]]", outer_node["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", outer_node["span"]
+                        )
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     elif label == "nested-output-parent":
                         call = next(
-                            n for n in nodes
+                            n
+                            for n in nodes
                             if n["kind"] == "call-expression"
                             and n["parent"] == inner["id"]
                         )
                         call["parent"] = outer["id"]
                     else:
                         constant = next(
-                            n for n in nodes
+                            n
+                            for n in nodes
                             if n["kind"] == "constant-expression"
                             and n["parent"] == inner["id"]
                         )
@@ -14728,7 +17381,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                         )
                         if label == "duplicate-label":
                             literal = next(
-                                n for n in nodes
+                                n
+                                for n in nodes
                                 if n["kind"] == "integer-literal"
                                 and n["parent"] == constant["id"]
                             )
@@ -14736,16 +17390,26 @@ class CompoundCPipelineTests(unittest.TestCase):
                             literal["literal"] = "0"
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
                     self.assertFalse(guest.exists(), label)
 
-    def test_grouped_switch_default_reaches_complete_fibonacci_guest(self) -> None:
+    def test_grouped_switch_default_reaches_complete_fibonacci_guest(
+        self,
+    ) -> None:
         """C case/default label sharing compiles to real guest effect parity."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
@@ -14757,28 +17421,45 @@ class CompoundCPipelineTests(unittest.TestCase):
             dispatch = next_value & 3
             seen.add(dispatch)
             expected.append(
-                next_value & 31 if dispatch in (0, 2)
+                next_value & 31
+                if dispatch in (0, 2)
                 else (next_value ^ 26) & 31
             )
             a, b = b, next_value
         self.assertEqual(seen, {0, 1, 2, 3})
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "grouped-default.c"
             source.write_text(grouped_default_switch_fibonacci_source())
             guest = Path(scratch) / "grouped-default.malbolge"
             compiled = subprocess.run(
-                [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                 "--source-id", "tests/grouped-default-v1", "--capsule",
-                 "--output", str(guest), str(source)],
-                check=False, capture_output=True, timeout=180,
+                [
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/grouped-default-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
+                ],
+                check=False,
+                capture_output=True,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for data in (b"", bytes((255, 0, 128))):
                 replay = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=data, check=False, capture_output=True, timeout=30,
+                    input=data,
+                    check=False,
+                    capture_output=True,
+                    timeout=30,
                 )
                 self.assertEqual(replay.returncode, 0, replay.stderr)
                 self.assertEqual(replay.stdout, bytes(expected))
@@ -14811,28 +17492,57 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source = Path(scratch) / f"bad-{label}.c"
                     source.write_text(body)
                     frontend = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/grouped-default-bad-{label}-v1", str(source)],
-                        check=False, capture_output=True, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/grouped-default-bad-{label}-v1",
+                            str(source),
+                        ],
+                        check=False,
+                        capture_output=True,
+                        timeout=30,
                     )
                     self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = Path(scratch) / f"bad-{label}.malbolge"
                     compiled = subprocess.run(
-                        [sys.executable, "-B", str(DRIVER), "--repository-tools",
-                         "--source-id", f"tests/grouped-default-bad-{label}-v1",
-                         "--capsule", "--output", str(guest), str(source)],
-                        check=False, capture_output=True, timeout=30,
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/grouped-default-bad-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        check=False,
+                        capture_output=True,
+                        timeout=30,
                     )
                     self.assertNotEqual(compiled.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "grouped-default-proof.c"
             source.write_text(original)
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/grouped-default-proof-v1", str(source)],
-                check=False, capture_output=True, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/grouped-default-proof-v1",
+                    str(source),
+                ],
+                check=False,
+                capture_output=True,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             nodes = cast(
@@ -14843,17 +17553,27 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             default = next(n for n in nodes if n["kind"] == "default-statement")
             last_case = next(
-                n for n in nodes
-                if n["kind"] == "case-statement" and n["id"] == default["parent"]
+                n
+                for n in nodes
+                if n["kind"] == "case-statement"
+                and n["id"] == default["parent"]
             )
             self.assertEqual(default["parent"], last_case["id"])
             for label in (
-                "default-parent", "default-extent", "default-metadata",
-                "default-call-parent", "last-case-extent", "last-break-parent",
+                "default-parent",
+                "default-extent",
+                "default-metadata",
+                "default-call-parent",
+                "last-case-extent",
+                "last-break-parent",
             ):
                 with self.subTest(forged=label):
-                    forged = cast("dict[str, object]", json.loads(normalized.stdout))
-                    forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
+                    forged = cast(
+                        "dict[str, object]", json.loads(normalized.stdout)
+                    )
+                    forged_nodes = cast(
+                        "list[dict[str, object]]", forged["nodes"]
+                    )
                     changed_default = forged_nodes[
                         cast("int", default["id"]) - 1
                     ]
@@ -14863,33 +17583,48 @@ class CompoundCPipelineTests(unittest.TestCase):
                     if label == "default-parent":
                         changed_default["parent"] = changed_case["parent"]
                     elif label == "default-extent":
-                        span = cast("dict[str, dict[str, int]]", changed_default["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", changed_default["span"]
+                        )
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     elif label == "default-metadata":
                         changed_default["operation"] = "++"
                     elif label == "last-case-extent":
-                        span = cast("dict[str, dict[str, int]]", changed_case["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", changed_case["span"]
+                        )
                         span["end"]["byte"] -= 1
                         span["end"]["column"] -= 1
                     elif label == "default-call-parent":
                         call = next(
-                            n for n in forged_nodes
+                            n
+                            for n in forged_nodes
                             if n["kind"] == "call-expression"
                             and n["parent"] == default["id"]
                         )
                         call["parent"] = last_case["id"]
                     else:
                         final_break = [
-                            n for n in forged_nodes if n["kind"] == "break-statement"
+                            n
+                            for n in forged_nodes
+                            if n["kind"] == "break-statement"
                         ][-1]
                         final_break["parent"] = last_case["id"]
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        check=False, capture_output=True, timeout=30,
+                        check=False,
+                        capture_output=True,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertRegex(refused.stderr, rb"Unsupported|Malformed")
@@ -14906,11 +17641,15 @@ class CompoundCPipelineTests(unittest.TestCase):
             next_value = (a + b) & 255
             cases.add(next_value & 3)
             expected.append(
-                next_value & 31 if next_value & 3 in (0, 2) else (next_value ^ 26) & 31
+                next_value & 31
+                if next_value & 3 in (0, 2)
+                else (next_value ^ 26) & 31
             )
             a, b = b, next_value
         self.assertEqual(cases, {0, 1, 2, 3})
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "switch-multiway.c"
             source.write_text(multiway_switch_fibonacci_source())
@@ -15047,7 +17786,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 cast("dict[str, object]", json.loads(result.stdout))["nodes"],
             )
             cases = [n for n in original_nodes if n["kind"] == "case-statement"]
-            breaks = [n for n in original_nodes if n["kind"] == "break-statement"]
+            breaks = [
+                n for n in original_nodes if n["kind"] == "break-statement"
+            ]
             self.assertEqual(len(cases), 3)
             self.assertEqual(len(breaks), 4)
             middle_id = cast("int", cases[1]["id"])
@@ -15056,7 +17797,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 next(
                     n["id"]
                     for n in original_nodes
-                    if n["parent"] == middle_id and n["kind"] == "constant-expression"
+                    if n["parent"] == middle_id
+                    and n["kind"] == "constant-expression"
                 ),
             )
             for label in (
@@ -15090,7 +17832,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "duplicate-label":
                         constant["constant_integer"] = "2"
                         literal = next(
-                            n for n in nodes
+                            n
+                            for n in nodes
                             if n["parent"] == middle_label_id
                             and n["kind"] == "integer-literal"
                         )
@@ -15146,10 +17889,14 @@ class CompoundCPipelineTests(unittest.TestCase):
         for _ in range(12):
             following = (previous + current) & 255
             expected.append(
-                (following & 31) if (following & 1) == 0 else ((following ^ 26) & 31)
+                (following & 31)
+                if (following & 1) == 0
+                else ((following ^ 26) & 31)
             )
             previous, current = current, following
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for case_value in (0, 1):
                 with self.subTest(case_value=case_value):
@@ -15179,7 +17926,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for data in (b"", bytes((255, 0, 128))):
                         replay = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=data,
                             capture_output=True,
                             check=False,
@@ -15187,7 +17939,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                         )
                         self.assertEqual(replay.returncode, 0, replay.stderr)
                         self.assertEqual(replay.stdout, bytes(expected))
-                        self.assertEqual(replay.stderr, b"malbolge-steps-v1:47\n")
+                        self.assertEqual(
+                            replay.stderr, b"malbolge-steps-v1:47\n"
+                        )
 
     def test_switch_selected_fibonacci_refuses_unproved_effects(self) -> None:
         """Fallthrough, effectful predicates and forged labels fail closed."""
@@ -15268,7 +18022,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             original_ast = cast(
                 "dict[str, object]", json.loads(frontend.stdout)
             )
-            original_nodes = cast("list[dict[str, object]]", original_ast["nodes"])
+            original_nodes = cast(
+                "list[dict[str, object]]", original_ast["nodes"]
+            )
             by_kind = {
                 kind: next(n["id"] for n in original_nodes if n["kind"] == kind)
                 for kind in (
@@ -15278,7 +18034,11 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "constant-expression",
                 )
             }
-            breaks = [n["id"] for n in original_nodes if n["kind"] == "break-statement"]
+            breaks = [
+                n["id"]
+                for n in original_nodes
+                if n["kind"] == "break-statement"
+            ]
             self.assertEqual(len(breaks), 2)
             for label in (
                 "switch-metadata",
@@ -15291,7 +18051,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "switch-condition-operation",
             ):
                 with self.subTest(forged=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     nodes = cast("list[dict[str, object]]", forged["nodes"])
                     proof_nodes = {
                         kind: nodes[cast("int", node_id) - 1]
@@ -15302,10 +18064,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "case-parent":
                         proof_nodes["case-statement"]["parent"] = 2
                     elif label == "case-label-value":
-                        proof_nodes["constant-expression"]["constant_integer"] = "1"
+                        proof_nodes["constant-expression"][
+                            "constant_integer"
+                        ] = "1"
                     elif label == "case-label-span":
                         span = cast(
-                            "dict[str, dict[str, int]]", proof_nodes["case-statement"]["span"]
+                            "dict[str, dict[str, int]]",
+                            proof_nodes["case-statement"]["span"],
                         )
                         span["begin"]["byte"] += 1
                         span["begin"]["column"] += 1
@@ -15348,7 +18113,6 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
 
-
     def test_nested_for_while_fibonacci_reaches_real_guest(self) -> None:
         """A nested while recomputes two source-local steps on every for trip."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -15373,11 +18137,15 @@ class CompoundCPipelineTests(unittest.TestCase):
             else:
                 expected.append(next_value & 31)
             previous, current = current, next_value
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         original = source.read_text()
         # Breaking the inner loop on its second trip must not break the
         # enclosing for: an additional attempted third trip is skipped.
-        broken = original.replace("while (phase < 2U)", "while (phase < 3U)").replace(
+        broken = original.replace(
+            "while (phase < 2U)", "while (phase < 3U)"
+        ).replace(
             "            ++phase;\n        }",
             "            ++phase;\n"
             "            if (phase == 2U) {\n"
@@ -15416,15 +18184,24 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for data in (b"", bytes((0, 255, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=data,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, bytes(expected))
-                        self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
+                        self.assertEqual(
+                            executed.stderr, b"malbolge-steps-v1:47\n"
+                        )
 
     def test_nested_for_while_refuses_unproved_source_and_ast(self) -> None:
         """An inner while cannot erase effects or escape closed C ancestry."""
@@ -15510,17 +18287,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
+            nodes = cast(
+                "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+            )
             inner = next(n for n in nodes if n["kind"] == "while-statement")
             inner_body = next(
                 n
                 for n in nodes
-                if n["kind"] == "compound-statement" and n["parent"] == inner["id"]
+                if n["kind"] == "compound-statement"
+                and n["parent"] == inner["id"]
             )
             guard = next(
                 n
                 for n in nodes
-                if n["kind"] == "binary-expression" and n["parent"] == inner["id"]
+                if n["kind"] == "binary-expression"
+                and n["parent"] == inner["id"]
             )
             for label in (
                 "while-parent",
@@ -15533,7 +18314,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "step-parent",
             ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     altered = cast("list[dict[str, object]]", forged["nodes"])
                     target = altered[cast("int", inner["id"]) - 1]
                     if label == "while-parent":
@@ -15545,7 +18328,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                         if label == "inner-body-parent":
                             target["parent"] = 2
                         else:
-                            span = cast("dict[str, dict[str, int]]", target["span"])
+                            span = cast(
+                                "dict[str, dict[str, int]]", target["span"]
+                            )
                             span["end"]["byte"] -= 1
                     elif label in ("guard-type", "guard-parent"):
                         target = altered[cast("int", guard["id"]) - 1]
@@ -15574,7 +18359,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                             and n.get("operation") == "++"
                             and any(
                                 child["parent"] == n["id"]
-                                and child.get("reference", "").startswith("phase@")
+                                and child.get("reference", "").startswith(
+                                    "phase@"
+                                )
                                 for child in altered
                             )
                         )
@@ -15596,7 +18383,6 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
 
-
     def test_nested_for_do_while_reaches_real_guest(self) -> None:
         """A source-backed inner do checks its predicate after each trip."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -15610,7 +18396,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         for _ in range(12):
             phase, next_value = 0, 0
             while True:
-                next_value = previous + current if phase == 0 else next_value & 255
+                next_value = (
+                    previous + current if phase == 0 else next_value & 255
+                )
                 phase += 1
                 if phase >= 2:
                     break
@@ -15618,7 +18406,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 (next_value ^ 26) & 31 if next_value & 1 else next_value & 31
             )
             previous, current = current, next_value
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         closing = "            ++phase;\n        } while (phase < 2U);"
         self.assertEqual(original.count(closing), 1)
         continued = original.replace(
@@ -15649,21 +18439,39 @@ class CompoundCPipelineTests(unittest.TestCase):
                     guest = source.with_suffix(".malbolge")
                     compiled = subprocess.run(
                         [
-                            sys.executable, "-B", str(DRIVER),
-                            "--repository-tools", "--source-id",
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
                             f"tests/nested-for-do-{label}-v1",
-                            "--capsule", "--output", str(guest), str(source),
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
                         ],
-                        capture_output=True, check=False, timeout=180,
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for stdin in (b"", bytes((0, 255, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                            input=stdin, capture_output=True, check=False, timeout=30,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=stdin,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, bytes(expected))
                         self.assertEqual(
                             executed.stderr, b"malbolge-steps-v1:47\n"
@@ -15702,22 +18510,33 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source.write_text(contents)
                     parsed = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE),
-                            "--source-id", f"tests/nested-do-bad-{label}-v1",
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/nested-do-bad-{label}-v1",
                             str(source),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(parsed.returncode, 0, parsed.stderr)
                     guest = source.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(guest),
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
                         ],
-                        input=parsed.stdout, capture_output=True,
-                        check=False, timeout=45,
+                        input=parsed.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=45,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -15725,29 +18544,50 @@ class CompoundCPipelineTests(unittest.TestCase):
             source.write_text(original)
             frontend = subprocess.run(
                 [
-                    str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                    "--resource-dir", str(RESOURCE),
-                    "--source-id", "tests/nested-do-proof-v1", str(source),
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/nested-do-proof-v1",
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=30,
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
+            nodes = cast(
+                "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+            )
             inner = next(n for n in nodes if n["kind"] == "do-statement")
             inner_body = next(
-                n for n in nodes
-                if n["kind"] == "compound-statement" and n["parent"] == inner["id"]
+                n
+                for n in nodes
+                if n["kind"] == "compound-statement"
+                and n["parent"] == inner["id"]
             )
             guard = next(
-                n for n in nodes
-                if n["kind"] == "binary-expression" and n["parent"] == inner["id"]
+                n
+                for n in nodes
+                if n["kind"] == "binary-expression"
+                and n["parent"] == inner["id"]
             )
             for label in (
-                "do-parent", "do-metadata", "body-parent", "body-span",
-                "guard-type", "guard-parent", "guard-symbol", "step-parent",
+                "do-parent",
+                "do-metadata",
+                "body-parent",
+                "body-span",
+                "guard-type",
+                "guard-parent",
+                "guard-symbol",
+                "step-parent",
             ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     altered = cast("list[dict[str, object]]", forged["nodes"])
                     target = altered[cast("int", inner["id"]) - 1]
                     if label == "do-parent":
@@ -15759,7 +18599,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                         if label == "body-parent":
                             target["parent"] = 2
                         else:
-                            span = cast("dict[str, dict[str, int]]", target["span"])
+                            span = cast(
+                                "dict[str, dict[str, int]]", target["span"]
+                            )
                             span["end"]["byte"] -= 1
                     elif label in ("guard-type", "guard-parent"):
                         target = altered[cast("int", guard["id"]) - 1]
@@ -15769,7 +18611,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                             target["parent"] = 2
                     elif label == "guard-symbol":
                         target = next(
-                            n for n in altered
+                            n
+                            for n in altered
                             if n["kind"] == "declaration-reference-expression"
                             and n.get("reference", "").startswith("phase@")
                             and n["span"]["begin"]["line"]
@@ -15778,12 +18621,15 @@ class CompoundCPipelineTests(unittest.TestCase):
                         target["reference"] = "foreign@99999"
                     else:
                         target = next(
-                            n for n in altered
+                            n
+                            for n in altered
                             if n["kind"] == "unary-expression"
                             and n.get("operation") == "++"
                             and any(
                                 child["parent"] == n["id"]
-                                and child.get("reference", "").startswith("phase@")
+                                and child.get("reference", "").startswith(
+                                    "phase@"
+                                )
                                 for child in altered
                             )
                         )
@@ -15791,11 +18637,16 @@ class CompoundCPipelineTests(unittest.TestCase):
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(guest),
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
                         ],
-                        input=json.dumps(forged).encode(), capture_output=True,
-                        check=False, timeout=40,
+                        input=json.dumps(forged).encode(),
+                        capture_output=True,
+                        check=False,
+                        timeout=40,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -15814,15 +18665,21 @@ class CompoundCPipelineTests(unittest.TestCase):
             next_value = 0
             for phase in range(2):
                 for _pass in range(2):
-                    next_value = previous + current if phase == 0 else next_value & 255
+                    next_value = (
+                        previous + current if phase == 0 else next_value & 255
+                    )
             expected.append(
                 (next_value ^ 26) & 31 if next_value & 1 else next_value & 31
             )
             previous, current = current, next_value
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         ending = "                ++pass;\n            }\n            ++phase;"
         self.assertEqual(source.count(ending), 1)
-        inner_break = source.replace("while (pass < 2U)", "while (pass < 3U)").replace(
+        inner_break = source.replace(
+            "while (pass < 2U)", "while (pass < 3U)"
+        ).replace(
             ending,
             "                ++pass;\n"
             "                if (pass == 2U) {\n"
@@ -15885,15 +18742,24 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for stdin in (b"", bytes((0, 255, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=stdin,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, bytes(expected))
-                        self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
+                        self.assertEqual(
+                            executed.stderr, b"malbolge-steps-v1:47\n"
+                        )
 
     def test_double_nested_while_condition_exit_guest(self) -> None:
         self._assert_double_nested_while_guest("condition-exit")
@@ -15995,19 +18861,23 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
+            nodes = cast(
+                "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+            )
             whiles = [n for n in nodes if n["kind"] == "while-statement"]
             self.assertEqual(len(whiles), 2)
             outer, inner = whiles
             inner_body = next(
                 n
                 for n in nodes
-                if n["kind"] == "compound-statement" and n["parent"] == inner["id"]
+                if n["kind"] == "compound-statement"
+                and n["parent"] == inner["id"]
             )
             guard = next(
                 n
                 for n in nodes
-                if n["kind"] == "binary-expression" and n["parent"] == inner["id"]
+                if n["kind"] == "binary-expression"
+                and n["parent"] == inner["id"]
             )
             for label in (
                 "inner-parent",
@@ -16022,7 +18892,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "outer-guard-span",
             ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     altered = cast("list[dict[str, object]]", forged["nodes"])
                     target = altered[cast("int", inner["id"]) - 1]
                     if label == "inner-parent":
@@ -16034,7 +18906,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                         if label == "body-parent":
                             target["parent"] = 2
                         else:
-                            span = cast("dict[str, dict[str, int]]", target["span"])
+                            span = cast(
+                                "dict[str, dict[str, int]]", target["span"]
+                            )
                             span["end"]["byte"] -= 1
                     elif label in ("guard-type", "guard-parent"):
                         target = altered[cast("int", guard["id"]) - 1]
@@ -16060,7 +18934,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                             and n.get("operation") == "++"
                             and any(
                                 child["parent"] == n["id"]
-                                and child.get("reference", "").startswith("pass@")
+                                and child.get("reference", "").startswith(
+                                    "pass@"
+                                )
                                 for child in altered
                             )
                         )
@@ -16075,7 +18951,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                             if n["kind"] == "binary-expression"
                             and n["parent"] == outer["id"]
                         )
-                        span = cast("dict[str, dict[str, int]]", outer_guard["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", outer_guard["span"]
+                        )
                         span["end"]["byte"] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
@@ -16105,12 +18983,16 @@ class CompoundCPipelineTests(unittest.TestCase):
         inner = "            do {"
         inner_end = "            } while (pass < 2U);"
         outer_end = "            ++phase;\n        }"
-        assert all(original.count(s) == 1 for s in (outer, inner, inner_end, outer_end))
+        assert all(
+            original.count(s) == 1 for s in (outer, inner, inner_end, outer_end)
+        )
         return {
             "while-do": original,
-            "do-while": original.replace(outer, "        do {").replace(
-                inner, "            while (pass < 2U) {"
-            ).replace(inner_end, "            }").replace(
+            "do-while": original
+            .replace(outer, "        do {")
+            .replace(inner, "            while (pass < 2U) {")
+            .replace(inner_end, "            }")
+            .replace(
                 outer_end, "            ++phase;\n        } while (phase < 2U);"
             ),
             "do-do": original.replace(outer, "        do {").replace(
@@ -16155,7 +19037,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 (next_value ^ 26) & 31 if next_value & 1 else next_value & 31
             )
             previous, current = current, next_value
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         source = self._mixed_nested_loop_sources()[label]
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             path = Path(scratch) / f"mixed-{label}.c"
@@ -16163,19 +19047,30 @@ class CompoundCPipelineTests(unittest.TestCase):
             guest = path.with_suffix(".malbolge")
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER),
-                    "--repository-tools", "--source-id",
-                    f"tests/mixed-nested-{label}-v1", "--capsule",
-                    "--output", str(guest), str(path),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    f"tests/mixed-nested-{label}-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(path),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for stdin in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=stdin, capture_output=True, check=False, timeout=30,
+                    input=stdin,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, bytes(expected))
@@ -16217,9 +19112,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             "input": original.replace(
                 "next = a + b;", "next = (unsigned)getchar();"
             ),
-            "protected-induction-write": original.replace(
-                "++pass;", "++i;"
-            ),
+            "protected-induction-write": original.replace("++pass;", "++i;"),
             "three-level-do": original.replace(
                 "                ++pass;",
                 "                do { ++pass; } while (pass < 1U);",
@@ -16236,19 +19129,33 @@ class CompoundCPipelineTests(unittest.TestCase):
                     path.write_text(source)
                     frontend = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
-                            f"tests/mixed-bad-{label}-v1", str(path),
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/mixed-bad-{label}-v1",
+                            str(path),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)],
-                        input=frontend.stdout, capture_output=True,
-                        check=False, timeout=40,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
+                        input=frontend.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=40,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -16256,31 +19163,54 @@ class CompoundCPipelineTests(unittest.TestCase):
             source.write_text(original)
             frontend = subprocess.run(
                 [
-                    str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                    "--resource-dir", str(RESOURCE), "--source-id",
-                    "tests/mixed-proof-v1", str(source),
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/mixed-proof-v1",
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=30,
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            nodes = cast("list[dict[str, object]]", json.loads(frontend.stdout)["nodes"])
+            nodes = cast(
+                "list[dict[str, object]]", json.loads(frontend.stdout)["nodes"]
+            )
             outer = next(n for n in nodes if n["kind"] == "while-statement")
             inner = next(n for n in nodes if n["kind"] == "do-statement")
             body = next(
-                n for n in nodes
-                if n["kind"] == "compound-statement" and n["parent"] == inner["id"]
+                n
+                for n in nodes
+                if n["kind"] == "compound-statement"
+                and n["parent"] == inner["id"]
             )
             guard = next(
-                n for n in nodes
-                if n["kind"] == "binary-expression" and n["parent"] == inner["id"]
+                n
+                for n in nodes
+                if n["kind"] == "binary-expression"
+                and n["parent"] == inner["id"]
             )
             for label in (
-                "inner-parent", "inner-metadata", "body-parent",
-                "body-span", "guard-type", "guard-parent", "guard-span",
-                "guard-symbol", "step-parent", "outer-parent", "outer-guard-span",
+                "inner-parent",
+                "inner-metadata",
+                "body-parent",
+                "body-span",
+                "guard-type",
+                "guard-parent",
+                "guard-span",
+                "guard-symbol",
+                "step-parent",
+                "outer-parent",
+                "outer-guard-span",
             ):
                 with self.subTest(ast=label):
-                    forged = cast("dict[str, object]", json.loads(frontend.stdout))
+                    forged = cast(
+                        "dict[str, object]", json.loads(frontend.stdout)
+                    )
                     altered = cast("list[dict[str, object]]", forged["nodes"])
                     target = altered[cast("int", inner["id"]) - 1]
                     if label == "inner-parent":
@@ -16292,7 +19222,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                         if label == "body-parent":
                             target["parent"] = 2
                         else:
-                            span = cast("dict[str, dict[str, int]]", target["span"])
+                            span = cast(
+                                "dict[str, dict[str, int]]", target["span"]
+                            )
                             span["end"]["byte"] -= 1
                     elif label in ("guard-type", "guard-parent", "guard-span"):
                         target = altered[cast("int", guard["id"]) - 1]
@@ -16301,11 +19233,14 @@ class CompoundCPipelineTests(unittest.TestCase):
                         elif label == "guard-parent":
                             target["parent"] = 2
                         else:
-                            span = cast("dict[str, dict[str, int]]", target["span"])
+                            span = cast(
+                                "dict[str, dict[str, int]]", target["span"]
+                            )
                             span["end"]["byte"] -= 1
                     elif label == "guard-symbol":
                         target = next(
-                            n for n in altered
+                            n
+                            for n in altered
                             if n["kind"] == "declaration-reference-expression"
                             and n.get("reference", "").startswith("pass@")
                             and n["span"]["begin"]["line"]
@@ -16314,12 +19249,15 @@ class CompoundCPipelineTests(unittest.TestCase):
                         target["reference"] = "foreign@99999"
                     elif label == "step-parent":
                         target = next(
-                            n for n in altered
+                            n
+                            for n in altered
                             if n["kind"] == "unary-expression"
                             and n.get("operation") == "++"
                             and any(
                                 child["parent"] == n["id"]
-                                and child.get("reference", "").startswith("pass@")
+                                and child.get("reference", "").startswith(
+                                    "pass@"
+                                )
                                 for child in altered
                             )
                         )
@@ -16329,7 +19267,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                         target["parent"] = 2
                     else:
                         target = next(
-                            n for n in altered
+                            n
+                            for n in altered
                             if n["kind"] == "binary-expression"
                             and n["parent"] == outer["id"]
                         )
@@ -16337,10 +19276,17 @@ class CompoundCPipelineTests(unittest.TestCase):
                         span["end"]["byte"] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest)],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=40,
+                        capture_output=True,
+                        check=False,
+                        timeout=40,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
@@ -16360,19 +19306,25 @@ class CompoundCPipelineTests(unittest.TestCase):
             "while-while-do": original,
             "do-while-do": original.replace(
                 "        while (phase < 2U) {", "        do {"
-            ).replace(outer, "            ++phase;\n        } while (phase < 2U);"),
+            ).replace(
+                outer, "            ++phase;\n        } while (phase < 2U);"
+            ),
             "while-do-do": original.replace(
                 "            while (stage < 2U) {", "            do {"
-            ).replace(middle, "                ++stage;\n"
-                        "            } while (stage < 2U);"),
-            "do-do-do": original.replace(
-                "        while (phase < 2U) {", "        do {"
             ).replace(
-                "            while (stage < 2U) {", "            do {"
-            ).replace(
-                middle, "                ++stage;\n"
-                "            } while (stage < 2U);"
-            ).replace(outer, "            ++phase;\n        } while (phase < 2U);"),
+                middle,
+                "                ++stage;\n            } while (stage < 2U);",
+            ),
+            "do-do-do": original
+            .replace("        while (phase < 2U) {", "        do {")
+            .replace("            while (stage < 2U) {", "            do {")
+            .replace(
+                middle,
+                "                ++stage;\n            } while (stage < 2U);",
+            )
+            .replace(
+                outer, "            ++phase;\n        } while (phase < 2U);"
+            ),
             "inner-break": original.replace(
                 "while (pass < 2U);", "while (pass < 3U);"
             ).replace(
@@ -16417,11 +19369,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                         else:
                             next_value &= 255
             expected.append(
-                (next_value ^ 26) & 31
-                if next_value & 1 else next_value & 31
+                (next_value ^ 26) & 31 if next_value & 1 else next_value & 31
             )
             previous, current = current, next_value
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, source in self._three_level_loop_sources().items():
                 if label != selected_label:
@@ -16432,24 +19385,39 @@ class CompoundCPipelineTests(unittest.TestCase):
                     guest = current_source.with_suffix(".malbolge")
                     compiled = subprocess.run(
                         [
-                            sys.executable, "-B", str(DRIVER),
-                            "--repository-tools", "--source-id",
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
                             f"tests/three-level-mixed-{label}-v1",
-                            "--capsule", "--output", str(guest),
+                            "--capsule",
+                            "--output",
+                            str(guest),
                             str(current_source),
                         ],
-                        capture_output=True, check=False, timeout=180,
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for data in (b"", bytes((0, 255, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin",
-                             "--report-steps"],
-                            input=data, capture_output=True, check=False,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=data,
+                            capture_output=True,
+                            check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, bytes(expected))
                         self.assertEqual(
                             executed.stderr, b"malbolge-steps-v1:47\n"
@@ -16523,18 +19491,23 @@ class CompoundCPipelineTests(unittest.TestCase):
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
-                            sys.executable, "-B", str(DRIVER),
-                            "--repository-tools", "--source-id",
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
                             f"tests/three-level-rejected-{label}-v1",
-                            "--capsule", "--output", str(guest),
+                            "--capsule",
+                            "--output",
+                            str(guest),
                             str(path),
                         ],
-                        capture_output=True, check=False, timeout=180,
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
-
-
 
     def test_unbraced_while_for_fibonacci_real_guest(self) -> None:
         """A complete C while directly owns its for with updated outer state."""
@@ -16554,23 +19527,36 @@ class CompoundCPipelineTests(unittest.TestCase):
                 expected.append(byte & 31)
                 a, b = b, following
                 remaining -= 1
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "while-unbraced-for.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER), "--repository-tools",
-                    "--source-id", "tests/while-unbraced-for-fibonacci-v1",
-                    "--capsule", "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/while-unbraced-for-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
@@ -16590,9 +19576,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "while (remaining > 0U)", "while (remaining >= 0U)"
             ),
             "unbounded-inner": original.replace("j < 2U", "j < 13U"),
-            "effectful-inner-guard": original.replace(
-                "j < 2U", "++j < 2U"
-            ),
+            "effectful-inner-guard": original.replace("j < 2U", "++j < 2U"),
             "guest-input": original.replace(
                 "next = (a + b) & 255U;", "next = (unsigned)getchar();"
             ),
@@ -16611,20 +19595,34 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source.write_text(contents)
                     frontend = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
                             f"tests/unbraced-while-for-bad-{label}-v1",
                             str(source),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = source.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
-                        input=frontend.stdout, capture_output=True,
-                        check=False, timeout=45,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
+                        input=frontend.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=45,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -16641,11 +19639,18 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             normalized = subprocess.run(
                 [
-                    str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                    "--resource-dir", str(RESOURCE), "--source-id",
-                    "tests/unbraced-while-for-ast-v1", str(original),
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/unbraced-while-for-ast-v1",
+                    str(original),
                 ],
-                capture_output=True, check=False, timeout=30,
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             nodes = cast(
@@ -16656,24 +19661,32 @@ class CompoundCPipelineTests(unittest.TestCase):
             inner = next(n for n in nodes if n["kind"] == "for-statement")
             self.assertEqual(inner["parent"], outer["id"])
             body = next(
-                n for n in nodes
+                n
+                for n in nodes
                 if n["kind"] == "compound-statement"
                 and n["parent"] == inner["id"]
             )
             guard = next(
-                n for n in nodes
+                n
+                for n in nodes
                 if n["kind"] == "binary-expression"
                 and n["parent"] == inner["id"]
             )
             step = next(
-                n for n in nodes
+                n
+                for n in nodes
                 if n["kind"] == "unary-expression"
                 and n["parent"] == inner["id"]
             )
             for label in (
-                "inner-parent", "inner-operator", "inner-span",
-                "outer-span", "body-parent", "guard-operation",
-                "guard-type", "step-parent",
+                "inner-parent",
+                "inner-operator",
+                "inner-span",
+                "outer-span",
+                "body-parent",
+                "guard-operation",
+                "guard-type",
+                "step-parent",
             ):
                 with self.subTest(ast=label):
                     forged = cast(
@@ -16711,15 +19724,22 @@ class CompoundCPipelineTests(unittest.TestCase):
                         selected["parent"] = outer["id"]
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
-
 
     def test_unbraced_while_do_fibonacci_real_guest(self) -> None:
         """A whole outer while directly contains a mandatory-first do."""
@@ -16742,29 +19762,41 @@ class CompoundCPipelineTests(unittest.TestCase):
                 phase ^= 1
                 if phase == 0:
                     break
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "unbraced-while-do.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER), "--repository-tools",
-                    "--source-id", "tests/unbraced-while-do-fibonacci-v1",
-                    "--capsule", "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/unbraced-while-do-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
-
 
     def test_unbraced_while_do_rejects_unproved_source(self) -> None:
         """The nested do cannot hide input, effects or unbounded state."""
@@ -16778,15 +19810,11 @@ class CompoundCPipelineTests(unittest.TestCase):
             "outer-always-true": original.replace(
                 "remaining > 0U", "remaining >= 0U"
             ),
-            "inner-always-true": original.replace(
-                "phase != 0U", "phase < 2U"
-            ),
+            "inner-always-true": original.replace("phase != 0U", "phase < 2U"),
             "effectful-outer": original.replace(
                 "remaining > 0U", "remaining-- > 0U"
             ),
-            "effectful-inner": original.replace(
-                "phase != 0U", "phase++ != 0U"
-            ),
+            "effectful-inner": original.replace("phase != 0U", "phase++ != 0U"),
             "input-in-do": original.replace(
                 "next = (a + b) & 255U;", "next = (unsigned)getchar();"
             ),
@@ -16802,20 +19830,36 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source.write_text(contents)
                     normalized = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
                             f"tests/unbraced-while-do-reject-{label}-v1",
                             str(source),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
-                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    self.assertEqual(
+                        normalized.returncode, 0, normalized.stderr
+                    )
                     guest = source.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
-                        input=normalized.stdout, capture_output=True,
-                        check=False, timeout=45,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
+                        input=normalized.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=45,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -16832,11 +19876,18 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             normalized = subprocess.run(
                 [
-                    str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                    "--resource-dir", str(RESOURCE), "--source-id",
-                    "tests/unbraced-while-do-forgery-v1", str(source),
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/unbraced-while-do-forgery-v1",
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=30,
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             nodes = cast(
@@ -16847,19 +19898,27 @@ class CompoundCPipelineTests(unittest.TestCase):
             inner = next(n for n in nodes if n["kind"] == "do-statement")
             self.assertEqual(inner["parent"], outer["id"])
             body = next(
-                n for n in nodes
+                n
+                for n in nodes
                 if n["kind"] == "compound-statement"
                 and n["parent"] == inner["id"]
             )
             condition = next(
-                n for n in nodes
+                n
+                for n in nodes
                 if n["kind"] == "binary-expression"
                 and n["parent"] == inner["id"]
             )
             for label in (
-                "inner-parent", "inner-end-byte", "inner-end-column",
-                "outer-end-byte", "outer-end-column", "body-parent",
-                "condition-parent", "condition-operator", "condition-type",
+                "inner-parent",
+                "inner-end-byte",
+                "inner-end-column",
+                "outer-end-byte",
+                "outer-end-column",
+                "body-parent",
+                "condition-parent",
+                "condition-operator",
+                "condition-type",
             ):
                 with self.subTest(ast=label):
                     forged = cast(
@@ -16894,15 +19953,22 @@ class CompoundCPipelineTests(unittest.TestCase):
                             selected["type"] = "void"
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
-
 
     def test_unbraced_for_do_fibonacci_real_guest(self) -> None:
         """Each bounded for trip directly executes a two-effect do body."""
@@ -16923,23 +19989,36 @@ class CompoundCPipelineTests(unittest.TestCase):
                 phase ^= 1
                 if phase == 0:
                     break
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "unbraced-for-do.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER), "--repository-tools",
-                    "--source-id", "tests/unbraced-for-do-fibonacci-v1",
-                    "--capsule", "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/unbraced-for-do-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
@@ -16958,7 +20037,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, contents in {
                 "protected-counter": original.replace("phase ^= 1U;", "++i;"),
-                "unbounded-inner": original.replace("phase != 0U", "phase < 2U"),
+                "unbounded-inner": original.replace(
+                    "phase != 0U", "phase < 2U"
+                ),
                 "effectful-condition": original.replace(
                     "phase != 0U", "phase++ != 0U"
                 ),
@@ -16970,27 +20051,53 @@ class CompoundCPipelineTests(unittest.TestCase):
                     path = Path(scratch) / f"invalid-{label}.c"
                     path.write_text(contents)
                     frontend = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/unbraced-for-do-rejected-{label}-v1", str(path)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/unbraced-for-do-rejected-{label}-v1",
+                            str(path),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(frontend.returncode, 0, frontend.stderr)
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
-                        input=frontend.stdout, capture_output=True,
-                        check=False, timeout=30,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
+                        input=frontend.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/unbraced-for-do-forgery-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/unbraced-for-do-forgery-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             nodes = cast(
@@ -17014,16 +20121,22 @@ class CompoundCPipelineTests(unittest.TestCase):
                         span["end"][label.removeprefix("end-")] -= 1
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
                         input=json.dumps(forged).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
-
-
 
     def test_unbraced_for_while_complete_fibonacci_guest(self) -> None:
         """A direct while rechecks changing for induction after every trip."""
@@ -17043,7 +20156,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 a, b = b, following
                 phase += 1
         self.assertEqual(phase, 12)
-        self.assertEqual(bytes(expected), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         original = source.read_text()
         advance = "            ++phase;\n"
         self.assertEqual(original.count(advance), 1)
@@ -17068,23 +20183,39 @@ class CompoundCPipelineTests(unittest.TestCase):
                     guest = path.with_suffix(".malbolge")
                     compiled = subprocess.run(
                         [
-                            sys.executable, "-B", str(DRIVER),
-                            "--repository-tools", "--source-id",
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
                             f"tests/unbraced-for-while-fibonacci-{label}-v1",
-                            "--capsule", "--output", str(guest), str(path),
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(path),
                         ],
-                        capture_output=True, check=False, timeout=180,
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((0, 255, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin",
-                             "--report-steps"],
-                            input=supplied, capture_output=True, check=False,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertEqual(
                             executed.stderr, b"malbolge-steps-v1:47\n"
@@ -17101,13 +20232,19 @@ class CompoundCPipelineTests(unittest.TestCase):
         original = source.read_text()
         changes = {
             "outer-counter-mutation": original.replace("++phase;", "++i;"),
-            "nonterminating-inner": original.replace("phase < i", "phase >= 0U"),
-            "effectful-inner-condition": original.replace("phase < i", "phase++ < i"),
+            "nonterminating-inner": original.replace(
+                "phase < i", "phase >= 0U"
+            ),
+            "effectful-inner-condition": original.replace(
+                "phase < i", "phase++ < i"
+            ),
             "guest-input-in-body": original.replace(
                 "next = (a + b) & 255U;", "next = (unsigned)getchar();"
             ),
             "missing-progress": original.replace("++phase;", "++b;"),
-            "overlong-outer-induction": original.replace("i <= 12U", "i <= 255U"),
+            "overlong-outer-induction": original.replace(
+                "i <= 12U", "i <= 255U"
+            ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, contents in changes.items():
@@ -17116,27 +20253,55 @@ class CompoundCPipelineTests(unittest.TestCase):
                     path = Path(scratch) / f"invalid-{label}.c"
                     path.write_text(contents)
                     normalized = subprocess.run(
-                        [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                         "--resource-dir", str(RESOURCE), "--source-id",
-                         f"tests/for-while-rejected-{label}-v1", str(path)],
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/for-while-rejected-{label}-v1",
+                            str(path),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
-                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    self.assertEqual(
+                        normalized.returncode, 0, normalized.stderr
+                    )
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
-                        input=normalized.stdout, capture_output=True,
-                        check=False, timeout=30,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
+                        input=normalized.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
             normalized = subprocess.run(
-                [str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                 "--resource-dir", str(RESOURCE), "--source-id",
-                 "tests/for-while-forgery-v1", str(source)],
-                capture_output=True, check=False, timeout=30,
+                [
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/for-while-forgery-v1",
+                    str(source),
+                ],
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             nodes = cast(
@@ -17147,9 +20312,14 @@ class CompoundCPipelineTests(unittest.TestCase):
             inner = next(n for n in nodes if n["kind"] == "while-statement")
             self.assertEqual(inner["parent"], outer["id"])
             for label in (
-                "parent", "inner-end-byte", "inner-end-column",
-                "outer-end-byte", "outer-end-column",
-                "body-parent", "condition-parent", "condition-operator",
+                "parent",
+                "inner-end-byte",
+                "inner-end-column",
+                "outer-end-byte",
+                "outer-end-column",
+                "body-parent",
+                "condition-parent",
+                "condition-operator",
             ):
                 with self.subTest(ast=label):
                     forged = cast(
@@ -17172,14 +20342,16 @@ class CompoundCPipelineTests(unittest.TestCase):
                         endpoint[label.removeprefix("outer-end-")] -= 1
                     elif label == "body-parent":
                         target = next(
-                            n for n in forged["nodes"]
+                            n
+                            for n in forged["nodes"]
                             if n["kind"] == "compound-statement"
                             and n["parent"] == inner["id"]
                         )
                         target["parent"] = outer["id"]
                     else:
                         target = next(
-                            n for n in forged["nodes"]
+                            n
+                            for n in forged["nodes"]
                             if n["kind"] == "binary-expression"
                             and n["parent"] == inner["id"]
                         )
@@ -17189,16 +20361,22 @@ class CompoundCPipelineTests(unittest.TestCase):
                             target["operation"] = ">"
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     refused = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(guest), "--capsule"],
-                        input=json.dumps(forged).encode(), capture_output=True,
-                        check=False, timeout=30,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
+                        ],
+                        input=json.dumps(forged).encode(),
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
-
-
 
     def test_unbraced_switch_loops_complete_fibonacci_guest(self) -> None:
         """Direct for/while/do switch bodies execute proven C effects."""
@@ -17211,7 +20389,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             oracle.append((next_value ^ ((next_value & 1) * 26)) & 31)
             a, b = b, next_value
         self.assertEqual(b, 121)
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for kind in ("for", "while", "do"):
                 with self.subTest(loop=kind):
@@ -17222,23 +20402,39 @@ class CompoundCPipelineTests(unittest.TestCase):
                     guest = Path(scratch) / f"{kind}-switch.malbolge"
                     compiled = subprocess.run(
                         [
-                            sys.executable, "-B", str(DRIVER),
-                            "--repository-tools", "--source-id",
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
                             f"tests/unbraced-{kind}-switch-fibonacci-v1",
-                            "--capsule", "--output", str(guest), str(source),
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
                         ],
-                        capture_output=True, check=False, timeout=180,
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((0, 255, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin",
-                             "--report-steps"],
-                            input=supplied, capture_output=True, check=False,
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, oracle)
                         self.assertEqual(
                             executed.stderr, b"malbolge-steps-v1:47\n"
@@ -17258,7 +20454,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             ),
             "input": original.replace(
                 "next = (a + b) & 255U;",
-                "next = (unsigned)getchar();", 1,
+                "next = (unsigned)getchar();",
+                1,
             ),
             "effectful-selector": original.replace(
                 "switch (i & 1U)", "switch (i++ & 1U)", 1
@@ -17266,11 +20463,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             "unbounded": original.replace("i < 12U", "i < 255U", 1),
             "output-then-write": original.replace(
                 "            break;",
-                "            next ^= 1U;\n            break;", 1,
+                "            next ^= 1U;\n            break;",
+                1,
             ),
-            "missing-case-break": original.replace(
-                "            break;", "", 1
-            ),
+            "missing-case-break": original.replace("            break;", "", 1),
         }
         do_source = (
             source_dir / "local_unbraced_do_switch_fibonacci.c"
@@ -17286,21 +20482,36 @@ class CompoundCPipelineTests(unittest.TestCase):
                     path.write_text(contents)
                     normalized = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
-                            f"tests/unbraced-switch-invalid-{label}-v1", str(path),
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/unbraced-switch-invalid-{label}-v1",
+                            str(path),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
-                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    self.assertEqual(
+                        normalized.returncode, 0, normalized.stderr
+                    )
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(guest), "--capsule",
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
                         ],
-                        input=normalized.stdout, capture_output=True,
-                        check=False, timeout=30,
+                        input=normalized.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -17319,23 +20530,41 @@ class CompoundCPipelineTests(unittest.TestCase):
                     )
                     normalized = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
                             f"tests/unbraced-switch-forgery-{kind}-v1",
                             str(source),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
-                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    self.assertEqual(
+                        normalized.returncode, 0, normalized.stderr
+                    )
                     original = json.loads(normalized.stdout)
                     nodes = original["nodes"]
-                    outer = next(n for n in nodes if n["kind"] == f"{kind}-statement")
-                    switch = next(n for n in nodes if n["kind"] == "switch-statement")
+                    outer = next(
+                        n for n in nodes if n["kind"] == f"{kind}-statement"
+                    )
+                    switch = next(
+                        n for n in nodes if n["kind"] == "switch-statement"
+                    )
                     self.assertEqual(switch["parent"], outer["id"])
                     for label in (
-                        "switch-parent", "switch-end-byte", "switch-end-column",
-                        "outer-end-byte", "outer-end-column", "scope-parent",
-                        "case-parent", "break-parent", "switch-operation",
+                        "switch-parent",
+                        "switch-end-byte",
+                        "switch-end-column",
+                        "outer-end-byte",
+                        "outer-end-column",
+                        "scope-parent",
+                        "case-parent",
+                        "break-parent",
+                        "switch-operation",
                     ):
                         with self.subTest(ast=label):
                             forged = json.loads(normalized.stdout)
@@ -17345,32 +20574,38 @@ class CompoundCPipelineTests(unittest.TestCase):
                             if label == "switch-parent":
                                 switch_node["parent"] = 2
                             elif label.startswith("switch-end-"):
-                                property_name = label.removeprefix("switch-end-")
+                                property_name = label.removeprefix(
+                                    "switch-end-"
+                                )
                                 switch_node["span"]["end"][property_name] -= 1
                             elif label.startswith("outer-end-"):
                                 property_name = label.removeprefix("outer-end-")
                                 outer_node["span"]["end"][property_name] -= 1
                             elif label == "scope-parent":
                                 scope = next(
-                                    n for n in cloned
+                                    n
+                                    for n in cloned
                                     if n["kind"] == "compound-statement"
                                     and n["parent"] == switch["id"]
                                 )
                                 scope["parent"] = outer["id"]
                             elif label == "case-parent":
                                 case = next(
-                                    n for n in cloned
+                                    n
+                                    for n in cloned
                                     if n["kind"] == "case-statement"
                                 )
                                 case["parent"] = outer["id"]
                             elif label == "break-parent":
                                 switch_scope = next(
-                                    n for n in cloned
+                                    n
+                                    for n in cloned
                                     if n["kind"] == "compound-statement"
                                     and n["parent"] == switch["id"]
                                 )
                                 item = next(
-                                    n for n in cloned
+                                    n
+                                    for n in cloned
                                     if n["kind"] == "break-statement"
                                     and n["parent"] == switch_scope["id"]
                                 )
@@ -17380,17 +20615,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                             guest = Path(scratch) / f"{kind}-{label}.malbolge"
                             refused = subprocess.run(
                                 [
-                                    str(ADAPTER), "--layout-backend", str(LAYOUT),
-                                    "--output", str(guest), "--capsule",
+                                    str(ADAPTER),
+                                    "--layout-backend",
+                                    str(LAYOUT),
+                                    "--output",
+                                    str(guest),
+                                    "--capsule",
                                 ],
                                 input=json.dumps(forged).encode(),
-                                capture_output=True, check=False, timeout=30,
+                                capture_output=True,
+                                check=False,
+                                timeout=30,
                             )
                             self.assertNotEqual(refused.returncode, 0, label)
                             self.assertIn(b"Unsupported", refused.stderr, label)
                             self.assertFalse(guest.exists(), label)
-
-
 
     def test_nested_switch_complete_fibonacci_guest(self) -> None:
         """Two switch levels select changing C locals before genuine guest I/O."""
@@ -17407,38 +20646,46 @@ class CompoundCPipelineTests(unittest.TestCase):
             next_value = (a + b) & 255
             observed_cases.add(next_value & 3)
             # Independent unsigned C oracle for the two switch selectors.
-            mask = (26 if next_value & 1 else 0) + (
-                32 if next_value & 2 else 0
-            )
+            mask = (26 if next_value & 1 else 0) + (32 if next_value & 2 else 0)
             oracle.append((next_value ^ mask) & 31)
             a, b = b, next_value
         self.assertEqual(observed_cases, {0, 1, 2, 3})
         self.assertEqual(b, 121)
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "nested-switch.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER),
-                    "--repository-tools", "--source-id",
-                    "tests/nested-switch-fibonacci-v1", "--capsule",
-                    "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/nested-switch-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, oracle)
-                self.assertEqual(
-                    executed.stderr, b"malbolge-steps-v1:47\n"
-                )
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
     def test_nested_switch_refuses_unproved_source(self) -> None:
         """Source mutations cannot invent switch effects or publish a guest."""
@@ -17453,7 +20700,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "                mask = 0U;", "                i = i + 1U;", 1
             ),
             "nested-input": source.replace(
-                "                mask = 0U;", "                mask = (unsigned)getchar();", 1
+                "                mask = 0U;",
+                "                mask = (unsigned)getchar();",
+                1,
             ),
             "nested-selected-output": source.replace(
                 "                mask = 0U;", "                putchar(0);", 1
@@ -17469,7 +20718,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             "unbounded-loop": source.replace("i < 12U", "i < 255U", 1),
             "inner-continue": source.replace(
                 "                break;\n            default:",
-                "                continue;\n            default:", 1,
+                "                continue;\n            default:",
+                1,
             ),
             "third-switch-depth": source.replace(
                 "                mask = 0U;",
@@ -17480,7 +20730,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "                default:\n"
                 "                    mask = 0U;\n"
                 "                    break;\n"
-                "                }", 1,
+                "                }",
+                1,
             ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -17491,21 +20742,36 @@ class CompoundCPipelineTests(unittest.TestCase):
                     path.write_text(contents)
                     normalized = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
-                            f"tests/nested-switch-invalid-{label}-v1", str(path),
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/nested-switch-invalid-{label}-v1",
+                            str(path),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
-                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    self.assertEqual(
+                        normalized.returncode, 0, normalized.stderr
+                    )
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(guest), "--capsule",
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
                         ],
-                        input=normalized.stdout, capture_output=True,
-                        check=False, timeout=30,
+                        input=normalized.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -17521,11 +20787,18 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         normalized = subprocess.run(
             [
-                str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                "--resource-dir", str(RESOURCE), "--source-id",
-                "tests/nested-switch-forgery-v1", str(source),
+                str(FRONTEND),
+                "--guest-include",
+                str(GUEST_INCLUDE),
+                "--resource-dir",
+                str(RESOURCE),
+                "--source-id",
+                "tests/nested-switch-forgery-v1",
+                str(source),
             ],
-            capture_output=True, check=False, timeout=30,
+            capture_output=True,
+            check=False,
+            timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
         original = json.loads(normalized.stdout)
@@ -17537,30 +20810,41 @@ class CompoundCPipelineTests(unittest.TestCase):
             for nested in switches[1:]:
                 nested_id = nested["id"]
                 scope = next(
-                    n for n in nodes
+                    n
+                    for n in nodes
                     if n["kind"] == "compound-statement"
                     and n["parent"] == nested_id
                 )
                 case = next(
-                    n for n in nodes
+                    n
+                    for n in nodes
                     if n["kind"] == "case-statement"
                     and n["parent"] == scope["id"]
                 )
                 inner_break = next(
-                    n for n in nodes
+                    n
+                    for n in nodes
                     if n["kind"] == "break-statement"
                     and n["parent"] == scope["id"]
                 )
                 default = next(
-                    n for n in nodes
+                    n
+                    for n in nodes
                     if n["kind"] == "default-statement"
                     and n["parent"] == scope["id"]
                 )
                 for label in (
-                    "parent", "end-byte", "end-column", "begin-column",
-                    "scope-parent", "case-parent", "break-parent",
-                    "default-parent", "selector-operation",
-                    "outer-end-byte", "outer-end-column",
+                    "parent",
+                    "end-byte",
+                    "end-column",
+                    "begin-column",
+                    "scope-parent",
+                    "case-parent",
+                    "break-parent",
+                    "default-parent",
+                    "selector-operation",
+                    "outer-end-byte",
+                    "outer-end-column",
                 ):
                     with self.subTest(nested=nested_id, ast=label):
                         forged = json.loads(normalized.stdout)
@@ -17591,16 +20875,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                         guest = Path(scratch) / f"{nested_id}-{label}.malbolge"
                         refused = subprocess.run(
                             [
-                                str(ADAPTER), "--layout-backend", str(LAYOUT),
-                                "--output", str(guest), "--capsule",
+                                str(ADAPTER),
+                                "--layout-backend",
+                                str(LAYOUT),
+                                "--output",
+                                str(guest),
+                                "--capsule",
                             ],
                             input=json.dumps(forged).encode(),
-                            capture_output=True, check=False, timeout=30,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
                         )
                         self.assertNotEqual(refused.returncode, 0, label)
                         self.assertIn(b"Unsupported", refused.stderr, label)
                         self.assertFalse(guest.exists(), label)
-
 
     def test_nested_switch_output_complete_fibonacci_guest(self) -> None:
         """Nested cases select C state and exactly one real guest output."""
@@ -17619,37 +20908,45 @@ class CompoundCPipelineTests(unittest.TestCase):
             seen.add(selector)
             # Independent unsigned C oracle: each nested case sets its mask
             # before writing the sole output effect for this iteration.
-            mask = (26 if selector & 1 else 0) + (
-                32 if selector & 2 else 0
-            )
+            mask = (26 if selector & 1 else 0) + (32 if selector & 2 else 0)
             oracle.append((next_value ^ mask) & 31)
             a, b = b, next_value
         self.assertEqual(seen, {0, 1, 2, 3})
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "nested-switch-outputs.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER),
-                    "--repository-tools", "--source-id",
-                    "tests/nested-switch-outputs-v1", "--capsule",
-                    "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/nested-switch-outputs-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, oracle)
-                self.assertEqual(
-                    executed.stderr, b"malbolge-steps-v1:47\n"
-                )
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
     def test_nested_switch_output_rejects_unproved_source(self) -> None:
         """Extra nested effects and non-constant state refuse publication."""
@@ -17690,7 +20987,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "                default:\n"
                 "                    mask = 0U;\n"
                 "                    break;\n"
-                "                }", 1,
+                "                }",
+                1,
             ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -17701,21 +20999,36 @@ class CompoundCPipelineTests(unittest.TestCase):
                     path.write_text(contents)
                     normalized = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
-                            f"tests/nested-output-invalid-{label}-v1", str(path),
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/nested-output-invalid-{label}-v1",
+                            str(path),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
-                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    self.assertEqual(
+                        normalized.returncode, 0, normalized.stderr
+                    )
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(guest), "--capsule",
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
                         ],
-                        input=normalized.stdout, capture_output=True,
-                        check=False, timeout=30,
+                        input=normalized.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -17731,11 +21044,18 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         normalized = subprocess.run(
             [
-                str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                "--resource-dir", str(RESOURCE), "--source-id",
-                "tests/nested-switch-output-forgery-v1", str(source),
+                str(FRONTEND),
+                "--guest-include",
+                str(GUEST_INCLUDE),
+                "--resource-dir",
+                str(RESOURCE),
+                "--source-id",
+                "tests/nested-switch-output-forgery-v1",
+                str(source),
             ],
-            capture_output=True, check=False, timeout=30,
+            capture_output=True,
+            check=False,
+            timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
         original = json.loads(normalized.stdout)
@@ -17747,8 +21067,12 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for call in calls:
                 for label in (
-                    "wrong-parent", "begin-byte", "begin-column",
-                    "end-byte", "end-column", "operation",
+                    "wrong-parent",
+                    "begin-byte",
+                    "begin-column",
+                    "end-byte",
+                    "end-column",
+                    "operation",
                 ):
                     with self.subTest(call=call["id"], ast=label):
                         forged = json.loads(normalized.stdout)
@@ -17766,19 +21090,24 @@ class CompoundCPipelineTests(unittest.TestCase):
                             item["span"]["end"]["column"] -= 1
                         else:
                             item["operation"] = "!"
-                        guest = Path(scratch) / f"{call['id']}-{label}.malbolge"
+                        guest = Path(scratch) / f"{call["id"]}-{label}.malbolge"
                         refused = subprocess.run(
                             [
-                                str(ADAPTER), "--layout-backend", str(LAYOUT),
-                                "--output", str(guest), "--capsule",
+                                str(ADAPTER),
+                                "--layout-backend",
+                                str(LAYOUT),
+                                "--output",
+                                str(guest),
+                                "--capsule",
                             ],
                             input=json.dumps(forged).encode(),
-                            capture_output=True, check=False, timeout=30,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
                         )
                         self.assertNotEqual(refused.returncode, 0, label)
                         self.assertIn(b"Unsupported", refused.stderr, label)
                         self.assertFalse(guest.exists(), label)
-
 
     def test_conditional_nested_switch_complete_fibonacci_guest(self) -> None:
         """Inner case conditions select source C state before real guest I/O."""
@@ -17806,31 +21135,41 @@ class CompoundCPipelineTests(unittest.TestCase):
             a, b = b, next_value
         self.assertEqual(selectors, {0, 1, 2, 3})
         self.assertEqual(branch_values, {False, True})
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "conditional-switch.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER),
-                    "--repository-tools", "--source-id",
-                    "tests/conditional-nested-switch-v1", "--capsule",
-                    "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/conditional-nested-switch-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, oracle)
-                self.assertEqual(
-                    executed.stderr, b"malbolge-steps-v1:47\n"
-                )
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
     def test_conditional_inner_output_complete_fibonacci_guest(self) -> None:
         """Each selected nested conditional emits its own guest byte."""
@@ -17858,31 +21197,41 @@ class CompoundCPipelineTests(unittest.TestCase):
             a, b = b, next_value
         self.assertEqual(selectors, {0, 1, 2, 3})
         self.assertEqual(branch_values, {False, True})
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "conditional-inner-output.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER),
-                    "--repository-tools", "--source-id",
-                    "tests/conditional-inner-output-v1", "--capsule",
-                    "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/conditional-inner-output-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, oracle)
-                self.assertEqual(
-                    executed.stderr, b"malbolge-steps-v1:47\n"
-                )
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
     def test_conditional_nested_switch_refuses_unproved_source(self) -> None:
         """Nested conditions cannot introduce unknown source effects."""
@@ -17903,8 +21252,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 skipped, "                    mask = (unsigned)getchar();", 1
             ),
             "effectful-condition": source.replace(
-                "if ((next & 4U) != 0U)",
-                "if ((next++ & 4U) != 0U)", 1
+                "if ((next & 4U) != 0U)", "if ((next++ & 4U) != 0U)", 1
             ),
             "selected-extra-output": source.replace(
                 selected, selected + "\n" + output, 1
@@ -17927,22 +21275,36 @@ class CompoundCPipelineTests(unittest.TestCase):
                     path.write_text(contents)
                     normalized = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
                             f"tests/conditional-switch-invalid-{label}-v1",
                             str(path),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
-                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    self.assertEqual(
+                        normalized.returncode, 0, normalized.stderr
+                    )
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(guest), "--capsule",
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
                         ],
-                        input=normalized.stdout, capture_output=True,
-                        check=False, timeout=30,
+                        input=normalized.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -17958,11 +21320,18 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         normalized = subprocess.run(
             [
-                str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                "--resource-dir", str(RESOURCE), "--source-id",
-                "tests/conditional-switch-forgery-v1", str(source),
+                str(FRONTEND),
+                "--guest-include",
+                str(GUEST_INCLUDE),
+                "--resource-dir",
+                str(RESOURCE),
+                "--source-id",
+                "tests/conditional-switch-forgery-v1",
+                str(source),
             ],
-            capture_output=True, check=False, timeout=30,
+            capture_output=True,
+            check=False,
+            timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
         original = json.loads(normalized.stdout)
@@ -17972,8 +21341,12 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for condition in conditions:
                 for label in (
-                    "parent", "begin-byte", "begin-column",
-                    "end-byte", "end-column", "operation",
+                    "parent",
+                    "begin-byte",
+                    "begin-column",
+                    "end-byte",
+                    "end-column",
+                    "operation",
                 ):
                     with self.subTest(condition=condition["id"], ast=label):
                         forged = json.loads(normalized.stdout)
@@ -17988,20 +21361,27 @@ class CompoundCPipelineTests(unittest.TestCase):
                             node["span"]["end"][property_name] -= 1
                         else:
                             node["operation"] = "!"
-                        guest = Path(scratch) / f"{condition['id']}-{label}.malbolge"
+                        guest = (
+                            Path(scratch)
+                            / f"{condition["id"]}-{label}.malbolge"
+                        )
                         refused = subprocess.run(
                             [
-                                str(ADAPTER), "--layout-backend", str(LAYOUT),
-                                "--output", str(guest), "--capsule",
+                                str(ADAPTER),
+                                "--layout-backend",
+                                str(LAYOUT),
+                                "--output",
+                                str(guest),
+                                "--capsule",
                             ],
                             input=json.dumps(forged).encode(),
-                            capture_output=True, check=False, timeout=30,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
                         )
                         self.assertNotEqual(refused.returncode, 0, label)
                         self.assertIn(b"Unsupported", refused.stderr, label)
                         self.assertFalse(guest.exists(), label)
-
-
 
     def test_two_outputs_in_nested_switch_reach_real_guest(self) -> None:
         """Both selected calls survive each nested switch's state replay."""
@@ -18024,33 +21404,39 @@ class CompoundCPipelineTests(unittest.TestCase):
             paths.add((i & 1, second & 1))
             expected.extend((x, y))
         self.assertEqual(paths, {(0, 0), (0, 1), (1, 0), (1, 1)})
-        self.assertEqual(
-            expected, bytes.fromhex("02191f08170f020d03101303")
-        )
+        self.assertEqual(expected, bytes.fromhex("02191f08170f020d03101303"))
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "dual-switch.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER),
-                    "--repository-tools", "--source-id",
-                    "tests/dual-nested-switch-v1", "--capsule",
-                    "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/dual-nested-switch-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
-                self.assertEqual(
-                    executed.stderr, b"malbolge-steps-v1:47\n"
-                )
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
     def test_two_outputs_in_nested_switch_refuse_unproved_source(self) -> None:
         """Third effects, writes after output and hidden calls cannot pass."""
@@ -18072,7 +21458,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             ),
             "unselected-input": source.replace(
                 "putchar((int)(y ^ ((second & 1U) ^ 1U)));",
-                "putchar((int)getchar());", 1
+                "putchar((int)getchar());",
+                1,
             ),
             "effectful-dispatch": source.replace(
                 "switch (second & 1U)", "switch (second++ & 1U)", 1
@@ -18085,7 +21472,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "                switch (x & 1U) {\n"
                 "                case 0U: putchar((int)x); break;\n"
                 "                default: putchar((int)x); break;\n"
-                "                }", 1
+                "                }",
+                1,
             ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -18096,12 +21484,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     path.write_text(contents)
                     normalized = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
                             f"tests/dual-switch-invalid-{label}-v1",
                             str(path),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(
                         normalized.returncode, 0, normalized.stderr
@@ -18109,11 +21503,17 @@ class CompoundCPipelineTests(unittest.TestCase):
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(guest), "--capsule",
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
                         ],
-                        input=normalized.stdout, capture_output=True,
-                        check=False, timeout=20,
+                        input=normalized.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=20,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -18129,11 +21529,18 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         normalized = subprocess.run(
             [
-                str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                "--resource-dir", str(RESOURCE), "--source-id",
-                "tests/dual-switch-forgery-v1", str(source),
+                str(FRONTEND),
+                "--guest-include",
+                str(GUEST_INCLUDE),
+                "--resource-dir",
+                str(RESOURCE),
+                "--source-id",
+                "tests/dual-switch-forgery-v1",
+                str(source),
             ],
-            capture_output=True, check=False, timeout=30,
+            capture_output=True,
+            check=False,
+            timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
         original = json.loads(normalized.stdout)
@@ -18142,8 +21549,12 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for call in calls:
                 for label in (
-                    "wrong-parent", "begin-byte", "begin-column",
-                    "end-byte", "end-column", "operation",
+                    "wrong-parent",
+                    "begin-byte",
+                    "begin-column",
+                    "end-byte",
+                    "end-column",
+                    "operation",
                 ):
                     with self.subTest(call=call["id"], ast=label):
                         forged = json.loads(normalized.stdout)
@@ -18157,19 +21568,24 @@ class CompoundCPipelineTests(unittest.TestCase):
                             item["span"][end][field] += (
                                 1 if end == "begin" else -1
                             )
-                        guest = Path(scratch) / f"{call['id']}-{label}.malbolge"
+                        guest = Path(scratch) / f"{call["id"]}-{label}.malbolge"
                         refused = subprocess.run(
                             [
-                                str(ADAPTER), "--layout-backend", str(LAYOUT),
-                                "--output", str(guest), "--capsule",
+                                str(ADAPTER),
+                                "--layout-backend",
+                                str(LAYOUT),
+                                "--output",
+                                str(guest),
+                                "--capsule",
                             ],
                             input=json.dumps(forged).encode(),
-                            capture_output=True, check=False, timeout=20,
+                            capture_output=True,
+                            check=False,
+                            timeout=20,
                         )
                         self.assertNotEqual(refused.returncode, 0, label)
                         self.assertIn(b"Unsupported", refused.stderr, label)
                         self.assertFalse(guest.exists(), label)
-
 
     def test_conditional_paired_nested_switch_reaches_guest(self) -> None:
         """Two outputs from one selected C if inside each nested switch."""
@@ -18202,18 +21618,30 @@ class CompoundCPipelineTests(unittest.TestCase):
             guest = Path(scratch) / "paired-conditional.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER), "--repository-tools",
-                    "--source-id", "tests/paired-conditional-switch-v1",
-                    "--capsule", "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/paired-conditional-switch-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False, timeout=30,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, expected)
@@ -18238,8 +21666,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 selected, selected + "\n                    putchar((int)x);", 1
             ),
             "effectful-condition": contents.replace(
-                "if ((second & 2U) != 0U)",
-                "if ((second++ & 2U) != 0U)", 1
+                "if ((second & 2U) != 0U)", "if ((second++ & 2U) != 0U)", 1
             ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -18249,41 +21676,68 @@ class CompoundCPipelineTests(unittest.TestCase):
                     path.write_text(changed)
                     normalized = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
                             f"tests/paired-conditional-invalid-{label}-v1",
                             str(path),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
-                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    self.assertEqual(
+                        normalized.returncode, 0, normalized.stderr
+                    )
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(guest), "--capsule",
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
                         ],
-                        input=normalized.stdout, capture_output=True,
-                        check=False, timeout=20,
+                        input=normalized.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=20,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
             normalized = subprocess.run(
                 [
-                    str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                    "--resource-dir", str(RESOURCE), "--source-id",
-                    "tests/paired-conditional-forgery-v1", str(source),
+                    str(FRONTEND),
+                    "--guest-include",
+                    str(GUEST_INCLUDE),
+                    "--resource-dir",
+                    str(RESOURCE),
+                    "--source-id",
+                    "tests/paired-conditional-forgery-v1",
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=30,
+                capture_output=True,
+                check=False,
+                timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
             nodes = json.loads(normalized.stdout)["nodes"]
             conditions = [n for n in nodes if n["kind"] == "if-statement"]
             self.assertEqual(len(conditions), 4)
             for condition in conditions:
-                for label in ("parent", "begin-byte", "begin-column",
-                              "end-byte", "end-column", "operation"):
+                for label in (
+                    "parent",
+                    "begin-byte",
+                    "begin-column",
+                    "end-byte",
+                    "end-column",
+                    "operation",
+                ):
                     with self.subTest(condition=condition["id"], ast=label):
                         forged = json.loads(normalized.stdout)
                         item = forged["nodes"][condition["id"] - 1]
@@ -18297,20 +21751,25 @@ class CompoundCPipelineTests(unittest.TestCase):
                                 1 if endpoint == "begin" else -1
                             )
                         guest = Path(scratch) / (
-                            f"{condition['id']}-{label}.malbolge"
+                            f"{condition["id"]}-{label}.malbolge"
                         )
                         refused = subprocess.run(
                             [
-                                str(ADAPTER), "--layout-backend", str(LAYOUT),
-                                "--output", str(guest), "--capsule",
+                                str(ADAPTER),
+                                "--layout-backend",
+                                str(LAYOUT),
+                                "--output",
+                                str(guest),
+                                "--capsule",
                             ],
                             input=json.dumps(forged).encode(),
-                            capture_output=True, check=False, timeout=20,
+                            capture_output=True,
+                            check=False,
+                            timeout=20,
                         )
                         self.assertNotEqual(refused.returncode, 0, label)
                         self.assertIn(b"Unsupported", refused.stderr, label)
                         self.assertFalse(guest.exists(), label)
-
 
     def test_interleaved_switch_state_writes_reach_real_guest(self) -> None:
         """Every selected nested C arm emits, updates state, and emits."""
@@ -18341,25 +21800,36 @@ class CompoundCPipelineTests(unittest.TestCase):
             second_output = (y ^ 1) ^ (inner ^ inner)
             expected.extend((first_output, second_output))
         self.assertEqual(selected, {(0, 0), (0, 1), (1, 0), (1, 1)})
-        self.assertEqual(bytes(expected), bytes.fromhex(
-            "02191f08170f020d03101303"
-        ))
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "interleaved-switch.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER), "--repository-tools",
-                    "--source-id", "tests/interleaved-switch-v1", "--capsule",
-                    "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/interleaved-switch-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for supplied in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=supplied, capture_output=True, check=False,
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
                     timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
@@ -18381,7 +21851,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 write, "                y ^= (unsigned)getchar();", 1
             ),
             "unselected-input": source[::-1].replace(
-                write[::-1], "                y ^= (unsigned)getchar();"[::-1], 1
+                write[::-1],
+                "                y ^= (unsigned)getchar();"[::-1],
+                1,
             )[::-1],
             "protected-induction": source.replace(
                 write, "                i ^= 1U;", 1
@@ -18401,21 +21873,36 @@ class CompoundCPipelineTests(unittest.TestCase):
                     path.write_text(content)
                     normalized = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
-                            f"tests/interleaved-invalid-{label}-v1", str(path),
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
+                            f"tests/interleaved-invalid-{label}-v1",
+                            str(path),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
-                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    self.assertEqual(
+                        normalized.returncode, 0, normalized.stderr
+                    )
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(guest), "--capsule",
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(guest),
+                            "--capsule",
                         ],
-                        input=normalized.stdout, capture_output=True,
-                        check=False, timeout=30,
+                        input=normalized.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
@@ -18431,16 +21918,24 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         normalized = subprocess.run(
             [
-                str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                "--resource-dir", str(RESOURCE), "--source-id",
-                "tests/interleaved-forgery-v1", str(source),
+                str(FRONTEND),
+                "--guest-include",
+                str(GUEST_INCLUDE),
+                "--resource-dir",
+                str(RESOURCE),
+                "--source-id",
+                "tests/interleaved-forgery-v1",
+                str(source),
             ],
-            capture_output=True, check=False, timeout=30,
+            capture_output=True,
+            check=False,
+            timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
         original = json.loads(normalized.stdout)
         updates = [
-            node for node in original["nodes"]
+            node
+            for node in original["nodes"]
             if node["kind"] == "compound-assignment-expression"
             and node["operation"] == "^="
         ]
@@ -18448,8 +21943,12 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for update in updates:
                 for label in (
-                    "parent", "begin-byte", "begin-column", "end-byte",
-                    "end-column", "operator",
+                    "parent",
+                    "begin-byte",
+                    "begin-column",
+                    "end-byte",
+                    "end-column",
+                    "operator",
                 ):
                     with self.subTest(update=update["id"], ast=label):
                         forged = json.loads(normalized.stdout)
@@ -18464,20 +21963,25 @@ class CompoundCPipelineTests(unittest.TestCase):
                                 1 if endpoint == "begin" else -1
                             )
                         guest = Path(scratch) / (
-                            f"{update['id']}-{label}.malbolge"
+                            f"{update["id"]}-{label}.malbolge"
                         )
                         refused = subprocess.run(
                             [
-                                str(ADAPTER), "--layout-backend", str(LAYOUT),
-                                "--output", str(guest), "--capsule",
+                                str(ADAPTER),
+                                "--layout-backend",
+                                str(LAYOUT),
+                                "--output",
+                                str(guest),
+                                "--capsule",
                             ],
                             input=json.dumps(forged).encode(),
-                            capture_output=True, check=False, timeout=30,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
                         )
                         self.assertNotEqual(refused.returncode, 0, label)
                         self.assertIn(b"Unsupported", refused.stderr, label)
                         self.assertFalse(guest.exists(), label)
-
 
     def test_conditional_switch_complete_fibonacci_guest(self) -> None:
         """Source-checked switches in both conditional arms reach the guest."""
@@ -18500,29 +22004,41 @@ class CompoundCPipelineTests(unittest.TestCase):
             oracle.append((next_value ^ mask) & 31)
             a, b = b, next_value
         self.assertEqual(selectors, {0, 1, 2, 3})
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "conditional-switch.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER),
-                    "--repository-tools", "--source-id",
-                    "tests/conditional-switch-fibonacci-v1", "--capsule",
-                    "--output", str(guest), str(source),
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
+                    "tests/conditional-switch-fibonacci-v1",
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for data in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=data, capture_output=True, check=False, timeout=30,
+                    input=data,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, bytes(oracle))
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
-
 
     def test_conditional_switch_refuses_unproved_c_effects(self) -> None:
         """Neither selected nor unselected switch effects may be discarded."""
@@ -18534,21 +22050,18 @@ class CompoundCPipelineTests(unittest.TestCase):
         ).read_text()
         mutants = {
             "effectful-switch-guard": (
-                "switch (next & 2U) {", "switch (next++ & 2U) {"
+                "switch (next & 2U) {",
+                "switch (next++ & 2U) {",
             ),
-            "unselected-input": (
-                "mask = 58U;", "mask = (unsigned)getchar();"
-            ),
-            "unproved-comma": (
-                "mask = 26U;", "mask = next, next = 0U;"
-            ),
+            "unselected-input": ("mask = 58U;", "mask = (unsigned)getchar();"),
+            "unproved-comma": ("mask = 26U;", "mask = next, next = 0U;"),
             "switch-to-loop-continue": (
                 "mask = 32U;\n                break;",
-                "mask = 32U;\n                continue;"
+                "mask = 32U;\n                continue;",
             ),
             "input-after-local-write": (
                 "mask = 26U;",
-                "mask = 26U;\n                putchar((int)getchar());"
+                "mask = 26U;\n                putchar((int)getchar());",
             ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -18559,12 +22072,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source.write_text(original.replace(target, replacement))
                     normalized = subprocess.run(
                         [
-                            str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                            "--resource-dir", str(RESOURCE), "--source-id",
+                            str(FRONTEND),
+                            "--guest-include",
+                            str(GUEST_INCLUDE),
+                            "--resource-dir",
+                            str(RESOURCE),
+                            "--source-id",
                             f"tests/conditional-switch-invalid-{label}-v1",
                             str(source),
                         ],
-                        capture_output=True, check=False, timeout=30,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertEqual(
                         normalized.returncode, 0, normalized.stderr
@@ -18572,14 +22091,24 @@ class CompoundCPipelineTests(unittest.TestCase):
                     guest = source.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", sys.executable,
-                            "--output", str(guest), "--capsule",
+                            str(ADAPTER),
+                            "--layout-backend",
+                            sys.executable,
+                            "--output",
+                            str(guest),
+                            "--capsule",
                         ],
-                        input=normalized.stdout, capture_output=True,
-                        check=False, timeout=30,
+                        input=normalized.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(refused.returncode, 0, label)
-                    self.assertIn(b"normalized frontend rejected: Unsupported", refused.stderr, label)
+                    self.assertIn(
+                        b"normalized frontend rejected: Unsupported",
+                        refused.stderr,
+                        label,
+                    )
                     self.assertFalse(guest.exists(), label)
 
     def test_conditional_switch_forged_ast_refuses_publication(self) -> None:
@@ -18592,11 +22121,18 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         normalized = subprocess.run(
             [
-                str(FRONTEND), "--guest-include", str(GUEST_INCLUDE),
-                "--resource-dir", str(RESOURCE), "--source-id",
-                "tests/conditional-switch-forged-v1", str(source),
+                str(FRONTEND),
+                "--guest-include",
+                str(GUEST_INCLUDE),
+                "--resource-dir",
+                str(RESOURCE),
+                "--source-id",
+                "tests/conditional-switch-forged-v1",
+                str(source),
             ],
-            capture_output=True, check=False, timeout=30,
+            capture_output=True,
+            check=False,
+            timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
         original = json.loads(normalized.stdout)
@@ -18604,7 +22140,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         switches = [n for n in nodes if n["kind"] == "switch-statement"]
         conditional = next(n for n in nodes if n["kind"] == "if-statement")
         scopes = [
-            n for n in nodes
+            n
+            for n in nodes
             if n["kind"] == "compound-statement"
             and n["parent"] == conditional["id"]
         ]
@@ -18613,8 +22150,12 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for ancestor in (*switches, *scopes):
                 for label in (
-                    "parent", "begin-byte", "begin-column", "end-byte",
-                    "end-column", "operation",
+                    "parent",
+                    "begin-byte",
+                    "begin-column",
+                    "end-byte",
+                    "end-column",
+                    "operation",
                 ):
                     with self.subTest(node=ancestor["id"], ast=label):
                         forged = json.loads(normalized.stdout)
@@ -18629,20 +22170,29 @@ class CompoundCPipelineTests(unittest.TestCase):
                                 1 if endpoint == "begin" else -1
                             )
                         guest = Path(scratch) / (
-                            f"forged-{ancestor['id']}-{label}.malbolge"
+                            f"forged-{ancestor["id"]}-{label}.malbolge"
                         )
                         refused = subprocess.run(
                             [
-                                str(ADAPTER), "--layout-backend", sys.executable,
-                                "--output", str(guest), "--capsule",
+                                str(ADAPTER),
+                                "--layout-backend",
+                                sys.executable,
+                                "--output",
+                                str(guest),
+                                "--capsule",
                             ],
                             input=json.dumps(forged).encode(),
-                            capture_output=True, check=False, timeout=30,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
                         )
                         self.assertNotEqual(refused.returncode, 0, label)
-                        self.assertIn(b"normalized frontend rejected: Unsupported", refused.stderr, label)
+                        self.assertIn(
+                            b"normalized frontend rejected: Unsupported",
+                            refused.stderr,
+                            label,
+                        )
                         self.assertFalse(guest.exists(), label)
-
 
     def test_conditional_switch_selected_outputs_reach_guest(self) -> None:
         """No byte from an unselected conditional switch arm may escape."""
@@ -18662,24 +22212,37 @@ class CompoundCPipelineTests(unittest.TestCase):
                 selected = 32 if next_value & 2 else 0
             oracle.append((next_value ^ selected) & 31)
             a, b = b, next_value
-        self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f020d03101303"))
+        self.assertEqual(
+            bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "conditional-switch-output.malbolge"
             compiled = subprocess.run(
                 [
-                    sys.executable, "-B", str(DRIVER),
-                    "--repository-tools", "--source-id",
+                    sys.executable,
+                    "-B",
+                    str(DRIVER),
+                    "--repository-tools",
+                    "--source-id",
                     "tests/conditional-switch-output-fibonacci-v1",
-                    "--capsule", "--output", str(guest), str(source),
+                    "--capsule",
+                    "--output",
+                    str(guest),
+                    str(source),
                 ],
-                capture_output=True, check=False, timeout=180,
+                capture_output=True,
+                check=False,
+                timeout=180,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(guest.is_file())
             for data in (b"", bytes((0, 255, 128))):
                 executed = subprocess.run(
                     [str(VM), str(guest), "--input-stdin", "--report-steps"],
-                    input=data, capture_output=True, check=False, timeout=30,
+                    input=data,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
                 )
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, bytes(oracle))
