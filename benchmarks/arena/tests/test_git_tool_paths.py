@@ -36,18 +36,16 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import shutil
 import subprocess as sp
-from pathlib import Path
 
 import pytest
 
-from benchmarks.arena import (
-    reference_audit,
-    reference_study,
-    target_echo_audit,
-    target_echo_reference,
-)
+from benchmarks.arena import reference_audit
+from benchmarks.arena import reference_study
+from benchmarks.arena import target_echo_audit
+from benchmarks.arena import target_echo_reference
 
 FORGED_SHA1 = "a" * 40
 

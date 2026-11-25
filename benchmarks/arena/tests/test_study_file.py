@@ -35,21 +35,29 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import io
 import json
-import sys
-from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Never, Self, cast, override
+import sys
+from typing import Any
+from typing import Never
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 import pytest
 
-from benchmarks.arena import analyze, evidence, study_file
+from benchmarks.arena import analyze
+from benchmarks.arena import evidence
+from benchmarks.arena import study_file
 from benchmarks.arena.tests.test_evidence import sample_study
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Iterator
     import os
-    from collections.abc import Callable, Iterator
     from typing import BinaryIO
 
 

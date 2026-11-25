@@ -36,15 +36,19 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
+from typing import cast
 
 import pytest
 
-from benchmarks.arena import analyze, evidence, report_output
+from benchmarks.arena import analyze
+from benchmarks.arena import evidence
+from benchmarks.arena import report_output
 from benchmarks.arena.tests.test_evidence import sample_study
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
+    from collections.abc import Iterator
     from pathlib import Path
 
 WRITE_FAILURE = "stdout write"

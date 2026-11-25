@@ -35,22 +35,22 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 import shutil
 import sys
-from hashlib import sha256
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any
+from typing import TYPE_CHECKING
+from typing import cast
 
 import pytest
 
-from benchmarks.arena import (
-    analyze,
-    evidence,
-    host_c_oracle,
-    reference_study,
-    report_output,
-)
+from benchmarks.arena import analyze
+from benchmarks.arena import evidence
+from benchmarks.arena import host_c_oracle
+from benchmarks.arena import reference_study
+from benchmarks.arena import report_output
 
 if TYPE_CHECKING:
     from pathlib import Path

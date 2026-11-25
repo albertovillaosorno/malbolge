@@ -37,7 +37,8 @@ from __future__ import annotations
 
 from fractions import Fraction
 from math import comb
-from typing import Never, cast
+from typing import Never
+from typing import cast
 
 import pytest
 

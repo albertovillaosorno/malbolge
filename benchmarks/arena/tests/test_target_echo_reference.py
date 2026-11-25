@@ -36,25 +36,25 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from hashlib import sha256
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess as sp
 import sys
 import tempfile
-from hashlib import sha256
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any
+from typing import TYPE_CHECKING
+from typing import cast
 
 import pytest
 
-from benchmarks.arena import (
-    analyze,
-    evidence,
-    report_output,
-    target_echo_audit,
-    target_echo_reference,
-)
+from benchmarks.arena import analyze
+from benchmarks.arena import evidence
+from benchmarks.arena import report_output
+from benchmarks.arena import target_echo_audit
+from benchmarks.arena import target_echo_reference
 from benchmarks.arena.tests.test_evidence import sample_study
 from scripts.validate import target_profile
 

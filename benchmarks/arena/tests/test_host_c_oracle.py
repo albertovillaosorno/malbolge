@@ -36,25 +36,27 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 import os
+from pathlib import Path
 import sys
 import time
-from hashlib import sha256
-from pathlib import Path
 from types import SimpleNamespace
-from typing import IO, Any, cast
+from typing import Any
+from typing import IO
+from typing import cast
 
 import pytest
 
-from benchmarks.arena import analyze, evidence, host_c_oracle
-from benchmarks.arena.tests.test_challenge_bundles import (
-    BUNDLE_ROOT,
-    NODES,
-    PREFIX,
-    PROFILE,
-    _study,
-)
+from benchmarks.arena import analyze
+from benchmarks.arena import evidence
+from benchmarks.arena import host_c_oracle
+from benchmarks.arena.tests.test_challenge_bundles import BUNDLE_ROOT
+from benchmarks.arena.tests.test_challenge_bundles import NODES
+from benchmarks.arena.tests.test_challenge_bundles import PREFIX
+from benchmarks.arena.tests.test_challenge_bundles import PROFILE
+from benchmarks.arena.tests.test_challenge_bundles import _study
 from benchmarks.challenges import generate
 
 MISSING_ROOT_DIAGNOSTIC = "requires --challenge-root"

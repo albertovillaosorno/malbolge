@@ -41,12 +41,12 @@ import csv
 from hashlib import sha256
 from io import StringIO
 import json
-from types import SimpleNamespace
 import sys
+from types import SimpleNamespace
 from typing import Any
-from typing import cast
 from typing import Self
 from typing import TYPE_CHECKING
+from typing import cast
 
 import pytest
 

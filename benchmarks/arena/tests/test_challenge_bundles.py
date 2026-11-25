@@ -37,21 +37,27 @@ from __future__ import annotations
 
 import copy
 import csv
-import json
-import sys
 from hashlib import sha256
 from io import StringIO
+import json
+import sys
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
+from typing import cast
 
 import pytest
 
-from benchmarks.arena import analyze, challenge_bundles, evidence, raw_samples
+from benchmarks.arena import analyze
+from benchmarks.arena import challenge_bundles
+from benchmarks.arena import evidence
+from benchmarks.arena import raw_samples
 from benchmarks.arena.tests.test_evidence import sample_study
 from benchmarks.challenges import generate
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Sized
+    from collections.abc import Iterable
+    from collections.abc import Iterator
+    from collections.abc import Sized
     from pathlib import Path
     from typing import Any
 

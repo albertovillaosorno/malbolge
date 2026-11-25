@@ -39,7 +39,8 @@ from typing import Never
 
 import pytest
 
-from benchmarks.arena import analyze, trial_runs
+from benchmarks.arena import analyze
+from benchmarks.arena import trial_runs
 
 
 def _manifest(digest: str) -> str:

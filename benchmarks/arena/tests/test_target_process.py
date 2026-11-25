@@ -35,20 +35,26 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import os
 import shutil
 import subprocess as sp
 import sys
-from contextlib import contextmanager
-from time import monotonic, sleep
-from typing import TYPE_CHECKING, Any, cast, override
+from time import monotonic
+from time import sleep
+from typing import Any
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 import pytest
 
-from benchmarks.arena import evidence, target_process
+from benchmarks.arena import evidence
+from benchmarks.arena import target_process
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
+    from collections.abc import Iterator
     from pathlib import Path
     from typing import IO
 

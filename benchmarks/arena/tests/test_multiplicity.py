@@ -38,7 +38,8 @@ from __future__ import annotations
 from fractions import Fraction
 from itertools import product
 from operator import itemgetter
-from typing import Never, cast
+from typing import Never
+from typing import cast
 
 import pytest
 

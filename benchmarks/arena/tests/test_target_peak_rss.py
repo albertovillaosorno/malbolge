@@ -36,23 +36,25 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 import json
+from pathlib import Path
 import shutil
 import sys
 import tempfile
-from dataclasses import replace
-from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
+from typing import cast
 
 import pytest
 
-from benchmarks.arena import analyze, target_process
+from benchmarks.arena import analyze
 from benchmarks.arena import target_echo_audit as audit
 from benchmarks.arena import target_echo_reference as producer
+from benchmarks.arena import target_process
 
 if TYPE_CHECKING:
-    import subprocess as sp
     from collections.abc import Iterator
+    import subprocess as sp
     from typing import Any
 
 LINUX_PLATFORM = "linux"

@@ -37,13 +37,16 @@
 from __future__ import annotations
 
 import csv
-import json
-import sys
 from dataclasses import replace
 from hashlib import sha256
+import json
 from pathlib import Path
+import sys
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Self, cast
+from typing import Any
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
