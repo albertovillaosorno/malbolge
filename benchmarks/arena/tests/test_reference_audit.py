@@ -32,7 +32,6 @@
 
 """Independent host-C retained-study audit and fail-closed CLI checks."""
 
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -563,7 +562,7 @@ class _ForeignIndexMap(dict):
 def test_direct_artifact_index_rejects_foreign_container_or_keys(
     kind: str,
 ) -> None:
-    """Caller-defined JSON map equality, size and iteration are not authority."""
+    """Caller-defined JSON equality, size and iteration are not authority."""
     name = "runs/one.toml"
     entry = {"path": "candidates/one", "sha256": "a" * 64}
     source: dict[str, Any] = {name: entry}
@@ -895,7 +894,7 @@ def test_host_c_audit_rejects_study_json_rewrite_during_audit(
     monkeypatch: pytest.MonkeyPatch,
     mutation_point: str,
 ) -> None:
-    """Report admission must refer to the same study JSON the caller supplied."""
+    """Report admission must use the same study JSON the caller supplied."""
     directory, relative = live_pilot
     original_question = reference_audit.PRODUCER_RESEARCH_CLAIMS["question"]
 
@@ -1155,7 +1154,7 @@ def test_absent_host_c_sidecar_probe_faults_remain_typed(
     monkeypatch: pytest.MonkeyPatch,
     fault_type: type[Exception],
 ) -> None:
-    """An inaccessible previously missing sidecar fails without raw host errors."""
+    """Inaccessible formerly missing sidecars fail without raw host errors."""
     fault = fault_type("unanticipated sidecar absence probe")
 
     class FailingPath:
@@ -1442,7 +1441,7 @@ def test_audit_git_executable_inspection_faults_are_typed(
 def test_audit_git_resolver_fault_is_typed(
     monkeypatch: pytest.MonkeyPatch, failure_type: type[Exception]
 ) -> None:
-    """Host resolver exceptions retain a typed audit error and original cause."""
+    """Host resolver faults retain a typed audit error and original cause."""
 
     def broken(*args: object, **kwargs: object) -> None:
         del args, kwargs
@@ -2018,7 +2017,7 @@ def test_host_c_audit_cli_rejects_foreign_formatter_without_traceback(
     capsys: pytest.CaptureFixture[str],
     fault_type: type[Exception],
 ) -> None:
-    """CLI typed failures remain exit status two without exception hook calls."""
+    """CLI typed faults return exit two without calling exception hooks."""
 
     def unsafe_str(self: Exception) -> str:
         del self
@@ -2205,7 +2204,7 @@ def test_host_c_retained_json_parser_types_unexpected_faults(
 def test_host_c_retained_json_rejects_forged_native_decoder_tree(
     source: bytes, monkeypatch: pytest.MonkeyPatch, leaf: str
 ) -> None:
-    """Retained source bytes, not substituted parser values, govern audit sidecars."""
+    """Retained bytes, not substituted parser values, govern audit sidecars."""
     expected = {"schema_version": 1, "failures": {"trial": "failed"}}
     forged = {"schema_version": 1, "failures": {"trial": "accepted"}}
     assert expected != forged
@@ -2396,7 +2395,7 @@ def test_host_c_retained_json_rechecks_decoder_provider_after_public_parse(
 def test_host_c_retained_json_rejects_foreign_nested_key_before_comparison(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Foreign string key equality cannot execute during source corroboration."""
+    """Foreign string equality cannot run during source corroboration."""
 
     class ForeignKey(str):  # ruff: ignore[subclass-builtin]
         @override
@@ -2700,7 +2699,7 @@ def test_host_c_audit_rejects_non_native_or_oversized_evidence_reader_receipts(
     entrypoint: str,
     receipt_type: str,
 ) -> None:
-    """No retained parser or fingerprint may consume unadmitted reader objects."""
+    """Retained parsers and hashes cannot consume unadmitted readers."""
     root = ".temp/arena-host-c-study-evidence-receipt"
     manifest_path = f"{root}/runs/one.toml"
     artifact_path = f"{root}/artifacts.json"
@@ -2793,7 +2792,7 @@ class _HostDigestFailure(RuntimeError):
 def test_host_c_audit_rejects_jointly_substituted_sha256_providers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two aliased hash providers cannot certify the same false source digest."""
+    """Aliased hash providers cannot certify the same false source digest."""
     source = b"host-C audit source evidence"
     forged = b"0" * reference_audit.SHA256_DIGEST_BYTES
     authentic = sha256(source).digest()
@@ -2850,7 +2849,7 @@ def test_host_c_study_rejects_untrusted_sha256_receipt_before_fingerprint(
     monkeypatch: pytest.MonkeyPatch,
     bad_digest: str,
 ) -> None:
-    """A forged hash dependency cannot fingerprint source-reported study data."""
+    """Forged hash dependencies cannot fingerprint source study data."""
     body = b"{}"
     fault = _HostDigestFailure("opaque hash dependency fault")
 
@@ -2882,7 +2881,7 @@ def test_host_c_late_fingerprint_recheck_rejects_foreign_digest_equality(
     monkeypatch: pytest.MonkeyPatch,
     recheck: str,
 ) -> None:
-    """An incorrect re-read cannot compare equal through foreign digest hooks."""
+    """Foreign digest hooks cannot equate incorrect re-read bytes."""
     original = b"original"
     mutated = b"mutated"
     prefix = ".temp/arena-host-c-study-hash"
@@ -2917,7 +2916,7 @@ def test_host_c_late_fingerprint_recheck_rejects_foreign_digest_equality(
 def test_host_c_rebuild_cannot_accept_foreign_binary_equality(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A malicious bytes subclass must not certify an unrelated rebuilt binary."""
+    """A hostile bytes subclass cannot certify an unrelated rebuilt binary."""
     row = {
         "algorithm": reference_study.BASELINE,
         "outcome": analyze.VERIFIED,
@@ -3103,7 +3102,7 @@ def test_audit_git_rejects_copied_successful_command_receipt(
 def test_audit_git_rejects_noncanonical_object_type_line(
     monkeypatch: pytest.MonkeyPatch, stdout: bytes
 ) -> None:
-    """Only the exact Git object-type line can prove a recorded commit object."""
+    """Only the exact Git type line can prove a recorded commit object."""
 
     def forged(command: list[str], **_kwargs: object) -> object:
         return reference_audit.sp.CompletedProcess(
@@ -3150,7 +3149,7 @@ def test_audit_git_rejects_non_native_environment_before_launch(
     monkeypatch: pytest.MonkeyPatch,
     foreign: str,
 ) -> None:
-    """Environment subclasses cannot redirect the independent Git object check."""
+    """Environment subclasses cannot redirect independent Git object checks."""
     environment = (
         {_ForeignGitEnvName("GIT_DIR"): "/foreign"}
         if foreign == "name"
@@ -3195,7 +3194,7 @@ def test_audit_git_rejects_non_native_executable_inspection_receipt(
     monkeypatch: pytest.MonkeyPatch,
     receipt: str,
 ) -> None:
-    """Physical Git admission requires native metadata and executable verdicts."""
+    """Git admission requires native metadata and executable verdicts."""
     fake = tmp_path / "candidate-git"
     _ = fake.write_bytes(b"physical file")
     fake.chmod(0o755)
@@ -3348,7 +3347,7 @@ def test_host_c_audit_resource_policy_rejects_rebound_producer(
     monkeypatch: pytest.MonkeyPatch,
     replacement: str,
 ) -> None:
-    """A rewritten source-policy provider cannot certify changed child limits."""
+    """Rewritten source policy cannot certify changed child limits."""
     directory, relative = live_pilot
     path = directory / "resource-controls.json"
     recorded = json.loads(path.read_text(encoding="utf-8"))
@@ -3373,7 +3372,7 @@ def test_host_c_audit_toolchain_identity_does_not_follow_mutable_label(
     live_pilot: tuple[Path, str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Rewritten run manifests cannot relabel actual Clang as a new toolchain."""
+    """Rewritten run manifests cannot relabel Clang as a new toolchain."""
     directory, relative = live_pilot
     _change_json(directory / "study.json", "toolchain")
     for path in (directory / "runs").glob("*.toml"):
@@ -3404,7 +3403,7 @@ def test_host_c_audit_path_authority_rejects_mutable_policy(
     forged: object,
     path: str,
 ) -> None:
-    """Late public path policy changes must not authorize foreign study roots."""
+    """Late public path policy changes cannot admit foreign study roots."""
     monkeypatch.setattr(reference_audit, policy, forged)
     with pytest.raises(reference_audit.ReferenceAuditError, match="requires"):
         reference_audit._prefix(path)
@@ -3668,7 +3667,7 @@ def test_host_c_audit_error_alias_retains_native_rejection(
 def test_host_c_audit_error_alias_keeps_valid_native_receipts(
     monkeypatch: pytest.MonkeyPatch, replacement: object
 ) -> None:
-    """Valid JSON and native diagnostic strings are not rejected on alias drift."""
+    """Alias drift cannot reject valid JSON or native diagnostic strings."""
     native_error = reference_audit.ReferenceAuditError
     error = native_error("source-native audit diagnostic")
     with monkeypatch.context() as patched:
@@ -3792,7 +3791,7 @@ def test_host_c_git_rejects_rebound_completion_class(
 def test_host_c_git_accepts_original_completion_under_rebound_class(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A valid original completion remains valid under later class replacement."""
+    """Valid original completion survives later class replacement."""
     native_factory = reference_audit.sp.CompletedProcess
 
     class ForeignCompletedProcess:

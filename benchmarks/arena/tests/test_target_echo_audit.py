@@ -32,7 +32,6 @@
 
 """Post-run classic Malbolge target evidence and strict replay tests."""
 
-
 from __future__ import annotations
 
 import copy
@@ -199,7 +198,7 @@ def test_target_study_reader_rejects_foreign_byte_receipts(
     monkeypatch: pytest.MonkeyPatch,
     foreign: object,
 ) -> None:
-    """A substituted evidence reader cannot authorize arbitrary source objects."""
+    """Substituted evidence readers cannot authorize arbitrary objects."""
     monkeypatch.setattr(
         audit.evidence,
         "read_bounded_regular",
@@ -236,7 +235,7 @@ def test_target_linked_snapshot_rejects_untrusted_hashable_bytes(
     monkeypatch: pytest.MonkeyPatch,
     foreign: object,
 ) -> None:
-    """A buffer-compatible but foreign receipt cannot certify linked evidence."""
+    """A foreign buffer-compatible receipt cannot certify linked evidence."""
     monkeypatch.setattr(
         audit.evidence,
         "read_bounded_regular",
@@ -350,7 +349,7 @@ def test_direct_target_audit_rejects_nonboolean_options_before_access(
     field: str,
     invalid: object,
 ) -> None:
-    """Forged opt-in values cannot enable replay or publish nonboolean claims."""
+    """Forged opt-ins cannot enable replay or nonboolean claims."""
     options = replace(audit.AuditOptions(), **{field: invalid})
 
     def forbidden_prefix(*args: object, **kwargs: object) -> str:
@@ -2521,7 +2520,7 @@ def test_target_audit_git_object_requires_physical_executable(
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
 ) -> None:
-    """The source-object resolver cannot return an unexecutable or linked file."""
+    """Source-object resolvers cannot return linked or unexecutable files."""
     git = tmp_path / "git"
     if kind == "directory":
         git.mkdir()
@@ -2618,7 +2617,7 @@ class _HostileGitCommand(list[str]):
 def test_target_audit_git_rejects_forged_child_command_receipt(
     monkeypatch: pytest.MonkeyPatch, argument_kind: str
 ) -> None:
-    """The actual launched local Git command must own the object-type response."""
+    """The launched Git command must own the object-type response."""
 
     def forged(command: list[str], **_kwargs: object) -> object:
         returned: object = (
@@ -2642,7 +2641,7 @@ def test_target_audit_git_rejects_forged_child_command_receipt(
 def test_target_audit_git_rejects_copied_successful_command_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A different argv list cannot attest this specific Git child invocation."""
+    """Different argv lists cannot attest this specific Git child."""
 
     def forged(command: list[str], **_kwargs: object) -> object:
         return sp.CompletedProcess(command.copy(), 0, b"commit\n", b"")
@@ -3131,7 +3130,7 @@ def test_target_audit_cli_never_formats_foreign_errors(
     capsys: pytest.CaptureFixture[str],
     fault_type: type[Exception],
 ) -> None:
-    """The operator receives exit two even when a typed error has unsafe text."""
+    """Typed errors with unsafe text still return exit status two."""
 
     def unsafe_str(self: Exception) -> str:
         del self
@@ -3235,7 +3234,7 @@ def test_target_audit_foreign_native_argument_keeps_status_two(
     capsys: pytest.CaptureFixture[str],
     scope: str,
 ) -> None:
-    """A foreign argument cannot mask rejected evidence or broken publication."""
+    """Foreign arguments cannot mask rejection or broken publication."""
 
     class HostileArgument:
         def __str__(self) -> str:
@@ -3504,7 +3503,7 @@ def test_target_audit_study_byte_cap_cannot_be_raised_by_public_policy(
 
 
 def _three_cell_target_source() -> tuple[bytes, dict[str, Any]]:
-    """Use the frozen classic decode to construct an independently valid trace."""
+    """Use frozen classic decoding to build an independent valid trace."""
     operations = ("input", "output", "halt")
     source = bytes(
         next(
@@ -3618,7 +3617,7 @@ def test_target_audit_rss_budget_cannot_be_raised_through_producer(
 def test_target_audit_tool_size_cap_cannot_be_raised_through_producer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A sparse executable beyond the agreed 128 MiB limit cannot be admitted."""
+    """Reject sparse executables beyond the agreed 128 MiB limit."""
     tool = tmp_path / "tool"
     original = producer.MAX_TOOL_BYTES
     with tool.open("wb") as file:
@@ -4068,7 +4067,7 @@ def test_target_audit_metadata_uses_original_stat_result_class(
 def test_target_audit_tool_admission_rejects_rebound_regular_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    """A public stat predicate cannot turn a directory/link into an executable."""
+    """Public stat predicates cannot make directories or links executable."""
     binary = tmp_path / "binary"
     if kind == "directory":
         binary.mkdir()
