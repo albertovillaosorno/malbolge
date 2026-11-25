@@ -937,10 +937,7 @@ def test_portable_checkpoint_is_backend_neutral_and_durable(
     )
     durable = _with_checkpoint_bytes(checkpointed, encoded)
     durable_cuda = _with_checkpoint_bytes(cuda, encoded)
-    assert (
-        progress.decode_portable_checkpoint(durable, codec, encoded)
-        == state
-    )
+    assert progress.decode_portable_checkpoint(durable, codec, encoded) == state
     assert (
         progress.decode_portable_checkpoint(durable_cuda, codec, encoded)
         == state
@@ -954,8 +951,7 @@ def test_portable_checkpoint_is_backend_neutral_and_durable(
     assert partial is None
     assert restored == encoded
     assert (
-        progress.decode_portable_checkpoint(durable, codec, restored)
-        == state
+        progress.decode_portable_checkpoint(durable, codec, restored) == state
     )
 
 
@@ -972,12 +968,15 @@ def test_typed_ir_checkpoint_is_cpu_cuda_identity_neutral(
         TYPED_IR_CRASH_CODEC,
         payload=state,
     )
-    assert progress.encode_portable_checkpoint(
-        _resume_identity(),
-        _checkpoint_position(cuda),
-        TYPED_IR_CRASH_CODEC,
-        payload=state,
-    ) == checkpoint
+    assert (
+        progress.encode_portable_checkpoint(
+            _resume_identity(),
+            _checkpoint_position(cuda),
+            TYPED_IR_CRASH_CODEC,
+            payload=state,
+        )
+        == checkpoint
+    )
     destination = progress.write_checkpoint_generation(
         _with_checkpoint_bytes(cpu, checkpoint),
         checkpoint,
@@ -1374,14 +1373,15 @@ def test_checkpoint_cli_reports_unexpected_binary_output_failure(
 
     with monkeypatch.context() as context:
         context.setattr(progress, "_binary_stdout", BrokenBinaryOutput)
-        context.setattr(
-            progress, "_portable_payload_from_path", fake_payload
+        context.setattr(progress, "_portable_payload_from_path", fake_payload)
+        assert (
+            progress.main([
+                "--extract-checkpoint",
+                codec,
+                "unused.progress.json",
+            ])
+            == 1
         )
-        assert progress.main([
-            "--extract-checkpoint",
-            codec,
-            "unused.progress.json",
-        ]) == 1
     captured = capsys.readouterr()
     assert not captured.out
     assert CHECKPOINT_EXTRACTION_FAILED_PREFIX in captured.err
@@ -1467,6 +1467,7 @@ def test_operator_unexpected_diagnostic_sink_fault_keeps_status(
     failed_phase: str,
 ) -> None:
     """A foreign stderr failure never converts a rejection to a traceback."""
+
     class BrokenDiagnosticStream(StringIO):
         @override
         def write(self, data: str) -> int:
@@ -1535,6 +1536,7 @@ def test_operator_cli_rejects_hostile_argument_subclasses_before_methods(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Foreign CLI list/string subclasses cannot run comparison or iteration hooks."""
+
     class HostileText(str):
         @override
         def __eq__(self, other: object) -> bool:
@@ -1599,7 +1601,8 @@ def test_operator_help_flush_failure_returns_nonzero(
 
 
 @pytest.mark.parametrize(
-    "completion", [False, True, 0, "ok", object()],
+    "completion",
+    [False, True, 0, "ok", object()],
     ids=["false", "true", "zero", "text", "foreign-object"],
 )
 def test_binary_checkpoint_stdout_rejects_noncanonical_flush_completion(
@@ -1626,7 +1629,8 @@ def test_binary_checkpoint_stdout_rejects_noncanonical_flush_completion(
 
 
 @pytest.mark.parametrize(
-    "completion", [False, True, 0, "ok", object()],
+    "completion",
+    [False, True, 0, "ok", object()],
     ids=["false", "true", "zero", "text", "foreign-object"],
 )
 def test_operator_help_rejects_noncanonical_flush_completion(
@@ -1865,7 +1869,9 @@ def test_checkpoint_parser_allows_equivalent_json_delegator(
     """Original JSON semantics through a wrapper remain valid."""
     checkpointed = _checkpointed(_sidecar(tmp_path), partial=None)
     checkpoint = progress.encode_portable_checkpoint(
-        _resume_identity(), _checkpoint_position(checkpointed), "test-codec",
+        _resume_identity(),
+        _checkpoint_position(checkpointed),
+        "test-codec",
         payload=b"state",
     )
     original = cast("Callable[..., object]", json.loads)
@@ -1995,7 +2001,9 @@ def test_progress_canonical_json_writer_cannot_forge_resume_evidence(
             match="canonical JSON encoder provider differs from source",
         ):
             if entrypoint == "fingerprint":
-                _ = progress.resume_compatibility_fingerprint(_resume_identity())
+                _ = progress.resume_compatibility_fingerprint(
+                    _resume_identity()
+                )
             elif entrypoint == "sidecar":
                 _ = progress.encode(sidecar)
             else:
@@ -2021,8 +2029,10 @@ def test_progress_source_equivalent_json_encoder_stays_admissible(
         else progress.encode(sidecar)
         if entrypoint == "sidecar"
         else progress.encode_portable_checkpoint(
-            _resume_identity(), _checkpoint_position(checkpointed),
-            "test-codec", payload=b"state",
+            _resume_identity(),
+            _checkpoint_position(checkpointed),
+            "test-codec",
+            payload=b"state",
         )
     )
 
@@ -2037,8 +2047,10 @@ def test_progress_source_equivalent_json_encoder_stays_admissible(
             else progress.encode(sidecar)
             if entrypoint == "sidecar"
             else progress.encode_portable_checkpoint(
-                _resume_identity(), _checkpoint_position(checkpointed),
-                "test-codec", payload=b"state",
+                _resume_identity(),
+                _checkpoint_position(checkpointed),
+                "test-codec",
+                payload=b"state",
             )
         )
         assert actual == baseline
@@ -2054,9 +2066,11 @@ def test_progress_writer_rejects_targeted_wire_forgery_after_valid_fingerprint(
     original_dumps = json.dumps
 
     def targeted_writer(document: object, **kwargs: object) -> str:
-        if type(document) is dict and (
-            "status" if entrypoint == "sidecar" else "payload_base64"
-        ) in document:
+        if (
+            type(document) is dict
+            and ("status" if entrypoint == "sidecar" else "payload_base64")
+            in document
+        ):
             return "{}"
         return cast("Callable[..., str]", original_dumps)(document, **kwargs)
 
@@ -2086,7 +2100,9 @@ def test_progress_writer_foreign_return_is_typed_before_comparison(
             pytest.fail("foreign writer equality hook executed")
 
     with monkeypatch.context() as patch:
-        patch.setattr(json, "dumps", lambda _value, **_kwargs: ForeignWriterText())
+        patch.setattr(
+            json, "dumps", lambda _value, **_kwargs: ForeignWriterText()
+        )
         with pytest.raises(
             ERROR, match="canonical JSON encoder provider differs from source"
         ):
@@ -2304,9 +2320,7 @@ def test_oversized_sidecar_rejected_before_immutable_generation(
 
 def test_oversized_sidecar_rejected_before_publication(tmp_path: Path) -> None:
     """Invalidly large metadata cannot create a pointer or writer lock."""
-    sidecar = replace(
-        _sidecar(tmp_path), source_path="s" * SIDECAR_WIRE_LIMIT
-    )
+    sidecar = replace(_sidecar(tmp_path), source_path="s" * SIDECAR_WIRE_LIMIT)
     destination = Path(sidecar.progress_path)
     with pytest.raises(ERROR, match="progress sidecar exceeds maximum byte"):
         _ = progress.write_atomic(sidecar)
@@ -2366,13 +2380,9 @@ def test_sidecar_reader_caps_payload_even_if_stream_overruns(
 
     with monkeypatch.context() as context:
         context.setattr(progress, "FileIO", overfill_stream)
-        with pytest.raises(
-            ERROR, match="invalid raw stream read result"
-        ):
+        with pytest.raises(ERROR, match="invalid raw stream read result"):
             _ = progress.read(destination)
-    requested = min(
-        SIDECAR_WIRE_LIMIT + 1, destination.stat().st_size + 1
-    )
+    requested = min(SIDECAR_WIRE_LIMIT + 1, destination.stat().st_size + 1)
     assert observed_sizes == [requested]
     assert len(opened) == 1
     with pytest.raises(OSError, match="Bad file descriptor"):
@@ -2621,12 +2631,15 @@ def test_raw_descriptor_cleanup_requires_native_close_receipt(
             context.setattr(os, "fdopen", fail_stream)
         else:
             context.setattr(progress, "FileIO", fail_stream)
-        with pytest.raises(ERROR, match="injected raw ownership failure") as captured:
+        with pytest.raises(
+            ERROR, match="injected raw ownership failure"
+        ) as captured:
             if site == "reader":
                 _ = progress.read(path)
             elif site == "writer-lock":
                 opener = cast(
-                    "Callable[[Path], object]", vars(progress)["_open_regular_writer_lock"]
+                    "Callable[[Path], object]",
+                    vars(progress)["_open_regular_writer_lock"],
                 )
                 _ = opener(path)
             elif site == "temporary":
@@ -2636,7 +2649,10 @@ def test_raw_descriptor_cleanup_requires_native_close_receipt(
                 )
                 _ = inspect(opened[0])
             else:
-                writer = cast("PayloadDescriptorWriter", vars(progress)["_write_payload_descriptor"])
+                writer = cast(
+                    "PayloadDescriptorWriter",
+                    vars(progress)["_write_payload_descriptor"],
+                )
                 writer(opened[0], b"bytes")
     assert opened
     assert len(set(opened)) == 1
@@ -2673,7 +2689,9 @@ def test_writer_lock_open_unexpected_type_fault_is_typed(
 
     with monkeypatch.context() as context:
         context.setattr(os, "open", fail_lock_open)
-        with pytest.raises(ERROR, match="writer lock cannot be opened") as captured:
+        with pytest.raises(
+            ERROR, match="writer lock cannot be opened"
+        ) as captured:
             _ = progress.write_atomic(sidecar)
     assert captured.value.__cause__ is failure
     assert not Path(sidecar.progress_path).exists()
@@ -2761,7 +2779,9 @@ def test_durability_unexpected_sync_failure_precedes_close_failure(
         _ = original_close(descriptor)
         raise secondary
 
-    confirm = cast("Callable[..., None]", vars(progress)["_confirm_publication_durability"])
+    confirm = cast(
+        "Callable[..., None]", vars(progress)["_confirm_publication_durability"]
+    )
     with monkeypatch.context() as context:
         context.setattr(os, "fsync", fail_sync)
         context.setattr(os, "close", fail_close)
@@ -2797,12 +2817,16 @@ def test_durability_unexpected_close_failure_preserves_commit(
         _ = original_close(descriptor)
         raise close_failure
 
-    confirm = cast("Callable[..., None]", vars(progress)["_confirm_publication_durability"])
+    confirm = cast(
+        "Callable[..., None]", vars(progress)["_confirm_publication_durability"]
+    )
     with monkeypatch.context() as context:
         context.setattr(os, "close", fail_close)
         with pytest.raises(progress.ProgressSidecarCommittedError) as captured:
             confirm(published, context="progress sidecar")
-    assert not isinstance(captured.value, progress.ProgressSidecarDurabilityError)
+    assert not isinstance(
+        captured.value, progress.ProgressSidecarDurabilityError
+    )
     assert captured.value.published_path == published
     assert isinstance(captured.value.__cause__, OSError)
     assert captured.value.__cause__.__cause__ is close_failure
@@ -2856,8 +2880,13 @@ def test_writer_lock_unexpected_teardown_exception_is_typed(
         def close(self) -> None:
             raise failure
 
-    release = cast("Callable[[Callable[[], None]], None]", vars(progress)["_release_writer_lock"])
-    close = cast("Callable[[object], None]", vars(progress)["_close_writer_lock_stream"])
+    release = cast(
+        "Callable[[Callable[[], None]], None]",
+        vars(progress)["_release_writer_lock"],
+    )
+    close = cast(
+        "Callable[[object], None]", vars(progress)["_close_writer_lock_stream"]
+    )
     with pytest.raises(ERROR, match="writer lock cannot be") as captured:
         if phase == "release":
             release(fail_release)
@@ -2898,10 +2927,14 @@ def test_progress_read_rejects_non_native_open_descriptors(
 ) -> None:
     """Unadmitted open receipts must not reach stat, stream, or close."""
     checkpoint = b"opaque-checkpoint-state"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     destination = progress.write_checkpoint_generation(sidecar, checkpoint)
     requested = (
-        destination if source == "pointer" else Path(sidecar.checkpoint_path or "")
+        destination
+        if source == "pointer"
+        else Path(sidecar.checkpoint_path or "")
     )
     calls = 0
 
@@ -2977,11 +3010,14 @@ def test_progress_open_paths_reject_non_native_descriptors(
                 "staged-owner": "_temporary_descriptor_identity",
             }
             call = cast(
-                "Callable[[object], object]", getattr(progress, methods[entrypoint])
+                "Callable[[object], object]",
+                getattr(progress, methods[entrypoint]),
             )
             argument: object = (
-                receipt if entrypoint == "staged-owner"
-                else tmp_path if entrypoint == "directory"
+                receipt
+                if entrypoint == "staged-owner"
+                else tmp_path
+                if entrypoint == "directory"
                 else target
             )
             _ = call(argument)
@@ -2989,7 +3025,9 @@ def test_progress_open_paths_reject_non_native_descriptors(
 
 
 @pytest.mark.parametrize("publisher", ["pointer", "checkpoint"])
-@pytest.mark.parametrize("receipt", [False, 1 << 63], ids=["boolean", "overflow"])
+@pytest.mark.parametrize(
+    "receipt", [False, 1 << 63], ids=["boolean", "overflow"]
+)
 def test_publisher_rejects_non_native_staged_reader_descriptor(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3018,7 +3056,9 @@ def test_publisher_rejects_non_native_staged_reader_descriptor(
                 checkpointed = _checkpointed(
                     sidecar, checkpoint=checkpoint, partial=None
                 )
-                _ = progress.write_checkpoint_generation(checkpointed, checkpoint)
+                _ = progress.write_checkpoint_generation(
+                    checkpointed, checkpoint
+                )
     assert substituted == 1
     assert not Path(sidecar.progress_path).exists()
     assert not list(tmp_path.glob("*.checkpoint.*"))
@@ -3063,7 +3103,9 @@ def test_publication_retains_committed_path_on_non_native_directory_descriptor(
                 checkpointed = _checkpointed(
                     sidecar, checkpoint=checkpoint, partial=None
                 )
-                _ = progress.write_checkpoint_generation(checkpointed, checkpoint)
+                _ = progress.write_checkpoint_generation(
+                    checkpointed, checkpoint
+                )
     assert substituted == 1
     committed = (
         Path(sidecar.progress_path)
@@ -3084,14 +3126,18 @@ def test_progress_read_rejects_foreign_descriptor_stat_receipts(
 ) -> None:
     """Only native descriptor metadata can admit a durable read at any phase."""
     checkpoint = b"opaque-checkpoint-state"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     destination = progress.write_checkpoint_generation(sidecar, checkpoint)
     original_fstat = os.fstat
     receipts = 0
 
     class ForeignStat:
         def __getattr__(self, field: str) -> object:
-            raise AssertionError(f"foreign descriptor metadata accessed: {field}")
+            raise AssertionError(
+                f"foreign descriptor metadata accessed: {field}"
+            )
 
     def forged_fstat(descriptor: int) -> os.stat_result:
         nonlocal receipts
@@ -3124,10 +3170,14 @@ def test_progress_read_rejects_foreign_path_stat_receipts(
 ) -> None:
     """Path metadata cannot impersonate a regular generation or pointer inode."""
     checkpoint = b"opaque-checkpoint-state"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     destination = progress.write_checkpoint_generation(sidecar, checkpoint)
     observed_path = (
-        destination if source == "pointer" else Path(sidecar.checkpoint_path or "")
+        destination
+        if source == "pointer"
+        else Path(sidecar.checkpoint_path or "")
     )
     original_stat = Path.stat
     receipts = 0
@@ -3157,7 +3207,9 @@ def test_progress_read_rejects_foreign_path_stat_receipts(
     assert destination.exists()
 
 
-@pytest.mark.parametrize("operation", ["progress", "checkpoint", "partial", "read"])
+@pytest.mark.parametrize(
+    "operation", ["progress", "checkpoint", "partial", "read"]
+)
 def test_public_progress_path_api_rejects_foreign_path_subclasses(
     tmp_path: Path,
     operation: str,
@@ -3175,7 +3227,11 @@ def test_public_progress_path_api_rejects_foreign_path_subclasses(
             raise AssertionError("foreign pathlib stat override executed")
 
     source = HostilePath(tmp_path / "not-published.malbolge")
-    expected = "read path must use pathlib Path" if operation == "read" else "output path"
+    expected = (
+        "read path must use pathlib Path"
+        if operation == "read"
+        else "output path"
+    )
     with pytest.raises(ERROR, match=expected):
         if operation == "progress":
             _ = progress.progress_path(source)
@@ -3346,7 +3402,7 @@ def test_path_helpers_reject_unrepresentable_output(
     tmp_path: Path,
 ) -> None:
     """Every canonical path helper rejects impossible host filenames."""
-    output = f"{tmp_path / 'program.malbolge'}{bad_segment}"
+    output = f"{tmp_path / "program.malbolge"}{bad_segment}"
     with pytest.raises(ERROR, match=expected):
         _ = progress.progress_path(output)
     with pytest.raises(ERROR, match=expected):
@@ -3426,9 +3482,7 @@ def test_posix_byte_path_checkpoint_and_cli_recovery(tmp_path: Path) -> None:
     assert restored == durable
     assert progress.read_portable_checkpoint_generation(
         restored, TYPED_IR_CRASH_CODEC
-    ) == (
-        state, b"partial-guest-bytes"
-    )
+    ) == (state, b"partial-guest-bytes")
     assert Path(restored.checkpoint_path or "").read_bytes() == checkpoint
     assert progress.__file__ is not None
     completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
@@ -3993,8 +4047,15 @@ def test_progress_read_closes_descriptor_on_stream_open_failure(
 
 
 @pytest.mark.parametrize(
-    "close_type", [OSError, ValueError, RuntimeError, TypeError, AttributeError],
-    ids=["os-error", "value-error", "runtime-error", "type-error", "attribute-error"],
+    "close_type",
+    [OSError, ValueError, RuntimeError, TypeError, AttributeError],
+    ids=[
+        "os-error",
+        "value-error",
+        "runtime-error",
+        "type-error",
+        "attribute-error",
+    ],
 )
 def test_progress_read_preserves_stream_failure_before_close_failure(
     tmp_path: Path,
@@ -4032,7 +4093,8 @@ def test_progress_read_preserves_stream_failure_before_close_failure(
 
 
 @pytest.mark.parametrize(
-    "close_type", [ValueError, RuntimeError, TypeError, AttributeError],
+    "close_type",
+    [ValueError, RuntimeError, TypeError, AttributeError],
     ids=["value-error", "runtime-error", "type-error", "attribute-error"],
 )
 def test_read_stream_open_retains_primary_when_raw_cleanup_is_non_oserror(
@@ -4115,7 +4177,8 @@ def test_read_preserves_primary_read_failure_before_stream_close(
 
 
 @pytest.mark.parametrize(
-    "close_type", [ValueError, RuntimeError],
+    "close_type",
+    [ValueError, RuntimeError],
     ids=["value-error", "runtime-error"],
 )
 def test_read_non_os_close_keeps_primary_read_error(
@@ -4315,7 +4378,9 @@ def test_reader_rejects_noncanonical_stream_close_completion(
 ) -> None:
     """A false read-close receipt cannot authorize pointer or payload bytes."""
     checkpoint = b"durable-checkpoint-state"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     _ = progress.write_checkpoint_generation(sidecar, checkpoint)
     opened: list[int] = []
     closed: list[int] = []
@@ -4362,7 +4427,9 @@ def test_reader_forged_close_receipt_keeps_original_read_failure(
 ) -> None:
     """Bogus cleanup completion stays secondary to a failed raw read."""
     checkpoint = b"durable-checkpoint-state"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     _ = progress.write_checkpoint_generation(sidecar, checkpoint)
     opened: list[int] = []
 
@@ -4553,7 +4620,9 @@ def test_long_valid_progress_basename_uses_short_writer_lock(
     base = _sidecar(tmp_path)
     output = tmp_path / ("o" * stem_length + ".malbolge")
     destination = progress.progress_path(output)
-    assert len(os.fsencode(destination.name)) <= POSIX_FILENAME_COMPONENT_MAX_BYTES
+    assert (
+        len(os.fsencode(destination.name)) <= POSIX_FILENAME_COMPONENT_MAX_BYTES
+    )
     assert (
         len(os.fsencode(f"{destination.name}.lock"))
         > POSIX_FILENAME_COMPONENT_MAX_BYTES
@@ -4582,12 +4651,17 @@ def test_compact_writer_locks_distinguish_utf8_output_names(
 ) -> None:
     """Distinct multibyte names use independent stable byte-derived locks."""
     base = _sidecar(tmp_path)
-    lock_path = cast("Callable[[Path], Path]", vars(progress)["_writer_lock_path"])
+    lock_path = cast(
+        "Callable[[Path], Path]", vars(progress)["_writer_lock_path"]
+    )
     destinations: list[Path] = []
     for character in ("é", "ñ"):
         output = tmp_path / (character * 114 + ".malbolge")
         destination = progress.progress_path(output)
-        assert len(os.fsencode(destination.name)) <= POSIX_FILENAME_COMPONENT_MAX_BYTES
+        assert (
+            len(os.fsencode(destination.name))
+            <= POSIX_FILENAME_COMPONENT_MAX_BYTES
+        )
         assert (
             len(os.fsencode(f"{destination.name}.lock"))
             > POSIX_FILENAME_COMPONENT_MAX_BYTES
@@ -4952,9 +5026,7 @@ def test_new_writer_lock_uses_private_file_permissions(
     expected = Path(f"{destination}.lock")
     observed_modes: list[int] = []
 
-    def audit_open(
-        path: Path, flags: int, mode: int = 0o777
-    ) -> int:
+    def audit_open(path: Path, flags: int, mode: int = 0o777) -> int:
         if Path(path) == expected:
             observed_modes.append(mode)
         return original_open(path, flags, mode)
@@ -5162,7 +5234,8 @@ def test_writer_lock_closes_rejected_open_descriptor(
 
 
 @pytest.mark.parametrize(
-    "close_type", [ValueError, RuntimeError, TypeError, AttributeError],
+    "close_type",
+    [ValueError, RuntimeError, TypeError, AttributeError],
     ids=["value-error", "runtime-error", "type-error", "attribute-error"],
 )
 def test_writer_lock_stream_open_retains_primary_on_unusual_fd_close(
@@ -5204,7 +5277,9 @@ def test_writer_lock_stream_open_retains_primary_on_unusual_fd_close(
         assert not destination.exists()
 
 
-@pytest.mark.parametrize("failure_type", [ValueError, RuntimeError, TypeError, AttributeError])
+@pytest.mark.parametrize(
+    "failure_type", [ValueError, RuntimeError, TypeError, AttributeError]
+)
 def test_writer_lock_identity_probe_failure_is_typed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -5249,7 +5324,12 @@ def test_writer_lock_identity_probe_failure_is_typed(
 
 @pytest.mark.parametrize(
     "source",
-    ["preflight_path", "opened_descriptor", "acquired_descriptor", "acquired_path"],
+    [
+        "preflight_path",
+        "opened_descriptor",
+        "acquired_descriptor",
+        "acquired_path",
+    ],
 )
 def test_writer_lock_rejects_foreign_inode_receipts(
     tmp_path: Path,
@@ -5305,7 +5385,9 @@ def test_writer_lock_rejects_foreign_inode_receipts(
             pytest.fail("foreign lock metadata was accepted")
     assert not destination.exists()
     if source.endswith("descriptor"):
-        assert descriptor_receipts == (1 if source == "opened_descriptor" else 2)
+        assert descriptor_receipts == (
+            1 if source == "opened_descriptor" else 2
+        )
     else:
         assert path_receipts >= 1
 
@@ -5685,7 +5767,9 @@ def test_progress_json_rejects_substituted_native_document(
     text = progress.encode(authentic).decode("utf-8")
     destination = Path(authentic.progress_path)
     _ = destination.write_text(text, encoding="utf-8")
-    forged = progress.to_document(replace(authentic, operation_id="swapped-operation"))
+    forged = progress.to_document(
+        replace(authentic, operation_id="swapped-operation")
+    )
 
     def substituted_loads(_text: str, **_kwargs: object) -> object:
         return forged
@@ -5887,7 +5971,9 @@ def test_progress_json_host_decoder_error_does_not_invoke_foreign_formatter(
         context.setattr(json, "loads", fail_json)
         with pytest.raises(ERROR, match="invalid progress JSON") as caught:
             _ = progress.loads("{}")
-    assert caught.value.__context__ is failure or caught.value.__cause__ is failure
+    assert (
+        caught.value.__context__ is failure or caught.value.__cause__ is failure
+    )
 
 
 @pytest.mark.parametrize("kind", [ValueError, RecursionError])
@@ -5901,10 +5987,14 @@ def test_checkpoint_json_host_decoder_error_does_not_invoke_foreign_formatter(
     class HostileDecoderError(kind):
         @override
         def __str__(self) -> str:
-            raise AssertionError("foreign checkpoint exception formatter invoked")
+            raise AssertionError(
+                "foreign checkpoint exception formatter invoked"
+            )
 
     checkpoint = b"{}\n"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     failure = HostileDecoderError("untrusted checkpoint parser fault")
 
     def fail_json(*_args: object, **_kwargs: object) -> object:
@@ -5913,14 +6003,21 @@ def test_checkpoint_json_host_decoder_error_does_not_invoke_foreign_formatter(
     with monkeypatch.context() as context:
         context.setattr(json, "loads", fail_json)
         with pytest.raises(ERROR, match="invalid checkpoint JSON") as caught:
-            _ = progress.decode_portable_checkpoint(sidecar, "test-codec", checkpoint)
-    assert caught.value.__context__ is failure or caught.value.__cause__ is failure
+            _ = progress.decode_portable_checkpoint(
+                sidecar, "test-codec", checkpoint
+            )
+    assert (
+        caught.value.__context__ is failure or caught.value.__cause__ is failure
+    )
 
 
 @pytest.mark.parametrize(
-    "failure_type", [TypeError, AttributeError, IndexError, OverflowError, LookupError]
+    "failure_type",
+    [TypeError, AttributeError, IndexError, OverflowError, LookupError],
 )
-@pytest.mark.parametrize("surface", ["progress-primary", "progress-reference", "checkpoint"])
+@pytest.mark.parametrize(
+    "surface", ["progress-primary", "progress-reference", "checkpoint"]
+)
 def test_json_decoder_unexpected_faults_remain_typed_and_keep_cause(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -5952,7 +6049,10 @@ def test_json_decoder_unexpected_faults_remain_typed_and_keep_cause(
         else:
             context.setattr(json, "loads", failing_loads)
         with pytest.raises(
-            ERROR, match="invalid checkpoint JSON" if surface == "checkpoint" else "invalid progress JSON"
+            ERROR,
+            match="invalid checkpoint JSON"
+            if surface == "checkpoint"
+            else "invalid progress JSON",
         ) as captured:
             if surface == "checkpoint":
                 decoder = cast(
@@ -5982,9 +6082,13 @@ def test_progress_parser_rejects_builtin_error_with_foreign_argument(
 
     with monkeypatch.context() as context:
         context.setattr(json, "loads", fail_json)
-        with pytest.raises(ERROR, match="invalid progress JSON: ValueError") as caught:
+        with pytest.raises(
+            ERROR, match="invalid progress JSON: ValueError"
+        ) as caught:
             _ = progress.loads("{}")
-    assert caught.value.__context__ is failure or caught.value.__cause__ is failure
+    assert (
+        caught.value.__context__ is failure or caught.value.__cause__ is failure
+    )
 
 
 def test_read_preserves_primary_error_under_hostile_filesystem_formatter(
@@ -6011,7 +6115,9 @@ def test_read_preserves_primary_error_under_hostile_filesystem_formatter(
 
     with monkeypatch.context() as context:
         context.setattr(progress, "_read_regular_bytes", fail_read)
-        with pytest.raises(ERROR, match="progress sidecar is unavailable") as caught:
+        with pytest.raises(
+            ERROR, match="progress sidecar is unavailable"
+        ) as caught:
             _ = progress.read(tmp_path / PROGRESS_NAME)
     assert caught.value.__cause__ is failure
 
@@ -6037,7 +6143,11 @@ def test_cli_rejection_never_formats_hostile_progress_exception(
     invocations = {
         "inspect": ["missing.progress.json"],
         "checkpoint-info": ["--checkpoint-info", "missing.progress.json"],
-        "extract": ["--extract-checkpoint", "test-codec", "missing.progress.json"],
+        "extract": [
+            "--extract-checkpoint",
+            "test-codec",
+            "missing.progress.json",
+        ],
         "follow": ["--follow", "missing.progress.json"],
         "help": ["--help"],
     }
@@ -6057,12 +6167,18 @@ def test_progress_parser_retains_native_json_diagnostics() -> None:
         _ = progress.loads("{")
 
 
-def test_checkpoint_parser_retains_native_json_diagnostics(tmp_path: Path) -> None:
+def test_checkpoint_parser_retains_native_json_diagnostics(
+    tmp_path: Path,
+) -> None:
     """Native checkpoint JSON rejections retain original decoder details."""
     checkpoint = b"{"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     with pytest.raises(ERROR, match="Expecting property name enclosed"):
-        _ = progress.decode_portable_checkpoint(sidecar, "test-codec", checkpoint)
+        _ = progress.decode_portable_checkpoint(
+            sidecar, "test-codec", checkpoint
+        )
 
 
 def test_deep_json_progress_parser_and_cli_fail_closed(
@@ -6559,7 +6675,9 @@ def test_sidecar_rejects_reused_fingerprint_under_forged_sha256_provider(
     ).encode("ascii")
 
     with monkeypatch.context() as context:
-        context.setattr(progress, "sha256", lambda payload=b"": sha256(canonical))
+        context.setattr(
+            progress, "sha256", lambda payload=b"": sha256(canonical)
+        )
         with pytest.raises(ERROR, match="SHA-256 providers disagree"):
             _ = progress.validate(changed)
 
@@ -6860,7 +6978,9 @@ def test_durability_rejects_foreign_directory_metadata(
 
     class ForeignStat:
         def __getattr__(self, field: str) -> object:
-            raise AssertionError(f"foreign durability metadata accessed: {field}")
+            raise AssertionError(
+                f"foreign durability metadata accessed: {field}"
+            )
 
     def foreign_fstat(descriptor: int) -> os.stat_result:
         nonlocal receipts
@@ -7124,7 +7244,8 @@ def test_directory_close_failure_preserves_primary_sync_failure(
 
 
 @pytest.mark.parametrize(
-    "cleanup_type", [OSError, ValueError, RuntimeError, TypeError, AttributeError]
+    "cleanup_type",
+    [OSError, ValueError, RuntimeError, TypeError, AttributeError],
 )
 def test_payload_descriptor_fdopen_failure_closes_raw_descriptor(
     monkeypatch: pytest.MonkeyPatch,
@@ -7211,7 +7332,8 @@ def test_payload_fdopen_non_oserror_still_closes_raw_descriptor(
 
 
 @pytest.mark.parametrize(
-    "close_type", [ValueError, RuntimeError],
+    "close_type",
+    [ValueError, RuntimeError],
     ids=["value-error", "runtime-error"],
 )
 def test_payload_non_os_close_preserves_primary_write_failure(
@@ -7276,6 +7398,7 @@ def test_checkpoint_generation_rejects_boolean_stream_write_count(
     assert len(opened) == 1
     with pytest.raises(OSError, match="Bad file descriptor"):
         _ = os.fstat(opened[0])
+
 
 @pytest.mark.parametrize("publication", ["checkpoint", "pointer"])
 def test_progress_payload_write_rejects_hostile_count_without_formatting(
@@ -7511,7 +7634,10 @@ def test_immutable_stage_unlink_sync_failure_keeps_checkpoint_evidence(
     assert checkpoint_path.read_bytes() == checkpoint
     assert not pointer_path.exists()
     assert not tuple(tmp_path.glob(f".{checkpoint_path.name}.*.tmp"))
-    assert progress.write_checkpoint_generation(sidecar, checkpoint) == pointer_path
+    assert (
+        progress.write_checkpoint_generation(sidecar, checkpoint)
+        == pointer_path
+    )
     assert progress.read(pointer_path) == sidecar
 
 
@@ -7550,14 +7676,19 @@ def test_partial_stage_unlink_sync_failure_keeps_partial_evidence(
             progress.ProgressSidecarDurabilityError,
             match="partial stage unlink sync failure",
         ) as caught:
-            _ = progress.write_checkpoint_generation(sidecar, checkpoint, partial)
+            _ = progress.write_checkpoint_generation(
+                sidecar, checkpoint, partial
+            )
 
     assert flush_count == 4
     assert caught.value.published_path == partial_path
     assert checkpoint_path.read_bytes() == checkpoint
     assert partial_path.read_bytes() == partial
     assert not pointer_path.exists()
-    assert progress.write_checkpoint_generation(sidecar, checkpoint, partial) == pointer_path
+    assert (
+        progress.write_checkpoint_generation(sidecar, checkpoint, partial)
+        == pointer_path
+    )
     assert progress.read(pointer_path) == sidecar
 
 
@@ -7733,7 +7864,8 @@ def test_sidecar_file_sync_failure_reports_committed_partial(
 
 
 @pytest.mark.parametrize(
-    "failure_type", [OSError, ValueError, RuntimeError, TypeError, AttributeError]
+    "failure_type",
+    [OSError, ValueError, RuntimeError, TypeError, AttributeError],
 )
 def test_generation_pointer_preflight_error_retains_last_member(
     tmp_path: Path,
@@ -7836,7 +7968,8 @@ def test_partial_generation_reports_committed_durability_failure(
 
 
 @pytest.mark.parametrize(
-    "cleanup_type", [OSError, ValueError, RuntimeError, TypeError, AttributeError]
+    "cleanup_type",
+    [OSError, ValueError, RuntimeError, TypeError, AttributeError],
 )
 def test_checkpoint_generation_reports_committed_temp_cleanup_failure(
     tmp_path: Path,
@@ -8210,7 +8343,9 @@ def test_immutable_collision_rejects_foreign_path_receipts(
 
     class ForeignStat:
         def __getattr__(self, field: str) -> object:
-            raise AssertionError(f"foreign collision metadata accessed: {field}")
+            raise AssertionError(
+                f"foreign collision metadata accessed: {field}"
+            )
 
     def foreign_stat(
         path: Path, *, follow_symlinks: bool = True
@@ -8450,7 +8585,8 @@ def test_retained_alias_recovery_rejects_foreign_path_receipts(
 
 
 @pytest.mark.parametrize(
-    "failure_type", [OSError, ValueError, RuntimeError, TypeError, AttributeError]
+    "failure_type",
+    [OSError, ValueError, RuntimeError, TypeError, AttributeError],
 )
 def test_retained_alias_scan_rejects_failed_entry_stat(
     failure_type: type[Exception],
@@ -8504,9 +8640,24 @@ def test_retained_alias_scan_rejects_foreign_filename_receipt(
         def stat(*, follow_symlinks: bool = True) -> os.stat_result:
             assert not follow_symlinks
             inspected.append(True)
-            return os.stat_result(
-                (stat.S_IFREG | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-            )
+            return os.stat_result((
+                stat.S_IFREG | 0o600,
+                1,
+                2,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            ))
 
     entry = cast("os.DirEntry[str]", cast("object", ForgedEntry()))
     assert matcher(entry, ".checkpoint.", (2, 1)) is False
@@ -8537,9 +8688,24 @@ def test_retained_alias_scan_uses_the_admitted_filename_only_once(
         @staticmethod
         def stat(*, follow_symlinks: bool = True) -> os.stat_result:
             assert not follow_symlinks
-            return os.stat_result(
-                (stat.S_IFREG | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-            )
+            return os.stat_result((
+                stat.S_IFREG | 0o600,
+                1,
+                2,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            ))
 
     class Scan:
         def __enter__(self) -> tuple[ChangingEntry]:
@@ -8580,9 +8746,24 @@ def test_retained_alias_scan_rejects_suppressed_context_failure(
         @staticmethod
         def stat(*, follow_symlinks: bool = True) -> os.stat_result:
             assert not follow_symlinks
-            return os.stat_result(
-                (stat.S_IFREG | 0o600, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-            )
+            return os.stat_result((
+                stat.S_IFREG | 0o600,
+                1,
+                2,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            ))
 
     class UnrelatedEntry:
         name: str = "unrelated"
@@ -9141,6 +9322,7 @@ def test_staged_digest_rejects_forged_streaming_sha256_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A false streaming digest cannot certify the staged file bytes."""
+
     class ForgedDigestStream:
         def update(self, _chunk: bytes) -> None:
             return None
@@ -10048,7 +10230,9 @@ def test_staged_reader_false_close_receipt_preserves_primary_error(
         context.setattr(os, "close", forged_close)
         context.setattr(progress, "_read_staged_chunk", fail_staged_read)
         writer = cast("ImmutableWriter", vars(progress)["_write_immutable"])
-        with pytest.raises(ERROR, match="primary staged read refusal") as captured:
+        with pytest.raises(
+            ERROR, match="primary staged read refusal"
+        ) as captured:
             if kind == TEMP_MUTABLE:
                 _ = progress.write_atomic(sidecar)
             else:
@@ -10092,11 +10276,7 @@ def test_staging_reader_open_and_path_stat_errors_are_typed(
     def failing_stat(
         path: Path, *, follow_symlinks: bool = True
     ) -> os.stat_result:
-        if (
-            path.name.endswith(".tmp")
-            and not follow_symlinks
-            and not probes
-        ):
+        if path.name.endswith(".tmp") and not follow_symlinks and not probes:
             probes.append("path-stat")
             raise failure_type(message)
         return actual_stat(path, follow_symlinks=follow_symlinks)
@@ -10112,14 +10292,18 @@ def test_staging_reader_open_and_path_stat_errors_are_typed(
         else:
             context.setattr(Path, "stat", failing_stat)
         with pytest.raises(ERROR, match=expected) as captured:
-            _ = _publish_for_temporary_admission_test(kind, sidecar, destination)
+            _ = _publish_for_temporary_admission_test(
+                kind, sidecar, destination
+            )
     assert message in str(captured.value)
     assert probes == [site]
     assert not destination.exists()
     assert not tuple(tmp_path.glob(f".{destination.name}.*.tmp"))
 
 
-@pytest.mark.parametrize("failure_type", [RuntimeError, TypeError, AttributeError])
+@pytest.mark.parametrize(
+    "failure_type", [RuntimeError, TypeError, AttributeError]
+)
 def test_staged_reader_close_failure_rejects_immutable_publication(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -10152,7 +10336,9 @@ def test_staged_reader_close_failure_rejects_immutable_publication(
     assert not tuple(tmp_path.glob(f".{destination.name}.*.tmp"))
 
 
-@pytest.mark.parametrize("failure_type", [RuntimeError, TypeError, AttributeError])
+@pytest.mark.parametrize(
+    "failure_type", [RuntimeError, TypeError, AttributeError]
+)
 def test_staged_reader_close_fault_cannot_mask_primary_read_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -10481,7 +10667,9 @@ def test_writer_rejects_foreign_staging_descriptor_receipts(
         context.setattr(tempfile, "mkstemp", track_mkstemp)
         context.setattr(os, "fstat", foreign_fstat)
         with pytest.raises(ERROR, match="native os.stat_result"):
-            _ = _publish_for_temporary_admission_test(kind, sidecar, destination)
+            _ = _publish_for_temporary_admission_test(
+                kind, sidecar, destination
+            )
     assert len(staged_descriptors) == 1
     assert staged_receipts == receipt_number
     with pytest.raises(OSError, match="Bad file descriptor"):
@@ -10536,7 +10724,9 @@ def test_writer_rejects_foreign_staging_path_receipts(
         context.setattr(tempfile, "mkstemp", track_mkstemp)
         context.setattr(Path, "stat", foreign_stat)
         with pytest.raises(ERROR, match="native os.stat_result"):
-            _ = _publish_for_temporary_admission_test(kind, sidecar, destination)
+            _ = _publish_for_temporary_admission_test(
+                kind, sidecar, destination
+            )
     assert len(staged_paths) == 1
     assert staged_receipts >= receipt_number
     assert not destination.exists()
@@ -10565,7 +10755,9 @@ def test_cleanup_keeps_primary_when_staged_stat_receipt_is_foreign(
         def __getattr__(self, field: str) -> object:
             raise AssertionError(f"foreign cleanup metadata accessed: {field}")
 
-    def track_stage(*, prefix: str, suffix: str, **options: Path) -> tuple[int, str]:
+    def track_stage(
+        *, prefix: str, suffix: str, **options: Path
+    ) -> tuple[int, str]:
         descriptor, name = original_mkstemp(
             dir=options["dir"], prefix=prefix, suffix=suffix
         )
@@ -10591,7 +10783,9 @@ def test_cleanup_keeps_primary_when_staged_stat_receipt_is_foreign(
         context.setattr(Path, "stat", forged_stat)
         context.setattr(progress, "_write_payload_descriptor", fail_write)
         with pytest.raises((ERROR, OSError), match=failure) as captured:
-            _ = _publish_for_temporary_admission_test(kind, sidecar, destination)
+            _ = _publish_for_temporary_admission_test(
+                kind, sidecar, destination
+            )
     assert forged
     assert len(staged_paths) == 1
     assert staged_paths[0].exists()
@@ -11269,7 +11463,9 @@ def test_writer_lock_serializes_cross_process_sidecar_updates(
         _ = signals.release.write_text("release", encoding="utf-8")
         stdout, stderr = holder.communicate(timeout=10)
         assert holder.returncode == 0, (stdout, stderr)
-    lock_path = cast("Callable[[Path], Path]", vars(progress)["_writer_lock_path"])
+    lock_path = cast(
+        "Callable[[Path], Path]", vars(progress)["_writer_lock_path"]
+    )
     assert lock_path(destination).is_file()
 
 
@@ -11462,7 +11658,8 @@ def test_writer_lock_wraps_descriptor_close_oserror(
 
 
 @pytest.mark.parametrize(
-    "failure_type", [OSError, ValueError, RuntimeError, TypeError, AttributeError]
+    "failure_type",
+    [OSError, ValueError, RuntimeError, TypeError, AttributeError],
 )
 def test_writer_lock_preserves_acquire_failure_before_close_failure(
     tmp_path: Path,
@@ -11496,9 +11693,7 @@ def test_writer_lock_preserves_acquire_failure_before_close_failure(
             ) as captured,
             writer_lock(tmp_path / PROGRESS_NAME),
         ):
-            pytest.fail(
-                "writer lock body executed after acquisition failure"
-            )
+            pytest.fail("writer lock body executed after acquisition failure")
 
     expected_note = f"writer lock close also failed: {close_failure}"
     assert getattr(captured.value, "__notes__", None) == [expected_note]
@@ -11547,7 +11742,8 @@ def test_writer_lock_preserves_body_failure_before_teardown_failures(
 
 
 @pytest.mark.parametrize(
-    "cleanup_type", [ValueError, RuntimeError],
+    "cleanup_type",
+    [ValueError, RuntimeError],
     ids=["value-error", "runtime-error"],
 )
 def test_writer_lock_keeps_body_primary_over_non_os_teardown(
@@ -11592,7 +11788,8 @@ def test_writer_lock_keeps_body_primary_over_non_os_teardown(
 
 
 @pytest.mark.parametrize(
-    "cleanup_type", [ValueError, RuntimeError],
+    "cleanup_type",
+    [ValueError, RuntimeError],
     ids=["value-error", "runtime-error"],
 )
 def test_write_atomic_committed_non_os_lock_close_is_typed(
@@ -11625,7 +11822,8 @@ def test_write_atomic_committed_non_os_lock_close_is_typed(
 
 
 @pytest.mark.parametrize(
-    "cleanup_type", [ValueError, RuntimeError],
+    "cleanup_type",
+    [ValueError, RuntimeError],
     ids=["value-error", "runtime-error"],
 )
 def test_write_atomic_committed_non_os_lock_release_is_typed(
@@ -11814,9 +12012,7 @@ def _publish_with_temporary_stream_fault(
     sidecar = _sidecar(directory)
     if generation:
         checkpoint = b"checkpoint-payload"
-        candidate = _checkpointed(
-            sidecar, checkpoint=checkpoint, partial=None
-        )
+        candidate = _checkpointed(sidecar, checkpoint=checkpoint, partial=None)
         return progress.write_checkpoint_generation(candidate, checkpoint)
     return progress.write_atomic(sidecar)
 
@@ -11871,7 +12067,8 @@ def test_malformed_temporary_writer_failure_is_typed_prepublication(
     ],
 )
 @pytest.mark.parametrize(
-    "failure_type", [PermissionError, ValueError, RuntimeError, TypeError, AttributeError]
+    "failure_type",
+    [PermissionError, ValueError, RuntimeError, TypeError, AttributeError],
 )
 def test_pointer_preflight_oserror_uses_stable_sidecar_failure(
     tmp_path: Path,
@@ -11939,7 +12136,9 @@ def test_pointer_preflight_denial_preserves_committed_predecessor(
     assert not Path(candidate.checkpoint_path).exists()
 
 
-@pytest.mark.parametrize("publish_generation", [False, True], ids=["pointer", "generation"])
+@pytest.mark.parametrize(
+    "publish_generation", [False, True], ids=["pointer", "generation"]
+)
 def test_progress_pointer_preflight_rejects_foreign_missing_exception(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -11958,7 +12157,9 @@ def test_progress_pointer_preflight_rejects_foreign_missing_exception(
     checkpoint = b"new-checkpoint-state"
     candidate = replace(original, operation_id="different-operation")
     if publish_generation:
-        candidate = _checkpointed(candidate, checkpoint=checkpoint, partial=None)
+        candidate = _checkpointed(
+            candidate, checkpoint=checkpoint, partial=None
+        )
     original_stat = Path.stat
     hits: list[Path] = []
 
@@ -12044,7 +12245,8 @@ def test_write_atomic_preserves_write_before_close_failure(
 
 
 @pytest.mark.parametrize(
-    "cleanup_type", [OSError, ValueError, RuntimeError, TypeError, AttributeError]
+    "cleanup_type",
+    [OSError, ValueError, RuntimeError, TypeError, AttributeError],
 )
 def test_write_atomic_preserves_primary_before_cleanup_failure(
     tmp_path: Path,
@@ -12167,8 +12369,7 @@ def test_write_atomic_reports_committed_durability_failure(
         with pytest.raises(
             progress.ProgressSidecarDurabilityError,
             match=(
-                "progress sidecar committed but durability "
-                "confirmation failed"
+                "progress sidecar committed but durability confirmation failed"
             ),
         ) as captured:
             _ = progress.write_atomic(candidate)
@@ -12362,9 +12563,7 @@ def _typed_ir_golden_state(name: str) -> bytes:
     if not canonical.startswith(TYPED_IR_GOLDEN_PREFIX):
         message = f"typed-IR golden fixture has wrong prefix: {name}"
         raise AssertionError(message)
-    hex_text = "".join(
-        canonical.removeprefix(TYPED_IR_GOLDEN_PREFIX).split()
-    )
+    hex_text = "".join(canonical.removeprefix(TYPED_IR_GOLDEN_PREFIX).split())
     return bytes.fromhex(hex_text)
 
 
@@ -13059,9 +13258,7 @@ def test_operator_text_stdout_failure_returns_stable_exit(
     assert failure in error_sink.getvalue()
 
 
-@pytest.mark.parametrize(
-    "claimed_count", [None, True, False, -1, 0, 2**20]
-)
+@pytest.mark.parametrize("claimed_count", [None, True, False, -1, 0, 2**20])
 @pytest.mark.parametrize("mode", ["inspect", "checkpoint-info", "follow"])
 def test_operator_text_rejects_untrusted_write_count(
     tmp_path: Path,
@@ -13620,9 +13817,7 @@ def test_progress_write_limiter_rejects_cross_job_reuse(
     elif changed_field == OPERATION_CHANGE:
         candidate = replace(candidate, operation_id="compile-0002")
     else:
-        candidate = replace(
-            candidate, started_at="2026-08-06T14:00:00.5Z"
-        )
+        candidate = replace(candidate, started_at="2026-08-06T14:00:00.5Z")
     with pytest.raises(ERROR, match="limiter job identity changed"):
         _ = limiter.publish(candidate)
     assert progress.read(Path(first.progress_path)) == first
@@ -13805,9 +14000,7 @@ def test_progress_write_limiter_rejects_throttled_generation_skip(
     assert limiter.publish(running) == destination
     payload = b"incorrect-generation"
     invalid = replace(
-        _checkpointed(
-            running, sequence=2, checkpoint=payload, partial=None
-        ),
+        _checkpointed(running, sequence=2, checkpoint=payload, partial=None),
         status=progress.ProgressStatus.RUNNING,
     )
     _ = Path(invalid.checkpoint_path or "").write_bytes(payload)
@@ -13980,7 +14173,10 @@ def test_progress_limiter_rejects_false_committed_path_receipt(
         with pytest.raises(ERROR, match="committed path") as captured:
             _ = limiter.publish(candidate)
     if committed_failure:
-        assert type(captured.value.__cause__) is progress.ProgressSidecarDurabilityError
+        assert (
+            type(captured.value.__cause__)
+            is progress.ProgressSidecarDurabilityError
+        )
     assert not expected.exists()
     assert limiter.publish(candidate) == expected
     assert progress.read(expected) == candidate
@@ -14348,7 +14544,9 @@ def test_foreign_clock_and_follow_wait_formatters_cannot_mask_failures(
 
     with pytest.raises(ERROR, match="monotonic clock failed") as caught:
         _ = progress.ProgressTimer.start(clock=fail_clock)
-    assert caught.value.__context__ is failure or caught.value.__cause__ is failure
+    assert (
+        caught.value.__context__ is failure or caught.value.__cause__ is failure
+    )
 
     path = progress.write_atomic(_sidecar(tmp_path))
 
@@ -14376,9 +14574,13 @@ def test_builtin_clock_exception_with_hostile_argument_is_typed() -> None:
     def fail_clock() -> int:
         raise failure
 
-    with pytest.raises(ERROR, match="monotonic clock failed: RuntimeError") as caught:
+    with pytest.raises(
+        ERROR, match="monotonic clock failed: RuntimeError"
+    ) as caught:
         _ = progress.ProgressTimer.start(clock=fail_clock)
-    assert caught.value.__context__ is failure or caught.value.__cause__ is failure
+    assert (
+        caught.value.__context__ is failure or caught.value.__cause__ is failure
+    )
 
 
 def test_monotonic_timer_rejects_invalid_phases_and_clock_samples() -> None:
@@ -14461,7 +14663,9 @@ def test_read_descriptor_cleanup_bypasses_primary_add_note_override(
     with monkeypatch.context() as context:
         context.setattr(progress, "FileIO", fail_stream)
         context.setattr(os, "close", close_with_error)
-        with pytest.raises(ERROR, match="original reader construction") as caught:
+        with pytest.raises(
+            ERROR, match="original reader construction"
+        ) as caught:
             _ = progress.read(destination)
     assert caught.value is failure
     assert failure.__notes__ == [
@@ -14502,7 +14706,9 @@ def test_mutable_cleanup_preserves_foreign_primary_add_note_override(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX flock receipt contract")
-@pytest.mark.parametrize("receipt", [False, True, 0], ids=["false", "true", "zero"])
+@pytest.mark.parametrize(
+    "receipt", [False, True, 0], ids=["false", "true", "zero"]
+)
 def test_writer_lock_rejects_noncanonical_acquisition_receipt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -14618,10 +14824,13 @@ def test_writer_lock_rejects_noncanonical_stream_close_receipt_after_commit(
     assert progress.read(destination) == candidate
 
 
-def test_writer_lock_forged_close_receipt_stays_secondary_to_body_failure() -> None:
+def test_writer_lock_forged_close_receipt_stays_secondary_to_body_failure() -> (
+    None
+):
     """A false close receipt is diagnostic, not a replacement for body failure."""
     helper = cast(
-        "Callable[[object], None]", vars(progress)["_close_writer_lock_preserving_primary"]
+        "Callable[[object], None]",
+        vars(progress)["_close_writer_lock_preserving_primary"],
     )
     primary = progress.ProgressSidecarError("injected writer body failure")
 
@@ -14653,7 +14862,9 @@ def test_payload_close_rejects_noncanonical_receipt_before_publication(
     checkpoint = b"immutable-payload"
     candidate = _sidecar(tmp_path)
     if member == "checkpoint":
-        candidate = _checkpointed(candidate, checkpoint=checkpoint, partial=None)
+        candidate = _checkpointed(
+            candidate, checkpoint=checkpoint, partial=None
+        )
     opened: list[int] = []
     closed: list[int] = []
 
@@ -14706,7 +14917,8 @@ def test_payload_forged_close_receipt_keeps_primary_write_failure(
     target = tmp_path / "unpublished-payload"
     descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     writer = cast(
-        "Callable[[int, bytes], None]", vars(progress)["_write_payload_descriptor"]
+        "Callable[[int, bytes], None]",
+        vars(progress)["_write_payload_descriptor"],
     )
 
     class ForgedCloseStream:
@@ -14736,7 +14948,9 @@ def test_payload_forged_close_receipt_keeps_primary_write_failure(
 
 
 @pytest.mark.parametrize("member", ["pointer", "checkpoint"])
-@pytest.mark.parametrize("receipt", [False, True, 0], ids=["false", "true", "zero"])
+@pytest.mark.parametrize(
+    "receipt", [False, True, 0], ids=["false", "true", "zero"]
+)
 def test_noncanonical_payload_sync_receipt_rejects_publication(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -14763,7 +14977,9 @@ def test_noncanonical_payload_sync_receipt_rejects_publication(
                 checkpointed = _checkpointed(
                     candidate, checkpoint=checkpoint, partial=None
                 )
-                _ = progress.write_checkpoint_generation(checkpointed, checkpoint)
+                _ = progress.write_checkpoint_generation(
+                    checkpointed, checkpoint
+                )
 
     assert not destination.exists()
     assert not tuple(tmp_path.glob("*.checkpoint.*"))
@@ -14799,7 +15015,9 @@ def test_noncanonical_directory_sync_receipt_preserves_committed_path(
                 checkpointed = _checkpointed(
                     candidate, checkpoint=checkpoint, partial=None
                 )
-                _ = progress.write_checkpoint_generation(checkpointed, checkpoint)
+                _ = progress.write_checkpoint_generation(
+                    checkpointed, checkpoint
+                )
 
     if member == "pointer":
         assert caught.value.published_path == destination
@@ -14813,7 +15031,9 @@ def test_noncanonical_directory_sync_receipt_preserves_committed_path(
 
 
 @pytest.mark.parametrize("phase", ["acquire", "release"])
-@pytest.mark.parametrize("receipt", [False, True, 1], ids=["false", "true", "one"])
+@pytest.mark.parametrize(
+    "receipt", [False, True, 1], ids=["false", "true", "one"]
+)
 def test_windows_writer_lock_rejects_noncanonical_seek_receipt(
     monkeypatch: pytest.MonkeyPatch,
     phase: str,
@@ -14907,7 +15127,9 @@ def test_windows_writer_lock_admits_native_zero_seek_and_none_lock(
 
 
 @pytest.mark.parametrize("phase", ["acquire", "release"])
-@pytest.mark.parametrize("receipt", [False, True, 0], ids=["false", "true", "zero"])
+@pytest.mark.parametrize(
+    "receipt", [False, True, 0], ids=["false", "true", "zero"]
+)
 def test_windows_writer_lock_rejects_noncanonical_lock_receipt(
     monkeypatch: pytest.MonkeyPatch,
     phase: str,
@@ -14963,7 +15185,8 @@ def test_windows_writer_lock_rejects_noncanonical_lock_receipt(
 
 
 @pytest.mark.parametrize(
-    "receipt", [False, True, -1, "0", object(), 2**80],
+    "receipt",
+    [False, True, -1, "0", object(), 2**80],
     ids=["false", "true", "negative", "string", "foreign", "overflow"],
 )
 def test_writer_lock_rejects_foreign_descriptor_before_acquisition(
@@ -14987,7 +15210,9 @@ def test_writer_lock_rejects_foreign_descriptor_before_acquisition(
     def fail_import(module: str) -> None:
         pytest.fail(f"foreign descriptor reached lock module {module}")
 
-    acquire = cast("Callable[[object], object]", vars(progress)["_acquire_writer_lock"])
+    acquire = cast(
+        "Callable[[object], object]", vars(progress)["_acquire_writer_lock"]
+    )
     with monkeypatch.context() as context:
         context.setattr(progress, "import_module", fail_import)
         with pytest.raises(ERROR, match="writer lock descriptor"):
@@ -14996,7 +15221,8 @@ def test_writer_lock_rejects_foreign_descriptor_before_acquisition(
 
 
 @pytest.mark.parametrize(
-    "receipt", [False, True, -1, "0", object(), 2**80],
+    "receipt",
+    [False, True, -1, "0", object(), 2**80],
     ids=["false", "true", "negative", "string", "foreign", "overflow"],
 )
 def test_writer_lock_rejects_foreign_descriptor_at_identity_recheck(
@@ -15061,7 +15287,9 @@ def test_writer_lock_rejects_forged_release_callback_completion_after_commit(
     assert progress.read(destination) == candidate
 
 
-@pytest.mark.parametrize("kind", [stat.S_IFDIR, stat.S_IFIFO], ids=["directory", "fifo"])
+@pytest.mark.parametrize(
+    "kind", [stat.S_IFDIR, stat.S_IFIFO], ids=["directory", "fifo"]
+)
 def test_writer_lock_rejects_nonregular_opened_native_receipt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -15104,7 +15332,9 @@ def test_writer_lock_rejects_nonregular_opened_native_receipt(
 
 
 @pytest.mark.parametrize("member", ["pointer", "checkpoint"])
-@pytest.mark.parametrize("receipt", [False, True, 0], ids=["false", "true", "zero"])
+@pytest.mark.parametrize(
+    "receipt", [False, True, 0], ids=["false", "true", "zero"]
+)
 def test_noncanonical_payload_flush_receipt_rejects_publication(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -15136,7 +15366,9 @@ def test_noncanonical_payload_flush_receipt_rejects_publication(
 
     def forge_flush_stream(descriptor: int, mode: str) -> ForgedFlushStream:
         assert mode == "wb"
-        return ForgedFlushStream(cast("BinaryIO", actual_fdopen(descriptor, mode)))
+        return ForgedFlushStream(
+            cast("BinaryIO", actual_fdopen(descriptor, mode))
+        )
 
     with monkeypatch.context() as context:
         context.setattr(os, "fdopen", forge_flush_stream)
@@ -15147,7 +15379,9 @@ def test_noncanonical_payload_flush_receipt_rejects_publication(
                 checkpointed = _checkpointed(
                     candidate, checkpoint=checkpoint, partial=None
                 )
-                _ = progress.write_checkpoint_generation(checkpointed, checkpoint)
+                _ = progress.write_checkpoint_generation(
+                    checkpointed, checkpoint
+                )
     assert not destination.exists()
     assert not tuple(tmp_path.glob("*.checkpoint.*"))
 
@@ -15186,12 +15420,16 @@ def test_payload_stream_rejects_sync_on_unrelated_descriptor(
 
     def misbind(descriptor: int, mode: str) -> MisboundOutputStream:
         assert mode == "wb"
-        return MisboundOutputStream(cast("BinaryIO", real_fdopen(descriptor, mode)))
+        return MisboundOutputStream(
+            cast("BinaryIO", real_fdopen(descriptor, mode))
+        )
 
     try:
         with monkeypatch.context() as context:
             context.setattr(os, "fdopen", misbind)
-            with pytest.raises(ERROR, match="payload stream descriptor changed"):
+            with pytest.raises(
+                ERROR, match="payload stream descriptor changed"
+            ):
                 if member == "pointer":
                     _ = progress.write_atomic(candidate)
                 else:
@@ -15248,7 +15486,9 @@ def test_staged_reader_unexpected_ordinary_fault_is_typed(
             staged_readers.add(descriptor)
         return descriptor
 
-    def tracked_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+    def tracked_stat(
+        path: Path, *, follow_symlinks: bool = True
+    ) -> os.stat_result:
         nonlocal injected
         if (
             site == "path-stat"
@@ -15288,7 +15528,9 @@ def test_staged_reader_unexpected_ordinary_fault_is_typed(
         context.setattr(os, "close", tracked_close)
         context.setattr(Path, "stat", tracked_stat)
         with pytest.raises(ERROR, match=expected) as captured:
-            _ = _publish_for_temporary_admission_test(kind, sidecar, destination)
+            _ = _publish_for_temporary_admission_test(
+                kind, sidecar, destination
+            )
     assert injected
     assert isinstance(captured.value.__cause__, failure_type)
     assert message in str(captured.value.__cause__)
@@ -15341,7 +15583,9 @@ def test_staged_reader_unexpected_close_fault_preserves_primary(
         with pytest.raises(
             ERROR, match="progress temporary verification failed"
         ) as captured:
-            _ = _publish_for_temporary_admission_test(kind, sidecar, destination)
+            _ = _publish_for_temporary_admission_test(
+                kind, sidecar, destination
+            )
     assert captured.value.__cause__ is primary
     assert getattr(captured.value, "__notes__", None) == [
         "progress temporary descriptor close also failed: OverflowError"
@@ -15351,7 +15595,9 @@ def test_staged_reader_unexpected_close_fault_preserves_primary(
     assert not tuple(tmp_path.glob(f".{destination.name}.*.tmp"))
 
 
-@pytest.mark.parametrize("member", [POINTER_READER_MEMBER, CHECKPOINT_READER_MEMBER])
+@pytest.mark.parametrize(
+    "member", [POINTER_READER_MEMBER, CHECKPOINT_READER_MEMBER]
+)
 @pytest.mark.parametrize("site", ["read", "close"])
 @pytest.mark.parametrize("fault_type", [IndexError, OverflowError])
 def test_durable_reader_unexpected_ordinary_stream_fault_is_typed(
@@ -15363,7 +15609,9 @@ def test_durable_reader_unexpected_ordinary_stream_fault_is_typed(
 ) -> None:
     """Unexpected raw reader faults reject a durable member with its cause."""
     checkpoint = b"durable-reader-checkpoint"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     _ = progress.write_checkpoint_generation(sidecar, checkpoint)
     message = "injected ordinary reader dependency fault"
     opened: list[int] = []
@@ -15383,7 +15631,9 @@ def test_durable_reader_unexpected_ordinary_stream_fault_is_typed(
             if site == "close":
                 raise fault_type(message)
 
-    def faulty_stream(descriptor: int, mode: str, *, closefd: bool) -> FaultyReader:
+    def faulty_stream(
+        descriptor: int, mode: str, *, closefd: bool
+    ) -> FaultyReader:
         assert (mode, closefd) == ("rb", True)
         opened.append(descriptor)
         return FaultyReader(descriptor)
@@ -15408,7 +15658,9 @@ def test_durable_reader_unexpected_ordinary_stream_fault_is_typed(
     assert progress.read_checkpoint_generation(sidecar) == (checkpoint, None)
 
 
-@pytest.mark.parametrize("member", [POINTER_READER_MEMBER, CHECKPOINT_READER_MEMBER])
+@pytest.mark.parametrize(
+    "member", [POINTER_READER_MEMBER, CHECKPOINT_READER_MEMBER]
+)
 def test_durable_reader_ordinary_close_fault_stays_secondary(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -15416,7 +15668,9 @@ def test_durable_reader_ordinary_close_fault_stays_secondary(
 ) -> None:
     """The original raw read fault survives an unexpected close failure."""
     checkpoint = b"durable-reader-checkpoint"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     _ = progress.write_checkpoint_generation(sidecar, checkpoint)
     primary = IndexError("primary reader failure")
     secondary = OverflowError("secondary reader close failure")
@@ -15436,7 +15690,9 @@ def test_durable_reader_ordinary_close_fault_stays_secondary(
             os.close(self.descriptor)
             raise secondary
 
-    def faulty_stream(descriptor: int, mode: str, *, closefd: bool) -> FaultyReader:
+    def faulty_stream(
+        descriptor: int, mode: str, *, closefd: bool
+    ) -> FaultyReader:
         assert (mode, closefd) == ("rb", True)
         opened.append(descriptor)
         return FaultyReader(descriptor)
@@ -15454,7 +15710,9 @@ def test_durable_reader_ordinary_close_fault_stays_secondary(
         _ = os.fstat(opened[0])
 
 
-@pytest.mark.parametrize("member", [POINTER_READER_MEMBER, CHECKPOINT_READER_MEMBER])
+@pytest.mark.parametrize(
+    "member", [POINTER_READER_MEMBER, CHECKPOINT_READER_MEMBER]
+)
 def test_durable_reader_unexpected_raw_close_keeps_constructor_fault(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -15462,7 +15720,9 @@ def test_durable_reader_unexpected_raw_close_keeps_constructor_fault(
 ) -> None:
     """Raw descriptor cleanup cannot hide a failed read stream constructor."""
     checkpoint = b"durable-reader-checkpoint"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     _ = progress.write_checkpoint_generation(sidecar, checkpoint)
     primary = IndexError("read stream constructor fault")
     secondary = OverflowError("raw descriptor close fault")
@@ -15508,7 +15768,8 @@ def test_unexpected_lock_cleanup_fault_preserves_durable_pointer(
     sidecar = _sidecar(tmp_path)
     destination = Path(sidecar.progress_path)
     original_release = cast(
-        "Callable[[Callable[[], None]], None]", vars(progress)["_release_writer_lock"]
+        "Callable[[Callable[[], None]], None]",
+        vars(progress)["_release_writer_lock"],
     )
     original_close = cast(
         "Callable[[object], None]", vars(progress)["_close_writer_lock_stream"]
@@ -15526,7 +15787,9 @@ def test_unexpected_lock_cleanup_fault_preserves_durable_pointer(
     with monkeypatch.context() as context:
         context.setattr(
             progress,
-            "_release_writer_lock" if site == "release" else "_close_writer_lock_stream",
+            "_release_writer_lock"
+            if site == "release"
+            else "_close_writer_lock_stream",
             failing_release if site == "release" else failing_close,
         )
         with pytest.raises(
@@ -15550,7 +15813,8 @@ def test_unexpected_lock_cleanup_fault_does_not_mask_body_error(
     """Unknown ordinary lock cleanup errors stay secondary to body failures."""
     writer_lock = cast("WriterLock", vars(progress)["_writer_lock"])
     original_release = cast(
-        "Callable[[Callable[[], None]], None]", vars(progress)["_release_writer_lock"]
+        "Callable[[Callable[[], None]], None]",
+        vars(progress)["_release_writer_lock"],
     )
     original_close = cast(
         "Callable[[object], None]", vars(progress)["_close_writer_lock_stream"]
@@ -15569,7 +15833,9 @@ def test_unexpected_lock_cleanup_fault_does_not_mask_body_error(
     with monkeypatch.context() as context:
         context.setattr(
             progress,
-            "_release_writer_lock" if site == "release" else "_close_writer_lock_stream",
+            "_release_writer_lock"
+            if site == "release"
+            else "_close_writer_lock_stream",
             failing_release if site == "release" else failing_close,
         )
         with pytest.raises(ERROR, match="lock body rejection") as captured:
@@ -15831,14 +16097,18 @@ def test_unexpected_postcommit_identity_fault_preserves_member_path(
         else Path(sidecar.checkpoint_path or "")
     )
     fault = fault_type("injected postcommit identity failure")
-    original_read = cast("Callable[..., bytes]", vars(progress)["_read_regular_bytes"])
+    original_read = cast(
+        "Callable[..., bytes]", vars(progress)["_read_regular_bytes"]
+    )
     original_verify = cast(
         "Callable[[Path, tuple[int, int], bytes], None]",
         vars(progress)["_verify_written_temporary"],
     )
     injected = False
 
-    def failing_committed_read(path: Path, context: str, **kwargs: object) -> bytes:
+    def failing_committed_read(
+        path: Path, context: str, **kwargs: object
+    ) -> bytes:
         nonlocal injected
         if path == destination and context == "committed progress sidecar":
             injected = True
@@ -15856,9 +16126,13 @@ def test_unexpected_postcommit_identity_fault_preserves_member_path(
 
     with monkeypatch.context() as context:
         if member == "pointer":
-            context.setattr(progress, "_read_regular_bytes", failing_committed_read)
+            context.setattr(
+                progress, "_read_regular_bytes", failing_committed_read
+            )
         else:
-            context.setattr(progress, "_verify_written_temporary", failing_committed_verify)
+            context.setattr(
+                progress, "_verify_written_temporary", failing_committed_verify
+            )
         with pytest.raises(progress.ProgressSidecarCommittedError) as captured:
             if member == "pointer":
                 _ = progress.write_atomic(sidecar)
@@ -15884,7 +16158,9 @@ def test_unexpected_immutable_temp_cleanup_retains_committed_generation(
 ) -> None:
     """A durable checkpoint is not forgotten when staging unlink misbehaves."""
     checkpoint = b"committed-checkpoint-before-unlink"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     destination = Path(sidecar.checkpoint_path or "")
     original_unlink = Path.unlink
     fault = fault_type("injected immutable staging unlink failure")
@@ -15906,7 +16182,9 @@ def test_unexpected_immutable_temp_cleanup_retains_committed_generation(
     assert captured.value.__cause__ is fault
     assert destination.read_bytes() == checkpoint
     assert not Path(sidecar.progress_path).exists()
-    assert progress.write_checkpoint_generation(sidecar, checkpoint) == Path(sidecar.progress_path)
+    assert progress.write_checkpoint_generation(sidecar, checkpoint) == Path(
+        sidecar.progress_path
+    )
     assert not tuple(tmp_path.glob(f".{destination.name}.*.tmp"))
 
 
@@ -15919,7 +16197,9 @@ def test_unexpected_partial_file_sync_retains_committed_checkpoint(
     """Second-member writer failures report the first durable generation."""
     checkpoint = b"first-immutable-generation"
     partial = b"second-immutable-member"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=partial)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=partial
+    )
     checkpoint_path = Path(sidecar.checkpoint_path or "")
     partial_path = Path(sidecar.partial_path or "")
     original_sync = os.fsync
@@ -15937,7 +16217,9 @@ def test_unexpected_partial_file_sync_retains_committed_checkpoint(
     with monkeypatch.context() as context:
         context.setattr(os, "fsync", failing_partial_sync)
         with pytest.raises(progress.ProgressSidecarCommittedError) as captured:
-            _ = progress.write_checkpoint_generation(sidecar, checkpoint, partial)
+            _ = progress.write_checkpoint_generation(
+                sidecar, checkpoint, partial
+            )
     assert regular_syncs == 2
     assert captured.value.published_path == checkpoint_path
     assert captured.value.__cause__ is fault
@@ -15957,7 +16239,9 @@ def test_unexpected_pointer_writer_after_generations_retains_last_member(
     """A pointer-stage rejection cannot discard previously durable members."""
     checkpoint = b"first-generation-verified"
     partial = b"partial-generation-verified" if with_partial else None
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=partial)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=partial
+    )
     last_member = Path(
         (sidecar.partial_path or "")
         if with_partial
@@ -15972,7 +16256,9 @@ def test_unexpected_pointer_writer_after_generations_retains_last_member(
     with monkeypatch.context() as context:
         context.setattr(progress, "write_atomic", reject_pointer)
         with pytest.raises(progress.ProgressSidecarCommittedError) as captured:
-            _ = progress.write_checkpoint_generation(sidecar, checkpoint, partial)
+            _ = progress.write_checkpoint_generation(
+                sidecar, checkpoint, partial
+            )
     assert captured.value.published_path == last_member
     assert captured.value.__cause__ is fault
     assert last_member.read_bytes() == (partial if with_partial else checkpoint)
@@ -15987,7 +16273,9 @@ def test_unexpected_immutable_postlink_probe_keeps_published_member(
 ) -> None:
     """Unverified postlink inode admission must report a committed member."""
     checkpoint = b"postlink-immutable-checkpoint"
-    sidecar = _checkpointed(_sidecar(tmp_path), checkpoint=checkpoint, partial=None)
+    sidecar = _checkpointed(
+        _sidecar(tmp_path), checkpoint=checkpoint, partial=None
+    )
     destination = Path(sidecar.checkpoint_path or "")
     original_stat = Path.stat
     fault = fault_type("injected immediate postlink stat failure")
@@ -16116,7 +16404,9 @@ def test_unexpected_mutable_stage_cleanup_keeps_primary_failure(
     with monkeypatch.context() as context:
         context.setattr(os, "fsync", failing_sync)
         context.setattr(Path, "unlink", failing_unlink)
-        with pytest.raises(ERROR, match="progress sidecar publication failed") as captured:
+        with pytest.raises(
+            ERROR, match="progress sidecar publication failed"
+        ) as captured:
             _ = progress.write_atomic(sidecar)
     assert captured.value.__context__ is primary
     assert getattr(primary, "__notes__", None) == [
@@ -16157,7 +16447,9 @@ def test_unexpected_pointer_preflight_fault_fails_before_generation(
 
     with monkeypatch.context() as context:
         context.setattr(Path, "stat", failing_stat)
-        with pytest.raises(ERROR, match="progress pointer preflight failed") as captured:
+        with pytest.raises(
+            ERROR, match="progress pointer preflight failed"
+        ) as captured:
             if publication == "pointer":
                 _ = progress.write_atomic(sidecar)
             else:
@@ -16407,9 +16699,7 @@ def test_progress_link_probe_requires_native_boolean_receipt(
         def __bool__(self) -> bool:
             raise AssertionError
 
-    forged: object = (
-        UntrustedVerdict() if type(receipt) is bool else receipt
-    )
+    forged: object = UntrustedVerdict() if type(receipt) is bool else receipt
 
     def forged_probe(path: Path) -> bool:
         if path == destination:
@@ -16629,7 +16919,8 @@ def test_pointer_parent_exchange(  # ruff: ignore[too-many-statements]
     assert swapped
     assert destination.read_bytes() == sentinel
     assert (retained / PROGRESS_NAME).read_bytes() in {
-        original, b"updated-pointer"
+        original,
+        b"updated-pointer",
     }
 
 
@@ -16736,7 +17027,9 @@ def test_mutable_pointer_parent_descriptor_close_keeps_committed_path(
 
 @pytest.mark.parametrize("failure_type", (ERROR, RuntimeError))
 def test_writer_publication_lock_rejects_suppressed_body_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure_type: type[Exception]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure_type: type[Exception],
 ) -> None:
     """A foreign context exit cannot certify a rejected publication body."""
     lock_path = tmp_path / PROGRESS_NAME
@@ -16756,9 +17049,13 @@ def test_writer_publication_lock_rejects_suppressed_body_failure(
         "Callable[[Path], object]", vars(progress)["_writer_publication_lock"]
     )
     with monkeypatch.context() as context:
-        context.setattr(progress, "_writer_lock", lambda _: SuppressingWriterLock())
+        context.setattr(
+            progress, "_writer_lock", lambda _: SuppressingWriterLock()
+        )
         with pytest.raises(failure_type) as caught:
-            with cast("AbstractContextManager[object]", publication_lock(lock_path)):
+            with cast(
+                "AbstractContextManager[object]", publication_lock(lock_path)
+            ):
                 raise primary
     assert caught.value is primary
     assert observed
@@ -16787,7 +17084,9 @@ def test_pointer_write_rejects_suppressed_writer_lock_preflight(
         raise primary
 
     with monkeypatch.context() as context:
-        context.setattr(progress, "_writer_lock", lambda _: SuppressingWriterLock())
+        context.setattr(
+            progress, "_writer_lock", lambda _: SuppressingWriterLock()
+        )
         context.setattr(progress, "_validate_existing_pointer", fail_preflight)
         with pytest.raises(ERROR) as caught:
             _ = progress.write_atomic(sidecar)
@@ -16819,7 +17118,9 @@ def test_writer_publication_lock_preserves_body_error_over_foreign_exit_fault(
     with monkeypatch.context() as context:
         context.setattr(progress, "_writer_lock", lambda _: FailingWriterLock())
         with pytest.raises(ERROR) as caught:
-            with cast("AbstractContextManager[object]", publication_lock(tmp_path)):
+            with cast(
+                "AbstractContextManager[object]", publication_lock(tmp_path)
+            ):
                 raise primary
     assert observed
     assert caught.value is primary
