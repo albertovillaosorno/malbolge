@@ -112,6 +112,10 @@ ignore = [
   "too-many-public-methods",
   "too-many-arguments",
   "too-many-positional-arguments",
+  # Linear arrange/act/assert scenarios can own several independent values.
+  # Branching, nesting and cyclomatic complexity budgets still apply.
+  "too-many-locals",
+  "too-many-statements",
   "pytest-parametrize-values-wrong-type",
 ]
 "benchmarks/**/tests/**/test_*.py" = [
@@ -119,6 +123,10 @@ ignore = [
   "too-many-public-methods",
   "too-many-arguments",
   "too-many-positional-arguments",
+  # Linear arrange/act/assert scenarios can own several independent values.
+  # Branching, nesting and cyclomatic complexity budgets still apply.
+  "too-many-locals",
+  "too-many-statements",
   "pytest-parametrize-values-wrong-type",
 ]
 # Operational scripts may raise precise diagnostics at the failure site.
