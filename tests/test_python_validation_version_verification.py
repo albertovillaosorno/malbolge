@@ -28,11 +28,16 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import subprocess  # synthetic receipts only.
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 import pytest
 from scripts.bootstrap import python_validation
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.mark.parametrize(
@@ -108,7 +113,7 @@ def test_python_tool_version_accepts_exact_banner_and_space_suffix(
 def test_python_tool_version_rejects_symlinked_executable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A linked local tool cannot delegate the version probe outside checkout."""
+    """A linked tool cannot delegate the version probe outside checkout."""
     layout = python_validation.validation_layout(tmp_path)
     layout.scripts.mkdir(parents=True)
     foreign = tmp_path / "foreign-pytest"
@@ -311,10 +316,11 @@ def test_python_command_error_does_not_read_foreign_metaclass_name(
     class_name_attribute = "__name__"
 
     class HostileMeta(type):
+        @override
         def __getattribute__(cls, key: str) -> object:
             if key == class_name_attribute:
                 raise AssertionError
-            return super().__getattribute__(key)
+            return cast("object", super().__getattribute__(key))
 
     class HostileCommandError(OSError, metaclass=HostileMeta):
         pass

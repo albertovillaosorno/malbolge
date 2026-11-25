@@ -34,7 +34,7 @@
 from importlib.util import module_from_spec
 from importlib.util import spec_from_file_location
 from pathlib import Path
-import subprocess  # ruff: ignore[suspicious-subprocess-import]
+import subprocess
 from tempfile import TemporaryDirectory
 from typing import Protocol
 from typing import cast

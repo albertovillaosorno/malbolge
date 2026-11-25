@@ -53,19 +53,18 @@ assert Path(arena.__file__).resolve() == Path(ARG_ARENA)
 
 @pytest.mark.parametrize("nested_first", [True, False])
 def test_arena_and_accelerator_benchmark_packages_coexist(
-    nested_first: bool, tmp_path: Path
+    *, nested_first: bool, tmp_path: Path
 ) -> None:
     """A regular benchmarking package must not mask the arena namespace."""
     paths = (NESTED, ROOT) if nested_first else (ROOT, NESTED)
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join(str(path) for path in paths)
-    probe = "\n".join(
-        (
-            f"ARG_ACCELERATOR = {str(NESTED / 'benchmarks/accelerator/__init__.py')!r}",
-            f"ARG_ARENA = {str(ROOT / 'benchmarks/arena/__init__.py')!r}",
-            PROBE,
-        )
-    )
+    accelerator = NESTED / "benchmarks/accelerator/__init__.py"
+    probe = "\n".join((
+        f"ARG_ACCELERATOR = {str(accelerator)!r}",
+        f"ARG_ARENA = {str(ROOT / "benchmarks/arena/__init__.py")!r}",
+        PROBE,
+    ))
     result = subprocess.run(
         [sys.executable, "-B", "-c", probe],
         cwd=tmp_path,

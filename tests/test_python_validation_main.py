@@ -28,14 +28,18 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import subprocess
 import sys
 from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
 from typing import override
 
 import pytest
 from scripts.bootstrap import python_validation
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.mark.parametrize("category", ["host", "provision", "process"])
@@ -74,7 +78,7 @@ def test_python_validation_cli_does_not_format_foreign_errors(
     monkeypatch.setattr(python_validation, "initialize", fail_initialize)
     assert python_validation.main() == 1
     captured = capsys.readouterr()
-    assert captured.out == ""
+    assert not captured.out
     expected = {
         "host": "host is unavailable",
         "provision": "tool is unavailable",
@@ -98,7 +102,7 @@ def test_python_validation_cli_preserves_owned_failure_details(
     monkeypatch.setattr(python_validation, "initialize", fail_initialize)
     assert python_validation.main() == 1
     captured = capsys.readouterr()
-    assert captured.out == ""
+    assert not captured.out
     assert captured.err == "error: pinned Python installation failed\n"
 
 
@@ -150,6 +154,27 @@ def test_python_validation_cli_rejects_nonstring_native_error_payload(
     assert capsys.readouterr().err == "error: ProvisionError\n"
 
 
+class BrokenStdout:
+    """Synthetic stdout with one deliberately incomplete output operation."""
+
+    def __init__(self, receipt: str, written: list[str]) -> None:
+        """Keep the selected failure mode and caller-owned write ledger."""
+        self.receipt: str = receipt
+        self.written: list[str] = written
+
+    def write(self, value: str) -> int:
+        self.written.append(value)
+        if self.receipt == "short":
+            return len(value) - 1
+        if self.receipt == "boolean":
+            return True
+        return len(value)
+
+    def flush(self) -> None:
+        if self.receipt == "flush":
+            raise OSError("cannot flush")
+
+
 @pytest.mark.parametrize("receipt", ["short", "boolean", "flush"])
 def test_python_validation_cli_rejects_incomplete_report_output(
     tmp_path: Path,
@@ -159,30 +184,15 @@ def test_python_validation_cli_rejects_incomplete_report_output(
 ) -> None:
     """Success requires complete and flushed readiness output."""
     layout = python_validation.validation_layout(tmp_path)
-    message = (
-        f"python validation environment ready: {layout.environment}\n"
-    )
+    message = f"python validation environment ready: {layout.environment}\n"
     written: list[str] = []
-
-    class BrokenStdout:
-        def write(self, value: str) -> int:
-            written.append(value)
-            if receipt == "short":
-                return len(value) - 1
-            if receipt == "boolean":
-                return True
-            return len(value)
-
-        def flush(self) -> None:
-            if receipt == "flush":
-                raise OSError("cannot flush")
 
     def fake_initialize() -> python_validation.ValidationEnvironmentLayout:
         return layout
 
     monkeypatch.setattr(python_validation, "initialize", fake_initialize)
     with monkeypatch.context() as isolated:
-        isolated.setattr(sys, "stdout", BrokenStdout())
+        isolated.setattr(sys, "stdout", BrokenStdout(receipt, written))
         assert python_validation.main() == 1
     assert written == [message]
     captured = capsys.readouterr()
@@ -231,7 +241,7 @@ def test_python_validation_cli_does_not_read_foreign_metaclass_name(
         def __getattribute__(cls, key: str) -> object:
             if key == class_name_attribute:
                 raise AssertionError
-            return super().__getattribute__(key)
+            return cast("object", super().__getattribute__(key))
 
     class HostileProvisionError(
         python_validation.ProvisionError, metaclass=HostileMeta
