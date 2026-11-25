@@ -146,7 +146,6 @@ def test_group_cleanup_signal_error_is_typed_after_child_exit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Failure to signal descendants cannot be misreported as success."""
-
     original_kill = os.kill
 
     def refuse_group_signal(group: int, signal: int) -> None:
@@ -636,7 +635,6 @@ def test_group_cleanup_failure_preserves_primary_output_rejection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Cleanup exceptions must not erase the observed output-budget breach."""
-
     original_kill = os.kill
 
     def refuse_group_signal(group: int, signal: int) -> None:

@@ -132,6 +132,7 @@ class ReferenceStudyError(ValueError):
 # Retain the original error identity across late public alias changes.
 _SOURCE_REFERENCE_STUDY_ERROR = ReferenceStudyError
 
+
 def _fail(message: str) -> Never:
     raise _SOURCE_REFERENCE_STUDY_ERROR(message)
 

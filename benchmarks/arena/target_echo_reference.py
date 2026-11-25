@@ -860,7 +860,7 @@ def _timed_source_verifier(path: Path, pairs: int, algorithm: str) -> int:
 
     """
     from benchmarks.arena import (
-        target_echo_audit,  # ruff: ignore[import-outside-top-level]
+        target_echo_audit,
     )
 
     started = perf_counter_ns()
@@ -890,7 +890,7 @@ def _timed_replay_verifier(
 
     """
     from benchmarks.arena import (
-        target_echo_audit,  # ruff: ignore[import-outside-top-level]
+        target_echo_audit,
     )
 
     started = perf_counter_ns()
@@ -923,7 +923,7 @@ def _optional_verifier_cost(
     if attempt[0] != analyze.VERIFIED or not context.measure_verifier:
         return attempt, None
     from benchmarks.arena import (
-        target_echo_audit,  # ruff: ignore[import-outside-top-level]
+        target_echo_audit,
     )
 
     # The auditor retains the original exception types after its public API
@@ -1594,7 +1594,7 @@ def _audit_retained_study(path: Path) -> dict[str, Any]:
     """
     # The read-only auditor owns inverse decoding, not the emitting backend.
     from benchmarks.arena import (
-        target_echo_audit,  # ruff: ignore[import-outside-top-level]
+        target_echo_audit,
     )
 
     # Require the auditor's original error class even after public alias drift.

@@ -714,7 +714,7 @@ def test_retained_writer_does_not_trust_complete_count_without_matching_file(
             )
 
 
-class _ForeignRetainedBytes(bytes):  # ruff: ignore[subclass-builtin]
+class _ForeignRetainedBytes(bytes):
     """A subclass must not control size or equality after publication."""
 
 

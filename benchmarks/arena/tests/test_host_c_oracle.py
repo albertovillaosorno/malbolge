@@ -153,7 +153,7 @@ def test_host_c_reference_executable_rejects_unsafe_artifact(
             _ = host_c_oracle.measure_reference(identity, "-O0")
 
 
-class _HostileEvidenceBytes(bytes):  # ruff: ignore[subclass-builtin]
+class _HostileEvidenceBytes(bytes):
     """A forged reader payload may override native byte admission methods."""
 
     def endswith(self, *_args: object, **_kwargs: object) -> bool:

@@ -2245,7 +2245,7 @@ def test_direct_input_reader_does_not_dispatch_foreign_decode(
 ) -> None:
     """A bytes subclass must not fake an admitted source through decode()."""
 
-    class ForgedBytes(bytes):  # ruff: ignore[subclass-builtin]
+    class ForgedBytes(bytes):
         def decode(self, *_args: object, **_kwargs: object) -> str:
             raise AssertionError("foreign source decoder invoked")
 

@@ -143,6 +143,7 @@ class RawSampleError(ValueError):
 # Keep native failure identity even if consumers rebind the public class.
 _SOURCE_RAW_SAMPLE_ERROR = RawSampleError
 
+
 def _fail(message: str) -> Never:
     raise _SOURCE_RAW_SAMPLE_ERROR(message)
 
