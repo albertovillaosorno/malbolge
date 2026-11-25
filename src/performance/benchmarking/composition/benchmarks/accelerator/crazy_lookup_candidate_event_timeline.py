@@ -198,13 +198,17 @@ def _workloads() -> tuple[_Workload, ...]:
 
 
 def _trusted_workload(route_id: str, data: tuple[int, ...]) -> _Workload:
-    expected = CpuExactPrimitiveAdapter().evaluate(
-        PrimitiveBatch(
-            accumulators=(ACCUMULATOR,) * len(data),
-            data=data,
-            kind=PrimitiveKind.CRAZY,
+    expected = (
+        CpuExactPrimitiveAdapter()
+        .evaluate(
+            PrimitiveBatch(
+                accumulators=(ACCUMULATOR,) * len(data),
+                data=data,
+                kind=PrimitiveKind.CRAZY,
+            )
         )
-    ).values
+        .values
+    )
     return _Workload(data=data, expected=expected, route_id=route_id)
 
 
@@ -233,9 +237,7 @@ def _collect_samples(
     for _ in range(WARMUP_COUNT):
         for geometry in GEOMETRIES:
             _ = _event_duration(runtime, kernels[geometry], device)
-    samples: dict[str, list[float]] = {
-        geometry: [] for geometry in GEOMETRIES
-    }
+    samples: dict[str, list[float]] = {geometry: [] for geometry in GEOMETRIES}
     for sample_index in range(SAMPLE_COUNT):
         for geometry in sample_order(sample_index):
             duration = _event_duration(runtime, kernels[geometry], device)
