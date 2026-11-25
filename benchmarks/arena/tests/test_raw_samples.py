@@ -199,7 +199,7 @@ def test_raw_digest_rejects_jointly_substituted_sha256_providers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Equal receipts from one substituted provider cannot attest source bytes."""
+    """Equal receipts from a substituted provider cannot attest bytes."""
     observation = sample_study(tmp_path)["observations"][0]
     raw = _render([observation])
     forged = "0" * analyze.SHA256_HEX_LENGTH
@@ -248,7 +248,7 @@ def test_raw_digest_rejects_jointly_forged_constructor_receipts(
 def test_raw_admission_never_hashes_different_bytes_than_decoded_csv(
     tmp_path: Path,
 ) -> None:
-    """A bytes subclass must not substitute rows while retaining a false digest."""
+    """Bytes subclasses cannot substitute rows and retain false digests."""
     observation = sample_study(tmp_path)["observations"][0]
     authentic_csv = _render([observation]).decode("utf-8")
 
@@ -324,7 +324,7 @@ def test_direct_raw_checker_rejects_non_native_or_empty_observation_rows(
     tmp_path: Path,
     kind: str,
 ) -> None:
-    """A CSV header without admitted trials cannot receive a content-match hash."""
+    """A CSV header without admitted trials cannot receive a match hash."""
     record = sample_study(tmp_path)["observations"][0]
     raw = _render([] if kind == "empty" else [record])
     rows: object = [record]
@@ -359,7 +359,7 @@ def test_direct_raw_checker_rejects_duplicate_reported_trial_identities(
     tmp_path: Path,
     variant: str,
 ) -> None:
-    """A self-consistent duplicated raw row is not a second independent trial."""
+    """A duplicated consistent raw row is not an independent trial."""
     first = sample_study(tmp_path)["observations"][0]
     repeated = copy.deepcopy(first)
     if variant == "conflicting-metrics":
@@ -1714,7 +1714,7 @@ def test_raw_report_shape_cannot_expand_with_mutable_analyzer_policy(
     monkeypatch: pytest.MonkeyPatch,
     scope: str,
 ) -> None:
-    """Unknown report attributes cannot hide behind a changed analyzer schema."""
+    """Unknown report fields cannot hide behind changed analyzer schema."""
     record = sample_study(tmp_path)["observations"][0]
     if scope == "observation":
         record["unbound_claim"] = "forged"
@@ -1782,7 +1782,7 @@ def test_direct_raw_semantics_reject_rebound_analyzer_helpers(
     provider: str,
     invalid_field: str,
 ) -> None:
-    """Self-consistent CSV cannot bypass semantic checks through a helper swap."""
+    """Consistent CSV cannot bypass semantic checks via helper swaps."""
     row = sample_study(tmp_path)["observations"][0]
     if invalid_field == "zero-difficulty":
         row["case"]["difficulty"] = 0
@@ -1857,7 +1857,7 @@ class _AlwaysEqualRawRowCounts:
 def test_raw_csv_rejects_forged_counter_acceptance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Replacing the row multiset comparator cannot certify changed CSV costs."""
+    """Replaced row multiset checks cannot certify changed CSV costs."""
     observation = sample_study(tmp_path)["observations"][0]
     changed = copy.deepcopy(observation)
     changed["metrics"]["elapsed_ns"] += 1
@@ -2157,7 +2157,7 @@ def test_raw_csv_native_catch_aliases_preserve_typed_failure(
     stage: str,
     diagnostic: str,
 ) -> None:
-    """Native decoder, parser and digest faults cannot escape typed admission."""
+    """Native decoder, parser and digest faults stay within typed admission."""
     with monkeypatch.context() as patched:
         if stage == "utf8":
             patched.setattr(

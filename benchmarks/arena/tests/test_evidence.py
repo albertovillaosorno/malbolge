@@ -433,7 +433,7 @@ def test_evidence_cli_rechecks_manifest_mutated_after_preflight(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Post-preflight report analysis cannot certify rewritten manifest bytes."""
+    """Post-preflight analysis cannot certify rewritten manifest bytes."""
     doc = sample_study(tmp_path)
     source = tmp_path / "study.json"
     _ = source.write_text(json.dumps(doc), encoding="utf-8")
@@ -704,7 +704,7 @@ def test_direct_evidence_rejects_foreign_policy_before_io(
     monkeypatch: pytest.MonkeyPatch,
     foreign: object,
 ) -> None:
-    """A non-policy object cannot bypass admission through dynamic attributes."""
+    """Foreign policy objects cannot bypass admission via dynamic attributes."""
 
     def forbidden(*args: object, **kwargs: object) -> None:
         _ = (args, kwargs)
@@ -833,7 +833,7 @@ def test_evidence_path_policy_cannot_be_replaced_by_analyzer_aliases(
     policy_alias: str,
     invalid_path: str,
 ) -> None:
-    """Mutable analyzer aliases cannot grant out-of-root evidence path access."""
+    """Mutable analyzer aliases cannot grant out-of-root evidence access."""
     monkeypatch.setattr(analyze, policy_alias, "unused-policy-marker")
 
     def forbidden_resolve(*args: object, **kwargs: object) -> Path:
@@ -1378,7 +1378,7 @@ def test_direct_run_extensions_type_toml_host_failures(
     error_type: type[ValueError],
     fault_type: type[Exception],
 ) -> None:
-    """Host parser failures become typed extension errors with original cause."""
+    """Parser faults become typed extension errors with their cause."""
     fault = fault_type("injected TOML parser failure")
 
     def fail_parse(_value: str) -> None:
@@ -1956,7 +1956,7 @@ def test_bounded_reader_fails_closed_when_fd_path_provenance_unavailable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Unavailable procfs path evidence rejects and closes the raw descriptor."""
+    """Missing procfs path evidence rejects and closes the descriptor."""
     doc = sample_study(tmp_path)
     relative = doc["observations"][0]["raw_sample"]
     actual_open = evidence.os.open
@@ -2964,7 +2964,7 @@ def test_evidence_raw_open_refuses_foreign_descriptor_before_os_use(
 def test_evidence_stream_refuses_foreign_descriptor_before_fstat(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt: object
 ) -> None:
-    """Opened stream fileno receipts cannot authorize metadata on foreign fds."""
+    """Stream fileno receipts cannot authorize metadata on foreign fds."""
     _ = (tmp_path / "raw.csv").write_bytes(b"retained evidence")
     touched: list[str] = []
 
@@ -2994,7 +2994,7 @@ def test_evidence_stream_refuses_foreign_descriptor_before_fstat(
 def test_evidence_stream_rejects_changed_fd_even_for_same_inode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A duplicated but switched descriptor is not the opened stream identity."""
+    """A switched duplicate descriptor is not the opened stream identity."""
     payload = b"retained evidence"
     _ = (tmp_path / "raw.csv").write_bytes(payload)
     actual_open = evidence._open_evidence
@@ -3130,7 +3130,7 @@ def test_validate_links_does_not_format_foreign_dependency_failure(
     boundary: str,
     kind: type[Exception],
 ) -> None:
-    """Foreign verifier/preflight errors cannot mask linked evidence rejection."""
+    """Foreign verifier faults cannot mask linked evidence rejection."""
 
     class HostileDependencyError(kind):
         def __str__(self) -> str:
@@ -3384,7 +3384,7 @@ def test_unanticipated_descriptor_close_retains_evidence_constructor_error(
 def test_budget_links_reject_foreign_toml_keys_before_mapping_access(
     monkeypatch: pytest.MonkeyPatch, scope: str
 ) -> None:
-    """Colliding foreign TOML keys cannot run comparison hooks during admission."""
+    """Colliding foreign TOML keys cannot invoke comparison on admission."""
 
     class CollidingKey:
         def __hash__(self) -> int:
@@ -3452,7 +3452,7 @@ def test_evidence_rejects_foreign_descriptor_metadata_before_field_access(
     monkeypatch: pytest.MonkeyPatch,
     fstat_call: int,
 ) -> None:
-    """A substituted opened or completed descriptor cannot claim stable bytes."""
+    """Substituted descriptor receipts cannot certify stable source bytes."""
     target = tmp_path / "raw.csv"
     target.write_bytes(b"retained evidence")
     original_fstat = evidence.os.fstat
@@ -3548,7 +3548,7 @@ def test_evidence_consumers_read_only_exact_bounded_native_byte_receipts(
 
 
 class _ForgedReplayDigest(str):
-    """A foreign hash can impersonate equality unless type admission runs first."""
+    """Foreign hashes can impersonate equality before type admission."""
 
     def __eq__(self, other: object) -> bool:
         del other
@@ -3680,7 +3680,7 @@ def test_manifest_hash_provider_cannot_forge_source_receipts(
     monkeypatch: pytest.MonkeyPatch,
     receipt: str,
 ) -> None:
-    """Manifest snapshots must use a verified native digest, not provider claims."""
+    """Manifest snapshots require native digests, not provider claims."""
     _ = sample_study(tmp_path)
     raw = (tmp_path / "evidence/baseline.toml").read_bytes()
     original = sha256(raw).hexdigest()
@@ -4096,7 +4096,7 @@ def test_evidence_bundle_count_cannot_be_raised_by_public_policy(
 def test_evidence_bundle_files_do_not_follow_public_schema_replacement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Always inspect all registered retained bytes regardless of alias drift."""
+    """Inspect all registered retained bytes despite public alias drift."""
     report = _synthetic_bundle_inspection_document(1)
     inspected: list[str] = []
 

@@ -488,7 +488,7 @@ def test_direct_json_rejects_shared_decoder_provider_forgery(
     monkeypatch: pytest.MonkeyPatch,
     provider: str,
 ) -> None:
-    """Two parsing paths cannot attest forged claims from shared decoder hooks."""
+    """Two parsers cannot attest forged claims from shared decoder hooks."""
     document = _document()
     source = json.dumps(document)
     forged = copy.deepcopy(document)
@@ -524,7 +524,7 @@ def test_direct_json_rejects_shared_decoder_helper_substitution(
     monkeypatch: pytest.MonkeyPatch,
     provider: str,
 ) -> None:
-    """Helper substitutions cannot make both native JSON parses authoritative."""
+    """Helper substitutions cannot make both native JSON parses authentic."""
     source = json.dumps(_document())
     with monkeypatch.context() as patch:
         if provider == "__init__":
@@ -702,7 +702,7 @@ def test_direct_json_syntax_error_retains_native_decoder_diagnostic() -> None:
 
 
 def test_direct_json_duplicate_field_preserves_project_rejection() -> None:
-    """Schema hooks do not rewrap the existing typed rejection as a parser fault."""
+    """Schema hooks cannot rewrap typed rejection as a parser fault."""
     with pytest.raises(
         analyze.ArenaError, match="duplicate JSON field"
     ) as caught:
@@ -1654,7 +1654,7 @@ class _HostileKey(str):  # ruff: ignore[subclass-builtin]
 def test_direct_analyzer_rejects_custom_key_hash_before_rehash(
     kind: str,
 ) -> None:
-    """Mutable in-memory records cannot run key hooks inside schema admission."""
+    """Mutable records cannot run key hooks during schema admission."""
     document = _document()
     source: dict[str, Any] = (
         document if kind == "root" else document["observations"][0]["metrics"]
@@ -1688,7 +1688,7 @@ def test_direct_analyzer_rejects_spoofed_nested_json_types_before_hooks(
     kind: str,
     diagnostic: str,
 ) -> None:
-    """Native JSON shapes, not caller-controlled method overrides, enter ranking."""
+    """Admit native JSON shapes, not caller-controlled ranking overrides."""
     document = _document()
     if kind == "root":
         document = _HostileMap(document)
@@ -2396,7 +2396,7 @@ def test_success_annotation_rejects_forged_statistical_receipts_atomically(
     monkeypatch: pytest.MonkeyPatch,
     receipt: object,
 ) -> None:
-    """A late forged statistical result cannot leave earlier points annotated."""
+    """Late forged statistical results cannot leave earlier annotations."""
     report = _run(_document())
     original = analyze.success_intervals.success_interval_95
     calls = 0
@@ -2548,7 +2548,7 @@ def test_both_arena_clis_refuse_forged_success_interval_json(
 def test_success_interval_receipts_are_copied_before_annotation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A later mutation of a helper-owned receipt cannot rewrite published CI."""
+    """Mutated helper receipts cannot rewrite published CI."""
     report = _run(_document())
     original = analyze.success_intervals.success_interval_95
     returned: list[analyze.success_intervals.SuccessInterval] = []
@@ -3200,7 +3200,7 @@ def test_median_interval_helper_cannot_mutate_admitted_samples(
     monkeypatch: pytest.MonkeyPatch,
     mutation: str,
 ) -> None:
-    """An inferential helper cannot mutate the observations it is checked against."""
+    """Inferential helpers cannot mutate the observations under review."""
     original = analyze.median_intervals.median_interval_95
     observed = list(range(100, 110))
     baseline = observed.copy()
@@ -3534,7 +3534,7 @@ def test_median_interval_rejects_false_exact_rank_or_coverage(
     monkeypatch: pytest.MonkeyPatch,
     forgery: str,
 ) -> None:
-    """Observed median containment cannot prove statistical coverage or ranks."""
+    """Median containment cannot prove statistical coverage or ranks."""
     values = [5] * 10 if forgery == "tied-coverage" else list(range(10))
     original = analyze.median_intervals.median_interval_95(values)
     assert original is not None
@@ -3558,7 +3558,7 @@ def test_median_interval_cli_rejects_plausible_but_false_exact_coverage(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Canonical but false coverage cannot publish the median inferential view."""
+    """Canonical but false coverage cannot publish median inference."""
     original = analyze.median_intervals.median_interval_95
 
     def forged(

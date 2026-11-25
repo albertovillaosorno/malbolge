@@ -32,7 +32,6 @@
 
 """Arena JSON input file read hardening fixtures, not performance evidence."""
 
-
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -595,7 +594,7 @@ def test_study_reader_rejects_parent_directory_swap_with_same_inode_file(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A different directory at the same path must not authorize the old file."""
+    """A replaced directory cannot authorize its previous file identity."""
     directory = tmp_path / "original"
     directory.mkdir()
     source = directory / STABLE_INPUT
@@ -1225,7 +1224,7 @@ def test_study_descriptor_cleanup_avoids_foreign_error_formatters(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Descriptor close faults cannot mask the primary stream constructor error."""
+    """Descriptor close faults cannot mask the primary constructor error."""
     path = tmp_path / STABLE_INPUT
     _study(path)
     real_close = study_file.os.close
@@ -1409,7 +1408,7 @@ def test_unexpected_stream_read_error_stays_typed(
     monkeypatch: pytest.MonkeyPatch,
     fault_class: type[Exception],
 ) -> None:
-    """Unusual ordinary read failures retain their native cause and typed error."""
+    """Ordinary read faults retain their native cause and typed error."""
     path = tmp_path / STABLE_INPUT
     _study(path)
     actual_open = study_file._open_study
@@ -1476,7 +1475,7 @@ def test_unexpected_close_preserves_primary_read_error(
     monkeypatch: pytest.MonkeyPatch,
     fault_class: type[Exception],
 ) -> None:
-    """Unexpected secondary cleanup failures cannot mask rejected study bytes."""
+    """Secondary cleanup faults cannot mask rejected study bytes."""
     path = tmp_path / STABLE_INPUT
     _study(path)
     actual_open = study_file._open_study
@@ -1511,7 +1510,7 @@ def test_unexpected_descriptor_close_preserves_constructor_error(
     monkeypatch: pytest.MonkeyPatch,
     fault_class: type[Exception],
 ) -> None:
-    """Unexpected raw descriptor close faults retain the primary fdopen cause."""
+    """Raw descriptor close faults retain the primary fdopen cause."""
     path = tmp_path / STABLE_INPUT
     _study(path)
     original_close = study_file.os.close
@@ -1649,7 +1648,7 @@ class _ForeignResolvedStudyPath(type(Path())):
 
 
 class _ForeignOpenedStudyPath(str):  # ruff: ignore[subclass-builtin]
-    """An injected proc-fd link cannot forge provenance with comparison hooks."""
+    """Injected proc-fd links cannot forge provenance via comparison."""
 
     @override
     def __ne__(self, _other: object) -> bool:
@@ -1665,7 +1664,7 @@ def test_study_reader_rejects_foreign_resolved_path_receipts(
     monkeypatch: pytest.MonkeyPatch,
     phase: str,
 ) -> None:
-    """No substituted resolve() return may control path equality or conversion."""
+    """Substituted resolve() results cannot control path equality."""
     path = tmp_path / STABLE_INPUT
     _ = _study(path)
     actual_resolve = type(path).resolve
@@ -1721,7 +1720,7 @@ def test_study_reader_rejects_foreign_opened_path_receipt(
 def test_study_fdopen_rejects_forged_bytes_with_real_descriptor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A foreign stream cannot claim a native fd while inventing source bytes."""
+    """Foreign streams cannot invent bytes while claiming a native fd."""
     path = tmp_path / STABLE_INPUT
     _ = path.write_bytes(STUDY_SAMPLE)
     raw: list[int] = []
@@ -1945,7 +1944,7 @@ def test_study_source_reread_system_error_retains_original_cause(
 def test_study_reread_cannot_be_skipped_by_replaced_length(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Forged length zero must not certify substituted same-size source bytes."""
+    """Forged zero length cannot certify substituted same-size bytes."""
     path = tmp_path / STABLE_INPUT
     source = _study(path).encode("utf-8")
     forged = source.replace(
