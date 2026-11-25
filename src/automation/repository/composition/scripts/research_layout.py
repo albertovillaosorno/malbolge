@@ -36,34 +36,57 @@ from __future__ import annotations
 
 import ntpath
 import os
-import unicodedata
-from stat import S_ISDIR, S_ISLNK, S_ISREG
+from stat import S_ISDIR
+from stat import S_ISLNK
+from stat import S_ISREG
 from typing import TYPE_CHECKING
+import unicodedata
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 STATE_GRAPH_ID = "self-modification-state-graph-optimizer"
+_POSIX_SEPARATOR = "/"
+_WINDOWS_SEPARATOR = "\\"
+_STREAM_SEPARATOR = ":"
 
 
 def research_id_is_portable(identifier: str) -> bool:
-    """Require one path component with the same identity on every host."""
+    """Require one path component with the same identity on every host.
+
+    Returns:
+        Whether the identifier is a portable directory component.
+
+    """
     return (
         identifier not in {"", ".", ".."}
-        and "/" not in identifier
-        and "\\" not in identifier
-        and ":" not in identifier
+        and _POSIX_SEPARATOR not in identifier
+        and _WINDOWS_SEPARATOR not in identifier
+        and _STREAM_SEPARATOR not in identifier
         and not ntpath.isreserved(identifier)
     )
 
 
 def research_id_alias_key(identifier: str) -> str:
-    """Fold case and canonical Unicode spelling for host-portable identity."""
+    """Fold case and canonical Unicode for host-portable identity.
+
+    Returns:
+        The normalized case-insensitive identity.
+
+    """
     return unicodedata.normalize("NFC", identifier.casefold())
 
 
 def _native_status(status: object, context: str) -> os.stat_result:
-    """Accept exact filesystem status receipts before any field access."""
+    """Accept exact filesystem status receipts before any field access.
+
+    Returns:
+        The admitted native status.
+
+    Raises:
+        OSError: The receipt or its mode has a foreign type.
+
+    """
     if type(status) is not os.stat_result:
         raise OSError(f"{context} requires native stat receipt")
     if type(status.st_mode) is not int:
@@ -72,7 +95,15 @@ def _native_status(status: object, context: str) -> os.stat_result:
 
 
 def _native_junction(value: object, context: str) -> bool:
-    """Accept exact junction flags without invoking foreign truthiness hooks."""
+    """Accept exact junction flags without foreign truthiness hooks.
+
+    Returns:
+        The admitted native flag.
+
+    Raises:
+        OSError: The junction flag has a foreign type.
+
+    """
     if type(value) is not bool:
         raise OSError(f"{context} requires native junction receipt")
     return value
@@ -92,10 +123,14 @@ def _unlinked_directory(root: Path, directory: Path) -> bool:
     for part in directory.relative_to(root).parts:
         current /= part
         try:
-            status = _native_status(current.lstat(), "research directory status")
+            status = _native_status(
+                current.lstat(), "research directory status"
+            )
         except FileNotFoundError:
             return False
-        junction = _native_junction(current.is_junction(), "research directory status")
+        junction = _native_junction(
+            current.is_junction(), "research directory status"
+        )
         if S_ISLNK(status.st_mode) or junction:
             message = f"research directory must not redirect: {current}"
             raise OSError(message)
@@ -118,31 +153,40 @@ def _manifest_is_file(path: Path, root: Path) -> bool:
     return S_ISREG(status.st_mode)
 
 
-def research_algorithm_directories(root: Path) -> tuple[tuple[str, Path], ...]:
-    """Return stable research IDs paired with their physical directories.
-
-    Returns:
-        Sorted `(research_id, directory)` pairs for every research experiment.
-
-    Raises:
-        OSError: The research root is missing or redirects through a link.
-
-    """
+def _require_domain_root(root: Path) -> Path:
     domain_root = root / "src/research/algorithms/domain/algorithms"
     if not _unlinked_directory(root, domain_root):
-        message = f"research domain directory missing or not regular: {domain_root}"
+        message = (
+            f"research domain directory missing or not regular: {domain_root}"
+        )
         raise OSError(message)
+    return domain_root
+
+
+def _domain_research_entries(root: Path) -> dict[str, Path]:
+    domain_root = _require_domain_root(root)
     entries: dict[str, Path] = {}
     seen_names: set[str] = set()
     for directory in domain_root.iterdir():
-        if type(directory) is not type(domain_root) or directory.parent != domain_root:
-            raise OSError("research scan requires native immediate directory entry")
+        if (
+            type(directory) is not type(domain_root)
+            or directory.parent != domain_root
+        ):
+            raise OSError(
+                "research scan requires native immediate directory entry"
+            )
         identifier = directory.name
         if identifier in seen_names:
-            raise OSError(f"research scan duplicate directory entry: {identifier}")
+            raise OSError(
+                f"research scan duplicate directory entry: {identifier}"
+            )
         seen_names.add(identifier)
         if _manifest_is_file(directory / "experiment.toml", root):
             entries[identifier] = directory
+    return entries
+
+
+def _include_state_graph(root: Path, entries: dict[str, Path]) -> None:
     state_graph = root / "src/research/algorithms/composition/state-graph"
     if _manifest_is_file(state_graph / "experiment.toml", root):
         if STATE_GRAPH_ID in entries:
@@ -152,14 +196,35 @@ def research_algorithm_directories(root: Path) -> tuple[tuple[str, Path], ...]:
             )
             raise OSError(message)
         entries[STATE_GRAPH_ID] = state_graph
+
+
+def _require_portable_identities(entries: dict[str, Path]) -> None:
     casefolded: dict[str, str] = {}
     for identifier in sorted(entries):
         if not research_id_is_portable(identifier):
-            raise OSError(f"research ID not portable across hosts: {identifier}")
-        previous = casefolded.setdefault(research_id_alias_key(identifier), identifier)
+            raise OSError(
+                f"research ID not portable across hosts: {identifier}"
+            )
+        previous = casefolded.setdefault(
+            research_id_alias_key(identifier), identifier
+        )
         if previous != identifier:
             message = f"case-insensitive research ID collision: {previous}"
             raise OSError(f"{message} and {identifier}")
+
+
+def research_algorithm_directories(root: Path) -> tuple[tuple[str, Path], ...]:
+    """Return stable research IDs paired with their physical directories.
+
+    Missing or redirected roots raise an OSError.
+
+    Returns:
+        Sorted `(research_id, directory)` pairs for every research experiment.
+
+    """
+    entries = _domain_research_entries(root)
+    _include_state_graph(root, entries)
+    _require_portable_identities(entries)
     return tuple(sorted(entries.items()))
 
 
