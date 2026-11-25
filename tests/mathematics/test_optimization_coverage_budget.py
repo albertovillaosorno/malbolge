@@ -48,8 +48,7 @@ def _independent_trit_classes() -> tuple[tuple[int, int], ...]:
     for accumulator in range(_RADIX):
         for target in range(_RADIX):
             multiplicity = sum(
-                row[accumulator] == target
-                for row in _INDEPENDENT_CRAZY_TRIT
+                row[accumulator] == target for row in _INDEPENDENT_CRAZY_TRIT
             )
             if multiplicity > 0:
                 classes[multiplicity] = classes.get(multiplicity, 0) + 1
@@ -110,8 +109,7 @@ def _minimum_budget_for_coverage(
     raise AssertionError
 
 
-def test_profile_width_minimum_coverage_budget_matches_independent_classes(
-) -> None:
+def test_minimum_coverage_budget_matches_independent_profile_classes() -> None:
     """Every class boundary has the exact least complete-preimage budget."""
     assert _independent_trit_classes() == ((1, 5), (2, 2))
     for trit_count in range(1, _MAXIMUM_TRITS + 1):
@@ -127,22 +125,26 @@ def test_profile_width_minimum_coverage_budget_matches_independent_classes(
             )
             previous = cumulative
             cumulative += independent_count
-            assert _minimum_budget_for_coverage(
-                trit_count,
-                previous + 1,
-            ) == budget
-            assert _minimum_budget_for_coverage(
-                trit_count,
-                cumulative,
-            ) == budget
+            assert (
+                _minimum_budget_for_coverage(
+                    trit_count,
+                    previous + 1,
+                )
+                == budget
+            )
+            assert (
+                _minimum_budget_for_coverage(
+                    trit_count,
+                    cumulative,
+                )
+                == budget
+            )
         assert cumulative == _integer_power(7, trit_count)
 
 
 def _independent_coverage(histogram: dict[int, int], budget: int) -> int:
     return sum(
-        pairs
-        for preimages, pairs in histogram.items()
-        if preimages <= budget
+        pairs for preimages, pairs in histogram.items() if preimages <= budget
     )
 
 

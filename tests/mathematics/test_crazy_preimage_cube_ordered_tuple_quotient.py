@@ -218,16 +218,14 @@ def test_generic_ordered_tuple_orbits_are_exact_under_bounded_exhaustion() -> (
             })
 
 
-def test_generic_ordered_tuple_counts_cover_checked_arities_and_dimensions(
-) -> None:
+def test_ordered_tuple_counts_cover_checked_arities_and_dimensions() -> None:
     """Cover every checked cube by composition classes and orbit masses."""
     for arity in range(1, _MAXIMUM_ARITY + 1):
         symbol_count = 1 << arity
         for dimension in range(_MAXIMUM_TRITS + 1):
             expected_classes = _ordered_tuple_classes(arity, dimension)
             assert (
-                _composition_count(symbol_count, dimension)
-                == expected_classes
+                _composition_count(symbol_count, dimension) == expected_classes
             )
             assert _multinomial_mass_sum(symbol_count, dimension) == (
                 _integer_power(symbol_count, dimension)
@@ -366,11 +364,14 @@ def test_ordered_tuple_class_unrank_rejects_outside_dense_domain() -> None:
     dimension = _MAXIMUM_TRITS
     size = comb(dimension + symbol_count - 1, symbol_count - 1)
     for rank in (-1, size):
-        assert _composition_unrank(
-            rank,
-            symbol_count=symbol_count,
-            dimension=dimension,
-        ) is None
+        assert (
+            _composition_unrank(
+                rank,
+                symbol_count=symbol_count,
+                dimension=dimension,
+            )
+            is None
+        )
 
 
 def _ordered_budget_exceedance(
@@ -440,19 +441,25 @@ def test_ordered_budget_exceedance_has_exact_checked_thresholds() -> None:
             assert _ordered_budget_exceedance(arity, trit_count, 0) == (
                 _integer_power(7, trit_count)
             )
-            assert _ordered_budget_exceedance(
-                arity,
-                trit_count,
-                thresholds[-1],
-            ) == 0
+            assert (
+                _ordered_budget_exceedance(
+                    arity,
+                    trit_count,
+                    thresholds[-1],
+                )
+                == 0
+            )
             cumulative = 0
             for dimension, threshold in enumerate(thresholds):
                 cumulative += _fixed_pair_class_count(trit_count, dimension)
-                assert _ordered_budget_coverage(
-                    arity,
-                    trit_count,
-                    threshold,
-                ) == cumulative
+                assert (
+                    _ordered_budget_coverage(
+                        arity,
+                        trit_count,
+                        threshold,
+                    )
+                    == cumulative
+                )
 
 
 def test_minimum_ordered_budget_inverts_exact_pair_coverage() -> None:
@@ -465,19 +472,28 @@ def test_minimum_ordered_budget_inverts_exact_pair_coverage() -> None:
                 threshold = _ordered_tuple_classes(arity, dimension)
                 previous = cumulative
                 cumulative += _fixed_pair_class_count(trit_count, dimension)
-                assert _minimum_ordered_budget(
-                    arity,
-                    trit_count,
-                    previous + 1,
-                ) == threshold
-                assert _minimum_ordered_budget(
-                    arity,
-                    trit_count,
-                    cumulative,
-                ) == threshold
+                assert (
+                    _minimum_ordered_budget(
+                        arity,
+                        trit_count,
+                        previous + 1,
+                    )
+                    == threshold
+                )
+                assert (
+                    _minimum_ordered_budget(
+                        arity,
+                        trit_count,
+                        cumulative,
+                    )
+                    == threshold
+                )
             assert cumulative == _integer_power(7, trit_count)
-            assert _minimum_ordered_budget(
-                arity,
-                trit_count,
-                cumulative + 1,
-            ) is None
+            assert (
+                _minimum_ordered_budget(
+                    arity,
+                    trit_count,
+                    cumulative + 1,
+                )
+                is None
+            )

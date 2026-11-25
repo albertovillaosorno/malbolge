@@ -598,8 +598,7 @@ def _counts_with_zero_last(prior_counts: tuple[int, ...]) -> tuple[int, ...]:
     )
 
 
-def test_ordered_quadruple_orbits_are_joint_classes_through_dimension_four(
-) -> None:
+def test_ordered_quadruple_orbits_are_joint_classes_through_dim_four() -> None:
     """Sixteen joint counts classify every small ordered quadruple orbit."""
     for dimension in range(_EXHAUSTIVE_QUADRUPLE_DIMENSION + 1):
         size = _integer_power(_BINARY_RADIX, dimension)
@@ -683,8 +682,7 @@ def test_ordered_quadruple_quotient_lifts_to_small_reachable_pairs() -> None:
                 )
 
 
-def test_ordered_quintuple_orbits_are_joint_classes_through_dimension_four(
-) -> None:
+def test_ordered_quintuple_orbits_are_joint_classes_through_dim_four() -> None:
     """Thirty-two joint counts classify every small ordered quintuple orbit."""
     for dimension in range(_EXHAUSTIVE_QUINTUPLE_DIMENSION + 1):
         size = _integer_power(_BINARY_RADIX, dimension)

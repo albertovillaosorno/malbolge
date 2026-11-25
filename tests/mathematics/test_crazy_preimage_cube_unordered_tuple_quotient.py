@@ -88,8 +88,7 @@ def _integer_partitions(
     result: list[tuple[int, ...]] = []
     for first in range(minimum, total + 1):
         result.extend(
-            (first, *rest)
-            for rest in _integer_partitions(total - first, first)
+            (first, *rest) for rest in _integer_partitions(total - first, first)
         )
     return tuple(result)
 
@@ -285,8 +284,7 @@ def test_endpoint_partitions_match_all_permutation_cycle_types() -> None:
             assert _cycle_type(representative) == partition
 
 
-def test_generic_unordered_tuple_burnside_counts_through_dimension_fourteen(
-) -> None:
+def test_unordered_tuple_burnside_counts_through_dimension_fourteen() -> None:
     """Reproduce and extend checked endpoint counts by generic Burnside."""
     for arity in range(_MINIMUM_ARITY, _MAXIMUM_ARITY + 1):
         pattern_count = 1 << arity
@@ -294,14 +292,16 @@ def test_generic_unordered_tuple_burnside_counts_through_dimension_fourteen(
             unordered = _unordered_tuple_classes(arity, dimension)
             ordered = comb(dimension + pattern_count - 1, pattern_count - 1)
             assert 1 <= unordered <= ordered
-        assert _unordered_tuple_classes(
-            arity,
-            _MAXIMUM_TRITS,
-        ) == _WIDTH_FOURTEEN_LOCAL_COUNTS[arity]
+        assert (
+            _unordered_tuple_classes(
+                arity,
+                _MAXIMUM_TRITS,
+            )
+            == _WIDTH_FOURTEEN_LOCAL_COUNTS[arity]
+        )
 
 
-def test_generic_unordered_tuple_reproduces_arity_one_and_two_specializations(
-) -> None:
+def test_unordered_tuple_reproduces_arity_one_and_two_specializations() -> None:
     """Generic S_m arithmetic reproduces the established S1/S2 formulas."""
     for dimension in range(_MAXIMUM_TRITS + 1):
         assert _unordered_tuple_classes(1, dimension) == dimension + 1
@@ -321,10 +321,13 @@ def test_generic_global_unordered_tuple_transform_matches_direct_sum() -> None:
             transformed = _transformed_global_count(arity, trit_count)
             assert direct == transformed
             assert direct <= _integer_power(raw_local_mass, trit_count)
-        assert _transformed_global_count(
-            arity,
-            _MAXIMUM_TRITS,
-        ) == _WIDTH_FOURTEEN_GLOBAL_COUNTS[arity]
+        assert (
+            _transformed_global_count(
+                arity,
+                _MAXIMUM_TRITS,
+            )
+            == _WIDTH_FOURTEEN_GLOBAL_COUNTS[arity]
+        )
 
 
 def _endpoint_label_orbit(
@@ -594,19 +597,25 @@ def test_quotient_budget_exceedance_has_exact_checked_thresholds() -> None:
             assert _quotient_budget_exceedance(arity, trit_count, 0) == (
                 _integer_power(7, trit_count)
             )
-            assert _quotient_budget_exceedance(
-                arity,
-                trit_count,
-                thresholds[-1],
-            ) == 0
+            assert (
+                _quotient_budget_exceedance(
+                    arity,
+                    trit_count,
+                    thresholds[-1],
+                )
+                == 0
+            )
             cumulative = 0
             for dimension, threshold in enumerate(thresholds):
                 cumulative += _fixed_pair_class_count(trit_count, dimension)
-                assert _quotient_budget_coverage(
-                    arity,
-                    trit_count,
-                    threshold,
-                ) == cumulative
+                assert (
+                    _quotient_budget_coverage(
+                        arity,
+                        trit_count,
+                        threshold,
+                    )
+                    == cumulative
+                )
 
 
 def test_minimum_quotient_budget_inverts_exact_pair_coverage() -> None:
@@ -619,19 +628,28 @@ def test_minimum_quotient_budget_inverts_exact_pair_coverage() -> None:
             for dimension, threshold in enumerate(thresholds):
                 previous = cumulative
                 cumulative += _fixed_pair_class_count(trit_count, dimension)
-                assert _minimum_quotient_budget(
-                    arity,
-                    trit_count,
-                    previous + 1,
-                ) == threshold
-                assert _minimum_quotient_budget(
-                    arity,
-                    trit_count,
-                    cumulative,
-                ) == threshold
+                assert (
+                    _minimum_quotient_budget(
+                        arity,
+                        trit_count,
+                        previous + 1,
+                    )
+                    == threshold
+                )
+                assert (
+                    _minimum_quotient_budget(
+                        arity,
+                        trit_count,
+                        cumulative,
+                    )
+                    == threshold
+                )
             assert cumulative == _integer_power(7, trit_count)
-            assert _minimum_quotient_budget(
-                arity,
-                trit_count,
-                cumulative + 1,
-            ) is None
+            assert (
+                _minimum_quotient_budget(
+                    arity,
+                    trit_count,
+                    cumulative + 1,
+                )
+                is None
+            )

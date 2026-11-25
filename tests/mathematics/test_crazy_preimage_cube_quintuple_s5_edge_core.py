@@ -46,9 +46,7 @@ _S5 = tuple(permutations(range(_ARITY)))
 _S5_ORDER = factorial(_ARITY)
 _WIDTH_FOURTEEN_COUNT = 6_962_786
 _EDGES = tuple(
-    (left, right)
-    for left in range(_ARITY)
-    for right in range(left + 1, _ARITY)
+    (left, right) for left in range(_ARITY) for right in range(left + 1, _ARITY)
 )
 _EDGE_INDEX = {edge: index for index, edge in enumerate(_EDGES)}
 _EXPECTED_TYPES = {
@@ -190,8 +188,7 @@ def _direct_orbit_count(total: int) -> int:
     return len(representatives)
 
 
-def test_s5_edge_conjugacy_types_have_exact_cycles_and_mass_fourteen_fixes(
-) -> None:
+def test_s5_edge_conjugacy_types_exact_cycles_and_mass_fourteen_fixes() -> None:
     """Seven S5 vertex types induce the exact reviewed K5 edge cycles."""
     classes = _classes()
     assert set(classes) == set(_EXPECTED_TYPES)

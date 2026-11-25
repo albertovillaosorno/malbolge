@@ -431,7 +431,7 @@ label = "eq:optimization-crazy-preimage-cube-ordered-quadruple-quotient"
 domain = "ordered cube-word quadruples in reachable fixed accumulator/target preimage cubes at widths 1 through 14 for analyses invariant under simultaneous ambiguity-coordinate permutation, with exhaustive abstract quadruple orbits through dimension 4, recurrence totals through dimension 14, and fixed-pair lifting through width 4"
 mechanism = "sixteen-joint-count-orbits-plus-canonical-coordinate-grouping"
 # jig-ignore-next-line: indivisible reviewed identifiers
-evidence = ["tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quadruple_orbits_are_joint_classes_through_dimension_four", "tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quadruple_counts_cover_through_dimension_fourteen", "tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quadruple_quotient_lifts_to_small_reachable_pairs"]
+evidence = ["tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quadruple_orbits_are_joint_classes_through_dim_four", "tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quadruple_counts_cover_through_dimension_fourteen", "tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quadruple_quotient_lifts_to_small_reachable_pairs"]
 
 [[correspondence]]
 id = "optimization-crazy-profile-preimage-cube-unordered-quadruple-quotient"
@@ -461,7 +461,7 @@ label = "eq:optimization-crazy-preimage-cube-ordered-quintuple-quotient"
 domain = "ordered cube-word quintuples in reachable fixed accumulator/target preimage cubes at widths 1 through 14 for analyses invariant under simultaneous ambiguity-coordinate permutation, with exhaustive abstract quintuple orbits through dimension 4, recurrence totals through dimension 14, and fixed-pair lifting through width 3"
 mechanism = "thirty-two-joint-count-orbits-plus-canonical-coordinate-grouping"
 # jig-ignore-next-line: indivisible reviewed identifiers
-evidence = ["tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quintuple_orbits_are_joint_classes_through_dimension_four", "tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quintuple_counts_cover_through_dimension_fourteen", "tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quintuple_quotient_lifts_to_small_reachable_pairs"]
+evidence = ["tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quintuple_orbits_are_joint_classes_through_dim_four", "tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quintuple_counts_cover_through_dimension_fourteen", "tests/mathematics/test_crazy_preimage_cube_permutation_quotient.py::test_ordered_quintuple_quotient_lifts_to_small_reachable_pairs"]
 
 [[correspondence]]
 id = "optimization-crazy-profile-preimage-cube-unordered-quintuple-quotient"
@@ -611,7 +611,7 @@ label = "eq:optimization-crazy-preimage-cube-quintuple-s5-edge-core"
 domain = "pair-valued K5 edge assignments of residual mass 0 through 14 under the full order-one-hundred-twenty S5 residual stabilizer induced when all five singleton-complement vertex-count pairs are equal"
 mechanism = "seven-S5-vertex-conjugacy-classes-with-induced-K5-edge-cycle-index-and-pair-valued-Burnside-coefficient-extraction"
 # jig-ignore-next-line: indivisible reviewed identifiers
-evidence = ["tests/mathematics/test_crazy_preimage_cube_quintuple_s5_edge_core.py::test_s5_edge_conjugacy_types_have_exact_cycles_and_mass_fourteen_fixes", "tests/mathematics/test_crazy_preimage_cube_quintuple_s5_edge_core.py::test_s5_edge_burnside_sequence_is_exact_through_mass_fourteen", "tests/mathematics/test_crazy_preimage_cube_quintuple_s5_edge_core.py::test_s5_edge_burnside_matches_direct_small_orbits"]
+evidence = ["tests/mathematics/test_crazy_preimage_cube_quintuple_s5_edge_core.py::test_s5_edge_conjugacy_types_exact_cycles_and_mass_fourteen_fixes", "tests/mathematics/test_crazy_preimage_cube_quintuple_s5_edge_core.py::test_s5_edge_burnside_sequence_is_exact_through_mass_fourteen", "tests/mathematics/test_crazy_preimage_cube_quintuple_s5_edge_core.py::test_s5_edge_burnside_matches_direct_small_orbits"]
 
 [[correspondence]]
 id = "optimization-crazy-profile-preimage-cube-quintuple-s5-stabilizer-spectrum"
@@ -701,7 +701,7 @@ label = "eq:optimization-crazy-preimage-cube-ordered-tuple-quotient"
 domain = "ordered cube-word m-tuples for checked arities 1 through 8 in reachable fixed accumulator/target preimage cubes at widths 1 through 14, with raw orbit exhaustion under a 16-bit tuple-space cap and exact composition/multinomial arithmetic through dimension 14"
 mechanism = "generic-binary-joint-count-orbits-plus-canonical-coordinate-grouping"
 # jig-ignore-next-line: indivisible reviewed identifiers
-evidence = ["tests/mathematics/test_crazy_preimage_cube_ordered_tuple_quotient.py::test_generic_ordered_tuple_orbits_are_exact_under_bounded_exhaustion", "tests/mathematics/test_crazy_preimage_cube_ordered_tuple_quotient.py::test_generic_ordered_tuple_counts_cover_checked_arities_and_dimensions", "tests/mathematics/test_crazy_preimage_gray.py::test_every_width_fourteen_ambiguity_mask_has_exact_cube_dimension"]
+evidence = ["tests/mathematics/test_crazy_preimage_cube_ordered_tuple_quotient.py::test_generic_ordered_tuple_orbits_are_exact_under_bounded_exhaustion", "tests/mathematics/test_crazy_preimage_cube_ordered_tuple_quotient.py::test_ordered_tuple_counts_cover_checked_arities_and_dimensions", "tests/mathematics/test_crazy_preimage_gray.py::test_every_width_fourteen_ambiguity_mask_has_exact_cube_dimension"]
 
 [[correspondence]]
 id = "optimization-crazy-profile-preimage-cube-ordered-tuple-ranking"
@@ -1841,7 +1841,7 @@ label = "eq:optimization-crazy-preimage-cube-unordered-tuple-quotient"
 domain = "ordered cube-word m-tuples for checked endpoint arities 1 through 8 and ambiguity dimensions 0 through 14, for analyses invariant under simultaneous ambiguity-coordinate permutation and all endpoint permutations"
 mechanism = "integer-partition-conjugacy-classes-plus-induced-binary-label-cycle-Burnside"
 # jig-ignore-next-line: indivisible reviewed identifiers
-evidence = ["tests/mathematics/test_crazy_preimage_cube_unordered_tuple_quotient.py::test_endpoint_partitions_match_all_permutation_cycle_types", "tests/mathematics/test_crazy_preimage_cube_unordered_tuple_quotient.py::test_generic_unordered_tuple_burnside_counts_through_dimension_fourteen", "tests/mathematics/test_crazy_preimage_cube_unordered_tuple_quotient.py::test_generic_unordered_tuple_reproduces_arity_one_and_two_specializations", "tests/mathematics/test_crazy_preimage_cube_unordered_sextuple_quotient.py::test_unordered_sextuple_burnside_counts_through_dimension_fourteen"]
+evidence = ["tests/mathematics/test_crazy_preimage_cube_unordered_tuple_quotient.py::test_endpoint_partitions_match_all_permutation_cycle_types", "tests/mathematics/test_crazy_preimage_cube_unordered_tuple_quotient.py::test_unordered_tuple_burnside_counts_through_dimension_fourteen", "tests/mathematics/test_crazy_preimage_cube_unordered_tuple_quotient.py::test_unordered_tuple_reproduces_arity_one_and_two_specializations", "tests/mathematics/test_crazy_preimage_cube_unordered_sextuple_quotient.py::test_unordered_sextuple_burnside_counts_through_dimension_fourteen"]
 
 [[correspondence]]
 id = "optimization-crazy-profile-preimage-cube-unordered-tuple-orbit-mass"
@@ -2207,7 +2207,7 @@ label = "eq:optimization-crazy-profile-tuple-verifier-call-lower-bound"
 domain = "checked crazy preimage tuple quotient domains through ambiguity dimension 14, ordered endpoint arities 1 through 8, and endpoint-unordered arities 1 through 8 only when endpoint permutation is search-invariant"
 mechanism = "exact-quotient-cardinality-substitution-into-finite-binary-verifier-lower-bound"
 # jig-ignore-next-line: indivisible reviewed identifiers
-evidence = ["tests/mathematics/test_canonical_search_verifier_lower_bound.py::test_checked_tuple_quotients_substitute_exact_verifier_bounds", "tests/mathematics/test_crazy_preimage_cube_ordered_tuple_quotient.py::test_generic_ordered_tuple_counts_cover_checked_arities_and_dimensions", "tests/mathematics/test_crazy_preimage_cube_unordered_tuple_quotient.py::test_generic_unordered_tuple_burnside_counts_through_dimension_fourteen"]
+evidence = ["tests/mathematics/test_canonical_search_verifier_lower_bound.py::test_checked_tuple_quotients_substitute_exact_verifier_bounds", "tests/mathematics/test_crazy_preimage_cube_ordered_tuple_quotient.py::test_ordered_tuple_counts_cover_checked_arities_and_dimensions", "tests/mathematics/test_crazy_preimage_cube_unordered_tuple_quotient.py::test_unordered_tuple_burnside_counts_through_dimension_fourteen"]
 
 [[correspondence]]
 id = "optimization-crazy-global-tuple-verifier-call-lower-bound"
@@ -2237,7 +2237,7 @@ label = "eq:optimization-crazy-profile-tuple-binary-oracle-lower-bound"
 domain = "checked crazy preimage tuple quotient domains through ambiguity dimension 14, ordered endpoint arities 1 through 8, and endpoint-unordered arities 1 through 8 under the established symmetry precondition, with arbitrary binary identification questions"
 mechanism = "exact-quotient-cardinality-substitution-into-binary-decision-tree-information-bound"
 # jig-ignore-next-line: indivisible reviewed identifiers
-evidence = ["tests/mathematics/test_canonical_search_verifier_lower_bound.py::test_checked_tuple_counts_substitute_binary_information_bounds", "tests/mathematics/test_crazy_preimage_cube_ordered_tuple_quotient.py::test_generic_ordered_tuple_counts_cover_checked_arities_and_dimensions", "tests/mathematics/test_crazy_preimage_cube_unordered_tuple_quotient.py::test_generic_unordered_tuple_burnside_counts_through_dimension_fourteen"]
+evidence = ["tests/mathematics/test_canonical_search_verifier_lower_bound.py::test_checked_tuple_counts_substitute_binary_information_bounds", "tests/mathematics/test_crazy_preimage_cube_ordered_tuple_quotient.py::test_ordered_tuple_counts_cover_checked_arities_and_dimensions", "tests/mathematics/test_crazy_preimage_cube_unordered_tuple_quotient.py::test_unordered_tuple_burnside_counts_through_dimension_fourteen"]
 
 [[correspondence]]
 id = "optimization-crazy-profile-global-endpoint-symmetric-pair-quotient"
@@ -2347,7 +2347,7 @@ label = "eq:optimization-crazy-profile-minimum-coverage-budget"
 domain = "bounded trit widths 1 through 14 and integer reachable-pair coverage targets 0 through 7^N under complete-preimage enumeration"
 mechanism = "independent-convolution-cumulative-class-inversion"
 # jig-ignore-next-line: indivisible reviewed identifiers
-evidence = ["tests/mathematics/test_optimization_coverage_budget.py::test_profile_width_minimum_coverage_budget_matches_independent_classes", "tests/mathematics/test_optimization_coverage_budget.py::test_profile_width_coverage_changes_only_at_power_of_two_budgets"]
+evidence = ["tests/mathematics/test_optimization_coverage_budget.py::test_minimum_coverage_budget_matches_independent_profile_classes", "tests/mathematics/test_optimization_coverage_budget.py::test_profile_width_coverage_changes_only_at_power_of_two_budgets"]
 
 [[correspondence]]
 id = "optimization-crazy-preimage-budget-exceedance"
