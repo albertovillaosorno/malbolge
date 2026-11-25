@@ -33,37 +33,35 @@
 """Tests for tree-level structural and distributed-anchor admission."""
 
 import builtins
+from collections.abc import Callable
+from collections.abc import Iterable
+from dataclasses import fields
+from dataclasses import replace
 import hashlib
 import math
 import ntpath
 import os
+from pathlib import PurePosixPath
 import subprocess
 import sys
-from collections.abc import Callable, Iterable
-from dataclasses import fields, replace
-from pathlib import PurePosixPath
 from types import MemberDescriptorType
 from typing import cast
 
-import pytest
 from algorithms.diff import admission as admission_module
-from algorithms.diff.admission import (
-    AdmissionError,
-    AdmissionPolicy,
-    AdmissionPolicyError,
-    FileAdmissionEvidence,
-    IdentityFile,
-    IdentityTree,
-    TreeAdmissionEvidence,
-    evaluate_admission,
-    identity_tree,
-    require_admission,
-)
-from algorithms.diff.fingerprints import (
-    AnchorCoverage,
-    AnchorPolicy,
-    StableAnchor,
-)
+from algorithms.diff.admission import AdmissionError
+from algorithms.diff.admission import AdmissionPolicy
+from algorithms.diff.admission import AdmissionPolicyError
+from algorithms.diff.admission import FileAdmissionEvidence
+from algorithms.diff.admission import IdentityFile
+from algorithms.diff.admission import IdentityTree
+from algorithms.diff.admission import TreeAdmissionEvidence
+from algorithms.diff.admission import evaluate_admission
+from algorithms.diff.admission import identity_tree
+from algorithms.diff.admission import require_admission
+from algorithms.diff.fingerprints import AnchorCoverage
+from algorithms.diff.fingerprints import AnchorPolicy
+from algorithms.diff.fingerprints import StableAnchor
+import pytest
 
 _FILE_COUNT = 4
 _BLOCKS_PER_FILE = 128

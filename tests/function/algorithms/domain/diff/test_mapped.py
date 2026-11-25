@@ -34,19 +34,19 @@
 
 import builtins
 from collections.abc import Callable
-from dataclasses import fields, replace
-from types import MemberDescriptorType, SimpleNamespace
+from dataclasses import fields
+from dataclasses import replace
+from types import MemberDescriptorType
+from types import SimpleNamespace
 from typing import cast
 
-import pytest
 from algorithms.diff import mapped as mapped_module
-from algorithms.diff.mapped import (
-    MappedUnit,
-    MappedView,
-    MappedViewError,
-    read_mapped_unit,
-    read_mapped_view,
-)
+from algorithms.diff.mapped import MappedUnit
+from algorithms.diff.mapped import MappedView
+from algorithms.diff.mapped import MappedViewError
+from algorithms.diff.mapped import read_mapped_unit
+from algorithms.diff.mapped import read_mapped_view
+import pytest
 
 _CANONICAL_PAIR = b"AB"
 _CANONICAL_WITH_MARKER = b"AE"

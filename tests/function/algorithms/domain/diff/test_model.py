@@ -35,25 +35,24 @@
 from __future__ import annotations
 
 import builtins
-import ntpath
-import os
 from dataclasses import replace
 from hashlib import sha256
+import ntpath
+import os
 from types import MemberDescriptorType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
+from typing import cast
 
-import pytest
 from algorithms.diff import model as model_module
-from algorithms.diff.model import (
-    ExactAuthoringPlan,
-    ExactInstruction,
-    ExactInstructionKind,
-    FileRecord,
-    OracleLiteral,
-    SourceSlice,
-    TreeModelError,
-    TreeSnapshot,
-)
+from algorithms.diff.model import ExactAuthoringPlan
+from algorithms.diff.model import ExactInstruction
+from algorithms.diff.model import ExactInstructionKind
+from algorithms.diff.model import FileRecord
+from algorithms.diff.model import OracleLiteral
+from algorithms.diff.model import SourceSlice
+from algorithms.diff.model import TreeModelError
+from algorithms.diff.model import TreeSnapshot
+import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Callable

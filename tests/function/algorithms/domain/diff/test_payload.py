@@ -33,23 +33,24 @@
 """RFC and synthetic tests for authenticated literal payload primitives."""
 
 import builtins
+from collections.abc import Callable
+from collections.abc import Iterable
+from collections.abc import Sized
+from dataclasses import replace
 import hmac
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Sized
-from dataclasses import replace
 from types import MemberDescriptorType
-from typing import cast, override
+from typing import cast
+from typing import override
 
-import pytest
 from algorithms.diff import payload as payload_module
-from algorithms.diff.payload import (
-    AuthenticatedPayload,
-    PayloadCryptoError,
-    chacha20_poly1305_decrypt,
-    chacha20_poly1305_encrypt,
-)
+from algorithms.diff.payload import AuthenticatedPayload
+from algorithms.diff.payload import PayloadCryptoError
+from algorithms.diff.payload import chacha20_poly1305_decrypt
+from algorithms.diff.payload import chacha20_poly1305_encrypt
+import pytest
 
 _RFC_KEY = bytes.fromhex(
     "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"

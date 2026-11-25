@@ -35,40 +35,36 @@
 from __future__ import annotations
 
 import builtins
+from collections.abc import Iterable
+from dataclasses import replace
 import hashlib
 import os
 import subprocess
 import sys
-from collections.abc import Iterable
-from dataclasses import replace
 from types import MemberDescriptorType
-from typing import TYPE_CHECKING, Self, cast
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
 
-import pytest
 from algorithms.diff import gate as gate_module
-from algorithms.diff.admission import (
-    AdmissionError,
-    AdmissionPolicy,
-    evaluate_admission,
-    identity_tree,
-)
-from algorithms.diff.behavior import (
-    BehaviorObservations,
-    BehaviorProfile,
-    BugObservation,
-    BugProbe,
-    BugState,
-    CompatibilityObservation,
-    CompatibilityProbe,
-    IdentityObservation,
-    IdentityProbe,
-    evaluate_behavior,
-)
-from algorithms.diff.gate import (
-    TransformAdmissionEvidence,
-    combine_admission,
-    require_transform_admission,
-)
+from algorithms.diff.admission import AdmissionError
+from algorithms.diff.admission import AdmissionPolicy
+from algorithms.diff.admission import evaluate_admission
+from algorithms.diff.admission import identity_tree
+from algorithms.diff.behavior import BehaviorObservations
+from algorithms.diff.behavior import BehaviorProfile
+from algorithms.diff.behavior import BugObservation
+from algorithms.diff.behavior import BugProbe
+from algorithms.diff.behavior import BugState
+from algorithms.diff.behavior import CompatibilityObservation
+from algorithms.diff.behavior import CompatibilityProbe
+from algorithms.diff.behavior import IdentityObservation
+from algorithms.diff.behavior import IdentityProbe
+from algorithms.diff.behavior import evaluate_behavior
+from algorithms.diff.gate import TransformAdmissionEvidence
+from algorithms.diff.gate import combine_admission
+from algorithms.diff.gate import require_transform_admission
+import pytest
 
 if TYPE_CHECKING:
     from algorithms.diff.admission import TreeAdmissionEvidence

@@ -35,43 +35,39 @@
 from __future__ import annotations
 
 import builtins
+from dataclasses import fields
 import hashlib
 import ntpath
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
-from dataclasses import fields
-from pathlib import Path
 from types import MemberDescriptorType
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
-import pytest
 from algorithms.diff import exact as exact_module
 from algorithms.diff import relocatable as relocatable_module
-from algorithms.diff.exact import (
-    ExactTreeError,
-    build_exact_plan,
-    read_exact_regular_file,
-    snapshot_tree_excluding,
-)
-from algorithms.diff.model import (
-    ExactAuthoringPlan,
-    ExactInstruction,
-    FileRecord,
-    OracleLiteral,
-    SourceSlice,
-    TreeModelError,
-    TreeSnapshot,
-)
-from algorithms.diff.relocatable import (
-    RangeLocator,
-    RelocatableInstruction,
-    RelocatableSourceRange,
-    RelocationError,
-    build_relocatable_plan,
-    materialize_relocatable_plan,
-)
+from algorithms.diff.exact import ExactTreeError
+from algorithms.diff.exact import build_exact_plan
+from algorithms.diff.exact import read_exact_regular_file
+from algorithms.diff.exact import snapshot_tree_excluding
+from algorithms.diff.model import ExactAuthoringPlan
+from algorithms.diff.model import ExactInstruction
+from algorithms.diff.model import FileRecord
+from algorithms.diff.model import OracleLiteral
+from algorithms.diff.model import SourceSlice
+from algorithms.diff.model import TreeModelError
+from algorithms.diff.model import TreeSnapshot
+from algorithms.diff.relocatable import RangeLocator
+from algorithms.diff.relocatable import RelocatableInstruction
+from algorithms.diff.relocatable import RelocatableSourceRange
+from algorithms.diff.relocatable import RelocationError
+from algorithms.diff.relocatable import build_relocatable_plan
+from algorithms.diff.relocatable import materialize_relocatable_plan
+import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Callable

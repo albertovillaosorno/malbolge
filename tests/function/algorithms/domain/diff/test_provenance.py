@@ -35,34 +35,42 @@
 from __future__ import annotations
 
 import builtins
+from contextlib import contextmanager
+from dataclasses import replace
 import hashlib
 import ntpath
 import os
 import pathlib
+from pathlib import Path
+from pathlib import PurePath
+from pathlib import PurePosixPath
+from pathlib import PureWindowsPath
 import stat
+from stat import S_IFDIR
 import subprocess
 import sys
-from contextlib import contextmanager
-from dataclasses import replace
-from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
-from stat import S_IFDIR
-from types import MemberDescriptorType, SimpleNamespace
-from typing import TYPE_CHECKING, cast, override
+from types import MemberDescriptorType
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
-import pytest
 from algorithms.diff import exact as exact_module
 from algorithms.diff import provenance as provenance_module
 from algorithms.diff.exact import ExactTreeError
-from algorithms.diff.provenance import (
-    SourcePin,
-    SourcePinError,
-    SourcePinEvidence,
-    require_source_pin,
-    source_snapshot_evidence,
-)
+from algorithms.diff.provenance import SourcePin
+from algorithms.diff.provenance import SourcePinError
+from algorithms.diff.provenance import SourcePinEvidence
+from algorithms.diff.provenance import require_source_pin
+from algorithms.diff.provenance import source_snapshot_evidence
+import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Iterator, Sized
+    from collections.abc import Callable
+    from collections.abc import Generator
+    from collections.abc import Iterable
+    from collections.abc import Iterator
+    from collections.abc import Sized
 
 _COMMIT = "0123456789abcdef0123456789abcdef01234567"
 _EXPECTED_FILE_COUNT = 3

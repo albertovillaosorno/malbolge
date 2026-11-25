@@ -35,9 +35,15 @@
 from __future__ import annotations
 
 import builtins
+from contextlib import nullcontext
+from dataclasses import fields
+from dataclasses import replace
 import hashlib
 import ntpath
 import os
+from pathlib import Path
+from pathlib import PurePath
+from pathlib import PurePosixPath
 import shutil
 import stat
 
@@ -45,34 +51,31 @@ import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - bounded no-shell FIFO regression.
 import sys
 import textwrap
-from contextlib import nullcontext
-from dataclasses import fields, replace
-from pathlib import Path, PurePath, PurePosixPath
-from types import MemberDescriptorType, SimpleNamespace
-from typing import TYPE_CHECKING, cast, override
+from types import MemberDescriptorType
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable
+    from collections.abc import Iterable
 
-import pytest
 from algorithms.diff import exact as exact_module
-from algorithms.diff.exact import (
-    ExactTreeError,
-    build_exact_plan,
-    materialize_exact_plan,
-    snapshot_tree,
-    snapshot_tree_excluding,
-)
-from algorithms.diff.model import (
-    ExactAuthoringPlan,
-    ExactInstruction,
-    ExactInstructionKind,
-    FileRecord,
-    OracleLiteral,
-    SourceSlice,
-    TreeModelError,
-    TreeSnapshot,
-)
+from algorithms.diff.exact import ExactTreeError
+from algorithms.diff.exact import build_exact_plan
+from algorithms.diff.exact import materialize_exact_plan
+from algorithms.diff.exact import snapshot_tree
+from algorithms.diff.exact import snapshot_tree_excluding
+from algorithms.diff.model import ExactAuthoringPlan
+from algorithms.diff.model import ExactInstruction
+from algorithms.diff.model import ExactInstructionKind
+from algorithms.diff.model import FileRecord
+from algorithms.diff.model import OracleLiteral
+from algorithms.diff.model import SourceSlice
+from algorithms.diff.model import TreeModelError
+from algorithms.diff.model import TreeSnapshot
+import pytest
 
 _MOVED_SOURCE = "rename-me.txt"
 _PATCH_PATH = "patch.txt"

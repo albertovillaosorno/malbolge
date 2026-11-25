@@ -39,17 +39,19 @@ import builtins
 import ctypes
 import errno
 import os
+from pathlib import Path
 import platform
 import stat
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
-from pathlib import Path
 from types import SimpleNamespace
-from typing import Protocol, cast, override
+from typing import Protocol
+from typing import cast
+from typing import override
 from unittest.mock import Mock
 
-import pytest
 from algorithms.diff import publication
+import pytest
 
 _WINDOWS_OS_NAME = "nt"
 _LINUX_PLATFORM = "linux"

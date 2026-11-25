@@ -35,61 +35,58 @@
 from __future__ import annotations
 
 import builtins
+from contextlib import ExitStack
+from dataclasses import replace
 import math
 import os
+from pathlib import Path
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
-from contextlib import ExitStack
-from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 from unittest.mock import patch
 
-import pytest
 from algorithms.diff import behavior_programs as behavior_module
-from algorithms.diff.behavior import (
-    BehaviorObservations,
-    BehaviorPolicyError,
-    BehaviorProfile,
-    BugObservation,
-    BugProbe,
-    BugState,
-    CompatibilityObservation,
-    CompatibilityProbe,
-    IdentityObservation,
-    IdentityProbe,
-)
-from algorithms.diff.behavior_programs import (
-    AuthoredBehaviorPrograms,
-    AuthoredBugProgram,
-    BehaviorProgramError,
-    BehaviorPrograms,
-    BugProgram,
-    author_behavior_programs,
-    evaluate_behavior_programs,
-    observe_behavior_programs,
-)
+from algorithms.diff.behavior import BehaviorObservations
+from algorithms.diff.behavior import BehaviorPolicyError
+from algorithms.diff.behavior import BehaviorProfile
+from algorithms.diff.behavior import BugObservation
+from algorithms.diff.behavior import BugProbe
+from algorithms.diff.behavior import BugState
+from algorithms.diff.behavior import CompatibilityObservation
+from algorithms.diff.behavior import CompatibilityProbe
+from algorithms.diff.behavior import IdentityObservation
+from algorithms.diff.behavior import IdentityProbe
+from algorithms.diff.behavior_programs import AuthoredBehaviorPrograms
+from algorithms.diff.behavior_programs import AuthoredBugProgram
+from algorithms.diff.behavior_programs import BehaviorProgramError
+from algorithms.diff.behavior_programs import BehaviorPrograms
+from algorithms.diff.behavior_programs import BugProgram
+from algorithms.diff.behavior_programs import author_behavior_programs
+from algorithms.diff.behavior_programs import evaluate_behavior_programs
+from algorithms.diff.behavior_programs import observe_behavior_programs
 from algorithms.diff.exact import ExactTreeError
-from algorithms.diff.probe_exec import (
-    PathArgument,
-    ProbeCommand,
-    ProbeExecutionError,
-    ProbeProgram,
-    ProbeProgramError,
-    ProbeRoot,
-    ProbeRunContext,
-    ProbeTranscript,
-    ToolExecutable,
-    run_probe_program,
-    run_probe_programs,
-)
+from algorithms.diff.probe_exec import PathArgument
+from algorithms.diff.probe_exec import ProbeCommand
+from algorithms.diff.probe_exec import ProbeExecutionError
+from algorithms.diff.probe_exec import ProbeProgram
+from algorithms.diff.probe_exec import ProbeProgramError
+from algorithms.diff.probe_exec import ProbeRoot
+from algorithms.diff.probe_exec import ProbeRunContext
+from algorithms.diff.probe_exec import ProbeTranscript
+from algorithms.diff.probe_exec import ToolExecutable
+from algorithms.diff.probe_exec import run_probe_program
+from algorithms.diff.probe_exec import run_probe_programs
+import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sized
+    from collections.abc import Callable
+    from collections.abc import Sized
     from types import MemberDescriptorType
 
     from algorithms.diff.model import TreeSnapshot

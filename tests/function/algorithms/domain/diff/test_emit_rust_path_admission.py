@@ -38,8 +38,8 @@ import builtins
 import os
 from pathlib import Path
 
-import pytest
 from algorithms.diff import emit_rust
+import pytest
 
 
 def test_emitter_rejects_late_path_getattribute_redirection(

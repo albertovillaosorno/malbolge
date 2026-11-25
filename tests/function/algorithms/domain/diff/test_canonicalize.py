@@ -35,19 +35,18 @@
 from __future__ import annotations
 
 import builtins
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
+from typing import cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-import pytest
 from algorithms.diff import canonicalize as canonicalize_module
-from algorithms.diff.canonicalize import (
-    CanonicalIdentityError,
-    canonicalize_text_identity,
-    collapse_ascii_whitespace,
-    normalize_line_endings,
-)
+from algorithms.diff.canonicalize import CanonicalIdentityError
+from algorithms.diff.canonicalize import canonicalize_text_identity
+from algorithms.diff.canonicalize import collapse_ascii_whitespace
+from algorithms.diff.canonicalize import normalize_line_endings
+import pytest
 
 _NORMALIZED_LINES = b"alpha\nbeta\ngamma\n"
 _PRESERVED_SPACING = b"alpha  beta\n"

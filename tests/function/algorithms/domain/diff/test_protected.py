@@ -35,51 +35,54 @@
 from __future__ import annotations
 
 import builtins
+from dataclasses import fields
+from dataclasses import replace
 import hashlib
 import ntpath
 import os
+from pathlib import PurePosixPath
 import shutil
 import subprocess
 import sys
-from dataclasses import fields, replace
-from pathlib import PurePosixPath
 from types import MemberDescriptorType
-from typing import TYPE_CHECKING, SupportsIndex, cast, override
+from typing import SupportsIndex
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
-import pytest
 from algorithms.diff import protected as protected_module
-from algorithms.diff.admission import IdentityFile, IdentityTree, identity_tree
-from algorithms.diff.exact import build_exact_plan, snapshot_tree
+from algorithms.diff.admission import IdentityFile
+from algorithms.diff.admission import IdentityTree
+from algorithms.diff.admission import identity_tree
+from algorithms.diff.exact import build_exact_plan
+from algorithms.diff.exact import snapshot_tree
 from algorithms.diff.fingerprints import AnchorPolicy
-from algorithms.diff.model import (
-    ExactAuthoringPlan,
-    ExactInstruction,
-    ExactInstructionKind,
-    FileRecord,
-    OracleLiteral,
-    SourceSlice,
-    TreeSnapshot,
-)
-from algorithms.diff.payload import AuthenticatedPayload, PayloadCryptoError
-from algorithms.diff.protected import (
-    PayloadSlice,
-    ProtectedExactPlan,
-    ProtectedInstruction,
-    ProtectedInstructionKind,
-    ProtectedMetadata,
-    ProtectedPlanError,
-    materialize_protected_exact_plan,
-    protect_exact_plan,
-    protected_plan_aad,
-    recover_exact_plan,
-)
-from algorithms.diff.source_binding import (
-    SourceBindingError,
-    SourceBindingPolicy,
-)
+from algorithms.diff.model import ExactAuthoringPlan
+from algorithms.diff.model import ExactInstruction
+from algorithms.diff.model import ExactInstructionKind
+from algorithms.diff.model import FileRecord
+from algorithms.diff.model import OracleLiteral
+from algorithms.diff.model import SourceSlice
+from algorithms.diff.model import TreeSnapshot
+from algorithms.diff.payload import AuthenticatedPayload
+from algorithms.diff.payload import PayloadCryptoError
+from algorithms.diff.protected import PayloadSlice
+from algorithms.diff.protected import ProtectedExactPlan
+from algorithms.diff.protected import ProtectedInstruction
+from algorithms.diff.protected import ProtectedInstructionKind
+from algorithms.diff.protected import ProtectedMetadata
+from algorithms.diff.protected import ProtectedPlanError
+from algorithms.diff.protected import materialize_protected_exact_plan
+from algorithms.diff.protected import protect_exact_plan
+from algorithms.diff.protected import protected_plan_aad
+from algorithms.diff.protected import recover_exact_plan
+from algorithms.diff.source_binding import SourceBindingError
+from algorithms.diff.source_binding import SourceBindingPolicy
+import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable
+    from collections.abc import Iterable
     from pathlib import Path
 
     from algorithms.diff.source_binding import ThresholdBinding

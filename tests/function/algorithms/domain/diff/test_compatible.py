@@ -35,84 +35,80 @@
 from __future__ import annotations
 
 import builtins
+from contextlib import ExitStack
+from contextlib import contextmanager
+from dataclasses import fields
+from dataclasses import replace
 import hashlib
 import ntpath
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
-from contextlib import ExitStack, contextmanager
-from dataclasses import fields, replace
-from pathlib import Path
-from types import MemberDescriptorType, SimpleNamespace
-from typing import TYPE_CHECKING, cast, override
+from types import MemberDescriptorType
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
-import pytest
-from tests.pytest_child import isolated_pytest_command
 from algorithms.diff import compatible as compatible_module
 from algorithms.diff import exact as exact_module
 
 # jig-ignore-next-line: canonical Ruff import grouping requires one statement
-from algorithms.diff.admission import (
-    AdmissionError,
-    AdmissionPolicy,
-    identity_tree,
-)
-from algorithms.diff.behavior import (
-    BehaviorObservations,
-    BehaviorProfile,
-    BugObservation,
-    BugProbe,
-    BugState,
-    CompatibilityObservation,
-    CompatibilityProbe,
-    IdentityObservation,
-    IdentityProbe,
-    evaluate_behavior,
-)
-from algorithms.diff.compatible import (
-    CompatibleBuildRequest,
-    CompatibleCorrectionBinding,
-    CompatibleFileKind,
-    CompatibleInstruction,
-    CompatibleMaterializeRequest,
-    CompatiblePlanError,
-    bind_compatible_corrections,
-    build_compatible_plan,
-    materialize_compatible_plan,
-)
+from algorithms.diff.admission import AdmissionError
+from algorithms.diff.admission import AdmissionPolicy
+from algorithms.diff.admission import identity_tree
+from algorithms.diff.behavior import BehaviorObservations
+from algorithms.diff.behavior import BehaviorProfile
+from algorithms.diff.behavior import BugObservation
+from algorithms.diff.behavior import BugProbe
+from algorithms.diff.behavior import BugState
+from algorithms.diff.behavior import CompatibilityObservation
+from algorithms.diff.behavior import CompatibilityProbe
+from algorithms.diff.behavior import IdentityObservation
+from algorithms.diff.behavior import IdentityProbe
+from algorithms.diff.behavior import evaluate_behavior
+from algorithms.diff.compatible import CompatibleBuildRequest
+from algorithms.diff.compatible import CompatibleCorrectionBinding
+from algorithms.diff.compatible import CompatibleFileKind
+from algorithms.diff.compatible import CompatibleInstruction
+from algorithms.diff.compatible import CompatibleMaterializeRequest
+from algorithms.diff.compatible import CompatiblePlanError
+from algorithms.diff.compatible import bind_compatible_corrections
+from algorithms.diff.compatible import build_compatible_plan
+from algorithms.diff.compatible import materialize_compatible_plan
 
 # jig-ignore-next-line: canonical Ruff import grouping requires one statement
-from algorithms.diff.exact import (
-    ExactTreeError,
-    build_exact_plan,
-    snapshot_tree,
-)
-from algorithms.diff.mapped import MappedUnit, MappedView
-from algorithms.diff.model import (
-    ExactAuthoringPlan,
-    ExactInstruction,
-    ExactInstructionKind,
-    OracleLiteral,
-    SourceSlice,
-)
-from algorithms.diff.semantic import (
-    SemanticAuthoringPlan,
-    SemanticEdit,
-    SemanticLocator,
-    SemanticPlacementError,
-)
+from algorithms.diff.exact import ExactTreeError
+from algorithms.diff.exact import build_exact_plan
+from algorithms.diff.exact import snapshot_tree
+from algorithms.diff.mapped import MappedUnit
+from algorithms.diff.mapped import MappedView
+from algorithms.diff.model import ExactAuthoringPlan
+from algorithms.diff.model import ExactInstruction
+from algorithms.diff.model import ExactInstructionKind
+from algorithms.diff.model import OracleLiteral
+from algorithms.diff.model import SourceSlice
+from algorithms.diff.semantic import SemanticAuthoringPlan
+from algorithms.diff.semantic import SemanticEdit
+from algorithms.diff.semantic import SemanticLocator
+from algorithms.diff.semantic import SemanticPlacementError
+import pytest
+
+from tests.pytest_child import isolated_pytest_command
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sized
+    from collections.abc import Callable
+    from collections.abc import Iterable
+    from collections.abc import Iterator
+    from collections.abc import Sized
 
     from algorithms.diff.admission import IdentityTree
     from algorithms.diff.behavior import BehaviorEvidence
-    from algorithms.diff.compatible import (
-        CompatibleAuthoringPlan,
-        Mapper,
-        Postcondition,
-    )
+    from algorithms.diff.compatible import CompatibleAuthoringPlan
+    from algorithms.diff.compatible import Mapper
+    from algorithms.diff.compatible import Postcondition
     from algorithms.diff.model import TreeSnapshot
 
 _TOKEN = re.compile(rb"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[^\s]")

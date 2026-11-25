@@ -35,44 +35,41 @@
 from __future__ import annotations
 
 import builtins
+from collections.abc import Sized
+from contextlib import contextmanager
+from dataclasses import replace
 import hashlib
 import os
+from pathlib import Path
 import shutil
 import stat
 
 # Used only with fixed local argv and shell=False.
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
-from collections.abc import Sized
-from contextlib import contextmanager
-from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
-import pytest
 from algorithms.diff import emit_rust as emit_rust_module
 from algorithms.diff.admission import identity_tree
-from algorithms.diff.emit_rust import (
-    RustEmissionError,
-    emit_rust_transform,
-    write_rust_transform,
-)
-from algorithms.diff.exact import (
-    ExactTreeError,
-    build_exact_plan,
-    snapshot_tree,
-)
+from algorithms.diff.emit_rust import RustEmissionError
+from algorithms.diff.emit_rust import emit_rust_transform
+from algorithms.diff.emit_rust import write_rust_transform
+from algorithms.diff.exact import ExactTreeError
+from algorithms.diff.exact import build_exact_plan
+from algorithms.diff.exact import snapshot_tree
 from algorithms.diff.fingerprints import AnchorPolicy
 from algorithms.diff.protected import protect_exact_plan
-from algorithms.diff.source_binding import (
-    SourceBindingError,
-    SourceBindingPolicy,
-    recover_secret,
-    validate_threshold_binding,
-)
+from algorithms.diff.source_binding import SourceBindingError
+from algorithms.diff.source_binding import SourceBindingPolicy
+from algorithms.diff.source_binding import recover_secret
+from algorithms.diff.source_binding import validate_threshold_binding
+import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable
+    from collections.abc import Generator
     from typing import IO
 
     from algorithms.diff.protected import ProtectedExactPlan

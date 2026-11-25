@@ -33,35 +33,34 @@
 """Synthetic tests for generic behavior-probe admission semantics."""
 
 import builtins
+from collections import UserString
+from collections.abc import Callable
+from dataclasses import fields
+from dataclasses import replace
+from decimal import Decimal
 import math
 import os
 import subprocess
 import sys
-from collections import UserString
-from collections.abc import Callable
-from dataclasses import fields, replace
-from decimal import Decimal
 from types import MemberDescriptorType
 from typing import cast
 
-import pytest
 from algorithms.diff import behavior as behavior_module
-from algorithms.diff.behavior import (
-    BehaviorAdmissionError,
-    BehaviorEvidence,
-    BehaviorObservations,
-    BehaviorPolicyError,
-    BehaviorProfile,
-    BugObservation,
-    BugProbe,
-    BugState,
-    CompatibilityObservation,
-    CompatibilityProbe,
-    IdentityObservation,
-    IdentityProbe,
-    evaluate_behavior,
-    require_behavior,
-)
+from algorithms.diff.behavior import BehaviorAdmissionError
+from algorithms.diff.behavior import BehaviorEvidence
+from algorithms.diff.behavior import BehaviorObservations
+from algorithms.diff.behavior import BehaviorPolicyError
+from algorithms.diff.behavior import BehaviorProfile
+from algorithms.diff.behavior import BugObservation
+from algorithms.diff.behavior import BugProbe
+from algorithms.diff.behavior import BugState
+from algorithms.diff.behavior import CompatibilityObservation
+from algorithms.diff.behavior import CompatibilityProbe
+from algorithms.diff.behavior import IdentityObservation
+from algorithms.diff.behavior import IdentityProbe
+from algorithms.diff.behavior import evaluate_behavior
+from algorithms.diff.behavior import require_behavior
+import pytest
 
 _MINIMUM_BEHAVIOR_SIMILARITY = 0.80
 _FOREIGN_PROBE = "probe"

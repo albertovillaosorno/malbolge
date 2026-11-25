@@ -33,25 +33,26 @@
 """Tests for deterministic content-defined stable anchors."""
 
 import builtins
+from collections.abc import Callable
+from collections.abc import Iterable
+from collections.abc import Sized
+from dataclasses import fields
+from dataclasses import replace
 import hashlib
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Sized
-from dataclasses import fields, replace
 from types import MemberDescriptorType
 from typing import cast
 
-import pytest
 from algorithms.diff import fingerprints as fingerprints_module
-from algorithms.diff.fingerprints import (
-    AnchorCoverage,
-    AnchorPolicy,
-    FingerprintPolicyError,
-    StableAnchor,
-    anchor_coverage,
-    stable_anchors,
-)
+from algorithms.diff.fingerprints import AnchorCoverage
+from algorithms.diff.fingerprints import AnchorPolicy
+from algorithms.diff.fingerprints import FingerprintPolicyError
+from algorithms.diff.fingerprints import StableAnchor
+from algorithms.diff.fingerprints import anchor_coverage
+from algorithms.diff.fingerprints import stable_anchors
+import pytest
 
 _BLOCK_COUNT = 256
 _INSERTION = b"target-only insertion that shifts all later offsets"

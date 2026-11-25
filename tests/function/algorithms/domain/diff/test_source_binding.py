@@ -33,43 +33,45 @@
 """Synthetic tests for deterministic threshold source binding."""
 
 import builtins
+from collections.abc import Callable
+from collections.abc import Iterable
+from dataclasses import replace
 import hashlib
 import hmac
 import itertools
 import math
 import ntpath
 import os
+from pathlib import PurePosixPath
+from pathlib import PureWindowsPath
 import subprocess
 import sys
-from collections.abc import Callable, Iterable
-from dataclasses import replace
-from pathlib import PurePosixPath, PureWindowsPath
-from types import MemberDescriptorType, SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from types import MemberDescriptorType
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+from typing import cast
 
-import pytest
 from algorithms.diff import source_binding as binding_module
-from algorithms.diff.admission import (
-    AdmissionPolicyError,
-    IdentityTree,
-    identity_tree,
-)
-from algorithms.diff.fingerprints import AnchorPolicy, StableAnchor
-from algorithms.diff.source_binding import (
-    SourceBindingError,
-    SourceBindingPolicy,
-    SourceBindingPolicyError,
-    bind_secret,
-    hkdf_expand_sha256,
-    hkdf_extract_sha256,
-    recover_secret,
-    validate_threshold_binding,
-)
+from algorithms.diff.admission import AdmissionPolicyError
+from algorithms.diff.admission import IdentityTree
+from algorithms.diff.admission import identity_tree
+from algorithms.diff.fingerprints import AnchorPolicy
+from algorithms.diff.fingerprints import StableAnchor
+from algorithms.diff.source_binding import SourceBindingError
+from algorithms.diff.source_binding import SourceBindingPolicy
+from algorithms.diff.source_binding import SourceBindingPolicyError
+from algorithms.diff.source_binding import bind_secret
+from algorithms.diff.source_binding import hkdf_expand_sha256
+from algorithms.diff.source_binding import hkdf_extract_sha256
+from algorithms.diff.source_binding import recover_secret
+from algorithms.diff.source_binding import validate_threshold_binding
+import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Sized
 
-    from algorithms.diff.source_binding import BoundShare, ThresholdBinding
+    from algorithms.diff.source_binding import BoundShare
+    from algorithms.diff.source_binding import ThresholdBinding
 
 _SECRET = hashlib.sha256(b"synthetic high-entropy payload key").digest()
 _CONTEXT = b"synthetic-source-binding-v1"

@@ -40,26 +40,29 @@ import os
 import re
 import subprocess
 import sys
-from types import MemberDescriptorType, SimpleNamespace
-from typing import TYPE_CHECKING, cast, override
+from types import MemberDescriptorType
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
-import pytest
 from algorithms.diff import semantic as semantic_module
-from algorithms.diff.mapped import MappedUnit, MappedView
-from algorithms.diff.semantic import (
-    SemanticAuthoringPlan,
-    SemanticEdit,
-    SemanticLocator,
-    SemanticPlacementError,
-    apply_semantic_plan,
-    build_semantic_plan,
-    read_semantic_edit,
-    read_semantic_locator,
-    read_semantic_plan,
-)
+from algorithms.diff.mapped import MappedUnit
+from algorithms.diff.mapped import MappedView
+from algorithms.diff.semantic import SemanticAuthoringPlan
+from algorithms.diff.semantic import SemanticEdit
+from algorithms.diff.semantic import SemanticLocator
+from algorithms.diff.semantic import SemanticPlacementError
+from algorithms.diff.semantic import apply_semantic_plan
+from algorithms.diff.semantic import build_semantic_plan
+from algorithms.diff.semantic import read_semantic_edit
+from algorithms.diff.semantic import read_semantic_locator
+from algorithms.diff.semantic import read_semantic_plan
+import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sized
+    from collections.abc import Callable
+    from collections.abc import Sized
 
 _TOKEN = re.compile(rb"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[^\s]")
 _REPLACED = b"extra ; alpha   = new ; omega tail"

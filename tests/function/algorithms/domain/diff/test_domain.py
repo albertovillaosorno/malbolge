@@ -35,24 +35,32 @@
 from __future__ import annotations
 
 import builtins
+from collections.abc import Mapping
+from dataclasses import replace
 import hashlib
 import importlib._bootstrap_external as bootstrap_external
 import importlib.machinery
 import importlib.util
 import os
+from pathlib import Path
+from pathlib import PurePath
 import py_compile
 import stat
 import subprocess
 import sys
-from collections.abc import Mapping
-from dataclasses import replace
-from pathlib import Path, PurePath
-from types import CodeType, MemberDescriptorType, ModuleType, SimpleNamespace
-from typing import TYPE_CHECKING, Self, cast, override
+from types import CodeType
+from types import MemberDescriptorType
+from types import ModuleType
+from types import SimpleNamespace
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
-import pytest
 from algorithms.diff import domain as domain_module
-from algorithms.diff.domain import DomainContractError, load_diff_domain
+from algorithms.diff.domain import DomainContractError
+from algorithms.diff.domain import load_diff_domain
+import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Callable
