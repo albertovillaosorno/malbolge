@@ -42,7 +42,7 @@ import pytest
 
 LINUX_PLATFORM = "linux"
 ROOT = Path(__file__).resolve().parents[1]
-CLANG = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 RUNTIME = ROOT / "src/runtime/guest-runtime"
 LIBC = ROOT / "src/runtime/guest-c-library"
 HARNESS = ROOT / "tests/runtime/guest_allocation_wrapper_conformance.c"

@@ -42,7 +42,7 @@ import pytest
 
 LINUX_PLATFORM = "linux"
 ROOT = Path(__file__).resolve().parents[1]
-CLANG = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 RUNTIME = ROOT / "src/runtime/guest-runtime"
 HARNESS_DIR = ROOT / "tests/runtime"
 WARNINGS = (

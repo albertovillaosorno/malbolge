@@ -42,7 +42,7 @@ import pytest
 
 LINUX_PLATFORM = "linux"
 ROOT = Path(__file__).resolve().parents[1]
-CLANG = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
+CLANG = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 VM = ROOT / "src/runtime/virtual-machine/adapter-outbound/c"
 HARNESS = ROOT / "tests/vm/c_conformance.c"
 WARNINGS = (
