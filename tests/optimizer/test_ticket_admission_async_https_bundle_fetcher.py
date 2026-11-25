@@ -35,7 +35,6 @@
 
 """Caller-offloaded async HTTPS detached public-key bundle fetch tests."""
 
-# ruff: file-ignore[undocumented-public-function]
 
 from __future__ import annotations
 

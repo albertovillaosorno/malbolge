@@ -157,7 +157,7 @@ def _request(ticket_count: int) -> TicketAdmissionRequest:
     )
 
 
-def _candidate(  # ruff: ignore[too-many-arguments]
+def _candidate(
     mode: TicketSubmissionMode,
     group_size: int,
     *,

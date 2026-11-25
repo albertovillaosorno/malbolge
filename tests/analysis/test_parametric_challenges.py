@@ -40,7 +40,7 @@ import hashlib
 import importlib.util
 import json
 import os
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -340,7 +340,7 @@ def _replay_identity(
 
 
 def _run(command: list[str], cwd: Path) -> sp.CompletedProcess[str]:
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         command,
         cwd=cwd,
         check=False,

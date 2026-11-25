@@ -1022,7 +1022,7 @@ def test_cli_rejects_directory_binary_source(
 
 
 @pytest.mark.parametrize("source_kind", ["problem", "checkpoint"])
-def test_cli_rejects_replaced_binary_source_before_read(  # ruff: ignore[too-many-locals]
+def test_cli_rejects_replaced_binary_source_before_read(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     source_kind: str,
@@ -1070,7 +1070,7 @@ def test_cli_rejects_fifo_binary_source(
 
 
 @pytest.mark.parametrize("source_kind", ["problem", "checkpoint"])
-def test_cli_rejects_binary_inode_swap_after_read(  # ruff: ignore[too-many-locals]
+def test_cli_rejects_binary_inode_swap_after_read(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     source_kind: str,

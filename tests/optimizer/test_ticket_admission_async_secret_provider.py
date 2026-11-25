@@ -35,7 +35,6 @@
 
 """Sequential caller-driven async lineage secret-provider tests."""
 
-# ruff: file-ignore[undocumented-public-function]
 
 from __future__ import annotations
 
