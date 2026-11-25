@@ -133,16 +133,16 @@ def test_fanout_report_rejects_forged_histogram_and_route_rows(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
             ValueError,
             match="crazy lookup fanout JSON writer differs from source",
         ):
             _ = fanout.main()
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("result", (0, False, "done"))
@@ -246,7 +246,7 @@ def test_fanout_report_json_fault_preserves_original_cause(
         ) as caught:
             _ = fanout.main()
         assert caught.value.__cause__ is fault
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("stage", ("write", "flush"))

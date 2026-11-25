@@ -64,15 +64,15 @@ def test_resource_budget_report_rejects_forged_scenario_json(
 
     with monkeypatch.context() as patch:
         patch.setattr(sys, "argv", ["budget-measure"])
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
             ValueError, match="resource-budget JSON writer differs from source"
         ):
             _ = measure.main()
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("fault", (RuntimeError, OverflowError))
@@ -95,7 +95,7 @@ def test_resource_budget_report_wraps_json_writer_failure(
         ) as caught:
             _ = measure.main()
         assert caught.value.__cause__ is failure
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("receipt", (False, -1, 0, None, "complete"))

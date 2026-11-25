@@ -171,16 +171,16 @@ def test_throughput_report_cannot_publish_forged_raw_sample_rows(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
             ValueError,
             match="geometry throughput JSON writer differs from source",
         ):
             _ = geom.main()
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("result", (0, False, "done"))
@@ -297,7 +297,7 @@ def test_throughput_report_serializer_failure_preserves_cause(
         ) as caught:
             _ = geom.main()
         assert caught.value.__cause__ is fault
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("stage", ("write", "flush"))

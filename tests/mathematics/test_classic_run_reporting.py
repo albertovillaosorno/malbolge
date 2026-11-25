@@ -171,15 +171,15 @@ def test_classic_report_rejects_forged_device_and_timing_rows(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
             ValueError, match=r"classic .* JSON writer differs from source"
         ):
             _ = _run(kind)
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("kind", KIND_NAMES)
@@ -307,7 +307,7 @@ def test_classic_report_json_fault_preserves_cause(
         ) as caught:
             _ = _run(kind)
         assert caught.value.__cause__ is fault
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("kind", KIND_NAMES)

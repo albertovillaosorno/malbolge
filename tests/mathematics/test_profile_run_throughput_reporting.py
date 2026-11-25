@@ -130,15 +130,15 @@ def test_throughput_report_rejects_forged_resource_and_sample_rows(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
             ValueError, match="profile run JSON writer differs from source"
         ):
             _ = run.main()
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("result", (0, False, "done"))
@@ -252,7 +252,7 @@ def test_throughput_report_json_fault_preserves_cause(
         ) as caught:
             _ = run.main()
         assert caught.value.__cause__ is fault
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("stage", ("write", "flush"))

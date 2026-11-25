@@ -104,16 +104,16 @@ def test_failure_policy_json_output_rejects_forged_boundary_rows(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
             ValueError, match="failure-policy JSON writer differs from source"
         ):
             _ = failure.main()
         output = capsys.readouterr()
-        assert output.out == ""
+        assert not output.out
 
 
 @pytest.mark.parametrize("fault", (RuntimeError, OverflowError))
@@ -135,7 +135,7 @@ def test_failure_policy_json_writer_faults_are_typed(
         ) as caught:
             _ = failure.main()
         assert caught.value.__cause__ is original
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("result", (False, 0, -1, "none"))

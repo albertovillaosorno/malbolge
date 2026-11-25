@@ -174,16 +174,16 @@ def test_resource_json_report_rejects_forged_geometry_rows(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
             ValueError,
             match="geometry resource JSON writer differs from source",
         ):
             _ = res.main()
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("result", (0, False, "done"))
@@ -292,7 +292,7 @@ def test_resource_report_serializer_fault_keeps_original_cause(
         ) as caught:
             _ = res.main()
         assert caught.value.__cause__ is fault
-        assert capsys.readouterr().out == ""
+        assert not capsys.readouterr().out
 
 
 @pytest.mark.parametrize("stage", ("write", "flush"))
