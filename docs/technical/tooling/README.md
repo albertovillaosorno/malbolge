@@ -18,4 +18,5 @@ semantics implemented by the VM/compiler.
 
 - `annotated-malbolge-source-format.md`
 - `malbolge-decompiler.md`
+- `python-lint-policy.md`
 - `source-bound-diff-generator.md`
