@@ -72,7 +72,9 @@ def test_fewer_than_six_observations_cannot_prove_95_percent(
     sample_count: int,
 ) -> None:
     """Even the full observed min-max interval undercovers at n <= 5."""
-    assert median_intervals.median_interval_95(list(range(sample_count))) is None
+    assert (
+        median_intervals.median_interval_95(list(range(sample_count))) is None
+    )
 
 
 @pytest.mark.parametrize("sample_count", [6, 7, 8, 9, 10, 11, 20, 99, 100])
@@ -221,7 +223,9 @@ def test_median_interval_ignores_substituted_inference_providers(
     assert expected is not None
     with monkeypatch.context() as patched:
         if provider == "fraction":
-            patched.setattr(median_intervals, "Fraction", lambda *args: Fraction(0))
+            patched.setattr(
+                median_intervals, "Fraction", lambda *args: Fraction(0)
+            )
         else:
             patched.setattr(
                 median_intervals,
@@ -236,7 +240,9 @@ def test_median_interval_rejects_forged_sample_count_provider(
 ) -> None:
     """A substituted length cannot turn five samples into ten observations."""
     values = list(range(5))
-    monkeypatch.setattr(median_intervals, "len", lambda *_args: 10, raising=False)
+    monkeypatch.setattr(
+        median_intervals, "len", lambda *_args: 10, raising=False
+    )
     assert median_intervals.median_interval_95(values) is None
 
 
@@ -245,7 +251,9 @@ def test_median_interval_rejects_forged_integer_sample_validator(
 ) -> None:
     """A substituted predicate cannot admit boolean costs as integer trials."""
     values = cast("list[int]", [1, 2, 3, 4, 5, True])
-    monkeypatch.setattr(median_intervals, "any", lambda *_args: False, raising=False)
+    monkeypatch.setattr(
+        median_intervals, "any", lambda *_args: False, raising=False
+    )
     assert median_intervals.median_interval_95(values) is None
 
 

@@ -120,7 +120,9 @@ def test_invalid_direct_study_budget_rejects_before_open(
     assert not attempted_open
 
 
-@pytest.mark.parametrize("invalid_limit", [16 * 1024 * 1024 + 1, 32 * 1024 * 1024])
+@pytest.mark.parametrize(
+    "invalid_limit", [16 * 1024 * 1024 + 1, 32 * 1024 * 1024]
+)
 def test_study_reader_cannot_raise_source_cap_through_public_alias(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -135,7 +137,9 @@ def test_study_reader_cannot_raise_source_cap_through_public_alias(
 
     monkeypatch.setattr(study_file, "_admit_path", forbidden_path)
     with pytest.raises(study_file.StudyFileError, match="byte limit"):
-        study_file.read_study_bytes(tmp_path / "irrelevant.json", limit=invalid_limit)
+        study_file.read_study_bytes(
+            tmp_path / "irrelevant.json", limit=invalid_limit
+        )
 
 
 def test_study_reader_cannot_lower_source_cap_through_public_alias(
@@ -193,12 +197,14 @@ def test_exact_declared_study_budget_still_reads_normal_file(
     """Positive bounded limits admit exact ordinary byte lengths."""
     path = tmp_path / STABLE_INPUT
     _ = path.write_bytes(STUDY_SAMPLE)
-    assert study_file.read_study_bytes(
-        path, limit=len(STUDY_SAMPLE)
-    ) == STUDY_SAMPLE
-    assert study_file.read_study_bytes(
-        path, limit=study_file.MAX_STUDY_BYTES
-    ) == STUDY_SAMPLE
+    assert (
+        study_file.read_study_bytes(path, limit=len(STUDY_SAMPLE))
+        == STUDY_SAMPLE
+    )
+    assert (
+        study_file.read_study_bytes(path, limit=study_file.MAX_STUDY_BYTES)
+        == STUDY_SAMPLE
+    )
     with pytest.raises(study_file.StudyFileError, match="exceeds"):
         _ = study_file.read_study_bytes(path, limit=len(STUDY_SAMPLE) - 1)
 
@@ -458,7 +464,9 @@ def test_study_stream_read_fault_preserves_typed_failure_and_cause(
             yield _FaultyStudyStream(stream, error=fault, invalid=None)
 
     monkeypatch.setattr(study_file, "_open_study", faulty_open)
-    with pytest.raises(analyze.ArenaError, match="stream read failed") as result:
+    with pytest.raises(
+        analyze.ArenaError, match="stream read failed"
+    ) as result:
         analyze.read_input(path)
     assert isinstance(result.value.__cause__, study_file.StudyFileError)
     assert isinstance(result.value.__cause__.__cause__, fault)
@@ -604,7 +612,8 @@ def test_study_reader_rejects_parent_directory_swap_with_same_inode_file(
     monkeypatch.setattr(study_file, "_read_complete", redirect_after_read)
     try:
         with pytest.raises(
-            study_file.StudyFileError, match="arena input parent directory changed"
+            study_file.StudyFileError,
+            match="arena input parent directory changed",
         ):
             study_file.read_study_bytes(source, limit=1024)
     finally:
@@ -695,7 +704,8 @@ def test_file_replaced_between_lstat_and_descriptor_open_fails_closed(
 
 
 @pytest.mark.skipif(
-    not hasattr(study_file.os, "mkfifo") or not getattr(study_file.os, "O_NONBLOCK", 0),
+    not hasattr(study_file.os, "mkfifo")
+    or not getattr(study_file.os, "O_NONBLOCK", 0),
     reason="FIFO injection needs POSIX nonblocking file opens",
 )
 def test_raced_fifo_never_blocks_study_reader(
@@ -738,7 +748,9 @@ def test_raced_symlink_is_rejected_by_no_follow_descriptor_open(
         return original_open(target)
 
     monkeypatch.setattr(study_file, "_open_study", substitute_link)
-    with pytest.raises(analyze.ArenaError, match="stream access failed") as error:
+    with pytest.raises(
+        analyze.ArenaError, match="stream access failed"
+    ) as error:
         analyze.read_input(path)
     assert isinstance(error.value.__cause__, study_file.StudyFileError)
     assert isinstance(error.value.__cause__.__cause__, OSError)
@@ -898,7 +910,11 @@ def test_study_stream_fileno_requires_native_nonnegative_os_integer(
             yield cast("BinaryIO", ForgedReader())
 
     def guarded_fstat(descriptor: int) -> os.stat_result:
-        if type(descriptor) is not int or descriptor < 0 or descriptor > 2**31 - 1:
+        if (
+            type(descriptor) is not int
+            or descriptor < 0
+            or descriptor > 2**31 - 1
+        ):
             attempted.append(descriptor)
             raise AssertionError("foreign fileno reached fstat")
         return native_fstat(descriptor)
@@ -906,7 +922,9 @@ def test_study_stream_fileno_requires_native_nonnegative_os_integer(
     with monkeypatch.context() as context:
         context.setattr(study_file, "_open_study", forged_open)
         context.setattr(study_file.os, "fstat", guarded_fstat)
-        with pytest.raises(study_file.StudyFileError, match="stream descriptor"):
+        with pytest.raises(
+            study_file.StudyFileError, match="stream descriptor"
+        ):
             study_file.read_study_bytes(path, limit=analyze.MAX_INPUT_BYTES)
     assert not attempted
 
@@ -943,7 +961,9 @@ def test_study_stream_descriptor_switch_rejects_same_inode_alias(
 
     try:
         monkeypatch.setattr(study_file, "_open_study", switched_open)
-        with pytest.raises(study_file.StudyFileError, match="descriptor changed"):
+        with pytest.raises(
+            study_file.StudyFileError, match="descriptor changed"
+        ):
             study_file.read_study_bytes(path, limit=analyze.MAX_INPUT_BYTES)
     finally:
         study_file.os.close(alternate)
@@ -1021,9 +1041,7 @@ def test_study_stream_construction_preserves_primary_when_close_fails(
     primary = admitted_error.__cause__
     assert isinstance(primary, RuntimeError)
     assert str(primary) == "primary fdopen error"
-    assert primary.__notes__ == [
-        "arena input descriptor cleanup also failed"
-    ]
+    assert primary.__notes__ == ["arena input descriptor cleanup also failed"]
 
 
 def test_study_reader_rejects_suppressed_close_receipt_failure(
@@ -1087,7 +1105,9 @@ def test_study_reader_rejects_suppressed_read_failure(
 
     monkeypatch.setattr(study_file, "_open_study", masking_open)
     monkeypatch.setattr(study_file, "_read_complete", fail_read)
-    with pytest.raises(study_file.StudyFileError, match="primary read") as caught:
+    with pytest.raises(
+        study_file.StudyFileError, match="primary read"
+    ) as caught:
         _ = study_file.read_study_bytes(path, limit=analyze.MAX_INPUT_BYTES)
     assert caught.value is rejected
 
@@ -1150,7 +1170,9 @@ def test_study_stream_close_failure_is_typed(
         raise fault("injected study stream close failure")
 
     monkeypatch.setattr(study_file, "_open_study", fail_close)
-    with pytest.raises(study_file.StudyFileError, match="stream access failed") as error:
+    with pytest.raises(
+        study_file.StudyFileError, match="stream access failed"
+    ) as error:
         study_file.read_study_bytes(path, limit=analyze.MAX_INPUT_BYTES)
     assert type(error.value.__cause__) is fault
 
@@ -1178,11 +1200,11 @@ def test_study_stream_close_does_not_hide_primary_read_failure(
 
     monkeypatch.setattr(study_file, "_open_study", fail_close)
     monkeypatch.setattr(study_file, "_read_complete", fail_read)
-    with pytest.raises(study_file.StudyFileError, match="primary study read failure") as error:
+    with pytest.raises(
+        study_file.StudyFileError, match="primary study read failure"
+    ) as error:
         study_file.read_study_bytes(path, limit=analyze.MAX_INPUT_BYTES)
-    assert error.value.__notes__ == [
-        "arena input stream cleanup also failed"
-    ]
+    assert error.value.__notes__ == ["arena input stream cleanup also failed"]
 
 
 class _UnsafeStudyClose(ValueError):
@@ -1214,7 +1236,9 @@ def test_study_descriptor_cleanup_avoids_foreign_error_formatters(
     with monkeypatch.context() as context:
         context.setattr(study_file.os, "fdopen", invalid_stream)
         context.setattr(study_file.os, "close", hostile_close)
-        with pytest.raises(study_file.StudyFileError, match="stream construction") as caught:
+        with pytest.raises(
+            study_file.StudyFileError, match="stream construction"
+        ) as caught:
             study_file.read_study_bytes(path, limit=analyze.MAX_INPUT_BYTES)
     assert len(closed) == 1
     with pytest.raises(OSError):
@@ -1248,7 +1272,9 @@ def test_study_stream_cleanup_avoids_foreign_error_formatters(
 
     monkeypatch.setattr(study_file, "_open_study", hostile_close)
     monkeypatch.setattr(study_file, "_read_complete", broken_read)
-    with pytest.raises(study_file.StudyFileError, match="primary bounded") as caught:
+    with pytest.raises(
+        study_file.StudyFileError, match="primary bounded"
+    ) as caught:
         study_file.read_study_bytes(path, limit=analyze.MAX_INPUT_BYTES)
     assert caught.value.__notes__ == ["arena input stream cleanup also failed"]
 
@@ -1350,7 +1376,10 @@ def test_study_stream_constructor_failure_rejects_both_cli_routes(
         context.setattr(study_file.os, "fdopen", reject_stream)
         for arguments, entry in (
             (["arena", str(path)], analyze.main),
-            (["arena-evidence", str(path), "--root", str(tmp_path)], evidence.main),
+            (
+                ["arena-evidence", str(path), "--root", str(tmp_path)],
+                evidence.main,
+            ),
         ):
             context.setattr(sys, "argv", arguments)
             with pytest.raises(SystemExit, match="2"):
@@ -1393,7 +1422,9 @@ def test_unexpected_stream_read_error_stays_typed(
             yield cast("BinaryIO", UnusualReader())
 
     monkeypatch.setattr(study_file, "_open_study", faulty_open)
-    with pytest.raises(study_file.StudyFileError, match="stream read failed") as caught:
+    with pytest.raises(
+        study_file.StudyFileError, match="stream read failed"
+    ) as caught:
         study_file.read_study_bytes(path, limit=1024 * 1024)
     assert caught.value.__cause__ is fault
 
@@ -1459,7 +1490,9 @@ def test_unexpected_close_preserves_primary_read_error(
 
     monkeypatch.setattr(study_file, "_open_study", broken_close)
     monkeypatch.setattr(study_file, "_read_complete", broken_read)
-    with pytest.raises(study_file.StudyFileError, match="primary study") as caught:
+    with pytest.raises(
+        study_file.StudyFileError, match="primary study"
+    ) as caught:
         study_file.read_study_bytes(path, limit=1024 * 1024)
     assert caught.value is primary
     assert primary.__notes__ == ["arena input stream cleanup also failed"]
@@ -1529,7 +1562,9 @@ class _ForeignStudyStat:
 
     @override
     def __getattribute__(self, name: str) -> object:
-        raise AssertionError(f"foreign stat metadata field was consumed: {name}")
+        raise AssertionError(
+            f"foreign stat metadata field was consumed: {name}"
+        )
 
 
 @pytest.mark.parametrize(
@@ -1563,7 +1598,9 @@ def test_study_reader_rejects_foreign_filesystem_metadata_before_field_access(
             if (phase == "initial-path" and lstat_calls == 1) or (
                 phase == "final-path" and lstat_calls == 2
             ):
-                return cast("os.stat_result", cast("object", _ForeignStudyStat()))
+                return cast(
+                    "os.stat_result", cast("object", _ForeignStudyStat())
+                )
         return actual_lstat(target)
 
     def injected_stat(
@@ -1612,7 +1649,9 @@ class _ForeignOpenedStudyPath(str):  # ruff: ignore[subclass-builtin]
         raise AssertionError("foreign opened study path __ne__ executed")
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="proc-fd path check is Linux only")
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="proc-fd path check is Linux only"
+)
 @pytest.mark.parametrize("phase", ["original", "opened", "completed"])
 def test_study_reader_rejects_foreign_resolved_path_receipts(
     tmp_path: Path,
@@ -1636,12 +1675,16 @@ def test_study_reader_rejects_foreign_resolved_path_receipts(
 
     with monkeypatch.context() as context:
         context.setattr(type(path), "resolve", injected_resolve)
-        with pytest.raises(study_file.StudyFileError, match="invalid resolved path"):
+        with pytest.raises(
+            study_file.StudyFileError, match="invalid resolved path"
+        ):
             study_file.read_study_bytes(path, limit=1024 * 1024)
     assert calls >= target_call
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="proc-fd path check is Linux only")
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="proc-fd path check is Linux only"
+)
 def test_study_reader_rejects_foreign_opened_path_receipt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1661,7 +1704,9 @@ def test_study_reader_rejects_foreign_opened_path_receipt(
 
     with monkeypatch.context() as context:
         context.setattr(study_file.os, "readlink", forged_readlink)
-        with pytest.raises(study_file.StudyFileError, match="invalid opened path"):
+        with pytest.raises(
+            study_file.StudyFileError, match="invalid opened path"
+        ):
             study_file.read_study_bytes(path, limit=1024 * 1024)
     assert injected
 
@@ -1802,7 +1847,9 @@ def test_study_fdopen_rejects_native_buffer_over_foreign_raw_reader(
             lambda fd, _mode: io.BufferedReader(ForgedRaw(fd)),
         )
         try:
-            with pytest.raises(study_file.StudyFileError, match="native buffered"):
+            with pytest.raises(
+                study_file.StudyFileError, match="native buffered"
+            ):
                 _ = study_file.read_study_bytes(path, limit=1024)
         finally:
             for fd in descriptors:
@@ -1821,7 +1868,9 @@ def test_study_reader_rejects_substituted_same_length_source_bytes(
     """A substituted bounded reader cannot supply foreign study JSON bytes."""
     path = tmp_path / STABLE_INPUT
     source = _study(path).encode("utf-8")
-    forged = source.replace(b'"baseline": "baseline"', b'"baseline": "caseline"')
+    forged = source.replace(
+        b'"baseline": "baseline"', b'"baseline": "caseline"'
+    )
     assert forged != source and len(forged) == len(source)
     assert json.loads(forged) != json.loads(source)
 
@@ -1830,7 +1879,9 @@ def test_study_reader_rejects_substituted_same_length_source_bytes(
         return forged
 
     monkeypatch.setattr(study_file, "_read_complete", forge_bytes)
-    error_type = study_file.StudyFileError if caller == "direct" else analyze.ArenaError
+    error_type = (
+        study_file.StudyFileError if caller == "direct" else analyze.ArenaError
+    )
     with pytest.raises(error_type, match="source bytes differ"):
         if caller == "direct":
             _ = study_file.read_study_bytes(path, limit=1024 * 1024)
@@ -1847,7 +1898,9 @@ def test_study_descriptor_reread_portable_fallback(
     source = _study(path).encode("utf-8")
     monkeypatch.setattr(study_file, "_NATIVE_PREAD", None)
     if forged:
-        altered = source.replace(b'"baseline": "baseline"', b'"baseline": "caseline"')
+        altered = source.replace(
+            b'"baseline": "baseline"', b'"baseline": "caseline"'
+        )
         assert altered != source and len(altered) == len(source)
 
         def fake_complete(_stream: BinaryIO, *, size: int) -> bytes:
@@ -1855,7 +1908,9 @@ def test_study_descriptor_reread_portable_fallback(
             return altered
 
         monkeypatch.setattr(study_file, "_read_complete", fake_complete)
-        with pytest.raises(study_file.StudyFileError, match="source bytes differ"):
+        with pytest.raises(
+            study_file.StudyFileError, match="source bytes differ"
+        ):
             _ = study_file.read_study_bytes(path, limit=1024 * 1024)
     else:
         assert study_file.read_study_bytes(path, limit=1024 * 1024) == source
@@ -1873,7 +1928,9 @@ def test_study_source_reread_system_error_retains_original_cause(
         raise failure
 
     monkeypatch.setattr(study_file, "_NATIVE_PREAD", failed_reread)
-    with pytest.raises(study_file.StudyFileError, match="reread failed") as caught:
+    with pytest.raises(
+        study_file.StudyFileError, match="reread failed"
+    ) as caught:
         _ = study_file.read_study_bytes(path, limit=1024 * 1024)
     assert caught.value.__cause__ is failure
 
@@ -1884,9 +1941,13 @@ def test_study_reread_cannot_be_skipped_by_replaced_length(
     """Forged length zero must not certify substituted same-size source bytes."""
     path = tmp_path / STABLE_INPUT
     source = _study(path).encode("utf-8")
-    forged = source.replace(b'"baseline": "baseline"', b'"baseline": "caseline"')
+    forged = source.replace(
+        b'"baseline": "baseline"', b'"baseline": "caseline"'
+    )
     assert forged != source and len(forged) == len(source)
-    monkeypatch.setattr(study_file, "_read_complete", lambda *_args, **_kwargs: forged)
+    monkeypatch.setattr(
+        study_file, "_read_complete", lambda *_args, **_kwargs: forged
+    )
     original_len = len
     forged_calls = 0
 
@@ -1995,7 +2056,9 @@ def test_study_reader_retains_original_error_under_public_rebinding(
         elif scenario == "directory":
             path = tmp_path
         with pytest.raises(original, match=message):
-            study_file.read_study_bytes(path, limit=0 if scenario == "limit" else 1024)
+            study_file.read_study_bytes(
+                path, limit=0 if scenario == "limit" else 1024
+            )
 
 
 @pytest.mark.parametrize("replacement", [RuntimeError, object()])
@@ -2040,7 +2103,10 @@ def test_study_reader_ignores_replaced_native_mode_predicates(
         if predicate == "S_ISDIR":
             # pathlib.realpath itself consumes the mutable public predicate;
             # exercise only our independently bound parent admission here.
-            assert study_file._parent_identity(path) == (parent.st_dev, parent.st_ino)
+            assert study_file._parent_identity(path) == (
+                parent.st_dev,
+                parent.st_ino,
+            )
         else:
             assert study_file.read_study_bytes(path, limit=1024) == STUDY_SAMPLE
 
@@ -2062,7 +2128,9 @@ def test_study_reader_rejects_metadata_under_replaced_stat_class(
     with monkeypatch.context() as patched:
         patched.setattr(study_file.os, "stat_result", _ForeignStudyStat)
         patched.setattr(type(path), "lstat", injected_lstat)
-        with pytest.raises(study_file.StudyFileError, match="invalid file metadata"):
+        with pytest.raises(
+            study_file.StudyFileError, match="invalid file metadata"
+        ):
             study_file.read_study_bytes(path, limit=1024)
 
 
@@ -2116,7 +2184,9 @@ def test_study_reader_rejects_replaced_stream_class_aliases(
         patched.setattr(study_file.io, "BufferedReader", _ForeignStudyBuffer)
         patched.setattr(study_file.io, "FileIO", _ForeignStudyRaw)
         try:
-            with pytest.raises(study_file.StudyFileError, match="native buffered file"):
+            with pytest.raises(
+                study_file.StudyFileError, match="native buffered file"
+            ):
                 study_file._open_study(path)
         finally:
             for descriptor in opened:
@@ -2222,7 +2292,9 @@ def test_study_reader_retains_native_error_under_replaced_isinstance(
                 pass
 
     with monkeypatch.context() as patched:
-        patched.setattr(study_file, "isinstance", lambda *_args: False, raising=False)
+        patched.setattr(
+            study_file, "isinstance", lambda *_args: False, raising=False
+        )
         if phase == "fdopen":
             patched.setattr(study_file.os, "fdopen", reject)
         else:

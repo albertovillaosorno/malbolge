@@ -76,7 +76,8 @@ def _reference_grid_bound(n: int, k: int, *, lower: bool) -> int:
             max(
                 index
                 for index in range(GRID + 1)
-                if 1 - _reference_lower_tail(n, k - 1, Fraction(index, GRID)) <= TAIL
+                if 1 - _reference_lower_tail(n, k - 1, Fraction(index, GRID))
+                <= TAIL
             )
             if k != 0
             else 0
@@ -139,7 +140,9 @@ def test_binomial_bounds_are_symmetric_in_success_failure_exchange() -> None:
     for attempts in (1, 2, 7, 10, 21):
         for verified in range(attempts + 1):
             left = success_intervals.success_interval_95(verified, attempts)
-            right = success_intervals.success_interval_95(attempts - verified, attempts)
+            right = success_intervals.success_interval_95(
+                attempts - verified, attempts
+            )
             assert left is not None
             assert right is not None
             assert Fraction(*left["lower"]) == 1 - Fraction(*right["upper"])
@@ -148,7 +151,9 @@ def test_binomial_bounds_are_symmetric_in_success_failure_exchange() -> None:
 
 def test_lower_upper_bounds_monotone_in_success_count() -> None:
     """More reported successes cannot lower both confidence endpoints."""
-    intervals = [success_intervals.success_interval_95(k, 15) for k in range(16)]
+    intervals = [
+        success_intervals.success_interval_95(k, 15) for k in range(16)
+    ]
     assert all(interval is not None for interval in intervals)
     for left, right in pairwise(intervals):
         assert left is not None
@@ -215,7 +220,9 @@ def test_success_source_policy_ignores_mutable_tail_alias(
     """An altered tail policy cannot silently narrow 95% confidence bounds."""
     expected = success_intervals.success_interval_95(5, 10)
     assert expected is not None
-    monkeypatch.setattr(success_intervals, "TWO_SIDED_TAIL_DENOMINATOR", substituted)
+    monkeypatch.setattr(
+        success_intervals, "TWO_SIDED_TAIL_DENOMINATOR", substituted
+    )
     assert success_intervals.success_interval_95(5, 10) == expected
 
 
@@ -247,7 +254,9 @@ def test_success_interval_ignores_substituted_inference_providers(
     assert expected is not None
     with monkeypatch.context() as patched:
         if provider == "fraction":
-            patched.setattr(success_intervals, "Fraction", lambda *args: Fraction(0))
+            patched.setattr(
+                success_intervals, "Fraction", lambda *args: Fraction(0)
+            )
         elif provider == "comb":
             patched.setattr(success_intervals, "comb", lambda *args: 1)
         else:
@@ -303,7 +312,9 @@ def test_success_interval_rejects_forged_native_count_type(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A substituted type cannot turn a bool into a Bernoulli count."""
-    monkeypatch.setattr(success_intervals, "type", lambda *_args: int, raising=False)
+    monkeypatch.setattr(
+        success_intervals, "type", lambda *_args: int, raising=False
+    )
     assert success_intervals.success_interval_95(True, 10) is None
     assert success_intervals.success_interval_95(1, False) is None
 

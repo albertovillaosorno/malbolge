@@ -215,7 +215,9 @@ def test_raw_digest_rejects_jointly_substituted_sha256_providers(
 
     monkeypatch.setattr(raw_samples, "sha256", replaced)
     monkeypatch.setattr(raw_samples.hashlib, "sha256", replaced)
-    with pytest.raises(raw_samples.RawSampleError, match="SHA-256 receipt differs"):
+    with pytest.raises(
+        raw_samples.RawSampleError, match="SHA-256 receipt differs"
+    ):
         raw_samples.check_rows(raw, [observation], ROOT_LABEL)
 
 
@@ -238,7 +240,9 @@ def test_raw_digest_rejects_jointly_forged_constructor_receipts(
         "hashlib",
         SimpleNamespace(new=lambda _algorithm, _raw: ForgedHash()),
     )
-    with pytest.raises(raw_samples.RawSampleError, match="SHA-256 receipt differs"):
+    with pytest.raises(
+        raw_samples.RawSampleError, match="SHA-256 receipt differs"
+    ):
         raw_samples.check_rows(raw, [observation], ROOT_LABEL)
 
 
@@ -252,7 +256,9 @@ def test_raw_admission_never_hashes_different_bytes_than_decoded_csv(
     class SpoofedRawBytes(bytes):
         """Return authentic CSV text for unrelated raw bytes."""
 
-        def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        def decode(
+            self, encoding: str = "utf-8", errors: str = "strict"
+        ) -> str:
             del encoding, errors
             return authentic_csv
 
@@ -304,10 +310,20 @@ class _RawSpoofMap(dict[str, Any]):
 
 @pytest.mark.parametrize(
     "kind",
-    ["empty", "none", "tuple", "row_none", "row_map", "case_map", "metrics_map", "list_spoof"],
+    [
+        "empty",
+        "none",
+        "tuple",
+        "row_none",
+        "row_map",
+        "case_map",
+        "metrics_map",
+        "list_spoof",
+    ],
 )
 def test_direct_raw_checker_rejects_non_native_or_empty_observation_rows(
-    tmp_path: Path, kind: str,
+    tmp_path: Path,
+    kind: str,
 ) -> None:
     """A CSV header without admitted trials cannot receive a content-match hash."""
     record = sample_study(tmp_path)["observations"][0]
@@ -329,7 +345,9 @@ def test_direct_raw_checker_rejects_non_native_or_empty_observation_rows(
         rows = [{**record, "metrics": _RawSpoofMap(record["metrics"])}]
     elif kind == "list_spoof":
         rows = _RawSpoofList([record])
-    with pytest.raises(raw_samples.RawSampleError, match="native nonempty observation"):
+    with pytest.raises(
+        raw_samples.RawSampleError, match="native nonempty observation"
+    ):
         _ = raw_samples.check_rows(
             raw, cast("list[dict[str, Any]]", rows), ROOT_LABEL
         )
@@ -351,7 +369,9 @@ def test_direct_raw_checker_rejects_duplicate_reported_trial_identities(
         repeated["case"]["workload_sha256"] = "a" * 64
     rows = [first, repeated]
     raw = _render(rows)
-    with pytest.raises(raw_samples.RawSampleError, match="duplicate reported trial"):
+    with pytest.raises(
+        raw_samples.RawSampleError, match="duplicate reported trial"
+    ):
         raw_samples.check_rows(raw, rows, ROOT_LABEL)
 
 
@@ -387,7 +407,9 @@ def test_direct_raw_checker_rejects_self_consistent_invalid_trial_claims(
         row["raw_sample"] = "evidence/../sample.csv"
     elif variant == "unknown-outcome":
         row["outcome"] = "unsupported"
-    with pytest.raises(raw_samples.RawSampleError, match="invalid reported trial"):
+    with pytest.raises(
+        raw_samples.RawSampleError, match="invalid reported trial"
+    ):
         raw_samples.check_rows(_render([row]), [row], ROOT_LABEL)
 
 
@@ -626,7 +648,9 @@ def test_excessive_data_row_columns_reject_before_parser(
     header = _render([record]).split(b"\n", maxsplit=1)[0]
     raw = header + b"\n" + b"," * 10_000 + b"\n"
 
-    def forbidden_reader(source: StringIO, *, strict: bool) -> Iterator[list[str]]:
+    def forbidden_reader(
+        source: StringIO, *, strict: bool
+    ) -> Iterator[list[str]]:
         assert source is not None
         assert strict
         pytest.fail("parsed an oversized data row")
@@ -651,7 +675,9 @@ def test_raw_column_preflight_rejects_nonboolean_success_receipts(
         assert maximum == len(raw_samples.HEADER_2)
         return cast("bool", foreign_receipt)
 
-    monkeypatch.setattr(raw_samples.csv_admission, "within_column_limit", forged_guard)
+    monkeypatch.setattr(
+        raw_samples.csv_admission, "within_column_limit", forged_guard
+    )
     with pytest.raises(raw_samples.RawSampleError, match="column preflight"):
         raw_samples.check_rows(raw, [record], ROOT_LABEL)
 
@@ -668,11 +694,15 @@ def test_replaced_true_column_preflight_cannot_parse_excessive_row(
     def forged_guard(_text: str, _maximum: int) -> bool:
         return True
 
-    def forbidden_parser(source: StringIO, *, strict: bool) -> Iterator[list[str]]:
+    def forbidden_parser(
+        source: StringIO, *, strict: bool
+    ) -> Iterator[list[str]]:
         del source, strict
         pytest.fail("unbounded native CSV parser was invoked")
 
-    monkeypatch.setattr(raw_samples.csv_admission, "within_column_limit", forged_guard)
+    monkeypatch.setattr(
+        raw_samples.csv_admission, "within_column_limit", forged_guard
+    )
     monkeypatch.setattr(raw_samples.csv, "reader", forbidden_parser)
     with pytest.raises(raw_samples.RawSampleError, match="CSV columns"):
         raw_samples.check_rows(raw, [observation], ROOT_LABEL)
@@ -717,8 +747,12 @@ def test_raw_column_preflight_dependency_fault_is_typed(
         del text, maximum
         raise fault
 
-    monkeypatch.setattr(raw_samples.csv_admission, "within_column_limit", broken_guard)
-    with pytest.raises(raw_samples.RawSampleError, match="column preflight") as error:
+    monkeypatch.setattr(
+        raw_samples.csv_admission, "within_column_limit", broken_guard
+    )
+    with pytest.raises(
+        raw_samples.RawSampleError, match="column preflight"
+    ) as error:
         raw_samples.check_rows(raw, [record], ROOT_LABEL)
     assert error.value.__cause__ is fault
 
@@ -728,7 +762,10 @@ def test_quoted_commas_in_raw_data_remain_admissible(tmp_path: Path) -> None:
     record = _setup(tmp_path)["observations"][0]
     record["algorithm"] = "comma," * 100
     raw = _render([record])
-    assert raw_samples.check_rows(raw, [record], ROOT_LABEL) == sha256(raw).hexdigest()
+    assert (
+        raw_samples.check_rows(raw, [record], ROOT_LABEL)
+        == sha256(raw).hexdigest()
+    )
 
 
 @pytest.mark.parametrize("version", [1, 2])
@@ -1354,8 +1391,20 @@ class _RawHostileStringLabel(str):
 
 @pytest.mark.parametrize(
     "foreign_label",
-    [_RawHostileLabel(), _RawHostileStringLabel("source.csv"), None, 17, b"source.csv"],
-    ids=["foreign-format", "string-subclass-format", "none", "integer", "bytes"],
+    [
+        _RawHostileLabel(),
+        _RawHostileStringLabel("source.csv"),
+        None,
+        17,
+        b"source.csv",
+    ],
+    ids=[
+        "foreign-format",
+        "string-subclass-format",
+        "none",
+        "integer",
+        "bytes",
+    ],
 )
 def test_direct_raw_check_rejects_non_native_labels_before_diagnostics(
     foreign_label: object,
@@ -1391,7 +1440,9 @@ def test_raw_csv_parser_faults_preserve_typed_failure_without_foreign_formatting
         del self
         raise AssertionError("foreign CSV parser exception formatter executed")
 
-    hostile_type = type("ForeignCSVFault", (fault_type,), {"__str__": hostile_str})
+    hostile_type = type(
+        "ForeignCSVFault", (fault_type,), {"__str__": hostile_str}
+    )
     fault = hostile_type("untrusted parser detail")
 
     def broken_reader(source: StringIO, *, strict: bool) -> Iterator[list[str]]:
@@ -1399,7 +1450,9 @@ def test_raw_csv_parser_faults_preserve_typed_failure_without_foreign_formatting
         raise fault
 
     monkeypatch.setattr(raw_samples.csv, "reader", broken_reader)
-    with pytest.raises(raw_samples.RawSampleError, match="arena raw CSV") as caught:
+    with pytest.raises(
+        raw_samples.RawSampleError, match="arena raw CSV"
+    ) as caught:
         raw_samples.check_rows(raw, [record], ROOT_LABEL)
     assert caught.value.__cause__ is fault
 
@@ -1517,7 +1570,9 @@ def test_raw_csv_parser_foreign_rows_rejected_before_hostile_methods(
     )
     row = [ForgedCell(values[0]), *values[1:]] if position == "row" else values
 
-    def substituted_reader(source: StringIO, *, strict: bool) -> Iterator[list[str]]:
+    def substituted_reader(
+        source: StringIO, *, strict: bool
+    ) -> Iterator[list[str]]:
         del source, strict
         return iter([header, row])
 
@@ -1526,7 +1581,9 @@ def test_raw_csv_parser_foreign_rows_rejected_before_hostile_methods(
         raw_samples.check_rows(raw, [record], ROOT_LABEL)
 
 
-def test_direct_raw_check_types_unrenderable_native_metric(tmp_path: Path) -> None:
+def test_direct_raw_check_types_unrenderable_native_metric(
+    tmp_path: Path,
+) -> None:
     """Decimal conversion limits cannot leak raw ValueError to callers."""
     observation = sample_study(tmp_path)["observations"][0]
     raw = _render([observation])
@@ -1562,7 +1619,9 @@ def test_csv_parser_native_exception_does_not_format_foreign_argument(
         raise fault
 
     monkeypatch.setattr(raw_samples.csv, "reader", broken_reader)
-    with pytest.raises(raw_samples.RawSampleError, match="arena raw CSV") as caught:
+    with pytest.raises(
+        raw_samples.RawSampleError, match="arena raw CSV"
+    ) as caught:
         raw_samples.check_rows(raw, [record], ROOT_LABEL)
     assert caught.value.__cause__ is fault
 
@@ -1610,7 +1669,9 @@ def test_raw_schema_aliases_cannot_redefine_csv_source(
     observation = sample_study(tmp_path)["observations"][0]
     if version == "2":
         observation["metrics"][ENERGY_METRIC] = 17
-    native = _render_v2([observation]) if version == "2" else _render([observation])
+    native = (
+        _render_v2([observation]) if version == "2" else _render([observation])
+    )
     if variant == "header":
         foreign = native.replace(b"algorithm,", b"algorithm_alias,", 1)
         header_name = "HEADER_2" if version == "2" else "HEADER"
@@ -1619,7 +1680,8 @@ def test_raw_schema_aliases_cannot_redefine_csv_source(
             raw_samples,
             header_name,
             tuple(
-                "algorithm_alias" if name == "algorithm" else name for name in canonical
+                "algorithm_alias" if name == "algorithm" else name
+                for name in canonical
             ),
         )
         failure = "CSV header"
@@ -1641,7 +1703,9 @@ def test_replaced_raw_file_cap_cannot_bypass_16_mib_preflight(
     """Oversized retained bytes must fail before any parser is invoked."""
     oversized = b"x" * (raw_samples.MAX_RAW_BYTES + 1)
     monkeypatch.setattr(raw_samples, "MAX_RAW_BYTES", len(oversized) + 1)
-    with pytest.raises(raw_samples.RawSampleError, match="oversized arena raw CSV"):
+    with pytest.raises(
+        raw_samples.RawSampleError, match="oversized arena raw CSV"
+    ):
         raw_samples.check_rows(oversized, [], ROOT_LABEL)
 
 
@@ -1656,7 +1720,9 @@ def test_raw_report_shape_cannot_expand_with_mutable_analyzer_policy(
     if scope == "observation":
         record["unbound_claim"] = "forged"
         monkeypatch.setattr(
-            analyze, "OBSERVATION_FIELDS", analyze.OBSERVATION_FIELDS | {"unbound_claim"}
+            analyze,
+            "OBSERVATION_FIELDS",
+            analyze.OBSERVATION_FIELDS | {"unbound_claim"},
         )
     elif scope == "case":
         record["case"]["unbound_claim"] = "forged"
@@ -1667,7 +1733,9 @@ def test_raw_report_shape_cannot_expand_with_mutable_analyzer_policy(
         del record["metrics"]["elapsed_ns"]
         monkeypatch.setattr(analyze, "ELAPSED", "artifact_bytes")
     raw = _render([record])
-    with pytest.raises(raw_samples.RawSampleError, match="native nonempty observation"):
+    with pytest.raises(
+        raw_samples.RawSampleError, match="native nonempty observation"
+    ):
         raw_samples.check_rows(raw, [record], ROOT_LABEL)
 
 
@@ -1681,7 +1749,9 @@ def test_raw_verdict_policy_aliases_cannot_certify_foreign_claims(
     record = sample_study(tmp_path)["observations"][0]
     if kind == "outcome":
         record["outcome"] = "forged_outcome"
-        monkeypatch.setattr(analyze, "OUTCOMES", analyze.OUTCOMES | {"forged_outcome"})
+        monkeypatch.setattr(
+            analyze, "OUTCOMES", analyze.OUTCOMES | {"forged_outcome"}
+        )
     elif kind == "verdict":
         record["verifier_verdict"] = "approved"
         monkeypatch.setattr(analyze, "ACCEPTED", "approved")
@@ -1731,7 +1801,9 @@ def test_direct_raw_semantics_reject_rebound_analyzer_helpers(
         monkeypatch.setattr(analyze, provider, lambda value, *_args: value)
     else:
         monkeypatch.setattr(analyze, provider, lambda *_args, **_kwargs: None)
-    with pytest.raises(raw_samples.RawSampleError, match="invalid reported trial"):
+    with pytest.raises(
+        raw_samples.RawSampleError, match="invalid reported trial"
+    ):
         raw_samples.check_rows(_render([row]), [row], ROOT_LABEL)
 
 
@@ -1762,12 +1834,16 @@ def test_raw_semantic_guard_ignores_substituted_builtin_receipts(
         monkeypatch.setattr(
             raw_samples,
             "getattr",
-            lambda module, name: dict(raw_samples._SOURCE_ANALYZER_SEMANTIC_HELPERS)[name],
+            lambda module, name: dict(
+                raw_samples._SOURCE_ANALYZER_SEMANTIC_HELPERS
+            )[name],
             raising=False,
         )
     else:
         monkeypatch.setattr(raw_samples, "any", lambda *_: False, raising=False)
-    with pytest.raises(raw_samples.RawSampleError, match="invalid reported trial"):
+    with pytest.raises(
+        raw_samples.RawSampleError, match="invalid reported trial"
+    ):
         raw_samples.check_rows(_render([row]), [row], ROOT_LABEL)
 
 
@@ -1841,22 +1917,29 @@ def test_raw_csv_rejects_forged_parser_cell_under_replaced_type(
         for line, row in enumerate(original_reader(source, strict=strict)):
             if line == 1:
                 row[elapsed_index] = _ForgedCsvCell(
-                    row[elapsed_index], str(observation["metrics"]["elapsed_ns"])
+                    row[elapsed_index],
+                    str(observation["metrics"]["elapsed_ns"]),
                 )
             yield row
 
     monkeypatch.setattr(
-        raw_samples, "csv", SimpleNamespace(reader=forged_reader, Error=csv.Error)
+        raw_samples,
+        "csv",
+        SimpleNamespace(reader=forged_reader, Error=csv.Error),
     )
     if provider == "type":
         monkeypatch.setattr(
             raw_samples,
             "type",
-            lambda value: str if isinstance(value, _ForgedCsvCell) else type(value),
+            lambda value: (
+                str if isinstance(value, _ForgedCsvCell) else type(value)
+            ),
             raising=False,
         )
     else:
-        monkeypatch.setattr(raw_samples, "any", lambda *_args: False, raising=False)
+        monkeypatch.setattr(
+            raw_samples, "any", lambda *_args: False, raising=False
+        )
     with pytest.raises(raw_samples.RawSampleError, match="non-native CSV row"):
         raw_samples.check_rows(raw, [observation], ROOT_LABEL)
 
@@ -1868,7 +1951,9 @@ def test_raw_csv_limit_ignores_forged_row_length(
     observation = sample_study(tmp_path)["observations"][0]
     raw = _render([observation, observation])
     monkeypatch.setattr(raw_samples, "len", lambda *_args: 0, raising=False)
-    with pytest.raises(raw_samples.RawSampleError, match="more rows than reported"):
+    with pytest.raises(
+        raw_samples.RawSampleError, match="more rows than reported"
+    ):
         raw_samples.check_rows(raw, [observation], ROOT_LABEL)
 
 
@@ -1915,10 +2000,14 @@ def test_raw_csv_rejects_forged_native_row_tuple(
     changed = copy.deepcopy(observation)
     changed["metrics"]["elapsed_ns"] += 1
     raw = _render([changed])
-    claimed_reader = csv.reader(StringIO(_render([observation]).decode("utf-8")))
+    claimed_reader = csv.reader(
+        StringIO(_render([observation]).decode("utf-8"))
+    )
     next(claimed_reader)
     claimed_row = tuple(next(claimed_reader))
-    monkeypatch.setattr(raw_samples, "tuple", lambda *_args: claimed_row, raising=False)
+    monkeypatch.setattr(
+        raw_samples, "tuple", lambda *_args: claimed_row, raising=False
+    )
     with pytest.raises(raw_samples.RawSampleError, match=ROW_MISMATCH):
         raw_samples.check_rows(raw, [observation], ROOT_LABEL)
 
@@ -1928,7 +2017,9 @@ def test_raw_csv_rejects_substituted_header_iteration(
 ) -> None:
     """A replaced next cannot certify a header absent from the raw source."""
     observation = sample_study(tmp_path)["observations"][0]
-    raw = _render([observation]).replace(b"schema_version", b"schema_revised", 1)
+    raw = _render([observation]).replace(
+        b"schema_version", b"schema_revised", 1
+    )
     native_next = next
 
     def forged_next(reader: Iterator[list[str]], default: None) -> list[str]:
@@ -2025,6 +2116,7 @@ def test_raw_error_rebinding_preserves_native_failure_boundary(
     with monkeypatch.context() as patched:
         patched.setattr(raw_samples, "RawSampleError", replacement)
         if failure == "parser":
+
             def inject_native(*_args: object, **_kwargs: object) -> None:
                 raise native_error("native injected parser failure")
 
@@ -2069,13 +2161,21 @@ def test_raw_csv_native_catch_aliases_preserve_typed_failure(
     """Native decoder, parser and digest faults cannot escape typed admission."""
     with monkeypatch.context() as patched:
         if stage == "utf8":
-            patched.setattr(raw_samples, "UnicodeError", replacement, raising=False)
+            patched.setattr(
+                raw_samples, "UnicodeError", replacement, raising=False
+            )
         else:
-            patched.setattr(raw_samples, "Exception", replacement, raising=False)
+            patched.setattr(
+                raw_samples, "Exception", replacement, raising=False
+            )
+
         def fail(*_args: object, **_kwargs: object) -> None:
             raise OSError("provider fault")
+
         if stage == "preflight":
-            patched.setattr(raw_samples.csv_admission, "within_column_limit", fail)
+            patched.setattr(
+                raw_samples.csv_admission, "within_column_limit", fail
+            )
         elif stage == "source-preflight":
             patched.setattr(raw_samples, "_SOURCE_COLUMN_LIMIT", fail)
         elif stage == "csv-reader":
@@ -2105,6 +2205,7 @@ def test_raw_csv_valid_source_ignores_native_catch_aliases(
     with monkeypatch.context() as patched:
         patched.setattr(raw_samples, "Exception", replacement, raising=False)
         patched.setattr(raw_samples, "UnicodeError", replacement, raising=False)
-        assert raw_samples.check_rows(source, [record], ROOT_LABEL) == sha256(
-            source
-        ).hexdigest()
+        assert (
+            raw_samples.check_rows(source, [record], ROOT_LABEL)
+            == sha256(source).hexdigest()
+        )

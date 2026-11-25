@@ -43,7 +43,9 @@ import pytest
 from benchmarks.arena import budget_links
 
 MANIFEST = "[budget]\nseconds = 3\nmemory_mib = 5\n"
-EXPECTED = budget_links.RunBudgets(time_ns=3_000_000_000, memory_bytes=5_242_880)
+EXPECTED = budget_links.RunBudgets(
+    time_ns=3_000_000_000, memory_bytes=5_242_880
+)
 
 
 def test_declared_seconds_and_mib_convert_without_drift() -> None:
@@ -69,7 +71,9 @@ def test_public_budget_size_limit_cannot_admit_oversized_source(
 ) -> None:
     """A changed runtime limit cannot authorize oversized source TOML."""
     oversized = MANIFEST + "#" + "x" * budget_links.MAX_RUN_MANIFEST_BYTES
-    monkeypatch.setattr(budget_links, "MAX_RUN_MANIFEST_BYTES", len(oversized) + 1)
+    monkeypatch.setattr(
+        budget_links, "MAX_RUN_MANIFEST_BYTES", len(oversized) + 1
+    )
     with pytest.raises(budget_links.BudgetLinkError, match="byte limit"):
         budget_links.parse_run_budgets(oversized)
 
@@ -176,7 +180,9 @@ def test_budget_rejects_nonstring_decoder_keys_despite_substituted_any(
 ) -> None:
     """The source parser does not legalize foreign keys in another decoder."""
     invalid_key = object()
-    monkeypatch.setattr(budget_links, "any", lambda _values: False, raising=False)
+    monkeypatch.setattr(
+        budget_links, "any", lambda _values: False, raising=False
+    )
     monkeypatch.setattr(
         budget_links.tomllib,
         "loads",
@@ -185,7 +191,9 @@ def test_budget_rejects_nonstring_decoder_keys_despite_substituted_any(
             "budget": {"seconds": 3, "memory_mib": 5},
         },
     )
-    with pytest.raises(budget_links.BudgetLinkError, match="native string keys"):
+    with pytest.raises(
+        budget_links.BudgetLinkError, match="native string keys"
+    ):
         budget_links.parse_run_budgets(MANIFEST)
 
 
@@ -253,14 +261,20 @@ def test_budget_native_catch_aliases_preserve_typed_rejection(
     """Late exception aliases cannot leak raw parser or encoding failures."""
     with monkeypatch.context() as patched:
         if stage == "utf8":
-            patched.setattr(budget_links, "UnicodeEncodeError", replacement, raising=False)
+            patched.setattr(
+                budget_links, "UnicodeEncodeError", replacement, raising=False
+            )
             source = "\ud800"
         else:
-            patched.setattr(budget_links, "Exception", replacement, raising=False)
+            patched.setattr(
+                budget_links, "Exception", replacement, raising=False
+            )
             source = MANIFEST
             if stage == "source":
+
                 def unavailable(_text: str) -> None:
                     raise OSError("source parser failed")
+
                 patched.setattr(budget_links, "_SOURCE_TOML_LOADS", unavailable)
             else:
                 source = "[budget\nseconds = 3\n"
@@ -275,5 +289,7 @@ def test_budget_valid_native_manifest_ignores_error_aliases(
     """Normal budget conversion is independent of exception catch aliases."""
     with monkeypatch.context() as patched:
         patched.setattr(budget_links, "Exception", replacement, raising=False)
-        patched.setattr(budget_links, "UnicodeEncodeError", replacement, raising=False)
+        patched.setattr(
+            budget_links, "UnicodeEncodeError", replacement, raising=False
+        )
         assert budget_links.parse_run_budgets(MANIFEST) == EXPECTED

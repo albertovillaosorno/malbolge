@@ -111,7 +111,9 @@ def test_seeded_csv_writer_preserves_quoted_delimiter_counts() -> None:
     for _ in range(300):
         count = random.randint(1, 12)
         fields = [
-            "".join(random.choice(alphabet) for _ in range(random.randint(0, 25)))
+            "".join(
+                random.choice(alphabet) for _ in range(random.randint(0, 25))
+            )
             for _ in range(count)
         ]
         buffer = StringIO(newline="")
@@ -122,7 +124,9 @@ def test_seeded_csv_writer_preserves_quoted_delimiter_counts() -> None:
             assert not csv_admission.within_column_limit(text, count - 1)
 
 
-def test_short_valid_csv_differential_oracle_matches_exact_field_counts() -> None:
+def test_short_valid_csv_differential_oracle_matches_exact_field_counts() -> (
+    None
+):
     """Independent parser agrees on every short valid quote/delimiter shape.
 
     This tests the preflight's field-count decision, not CSV authenticity or
@@ -135,7 +139,9 @@ def test_short_valid_csv_differential_oracle_matches_exact_field_counts() -> Non
             try:
                 counts = [
                     len(row)
-                    for row in csv.reader(StringIO(text, newline=""), strict=True)
+                    for row in csv.reader(
+                        StringIO(text, newline=""), strict=True
+                    )
                 ]
             except csv.Error:
                 # The downstream parser rejects malformed records. The
@@ -143,7 +149,9 @@ def test_short_valid_csv_differential_oracle_matches_exact_field_counts() -> Non
                 continue
             for maximum in (1, 2, 3):
                 expected = all(count <= maximum for count in counts)
-                assert csv_admission.within_column_limit(text, maximum) is expected
+                assert (
+                    csv_admission.within_column_limit(text, maximum) is expected
+                )
 
 
 @pytest.mark.parametrize(
@@ -249,7 +257,9 @@ def test_csv_column_preflight_preserves_native_types_under_public_replacement(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Replacing the exported type name cannot reject valid CSV input."""
-    monkeypatch.setattr(csv_admission, "type", lambda _value: object, raising=False)
+    monkeypatch.setattr(
+        csv_admission, "type", lambda _value: object, raising=False
+    )
     assert csv_admission.within_column_limit('"a,b",c\n', 2)
 
 

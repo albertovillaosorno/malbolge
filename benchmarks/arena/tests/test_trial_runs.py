@@ -70,7 +70,9 @@ def test_mutable_analyzer_policy_cannot_admit_noncanonical_run_digest(
         if policy == "length":
             patch.setattr(analyze, "SHA256_HEX_LENGTH", len(digest))
         else:
-            patch.setattr(analyze, "SHA256_ALPHABET", frozenset("0123456789abcdefG"))
+            patch.setattr(
+                analyze, "SHA256_ALPHABET", frozenset("0123456789abcdefG")
+            )
         with pytest.raises(trial_runs.TrialRunError, match="lowercase SHA-256"):
             _ = trial_runs.parse_trial_run(_manifest(digest))
 
@@ -88,7 +90,9 @@ def test_public_trial_schema_policy_cannot_admit_foreign_source(
     elif policy == "fields":
         source += "extra = 1\n"
         monkeypatch.setattr(
-            trial_runs, "EXTENSION_FIELDS", trial_runs.EXTENSION_FIELDS | {"extra"}
+            trial_runs,
+            "EXTENSION_FIELDS",
+            trial_runs.EXTENSION_FIELDS | {"extra"},
         )
     else:
         source = source.replace("schema_version = 1", "schema_version = 2", 1)
@@ -101,8 +105,12 @@ def test_public_trial_size_limit_cannot_admit_oversized_source(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An oversized manifest must fail regardless of runtime limit changes."""
-    oversized = _manifest("a" * 64) + "#" + "x" * trial_runs.MAX_RUN_MANIFEST_BYTES
-    monkeypatch.setattr(trial_runs, "MAX_RUN_MANIFEST_BYTES", len(oversized) + 1)
+    oversized = (
+        _manifest("a" * 64) + "#" + "x" * trial_runs.MAX_RUN_MANIFEST_BYTES
+    )
+    monkeypatch.setattr(
+        trial_runs, "MAX_RUN_MANIFEST_BYTES", len(oversized) + 1
+    )
     with pytest.raises(trial_runs.TrialRunError, match="byte limit"):
         trial_runs.parse_trial_run(oversized)
 
@@ -115,7 +123,9 @@ def test_source_run_identity_ignores_substituted_result_constructor(
     original = trial_runs.TrialRun
     expected = original(trial=7, raw_sha256="a" * 64)
 
-    def forged_constructor(*, trial: int, raw_sha256: str) -> trial_runs.TrialRun:
+    def forged_constructor(
+        *, trial: int, raw_sha256: str
+    ) -> trial_runs.TrialRun:
         return original(
             trial=trial + int(forged_field == "trial"),
             raw_sha256="b" * 64 if forged_field == "raw_sha256" else raw_sha256,
@@ -130,7 +140,9 @@ def test_trial_source_limit_rejects_substituted_text_admission(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A replaced local size preflight cannot admit oversized source TOML."""
-    oversized = _manifest("a" * 64) + "#" + "x" * trial_runs.MAX_RUN_MANIFEST_BYTES
+    oversized = (
+        _manifest("a" * 64) + "#" + "x" * trial_runs.MAX_RUN_MANIFEST_BYTES
+    )
     monkeypatch.setattr(trial_runs, "_admit_text", lambda _text: None)
     with pytest.raises(trial_runs.TrialRunError, match="byte limit"):
         trial_runs.parse_trial_run(oversized)
@@ -140,7 +152,9 @@ def test_trial_source_limit_rejects_suppressed_error_hook(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An overridden error hook cannot silently ignore an oversized manifest."""
-    oversized = _manifest("a" * 64) + "#" + "x" * trial_runs.MAX_RUN_MANIFEST_BYTES
+    oversized = (
+        _manifest("a" * 64) + "#" + "x" * trial_runs.MAX_RUN_MANIFEST_BYTES
+    )
     monkeypatch.setattr(trial_runs, "_fail", lambda _message: None)
     with pytest.raises(trial_runs.TrialRunError, match="byte limit"):
         trial_runs.parse_trial_run(oversized)
@@ -167,7 +181,9 @@ def test_trial_limit_rejects_substituted_length_provider(
     monkeypatch.setattr(
         trial_runs,
         "len",
-        lambda value: 0 if original_len(value) > ceiling else original_len(value),
+        lambda value: (
+            0 if original_len(value) > ceiling else original_len(value)
+        ),
         raising=False,
     )
     with pytest.raises(trial_runs.TrialRunError, match="byte limit"):
@@ -258,9 +274,9 @@ def test_trial_source_bound_native_shape_providers(
         pytest.fail(f"public {provider} called instead of source native")
 
     monkeypatch.setattr(trial_runs, provider, forged_operation, raising=False)
-    assert trial_runs.parse_trial_run(_manifest("a" * 64)) == trial_runs.TrialRun(
-        trial=7, raw_sha256="a" * 64
-    )
+    assert trial_runs.parse_trial_run(
+        _manifest("a" * 64)
+    ) == trial_runs.TrialRun(trial=7, raw_sha256="a" * 64)
 
 
 @pytest.mark.parametrize(
@@ -314,14 +330,18 @@ def test_trial_run_native_catch_aliases_preserve_typed_rejection(
     """Late exception aliases cannot leak raw trial parser failures."""
     with monkeypatch.context() as patched:
         if stage == "utf8":
-            patched.setattr(trial_runs, "UnicodeEncodeError", replacement, raising=False)
+            patched.setattr(
+                trial_runs, "UnicodeEncodeError", replacement, raising=False
+            )
             source = "\ud800"
         else:
             patched.setattr(trial_runs, "Exception", replacement, raising=False)
             source = _manifest("a" * 64)
             if stage == "source":
+
                 def unavailable(_text: str) -> None:
                     raise OSError("source parser failed")
+
                 patched.setattr(trial_runs, "_SOURCE_TOML_LOADS", unavailable)
             else:
                 source = "[arena_trial\nschema_version = 1\n"
@@ -336,7 +356,9 @@ def test_trial_run_valid_manifest_ignores_error_aliases(
     """Normal trial identity stays admitted after exception rebinding."""
     with monkeypatch.context() as patched:
         patched.setattr(trial_runs, "Exception", replacement, raising=False)
-        patched.setattr(trial_runs, "UnicodeEncodeError", replacement, raising=False)
-        assert trial_runs.parse_trial_run(_manifest("a" * 64)) == trial_runs.TrialRun(
-            trial=7, raw_sha256="a" * 64
+        patched.setattr(
+            trial_runs, "UnicodeEncodeError", replacement, raising=False
         )
+        assert trial_runs.parse_trial_run(
+            _manifest("a" * 64)
+        ) == trial_runs.TrialRun(trial=7, raw_sha256="a" * 64)

@@ -327,7 +327,8 @@ class _HostileVersion:
     ],
 )
 def test_direct_bundle_rejects_foreign_numeric_identity_before_generation(
-    field: str, invalid: object,
+    field: str,
+    invalid: object,
 ) -> None:
     """Only exact JSON integers can reach the generator's identity checks."""
     case, files = _direct_bundle()
@@ -361,7 +362,9 @@ def test_direct_bundle_rejects_non_native_mapping_keys_before_comparison(
     else:
         files[_HostileKey("oracle.bin")] = files.pop("oracle.bin")
         diagnostic = "bundle"
-    with pytest.raises(challenge_bundles.ChallengeBundleError, match=diagnostic):
+    with pytest.raises(
+        challenge_bundles.ChallengeBundleError, match=diagnostic
+    ):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
 
@@ -424,7 +427,9 @@ def test_replay_rejects_rebound_native_result_type(
     case["workload_sha256"] = sha256(fake_source).hexdigest()
 
     class ForgedResult:
-        def __init__(self, *, source: bytes, oracle: bytes, manifest: bytes) -> None:
+        def __init__(
+            self, *, source: bytes, oracle: bytes, manifest: bytes
+        ) -> None:
             del source
             self.source = fake_source
             self.oracle = oracle
@@ -473,9 +478,7 @@ def test_direct_bundle_rejects_untrusted_source_hash_receipt(
             return receipt
 
     monkeypatch.setattr(challenge_bundles, "sha256", lambda _source: Digest())
-    with pytest.raises(
-        challenge_bundles.ChallengeBundleError, match="SHA-256"
-    ):
+    with pytest.raises(challenge_bundles.ChallengeBundleError, match="SHA-256"):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
 
@@ -492,7 +495,9 @@ def test_bundle_replay_rejects_fabricated_equal_source_hash_receipt(
         def hexdigest(self) -> str:
             return false_digest
 
-    monkeypatch.setattr(challenge_bundles, "sha256", lambda _source: ForgedHash())
+    monkeypatch.setattr(
+        challenge_bundles, "sha256", lambda _source: ForgedHash()
+    )
     with pytest.raises(challenge_bundles.ChallengeBundleError, match="SHA-256"):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
@@ -522,7 +527,8 @@ def test_bundle_replay_rejects_jointly_substituted_sha256_providers(
         SimpleNamespace(sha256=forged_hash, new=challenge_bundles.hashlib.new),
     )
     with pytest.raises(
-        challenge_bundles.ChallengeBundleError, match="source SHA-256 receipt differs"
+        challenge_bundles.ChallengeBundleError,
+        match="source SHA-256 receipt differs",
     ):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
@@ -555,7 +561,8 @@ def test_bundle_replay_rejects_jointly_forged_hash_constructors(
         SimpleNamespace(sha256=forged_sha256, new=forged_named_hash),
     )
     with pytest.raises(
-        challenge_bundles.ChallengeBundleError, match="source SHA-256 receipt differs"
+        challenge_bundles.ChallengeBundleError,
+        match="source SHA-256 receipt differs",
     ):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
@@ -931,7 +938,9 @@ def test_challenge_bundle_rechecks_mutation_after_report_assembly(
         return report
 
     monkeypatch.setattr(evidence, "_report_links", mutate_after_report)
-    with pytest.raises(evidence.EvidenceError, match="challenge bundle changed"):
+    with pytest.raises(
+        evidence.EvidenceError, match="challenge bundle changed"
+    ):
         evidence.validate_links(
             admitted,
             tmp_path,
@@ -959,8 +968,12 @@ def test_challenge_bundle_rechecks_during_host_c_replay(
         _ = path.write_bytes(previous[:-1] + bytes([previous[-1] ^ 1]))
         return {}
 
-    monkeypatch.setattr(evidence, "_replay_host_c_challenges", mutate_during_replay)
-    with pytest.raises(evidence.EvidenceError, match="challenge bundle changed"):
+    monkeypatch.setattr(
+        evidence, "_replay_host_c_challenges", mutate_during_replay
+    )
+    with pytest.raises(
+        evidence.EvidenceError, match="challenge bundle changed"
+    ):
         evidence.validate_links(
             admitted,
             tmp_path,
@@ -1212,7 +1225,12 @@ def test_full_evidence_pipeline_rejects_oracle_or_raw_drift(
 @pytest.mark.parametrize(
     ("policy", "substitute", "field", "value"),
     [
-        ("CASE_FIELDS", challenge_bundles.CASE_FIELDS | {"invented"}, "invented", 1),
+        (
+            "CASE_FIELDS",
+            challenge_bundles.CASE_FIELDS | {"invented"},
+            "invented",
+            1,
+        ),
         ("MAX_BUNDLE_NODES", 4097, "difficulty", 4097),
         ("MAX_BUNDLE_VERSION_BITS", 65, "version", 1 << 64),
         ("SHA256_HEX_LENGTH", 3, "workload_sha256", "abc"),
@@ -1223,7 +1241,13 @@ def test_full_evidence_pipeline_rejects_oracle_or_raw_drift(
             "g" * 64,
         ),
     ],
-    ids=["case-fields", "node-limit", "version-bits", "digest-length", "hex-alphabet"],
+    ids=[
+        "case-fields",
+        "node-limit",
+        "version-bits",
+        "digest-length",
+        "hex-alphabet",
+    ],
 )
 def test_challenge_case_source_policy_cannot_be_rebound(
     monkeypatch: pytest.MonkeyPatch,
@@ -1236,7 +1260,9 @@ def test_challenge_case_source_policy_cannot_be_rebound(
     case, _files = _direct_bundle()
     case[field] = value
     monkeypatch.setattr(challenge_bundles, policy, substitute)
-    with pytest.raises(challenge_bundles.ChallengeBundleError, match="challenge"):
+    with pytest.raises(
+        challenge_bundles.ChallengeBundleError, match="challenge"
+    ):
         challenge_bundles._bounded_case(case)
 
 
@@ -1306,7 +1332,10 @@ def test_challenge_replay_keeps_native_policy_after_public_limits_lowered(
         ("BUNDLE_FILES", ("not-a-source.txt",)),
     ):
         monkeypatch.setattr(challenge_bundles, policy, substitute)
-    assert challenge_bundles.verify_bundle(case, PROFILE, files) == case["workload_sha256"]
+    assert (
+        challenge_bundles.verify_bundle(case, PROFILE, files)
+        == case["workload_sha256"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -1334,7 +1363,9 @@ def test_bundle_replay_rejects_input_mutation_during_hashing(
         return native_sha256(source)
 
     monkeypatch.setattr(challenge_bundles, "sha256", mutate_on_hash)
-    with pytest.raises(challenge_bundles.ChallengeBundleError, match="input.*changed"):
+    with pytest.raises(
+        challenge_bundles.ChallengeBundleError, match="input.*changed"
+    ):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
 
@@ -1359,7 +1390,9 @@ def test_late_non_native_bundle_mutation_cannot_run_equality_hooks(
         return native_sha256(source)
 
     monkeypatch.setattr(challenge_bundles, "sha256", mutate_on_hash)
-    with pytest.raises(challenge_bundles.ChallengeBundleError, match="challenge"):
+    with pytest.raises(
+        challenge_bundles.ChallengeBundleError, match="challenge"
+    ):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
 
@@ -1389,7 +1422,9 @@ def test_mutable_generator_error_alias_cannot_change_replay_failure_type(
         if failure == "canonical"
         else "challenge canonical regeneration dependency failed"
     )
-    with pytest.raises(challenge_bundles.ChallengeBundleError, match=message) as caught:
+    with pytest.raises(
+        challenge_bundles.ChallengeBundleError, match=message
+    ) as caught:
         challenge_bundles.verify_bundle(case, PROFILE, files)
     assert caught.value.__cause__ is cause
 
@@ -1415,7 +1450,9 @@ def test_replay_rejects_set_substitution_that_hides_extra_source_entries(
             return allowed
         return native_set(cast("Iterable[object]", value))
 
-    monkeypatch.setattr(challenge_bundles, "set", hide_foreign_key, raising=False)
+    monkeypatch.setattr(
+        challenge_bundles, "set", hide_foreign_key, raising=False
+    )
     with pytest.raises(challenge_bundles.ChallengeBundleError):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
@@ -1443,7 +1480,9 @@ def test_replay_rejects_any_substitution_that_hides_payload_drift(
     case, files = _direct_bundle()
     files["oracle.bin"] = b"\x00\x00\x00\x00"
     assert files["oracle.bin"] != _generated().oracle
-    monkeypatch.setattr(challenge_bundles, "any", lambda _entries: False, raising=False)
+    monkeypatch.setattr(
+        challenge_bundles, "any", lambda _entries: False, raising=False
+    )
     with pytest.raises(challenge_bundles.ChallengeBundleError, match="bundle"):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
@@ -1465,7 +1504,9 @@ def test_challenge_bounds_reject_length_substitution(
     native_len = len
 
     def forged_length(value: object) -> int:
-        return expected if value is changed else native_len(cast("Sized", value))
+        return (
+            expected if value is changed else native_len(cast("Sized", value))
+        )
 
     monkeypatch.setattr(challenge_bundles, "len", forged_length, raising=False)
     with pytest.raises(challenge_bundles.ChallengeBundleError):
@@ -1493,8 +1534,11 @@ def test_challenge_bundle_native_map_type_ignores_forged_type_provider(
     monkeypatch.setattr(
         challenge_bundles,
         "type",
-        lambda value: dict if isinstance(value, _SourceTypeForgedMapping)
-        else native_type(value),
+        lambda value: (
+            dict
+            if isinstance(value, _SourceTypeForgedMapping)
+            else native_type(value)
+        ),
         raising=False,
     )
     case_kind = "case"
@@ -1519,8 +1563,9 @@ def test_valid_bundle_ignores_invalid_late_type_hint(
         lambda value: type(None) if value is None else object,
         raising=False,
     )
-    assert challenge_bundles.verify_bundle(case, PROFILE, files) == (
-        case["workload_sha256"]
+    assert (
+        challenge_bundles.verify_bundle(case, PROFILE, files)
+        == (case["workload_sha256"])
     )
 
 
@@ -1570,8 +1615,9 @@ def test_challenge_valid_native_case_ignores_constructor_rebinding(
     """A late constructor identity cannot falsely invalidate native bytes."""
     case, files = _direct_bundle()
     monkeypatch.setattr(challenge_bundles, provider, replacement, raising=False)
-    assert challenge_bundles.verify_bundle(case, PROFILE, files) == (
-        case["workload_sha256"]
+    assert (
+        challenge_bundles.verify_bundle(case, PROFILE, files)
+        == (case["workload_sha256"])
     )
 
 
@@ -1636,6 +1682,7 @@ def test_challenge_bundle_error_alias_keeps_valid_source_replay(
     case, files = _direct_bundle()
     with monkeypatch.context() as patched:
         patched.setattr(challenge_bundles, "ChallengeBundleError", replacement)
-        assert challenge_bundles.verify_bundle(case, PROFILE, files) == (
-            case["workload_sha256"]
+        assert (
+            challenge_bundles.verify_bundle(case, PROFILE, files)
+            == (case["workload_sha256"])
         )

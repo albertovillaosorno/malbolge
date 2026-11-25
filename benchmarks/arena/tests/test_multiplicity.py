@@ -76,13 +76,16 @@ def test_known_holm_examples_preserve_input_order_and_exact_fractions(
     assert multiplicity.holm_adjusted(raw) == adjusted
 
 
-def test_holm_monotonicity_and_uncorrected_lower_bound_for_small_families() -> None:
+def test_holm_monotonicity_and_uncorrected_lower_bound_for_small_families() -> (
+    None
+):
     """Small exact fractions never become smaller after correction."""
     candidates = [Fraction(0), Fraction(1, 10), Fraction(1, 2), Fraction(1)]
     for sample in product(candidates, repeat=4):
         adjusted = multiplicity.holm_adjusted(list(sample))
         assert all(
-            left <= right <= 1 for left, right in zip(sample, adjusted, strict=True)
+            left <= right <= 1
+            for left, right in zip(sample, adjusted, strict=True)
         )
         ordered = sorted(zip(sample, adjusted, strict=True), key=itemgetter(0))
         assert all(
@@ -201,9 +204,13 @@ def test_holm_rejects_invalid_inputs_after_any_substitution(
     monkeypatch: pytest.MonkeyPatch, invalid: object
 ) -> None:
     """A false validation receipt cannot make invalid p-values admissible."""
-    monkeypatch.setattr(multiplicity, "any", lambda _values: False, raising=False)
+    monkeypatch.setattr(
+        multiplicity, "any", lambda _values: False, raising=False
+    )
     with pytest.raises(ValueError, match="exact rational probabilities"):
-        multiplicity.holm_adjusted(cast("list[Fraction]", [Fraction(1, 4), invalid]))
+        multiplicity.holm_adjusted(
+            cast("list[Fraction]", [Fraction(1, 4), invalid])
+        )
 
 
 def test_holm_preserves_valid_inputs_after_any_substitution(
@@ -212,7 +219,9 @@ def test_holm_preserves_valid_inputs_after_any_substitution(
     """A true validation receipt cannot reject a native valid family."""
     raw = [Fraction(1, 10), Fraction(1, 5)]
     expected = multiplicity.holm_adjusted(raw)
-    monkeypatch.setattr(multiplicity, "any", lambda _values: True, raising=False)
+    monkeypatch.setattr(
+        multiplicity, "any", lambda _values: True, raising=False
+    )
     assert multiplicity.holm_adjusted(raw) == expected
 
 
@@ -237,7 +246,9 @@ def test_holm_rejects_forged_native_list_shape(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A mutable type alias cannot certify a non-list family as source native."""
-    family = cast("list[Fraction]", cast("object", (Fraction(1, 4), Fraction(1, 2))))
+    family = cast(
+        "list[Fraction]", cast("object", (Fraction(1, 4), Fraction(1, 2)))
+    )
     native_type = type
     monkeypatch.setattr(
         multiplicity,
@@ -283,7 +294,9 @@ def test_holm_native_rejection_survives_public_error_rebinding(
     original_error = ValueError
     with monkeypatch.context() as patched:
         patched.setattr(multiplicity, "ValueError", replacement, raising=False)
-        with pytest.raises(original_error, match="exact rational probabilities"):
+        with pytest.raises(
+            original_error, match="exact rational probabilities"
+        ):
             multiplicity.holm_adjusted(cast("list[Fraction]", invalid))
 
 

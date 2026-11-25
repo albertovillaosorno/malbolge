@@ -141,7 +141,9 @@ def test_maximum_discordance_preserves_exact_asymmetric_tails(
     assert observed is not None
     assert observed["discordant_pairs"] == size
     assert Fraction(*observed["p_two_sided"]) == _reference(minority, majority)
-    assert paired_exact_tests.two_sided_sign_test(majority, minority) == observed
+    assert (
+        paired_exact_tests.two_sided_sign_test(majority, minority) == observed
+    )
 
 
 def test_bounded_discordant_pairs_keep_large_exact_probabilities() -> None:
@@ -180,7 +182,9 @@ def test_paired_sign_test_ignores_substituted_inference_providers(
     assert expected is not None
     with monkeypatch.context() as patched:
         if provider == "fraction":
-            patched.setattr(paired_exact_tests, "Fraction", lambda *args: Fraction(0))
+            patched.setattr(
+                paired_exact_tests, "Fraction", lambda *args: Fraction(0)
+            )
         else:
             patched.setattr(
                 paired_exact_tests,
@@ -206,7 +210,9 @@ def test_paired_sign_test_does_not_trust_injected_minimum_provider(
     """A foreign minimum provider cannot narrow or inflate the exact p-value."""
     expected = paired_exact_tests.two_sided_sign_test(6, 0)
     assert expected is not None
-    monkeypatch.setattr(paired_exact_tests, "min", lambda *_args: forged, raising=False)
+    monkeypatch.setattr(
+        paired_exact_tests, "min", lambda *_args: forged, raising=False
+    )
     assert paired_exact_tests.two_sided_sign_test(6, 0) == expected
 
 
@@ -228,8 +234,14 @@ def test_sign_test_retains_native_binomial_range(
         message = "replaced range must not execute"
         raise AssertionError(message)
 
-    providers = {"empty": empty_range, "extra": extra_range, "fault": failed_range}
-    monkeypatch.setattr(paired_exact_tests, "range", providers[forged], raising=False)
+    providers = {
+        "empty": empty_range,
+        "extra": extra_range,
+        "fault": failed_range,
+    }
+    monkeypatch.setattr(
+        paired_exact_tests, "range", providers[forged], raising=False
+    )
     assert paired_exact_tests.two_sided_sign_test(6, 0) == expected
 
 

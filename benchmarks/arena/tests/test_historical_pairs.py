@@ -79,7 +79,9 @@ def test_historical_report_rejects_substituted_json_timing(
 ) -> None:
     """Admitted original historical timing cannot be replaced in JSON."""
     baseline = _result(REUSE)
-    assert baseline["study_id"] == "classic-verified-block-reuse-linux-2026-09-04"
+    assert (
+        baseline["study_id"] == "classic-verified-block-reuse-linux-2026-09-04"
+    )
     native_encoder = json.JSONEncoder()
     native_dumps = json.dumps
 
@@ -165,7 +167,8 @@ def test_historical_report_contains_json_writer_failure(
 
 @pytest.mark.parametrize("method", ["encode", "iterencode"])
 def test_historical_report_rejects_joint_encoder_method_swap(
-    monkeypatch: pytest.MonkeyPatch, method: str,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
 ) -> None:
     """Shared late-bound JSONEncoder methods cannot forge report contents."""
     document = {"schema_version": 1, "observations": [{"elapsed_ns": 7}]}
@@ -197,7 +200,8 @@ def test_historical_report_rejects_joint_encoder_method_swap(
     ["encode_basestring_ascii", "c_make_encoder", "_make_iterencode"],
 )
 def test_historical_report_rejects_shared_json_factory_swap(
-    monkeypatch: pytest.MonkeyPatch, provider: str,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
 ) -> None:
     """Mutable module-global encoder helpers cannot certify source JSON."""
     document = {"observations": [{"elapsed_ns": 7}]}
@@ -279,7 +283,8 @@ def test_historical_source_rejects_non_native_reader_receipts(
         lambda *_args, **_kwargs: cast("bytes", invalid),
     )
     with pytest.raises(
-        historical_pairs.HistoricalEvidenceError, match="exact nonempty bounded bytes"
+        historical_pairs.HistoricalEvidenceError,
+        match="exact nonempty bounded bytes",
     ):
         historical_pairs._source(REPO, BASE + PREFIX + "/raw.csv")
 
@@ -290,7 +295,9 @@ def test_historical_source_rejects_bytes_subclass_before_decode(
     """A bytes subclass must not manufacture decoded historical evidence."""
 
     class ForeignBytes(bytes):
-        def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        def decode(
+            self, encoding: str = "utf-8", errors: str = "strict"
+        ) -> str:
             del encoding, errors
             pytest.fail("foreign historical source decode executed")
 
@@ -300,7 +307,8 @@ def test_historical_source_rejects_bytes_subclass_before_decode(
         lambda *_args, **_kwargs: ForeignBytes(b"false evidence"),
     )
     with pytest.raises(
-        historical_pairs.HistoricalEvidenceError, match="exact nonempty bounded bytes"
+        historical_pairs.HistoricalEvidenceError,
+        match="exact nonempty bounded bytes",
     ):
         historical_pairs._source(REPO, BASE + PREFIX + "/raw.csv")
 
@@ -321,20 +329,24 @@ def test_historical_source_rejects_oversized_reader_receipt_before_hash(
 
     monkeypatch.setattr(historical_pairs, "sha256", forbidden_hash)
     with pytest.raises(
-        historical_pairs.HistoricalEvidenceError, match="exact nonempty bounded bytes"
+        historical_pairs.HistoricalEvidenceError,
+        match="exact nonempty bounded bytes",
     ):
         historical_pairs._source(REPO, BASE + PREFIX + "/raw.csv")
 
 
 @pytest.mark.parametrize(
-    "receipt", [1, "true", object(), [1]],
+    "receipt",
+    [1, "true", object(), [1]],
     ids=["integer", "text", "object", "list"],
 )
 def test_historical_assertion_rejects_non_boolean_truthy_receipts(
     receipt: object,
 ) -> None:
     """A malformed dependency comparison must not claim an admitted match."""
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="native check"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="native check"
+    ):
         historical_pairs._require(receipt, "native check")
 
 
@@ -345,18 +357,24 @@ def test_historical_assertion_does_not_invoke_foreign_truthiness() -> None:
         def __bool__(self) -> bool:
             pytest.fail("foreign historical comparison truthiness executed")
 
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="native check"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="native check"
+    ):
         historical_pairs._require(HostileTruth(), "native check")
 
 
 def test_historical_assertion_preserves_native_truth_values() -> None:
     """Canonical true accepts and canonical false rejects source evidence."""
     historical_pairs._require(True, "native check")
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="native check"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="native check"
+    ):
         historical_pairs._require(False, "native check")
 
 
-def test_historical_quality_digest_rejects_foreign_string_before_hooks() -> None:
+def test_historical_quality_digest_rejects_foreign_string_before_hooks() -> (
+    None
+):
     """Source-reported digest validation cannot invoke subclass iterators."""
 
     class ForgedDigest(str):
@@ -369,7 +387,9 @@ def test_historical_quality_digest_rejects_foreign_string_before_hooks() -> None
     with pytest.raises(
         historical_pairs.HistoricalEvidenceError, match="not SHA-256"
     ):
-        historical_pairs._quality_digest({"quality_map_sha256": ForgedDigest("0" * 64)})
+        historical_pairs._quality_digest({
+            "quality_map_sha256": ForgedDigest("0" * 64)
+        })
 
 
 def test_historical_quality_digest_accepts_native_lowercase_sha256() -> None:
@@ -393,7 +413,6 @@ def test_historical_source_preserves_native_bounded_bytes(
     )
 
 
-
 class _ForgedHistoricalDigest(str):
     """An injected hash receipt must not get to inspect its own text."""
 
@@ -406,14 +425,24 @@ class _ForgedHistoricalDigest(str):
 
 @pytest.mark.parametrize(
     "receipt",
-    [None, 1, False, "a" * 63, "G" * 64, "F" * 64, _ForgedHistoricalDigest("a" * 64)],
+    [
+        None,
+        1,
+        False,
+        "a" * 63,
+        "G" * 64,
+        "F" * 64,
+        _ForgedHistoricalDigest("a" * 64),
+    ],
 )
 def test_historical_source_rejects_untrusted_hash_receipts(
     monkeypatch: pytest.MonkeyPatch, receipt: object
 ) -> None:
     """Reported source fingerprints must be exact native lowercase SHA-256."""
     monkeypatch.setattr(
-        historical_pairs.evidence, "read_bounded_regular", lambda *_args, **_kw: b"source"
+        historical_pairs.evidence,
+        "read_bounded_regular",
+        lambda *_args, **_kw: b"source",
     )
 
     class HashReceipt:
@@ -421,7 +450,9 @@ def test_historical_source_rejects_untrusted_hash_receipts(
             return receipt
 
     monkeypatch.setattr(historical_pairs, "sha256", lambda *_: HashReceipt())
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="SHA-256"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="SHA-256"
+    ):
         historical_pairs._source(REPO, BASE + PREFIX + "/raw.csv")
 
 
@@ -430,7 +461,9 @@ def test_historical_source_rejects_plausible_but_wrong_hash_receipt(
 ) -> None:
     """A canonical-looking digest cannot describe unrelated source bytes."""
     monkeypatch.setattr(
-        historical_pairs.evidence, "read_bounded_regular", lambda *_args, **_kw: b"source"
+        historical_pairs.evidence,
+        "read_bounded_regular",
+        lambda *_args, **_kw: b"source",
     )
 
     class WrongHash:
@@ -438,7 +471,9 @@ def test_historical_source_rejects_plausible_but_wrong_hash_receipt(
             return "a" * 64
 
     monkeypatch.setattr(historical_pairs, "sha256", lambda *_: WrongHash())
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="SHA-256"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="SHA-256"
+    ):
         historical_pairs._source(REPO, BASE + PREFIX + "/raw.csv")
 
 
@@ -465,7 +500,9 @@ def test_historical_source_rejects_jointly_forged_hash_constructors(
         "hashlib",
         SimpleNamespace(new=lambda _name, _raw: ForgedHash()),
     )
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="SHA-256"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="SHA-256"
+    ):
         historical_pairs._source(REPO, BASE + PREFIX + "/raw.csv")
 
 
@@ -475,12 +512,16 @@ def test_historical_source_types_untrusted_hash_dependency_fault(
 ) -> None:
     """An unexpected ordinary hash failure stays typed without its formatter."""
     monkeypatch.setattr(
-        historical_pairs.evidence, "read_bounded_regular", lambda *_args, **_kw: b"source"
+        historical_pairs.evidence,
+        "read_bounded_regular",
+        lambda *_args, **_kw: b"source",
     )
 
     class ForeignHashFault(RuntimeError):
         def __str__(self) -> str:
-            raise AssertionError("foreign historical hash exception formatter executed")
+            raise AssertionError(
+                "foreign historical hash exception formatter executed"
+            )
 
     fault = ForeignHashFault("host failed")
 
@@ -494,7 +535,9 @@ def test_historical_source_types_untrusted_hash_dependency_fault(
         return HashReceipt()
 
     monkeypatch.setattr(historical_pairs, "sha256", hashed)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="hash") as caught:
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="hash"
+    ) as caught:
         historical_pairs._source(REPO, BASE + PREFIX + "/raw.csv")
     assert caught.value.__cause__ is fault
 
@@ -722,7 +765,9 @@ def test_historical_csv_header_rejected_before_dict_reader(
         pytest.fail("historical parser admitted an oversized logical header")
 
     monkeypatch.setattr(historical_pairs.csv, "DictReader", forbidden_reader)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="CSV header"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="CSV header"
+    ):
         historical_pairs.build_report(tmp_path, TEMP)
 
 
@@ -732,11 +777,15 @@ def test_historical_csv_direct_text_rejects_subclass_before_hooks() -> None:
     class HostileText(str):
         def __contains__(self, other: object) -> bool:
             del other
-            raise AssertionError("foreign historical text contains hook executed")
+            raise AssertionError(
+                "foreign historical text contains hook executed"
+            )
 
         def __getitem__(self, other: object) -> str:
             del other
-            raise AssertionError("foreign historical text slicing hook executed")
+            raise AssertionError(
+                "foreign historical text slicing hook executed"
+            )
 
     with pytest.raises(
         historical_pairs.HistoricalEvidenceError, match="exact bounded text"
@@ -751,7 +800,7 @@ def test_historical_csv_direct_text_rejects_subclass_before_hooks() -> None:
 
 
 def test_historical_csv_direct_text_rejects_multibyte_overflow(
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A Unicode text can be shorter in characters than its UTF-8 byte size."""
     content = "é" * (historical_pairs.MAX_SOURCE_BYTES // 2 + 1)
@@ -760,7 +809,9 @@ def test_historical_csv_direct_text_rejects_multibyte_overflow(
     monkeypatch.setattr(
         historical_pairs.csv,
         "DictReader",
-        lambda *_args, **_kwargs: pytest.fail("oversized source reached CSV reader"),
+        lambda *_args, **_kwargs: pytest.fail(
+            "oversized source reached CSV reader"
+        ),
     )
     with pytest.raises(
         historical_pairs.HistoricalEvidenceError, match="exact bounded text"
@@ -830,7 +881,9 @@ def test_historical_csv_preflight_rejects_nonboolean_receipts_before_reader(
     assert not called
 
 
-@pytest.mark.parametrize("kind", [ValueError, TypeError, RuntimeError, IndexError])
+@pytest.mark.parametrize(
+    "kind", [ValueError, TypeError, RuntimeError, IndexError]
+)
 def test_historical_csv_preflight_types_unexpected_host_fault(
     monkeypatch: pytest.MonkeyPatch, kind: type[Exception]
 ) -> None:
@@ -849,7 +902,8 @@ def test_historical_csv_preflight_types_unexpected_host_fault(
         historical_pairs.csv_admission, "within_column_limit", failed_guard
     )
     with pytest.raises(
-        historical_pairs.HistoricalEvidenceError, match="column preflight failed"
+        historical_pairs.HistoricalEvidenceError,
+        match="column preflight failed",
     ) as caught:
         historical_pairs._csv_rows(
             "repetition,strategy_id\n0,baseline\n",
@@ -878,7 +932,9 @@ def test_excessive_historical_data_columns_reject_before_parser(
         pytest.fail("parsed an oversized historical data row")
 
     monkeypatch.setattr(historical_pairs.csv, "DictReader", forbidden_reader)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="CSV columns"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="CSV columns"
+    ):
         historical_pairs.build_report(tmp_path, TEMP)
 
 
@@ -940,7 +996,8 @@ def test_preregistered_repetitions_exceeding_admission_limit_rejected(
 
 @pytest.mark.parametrize("source", [PREFIX, REUSE])
 @pytest.mark.parametrize(
-    "filename", ["experiment.toml", "benchmark.toml", "raw.csv", "source-commit.txt"]
+    "filename",
+    ["experiment.toml", "benchmark.toml", "raw.csv", "source-commit.txt"],
 )
 def test_historical_source_changes_during_report_are_rejected(
     tmp_path: Path,
@@ -993,7 +1050,9 @@ def test_historical_parser_fault_rejects_hostile_exception_formatters(
         message = "foreign parser exception formatter executed"
         raise AssertionError(message)
 
-    hostile_type = type("HostileHistoricalFault", (error_type,), {"__str__": dangerous_str})
+    hostile_type = type(
+        "HostileHistoricalFault", (error_type,), {"__str__": dangerous_str}
+    )
     fault = hostile_type("untrusted source exception")
 
     def broken(root: Path, relative: str) -> dict[str, Any]:
@@ -1049,7 +1108,9 @@ def test_historical_raw_csv_direct_parser_fault_never_formats_foreign_error(
 
     def forbidden_str(self: Exception) -> str:
         del self
-        raise AssertionError("foreign historical CSV parser exception formatted")
+        raise AssertionError(
+            "foreign historical CSV parser exception formatted"
+        )
 
     hostile = type(
         "ForeignHistoricalCSVFault", (fault_type,), {"__str__": forbidden_str}
@@ -1128,9 +1189,13 @@ def test_historical_csv_parser_foreign_record_objects_reject_without_dispatch(
         return FakeReader()
 
     monkeypatch.setattr(historical_pairs.csv, "DictReader", substitute)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="native CSV"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="native CSV"
+    ):
         historical_pairs._csv_rows(
-            ",".join(native_fields) + "\n" + ",".join(["0"] * len(native_fields)),
+            ",".join(native_fields)
+            + "\n"
+            + ",".join(["0"] * len(native_fields)),
             registered_fields=frozenset(native_fields),
             expected_rows=1,
         )
@@ -1180,7 +1245,9 @@ def test_historical_native_parser_fault_retains_useful_diagnostic(
         raise error
 
     monkeypatch.setattr(historical_pairs, "_build_report", broken)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match=str(error)) as caught:
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match=str(error)
+    ) as caught:
         historical_pairs.build_report(tmp_path, BASE + PREFIX)
     assert caught.value.__cause__ is error
 
@@ -1294,9 +1361,7 @@ def test_historical_import_rejects_forged_string_subclass(
 
     monkeypatch.setattr(historical_pairs, "_build_report", forbid_import)
     with pytest.raises(historical_pairs.HistoricalEvidenceError, match="exact"):
-        historical_pairs.build_report(
-            tmp_path, ForgedSource(BASE + PREFIX)
-        )
+        historical_pairs.build_report(tmp_path, ForgedSource(BASE + PREFIX))
 
 
 @pytest.mark.parametrize("invalid_root", [None, "not-a-path", False])
@@ -1312,7 +1377,9 @@ def test_historical_import_rejects_nonnative_root_before_access(
         raise AssertionError(message)
 
     monkeypatch.setattr(historical_pairs, "_build_report", forbid_import)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="native Path"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="native Path"
+    ):
         historical_pairs.build_report(cast("Path", invalid_root), BASE + PREFIX)
 
 
@@ -1335,7 +1402,9 @@ def test_historical_import_rejects_redirected_root_subclass(
         raise AssertionError(message)
 
     monkeypatch.setattr(historical_pairs, "_build_report", forbid_import)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="native Path"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="native Path"
+    ):
         historical_pairs.build_report(forged, BASE + PREFIX)
 
 
@@ -1424,7 +1493,9 @@ class _BrokenReportStream:
         self.flushed = True
 
 
-@pytest.mark.parametrize("mode", ["short", "boolean", "write-error", "flush-error"])
+@pytest.mark.parametrize(
+    "mode", ["short", "boolean", "write-error", "flush-error"]
+)
 def test_historical_cli_requires_confirmed_report_output(
     mode: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -1504,7 +1575,9 @@ def test_historical_cli_rejects_hostile_error_diagnostics(
 
     class HostileClass(kind):
         def __str__(self) -> str:
-            raise AssertionError("hostile exception subclass formatter executed")
+            raise AssertionError(
+                "hostile exception subclass formatter executed"
+            )
 
     fault = (
         HostileClass("untrusted detail")
@@ -1532,7 +1605,9 @@ def test_historical_cli_keeps_exact_native_failure_text(
     """A literal local failure retains its information for operators."""
 
     def fail(*_args: object, **_kwargs: object) -> None:
-        raise historical_pairs.HistoricalEvidenceError("exact local source rejection")
+        raise historical_pairs.HistoricalEvidenceError(
+            "exact local source rejection"
+        )
 
     monkeypatch.setattr(historical_pairs, "build_report", fail)
     monkeypatch.setattr(sys, "argv", ["historical-pairs", BASE + PREFIX])
@@ -1606,12 +1681,16 @@ def test_historical_extension_rejects_foreign_toml_keys_before_lookup(
 
         def __eq__(self, other: object) -> bool:
             del other
-            raise AssertionError("foreign historical TOML key comparison executed")
+            raise AssertionError(
+                "foreign historical TOML key comparison executed"
+            )
 
     if scope == "manifest":
         result: dict[object, object] = {CollidingKey(): {}}
     else:
-        result = {"prefix_decomposition_measurement": {CollidingKey(): "baseline"}}
+        result = {
+            "prefix_decomposition_measurement": {CollidingKey(): "baseline"}
+        }
     with pytest.raises(
         historical_pairs.HistoricalEvidenceError, match="native string keys"
     ):
@@ -1684,7 +1763,9 @@ def test_historical_benchmark_rejects_substituted_native_source_values(
     else:
         forged["resources"]["memory_mib"] += 1
     monkeypatch.setattr(historical_pairs.tomllib, "loads", lambda *_a: forged)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="source TOML"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="source TOML"
+    ):
         historical_pairs._admit_benchmark_data(original)
 
 
@@ -1701,7 +1782,9 @@ def test_historical_manifest_rejects_substituted_native_source_values(
     native = historical_pairs.tomllib.loads
     forged = native(original)
     if field == "baseline":
-        forged["prefix_decomposition_measurement"]["baseline_strategy"] = "forged"
+        forged["prefix_decomposition_measurement"]["baseline_strategy"] = (
+            "forged"
+        )
     else:
         forged["budget"]["seconds"] += 1
 
@@ -1709,7 +1792,9 @@ def test_historical_manifest_rejects_substituted_native_source_values(
         return forged if text == original else native(text)
 
     monkeypatch.setattr(historical_pairs.tomllib, "loads", tamper)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="source TOML"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="source TOML"
+    ):
         historical_pairs._load_source(tmp_path, TEMP)
 
 
@@ -1778,7 +1863,9 @@ def test_historical_benchmark_rejects_equal_but_nonnative_source_number(
     forged = native(source)
     forged["unchecked_integer_test"]["value"] = 1
     monkeypatch.setattr(historical_pairs.tomllib, "loads", lambda *_a: forged)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="source TOML"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="source TOML"
+    ):
         historical_pairs._admit_benchmark_data(source)
 
 
@@ -1819,7 +1906,9 @@ def test_historical_native_toml_comparator_rejects_foreign_nested_key() -> None:
             return hash("identity")
 
         def __eq__(self, _other: object) -> bool:
-            raise AssertionError("foreign historical TOML key equality executed")
+            raise AssertionError(
+                "foreign historical TOML key equality executed"
+            )
 
     expected = {"measurements": [{"identity": "v1"}]}
     observed = {"measurements": [{HostileKey(): "v1"}]}
@@ -1833,7 +1922,9 @@ def test_historical_source_byte_limit_ignores_mutable_public_cap(
 ) -> None:
     """A changed public cap must not admit more than four MiB of evidence."""
     oversized = b"x" * (4 * 1024 * 1024 + 1)
-    monkeypatch.setattr(historical_pairs, "MAX_SOURCE_BYTES", len(oversized) + 1)
+    monkeypatch.setattr(
+        historical_pairs, "MAX_SOURCE_BYTES", len(oversized) + 1
+    )
     if path == "reader":
         monkeypatch.setattr(
             historical_pairs.evidence,
@@ -1856,7 +1947,9 @@ def test_historical_header_limit_ignores_mutable_public_cap(
 ) -> None:
     """A forged size policy cannot admit an oversized first CSV line."""
     monkeypatch.setattr(historical_pairs, "MAX_CSV_HEADER_CHARS", 8192)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="CSV header"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="CSV header"
+    ):
         historical_pairs._require_bounded_csv_header("x" * 513 + "\n")
 
 
@@ -1902,9 +1995,15 @@ def test_historical_paired_repetitions_reject_rebound_signed_digits(
         {"strategy_id": "baseline", "repetition": negative},
         {"strategy_id": "candidate", "repetition": negative},
     ]
-    monkeypatch.setattr(historical_pairs, "ASCII_DIGITS", frozenset("0123456789-"))
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="numeric field"):
-        historical_pairs._paired_rows(records, "baseline", "candidate", repetitions=1)
+    monkeypatch.setattr(
+        historical_pairs, "ASCII_DIGITS", frozenset("0123456789-")
+    )
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="numeric field"
+    ):
+        historical_pairs._paired_rows(
+            records, "baseline", "candidate", repetitions=1
+        )
 
 
 def test_historical_structural_counts_reject_rebound_signed_digits(
@@ -1915,8 +2014,12 @@ def test_historical_structural_counts_reject_rebound_signed_digits(
         {"strategy_id": "baseline", "independent_verifier_calls": "-3"},
         {"strategy_id": "candidate", "independent_verifier_calls": "4"},
     ]
-    monkeypatch.setattr(historical_pairs, "ASCII_DIGITS", frozenset("0123456789-"))
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="numeric field"):
+    monkeypatch.setattr(
+        historical_pairs, "ASCII_DIGITS", frozenset("0123456789-")
+    )
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="numeric field"
+    ):
         historical_pairs._structural_counts(records, "baseline", "candidate")
 
 
@@ -1927,7 +2030,9 @@ def test_historical_number_rejects_foreign_str_iterator() -> None:
         def __iter__(self) -> Iterator[str]:
             return iter("1")
 
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="numeric field"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="numeric field"
+    ):
         historical_pairs._integer(ForgedDigits("-1"), "repetition")
 
 
@@ -1957,7 +2062,9 @@ def test_historical_quality_digest_ignores_mutable_sha256_length(
 ) -> None:
     """A changed analyzer digest length cannot admit an arbitrary short token."""
     monkeypatch.setattr(historical_pairs.analyze, "SHA256_HEX_LENGTH", 3)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="not SHA-256"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="not SHA-256"
+    ):
         historical_pairs._quality_digest({"quality_map_sha256": "abc"})
 
 
@@ -1966,7 +2073,9 @@ def test_historical_csv_nul_guard_ignores_mutable_analyzer_token(
 ) -> None:
     """A policy alias cannot turn NUL-containing CSV into ordinary evidence."""
     monkeypatch.setattr(historical_pairs.analyze, "NUL", "not-a-nul")
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="contain NUL"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="contain NUL"
+    ):
         historical_pairs._csv_rows(
             "repetition,strategy_id\n0,base\x00line\n",
             registered_fields=frozenset({"repetition", "strategy_id"}),
@@ -2006,7 +2115,9 @@ def test_historical_csv_parser_cannot_invent_native_source_receipts(
             native_fields = self.native.fieldnames
             assert native_fields is not None
             self.fieldnames = (
-                list(reversed(native_fields)) if forgery == "header" else native_fields
+                list(reversed(native_fields))
+                if forgery == "header"
+                else native_fields
             )
 
         def __iter__(self) -> Self:
@@ -2015,7 +2126,9 @@ def test_historical_csv_parser_cannot_invent_native_source_receipts(
         def __next__(self) -> dict[str, str]:
             row = next(self.native)
             if forgery == "timing":
-                row["elapsed_nanoseconds"] = str(int(row["elapsed_nanoseconds"]) + 1)
+                row["elapsed_nanoseconds"] = str(
+                    int(row["elapsed_nanoseconds"]) + 1
+                )
             return row
 
     monkeypatch.setattr(historical_pairs.csv, "DictReader", ForgedReader)
@@ -2050,7 +2163,9 @@ def test_historical_build_report_rejects_parser_forged_elapsed_timing(
         historical_pairs.build_report(REPO, BASE + source)
 
 
-def test_historical_canonical_csv_reader_preserves_blank_physical_lines() -> None:
+def test_historical_canonical_csv_reader_preserves_blank_physical_lines() -> (
+    None
+):
     """Original CSV reader and DictReader both skip trailing blank records."""
     source = (REPO / BASE / PREFIX / "raw.csv").read_text(encoding="utf-8")
     fields = historical_pairs.REGISTERED_RAW_COLUMNS[
@@ -2059,9 +2174,14 @@ def test_historical_canonical_csv_reader_preserves_blank_physical_lines() -> Non
     original = historical_pairs._csv_rows(
         source, registered_fields=fields, expected_rows=2 * PAIR_COUNT
     )
-    assert historical_pairs._csv_rows(
-        source + "\n", registered_fields=fields, expected_rows=2 * PAIR_COUNT
-    ) == original
+    assert (
+        historical_pairs._csv_rows(
+            source + "\n",
+            registered_fields=fields,
+            expected_rows=2 * PAIR_COUNT,
+        )
+        == original
+    )
 
 
 @pytest.mark.parametrize("kind", ["outcome", "profile", "kind", "metric"])
@@ -2075,21 +2195,31 @@ def test_historical_identity_ignores_mutable_semantic_labels(
     protocol = sources.protocol
     if kind == "outcome":
         assert manifest.run is not None
-        manifest = replace(manifest, run=replace(manifest.run, outcome="rejected"))
+        manifest = replace(
+            manifest, run=replace(manifest.run, outcome="rejected")
+        )
         monkeypatch.setattr(historical_pairs, "RUN_SUCCEEDED", "rejected")
     elif kind == "profile":
         manifest = replace(manifest, target_profile="malbolge-2026")
-        monkeypatch.setattr(historical_pairs, "CLASSIC_PROFILE", "malbolge-2026")
+        monkeypatch.setattr(
+            historical_pairs, "CLASSIC_PROFILE", "malbolge-2026"
+        )
     elif kind == "kind":
         protocol = replace(protocol, kind="stochastic")
-        monkeypatch.setattr(historical_pairs, "DETERMINISTIC_KIND", "stochastic")
+        monkeypatch.setattr(
+            historical_pairs, "DETERMINISTIC_KIND", "stochastic"
+        )
     else:
         protocol = replace(
             protocol,
-            metrics=tuple(m for m in protocol.metrics if m != "elapsed_nanoseconds"),
+            metrics=tuple(
+                m for m in protocol.metrics if m != "elapsed_nanoseconds"
+            ),
         )
         monkeypatch.setattr(
-            historical_pairs, "ELAPSED_SOURCE_FIELD", "independent_verifier_calls"
+            historical_pairs,
+            "ELAPSED_SOURCE_FIELD",
+            "independent_verifier_calls",
         )
     with pytest.raises(historical_pairs.HistoricalEvidenceError):
         historical_pairs._source_identity(
@@ -2114,7 +2244,8 @@ def test_historical_extension_ignores_mutable_public_registration(
 
 
 def test_historical_csv_schema_ignores_mutable_public_registration(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An added CSV field is not source-registered by a mutable field map."""
     directory = _copy_source(tmp_path, PREFIX)
@@ -2128,7 +2259,9 @@ def test_historical_csv_schema_ignores_mutable_public_registration(
     original = updated["prefix_decomposition_measurement"]
     updated["prefix_decomposition_measurement"] = original | {"foreign"}
     monkeypatch.setattr(historical_pairs, "REGISTERED_RAW_COLUMNS", updated)
-    with pytest.raises(historical_pairs.HistoricalEvidenceError, match="CSV columns"):
+    with pytest.raises(
+        historical_pairs.HistoricalEvidenceError, match="CSV columns"
+    ):
         historical_pairs.build_report(tmp_path, TEMP)
 
 
@@ -2155,17 +2288,18 @@ def test_historical_schema_registration_ignores_inplace_config_edits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Mutation of the original exported map cannot change a source registry."""
-    original = historical_pairs._extension(
-        {"prefix_decomposition_measurement": {}}
-    )[1]
+    original = historical_pairs._extension({
+        "prefix_decomposition_measurement": {}
+    })[1]
     monkeypatch.setitem(
         historical_pairs.EXTENSION_CONFIG,
         "prefix_decomposition_measurement",
         ("forged", "metadata", "not", "source"),
     )
-    assert historical_pairs._extension(
-        {"prefix_decomposition_measurement": {}}
-    )[1] == original
+    assert (
+        historical_pairs._extension({"prefix_decomposition_measurement": {}})[1]
+        == original
+    )
 
 
 def test_historical_csv_forged_true_preflight_cannot_allocate_excess_columns(
@@ -2188,7 +2322,9 @@ def test_historical_csv_forged_true_preflight_cannot_allocate_excess_columns(
     with pytest.raises(
         historical_pairs.HistoricalEvidenceError, match="columns exceed"
     ):
-        historical_pairs._csv_rows(text, registered_fields=columns, expected_rows=1)
+        historical_pairs._csv_rows(
+            text, registered_fields=columns, expected_rows=1
+        )
 
 
 def test_historical_source_column_preflight_preserves_quoted_commas() -> None:
@@ -2235,6 +2371,7 @@ def test_historical_integer_rejects_mutated_numeric_admission_provider(
             historical_pairs, "str", lambda _value: source, raising=False
         )
     else:
+
         class ForeignDigits(str):
             def __iter__(self) -> Iterator[str]:
                 return iter("1")
@@ -2294,20 +2431,30 @@ def test_historical_error_alias_preserves_native_rejection(
         "prefix_decomposition_measurement"
     ]
     with monkeypatch.context() as patched:
-        patched.setattr(historical_pairs, "HistoricalEvidenceError", replacement)
+        patched.setattr(
+            historical_pairs, "HistoricalEvidenceError", replacement
+        )
         if stage == "csv-reader":
+
             def malformed(*_args: object, **_kwargs: object) -> None:
                 raise csv.Error("invalid source CSV")
+
             patched.setattr(historical_pairs.csv, "DictReader", malformed)
         elif stage == "csv-preflight":
+
             def unavailable(*_args: object, **_kwargs: object) -> None:
                 raise OSError("preflight unavailable")
+
             patched.setattr(
-                historical_pairs.csv_admission, "within_column_limit", unavailable
+                historical_pairs.csv_admission,
+                "within_column_limit",
+                unavailable,
             )
         elif stage == "json-writer":
+
             def failed_json(*_args: object, **_kwargs: object) -> None:
                 raise OSError("writer unavailable")
+
             patched.setattr(historical_pairs.json, "dumps", failed_json)
         elif stage == "source-hash":
             patched.setattr(
@@ -2315,12 +2462,16 @@ def test_historical_error_alias_preserves_native_rejection(
                 "read_bounded_regular",
                 lambda *_args, **_kwargs: b"source contents",
             )
+
             def unavailable_hash(_raw: bytes) -> None:
                 raise OSError("hash unavailable")
+
             patched.setattr(historical_pairs, "sha256", unavailable_hash)
         elif stage == "build":
+
             def missing_run(*_args: object, **_kwargs: object) -> None:
                 raise original_error("original failure")
+
             patched.setattr(historical_pairs, "_build_report", missing_run)
         with pytest.raises(original_error, match=diagnostic):
             if stage == "fail":
@@ -2351,10 +2502,14 @@ def test_historical_error_alias_preserves_cli_native_detail(
 ) -> None:
     """CLI still reports the original bounded native importer error."""
     native_error = historical_pairs.HistoricalEvidenceError
+
     def failed_report(*_args: object, **_kwargs: object) -> None:
         raise native_error("exact retained source error")
+
     with monkeypatch.context() as patched:
-        patched.setattr(historical_pairs, "HistoricalEvidenceError", replacement)
+        patched.setattr(
+            historical_pairs, "HistoricalEvidenceError", replacement
+        )
         patched.setattr(historical_pairs, "build_report", failed_report)
         patched.setattr(sys, "argv", ["historical-pairs", BASE + PREFIX])
         with pytest.raises(SystemExit, match="2"):
@@ -2371,5 +2526,7 @@ def test_historical_error_alias_preserves_valid_replay(
     """Valid retained research evidence still imports under a late error alias."""
     expected = _result(REUSE)
     with monkeypatch.context() as patched:
-        patched.setattr(historical_pairs, "HistoricalEvidenceError", replacement)
+        patched.setattr(
+            historical_pairs, "HistoricalEvidenceError", replacement
+        )
         assert _result(REUSE) == expected

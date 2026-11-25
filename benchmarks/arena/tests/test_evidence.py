@@ -211,17 +211,23 @@ def test_snapshot_sink_requires_exact_native_list_before_work(
     monkeypatch.setattr(evidence, "_admit_root", forbidden_root)
     with pytest.raises(evidence.EvidenceError, match="snapshot"):
         evidence.validate_links(
-            {}, tmp_path, _snapshot_out=cast("list[evidence.EvidenceSnapshot]", invalid)
+            {},
+            tmp_path,
+            _snapshot_out=cast("list[evidence.EvidenceSnapshot]", invalid),
         )
 
 
-@pytest.mark.parametrize("invalid", [None, object(), _HostileEvidenceSnapshot()])
+@pytest.mark.parametrize(
+    "invalid", [None, object(), _HostileEvidenceSnapshot()]
+)
 def test_snapshot_recheck_rejects_foreign_container_before_hooks(
     invalid: object,
 ) -> None:
     """A foreign recheck object cannot expose properties to the auditor."""
     with pytest.raises(evidence.EvidenceError, match="snapshot"):
-        evidence.recheck_evidence_snapshot(cast("evidence.EvidenceSnapshot", invalid))
+        evidence.recheck_evidence_snapshot(
+            cast("evidence.EvidenceSnapshot", invalid)
+        )
 
 
 @pytest.mark.parametrize("field", ["context", "contents", "bundle"])
@@ -275,9 +281,13 @@ def test_snapshot_recheck_preflights_nested_native_records(
     if invalid_field == "manifests-map":
         context.manifests = cast("dict[str, evidence._ManifestLink]", object())
     elif invalid_field == "manifests-entry":
-        context.manifests["forged.toml"] = cast("evidence._ManifestLink", object())
+        context.manifests["forged.toml"] = cast(
+            "evidence._ManifestLink", object()
+        )
     elif invalid_field == "manifest-key":
-        context.manifests[cast("str", 1)] = cast("evidence._ManifestLink", object())
+        context.manifests[cast("str", 1)] = cast(
+            "evidence._ManifestLink", object()
+        )
     elif invalid_field == "sample-map":
         context.samples = cast("set[str]", object())
     elif invalid_field == "sample-key":
@@ -300,7 +310,9 @@ def test_snapshot_recheck_preflights_nested_native_records(
         )
     elif invalid_field == "bundle-foreign-leaf":
         object.__setattr__(
-            snapshot, "bundle", evidence._BundleInspection({}, {"forged.bin": "abcd"})
+            snapshot,
+            "bundle",
+            evidence._BundleInspection({}, {"forged.bin": "abcd"}),
         )
     else:
         context.policy = cast("evidence.EvidencePolicy", object())
@@ -316,7 +328,9 @@ def test_snapshot_recheck_preflights_nested_native_records(
         evidence.recheck_evidence_snapshot(snapshot)
 
 
-def test_native_snapshot_sink_retains_recheckable_evidence(tmp_path: Path) -> None:
+def test_native_snapshot_sink_retains_recheckable_evidence(
+    tmp_path: Path,
+) -> None:
     """The native list outparam returns a snapshot of real fixture links."""
     document = sample_study(tmp_path)
     snapshots: list[evidence.EvidenceSnapshot] = []
@@ -325,12 +339,16 @@ def test_native_snapshot_sink_retains_recheckable_evidence(tmp_path: Path) -> No
     evidence.recheck_evidence_snapshot(snapshots[0])
 
 
-def test_empty_native_evidence_snapshot_recheck_succeeds(tmp_path: Path) -> None:
+def test_empty_native_evidence_snapshot_recheck_succeeds(
+    tmp_path: Path,
+) -> None:
     """A correctly shaped no-link snapshot remains a valid empty recheck."""
     context = evidence._EvidenceContext(
         tmp_path, {}, {}, set(), set(), evidence.EvidencePolicy()
     )
-    evidence.recheck_evidence_snapshot(evidence.EvidenceSnapshot(context, None, None))
+    evidence.recheck_evidence_snapshot(
+        evidence.EvidenceSnapshot(context, None, None)
+    )
 
 
 def test_links_are_checked_without_certification(tmp_path: Path) -> None:
@@ -373,7 +391,9 @@ def test_run_manifest_rechecked_after_late_report_mutation(
         return report
 
     monkeypatch.setattr(evidence, "_report_links", modify_after_report)
-    with pytest.raises(evidence.EvidenceError, match=r"manifest|evidence|symlink"):
+    with pytest.raises(
+        evidence.EvidenceError, match=r"manifest|evidence|symlink"
+    ):
         evidence.validate_links(admitted, tmp_path)
 
 
@@ -636,7 +656,9 @@ def test_direct_evidence_requires_admitted_arena_document_before_file_io(
     elif violation == "verdict":
         row["verifier_verdict"] = analyze.NOT_RUN
     elif violation == "budget":
-        row["metrics"]["elapsed_ns"] = document["study"]["budget"]["time_ns"] + 1
+        row["metrics"]["elapsed_ns"] = (
+            document["study"]["budget"]["time_ns"] + 1
+        )
     elif violation == "root_extra":
         document["unregistered"] = "untrusted"
     else:
@@ -788,7 +810,9 @@ def test_direct_link_api_rejects_parent_traversal(tmp_path: Path) -> None:
     """Even a caller bypassing schema admission cannot read a parent path."""
     document = sample_study(tmp_path)
     document["observations"][0]["experiment_manifest"] = "../escape.toml"
-    with pytest.raises(evidence.EvidenceError, match="canonical repository-relative"):
+    with pytest.raises(
+        evidence.EvidenceError, match="canonical repository-relative"
+    ):
         evidence.validate_links(document, tmp_path)
 
 
@@ -833,9 +857,9 @@ def test_evidence_valid_path_unaffected_by_analyzer_policy_changes(
     _ = (tmp_path / "inside.txt").write_bytes(b"admitted")
     for alias in ("PARENT_DIR", "CURRENT_DIR", "BACKSLASH", "COLON", "NUL"):
         monkeypatch.setattr(analyze, alias, "unused-policy-marker")
-    assert evidence.read_bounded_regular(tmp_path, "inside.txt", limit=1024) == (
-        b"admitted"
-    )
+    assert evidence.read_bounded_regular(
+        tmp_path, "inside.txt", limit=1024
+    ) == (b"admitted")
 
 
 @pytest.mark.parametrize("reader", ["regular", "bounded"])
@@ -883,12 +907,17 @@ def test_evidence_path_reservation_cannot_be_disabled_after_import(
         evidence.regular_path(tmp_path, "CON")
 
 
-def test_evidence_accepts_portable_unicode_evidence_name(tmp_path: Path) -> None:
+def test_evidence_accepts_portable_unicode_evidence_name(
+    tmp_path: Path,
+) -> None:
     """Rejecting reserved names must not exclude Unicode scalar path text."""
     _ = (tmp_path / "source-\U0001f4c4.txt").write_bytes(b"portable")
-    assert evidence.read_bounded_regular(
-        tmp_path, "source-\U0001f4c4.txt", limit=128
-    ) == b"portable"
+    assert (
+        evidence.read_bounded_regular(
+            tmp_path, "source-\U0001f4c4.txt", limit=128
+        )
+        == b"portable"
+    )
 
 
 @pytest.mark.parametrize("limit", [16 * 1024 * 1024 + 1, 32 * 1024 * 1024])
@@ -984,7 +1013,10 @@ def test_evidence_manifest_cap_cannot_be_lowered_by_public_alias(
     """A native valid run manifest remains admissible under the source cap."""
     document = sample_study(tmp_path)
     monkeypatch.setattr(evidence, "MAX_MANIFEST_BYTES", 1)
-    assert evidence.validate_links(document, tmp_path)["manifest_links_checked"] == 2
+    assert (
+        evidence.validate_links(document, tmp_path)["manifest_links_checked"]
+        == 2
+    )
 
 
 def test_evidence_bundle_recheck_cannot_raise_source_manifest_cap(
@@ -999,7 +1031,9 @@ def test_evidence_bundle_recheck_cannot_raise_source_manifest_cap(
     retained = evidence._BundleInspection(
         {}, {"bundle/manifest.json": sha256(payload).hexdigest()}
     )
-    monkeypatch.setitem(evidence.BUNDLE_FILE_LIMITS, "manifest.json", 16 * 1024 * 1024)
+    monkeypatch.setitem(
+        evidence.BUNDLE_FILE_LIMITS, "manifest.json", 16 * 1024 * 1024
+    )
     with pytest.raises(evidence.EvidenceError, match="byte limit"):
         evidence._recheck_bundle_files(tmp_path, retained)
 
@@ -1069,7 +1103,18 @@ class _ForeignLimit(int):
 
 @pytest.mark.parametrize(
     "invalid_limit",
-    [None, False, True, 0, -1, float("nan"), float("inf"), 1.5, "8", _ForeignLimit(8)],
+    [
+        None,
+        False,
+        True,
+        0,
+        -1,
+        float("nan"),
+        float("inf"),
+        1.5,
+        "8",
+        _ForeignLimit(8),
+    ],
 )
 def test_direct_bounded_evidence_reader_rejects_invalid_limits_before_access(
     tmp_path: Path,
@@ -1077,7 +1122,9 @@ def test_direct_bounded_evidence_reader_rejects_invalid_limits_before_access(
     invalid_limit: object,
 ) -> None:
     """A noninteger or nonpositive cap cannot silently disable byte bounds."""
-    _ = (tmp_path / "raw.csv").write_bytes(b"real evidence exceeds a one-byte limit")
+    _ = (tmp_path / "raw.csv").write_bytes(
+        b"real evidence exceeds a one-byte limit"
+    )
 
     def forbidden_segments(*args: object, **kwargs: object) -> list[str]:
         _ = (args, kwargs)
@@ -1100,7 +1147,9 @@ def test_direct_evidence_limit_cannot_exceed_registered_maximum_before_io(
 ) -> None:
     """An oversized caller cap cannot turn a bounded reader into bulk I/O."""
     _ = (tmp_path / "raw.csv").write_bytes(b"bounded")
-    reader = evidence.read_bounded_regular if read_bytes else evidence.regular_path
+    reader = (
+        evidence.read_bounded_regular if read_bytes else evidence.regular_path
+    )
     maximum = analyze.MAX_INPUT_BYTES
 
     def forbidden_segments(*args: object, **kwargs: object) -> list[str]:
@@ -1118,14 +1167,26 @@ def test_direct_evidence_limit_cannot_exceed_registered_maximum_before_io(
 
 @pytest.mark.parametrize(
     "invalid_limit",
-    [False, True, 0, -1, float("nan"), float("inf"), 1.5, "8", _ForeignLimit(8)],
+    [
+        False,
+        True,
+        0,
+        -1,
+        float("nan"),
+        float("inf"),
+        1.5,
+        "8",
+        _ForeignLimit(8),
+    ],
 )
 def test_direct_regular_path_rejects_invalid_optional_limits(
     tmp_path: Path,
     invalid_limit: object,
 ) -> None:
     """Optional path budget is either absent or an exact positive integer."""
-    _ = (tmp_path / "raw.csv").write_bytes(b"real evidence exceeds a one-byte limit")
+    _ = (tmp_path / "raw.csv").write_bytes(
+        b"real evidence exceeds a one-byte limit"
+    )
     with pytest.raises(evidence.EvidenceError, match="byte limit"):
         evidence.regular_path(
             tmp_path, "raw.csv", limit=cast("int", invalid_limit)
@@ -1302,7 +1363,14 @@ def test_direct_run_extension_parser_admits_only_bounded_exact_utf8_text(
 )
 @pytest.mark.parametrize(
     "fault_type",
-    [OSError, RuntimeError, TypeError, AttributeError, IndexError, OverflowError],
+    [
+        OSError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+        IndexError,
+        OverflowError,
+    ],
 )
 def test_direct_run_extensions_type_toml_host_failures(
     monkeypatch: pytest.MonkeyPatch,
@@ -1333,7 +1401,11 @@ class _UnexpectedHostileTomlError(Exception):
 @pytest.mark.parametrize(
     ("parser", "valid", "error_type"),
     [
-        (budget_links.parse_run_budgets, BUDGET_MANIFEST, budget_links.BudgetLinkError),
+        (
+            budget_links.parse_run_budgets,
+            BUDGET_MANIFEST,
+            budget_links.BudgetLinkError,
+        ),
         (trial_runs.parse_trial_run, TRIAL_MANIFEST, trial_runs.TrialRunError),
     ],
     ids=["budget", "trial"],
@@ -1905,7 +1977,9 @@ def test_bounded_reader_fails_closed_when_fd_path_provenance_unavailable(
     with monkeypatch.context() as context:
         context.setattr(evidence.os, "open", capture_open)
         context.setattr(evidence.os, "readlink", reject_proc_path)
-        with pytest.raises(evidence.EvidenceError, match="stream could not open"):
+        with pytest.raises(
+            evidence.EvidenceError, match="stream could not open"
+        ):
             evidence.read_bounded_regular(tmp_path, relative, limit=1024)
     assert len(opened) == 1
     with pytest.raises(OSError):
@@ -1994,14 +2068,18 @@ def test_evidence_stream_constructor_cleanup_cannot_mask_primary_error(
     ]
 
 
-def _foreign_primary_with_hostile_note(fault_type: type[Exception]) -> Exception:
+def _foreign_primary_with_hostile_note(
+    fault_type: type[Exception],
+) -> Exception:
     """Create a caught host fault that forbids its own add_note override."""
 
     def reject_note(self: BaseException, note: str) -> None:
         del self, note
         raise AssertionError("foreign primary evidence note hook executed")
 
-    foreign = type("ForeignEvidenceHostError", (fault_type,), {"add_note": reject_note})
+    foreign = type(
+        "ForeignEvidenceHostError", (fault_type,), {"add_note": reject_note}
+    )
     return foreign("primary evidence admission failure")
 
 
@@ -2044,7 +2122,9 @@ class _UnformattableCleanupError(ValueError):
 
 class _UnformattableCleanupArgument:
     def __str__(self) -> str:
-        raise AssertionError("cleanup exception argument formatting is untrusted")
+        raise AssertionError(
+            "cleanup exception argument formatting is untrusted"
+        )
 
 
 @pytest.mark.parametrize(
@@ -2109,7 +2189,9 @@ class _ShortEvidenceReader:
     sys.platform != "linux",
     reason="Linux opened-descriptor path provenance is required",
 )
-def test_bounded_reader_accepts_stable_root_directory_alias(tmp_path: Path) -> None:
+def test_bounded_reader_accepts_stable_root_directory_alias(
+    tmp_path: Path,
+) -> None:
     """A stable symlinked root is valid when its resolved source stays fixed."""
     directory = tmp_path / "original"
     directory.mkdir()
@@ -2142,7 +2224,9 @@ def test_bounded_reader_rejects_late_root_alias_rebind_to_same_inode(
     original_read = evidence._read_complete
     rebound = False
 
-    def rebind_after_read(stream: IO[bytes], *, size: int, relative: str) -> bytes:
+    def rebind_after_read(
+        stream: IO[bytes], *, size: int, relative: str
+    ) -> bytes:
         nonlocal rebound
         data = original_read(stream, size=size, relative=relative)
         root.unlink()
@@ -2184,7 +2268,9 @@ def test_bounded_reader_rejects_late_directory_swap_with_same_inode_file(
     original_read = evidence._read_complete
     swapped = False
 
-    def swap_after_read(stream: IO[bytes], *, size: int, relative: str) -> bytes:
+    def swap_after_read(
+        stream: IO[bytes], *, size: int, relative: str
+    ) -> bytes:
         nonlocal swapped
         data = original_read(stream, size=size, relative=relative)
         admitted.rename(parked)
@@ -2194,7 +2280,9 @@ def test_bounded_reader_rejects_late_directory_swap_with_same_inode_file(
 
     monkeypatch.setattr(evidence, "_read_complete", swap_after_read)
     try:
-        with pytest.raises(evidence.EvidenceError, match="parent directory changed"):
+        with pytest.raises(
+            evidence.EvidenceError, match="parent directory changed"
+        ):
             evidence.read_bounded_regular(admitted, "raw.csv", limit=1024)
     finally:
         if swapped:
@@ -2357,7 +2445,9 @@ def test_evidence_stream_close_failure_is_typed(
         raise fault("injected evidence close failure")
 
     monkeypatch.setattr(evidence, "_open_evidence", fail_close)
-    with pytest.raises(evidence.EvidenceError, match="stream access failed") as error:
+    with pytest.raises(
+        evidence.EvidenceError, match="stream access failed"
+    ) as error:
         evidence.read_bounded_regular(tmp_path, relative, limit=1024)
     assert type(error.value.__cause__) is fault
 
@@ -2702,7 +2792,9 @@ def test_evidence_cli_success_intervals_remain_downstream_of_source_links(
 
 
 @pytest.mark.parametrize("reader", ["regular", "bounded"])
-@pytest.mark.parametrize("relative", ["", "../escape.csv", "/outside.csv", b"raw.csv"])
+@pytest.mark.parametrize(
+    "relative", ["", "../escape.csv", "/outside.csv", b"raw.csv"]
+)
 def test_invalid_evidence_relative_rejected_without_root_resolution(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2736,6 +2828,7 @@ def test_foreign_missing_path_faults_are_typed_without_laundered_diagnostics(
 ) -> None:
     """Only native missing files retain the deliberate missing-path signal."""
     _ = (tmp_path / "raw.csv").write_bytes(b"raw evidence")
+
     class ForeignMissingPath(FileNotFoundError):
         def __str__(self) -> str:
             raise AssertionError("foreign missing-path formatter executed")
@@ -2759,7 +2852,9 @@ def test_foreign_missing_path_faults_are_typed_without_laundered_diagnostics(
             context.setattr(Path, "resolve", fail_resolve)
         else:
             context.setattr(Path, "lstat", fail_lstat)
-        with pytest.raises(evidence.EvidenceError, match="path inspection") as caught:
+        with pytest.raises(
+            evidence.EvidenceError, match="path inspection"
+        ) as caught:
             if reader == "regular":
                 evidence.regular_path(tmp_path, "raw.csv")
             else:
@@ -2788,7 +2883,9 @@ def test_native_missing_evidence_path_keeps_missing_file_contract(
         _UnanticipatedEvidenceError,
     ],
 )
-@pytest.mark.parametrize("stage", ["root-resolve", "segment-lstat", "leaf-lstat"])
+@pytest.mark.parametrize(
+    "stage", ["root-resolve", "segment-lstat", "leaf-lstat"]
+)
 def test_direct_evidence_path_inspection_faults_remain_typed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2823,7 +2920,9 @@ def test_direct_evidence_path_inspection_faults_remain_typed(
         monkeypatch.setattr(Path, "resolve", failing_resolve)
     else:
         monkeypatch.setattr(Path, "lstat", failing_lstat)
-    with pytest.raises(evidence.EvidenceError, match="path inspection") as failure:
+    with pytest.raises(
+        evidence.EvidenceError, match="path inspection"
+    ) as failure:
         evidence.regular_path(tmp_path, relative, limit=1024)
     assert type(failure.value.__cause__) is fault
 
@@ -2884,7 +2983,9 @@ def test_evidence_stream_refuses_foreign_descriptor_before_fstat(
         touched.append("fstat")
         raise AssertionError("invalid stream descriptor reached fstat")
 
-    monkeypatch.setattr(evidence, "_open_evidence", lambda _path: ForgedStream())
+    monkeypatch.setattr(
+        evidence, "_open_evidence", lambda _path: ForgedStream()
+    )
     monkeypatch.setattr(evidence.os, "fstat", forbidden_fstat)
     with pytest.raises(evidence.EvidenceError, match="descriptor"):
         evidence.read_bounded_regular(tmp_path, "raw.csv", limit=1024)
@@ -2929,7 +3030,9 @@ def test_evidence_stream_rejects_changed_fd_even_for_same_inode(
                 evidence.os.close(alternate)
 
     monkeypatch.setattr(evidence, "_open_evidence", switched_open)
-    with pytest.raises(evidence.EvidenceError, match="stream descriptor changed"):
+    with pytest.raises(
+        evidence.EvidenceError, match="stream descriptor changed"
+    ):
         evidence.read_bounded_regular(tmp_path, "raw.csv", limit=1024)
     assert switched
 
@@ -2999,7 +3102,9 @@ def test_bounded_evidence_reader_types_late_path_stat_faults(
         return original_lstat(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "lstat", failing_lstat)
-    with pytest.raises(evidence.EvidenceError, match="path inspection") as failure:
+    with pytest.raises(
+        evidence.EvidenceError, match="path inspection"
+    ) as failure:
         evidence.read_bounded_regular(tmp_path, "raw.csv", limit=1024)
     assert lookups == target_call
     assert type(failure.value.__cause__) is fault
@@ -3086,7 +3191,8 @@ def test_evidence_cli_does_not_format_foreign_input_failure(
 
 
 @pytest.mark.parametrize(
-    "fault_type", [evidence.report_output.ReportOutputError, IndexError, Exception]
+    "fault_type",
+    [evidence.report_output.ReportOutputError, IndexError, Exception],
 )
 def test_evidence_cli_output_does_not_format_foreign_failure(
     monkeypatch: pytest.MonkeyPatch,
@@ -3176,14 +3282,18 @@ def test_exact_native_exception_with_foreign_argument_never_formats_it(
             monkeypatch.setattr(analyze, "admit_document", fail)
         else:
             monkeypatch.setattr(evidence, "_admit_observation", fail)
-        with pytest.raises(evidence.EvidenceError, match=LINKED_ERROR) as caught:
+        with pytest.raises(
+            evidence.EvidenceError, match=LINKED_ERROR
+        ) as caught:
             _ = evidence.validate_links(document, tmp_path)
         assert caught.value.__cause__ is failure
         return
 
     if boundary == "operator":
         monkeypatch.setattr(analyze, "read_input", fail)
-        monkeypatch.setattr(sys, "argv", ["evidence", str(tmp_path / "study.json")])
+        monkeypatch.setattr(
+            sys, "argv", ["evidence", str(tmp_path / "study.json")]
+        )
         with pytest.raises(SystemExit) as caught:
             evidence.main()
     else:
@@ -3198,7 +3308,9 @@ def test_exact_native_exception_with_foreign_argument_never_formats_it(
     assert not captured.out
 
 
-@pytest.mark.parametrize("fault_type", [IndexError, _UnanticipatedEvidenceError])
+@pytest.mark.parametrize(
+    "fault_type", [IndexError, _UnanticipatedEvidenceError]
+)
 def test_unanticipated_stream_close_preserves_primary_evidence_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3224,13 +3336,17 @@ def test_unanticipated_stream_close_preserves_primary_evidence_failure(
 
     monkeypatch.setattr(evidence, "_open_evidence", fail_close)
     monkeypatch.setattr(evidence, "_read_complete", fail_read)
-    with pytest.raises(evidence.EvidenceError, match="primary evidence") as caught:
+    with pytest.raises(
+        evidence.EvidenceError, match="primary evidence"
+    ) as caught:
         evidence.read_bounded_regular(tmp_path, "raw.csv", limit=1024)
     assert caught.value is primary
     assert primary.__notes__ == ["evidence stream cleanup also failed"]
 
 
-@pytest.mark.parametrize("fault_type", [IndexError, _UnanticipatedEvidenceError])
+@pytest.mark.parametrize(
+    "fault_type", [IndexError, _UnanticipatedEvidenceError]
+)
 def test_unanticipated_descriptor_close_retains_evidence_constructor_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3288,7 +3404,9 @@ def test_budget_links_reject_foreign_toml_keys_before_mapping_access(
         document = {"budget": budget}
 
     monkeypatch.setattr(budget_links.tomllib, "loads", lambda _: document)
-    with pytest.raises(budget_links.BudgetLinkError, match="native string keys"):
+    with pytest.raises(
+        budget_links.BudgetLinkError, match="native string keys"
+    ):
         budget_links.parse_run_budgets(BUDGET_MANIFEST)
 
 
@@ -3322,7 +3440,9 @@ def test_evidence_rejects_foreign_path_metadata_before_field_access(
         return original_lstat(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "lstat", injected_lstat)
-    with pytest.raises(evidence.EvidenceError, match="invalid filesystem metadata"):
+    with pytest.raises(
+        evidence.EvidenceError, match="invalid filesystem metadata"
+    ):
         evidence.read_bounded_regular(tmp_path, "raw.csv", limit=1024)
     assert calls == lstat_call
 
@@ -3347,7 +3467,9 @@ def test_evidence_rejects_foreign_descriptor_metadata_before_field_access(
         return original_fstat(descriptor)
 
     monkeypatch.setattr(evidence.os, "fstat", injected_fstat)
-    with pytest.raises(evidence.EvidenceError, match="invalid filesystem metadata"):
+    with pytest.raises(
+        evidence.EvidenceError, match="invalid filesystem metadata"
+    ):
         evidence.read_bounded_regular(tmp_path, "raw.csv", limit=1024)
     assert calls == fstat_call
 
@@ -3412,7 +3534,10 @@ def test_evidence_consumers_read_only_exact_bounded_native_byte_receipts(
     with pytest.raises(evidence.EvidenceError, match="invalid reader bytes"):
         if phase == "manifest":
             evidence._manifest(
-                tmp_path, "sample.toml", require_trial=False, require_budgets=False
+                tmp_path,
+                "sample.toml",
+                require_trial=False,
+                require_budgets=False,
             )
         elif phase == "raw-rows":
             evidence._raw_contents(document, tmp_path)
@@ -3435,8 +3560,24 @@ class _ForgedReplayDigest(str):
 
 @pytest.mark.parametrize(
     "receipt",
-    ["f" * 64, "a" * 63, b"a" * 64, True, None, 7, _ForgedReplayDigest("a" * 64)],
-    ids=["different", "short", "bytes", "boolean", "missing", "integer", "subclass"],
+    [
+        "f" * 64,
+        "a" * 63,
+        b"a" * 64,
+        True,
+        None,
+        7,
+        _ForgedReplayDigest("a" * 64),
+    ],
+    ids=[
+        "different",
+        "short",
+        "bytes",
+        "boolean",
+        "missing",
+        "integer",
+        "subclass",
+    ],
 )
 @pytest.mark.parametrize("phase", ["generator", "host-c"])
 def test_replay_receipts_must_match_admitted_native_source_hash(
@@ -3472,7 +3613,9 @@ def test_replay_receipts_must_match_admitted_native_source_hash(
             evidence._bundle_inspection(document, tmp_path, "bundles")
     else:
         monkeypatch.setattr(
-            evidence.host_c_oracle, "replay_one", lambda *_args: cast("str", receipt)
+            evidence.host_c_oracle,
+            "replay_one",
+            lambda *_args: cast("str", receipt),
         )
         with pytest.raises(evidence.EvidenceError, match="source hash receipt"):
             evidence._replay_host_c_challenges(
@@ -3505,11 +3648,13 @@ def test_replay_receipts_admit_exact_previously_verified_source_hash(
             evidence, "_bundle_source", lambda *_args, **_kwargs: b"source"
         )
         monkeypatch.setattr(
-            evidence.challenge_bundles, "verify_bundle", lambda *_args: source_hash
+            evidence.challenge_bundles,
+            "verify_bundle",
+            lambda *_args: source_hash,
         )
-        assert evidence._bundle_inspection(document, tmp_path, "bundles").sources == {
-            directory: source_hash
-        }
+        assert evidence._bundle_inspection(
+            document, tmp_path, "bundles"
+        ).sources == {directory: source_hash}
     else:
         monkeypatch.setattr(
             evidence.host_c_oracle, "replay_one", lambda *_args: source_hash
@@ -3605,7 +3750,9 @@ def test_snapshot_recheck_rejects_forged_hash_of_changed_evidence(
         original = (tmp_path / relative).read_bytes()
         changed = original.replace(b'id = "baseline"', b'id = "caseline"', 1)
     else:
-        relative = "evidence/record.csv" if phase == "raw" else "evidence/program.c"
+        relative = (
+            "evidence/record.csv" if phase == "raw" else "evidence/program.c"
+        )
         source = tmp_path / relative
         source.parent.mkdir()
         original = b"original source content"
@@ -3616,14 +3763,21 @@ def test_snapshot_recheck_rejects_forged_hash_of_changed_evidence(
         )
         snapshot = evidence.EvidenceSnapshot(
             context,
-            {relative: sha256(original).hexdigest()} if phase == "raw" else None,
+            {relative: sha256(original).hexdigest()}
+            if phase == "raw"
+            else None,
             (
-                evidence._BundleInspection({}, {relative: sha256(original).hexdigest()})
+                evidence._BundleInspection(
+                    {}, {relative: sha256(original).hexdigest()}
+                )
                 if phase == "bundle"
                 else None
             ),
         )
-    assert original != changed and sha256(original).digest() != sha256(changed).digest()
+    assert (
+        original != changed
+        and sha256(original).digest() != sha256(changed).digest()
+    )
     _ = (tmp_path / relative).write_bytes(changed)
 
     class ForgedHash:
@@ -3631,7 +3785,9 @@ def test_snapshot_recheck_rejects_forged_hash_of_changed_evidence(
             self.data = data
 
         def hexdigest(self) -> str:
-            return sha256(original if self.data == changed else self.data).hexdigest()
+            return sha256(
+                original if self.data == changed else self.data
+            ).hexdigest()
 
     monkeypatch.setattr(evidence, "sha256", ForgedHash)
     with pytest.raises(evidence.EvidenceError, match="SHA-256|changed"):
@@ -3684,7 +3840,9 @@ def test_evidence_stream_context_cannot_suppress_read_rejection(
         return cast("IO[bytes]", wrapper)
 
     monkeypatch.setattr(evidence, "_open_evidence", forged_open)
-    expected = "close completion" if failure_site == "close-receipt" else "read failed"
+    expected = (
+        "close completion" if failure_site == "close-receipt" else "read failed"
+    )
     with pytest.raises(evidence.EvidenceError, match=expected) as caught:
         evidence.read_bounded_regular(tmp_path, "raw.csv", limit=1024)
     assert streams and streams[0].exits == 1
@@ -3756,7 +3914,9 @@ def test_evidence_fdopen_cannot_replace_native_source_stream(
         if variant == "foreign-raw":
             stream = io.BufferedReader(ForeignRaw(fd))
         else:
-            alternate_fd = native_open(tmp_path / "raw.csv", evidence.os.O_RDONLY)
+            alternate_fd = native_open(
+                tmp_path / "raw.csv", evidence.os.O_RDONLY
+            )
             stream = native_fdopen(alternate_fd, mode)
         assert type(stream) is io.BufferedReader
         returned.append(stream)
@@ -3766,9 +3926,13 @@ def test_evidence_fdopen_cannot_replace_native_source_stream(
         scoped.setattr(evidence.os, "open", tracked_open)
         scoped.setattr(evidence.os, "fdopen", substituted_fdopen)
         try:
-            expected = "descriptor" if variant == "native-alias" else "native buffered"
+            expected = (
+                "descriptor" if variant == "native-alias" else "native buffered"
+            )
             with pytest.raises(evidence.EvidenceError, match=expected):
-                _ = evidence.read_bounded_regular(tmp_path, "raw.csv", limit=1024)
+                _ = evidence.read_bounded_regular(
+                    tmp_path, "raw.csv", limit=1024
+                )
         finally:
             for stream in returned:
                 stream.close()
@@ -3860,7 +4024,8 @@ def test_host_c_replay_count_preserves_source_policy(
         assert called == 0
     else:
         assert (
-            evidence._replay_host_c_challenges(document, sources, "bundles") == sources
+            evidence._replay_host_c_challenges(document, sources, "bundles")
+            == sources
         )
         assert called == reported_count
 
@@ -3897,7 +4062,8 @@ def test_host_c_replay_node_limit_preserves_source_policy(
         assert called == 0
     else:
         assert (
-            evidence._replay_host_c_challenges(document, sources, "bundles") == sources
+            evidence._replay_host_c_challenges(document, sources, "bundles")
+            == sources
         )
         assert called == 1
 
@@ -3909,15 +4075,21 @@ def test_evidence_bundle_count_cannot_be_raised_by_public_policy(
     report = _synthetic_bundle_inspection_document(65)
     inspected = 0
 
-    def original_receipt(case: dict[str, Any], _profile: str, _files: object) -> str:
+    def original_receipt(
+        case: dict[str, Any], _profile: str, _files: object
+    ) -> str:
         nonlocal inspected
         inspected += 1
         return cast("str", case["workload_sha256"])
 
     monkeypatch.setattr(challenge_bundles, "MAX_BUNDLE_CASES", 65)
     monkeypatch.setattr(challenge_bundles, "verify_bundle", original_receipt)
-    monkeypatch.setattr(evidence, "_bundle_source", lambda *_a, **_kw: b"source")
-    with pytest.raises(evidence.EvidenceError, match="too many distinct challenge"):
+    monkeypatch.setattr(
+        evidence, "_bundle_source", lambda *_a, **_kw: b"source"
+    )
+    with pytest.raises(
+        evidence.EvidenceError, match="too many distinct challenge"
+    ):
         evidence._bundle_inspection(report, tmp_path, "bundles")
     assert inspected == 64
 
@@ -3934,7 +4106,9 @@ def test_evidence_bundle_files_do_not_follow_public_schema_replacement(
         inspected.append(relative.rsplit("/", 1)[1])
         return b"source"
 
-    def original_receipt(case: dict[str, Any], _profile: str, _files: object) -> str:
+    def original_receipt(
+        case: dict[str, Any], _profile: str, _files: object
+    ) -> str:
         return cast("str", case["workload_sha256"])
 
     monkeypatch.setattr(evidence, "_bundle_source", capture_source)
@@ -3957,7 +4131,9 @@ def test_evidence_source_challenge_policy_preserves_valid_bundle_replay(
         checked.append(relative)
         return b"source"
 
-    def original_receipt(case: dict[str, Any], _profile: str, _files: object) -> str:
+    def original_receipt(
+        case: dict[str, Any], _profile: str, _files: object
+    ) -> str:
         return cast("str", case["workload_sha256"])
 
     monkeypatch.setattr(evidence, "_bundle_source", capture_source)
@@ -3981,7 +4157,8 @@ def test_evidence_source_challenge_policy_preserves_valid_bundle_replay(
 
 @pytest.mark.parametrize("replacement", [RuntimeError, object()])
 @pytest.mark.parametrize(
-    "scenario", ["path", "limit", "digest", "native-read", "foreign-read", "link"]
+    "scenario",
+    ["path", "limit", "digest", "native-read", "foreign-read", "link"],
 )
 def test_evidence_errors_keep_native_type_after_public_alias_rebinding(
     tmp_path: Path,
@@ -4022,7 +4199,9 @@ def test_evidence_errors_keep_native_type_after_public_alias_rebinding(
             elif scenario == "link":
                 evidence.validate_links({}, tmp_path)
             else:
-                evidence.read_bounded_regular(tmp_path, "evidence.bin", limit=1024)
+                evidence.read_bounded_regular(
+                    tmp_path, "evidence.bin", limit=1024
+                )
 
 
 @pytest.mark.parametrize("replacement", [RuntimeError, object()])
@@ -4053,7 +4232,10 @@ def test_evidence_error_rebinding_leaves_native_bytes_unchanged(
     _ = path.write_bytes(payload)
     with monkeypatch.context() as patched:
         patched.setattr(evidence, "EvidenceError", replacement)
-        assert evidence.read_bounded_regular(tmp_path, path.name, limit=1024) == payload
+        assert (
+            evidence.read_bounded_regular(tmp_path, path.name, limit=1024)
+            == payload
+        )
 
 
 @pytest.mark.parametrize("predicate", ["S_ISLNK", "S_ISREG"])
@@ -4110,7 +4292,9 @@ def test_evidence_rejects_foreign_metadata_with_rebound_native_stat_identity(
     _ = source.write_bytes(b"native source")
     original_lstat = Path.lstat
 
-    def substituted_lstat(target: Path, *args: Any, **kwargs: Any) -> stat_result:
+    def substituted_lstat(
+        target: Path, *args: Any, **kwargs: Any
+    ) -> stat_result:
         if target == source:
             return cast("stat_result", _ForeignEvidenceStat())
         return original_lstat(target, *args, **kwargs)
@@ -4118,7 +4302,9 @@ def test_evidence_rejects_foreign_metadata_with_rebound_native_stat_identity(
     with monkeypatch.context() as patched:
         patched.setattr(evidence.os, "stat_result", _ForeignEvidenceStat)
         patched.setattr(Path, "lstat", substituted_lstat)
-        with pytest.raises(evidence.EvidenceError, match="invalid filesystem metadata"):
+        with pytest.raises(
+            evidence.EvidenceError, match="invalid filesystem metadata"
+        ):
             evidence.regular_path(tmp_path, source.name)
 
 
@@ -4177,7 +4363,9 @@ def test_evidence_rejects_stream_with_replaced_io_class_aliases(
         patched.setattr(evidence.io, "BufferedReader", _ForeignEvidenceBuffer)
         patched.setattr(evidence.io, "FileIO", _ForeignEvidenceRaw)
         try:
-            with pytest.raises(evidence.EvidenceError, match="native buffered file"):
+            with pytest.raises(
+                evidence.EvidenceError, match="native buffered file"
+            ):
                 evidence._open_evidence(source)
         finally:
             for descriptor in descriptors:
@@ -4245,7 +4433,9 @@ def test_evidence_reader_rejects_foreign_error_classification_spoofs(
         else:
             patched.setattr(evidence, "_read_complete", reject)
         expected = (
-            "stream could not open" if phase == "fdopen" else "stream access failed"
+            "stream could not open"
+            if phase == "fdopen"
+            else "stream access failed"
         )
         with pytest.raises(evidence.EvidenceError, match=expected) as caught:
             evidence.read_bounded_regular(tmp_path, source.name, limit=1024)
@@ -4284,7 +4474,9 @@ def test_evidence_reader_retains_native_failure_under_replaced_isinstance(
                 pass
 
     with monkeypatch.context() as patched:
-        patched.setattr(evidence, "isinstance", lambda *_args: False, raising=False)
+        patched.setattr(
+            evidence, "isinstance", lambda *_args: False, raising=False
+        )
         if phase == "fdopen":
             patched.setattr(evidence.os, "fdopen", reject)
         else:
@@ -4327,8 +4519,10 @@ def test_evidence_public_type_substitution_cannot_admit_foreign_input(
     else:
         invalid = _ForeignEvidenceText("raw.csv")
     native_type = type
-    forged_class = int if boundary in ("descriptor", "limit") else (
-        native_type(tmp_path) if boundary == "root" else str
+    forged_class = (
+        int
+        if boundary in ("descriptor", "limit")
+        else (native_type(tmp_path) if boundary == "root" else str)
     )
 
     def forged_type(value: object) -> type[object]:

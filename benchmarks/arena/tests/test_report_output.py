@@ -113,9 +113,7 @@ class _NonCanonicalFlushStream(_FakeStream):
         return cast("None", self.response)
 
 
-@pytest.mark.parametrize(
-    "response", [False, True, 0, 1, "complete", b"done"]
-)
+@pytest.mark.parametrize("response", [False, True, 0, 1, "complete", b"done"])
 def test_flush_must_have_exact_void_completion_receipt(
     response: object,
 ) -> None:
@@ -211,7 +209,9 @@ def test_analyzer_cli_rejects_nonobject_analysis_without_stdout(
     assert "arena report JSON serialization failed" in result.err
 
 
-@pytest.mark.parametrize("nonfinite", [float("nan"), float("inf"), -float("inf")])
+@pytest.mark.parametrize(
+    "nonfinite", [float("nan"), float("inf"), -float("inf")]
+)
 def test_nonfinite_nested_costs_fail_before_any_stdout(
     nonfinite: float,
 ) -> None:
@@ -346,7 +346,13 @@ class _HostileKey(str):
         {"values": (_HostileKey("value"),)},
         {"values": [{"field": _HostileList([1])}]},
     ],
-    ids=["mapping-subclass", "list-subclass", "key-subclass", "nested-text", "nested-list"],
+    ids=[
+        "mapping-subclass",
+        "list-subclass",
+        "key-subclass",
+        "nested-text",
+        "nested-list",
+    ],
 )
 def test_foreign_json_subclasses_fail_before_serialization_or_stdout(
     report: dict[str, object],
@@ -367,7 +373,9 @@ def test_native_json_tuple_and_scalars_remain_publishable() -> None:
     output = _FakeStream("healthy")
     report = {"values": (True, None, 2, 1.5, "okay", [0])}
     report_output.publish(report, output)
-    assert output.records == [json.dumps(report, sort_keys=True, indent=2) + "\n"]
+    assert output.records == [
+        json.dumps(report, sort_keys=True, indent=2) + "\n"
+    ]
     assert output.flushed
 
 
@@ -407,7 +415,9 @@ def test_json_encoder_host_failure_is_typed_without_formatting(
         raise fault
 
     monkeypatch.setattr(report_output.json, "dumps", fail_encoder)
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization") as caught:
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ) as caught:
         report_output.publish({"status": "ready"}, output)
     assert caught.value.__cause__ is fault
     assert not output.records
@@ -415,7 +425,8 @@ def test_json_encoder_host_failure_is_typed_without_formatting(
 
 
 @pytest.mark.parametrize(
-    "forged", [None, True, 7, b"{}", _ForgedJsonText("{}")],
+    "forged",
+    [None, True, 7, b"{}", _ForgedJsonText("{}")],
     ids=["none", "boolean", "integer", "bytes", "foreign-string"],
 )
 def test_json_encoder_requires_native_complete_text_before_publication(
@@ -425,7 +436,9 @@ def test_json_encoder_requires_native_complete_text_before_publication(
     """A fabricated encoder result cannot claim complete JSON publication."""
     output = _FakeStream("healthy")
     monkeypatch.setattr(report_output.json, "dumps", lambda *_a, **_kw: forged)
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish({"status": "ready"}, output)
     assert not output.records
     assert not output.flushed
@@ -449,7 +462,9 @@ def test_native_json_encoder_cannot_publish_fabricated_record(
     """An exact string receipt cannot replace the requested canonical JSON."""
     output = _FakeStream("healthy")
     monkeypatch.setattr(report_output.json, "dumps", lambda *_a, **_kw: forged)
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish({"status": "ready"}, output)
     assert not output.records
     assert not output.flushed
@@ -477,7 +492,9 @@ def test_canonical_encoder_requires_native_matching_text(
     monkeypatch.setattr(
         report_output.json, "JSONEncoder", lambda **_kw: ForgedEncoder()
     )
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish(report, output)
     assert not output.records
     assert not output.flushed
@@ -563,11 +580,13 @@ class _UnexpectedStream(_FakeStream):
 
 @pytest.mark.parametrize("phase", ["write", "flush"])
 @pytest.mark.parametrize(
-    "fault", [KeyError("missing sink state"), _UnsafeStreamError()],
+    "fault",
+    [KeyError("missing sink state"), _UnsafeStreamError()],
     ids=["unexpected-exception-class", "unsafe-exception-formatting"],
 )
 def test_caller_owned_stream_failure_is_typed_without_formatting(
-    phase: str, fault: Exception,
+    phase: str,
+    fault: Exception,
 ) -> None:
     """Any ordinary stream exception remains the cause of typed failure."""
     output = _UnexpectedStream(phase, fault)
@@ -642,7 +661,9 @@ def test_shared_json_encoder_substitution_cannot_publish_forged_record(
             return forged
 
     monkeypatch.setattr(report_output.json, "JSONEncoder", ForgedEncoder)
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish({"status": "ready"}, output)
     assert not output.records
     assert not output.flushed
@@ -658,7 +679,9 @@ def test_mutated_shared_encoder_method_cannot_publish_wrong_report(
         "encode",
         lambda _self, _report: '{"status": "tampered"}',
     )
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish({"status": "ready"}, output)
     assert not output.records
     assert not output.flushed
@@ -672,9 +695,13 @@ def test_mutated_shared_encoder_iterator_cannot_publish_wrong_report(
     monkeypatch.setattr(
         report_output.json.encoder.JSONEncoder,
         "iterencode",
-        lambda _self, _report, _one_shot=False: iter(['{"status": "tampered"}']),
+        lambda _self, _report, _one_shot=False: iter([
+            '{"status": "tampered"}'
+        ]),
     )
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish({"status": "ready"}, output)
     assert not output.records
     assert not output.flushed
@@ -688,11 +715,13 @@ def test_shared_json_iterator_factory_cannot_publish_wrong_report(
     monkeypatch.setattr(
         report_output.json.encoder,
         "_make_iterencode",
-        lambda *_args, **_kw: lambda _report, _indent: iter(
-            ['{"status": "tampered"}']
+        lambda *_args, **_kw: (
+            lambda _report, _indent: iter(['{"status": "tampered"}'])
         ),
     )
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish({"status": "ready"}, output)
     assert not output.records
     assert not output.flushed
@@ -714,9 +743,13 @@ def test_shared_json_string_escaper_cannot_publish_forged_values(
         return source_encoder(forged if value == original else value)
 
     monkeypatch.setattr(
-        report_output.json.encoder, "encode_basestring_ascii", substituted_encoder
+        report_output.json.encoder,
+        "encode_basestring_ascii",
+        substituted_encoder,
     )
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish({"status": original}, output)
     assert not output.records
     assert not output.flushed
@@ -743,9 +776,13 @@ def test_joint_json_factory_substitution_cannot_forge_report(
         report_output.json.encoder, "c_make_encoder", substituted_c_factory
     )
     monkeypatch.setattr(
-        report_output.json.encoder, "_make_iterencode", substituted_python_factory
+        report_output.json.encoder,
+        "_make_iterencode",
+        substituted_python_factory,
     )
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish({"status": "ready"}, output)
     assert not output.records
     assert not output.flushed
@@ -789,11 +826,13 @@ def test_midcall_joint_json_factory_swap_cannot_forge_report(  # ruff: ignore[co
         def substituted_dumps(*_args: object, **_kwargs: object) -> str:
             del _args, _kwargs
             context.setattr(
-                report_output.json.encoder, "c_make_encoder",
+                report_output.json.encoder,
+                "c_make_encoder",
                 substituted_c_factory,
             )
             context.setattr(
-                report_output.json.encoder, "_make_iterencode",
+                report_output.json.encoder,
+                "_make_iterencode",
                 substituted_python_factory,
             )
             return wrong
@@ -826,7 +865,8 @@ def test_midcall_json_escaper_swap_cannot_forge_report(
         def substituted_dumps(*_args: object, **_kwargs: object) -> str:
             del _args, _kwargs
             context.setattr(
-                report_output.json.encoder, "encode_basestring_ascii",
+                report_output.json.encoder,
+                "encode_basestring_ascii",
                 substituted_escape,
             )
             return wrong
@@ -855,7 +895,9 @@ def test_report_rejects_unpaired_unicode_scalar_values_before_stdout(
 ) -> None:
     """JSON escapes of invalid Unicode scalars are not evidence identities."""
     output = _FakeStream("healthy")
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish(report, output)
     assert not output.records
     assert not output.flushed
@@ -866,7 +908,9 @@ def test_report_accepts_valid_non_bmp_unicode_scalar() -> None:
     output = _FakeStream("healthy")
     record = {"identity": "\U0001f600"}
     report_output.publish(record, output)
-    assert output.records == [json.dumps(record, sort_keys=True, indent=2) + "\n"]
+    assert output.records == [
+        json.dumps(record, sort_keys=True, indent=2) + "\n"
+    ]
     assert output.flushed
 
 
@@ -896,7 +940,9 @@ def test_mutating_public_json_dumps_cannot_rewrite_report_before_publication(
         return native_dumps(report, sort_keys=True, indent=2, allow_nan=False)
 
     monkeypatch.setattr(report_output.json, "dumps", substituted_dumps)
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish(report, output)
     assert not output.records
     assert not output.flushed
@@ -936,8 +982,12 @@ def test_replaced_unicode_scanner_cannot_admit_lone_surrogate(
 ) -> None:
     """A false scanner result cannot admit non-scalar evidence identifiers."""
     output = _FakeStream("healthy")
-    monkeypatch.setattr(report_output, "any", lambda _values: False, raising=False)
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    monkeypatch.setattr(
+        report_output, "any", lambda _values: False, raising=False
+    )
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish({"identity": "\ud800"}, output)
     assert not output.records
     assert not output.flushed
@@ -948,7 +998,9 @@ def test_replaced_unicode_scanner_cannot_reject_valid_scalar(
 ) -> None:
     """A true scanner hint cannot reject an otherwise valid JSON report."""
     output = _FakeStream("healthy")
-    monkeypatch.setattr(report_output, "any", lambda _values: True, raising=False)
+    monkeypatch.setattr(
+        report_output, "any", lambda _values: True, raising=False
+    )
     report_output.publish({"identity": "\U0001f600"}, output)
     assert output.flushed
     assert len(output.records) == 1
@@ -970,9 +1022,13 @@ def test_nested_json_cannot_skip_source_unicode_preflight(
 
         monkeypatch.setattr(report_output, "set", AlwaysSeen, raising=False)
     else:
-        monkeypatch.setattr(report_output, "id", lambda _value: 1, raising=False)
+        monkeypatch.setattr(
+            report_output, "id", lambda _value: 1, raising=False
+        )
 
-    with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+    with pytest.raises(
+        report_output.ReportOutputError, match="JSON serialization"
+    ):
         report_output.publish(report, output)
     assert not output.records
     assert not output.flushed
@@ -998,7 +1054,9 @@ def test_unicode_ordinal_provider_must_match_native_scanner(
         assert output.flushed
         assert len(output.records) == 1
     else:
-        with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+        with pytest.raises(
+            report_output.ReportOutputError, match="JSON serialization"
+        ):
             report_output.publish({"identity": value}, output)
         assert not output.records
         assert not output.flushed
@@ -1169,7 +1227,9 @@ def test_report_json_native_shape_ignores_public_builtin_aliases(
         assert output.records == [expected]
         assert output.flushed
         invalid = _FakeStream("healthy")
-        with pytest.raises(report_output.ReportOutputError, match="JSON serialization"):
+        with pytest.raises(
+            report_output.ReportOutputError, match="JSON serialization"
+        ):
             report_output.publish({"foreign": object()}, invalid)
         assert not invalid.records
         assert not invalid.flushed
@@ -1200,7 +1260,9 @@ def test_report_output_error_alias_preserves_native_rejection(
             if stage == "fail":
                 report_output._fail("native operator rejection")
             elif stage == "serialize":
-                report_output.publish({"foreign": object()}, _FakeStream("healthy"))
+                report_output.publish(
+                    {"foreign": object()}, _FakeStream("healthy")
+                )
             else:
                 mode = {
                     "write": WRITE_FAULT_MODE,
@@ -1221,7 +1283,9 @@ def test_report_output_native_diagnostic_aliases_preserve_errors(
         with pytest.raises(TypeError, match="native JSON values"):
             report_output._admit_native_json({"foreign": object()})
         patched.setattr(
-            report_output.json.encoder, "encode_basestring_ascii", lambda text: text
+            report_output.json.encoder,
+            "encode_basestring_ascii",
+            lambda text: text,
         )
         with pytest.raises(ValueError, match="provider changed"):
             report_output._require_source_json_providers()
@@ -1236,4 +1300,6 @@ def test_report_output_exception_alias_retains_stream_failure(
     with monkeypatch.context() as patched:
         patched.setattr(report_output, "Exception", replacement, raising=False)
         with pytest.raises(native_error, match="stdout write failed"):
-            report_output.publish({"status": "ready"}, _FakeStream(WRITE_FAULT_MODE))
+            report_output.publish(
+                {"status": "ready"}, _FakeStream(WRITE_FAULT_MODE)
+            )

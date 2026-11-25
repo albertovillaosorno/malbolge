@@ -62,7 +62,7 @@ def poisoned_git_path(
     fake = tmp_path / "git"
     fake.write_text(
         "#!/bin/sh\n"
-        "case \"$1\" in\n"
+        'case "$1" in\n'
         f"  rev-parse) printf '{FORGED_SHA1}\\n';;\n"
         "  cat-file) printf 'commit\\n';;\n"
         "esac\n",
@@ -100,9 +100,13 @@ def test_producers_ignore_fake_git_revision(poisoned_git_path: None) -> None:
 def test_audits_refuse_fake_git_commit_object(poisoned_git_path: None) -> None:
     """An invented object cannot become 'commit' via a PATH impostor."""
     _ = poisoned_git_path
-    with pytest.raises(reference_audit.ReferenceAuditError, match="not a local Git"):
+    with pytest.raises(
+        reference_audit.ReferenceAuditError, match="not a local Git"
+    ):
         reference_audit._require_git_commit(FORGED_SHA1)
-    with pytest.raises(target_echo_audit.TargetEchoAuditError, match="not a local Git"):
+    with pytest.raises(
+        target_echo_audit.TargetEchoAuditError, match="not a local Git"
+    ):
         target_echo_audit._require_git_commit(FORGED_SHA1)
     actual = reference_study._commit()
     reference_audit._require_git_commit(actual)
@@ -184,7 +188,9 @@ def test_producers_ignore_ambient_git_directory(
     assert target_echo_reference._commit() == expected
 
 
-@pytest.mark.parametrize("selector", ["GIT_DIR", "GIT_ALTERNATE_OBJECT_DIRECTORIES"])
+@pytest.mark.parametrize(
+    "selector", ["GIT_DIR", "GIT_ALTERNATE_OBJECT_DIRECTORIES"]
+)
 @pytest.mark.skipif(
     shutil.which("git", path=os.defpath) is None,
     reason="requires a system-path Git executable",
@@ -198,7 +204,11 @@ def test_audits_refuse_ambient_foreign_git_objects(
     git_dir, foreign = foreign_git_commit
     source = git_dir if selector == "GIT_DIR" else git_dir / "objects"
     monkeypatch.setenv(selector, str(source))
-    with pytest.raises(reference_audit.ReferenceAuditError, match="not a local Git"):
+    with pytest.raises(
+        reference_audit.ReferenceAuditError, match="not a local Git"
+    ):
         reference_audit._require_git_commit(foreign)
-    with pytest.raises(target_echo_audit.TargetEchoAuditError, match="not a local Git"):
+    with pytest.raises(
+        target_echo_audit.TargetEchoAuditError, match="not a local Git"
+    ):
         target_echo_audit._require_git_commit(foreign)

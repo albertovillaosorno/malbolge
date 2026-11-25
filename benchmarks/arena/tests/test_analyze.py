@@ -316,7 +316,8 @@ def test_extreme_native_cohort_identity_cannot_break_error_formatting(
         document["study"]["baseline"] = "omitted-baseline"
     else:
         document["observations"] = [
-            row for row in document["observations"]
+            row
+            for row in document["observations"]
             if row["algorithm"] == BASELINE
         ]
     with pytest.raises(analyze.ArenaError, match=diagnostic):
@@ -432,7 +433,9 @@ def test_direct_json_parser_types_foreign_exception_without_formatting(
         del self
         raise AssertionError("foreign JSON exception formatter executed")
 
-    hostile_type = type("ForeignJSONFault", (fault_type,), {"__str__": hostile_str})
+    hostile_type = type(
+        "ForeignJSONFault", (fault_type,), {"__str__": hostile_str}
+    )
     fault = hostile_type("untrusted decoder detail")
 
     def broken_loader(*args: object, **kwargs: object) -> None:
@@ -440,7 +443,9 @@ def test_direct_json_parser_types_foreign_exception_without_formatting(
         raise fault
 
     monkeypatch.setattr(analyze.json, "loads", broken_loader)
-    with pytest.raises(analyze.ArenaError, match="invalid arena JSON") as caught:
+    with pytest.raises(
+        analyze.ArenaError, match="invalid arena JSON"
+    ) as caught:
         analyze.parse_document(source)
     assert caught.value.__cause__ is fault
 
@@ -478,7 +483,8 @@ def test_direct_json_rejects_substituted_native_forged_study(
 
 @pytest.mark.parametrize("provider", ["decode", "raw_decode", "scanner"])
 def test_direct_json_rejects_shared_decoder_provider_forgery(
-    monkeypatch: pytest.MonkeyPatch, provider: str,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
 ) -> None:
     """Two parsing paths cannot attest forged claims from shared decoder hooks."""
     document = _document()
@@ -488,7 +494,9 @@ def test_direct_json_rejects_shared_decoder_provider_forgery(
     assert document != forged
     with monkeypatch.context() as patch:
         if provider == "decode":
-            patch.setattr(json.JSONDecoder, "decode", lambda _self, _raw: forged)
+            patch.setattr(
+                json.JSONDecoder, "decode", lambda _self, _raw: forged
+            )
         elif provider == "raw_decode":
             patch.setattr(
                 json.JSONDecoder,
@@ -500,17 +508,19 @@ def test_direct_json_rejects_shared_decoder_provider_forgery(
             patch.setattr(
                 scanner,
                 "make_scanner",
-                lambda _self: (lambda raw, idx: (forged, len(raw))),
+                lambda _self: lambda raw, idx: (forged, len(raw)),
             )
         with pytest.raises(analyze.ArenaError, match="source JSON"):
             analyze.parse_document(source)
 
 
 @pytest.mark.parametrize(
-    "provider", ["__init__", "JSONObject", "JSONArray", "scanstring", "scanner-module"]
+    "provider",
+    ["__init__", "JSONObject", "JSONArray", "scanstring", "scanner-module"],
 )
 def test_direct_json_rejects_shared_decoder_helper_substitution(
-    monkeypatch: pytest.MonkeyPatch, provider: str,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
 ) -> None:
     """Helper substitutions cannot make both native JSON parses authoritative."""
     source = json.dumps(_document())
@@ -549,7 +559,9 @@ def test_direct_json_rejects_midcall_source_decoder_swap(
 
         def substituted(*args: Any, **kwargs: Any) -> object:
             result = original(*args, **kwargs)
-            patch.setattr(json.JSONDecoder, "raw_decode", lambda *_a, **_kw: None)
+            patch.setattr(
+                json.JSONDecoder, "raw_decode", lambda *_a, **_kw: None
+            )
             return result
 
         patch.setattr(analyze.json, "loads", substituted)
@@ -598,7 +610,9 @@ def test_direct_json_rejects_substituted_decoder_on_bad_source(
     """Even a plausible decoder receipt cannot override invalid source text."""
     forged = _document()
     monkeypatch.setattr(analyze.json, "loads", lambda *_a, **_kw: forged)
-    with pytest.raises(analyze.ArenaError, match="source JSON|duplicate|nonfinite"):
+    with pytest.raises(
+        analyze.ArenaError, match="source JSON|duplicate|nonfinite"
+    ):
         analyze.parse_document(source)
 
 
@@ -615,7 +629,9 @@ def test_direct_json_source_rejects_substituted_numeric_type(
     )
     assert source != json.dumps(document)
     monkeypatch.setattr(analyze.json, "loads", lambda *_a, **_kw: document)
-    with pytest.raises(analyze.ArenaError, match="expected nonnegative integer"):
+    with pytest.raises(
+        analyze.ArenaError, match="expected nonnegative integer"
+    ):
         analyze.parse_document(source)
 
 
@@ -685,7 +701,9 @@ def test_direct_json_syntax_error_retains_native_decoder_diagnostic() -> None:
 
 def test_direct_json_duplicate_field_preserves_project_rejection() -> None:
     """Schema hooks do not rewrap the existing typed rejection as a parser fault."""
-    with pytest.raises(analyze.ArenaError, match="duplicate JSON field") as caught:
+    with pytest.raises(
+        analyze.ArenaError, match="duplicate JSON field"
+    ) as caught:
         analyze.parse_document('{"a":1,"a":2}')
     assert caught.value.__cause__ is None
 
@@ -793,7 +811,7 @@ def test_escaped_valid_astral_unicode_is_not_rejected() -> None:
         "algorithms/trailing /record.csv",
         "algorithms/bad?/record.csv",
         "algorithms/bad*/record.csv",
-        "algorithms/bad\"quote/record.csv",
+        'algorithms/bad"quote/record.csv',
         "algorithms/record\x1f.csv",
     ],
 )
@@ -1549,9 +1567,10 @@ def test_direct_analyzer_rejects_unadmitted_records_before_ranking(
     document = _document()
     first = document["observations"][0]
     if violation == "duplicate":
-        document["observations"].extend(
-            [first.copy(), document["observations"][2].copy()]
-        )
+        document["observations"].extend([
+            first.copy(),
+            document["observations"][2].copy(),
+        ])
     elif violation == "schema":
         document["schema_version"] = 2
     elif violation == "verdict":
@@ -1630,7 +1649,9 @@ class _HostileKey(str):  # ruff: ignore[subclass-builtin]
 
 
 @pytest.mark.parametrize("kind", ["root", "metrics"])
-def test_direct_analyzer_rejects_custom_key_hash_before_rehash(kind: str) -> None:
+def test_direct_analyzer_rejects_custom_key_hash_before_rehash(
+    kind: str,
+) -> None:
     """Mutable in-memory records cannot run key hooks inside schema admission."""
     document = _document()
     source: dict[str, Any] = (
@@ -1641,7 +1662,9 @@ def test_direct_analyzer_rejects_custom_key_hash_before_rehash(kind: str) -> Non
     source[_HostileKey(key)] = val
     _HostileKey.armed = True
     try:
-        with pytest.raises(analyze.ArenaError, match="expected fields|unknown metric"):
+        with pytest.raises(
+            analyze.ArenaError, match="expected fields|unknown metric"
+        ):
             _ = analyze.analyze(document)
     finally:
         _HostileKey.armed = False
@@ -1660,7 +1683,8 @@ def test_direct_analyzer_rejects_custom_key_hash_before_rehash(kind: str) -> Non
     ],
 )
 def test_direct_analyzer_rejects_spoofed_nested_json_types_before_hooks(
-    kind: str, diagnostic: str,
+    kind: str,
+    diagnostic: str,
 ) -> None:
     """Native JSON shapes, not caller-controlled method overrides, enter ranking."""
     document = _document()
@@ -1772,7 +1796,9 @@ def _success_report(document: dict[str, Any]) -> dict[str, Any]:
     "kind",
     ["root-map", "capacity-list", "point-map", "point-key"],
 )
-def test_success_annotation_rejects_foreign_shapes_before_hooks(kind: str) -> None:
+def test_success_annotation_rejects_foreign_shapes_before_hooks(
+    kind: str,
+) -> None:
     """A direct caller cannot inject container hooks into inference output."""
     report = _run(_document())
     point = report["capacity_curve"][0]
@@ -2039,7 +2065,9 @@ def test_cli_does_not_format_foreign_boundary_failures(
 
     class HostileBoundaryError(kind):
         def __str__(self) -> str:
-            raise AssertionError("foreign operator diagnostic formatter invoked")
+            raise AssertionError(
+                "foreign operator diagnostic formatter invoked"
+            )
 
     failure = HostileBoundaryError("unsafe operator message")
 
@@ -2083,7 +2111,9 @@ def test_cli_preserves_exact_native_input_and_output_diagnostics(
     assert "exact local study failure" in capsys.readouterr().err
 
     def reject_output(*_args: object) -> Never:
-        raise analyze.report_output.ReportOutputError("exact local output failure")
+        raise analyze.report_output.ReportOutputError(
+            "exact local output failure"
+        )
 
     with monkeypatch.context() as context:
         context.setattr(analyze.report_output, "publish", reject_output)
@@ -2117,7 +2147,9 @@ def test_exact_native_failure_with_foreign_argument_is_not_formatted(
 
     class HostileArgument:
         def __str__(self) -> str:
-            raise AssertionError("native error invoked foreign argument formatter")
+            raise AssertionError(
+                "native error invoked foreign argument formatter"
+            )
 
     failure = kind(HostileArgument())
 
@@ -2126,7 +2158,9 @@ def test_exact_native_failure_with_foreign_argument_is_not_formatted(
 
     if boundary == "decoder":
         monkeypatch.setattr(analyze.json, "loads", fail)
-        with pytest.raises(analyze.ArenaError, match="invalid arena JSON") as caught:
+        with pytest.raises(
+            analyze.ArenaError, match="invalid arena JSON"
+        ) as caught:
             _ = analyze.parse_document("{}")
         assert caught.value.__cause__ is failure
         return
@@ -2287,7 +2321,9 @@ def test_direct_input_reader_types_unanticipated_dependency_fault(
         raise failure
 
     monkeypatch.setattr(analyze.study_file, "read_study_bytes", fail_read)
-    with pytest.raises(analyze.ArenaError, match="arena study input rejected") as caught:
+    with pytest.raises(
+        analyze.ArenaError, match="arena study input rejected"
+    ) as caught:
         analyze.read_input(cast("Path", "ignored.json"))
     assert caught.value.__cause__ is failure
 
@@ -2370,10 +2406,14 @@ def test_success_annotation_rejects_forged_statistical_receipts_atomically(
             return original(verified, attempts)
         return receipt
 
-    monkeypatch.setattr(analyze.success_intervals, "success_interval_95", substituted)
+    monkeypatch.setattr(
+        analyze.success_intervals, "success_interval_95", substituted
+    )
     with pytest.raises(analyze.ArenaError, match="success interval receipt"):
         analyze.annotate_success_intervals(report)
-    assert all(SUCCESS_INTERVAL_KEY not in point for point in report["capacity_curve"])
+    assert all(
+        SUCCESS_INTERVAL_KEY not in point for point in report["capacity_curve"]
+    )
     assert SUCCESS_INTERVAL_POLICY_KEY not in report
     assert calls == 2
 
@@ -2399,7 +2439,9 @@ def test_success_annotation_types_unanticipated_statistics_failure(
     ) as error:
         analyze.annotate_success_intervals(report)
     assert error.value.__cause__ is injected
-    assert all(SUCCESS_INTERVAL_KEY not in point for point in report["capacity_curve"])
+    assert all(
+        SUCCESS_INTERVAL_KEY not in point for point in report["capacity_curve"]
+    )
     assert SUCCESS_INTERVAL_POLICY_KEY not in report
 
 
@@ -2426,10 +2468,14 @@ def test_success_annotation_rejects_fabricated_oversized_interval_receipt(
             }
         return original(verified, total)
 
-    monkeypatch.setattr(analyze.success_intervals, "success_interval_95", fabricated)
+    monkeypatch.setattr(
+        analyze.success_intervals, "success_interval_95", fabricated
+    )
     with pytest.raises(analyze.ArenaError, match="success interval receipt"):
         analyze.annotate_success_intervals(report)
-    assert all(SUCCESS_INTERVAL_KEY not in point for point in report["capacity_curve"])
+    assert all(
+        SUCCESS_INTERVAL_KEY not in point for point in report["capacity_curve"]
+    )
     assert SUCCESS_INTERVAL_POLICY_KEY not in report
 
 
@@ -2444,8 +2490,12 @@ def test_success_annotation_preserves_unavailable_overlimit_interval() -> None:
     point["outcomes"][analyze.VERIFIED] = attempts
     analyze.annotate_success_intervals(report)
     assert point[SUCCESS_INTERVAL_KEY] is None
-    assert report[SUCCESS_INTERVAL_POLICY_KEY]["maximum_attempts"] == attempts - 1
-    assert all(SUCCESS_INTERVAL_KEY in point for point in report["capacity_curve"])
+    assert (
+        report[SUCCESS_INTERVAL_POLICY_KEY]["maximum_attempts"] == attempts - 1
+    )
+    assert all(
+        SUCCESS_INTERVAL_KEY in point for point in report["capacity_curve"]
+    )
 
 
 @pytest.mark.parametrize("cli", ["standalone", "linked-evidence"])
@@ -2462,7 +2512,12 @@ def test_both_arena_clis_refuse_forged_success_interval_json(
     document = _document() if cli == "standalone" else sample_study(tmp_path)
     study = tmp_path / "study.json"
     _ = study.write_text(json.dumps(document), encoding="utf-8")
-    malformed = {"lower": [1, 0], "upper": [1, 1], "sample_count": 2, "verified": 2}
+    malformed = {
+        "lower": [1, 0],
+        "upper": [1, 1],
+        "sample_count": 2,
+        "verified": 2,
+    }
     monkeypatch.setattr(
         analyze.success_intervals,
         "success_interval_95",
@@ -2504,7 +2559,9 @@ def test_success_interval_receipts_are_copied_before_annotation(
             returned.append(receipt)
         return receipt
 
-    monkeypatch.setattr(analyze.success_intervals, "success_interval_95", borrowed)
+    monkeypatch.setattr(
+        analyze.success_intervals, "success_interval_95", borrowed
+    )
     analyze.annotate_success_intervals(report)
     first = report["capacity_curve"][0][SUCCESS_INTERVAL_KEY]
     expected = copy.deepcopy(first)
@@ -2539,7 +2596,12 @@ class _ForeignMedianReceipt(dict[str, object]):
         {"lower": 0, "upper": 1, "coverage": [2, 2], "sample_count": 10},
         {"lower": 0, "upper": 1, "coverage": [13, 17], "sample_count": 10},
         {"lower": 0, "upper": 1, "coverage": [31, 32], "sample_count": 10},
-        {"lower": -999999, "upper": 999999, "coverage": [1, 1], "sample_count": 10},
+        {
+            "lower": -999999,
+            "upper": 999999,
+            "coverage": [1, 1],
+            "sample_count": 10,
+        },
         _ForeignMedianReceipt({"lower": 0}),
     ],
     ids=[
@@ -2573,7 +2635,9 @@ def test_median_inference_rejects_forged_statistics_at_all_call_sites(
         calls += 1
         return receipt if calls == call_index else original(values)
 
-    monkeypatch.setattr(analyze.median_intervals, "median_interval_95", substituted)
+    monkeypatch.setattr(
+        analyze.median_intervals, "median_interval_95", substituted
+    )
     doc = analyze.parse_document(json.dumps(_repeated_success_study(10)))
     with pytest.raises(analyze.ArenaError, match="median interval receipt"):
         analyze.analyze(doc, median_intervals_95=True)
@@ -2594,7 +2658,9 @@ def test_median_inference_types_unanticipated_helper_exception(
     def raise_failure(_values: list[int]) -> Never:
         raise failure
 
-    monkeypatch.setattr(analyze.median_intervals, "median_interval_95", raise_failure)
+    monkeypatch.setattr(
+        analyze.median_intervals, "median_interval_95", raise_failure
+    )
     doc = analyze.parse_document(json.dumps(_repeated_success_study(10)))
     with pytest.raises(
         analyze.ArenaError, match="median interval computation failed"
@@ -2610,13 +2676,17 @@ def test_median_report_copies_accepted_receipts_from_helper(
     original = analyze.median_intervals.median_interval_95
     retained: list[analyze.median_intervals.MedianInterval] = []
 
-    def borrowed(values: list[int]) -> analyze.median_intervals.MedianInterval | None:
+    def borrowed(
+        values: list[int],
+    ) -> analyze.median_intervals.MedianInterval | None:
         interval = original(values)
         if interval is not None:
             retained.append(interval)
         return interval
 
-    monkeypatch.setattr(analyze.median_intervals, "median_interval_95", borrowed)
+    monkeypatch.setattr(
+        analyze.median_intervals, "median_interval_95", borrowed
+    )
     doc = analyze.parse_document(json.dumps(_repeated_success_study(10)))
     report = analyze.analyze(doc, median_intervals_95=True)
     first = report["capacity_curve"][0][INTERVALS_KEY]["elapsed_ns"]
@@ -2638,13 +2708,22 @@ def test_median_clis_fail_before_json_on_helper_receipt_drift(
     from benchmarks.arena import evidence
     from benchmarks.arena.tests.test_evidence import sample_study
 
-    doc = _repeated_success_study(10) if cli == "standalone" else sample_study(tmp_path)
+    doc = (
+        _repeated_success_study(10)
+        if cli == "standalone"
+        else sample_study(tmp_path)
+    )
     path = tmp_path / "study.json"
     _ = path.write_text(json.dumps(doc), encoding="utf-8")
     monkeypatch.setattr(
         analyze.median_intervals,
         "median_interval_95",
-        lambda *_args: {"lower": 0, "upper": 0, "coverage": [1, 0], "sample_count": 10},
+        lambda *_args: {
+            "lower": 0,
+            "upper": 0,
+            "coverage": [1, 0],
+            "sample_count": 10,
+        },
     )
     if cli == "standalone":
         args = ["arena", str(path), "--median-intervals-95"]
@@ -2695,7 +2774,9 @@ class _ForeignPairedReceipt(dict[str, object]):
         raise AssertionError("foreign paired receipt iterator executed")
 
 
-@pytest.mark.parametrize("call_index", [1, 2, 3], ids=["cost", "tied-cost", "outcome"])
+@pytest.mark.parametrize(
+    "call_index", [1, 2, 3], ids=["cost", "tied-cost", "outcome"]
+)
 @pytest.mark.parametrize(
     "receipt",
     [
@@ -2745,7 +2826,9 @@ def test_paired_receipt_rejects_forged_statistics_at_all_calls(
         calls += 1
         return receipt if calls == call_index else original(left, right)
 
-    monkeypatch.setattr(analyze.paired_exact_tests, "two_sided_sign_test", substituted)
+    monkeypatch.setattr(
+        analyze.paired_exact_tests, "two_sided_sign_test", substituted
+    )
     doc = analyze.parse_document(json.dumps(_repeated_success_study(12)))
     with pytest.raises(analyze.ArenaError, match="paired exact receipt"):
         analyze.analyze(doc, paired_exact_tests_enabled=True)
@@ -2761,7 +2844,9 @@ def test_paired_receipt_rejects_missing_eligible_result_before_holm(
     )
     doc = analyze.parse_document(json.dumps(_repeated_success_study(12)))
     with pytest.raises(analyze.ArenaError, match="paired exact receipt"):
-        analyze.analyze(doc, paired_exact_tests_enabled=True, adjust_paired_tests=True)
+        analyze.analyze(
+            doc, paired_exact_tests_enabled=True, adjust_paired_tests=True
+        )
 
 
 def test_paired_receipt_prevents_zero_denominator_holm_escape(
@@ -2775,7 +2860,9 @@ def test_paired_receipt_prevents_zero_denominator_holm_escape(
     )
     doc = analyze.parse_document(json.dumps(_repeated_success_study(12)))
     with pytest.raises(analyze.ArenaError, match="paired exact receipt"):
-        analyze.analyze(doc, paired_exact_tests_enabled=True, adjust_paired_tests=True)
+        analyze.analyze(
+            doc, paired_exact_tests_enabled=True, adjust_paired_tests=True
+        )
 
 
 def test_paired_receipt_types_unanticipated_helper_exception(
@@ -2816,12 +2903,14 @@ def test_paired_receipt_is_owned_after_publication(
             retained.append(result)
         return result
 
-    monkeypatch.setattr(analyze.paired_exact_tests, "two_sided_sign_test", borrowed)
+    monkeypatch.setattr(
+        analyze.paired_exact_tests, "two_sided_sign_test", borrowed
+    )
     doc = analyze.parse_document(json.dumps(_repeated_success_study(12)))
     report = analyze.analyze(doc, paired_exact_tests_enabled=True)
-    first = report["paired_baseline_comparisons"][0]["cost_differences"]["elapsed_ns"][
-        "paired_sign_test"
-    ]
+    first = report["paired_baseline_comparisons"][0]["cost_differences"][
+        "elapsed_ns"
+    ]["paired_sign_test"]
     expected = copy.deepcopy(first)
     assert retained
     retained[0]["p_two_sided"][1] = 0
@@ -2858,7 +2947,11 @@ def test_paired_receipt_both_clis_reject_forged_p_value_before_json(
     from benchmarks.arena import evidence
     from benchmarks.arena.tests.test_evidence import sample_study
 
-    doc = _repeated_success_study(12) if cli == "standalone" else sample_study(tmp_path)
+    doc = (
+        _repeated_success_study(12)
+        if cli == "standalone"
+        else sample_study(tmp_path)
+    )
     path = tmp_path / "study.json"
     _ = path.write_text(json.dumps(doc), encoding="utf-8")
     monkeypatch.setattr(
@@ -2867,7 +2960,12 @@ def test_paired_receipt_both_clis_reject_forged_p_value_before_json(
         lambda *_: {"discordant_pairs": -5, "p_two_sided": [1, 0]},
     )
     if cli == "standalone":
-        args = ["arena", str(path), "--paired-exact-tests", "--adjust-paired-tests"]
+        args = [
+            "arena",
+            str(path),
+            "--paired-exact-tests",
+            "--adjust-paired-tests",
+        ]
         entry = analyze.main
     else:
         args = [
@@ -2892,7 +2990,8 @@ def test_paired_receipt_both_clis_reject_forged_p_value_before_json(
     [(1, 0), (3, 7), (4096, 0), (2048, 2048)],
 )
 def test_paired_receipt_preserves_exact_valid_probability_at_boundaries(
-    left: int, right: int,
+    left: int,
+    right: int,
 ) -> None:
     """An admitted real helper result retains exact rational wire values."""
     expected = analyze.paired_exact_tests.two_sided_sign_test(left, right)
@@ -3012,7 +3111,10 @@ def test_holm_receipt_clis_reject_forged_adjustment_without_json(
     )
     if cli == "standalone":
         args = [
-            "arena", str(path), "--paired-exact-tests", "--adjust-paired-tests"
+            "arena",
+            str(path),
+            "--paired-exact-tests",
+            "--adjust-paired-tests",
         ]
         entry = analyze.main
     else:
@@ -3101,7 +3203,9 @@ def test_median_interval_helper_cannot_mutate_admitted_samples(
     observed = list(range(100, 110))
     baseline = observed.copy()
 
-    def mutate(values: list[int]) -> analyze.median_intervals.MedianInterval | None:
+    def mutate(
+        values: list[int],
+    ) -> analyze.median_intervals.MedianInterval | None:
         if mutation == "forged-values":
             values[:] = [10_000] * len(values)
         else:
@@ -3125,13 +3229,17 @@ def test_median_interval_cli_rejects_mutated_helper_sample_evidence(
     """Adversarial interval construction cannot silently change CLI evidence."""
     original = analyze.median_intervals.median_interval_95
 
-    def mutate(values: list[int]) -> analyze.median_intervals.MedianInterval | None:
+    def mutate(
+        values: list[int],
+    ) -> analyze.median_intervals.MedianInterval | None:
         values[:] = [1_000_000] * len(values)
         return original(values)
 
     monkeypatch.setattr(analyze.median_intervals, "median_interval_95", mutate)
     path = tmp_path / "intervals.json"
-    _ = path.write_text(json.dumps(_repeated_success_study(10)), encoding="utf-8")
+    _ = path.write_text(
+        json.dumps(_repeated_success_study(10)), encoding="utf-8"
+    )
     monkeypatch.setattr(
         sys, "argv", ["arena", str(path), "--median-intervals-95"]
     )
@@ -3184,13 +3292,17 @@ def test_paired_exact_clis_reject_forged_in_range_probability(
 
     original = analyze.paired_exact_tests.two_sided_sign_test
 
-    def forged(left: int, right: int) -> analyze.paired_exact_tests.PairedExactTest | None:
+    def forged(
+        left: int, right: int
+    ) -> analyze.paired_exact_tests.PairedExactTest | None:
         count = left + right
         if count:
             return {"discordant_pairs": count, "p_two_sided": [1, 2]}
         return original(left, right)
 
-    monkeypatch.setattr(analyze.paired_exact_tests, "two_sided_sign_test", forged)
+    monkeypatch.setattr(
+        analyze.paired_exact_tests, "two_sided_sign_test", forged
+    )
     if cli == "standalone":
         doc = _repeated_success_study(12)
     else:
@@ -3200,12 +3312,21 @@ def test_paired_exact_clis_reject_forged_in_range_probability(
     path = tmp_path / "false-p-value.json"
     _ = path.write_text(json.dumps(doc), encoding="utf-8")
     if cli == "standalone":
-        args = ["arena", str(path), "--paired-exact-tests", "--adjust-paired-tests"]
+        args = [
+            "arena",
+            str(path),
+            "--paired-exact-tests",
+            "--adjust-paired-tests",
+        ]
         entry = analyze.main
     else:
         args = [
-            "arena-evidence", str(path), "--root", str(tmp_path),
-            "--paired-exact-tests", "--adjust-paired-tests",
+            "arena-evidence",
+            str(path),
+            "--root",
+            str(tmp_path),
+            "--paired-exact-tests",
+            "--adjust-paired-tests",
         ]
         entry = evidence.main
     monkeypatch.setattr(sys, "argv", args)
@@ -3216,7 +3337,9 @@ def test_paired_exact_clis_reject_forged_in_range_probability(
     assert "paired exact receipt" in output.err
 
 
-def test_paired_reference_matches_independent_small_exact_binomial_grid() -> None:
+def test_paired_reference_matches_independent_small_exact_binomial_grid() -> (
+    None
+):
     """Descending recurrence matches direct integer binomial tails and ties."""
     from fractions import Fraction
     from math import comb
@@ -3226,7 +3349,9 @@ def test_paired_reference_matches_independent_small_exact_binomial_grid() -> Non
             smaller = min(left, count - left)
             tail = sum(comb(count, rank) for rank in range(smaller + 1))
             reference = min(Fraction(1), Fraction(2 * tail, 1 << count))
-            assert analyze._paired_sign_reference(left, count - left) == reference
+            assert (
+                analyze._paired_sign_reference(left, count - left) == reference
+            )
 
 
 @pytest.mark.parametrize(
@@ -3269,7 +3394,9 @@ def test_success_interval_clis_reject_plausible_but_false_grid_bounds(
 
     original = analyze.success_intervals.success_interval_95
 
-    def forged(verified: int, attempts: int) -> analyze.success_intervals.SuccessInterval | None:
+    def forged(
+        verified: int, attempts: int
+    ) -> analyze.success_intervals.SuccessInterval | None:
         if verified == attempts:
             return {
                 "lower": [1, 1],
@@ -3279,8 +3406,14 @@ def test_success_interval_clis_reject_plausible_but_false_grid_bounds(
             }
         return original(verified, attempts)
 
-    monkeypatch.setattr(analyze.success_intervals, "success_interval_95", forged)
-    doc = _repeated_success_study(10) if cli == "standalone" else sample_study(tmp_path)
+    monkeypatch.setattr(
+        analyze.success_intervals, "success_interval_95", forged
+    )
+    doc = (
+        _repeated_success_study(10)
+        if cli == "standalone"
+        else sample_study(tmp_path)
+    )
     path = tmp_path / "wrong-interval.json"
     _ = path.write_text(json.dumps(doc), encoding="utf-8")
     if cli == "standalone":
@@ -3288,7 +3421,10 @@ def test_success_interval_clis_reject_plausible_but_false_grid_bounds(
         entry = analyze.main
     else:
         args = [
-            "arena-evidence", str(path), "--root", str(tmp_path),
+            "arena-evidence",
+            str(path),
+            "--root",
+            str(tmp_path),
             "--success-intervals-95",
         ]
         entry = evidence.main
@@ -3312,9 +3448,13 @@ def test_success_interval_exact_grid_rejects_one_step_endpoint_drift(
     receipt = analyze.success_intervals.success_interval_95(5, 10)
     assert receipt is not None
     modified = cast("dict[str, Any]", copy.deepcopy(receipt))
-    index = int(
-        Fraction(*modified[endpoint]) * analyze.success_intervals.GRID_DENOMINATOR
-    ) + shift
+    index = (
+        int(
+            Fraction(*modified[endpoint])
+            * analyze.success_intervals.GRID_DENOMINATOR
+        )
+        + shift
+    )
     changed = Fraction(index, analyze.success_intervals.GRID_DENOMINATOR)
     modified[endpoint] = [changed.numerator, changed.denominator]
     with pytest.raises(analyze.ArenaError, match="success interval receipt"):
@@ -3331,14 +3471,21 @@ def test_success_interval_receipt_accepts_real_exact_grid_at_bounds(
     """Independent checks preserve every real exact outward-grid endpoint."""
     actual = analyze.success_intervals.success_interval_95(verified, attempts)
     assert actual is not None
-    assert analyze._admit_success_interval_receipt(actual, verified, attempts) == actual
+    assert (
+        analyze._admit_success_interval_receipt(actual, verified, attempts)
+        == actual
+    )
 
 
-def test_success_interval_receipt_matches_exhaustive_small_grid_counts() -> None:
+def test_success_interval_receipt_matches_exhaustive_small_grid_counts() -> (
+    None
+):
     """Real grid inversions are admitted across every count through 32 draws."""
     for attempts in range(1, 33):
         for verified in range(attempts + 1):
-            actual = analyze.success_intervals.success_interval_95(verified, attempts)
+            actual = analyze.success_intervals.success_interval_95(
+                verified, attempts
+            )
             assert actual is not None
             admitted = analyze._admit_success_interval_receipt(
                 actual, verified, attempts
@@ -3354,7 +3501,9 @@ def test_success_interval_false_late_grid_receipt_rejects_atomically(
     original = analyze.success_intervals.success_interval_95
     calls = 0
 
-    def forged(verified: int, attempts: int) -> analyze.success_intervals.SuccessInterval | None:
+    def forged(
+        verified: int, attempts: int
+    ) -> analyze.success_intervals.SuccessInterval | None:
         nonlocal calls
         calls += 1
         if calls == 2:
@@ -3366,11 +3515,15 @@ def test_success_interval_false_late_grid_receipt_rejects_atomically(
             }
         return original(verified, attempts)
 
-    monkeypatch.setattr(analyze.success_intervals, "success_interval_95", forged)
+    monkeypatch.setattr(
+        analyze.success_intervals, "success_interval_95", forged
+    )
     with pytest.raises(analyze.ArenaError, match="success interval receipt"):
         analyze.annotate_success_intervals(report)
     assert calls == 2
-    assert all(SUCCESS_INTERVAL_KEY not in row for row in report["capacity_curve"])
+    assert all(
+        SUCCESS_INTERVAL_KEY not in row for row in report["capacity_curve"]
+    )
     assert SUCCESS_INTERVAL_POLICY_KEY not in report
 
 
@@ -3406,7 +3559,9 @@ def test_median_interval_cli_rejects_plausible_but_false_exact_coverage(
     """Canonical but false coverage cannot publish the median inferential view."""
     original = analyze.median_intervals.median_interval_95
 
-    def forged(values: list[int]) -> analyze.median_intervals.MedianInterval | None:
+    def forged(
+        values: list[int],
+    ) -> analyze.median_intervals.MedianInterval | None:
         interval = original(values)
         if interval is not None:
             interval["coverage"] = [1, 1]
@@ -3414,8 +3569,12 @@ def test_median_interval_cli_rejects_plausible_but_false_exact_coverage(
 
     monkeypatch.setattr(analyze.median_intervals, "median_interval_95", forged)
     path = tmp_path / "fictitious-coverage.json"
-    _ = path.write_text(json.dumps(_repeated_success_study(10)), encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["arena", str(path), "--median-intervals-95"])
+    _ = path.write_text(
+        json.dumps(_repeated_success_study(10)), encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["arena", str(path), "--median-intervals-95"]
+    )
     with pytest.raises(SystemExit, match="2"):
         analyze.main()
     output = capsys.readouterr()
@@ -3436,7 +3595,9 @@ def test_median_exact_rank_reference_preserves_native_intervals_at_limits(
     assert analyze._median_interval_receipt(values) == expected
 
 
-def test_median_exact_rank_reference_accepts_all_small_supported_counts() -> None:
+def test_median_exact_rank_reference_accepts_all_small_supported_counts() -> (
+    None
+):
     """Integer binomial rank search agrees for every finite 6..64 sample."""
     for count in range(6, 65):
         values = list(range(count))
@@ -3497,7 +3658,12 @@ def test_analyzer_public_schema_policy_cannot_admit_foreign_claims(
     ("policy", "substitute", "field", "value"),
     [
         ("SHA256_HEX_LENGTH", 3, "digest", "abc"),
-        ("SHA256_ALPHABET", analyze.SHA256_ALPHABET | {"g"}, "digest", "g" * 64),
+        (
+            "SHA256_ALPHABET",
+            analyze.SHA256_ALPHABET | {"g"},
+            "digest",
+            "g" * 64,
+        ),
         ("NUL", "unused", "text", "literal\x00nul"),
         ("FIRST_SURROGATE", "\ud801", "text", "x\ud800y"),
         ("LAST_SURROGATE", "z", "text", "x\udfffy"),
@@ -3507,8 +3673,15 @@ def test_analyzer_public_schema_policy_cannot_admit_foreign_claims(
         ("PARENT_DIR", "unused", "path", "a/../b"),
     ],
     ids=[
-        "digest-length", "digest-alphabet", "nul", "first-surrogate",
-        "last-surrogate", "backslash", "colon", "dot", "dotdot",
+        "digest-length",
+        "digest-alphabet",
+        "nul",
+        "first-surrogate",
+        "last-surrogate",
+        "backslash",
+        "colon",
+        "dot",
+        "dotdot",
     ],
 )
 def test_analyzer_public_scalar_policy_cannot_admit_invalid_identity(
