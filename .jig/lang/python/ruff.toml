@@ -64,8 +64,58 @@ ignore = [
 ]
 
 [lint.per-file-ignores]
-# Pytest assertions are executable test semantics, not production assertions.
-"tests/**/*.py" = ["assert"]
+# Tests use independent literal oracles and may inspect internal state.
+# Both unittest and pytest are admitted. Test doubles may ignore callback
+# arguments, and fault injection may use direct diagnostic strings.
+# Subprocess import and call heuristics are noisy for compiler test harnesses.
+# Concrete shell, executable path, and injection rules remain enabled.
+"tests/**/*.py" = [
+  "assert",
+  "magic-value-comparison",
+  "pytest-unittest-assertion",
+  "subprocess-without-shell-equals-true",
+  "suspicious-subprocess-import",
+  "private-member-access",
+  "unused-function-argument",
+  "unused-method-argument",
+  "unused-lambda-argument",
+  "raise-vanilla-args",
+  "raw-string-in-exception",
+  "f-string-in-exception",
+  "undocumented-public-class",
+  "undocumented-public-method",
+  "undocumented-public-function",
+]
+# Benchmark tests have the same contract as the root test suite.
+"benchmarks/**/tests/**/*.py" = [
+  "assert",
+  "magic-value-comparison",
+  "pytest-unittest-assertion",
+  "subprocess-without-shell-equals-true",
+  "suspicious-subprocess-import",
+  "private-member-access",
+  "unused-function-argument",
+  "unused-method-argument",
+  "unused-lambda-argument",
+  "raise-vanilla-args",
+  "raw-string-in-exception",
+  "f-string-in-exception",
+  "undocumented-public-class",
+  "undocumented-public-method",
+  "undocumented-public-function",
+]
+# Operational scripts may raise precise diagnostics at the failure site.
+# Keep their subprocess, trust-boundary, and complexity checks enabled.
+"tools/**/*.py" = [
+  "raise-vanilla-args",
+  "raw-string-in-exception",
+  "f-string-in-exception",
+]
+"src/automation/repository/composition/scripts/**/*.py" = [
+  "raise-vanilla-args",
+  "raw-string-in-exception",
+  "f-string-in-exception",
+]
 # jig-ignore-next-line: indivisible reviewed identifier
 # Function-oriented test directories intentionally mirror hyphenated research IDs.
 "tests/function/**/*.py" = ["implicit-namespace-package"]
