@@ -35,11 +35,14 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
 import hashlib
-from types import MemberDescriptorType
+from typing import TYPE_CHECKING
 from typing import cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
 
 _DEFAULT_WINDOW_BYTES = 32
 _DEFAULT_SELECTION_MODULUS = 64
@@ -201,6 +204,22 @@ def _require_coverage_ratio(value: object) -> float:
     return value
 
 
+def _coverage_ratio_matches(ratio: float, matched: int, total: int) -> bool:
+    """Compare measured overlap and reject rounded endpoint impersonation.
+
+    Returns:
+        Whether the ratio and its exact endpoint agree with the counts.
+
+    """
+    expected = 1.0 if total == _ZERO else matched / total
+    if ratio != expected:
+        return False
+    numerator, denominator = _NATIVE_FLOAT.as_integer_ratio(ratio)
+    if numerator == denominator:
+        return matched == total
+    return numerator != _ZERO or matched == _ZERO
+
+
 def _validate_anchor_coverage(coverage: AnchorCoverage) -> None:
     matched_value, total_value, ratio_value = _coverage_fields(coverage)
     matched = _require_coverage_count(
@@ -215,15 +234,10 @@ def _validate_anchor_coverage(coverage: AnchorCoverage) -> None:
         message = "matched anchor coverage cannot exceed total anchors"
         raise _NATIVE_FINGERPRINT_POLICY_ERROR(message)
     ratio = _require_coverage_ratio(ratio_value)
-    expected = 1.0 if total == _ZERO else matched / total
     # Float rounding can conceal a nonempty difference at the endpoints:
     # 2**54 / (2**54 + 1) rounds to 1.0, and tiny positive ratios to 0.0.
     # Do not let those rounded values masquerade as complete/zero coverage.
-    if (
-        ratio != expected
-        or (ratio == 1.0 and matched != total)
-        or (ratio == 0.0 and matched != _ZERO)
-    ):
+    if not _coverage_ratio_matches(ratio, matched, total):
         message = "anchor coverage ratio does not match anchor counts"
         raise _NATIVE_FINGERPRINT_POLICY_ERROR(message)
 
@@ -370,6 +384,20 @@ def _scan_anchor_windows(
     return selected, fallback_offset
 
 
+def _validated_policy_fields(policy: AnchorPolicy) -> tuple[int, int]:
+    if _NATIVE_TYPE(policy) is not _NATIVE_ANCHOR_POLICY:
+        message = "stable anchor policy must use the exact AnchorPolicy type"
+        raise _NATIVE_FINGERPRINT_POLICY_ERROR(message)
+    # Exact native type alone does not prove that callers ran __init__.
+    # Revalidate original slotted metadata before it controls hash windows.
+    try:
+        _ANCHOR_POLICY_VALIDATOR(policy)
+        return _policy_fields(policy)
+    except _NATIVE_ATTRIBUTE_ERROR as error:
+        message = "stable anchor policy has incomplete native metadata"
+        raise _NATIVE_FINGERPRINT_POLICY_ERROR(message) from error
+
+
 def stable_anchors(
     data: bytes,
     policy: AnchorPolicy = _DEFAULT_POLICY,
@@ -393,17 +421,7 @@ def stable_anchors(
     if _NATIVE_TYPE(data) is not _NATIVE_BYTES:
         message = "stable anchor input must use exact bytes"
         raise _NATIVE_FINGERPRINT_POLICY_ERROR(message)
-    if _NATIVE_TYPE(policy) is not _NATIVE_ANCHOR_POLICY:
-        message = "stable anchor policy must use the exact AnchorPolicy type"
-        raise _NATIVE_FINGERPRINT_POLICY_ERROR(message)
-    # Exact native type alone does not prove that callers ran __init__.
-    # Revalidate original slotted metadata before it controls hash windows.
-    try:
-        _ANCHOR_POLICY_VALIDATOR(policy)
-        window_bytes, selection_modulus = _policy_fields(policy)
-    except _NATIVE_ATTRIBUTE_ERROR as error:
-        message = "stable anchor policy has incomplete native metadata"
-        raise _NATIVE_FINGERPRINT_POLICY_ERROR(message) from error
+    window_bytes, selection_modulus = _validated_policy_fields(policy)
     if _NATIVE_LEN(data) < window_bytes:
         return _small_input_anchor(data)
     selected, fallback_offset = _scan_anchor_windows(
@@ -418,18 +436,10 @@ def stable_anchors(
     return _NATIVE_TUPLE(ordered)
 
 
-def anchor_coverage(
+def _validate_coverage_anchors(
     reference: tuple[StableAnchor, ...],
     candidate: tuple[StableAnchor, ...],
-) -> AnchorCoverage:
-    """Measure how many unique reference anchor digests survive in a candidate.
-
-    Anchor collections containing foreign records raise FingerprintPolicyError.
-
-    Returns:
-        Matched count, reference count, and matched/reference ratio.
-
-    """
+) -> None:
     reference_type = _NATIVE_TYPE(reference)
     candidate_type = _NATIVE_TYPE(candidate)
     native_reference = reference_type is _NATIVE_TUPLE
@@ -450,6 +460,21 @@ def anchor_coverage(
                 "anchor coverage input has incomplete native anchor metadata"
             )
             raise _NATIVE_FINGERPRINT_POLICY_ERROR(message) from error
+
+
+def anchor_coverage(
+    reference: tuple[StableAnchor, ...],
+    candidate: tuple[StableAnchor, ...],
+) -> AnchorCoverage:
+    """Measure how many unique reference anchor digests survive in a candidate.
+
+    Anchor collections containing foreign records raise FingerprintPolicyError.
+
+    Returns:
+        Matched count, reference count, and matched/reference ratio.
+
+    """
+    _validate_coverage_anchors(reference, candidate)
     reference_digests = {_anchor_fields(anchor)[0] for anchor in reference}
     candidate_digests = {_anchor_fields(anchor)[0] for anchor in candidate}
     total = _NATIVE_LEN(reference_digests)
