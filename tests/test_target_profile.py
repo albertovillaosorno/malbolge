@@ -36,14 +36,18 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Self, cast, override
+import sys
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
+    from collections.abc import Iterator
     from typing import BinaryIO
 
 from scripts.validate import target_profile as validator

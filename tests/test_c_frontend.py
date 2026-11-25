@@ -37,19 +37,18 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from pathlib import Path
 import subprocess as sp
 import sys
-from pathlib import Path
-from typing import Final, cast
+from typing import Final
+from typing import cast
 
 import pytest
 from scripts.repository_root import repository_root
 
-from scripts.validate import (
-    c_frontend_build,
-    c_frontend_build_linux,
-    tidy_toolchain,
-)
+from scripts.validate import c_frontend_build
+from scripts.validate import c_frontend_build_linux
+from scripts.validate import tidy_toolchain
 
 ROOT: Final = repository_root(Path(__file__))
 FIXTURES: Final = ROOT / "tests" / "compiler" / "c-frontend"
@@ -63,12 +62,7 @@ MALFORMED: Final = FIXTURES / "rejected" / "malformed.c"
 GOLDEN: Final = FIXTURES / "golden" / "basic_semantics.json"
 IR_RETURN_GOLDEN: Final = FIXTURES / "golden" / "ir_return_constant.json"
 CONTRACT: Final = (
-    ROOT
-    / "src"
-    / "compiler"
-    / "c-frontend"
-    / "contract"
-    / "frontend-v1.json"
+    ROOT / "src" / "compiler" / "c-frontend" / "contract" / "frontend-v1.json"
 )
 RESOURCE_DIR: Final = (
     ROOT / ".dependencies" / "llvm" / "22.1.8" / "lib" / "clang" / "22"
@@ -188,33 +182,31 @@ EXPECTED_NAMED_DECLARATIONS: Final = (
     ("declared", EXPECTED_DECLARED_FUNCTION),
     ("helper", EXPECTED_HELPER_FUNCTION),
 )
-EXPECTED_CONTRACT_KEYS: Final = frozenset(
-    {
-        "schema_version",
-        "artifact_id",
-        "clang_version",
-        "clang_target",
-        "language",
-        "abi_id",
-        "target_profile",
-        "source_identity",
-        "source_digest",
-        "location_unit",
-        "traversal",
-        "node_fields",
-        "declaration_kinds",
-        "statement_kinds",
-        "type_grammar",
-        "failure_codes",
-        "binary_operations",
-        "unary_operations",
-        "cast_operations",
-        "unary_type_traits",
-        "reference_encoding",
-        "literal_encoding",
-        "declaration_semantics",
-    }
-)
+EXPECTED_CONTRACT_KEYS: Final = frozenset({
+    "schema_version",
+    "artifact_id",
+    "clang_version",
+    "clang_target",
+    "language",
+    "abi_id",
+    "target_profile",
+    "source_identity",
+    "source_digest",
+    "location_unit",
+    "traversal",
+    "node_fields",
+    "declaration_kinds",
+    "statement_kinds",
+    "type_grammar",
+    "failure_codes",
+    "binary_operations",
+    "unary_operations",
+    "cast_operations",
+    "unary_type_traits",
+    "reference_encoding",
+    "literal_encoding",
+    "declaration_semantics",
+})
 
 
 def _linux_build_tools_available() -> bool:
@@ -492,10 +484,15 @@ def test_macro_local_references_match_distinct_declarations(
     )
     first = _run_frontend(source, "fixtures/macro-locals.c")
     artifact = _artifact(first)
-    assert _run_frontend(source, "fixtures/macro-locals.c").stdout == first.stdout
+    assert (
+        _run_frontend(source, "fixtures/macro-locals.c").stdout == first.stdout
+    )
     relocated = tmp_path / "relocated.c"
     _ = relocated.write_bytes(source.read_bytes())
-    assert _run_frontend(relocated, "fixtures/macro-locals.c").stdout == first.stdout
+    assert (
+        _run_frontend(relocated, "fixtures/macro-locals.c").stdout
+        == first.stdout
+    )
     nodes = cast("list[dict[str, object]]", artifact["nodes"])
     declarations = [
         node
@@ -531,8 +528,7 @@ def test_ordinary_local_declarations_bind_shadowed_reads(
     first = _run_frontend(source, "fixtures/scoped-locals.c")
     artifact = _artifact(first)
     assert (
-        _run_frontend(source, "fixtures/scoped-locals.c").stdout
-        == first.stdout
+        _run_frontend(source, "fixtures/scoped-locals.c").stdout == first.stdout
     )
     relocated = tmp_path / "relocated.c"
     _ = relocated.write_bytes(source.read_bytes())
@@ -546,9 +542,7 @@ def test_ordinary_local_declarations_bind_shadowed_reads(
     ]
     assert [node["name"] for node in declarations] == ["a", "a", "b"]
     anchors = [node.get("reference") for node in declarations]
-    assert all(
-        isinstance(anchor, str) and "@" in anchor for anchor in anchors
-    )
+    assert all(isinstance(anchor, str) and "@" in anchor for anchor in anchors)
     assert len(set(anchors)) == len(anchors)
     reads = [
         node.get("reference")
@@ -579,7 +573,9 @@ def test_parameters_and_redeclarations_share_canonical_value_identities(
         if node["kind"] in ("variable-declaration", "parameter-declaration")
     ]
     assert [node["name"] for node in declarations] == [
-        "shared", "shared", "input"
+        "shared",
+        "shared",
+        "input",
     ]
     anchors = [node.get("reference") for node in declarations]
     assert isinstance(anchors[0], str) and anchors[0].startswith("shared@")
@@ -687,8 +683,12 @@ def test_header_member_references_qualify_owning_record(
         assert len(members) == 4
         assert len(set(members)) == 4
         assert all(member.startswith("external:value@") for member in members)
-        assert all("struct(external-anonymous:" in value for value in members[:2])
-        assert all("union(external-anonymous:" in value for value in members[2:])
+        assert all(
+            "struct(external-anonymous:" in value for value in members[:2]
+        )
+        assert all(
+            "union(external-anonymous:" in value for value in members[2:]
+        )
         assert str(directory) not in completed.stdout
         outputs.append(completed.stdout)
     assert outputs[0] == outputs[1]

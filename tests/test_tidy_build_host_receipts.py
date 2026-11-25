@@ -35,16 +35,19 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import stat
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
-from pathlib import Path
 from types import SimpleNamespace
-from typing import TextIO, cast, override
+from typing import TextIO
+from typing import cast
+from typing import override
 
 import pytest
 
-from scripts.validate import tidy_build, tidy_toolchain
+from scripts.validate import tidy_build
+from scripts.validate import tidy_toolchain
 
 
 @pytest.mark.parametrize("capture", [False, True])
@@ -234,13 +237,16 @@ def _mock_successful_tidy_build(monkeypatch: pytest.MonkeyPatch) -> Path:
     identity = SimpleNamespace(plugin_library=plugin)
     monkeypatch.setattr(tidy_toolchain, "load_identity", lambda **_kw: identity)
     monkeypatch.setattr(tidy_build, "build", lambda _identity: None)
-    monkeypatch.setattr(tidy_build, "provision_clang_resources", lambda _identity: None)
+    monkeypatch.setattr(
+        tidy_build, "provision_clang_resources", lambda _identity: None
+    )
     monkeypatch.setattr(tidy_build, "verify_outputs", lambda _identity: None)
     return plugin
 
 
 @pytest.mark.parametrize(
-    "case", ("partial", "foreign-count", "write-fault", "flush-fault", "foreign-flush")
+    "case",
+    ("partial", "foreign-count", "write-fault", "flush-fault", "foreign-flush"),
 )
 def test_tidy_build_cli_requires_delivered_summary(
     monkeypatch: pytest.MonkeyPatch, case: str
@@ -265,11 +271,15 @@ def test_tidy_build_cli_requires_delivered_summary(
             return None
 
     _mock_successful_tidy_build(monkeypatch)
-    monkeypatch.setattr(sys, "stdout", cast("TextIO", cast("object", FakeOutput())))
+    monkeypatch.setattr(
+        sys, "stdout", cast("TextIO", cast("object", FakeOutput()))
+    )
     assert tidy_build.main() == 1
 
 
-def test_tidy_build_cli_flushes_valid_output(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tidy_build_cli_flushes_valid_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Native full output and completed flush admit the ready status."""
 
     class CapturingOutput:
@@ -308,7 +318,9 @@ def test_tidy_build_cli_failed_stderr_keeps_failure(
         raise tidy_build.BuildError("native build rejected")
 
     monkeypatch.setattr(tidy_toolchain, "load_identity", fail_identity)
-    monkeypatch.setattr(sys, "stderr", cast("TextIO", cast("object", FailingStderr())))
+    monkeypatch.setattr(
+        sys, "stderr", cast("TextIO", cast("object", FailingStderr()))
+    )
     assert tidy_build.main() == 1
 
 
@@ -362,7 +374,9 @@ def test_tidy_build_checked_output_uses_authenticated_command(
             )
 
 
-@pytest.mark.parametrize("kind", ["native-toolchain", "native-linux", "foreign-linux"])
+@pytest.mark.parametrize(
+    "kind", ["native-toolchain", "native-linux", "foreign-linux"]
+)
 def test_tidy_build_cli_safely_handles_cross_builder_errors(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -377,8 +391,12 @@ def test_tidy_build_cli_safely_handles_cross_builder_errors(
             raise AssertionError("foreign Linux failure formatted")
 
     errors: dict[str, Exception] = {
-        "native-toolchain": tidy_toolchain.ToolchainError("native toolchain failure"),
-        "native-linux": tidy_build_linux.LinuxBuildError("native Linux failure"),
+        "native-toolchain": tidy_toolchain.ToolchainError(
+            "native toolchain failure"
+        ),
+        "native-linux": tidy_build_linux.LinuxBuildError(
+            "native Linux failure"
+        ),
         "foreign-linux": HostileLinuxBuildError("foreign Linux failure"),
     }
     fault = errors[kind]
@@ -395,10 +413,15 @@ def test_tidy_build_cli_safely_handles_cross_builder_errors(
         assert str(fault) in actual
 
 
-@pytest.mark.parametrize("method", ["is_symlink", "is_junction", "exists", "is_dir"])
+@pytest.mark.parametrize(
+    "method", ["is_symlink", "is_junction", "exists", "is_dir"]
+)
 @pytest.mark.parametrize("receipt", [None, 0, 1, "yes"])
 def test_tidy_rejects_foreign_build_directory_status(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str, receipt: object
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    receipt: object,
 ) -> None:
     """Reject non-native directory status evidence on the Windows builder."""
     target = tmp_path / "build"
@@ -479,9 +502,18 @@ def test_tidy_rejects_foreign_script_link_count(
     target = tmp_path / "build.cmd"
     _ = target.write_text("@echo off")
     original = Path.lstat
-    forged = os.stat_result(
-        (stat.S_IFREG | 0o644, 0, 0, cast("int", count), 0, 0, 0, 0, 0, 0)
-    )
+    forged = os.stat_result((
+        stat.S_IFREG | 0o644,
+        0,
+        0,
+        cast("int", count),
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ))
 
     def fake_stat(self: Path, *args: object, **kwargs: object) -> object:
         return forged if self == target else original(self, *args, **kwargs)
@@ -536,7 +568,9 @@ def test_tidy_build_rejects_mutated_launch_command(
     """A subprocess hook cannot rewrite expected argv and its own receipt."""
     command = ["cmake", "--version"]
 
-    def mutate_run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def mutate_run(
+        args: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         if mutation == "executable":
             args[0] = "/foreign/cmake"
         elif mutation == "argument":

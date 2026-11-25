@@ -60,8 +60,7 @@ from scripts.validate import tidy_toolchain
 
 EXPECTED_ASSET = "clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz"
 EXPECTED_SHA256 = (
-    "d96c2cc1736f4eb7fa43cb9bbdf56d93"
-    "551a9ae0a9aadb9c99c3c3b2b712a234"
+    "d96c2cc1736f4eb7fa43cb9bbdf56d93551a9ae0a9aadb9c99c3c3b2b712a234"
 )
 EXPECTED_SIZE = 862053924
 LINUX_PLATFORM = "linux-x86_64"
@@ -179,8 +178,7 @@ def test_canonical_identity_pins_exact_release_artifact() -> None:
         == tidy_toolchain.WINDOWS_PLUGIN_STRATEGY
     )
     assert (
-        identity.registry_bridge_export
-        == tidy_toolchain.REGISTRY_BRIDGE_EXPORT
+        identity.registry_bridge_export == tidy_toolchain.REGISTRY_BRIDGE_EXPORT
     )
     assert identity.plugin_checks == tidy_toolchain.PLUGIN_CHECKS
 
@@ -192,17 +190,18 @@ def test_linux_identity_selects_exact_rpm_set_and_neutral_runtime() -> None:
     assert identity.platform_id == LINUX_PLATFORM
     assert identity.development_provider == LINUX_PROVIDER
     assert identity.plugin_strategy == LINUX_PLUGIN_STRATEGY
-    assert tuple(
-        (asset.name, asset.size_bytes, asset.sha256)
-        for asset in identity.development_assets
-    ) == LINUX_ASSETS
+    assert (
+        tuple(
+            (asset.name, asset.size_bytes, asset.sha256)
+            for asset in identity.development_assets
+        )
+        == LINUX_ASSETS
+    )
     assert identity.clang == (
-        tidy_toolchain.ROOT
-        / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
+        tidy_toolchain.ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
     )
     assert identity.clang_tidy == (
-        tidy_toolchain.ROOT
-        / ".dependencies/llvm/22.1.8/jig-bin/clang-tidy.bin"
+        tidy_toolchain.ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang-tidy.bin"
     )
     assert identity.plugin_host == identity.clang_tidy
     assert identity.plugin_library == (
@@ -305,7 +304,9 @@ def test_toolchain_manifest_decoder_corroborates_original_plugin_path(
 
 
 @pytest.mark.parametrize("entrypoint", ("document", "identity"))
-@pytest.mark.parametrize("providers", ("decoder-only", "joint", "self-restoring"))
+@pytest.mark.parametrize(
+    "providers", ("decoder-only", "joint", "self-restoring")
+)
 def test_toolchain_json_decoder_cannot_forge_plugin_identity(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -362,7 +363,9 @@ def test_toolchain_public_decoder_cannot_admit_malformed_manifest(
 
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONDecoder", ForgedDecoder)
-        with pytest.raises(tidy_toolchain.ToolchainError, match="cannot read") as caught:
+        with pytest.raises(
+            tidy_toolchain.ToolchainError, match="cannot read"
+        ) as caught:
             _ = tidy_toolchain._document(source)  # pyright: ignore[reportPrivateUsage]
     assert type(caught.value.__cause__) is json.JSONDecodeError
 
@@ -406,7 +409,8 @@ def test_toolchain_manifest_decoder_accepts_equivalent_adapter(
             original_loads(
                 text,
                 object_pairs_hook=cast(
-                    "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                    "Callable[[list[tuple[str, object]]], object]",
+                    object_pairs_hook,
                 ),
             ),
         )
@@ -437,7 +441,8 @@ def test_toolchain_decoder_rejects_self_restoring_forgery(
 
     monkeypatch.setattr(json, "loads", restore_and_forge)
     with pytest.raises(
-        tidy_toolchain.ToolchainError, match="JSON decoder provider differs from source"
+        tidy_toolchain.ToolchainError,
+        match="JSON decoder provider differs from source",
     ):
         if entrypoint == "document":
             _ = tidy_toolchain._document(manifest)  # pyright: ignore[reportPrivateUsage]
@@ -460,7 +465,8 @@ def test_toolchain_equivalent_adapter_does_not_return_mutable_foreign_tree(
             original_loads(
                 text,
                 object_pairs_hook=cast(
-                    "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                    "Callable[[list[tuple[str, object]]], object]",
+                    object_pairs_hook,
                 ),
             ),
         )
@@ -476,7 +482,9 @@ def test_toolchain_equivalent_adapter_does_not_return_mutable_foreign_tree(
     windows = cast("dict[str, object]", platforms[WINDOWS_PLATFORM])
     windows["plugin_library"] = "bin/foreign-toolchain.dll"
     retained_platforms = cast("dict[str, object]", admitted["platforms"])
-    retained_windows = cast("dict[str, object]", retained_platforms[WINDOWS_PLATFORM])
+    retained_windows = cast(
+        "dict[str, object]", retained_platforms[WINDOWS_PLATFORM]
+    )
     assert retained_windows["plugin_library"] == "bin/malbolge-tidy.dll"
 
 
@@ -494,7 +502,9 @@ def test_toolchain_manifest_decoder_rejects_lied_about_invalid_source(
         return forged
 
     monkeypatch.setattr(json, "loads", fabricated)
-    with pytest.raises(tidy_toolchain.ToolchainError, match="cannot read") as caught:
+    with pytest.raises(
+        tidy_toolchain.ToolchainError, match="cannot read"
+    ) as caught:
         _ = tidy_toolchain.load_identity(source, root=tmp_path)
     assert type(caught.value.__cause__) is json.JSONDecodeError
 
@@ -788,7 +798,11 @@ def test_tidy_source_stream_fault_closes_owned_descriptor(
         return descriptor
 
     def reject_fdopen(descriptor: int, mode: str) -> object:
-        if fault_point == "fdopen" and descriptor in descriptors and mode == "rb":
+        if (
+            fault_point == "fdopen"
+            and descriptor in descriptors
+            and mode == "rb"
+        ):
             raise fault
         return native_fdopen(descriptor, mode)
 
@@ -1142,9 +1156,7 @@ def test_built_plugin_rejects_all_reviewed_abi_exclusions(
     identity = _built_plugin_identity()
     resource = identity.runtime_root / "lib" / "clang" / "22"
     corpus = (
-        "plugin-rejected"
-        if fixture == IMPORTED_ALIAS_FIXTURE
-        else "rejected"
+        "plugin-rejected" if fixture == IMPORTED_ALIAS_FIXTURE else "rejected"
     )
     source = tidy_toolchain.ROOT / "tests" / "tidy" / corpus / fixture
     completed = sp.run(

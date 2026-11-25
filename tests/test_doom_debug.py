@@ -34,11 +34,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
 import tempfile
-from pathlib import Path
-from typing import TYPE_CHECKING, Never, cast, final, override
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import final
+from typing import override
 
 import pytest
 from scripts.debug import doom
@@ -657,7 +661,14 @@ def test_doom_lldb_probe_rejects_malformed_host_receipt(
 ) -> None:
     """No forged LLDB status or launched argv can certify a debugger run."""
     config = _configuration(tmp_path)
-    expected = (str(doom.LLDB), "-o", "run", "--", str(config.executable), "--probe")
+    expected = (
+        str(doom.LLDB),
+        "-o",
+        "run",
+        "--",
+        str(config.executable),
+        "--probe",
+    )
 
     class ForeignZero(int):
         pass
@@ -691,7 +702,9 @@ def test_doom_lldb_probe_rejects_malformed_host_receipt(
         )
 
     monkeypatch.setattr(sp, "run", forged_run)
-    with pytest.raises(doom.DoomDebugError, match="invalid LLDB process receipt"):
+    with pytest.raises(
+        doom.DoomDebugError, match="invalid LLDB process receipt"
+    ):
         _ = doom._run_lldb(config)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -778,7 +791,9 @@ def test_doom_direct_sanitizer_rejects_forged_process_receipt(
         _ = RUN_DIRECT(config)
 
 
-@pytest.mark.parametrize("failure", (OSError, ValueError, TypeError, RuntimeError))
+@pytest.mark.parametrize(
+    "failure", (OSError, ValueError, TypeError, RuntimeError)
+)
 def test_doom_direct_sanitizer_types_host_launch_faults(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -792,7 +807,9 @@ def test_doom_direct_sanitizer_types_host_launch_faults(
         raise error
 
     monkeypatch.setattr(sp, "run", failed)
-    with pytest.raises(doom.DoomDebugError, match="sanitizer process launch") as raised:
+    with pytest.raises(
+        doom.DoomDebugError, match="sanitizer process launch"
+    ) as raised:
         _ = RUN_DIRECT(config)
     assert raised.value.__cause__ is error
 
@@ -837,6 +854,8 @@ def test_doom_lldb_launch_host_failures_remain_typed(
         raise failure
 
     monkeypatch.setattr(sp, "run", broken_run)
-    with pytest.raises(doom.DoomDebugError, match="LLDB process launch") as caught:
+    with pytest.raises(
+        doom.DoomDebugError, match="LLDB process launch"
+    ) as caught:
         _ = doom._run_lldb(config)  # pyright: ignore[reportPrivateUsage]
     assert caught.value.__cause__ is failure

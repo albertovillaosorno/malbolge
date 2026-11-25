@@ -39,14 +39,20 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import subprocess as sp
 import sys
-from pathlib import Path
-from typing import TYPE_CHECKING, Self, TextIO, cast, override
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import TextIO
+from typing import cast
+from typing import override
 
 import pytest
 
-from scripts.validate import c_abi, c_libc, c_libc_source
+from scripts.validate import c_abi
+from scripts.validate import c_libc
+from scripts.validate import c_libc_source
 
 if TYPE_CHECKING:
     from collections.abc import Callable

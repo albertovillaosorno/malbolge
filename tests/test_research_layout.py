@@ -32,10 +32,13 @@
 
 """Fail-closed tests for research experiment layout discovery."""
 
-import os
 from collections.abc import Iterator
+import os
 from pathlib import Path
-from typing import Never, cast, final, override
+from typing import Never
+from typing import cast
+from typing import final
+from typing import override
 
 import pytest
 
@@ -292,7 +295,9 @@ def test_discovery_requires_native_status_receipts(
     candidate.mkdir(parents=True)
     manifest = candidate / "experiment.toml"
     _ = manifest.write_bytes(b"schema_version = 1\n")
-    target = {"domain": domain, "candidate": candidate, "manifest": manifest}[position]
+    target = {"domain": domain, "candidate": candidate, "manifest": manifest}[
+        position
+    ]
     original_lstat = Path.lstat
 
     @final
@@ -329,7 +334,9 @@ def test_discovery_requires_native_mode_in_stat_receipts(
     candidate.mkdir(parents=True)
     manifest = candidate / "experiment.toml"
     _ = manifest.write_bytes(b"schema_version = 1\n")
-    target = {"domain": domain, "candidate": candidate, "manifest": manifest}[position]
+    target = {"domain": domain, "candidate": candidate, "manifest": manifest}[
+        position
+    ]
 
     @final
     class ForeignMode(int):
@@ -379,7 +386,9 @@ def test_discovery_requires_native_junction_receipts(
     @final
     class HostilePredicate:
         def __bool__(self) -> Never:
-            raise AssertionError("foreign research junction truthiness executed")
+            raise AssertionError(
+                "foreign research junction truthiness executed"
+            )
 
     receipt: object = {
         "truthy": "redirect",

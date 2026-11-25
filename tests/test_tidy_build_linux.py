@@ -35,11 +35,13 @@
 from __future__ import annotations
 
 import subprocess as sp
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
+from typing import cast
 
 import pytest
 
-from scripts.validate import tidy_build_linux, tidy_toolchain
+from scripts.validate import tidy_build_linux
+from scripts.validate import tidy_toolchain
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -99,7 +101,9 @@ def test_linux_build_rejects_redirected_or_nonphysical_output_roots(
     path_kind: str,
 ) -> None:
     """Malformed build roots cannot select a foreign CMake or output sink."""
-    identity = tidy_toolchain.load_identity(root=tmp_path, platform_id=LINUX_PLATFORM)
+    identity = tidy_toolchain.load_identity(
+        root=tmp_path, platform_id=LINUX_PLATFORM
+    )
     cache = (
         tmp_path
         / ".cache/tools-tidy"
@@ -132,7 +136,9 @@ def test_linux_build_rejects_redirected_or_nonphysical_output_roots(
     def prohibit_command(_command: list[str], label: str) -> None:
         called.append(label)
 
-    def skip_toolchain_validation(_identity: tidy_toolchain.ToolchainIdentity) -> None:
+    def skip_toolchain_validation(
+        _identity: tidy_toolchain.ToolchainIdentity,
+    ) -> None:
         return None
 
     monkeypatch.setattr(
@@ -180,11 +186,15 @@ def test_linux_build_rejects_nonmatching_process_argv_receipts(
         )
 
     monkeypatch.setattr(sp, "run", fake_run)
-    with pytest.raises(tidy_build_linux.LinuxBuildError, match="process receipt"):
+    with pytest.raises(
+        tidy_build_linux.LinuxBuildError, match="process receipt"
+    ):
         tidy_build_linux._checked_run(command, "CMake configure")
 
 
-@pytest.mark.parametrize("method", ["is_symlink", "is_junction", "exists", "is_dir"])
+@pytest.mark.parametrize(
+    "method", ["is_symlink", "is_junction", "exists", "is_dir"]
+)
 @pytest.mark.parametrize("bad_status", [None, 0, 1, [], "yes"])
 def test_linux_build_rejects_foreign_directory_status_receipts(
     monkeypatch: pytest.MonkeyPatch,
@@ -203,8 +213,12 @@ def test_linux_build_rejects_foreign_directory_status_receipts(
         return original(self)
 
     monkeypatch.setattr(type(target), method, fake_status)
-    with pytest.raises(tidy_build_linux.LinuxBuildError, match="status receipt"):
-        tidy_build_linux._require_physical_build_directory(target, "build cache")
+    with pytest.raises(
+        tidy_build_linux.LinuxBuildError, match="status receipt"
+    ):
+        tidy_build_linux._require_physical_build_directory(
+            target, "build cache"
+        )
 
 
 def test_linux_build_rejects_foreign_directory_lstat_receipt(
@@ -222,7 +236,9 @@ def test_linux_build_rejects_foreign_directory_lstat_receipt(
 
     monkeypatch.setattr(type(target), "lstat", fake_lstat)
     with pytest.raises(tidy_build_linux.LinuxBuildError, match="stat receipt"):
-        tidy_build_linux._require_physical_build_directory(target, "build cache")
+        tidy_build_linux._require_physical_build_directory(
+            target, "build cache"
+        )
 
 
 def test_linux_build_rejects_non_directory_native_lstat_receipt(
@@ -235,7 +251,18 @@ def test_linux_build_rejects_non_directory_native_lstat_receipt(
     target = tmp_path / "build"
     target.mkdir()
     original = type(target).lstat
-    file_stat = os.stat_result((stat.S_IFREG | 0o644, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+    file_stat = os.stat_result((
+        stat.S_IFREG | 0o644,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ))
 
     def fake_lstat(self: Path, *args: object, **kwargs: object) -> object:
         if self == target:
@@ -244,7 +271,9 @@ def test_linux_build_rejects_non_directory_native_lstat_receipt(
 
     monkeypatch.setattr(type(target), "lstat", fake_lstat)
     with pytest.raises(tidy_build_linux.LinuxBuildError, match="directory"):
-        tidy_build_linux._require_physical_build_directory(target, "plugin output")
+        tidy_build_linux._require_physical_build_directory(
+            target, "plugin output"
+        )
 
 
 def test_linux_build_rejects_lying_link_predicates(
@@ -277,7 +306,9 @@ def test_linux_build_rejects_lying_missing_path_receipt(
 
     monkeypatch.setattr(type(target), "exists", fake_exists)
     with pytest.raises(tidy_build_linux.LinuxBuildError, match="directory"):
-        tidy_build_linux._require_physical_build_directory(target, "build cache")
+        tidy_build_linux._require_physical_build_directory(
+            target, "build cache"
+        )
 
 
 def test_linux_build_preserves_native_stat_error_cause_without_foreign_text(
@@ -303,7 +334,9 @@ def test_linux_build_preserves_native_stat_error_cause_without_foreign_text(
     with pytest.raises(
         tidy_build_linux.LinuxBuildError, match="HostilePermissionError"
     ) as failure:
-        tidy_build_linux._require_physical_build_directory(target, "plugin output")
+        tidy_build_linux._require_physical_build_directory(
+            target, "plugin output"
+        )
     assert failure.value.__cause__ is hostile
 
 
@@ -311,7 +344,9 @@ def test_linux_build_runs_only_pinned_output_paths(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A successful build uses the configured cache and plugin output roots."""
-    identity = tidy_toolchain.load_identity(root=tmp_path, platform_id=LINUX_PLATFORM)
+    identity = tidy_toolchain.load_identity(
+        root=tmp_path, platform_id=LINUX_PLATFORM
+    )
     cache = tmp_path / "cache" / "build"
     monkeypatch.setattr(tidy_build_linux, "BUILD_ROOT", cache)
     tools = tidy_build_linux.LinuxBuildTools(
@@ -329,7 +364,10 @@ def test_linux_build_runs_only_pinned_output_paths(
     monkeypatch.setattr(tidy_build_linux, "_checked_run", record_command)
     tidy_build_linux.build(identity)
     assert commands == [
-        (tidy_build_linux.configure_command(identity, tools), "CMake configure"),
+        (
+            tidy_build_linux.configure_command(identity, tools),
+            "CMake configure",
+        ),
         (
             [str(tools.cmake), "--build", str(cache), "--config", "Release"],
             "CMake build",
@@ -354,7 +392,9 @@ def test_linux_build_rejects_malformed_native_stat_modes(
 
     monkeypatch.setattr(type(target), "lstat", fake_lstat)
     with pytest.raises(tidy_build_linux.LinuxBuildError, match="stat receipt"):
-        tidy_build_linux._require_physical_build_directory(target, "build cache")
+        tidy_build_linux._require_physical_build_directory(
+            target, "build cache"
+        )
 
 
 @pytest.mark.parametrize("mutation", ["executable", "argument", "append"])
@@ -365,7 +405,9 @@ def test_linux_build_rejects_mutated_launch_command(
     """A subprocess hook cannot rewrite CMake expectations before receipt checks."""
     command = ["cmake", "--version"]
 
-    def mutate_run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+    def mutate_run(
+        args: list[str], **_kwargs: object
+    ) -> sp.CompletedProcess[str]:
         if mutation == "executable":
             args[0] = "/foreign/cmake"
         elif mutation == "argument":
@@ -375,6 +417,8 @@ def test_linux_build_rejects_mutated_launch_command(
         return sp.CompletedProcess(args, 0, stdout="ok", stderr="")
 
     monkeypatch.setattr(sp, "run", mutate_run)
-    with pytest.raises(tidy_build_linux.LinuxBuildError, match="process receipt"):
+    with pytest.raises(
+        tidy_build_linux.LinuxBuildError, match="process receipt"
+    ):
         tidy_build_linux._checked_run(command, "CMake configure")
     assert command == ["cmake", "--version"]

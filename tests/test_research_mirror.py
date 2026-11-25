@@ -34,12 +34,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import os
+from pathlib import Path
 import subprocess as sp  # Git-only fixture.
 import sys
-from collections.abc import Iterator
-from pathlib import Path
-from typing import Never, cast, override
+from typing import Never
+from typing import cast
+from typing import override
 
 import pytest
 

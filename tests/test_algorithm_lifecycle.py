@@ -34,12 +34,16 @@
 
 from __future__ import annotations
 
-import os
-import sys
 from collections.abc import Iterator
 from contextlib import ExitStack
+import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Never, Self, cast, override
+import sys
+from typing import Never
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 if TYPE_CHECKING:
     from typing import BinaryIO

@@ -35,17 +35,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
 import os
+from pathlib import Path
 import subprocess as sp
 import sys
-from collections.abc import Callable
-from pathlib import Path
-from typing import BinaryIO, TextIO, cast, override
+from typing import BinaryIO
+from typing import TextIO
+from typing import cast
+from typing import override
 
 import pytest
 
-from scripts.validate import c_abi, c_abi_source
+from scripts.validate import c_abi
+from scripts.validate import c_abi_source
 from scripts.validate import main as manual_validator
 
 ROOT = Path(__file__).resolve().parents[1]

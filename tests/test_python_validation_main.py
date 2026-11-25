@@ -28,10 +28,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import subprocess
 import sys
-from pathlib import Path
-from typing import Never, override
+from typing import Never
+from typing import override
 
 import pytest
 from scripts.bootstrap import python_validation

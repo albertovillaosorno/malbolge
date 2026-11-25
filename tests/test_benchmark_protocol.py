@@ -35,14 +35,20 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import shutil
 import sys
-from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Never, Self, cast, final, override
+from typing import Never
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import final
+from typing import override
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
+    from collections.abc import Iterator
     from typing import BinaryIO
 
 import pytest

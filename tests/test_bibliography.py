@@ -36,15 +36,21 @@ from __future__ import annotations
 
 import io
 import os
-import sys
 from os import stat_result
 from pathlib import Path
-from stat import S_IFDIR, S_IFLNK
-from typing import TYPE_CHECKING, Self, cast, override
+from stat import S_IFDIR
+from stat import S_IFLNK
+import sys
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-    from typing import BinaryIO, Never
+    from collections.abc import Callable
+    from collections.abc import Iterator
+    from typing import BinaryIO
+    from typing import Never
 
 import pytest
 

@@ -36,10 +36,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import subprocess as sp
 import sys
-from pathlib import Path
-from typing import Callable, cast
+from typing import Callable
+from typing import cast
 
 import pytest
 
@@ -196,7 +197,9 @@ def test_preflight_rejects_noninteger_process_status_receipts(
         stderr="",
     )
     completed.returncode = cast("int", bad_status)
-    monkeypatch.setattr(preflight.sp, "run", lambda *_args, **_kwargs: completed)
+    monkeypatch.setattr(
+        preflight.sp, "run", lambda *_args, **_kwargs: completed
+    )
     with pytest.raises(preflight.ValidationInputError, match="process receipt"):
         _ = preflight._tool_output(["clang", "--version"])
 
@@ -210,7 +213,9 @@ def test_preflight_rejects_foreign_process_output_text(
 
     class HostileText(str):
         def __bool__(self) -> bool:
-            raise AssertionError("foreign Clang output truthiness hook executed")
+            raise AssertionError(
+                "foreign Clang output truthiness hook executed"
+            )
 
         def __add__(self, other: object) -> str:
             del other
@@ -223,7 +228,9 @@ def test_preflight_rejects_foreign_process_output_text(
         stderr="",
     )
     setattr(completed, field, HostileText("some text"))
-    monkeypatch.setattr(preflight.sp, "run", lambda *_args, **_kwargs: completed)
+    monkeypatch.setattr(
+        preflight.sp, "run", lambda *_args, **_kwargs: completed
+    )
     with pytest.raises(preflight.ValidationInputError, match="process receipt"):
         _ = preflight._tool_output(["clang", "--version"])
 
@@ -237,12 +244,16 @@ def test_preflight_rejects_foreign_completed_process_type(
         def __getattribute__(self, _name: str) -> object:
             raise AssertionError("foreign process property hook executed")
 
-    monkeypatch.setattr(preflight.sp, "run", lambda *_args, **_kwargs: HostileResult())
+    monkeypatch.setattr(
+        preflight.sp, "run", lambda *_args, **_kwargs: HostileResult()
+    )
     with pytest.raises(preflight.ValidationInputError, match="process receipt"):
         _ = preflight._tool_output(["clang", "--version"])
 
 
-@pytest.mark.parametrize("fault_type", [OSError, ValueError, TypeError, RuntimeError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, ValueError, TypeError, RuntimeError]
+)
 def test_preflight_tool_execution_faults_preserve_cause_without_formatting(
     fault_type: type[Exception],
     monkeypatch: pytest.MonkeyPatch,
@@ -274,7 +285,9 @@ def test_preflight_canonical_contract_never_formats_foreign_valueerror(
 
     class ForeignAbiFault(ValueError):
         def __str__(self) -> str:
-            raise AssertionError("foreign canonical guest ABI formatter executed")
+            raise AssertionError(
+                "foreign canonical guest ABI formatter executed"
+            )
 
     fault = ForeignAbiFault("untrusted ABI detail")
 
@@ -283,7 +296,8 @@ def test_preflight_canonical_contract_never_formats_foreign_valueerror(
 
     monkeypatch.setattr(preflight.c_abi, "canonical_projection", fail_abi)
     with pytest.raises(
-        preflight.ValidationInputError, match="invalid canonical guest-C contract"
+        preflight.ValidationInputError,
+        match="invalid canonical guest-C contract",
     ) as caught:
         _ = preflight._canonical_abi()
     assert caught.value.__cause__ is fault
@@ -314,7 +328,9 @@ def test_preflight_cli_policy_errors_have_safe_diagnostics(
     monkeypatch.setattr(preflight, "_run_validation", fail_validation)
     assert preflight.main() == preflight.CONFIGURATION_ERROR
     report = capsys.readouterr()
-    assert ("ForeignPolicyFault" if foreign else "native policy detail") in report.err
+    assert (
+        "ForeignPolicyFault" if foreign else "native policy detail"
+    ) in report.err
     assert not report.out
 
 
@@ -409,7 +425,9 @@ def test_preflight_rejects_unverified_explicit_file_status_receipts(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, method, fake_status)
-        with pytest.raises(preflight.ValidationInputError, match="status receipt"):
+        with pytest.raises(
+            preflight.ValidationInputError, match="status receipt"
+        ):
             _ = preflight._validated_files([str(source)])
 
 
@@ -429,7 +447,9 @@ def test_preflight_rejects_unverified_resolved_file_paths(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "resolve", fake_resolve)
-        with pytest.raises(preflight.ValidationInputError, match="resolved.*receipt"):
+        with pytest.raises(
+            preflight.ValidationInputError, match="resolved.*receipt"
+        ):
             _ = preflight._validated_files([str(source)])
 
 
@@ -451,14 +471,20 @@ def test_preflight_rejects_unverified_pinned_tool_path_status(
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, method, fake_status)
         if method == "is_file":
-            with pytest.raises(preflight.ValidationInputError, match="status receipt"):
+            with pytest.raises(
+                preflight.ValidationInputError, match="status receipt"
+            ):
                 preflight._require_pinned_clang()
         else:
-            with pytest.raises(preflight.ValidationInputError, match="status receipt"):
+            with pytest.raises(
+                preflight.ValidationInputError, match="status receipt"
+            ):
                 preflight._require_directory(tmp_path, "test guest headers")
 
 
-@pytest.mark.parametrize("receipt", ["short", "boolean", "overlong", "bad-flush"])
+@pytest.mark.parametrize(
+    "receipt", ["short", "boolean", "overlong", "bad-flush"]
+)
 def test_preflight_success_requires_complete_stdout_delivery(
     monkeypatch: pytest.MonkeyPatch,
     receipt: str,
@@ -507,7 +533,8 @@ def test_preflight_tool_output_rejects_short_writes(
 
     monkeypatch.setattr(sys, field, ShortWriter())
     output = sp.CompletedProcess(
-        ["clang"], 0,
+        ["clang"],
+        0,
         stdout="tool output" if field == "stdout" else "",
         stderr="tool diagnostics" if field == "stderr" else "",
     )
@@ -676,7 +703,9 @@ def test_recursive_doom_refuses_unbound_discovery_entries(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "rglob", injected_rglob)
-        with pytest.raises(preflight.ValidationInputError, match="recursive doom"):
+        with pytest.raises(
+            preflight.ValidationInputError, match="recursive doom"
+        ):
             _ = preflight._validated_files([str(doom)])  # pyright: ignore[reportPrivateUsage]
 
 
@@ -703,7 +732,9 @@ def test_recursive_doom_rejects_duplicate_iterator_receipts(
             _ = preflight._validated_files([str(doom)])  # pyright: ignore[reportPrivateUsage]
 
 
-@pytest.mark.parametrize("receipt", ["foreign", "host-error", "false-membership"])
+@pytest.mark.parametrize(
+    "receipt", ["foreign", "host-error", "false-membership"]
+)
 def test_recursive_doom_relative_path_requires_native_receipt(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -717,7 +748,9 @@ def test_recursive_doom_relative_path_requires_native_receipt(
     native_relative = Path.relative_to
     native_membership = Path.is_relative_to
 
-    def forged_relative(path: Path, other: Path, *args: object, **kwargs: object) -> object:
+    def forged_relative(
+        path: Path, other: Path, *args: object, **kwargs: object
+    ) -> object:
         if path == source and other == doom:
             if receipt == "host-error":
                 raise RuntimeError("unexpected relative path host failure")
@@ -734,7 +767,9 @@ def test_recursive_doom_relative_path_requires_native_receipt(
             isolated.setattr(Path, "is_relative_to", forged_membership)
         else:
             isolated.setattr(Path, "relative_to", forged_relative)
-        with pytest.raises(preflight.ValidationInputError, match="recursive doom"):
+        with pytest.raises(
+            preflight.ValidationInputError, match="recursive doom"
+        ):
             _ = preflight._validated_files([str(doom)])  # pyright: ignore[reportPrivateUsage]
 
 
