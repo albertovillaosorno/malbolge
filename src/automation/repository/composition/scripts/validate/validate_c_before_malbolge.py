@@ -40,17 +40,22 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
-from pathlib import Path
-from typing import Never, TextIO, cast, override
+from typing import Never
+from typing import TextIO
+from typing import cast
+from typing import override
 
 if __package__ in {None, ""}:
     composition_root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(composition_root))
 
 from scripts.repository_root import repository_root
-from scripts.validate import c_abi, c_abi_source, c_libc
+from scripts.validate import c_abi
+from scripts.validate import c_abi_source
+from scripts.validate import c_libc
 from scripts.validate import main as guest_validator
 
 ROOT = repository_root(Path(__file__))
@@ -62,6 +67,7 @@ MANUAL_VALIDATOR = Path(guest_validator.__file__).resolve()
 C_SUFFIX = ".c"
 DOOM_DIRECTORY = "doom"
 CONFIGURATION_ERROR = 2
+PARENT_COMPONENT = ".."
 
 # These diagnostics correspond to deterministic C semantics or source behavior,
 # not style. Do not grow this list merely because a warning is convenient.
@@ -108,7 +114,7 @@ def _safe_error_detail(error: Exception) -> str:
         Native diagnostic text or an untrusted exception's type name.
 
     """
-    if type(error) in (
+    native_error_types = (
         ValidationInputError,
         c_abi.CAbiValidationError,
         c_libc.CLibcValidationError,
@@ -118,7 +124,8 @@ def _safe_error_detail(error: Exception) -> str:
         ValueError,
         TypeError,
         RuntimeError,
-    ):
+    )
+    if type(error) in native_error_types:
         return str(error)
     return type(error).__name__
 
@@ -159,7 +166,7 @@ class _DeliveryParser(argparse.ArgumentParser):
     @override
     def _print_message(self, message: str, file: object = None) -> None:
         if message:
-            # Argparse allows write-only streams; completed delivery additionally
+            # Argparse allows write-only streams; completed delivery also
             # requires a real flush method and rejects any foreign receipt.
             stream = sys.stderr if file is None else cast("TextIO", file)
             _require_output(stream, message)
@@ -205,7 +212,7 @@ def _native_status(value: object, label: str) -> bool:
     """
     if type(value) is not bool:
         _fail(f"invalid {label} status receipt")
-    return cast("bool", value)
+    return value
 
 
 def _verified_resolve(path: Path) -> Path:
@@ -227,6 +234,9 @@ def _verified_relative(path: Path, root: Path) -> Path:
     Returns:
         The native relative path within the selected recursive root.
 
+    Raises:
+        ValidationInputError: The relative-path operation fails.
+
     """
     try:
         relative = path.relative_to(root)
@@ -246,6 +256,48 @@ def _reject_redirect(path: Path, label: str) -> None:
         _fail(f"{label} must not redirect: {path}")
 
 
+def _require_entry_relative(candidate: Path, path: Path) -> None:
+    if not _native_status(
+        candidate.is_relative_to(path), "recursive doom entry root"
+    ):
+        _fail("recursive doom entry escapes selected root")
+    relative = _verified_relative(candidate, path)
+    if not relative.parts or PARENT_COMPONENT in relative.parts:
+        _fail("recursive doom entry escapes selected root")
+
+
+def _admit_directory_entry(
+    candidate: Path, path: Path, seen: set[Path]
+) -> None:
+    if type(candidate) is not type(path):
+        _fail("invalid recursive doom entry path receipt")
+    if candidate in seen:
+        _fail("duplicate recursive doom iterator entry")
+    seen.add(candidate)
+    _require_entry_relative(candidate, path)
+    # The native walker normally emits every ancestor before a leaf, but
+    # only this particular entry is admissible as evidence for its parents.
+    for ancestor in candidate.parents:
+        if ancestor == path:
+            break
+        _reject_redirect(ancestor, "recursive doom ancestor")
+    _reject_redirect(candidate, "recursive doom entry")
+
+
+def _recursive_c_source(candidate: Path, physical_root: Path) -> Path | None:
+    if not _native_status(candidate.is_file(), "recursive C source"):
+        return None
+    if candidate.suffix.casefold() != C_SUFFIX:
+        return None
+    physical_source = _verified_resolve(candidate)
+    if not _native_status(
+        physical_source.is_relative_to(physical_root),
+        "recursive doom resolved root",
+    ):
+        _fail("recursive doom source escapes selected root")
+    return physical_source
+
+
 def _expand_directory(path: Path) -> tuple[Path, ...]:
     if path.name.casefold() != DOOM_DIRECTORY:
         _fail(f"only an explicitly named doom directory is recursive: {path}")
@@ -254,34 +306,10 @@ def _expand_directory(path: Path) -> tuple[Path, ...]:
     sources: list[Path] = []
     seen: set[Path] = set()
     for candidate in path.rglob("*"):
-        if type(candidate) is not type(path):
-            _fail("invalid recursive doom entry path receipt")
-        if candidate in seen:
-            _fail("duplicate recursive doom iterator entry")
-        seen.add(candidate)
-        if not _native_status(candidate.is_relative_to(path), "recursive doom entry root"):
-            _fail("recursive doom entry escapes selected root")
-        relative = _verified_relative(candidate, path)
-        if not relative.parts or ".." in relative.parts:
-            _fail("recursive doom entry escapes selected root")
-        # The native walker normally emits every ancestor before a leaf, but
-        # only this particular entry is admissible as evidence for its parents.
-        for ancestor in candidate.parents:
-            if ancestor == path:
-                break
-            _reject_redirect(ancestor, "recursive doom ancestor")
-        _reject_redirect(candidate, "recursive doom entry")
-        if (
-            _native_status(candidate.is_file(), "recursive C source")
-            and candidate.suffix.casefold() == C_SUFFIX
-        ):
-            physical_source = _verified_resolve(candidate)
-            if not _native_status(
-                physical_source.is_relative_to(physical_root),
-                "recursive doom resolved root",
-            ):
-                _fail("recursive doom source escapes selected root")
-            sources.append(physical_source)
+        _admit_directory_entry(candidate, path, seen)
+        source = _recursive_c_source(candidate, physical_root)
+        if source is not None:
+            sources.append(source)
     files = tuple(sorted(sources))
     if not files:
         _fail(f"doom directory contains no C translation units: {path}")
@@ -319,6 +347,9 @@ def _tool_output(command: list[str]) -> sp.CompletedProcess[str]:
     Returns:
         Complete native stdout, stderr, and integral process status.
 
+    Raises:
+        ValidationInputError: Pinned tool execution fails.
+
     """
     try:
         completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
@@ -334,18 +365,31 @@ def _tool_output(command: list[str]) -> sp.CompletedProcess[str]:
         raise ValidationInputError(
             f"failed to execute {command[0]}: {_safe_error_detail(error)}"
         ) from error
+    _require_native_process_receipt(completed, command)
+    return completed
+
+
+def _require_native_process_receipt(
+    completed: sp.CompletedProcess[str], command: list[str]
+) -> None:
+    message = "malformed pre-Malbolge tool process receipt"
     if (
         type(completed) is not sp.CompletedProcess
         or type(completed.returncode) is not int
-        or type(completed.args) is not list
-        or len(completed.args) != len(command)
-        or any(type(argument) is not str for argument in completed.args)
-        or completed.args != command
-        or type(completed.stdout) is not str
-        or type(completed.stderr) is not str
     ):
-        _fail("malformed pre-Malbolge tool process receipt")
-    return completed
+        _fail(message)
+    args = cast("object", completed.args)
+    if type(args) is not list:
+        _fail(message)
+    arguments = cast("list[object]", args)
+    if (
+        len(arguments) != len(command)
+        or any(type(argument) is not str for argument in arguments)
+        or arguments != command
+    ):
+        _fail(message)
+    if type(completed.stdout) is not str or type(completed.stderr) is not str:
+        _fail(message)
 
 
 def _require_directory(path: Path, label: str) -> None:
@@ -423,13 +467,11 @@ def _strict_preflight(
     for source in sources:
         completed = _tool_output(strict_clang_command(source, abi))
         if completed.returncode != 0:
-            message = " ".join(
-                (
-                    f"{source}: error:",
-                    "MALBOLGE-PRE-001",
-                    "deterministic pre-lowering Clang validation failed\n",
-                )
-            )
+            message = " ".join((
+                f"{source}: error:",
+                "MALBOLGE-PRE-001",
+                "deterministic pre-lowering Clang validation failed\n",
+            ))
             _require_output(sys.stderr, message)
             _write_tool_output(completed)
             status = 1
