@@ -75,7 +75,9 @@ def test_direct_correspondence_toml_rejects_noncanonical_wire_text() -> None:
     base = "schema_version = 1\ncorrespondence = []\n"
     limit = validator.MAX_CORRESPONDENCE_SOURCE_BYTES
     exact = base + "#" + "x" * (limit - len(base) - 1)
-    with pytest.raises(validator.CorrespondenceError, match="must not be empty"):
+    with pytest.raises(
+        validator.CorrespondenceError, match="must not be empty"
+    ):
         _ = validator._parse(exact)
     with pytest.raises(validator.CorrespondenceError, match="byte limit"):
         _ = validator._parse(exact + "x")
@@ -102,7 +104,9 @@ def test_correspondence_refuses_substituted_native_toml_provider(
         native["correspondence"][0]["id"] = "forged-source-equation"
     with monkeypatch.context() as context:
         context.setattr(validator.tomllib, "loads", lambda _text: native)
-        with pytest.raises(validator.CorrespondenceError, match="TOML.*provider"):
+        with pytest.raises(
+            validator.CorrespondenceError, match="TOML.*provider"
+        ):
             _ = validator._parse(source)
     assert validator._parse(validator.MANIFEST.read_text(encoding="utf-8"))
 
@@ -129,7 +133,9 @@ def test_correspondence_rejects_self_restoring_toml_provider(
             return forged
 
         context.setattr(tomllib, "loads", restore_and_forge)
-        with pytest.raises(validator.CorrespondenceError, match="TOML.*provider"):
+        with pytest.raises(
+            validator.CorrespondenceError, match="TOML.*provider"
+        ):
             _ = validator._parse(source)
 
 
@@ -143,7 +149,9 @@ def test_correspondence_toml_host_parser_capacity_is_typed(
 ) -> None:
     """Host TOML parser exhaustion cannot leak a raw parser exception."""
     text = "schema_version = 1\ncorrespondence = []\nprobe = " + capacity_token
-    with pytest.raises(validator.CorrespondenceError, match="host parser capacity"):
+    with pytest.raises(
+        validator.CorrespondenceError, match="host parser capacity"
+    ):
         _ = validator._parse(text)
 
 
@@ -151,7 +159,8 @@ def test_correspondence_toml_host_parser_capacity_is_typed(
     "fault_type", [OSError, ValueError, TypeError, RuntimeError]
 )
 @pytest.mark.parametrize(
-    "operation", ("lstat", "junction", "open", "fdopen", "fstat", "read", "post_lstat")
+    "operation",
+    ("lstat", "junction", "open", "fdopen", "fstat", "read", "post_lstat"),
 )
 def test_correspondence_source_host_faults_are_typed(
     tmp_path: Path,
@@ -592,7 +601,9 @@ def test_correspondence_rejects_native_reader_on_duplicate_descriptor(
 
     monkeypatch.setattr(os, "fdopen", swapped_stream)
     try:
-        with pytest.raises(validator.CorrespondenceError, match="native stream"):
+        with pytest.raises(
+            validator.CorrespondenceError, match="native stream"
+        ):
             _ = validator._read_source_bytes(source, "witness")
         assert len(duplicates) == 1
         assert duplicates[0].readable()
@@ -682,7 +693,9 @@ def test_correspondence_cli_requires_delivered_success_record(
                 raise OSError("injected flush failure")
 
     monkeypatch.setattr(validator, "validate_repository", lambda: ())
-    monkeypatch.setattr(validator.sys, "stdout", cast("TextIO", cast("object", FakeOutput())))
+    monkeypatch.setattr(
+        validator.sys, "stdout", cast("TextIO", cast("object", FakeOutput()))
+    )
     assert validator.main() == 1
 
 
@@ -695,7 +708,9 @@ def test_repository_correspondence_graph_is_closed() -> None:
 def test_drive_relative_equation_path_is_not_repository_relative() -> None:
     """Windows drive-relative syntax cannot escape equation-source authority."""
     text = validator.MANIFEST.read_text(encoding="utf-8")
-    marker = next(line for line in text.splitlines() if line.startswith("tex = "))
+    marker = next(
+        line for line in text.splitlines() if line.startswith("tex = ")
+    )
     changed = text.replace(marker, 'tex = "D:escape"', 1)
     with pytest.raises(
         validator.CorrespondenceError,
@@ -761,7 +776,9 @@ def test_correspondence_rejects_redirected_repository_evidence(
     """An external alias cannot count as a real equation or test source."""
     directory = tmp_path / ("math" if kind == EQUATION_KIND else "tests")
     directory.mkdir()
-    source = directory / ("model.tex" if kind == EQUATION_KIND else "evidence.rs")
+    source = directory / (
+        "model.tex" if kind == EQUATION_KIND else "evidence.rs"
+    )
     _ = source.write_text("fn test_example() {}", encoding="utf-8")
     monkeypatch.setattr(validator, "ROOT", tmp_path)
     relative = source.relative_to(tmp_path).as_posix()
@@ -796,7 +813,9 @@ def test_correspondence_rejects_host_dependent_backslash_paths(
     source.parent.mkdir(parents=True, exist_ok=True)
     _ = source.write_text("witness", encoding="utf-8")
     monkeypatch.setattr(validator, "ROOT", tmp_path)
-    with pytest.raises(validator.CorrespondenceError, match="must use forward slashes"):
+    with pytest.raises(
+        validator.CorrespondenceError, match="must use forward slashes"
+    ):
         _ = validator._repository_path(alias, kind)
 
 
@@ -879,7 +898,9 @@ def test_correspondence_rejects_repository_root_as_file(
 ) -> None:
     """An empty relative path is not evidence of an equation."""
     monkeypatch.setattr(validator, "ROOT", tmp_path)
-    with pytest.raises(validator.CorrespondenceError, match="regular repository file"):
+    with pytest.raises(
+        validator.CorrespondenceError, match="regular repository file"
+    ):
         _ = validator._repository_path(".", "equation source")
 
 
@@ -904,7 +925,9 @@ def test_correspondence_source_rejects_replaced_inode_before_read(
         return real_open(path, flags)
 
     monkeypatch.setattr(os, "open", swap_on_open)
-    with pytest.raises(validator.CorrespondenceError, match="changed before read"):
+    with pytest.raises(
+        validator.CorrespondenceError, match="changed before read"
+    ):
         _ = validator._read_source_text(source, "witness")
     assert swapped
 
@@ -1046,7 +1069,9 @@ def test_correspondence_parser_never_formats_foreign_errors(
         del self
         raise AssertionError("foreign mathematics parser formatter executed")
 
-    foreign = type("ForeignMathTOMLFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignMathTOMLFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = (
         foreign("parser fault", "[invalid", 1)
         if fault_type is validator.tomllib.TOMLDecodeError
@@ -1057,14 +1082,18 @@ def test_correspondence_parser_never_formats_foreign_errors(
         raise fault
 
     monkeypatch.setattr(validator.tomllib, "loads", fail_parser)
-    with pytest.raises(validator.CorrespondenceError, match="invalid TOML") as caught:
+    with pytest.raises(
+        validator.CorrespondenceError, match="invalid TOML"
+    ) as caught:
         validator._parse(CORRESPONDENCE_SAMPLE)
     assert caught.value.__cause__ is fault
 
 
 def test_correspondence_native_toml_error_retains_position_and_cause() -> None:
     """Plain invalid TOML retains native parser position for diagnosis."""
-    with pytest.raises(validator.CorrespondenceError, match="invalid TOML") as caught:
+    with pytest.raises(
+        validator.CorrespondenceError, match="invalid TOML"
+    ) as caught:
         validator._parse("[broken\n")
     assert type(caught.value.__cause__) is validator.tomllib.TOMLDecodeError
     assert "line" in str(caught.value)
@@ -1094,14 +1123,22 @@ def test_correspondence_parser_rejects_foreign_mapping_and_arrays(
     if position == "root":
         forged: object = ForeignMap(native)
     elif position == "table":
-        forged = {**native, "correspondence": [ForeignMap(native["correspondence"][0])]}
+        forged = {
+            **native,
+            "correspondence": [ForeignMap(native["correspondence"][0])],
+        }
     elif position == "key":
         forged = {**native, ForeignKey("extra"): "value"}
     else:
-        forged = {**native, "correspondence": ForeignArray(native["correspondence"])}
+        forged = {
+            **native,
+            "correspondence": ForeignArray(native["correspondence"]),
+        }
     monkeypatch.setattr(validator.tomllib, "loads", lambda _text: forged)
     expected = (
-        "non-native string key" if position == "key" else "manifest|correspondence"
+        "non-native string key"
+        if position == "key"
+        else "manifest|correspondence"
     )
     with pytest.raises(validator.CorrespondenceError, match=expected):
         validator._parse(CORRESPONDENCE_SAMPLE)
@@ -1121,7 +1158,9 @@ def test_correspondence_host_errors_never_format_foreign_exceptions(
         del self
         raise AssertionError("foreign correspondence host formatter executed")
 
-    foreign = type("ForeignMathHostFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignMathHostFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("unsafe host detail")
     monkeypatch.setattr(validator, "ROOT", tmp_path)
     if boundary == "walk":
@@ -1179,7 +1218,9 @@ def test_correspondence_walk_callback_rejects_foreign_error_formatter(
 
     class ForeignWalkError(OSError):
         def __str__(self) -> str:
-            raise AssertionError("mathematics walker callback formatter executed")
+            raise AssertionError(
+                "mathematics walker callback formatter executed"
+            )
 
     fault = ForeignWalkError("untrusted walk error")
     math_root = tmp_path / "math"
@@ -1196,6 +1237,8 @@ def test_correspondence_walk_callback_rejects_foreign_error_formatter(
         return iter(())
 
     monkeypatch.setattr(Path, "walk", fail_walk)
-    with pytest.raises(validator.CorrespondenceError, match="scan failed") as caught:
+    with pytest.raises(
+        validator.CorrespondenceError, match="scan failed"
+    ) as caught:
         validator._tex_sources()
     assert caught.value.__cause__ is fault

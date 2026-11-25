@@ -126,9 +126,7 @@ def _metadata() -> dict[str, object]:
 
 def _route(samples: tuple[_Sample, ...], prefix: str) -> tuple[_Sample, ...]:
     return tuple(
-        sample
-        for sample in samples
-        if sample.implementation.startswith(prefix)
+        sample for sample in samples if sample.implementation.startswith(prefix)
     )
 
 

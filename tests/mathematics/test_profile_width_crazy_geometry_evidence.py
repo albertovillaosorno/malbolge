@@ -78,8 +78,9 @@ def _rows() -> tuple[dict[str, object], ...]:
     return tuple(converted)
 
 
-def test_retained_crazy_geometry_evidence_has_exact_identity_and_samples(
-) -> None:
+def test_retained_crazy_geometry_evidence_has_exact_identity_and_samples() -> (
+    None
+):
     """The retained run preserves its clean harness and complete raw matrix."""
     payload = _payload()
     assert payload["benchmark_id"] == EXPECTED_BENCHMARK_ID
@@ -105,8 +106,9 @@ def test_retained_resources_and_documented_median_winners_match_raw() -> None:
     for row in rows:
         width = cast("int", row["word_trits"])
         by_width.setdefault(width, []).append(row)
-        assert row["driver_constant_memory_bytes"] == (
-            row["declared_constant_bytes"]
+        assert (
+            row["driver_constant_memory_bytes"]
+            == (row["declared_constant_bytes"])
         )
         assert row["driver_active_blocks_per_multiprocessor_at_launch"] == (
             EXPECTED_ACTIVE_BLOCKS
@@ -130,9 +132,7 @@ def test_retained_resources_and_documented_median_winners_match_raw() -> None:
             key=lambda row: cast("int", row["end_to_end_median_ns"]),
         )["crazy_geometry"]
         expected = (
-            "native-5+5+r"
-            if width == EXPECTED_WIDTHS[0]
-            else "padded-5+5+5"
+            "native-5+5+r" if width == EXPECTED_WIDTHS[0] else "padded-5+5+5"
         )
         assert resident_winner == expected
         assert end_to_end_winner == expected
