@@ -43,17 +43,18 @@ from datetime import time
 from datetime import timezone
 from hashlib import sha256
 import json
-from json import JSONDecoder as _SOURCE_JSON_DECODER
-from json import JSONEncoder as _SOURCE_JSON_ENCODER
 import os
 from pathlib import Path
 from stat import S_ISREG
 import sys
 import tomllib
-from tomllib import loads as _SOURCE_TOML_LOADS
 from typing import cast
 
 from scripts.repository_root import repository_root
+
+_SOURCE_JSON_DECODER = json.JSONDecoder
+_SOURCE_JSON_ENCODER = json.JSONEncoder
+_SOURCE_TOML_LOADS = tomllib.loads
 
 ROOT = repository_root(Path(__file__))
 EVIDENCE_RELATIVE = (
@@ -154,25 +155,30 @@ def profile_manifest_text(root: Path = ROOT) -> str:
     Returns:
         Stable sorted, indented, LF-terminated JSON.
 
+    Raises:
+        ProfileManifestError: If serialization fails or differs.
+
     """
     payload = profile_manifest(root)
     try:
         # The source-owned canonical text must precede any replaceable writer:
         # a public json.dumps or JSONEncoder can also mutate its input tree.
-        source_text = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(payload)
+        source_text = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(
+            payload
+        )
         observed = json.dumps(payload, indent=2, sort_keys=True)
     except ProfileManifestError:
         raise
-    except Exception as error:  # noqa: BLE001 - typed foreign writer boundary
-        raise ProfileManifestError(
-            f"profile JSON writer failed: {type(error).__name__}"
-        ) from error
+    except Exception as error:
+        message = f"profile JSON writer failed: {type(error).__name__}"
+        raise ProfileManifestError(message) from error
     if (
         type(source_text) is not str
         or type(observed) is not str
         or observed != source_text
     ):
-        raise ProfileManifestError("profile JSON writer differs from source")
+        message = "profile JSON writer differs from source"
+        raise ProfileManifestError(message)
     return source_text + "\n"
 
 
@@ -675,7 +681,7 @@ def _json_object(path: Path, payload: bytes) -> dict[str, object]:
     except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as error:
         message = f"cannot read retained JSON evidence {path}: {error}"
         raise ProfileManifestError(message) from error
-    except Exception as error:  # noqa: BLE001 - foreign parser fault
+    except Exception as error:
         message = (
             f"cannot read retained JSON evidence {path}: {type(error).__name__}"
         )
@@ -705,10 +711,14 @@ def _toml_object(path: Path) -> dict[str, object]:
         source_parsed = cast("object", _SOURCE_TOML_LOADS(text))
     except ProfileManifestError:
         raise
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError) as error:
+    except (
+        UnicodeDecodeError,
+        tomllib.TOMLDecodeError,
+        RecursionError,
+    ) as error:
         message = f"cannot read retained TOML evidence {path}: {error}"
         raise ProfileManifestError(message) from error
-    except Exception as error:  # noqa: BLE001 - foreign parser fault
+    except Exception as error:
         message = (
             f"cannot read retained TOML evidence {path}: {type(error).__name__}"
         )
@@ -729,55 +739,79 @@ def _source_equivalent(provider: object, source: object) -> bool:
     pending: list[tuple[object, object]] = [(provider, source)]
     while pending:
         found, expected = pending.pop()
-        if type(found) is not type(expected):
-            return False
-        if type(expected) is dict:
-            found_map = cast("dict[object, object]", found)
-            source_map = cast("dict[str, object]", expected)
-            if len(found_map) != len(source_map):
-                return False
-            if any(type(key) is not str for key in found_map):
-                return False
-            for key, value in source_map.items():
-                if key not in found_map:
-                    return False
-                pending.append((found_map[key], value))
-        elif type(expected) is list:
-            found_list = cast("list[object]", found)
-            source_list = cast("list[object]", expected)
-            if len(found_list) != len(source_list):
-                return False
-            pending.extend(zip(found_list, source_list, strict=True))
-        elif type(expected) is float:
-            if cast("float", found).hex() != cast("float", expected).hex():
-                return False
-        elif type(expected) is datetime:
-            found_datetime = cast("datetime", found)
-            expected_datetime = cast("datetime", expected)
-            if (
-                type(found_datetime.tzinfo) not in {type(None), timezone}
-                or type(expected_datetime.tzinfo) not in {type(None), timezone}
-                or repr(found_datetime) != repr(expected_datetime)
-            ):
-                return False
-        elif type(expected) is time:
-            found_time = cast("time", found)
-            expected_time = cast("time", expected)
-            if (
-                type(found_time.tzinfo) not in {type(None), timezone}
-                or type(expected_time.tzinfo) not in {type(None), timezone}
-                or repr(found_time) != repr(expected_time)
-            ):
-                return False
-        elif type(expected) is date:
-            if found != expected:
-                return False
-        elif type(expected) in {str, int, bool, type(None)}:
-            if found != expected:
-                return False
-        else:
+        if not _source_node_equivalent(found, expected, pending):
             return False
     return True
+
+
+def _source_node_equivalent(
+    found: object, expected: object, pending: list[tuple[object, object]]
+) -> bool:
+    if type(found) is not type(expected):
+        return False
+    if type(expected) is dict:
+        matches = _extend_map_pairs(
+            found, cast("dict[str, object]", expected), pending
+        )
+    elif type(expected) is list:
+        matches = _extend_list_pairs(
+            found, cast("list[object]", expected), pending
+        )
+    else:
+        matches = _source_scalar_equivalent(found, expected)
+    return matches
+
+
+def _extend_map_pairs(
+    found: object,
+    expected: dict[str, object],
+    pending: list[tuple[object, object]],
+) -> bool:
+    found_map = cast("dict[object, object]", found)
+    source_map = expected
+    if len(found_map) != len(source_map) or any(
+        type(key) is not str for key in found_map
+    ):
+        return False
+    for key, value in source_map.items():
+        if key not in found_map:
+            return False
+        pending.append((found_map[key], value))
+    return True
+
+
+def _extend_list_pairs(
+    found: object, expected: list[object], pending: list[tuple[object, object]]
+) -> bool:
+    found_list = cast("list[object]", found)
+    source_list = expected
+    if len(found_list) != len(source_list):
+        return False
+    pending.extend(zip(found_list, source_list, strict=True))
+    return True
+
+
+def _source_scalar_equivalent(found: object, expected: object) -> bool:
+    if type(expected) is float:
+        matches = cast("float", found).hex() == expected.hex()
+    elif type(expected) in {datetime, time}:
+        matches = _source_temporal_equivalent(found, expected)
+    else:
+        matches = (
+            type(expected) in {date, str, int, bool, type(None)}
+            and found == expected
+        )
+    return matches
+
+
+def _source_temporal_equivalent(found: object, expected: object) -> bool:
+    found_temporal = cast("datetime | time", found)
+    expected_temporal = cast("datetime | time", expected)
+    return (
+        type(found_temporal.tzinfo) in {type(None), timezone}
+        and type(expected_temporal.tzinfo) in {type(None), timezone}
+        and repr(found_temporal) == repr(expected_temporal)
+    )
 
 
 def _read_text(path: Path) -> str:

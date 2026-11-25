@@ -34,18 +34,17 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from dataclasses import dataclass
 import json
 import sys
-from dataclasses import asdict, dataclass
 from typing import Final
 
 from accelerator.cuda.profile_run import cuda_profile_resident_footprint
-from accelerator.resource_budget import (
-    MINIMUM_RESERVE_BYTES,
-    AcceleratorResources,
-    ResourceBudgetError,
-    plan_resident_batches,
-)
+from accelerator.resource_budget import AcceleratorResources
+from accelerator.resource_budget import MINIMUM_RESERVE_BYTES
+from accelerator.resource_budget import ResourceBudgetError
+from accelerator.resource_budget import plan_resident_batches
 
 from benchmarks.accelerator import profile_width_crazy_throughput as baseline
 
@@ -98,6 +97,9 @@ def _render_report(payload: object) -> str:
     Returns:
         Exact canonical pretty JSON text with one terminating newline.
 
+    Raises:
+        FailurePolicyReportError: If serialization fails or differs.
+
     """
     try:
         source = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(payload)
@@ -112,7 +114,12 @@ def _render_report(payload: object) -> str:
 
 
 def _publish_report(record: str) -> None:
-    """Require complete write and flush receipts before claiming success."""
+    """Require complete write and flush receipts before claiming success.
+
+    Raises:
+        FailurePolicyReportError: If a write or flush receipt is invalid.
+
+    """
     try:
         written = sys.stdout.write(record)
     except Exception as error:
