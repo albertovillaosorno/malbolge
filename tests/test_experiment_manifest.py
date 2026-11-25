@@ -326,7 +326,9 @@ def test_manifest_reader_rejects_same_byte_swap_before_open(
         return real_open(path, flags)
 
     monkeypatch.setattr(os, "open", swap_on_open)
-    with pytest.raises(validator.ExperimentManifestError, match="changed before read"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="changed before read"
+    ):
         _ = validator.validate_repository_manifest(source)
     assert swapped
 
@@ -361,7 +363,9 @@ def test_manifest_reader_rejects_same_byte_swap_after_read(
 
     monkeypatch.setattr(os, "open", track_open)
     monkeypatch.setattr(Path, "lstat", swap_at_recheck)
-    with pytest.raises(validator.ExperimentManifestError, match="changed during read"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="changed during read"
+    ):
         _ = validator.validate_repository_manifest(source)
     assert swapped
 
@@ -396,7 +400,9 @@ def test_manifest_reader_rejects_in_place_change_after_read(
 
     monkeypatch.setattr(os, "open", track_open)
     monkeypatch.setattr(Path, "lstat", modify_at_recheck)
-    with pytest.raises(validator.ExperimentManifestError, match="changed during read"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="changed during read"
+    ):
         _ = validator.validate_repository_manifest(source)
     assert modified
 
@@ -446,7 +452,9 @@ def test_repository_manifest_requires_native_file_verdict(
         return cast("bool", verdict) if path == source else original(path)
 
     monkeypatch.setattr(Path, "is_file", forged_is_file)
-    with pytest.raises(validator.ExperimentManifestError, match="native file receipt"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native file receipt"
+    ):
         _ = validator.validate_repository_manifest(source)
 
 
@@ -483,7 +491,9 @@ def test_manifest_rejects_same_length_forged_toml_from_stream(
     class ForgedStream:
         def __init__(self, descriptor: int, mode: str) -> None:
             self.descriptor = descriptor
-            self.wrapped = cast("BinaryIO", native_fdopen(os.dup(descriptor), mode))
+            self.wrapped = cast(
+                "BinaryIO", native_fdopen(os.dup(descriptor), mode)
+            )
             borrowed_manifest_streams.append(self.wrapped)
 
         def __enter__(self) -> Self:
@@ -499,7 +509,9 @@ def test_manifest_rejects_same_length_forged_toml_from_stream(
             return expected
 
     monkeypatch.setattr(os, "fdopen", ForgedStream)
-    with pytest.raises(validator.ExperimentManifestError, match="native stream"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native stream"
+    ):
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -522,7 +534,9 @@ def test_manifest_rejects_native_reader_of_other_descriptor(
         return stream
 
     monkeypatch.setattr(os, "fdopen", substituted_fdopen)
-    with pytest.raises(validator.ExperimentManifestError, match="native stream"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native stream"
+    ):
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
     with pytest.raises(OSError):
@@ -564,7 +578,9 @@ def test_manifest_open_requires_native_descriptor(
     monkeypatch.setattr(os, "open", forged_open)
     monkeypatch.setattr(os, "fdopen", forbidden_fdopen)
     monkeypatch.setattr(os, "close", forbidden_close)
-    with pytest.raises(validator.ExperimentManifestError, match="native descriptor"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native descriptor"
+    ):
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -615,12 +631,16 @@ def test_manifest_stream_requires_bound_native_descriptor(
 
     def guarded_fstat(descriptor: int) -> os.stat_result:
         if not opened or type(descriptor) is not int or descriptor != opened[0]:
-            raise AssertionError("forged manifest stream descriptor reached fstat")
+            raise AssertionError(
+                "forged manifest stream descriptor reached fstat"
+            )
         return real_fstat(descriptor)
 
     monkeypatch.setattr(os, "fdopen", ForgedStream)
     monkeypatch.setattr(os, "fstat", guarded_fstat)
-    with pytest.raises(validator.ExperimentManifestError, match="native stream"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native stream"
+    ):
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
     with pytest.raises(OSError):
@@ -669,12 +689,16 @@ def test_manifest_rejects_switching_stream_before_read(
 
     monkeypatch.setattr(os, "fdopen", SwitchingStream)
     monkeypatch.setattr(os, "fstat", guarded_fstat)
-    with pytest.raises(validator.ExperimentManifestError, match="native stream"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native stream"
+    ):
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
     assert not calls
 
 
-@pytest.mark.parametrize("receipt_kind", ("subclass", "text", "bytearray", "none"))
+@pytest.mark.parametrize(
+    "receipt_kind", ("subclass", "text", "bytearray", "none")
+)
 def test_manifest_rejects_foreign_read_implementation_before_use(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -720,16 +744,21 @@ def test_manifest_rejects_foreign_read_implementation_before_use(
             return cast("bytes", receipts[receipt_kind])
 
     monkeypatch.setattr(os, "fdopen", ForgedStream)
-    with pytest.raises(validator.ExperimentManifestError, match="native stream"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native stream"
+    ):
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
 
 
-def test_manifest_invalid_utf8_preserves_native_decoder_cause(tmp_path: Path) -> None:
+def test_manifest_invalid_utf8_preserves_native_decoder_cause(
+    tmp_path: Path,
+) -> None:
     """A malformed source retains the exact native decoder cause."""
     source = tmp_path / "experiment.toml"
     _ = source.write_bytes(b"{\xff}")
     with pytest.raises(
-        validator.ExperimentManifestError, match="invalid experiment manifest UTF-8"
+        validator.ExperimentManifestError,
+        match="invalid experiment manifest UTF-8",
     ) as caught:
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
     assert type(caught.value.__cause__) is UnicodeDecodeError
@@ -769,7 +798,8 @@ def test_manifest_rejects_foreign_stat_receipts_before_field_access(
 
     def forged_lstat(path: Path) -> os.stat_result:
         if path == source and (
-            (phase == "initial" and not opened) or (phase == "recheck" and opened)
+            (phase == "initial" and not opened)
+            or (phase == "recheck" and opened)
         ):
             return cast("os.stat_result", receipt)
         return real_lstat(path)
@@ -786,7 +816,9 @@ def test_manifest_rejects_foreign_stat_receipts_before_field_access(
     monkeypatch.setattr(os, "open", tracked_open)
     monkeypatch.setattr(Path, "lstat", forged_lstat)
     monkeypatch.setattr(os, "fstat", forged_fstat)
-    with pytest.raises(validator.ExperimentManifestError, match="native stat receipt"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native stat receipt"
+    ):
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -838,7 +870,8 @@ def test_manifest_requires_native_stat_fields(
 
     def forged_lstat(path: Path) -> os.stat_result:
         if path == source and (
-            (phase == "initial" and not opened) or (phase == "recheck" and opened)
+            (phase == "initial" and not opened)
+            or (phase == "recheck" and opened)
         ):
             return forged
         return real_lstat(path)
@@ -855,7 +888,9 @@ def test_manifest_requires_native_stat_fields(
     monkeypatch.setattr(os, "open", tracked_open)
     monkeypatch.setattr(Path, "lstat", forged_lstat)
     monkeypatch.setattr(os, "fstat", forged_fstat)
-    with pytest.raises(validator.ExperimentManifestError, match="native stat fields"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native stat fields"
+    ):
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -875,13 +910,16 @@ def test_manifest_rejects_negative_native_stat_size(tmp_path: Path) -> None:
     ]
     fields[6] = -1
     forged = os.stat_result(tuple(fields))
-    with pytest.raises(validator.ExperimentManifestError, match="native stat fields"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native stat fields"
+    ):
         _ = validator._manifest_identity(forged)  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.parametrize("fault_type", [ValueError, RuntimeError])
 @pytest.mark.parametrize(
-    "operation", ("lstat", "is_symlink", "is_junction", "open", "fstat", "fdopen")
+    "operation",
+    ("lstat", "is_symlink", "is_junction", "open", "fstat", "fdopen"),
 )
 def test_manifest_reader_host_failures_are_typed(
     tmp_path: Path,
@@ -1001,7 +1039,9 @@ def test_manifest_oversized_decimal_token_fails_typed() -> None:
     limit = sys.get_int_max_str_digits()
     if limit == 0 or limit > 20_000:
         pytest.skip("host decimal digit limit unavailable")
-    text = _run_manifest().replace("seconds = 1", "seconds = " + "9" * (limit + 1))
+    text = _run_manifest().replace(
+        "seconds = 1", "seconds = " + "9" * (limit + 1)
+    )
     _expect_failure(text, "invalid TOML exceeds host parser capacity")
 
 
@@ -1060,7 +1100,9 @@ def test_manifest_rejects_windows_drive_relative_path() -> None:
         "algorithms/example/out/results ",
     ),
 )
-def test_manifest_rejects_windows_reserved_run_artifact_name(reserved: str) -> None:
+def test_manifest_rejects_windows_reserved_run_artifact_name(
+    reserved: str,
+) -> None:
     """NTFS streams and Windows-reserved components are not portable evidence."""
     _expect_failure(_run_manifest(raw_output=reserved), "Windows-reserved")
 
@@ -1117,7 +1159,9 @@ def test_recorded_run_requires_exact_commit_and_workload_hash() -> None:
 
 def test_recorded_run_retains_negative_outcome_identity() -> None:
     """A non-success run remains a valid recorded experiment outcome."""
-    manifest = validator.parse_manifest(_run_manifest(outcome=RESOURCE_EXHAUSTED))
+    manifest = validator.parse_manifest(
+        _run_manifest(outcome=RESOURCE_EXHAUSTED)
+    )
     assert manifest.run is not None
     assert manifest.run.outcome == RESOURCE_EXHAUSTED
 
@@ -1141,8 +1185,12 @@ def test_verification_cannot_be_disabled_by_manifest() -> None:
 
 def test_plan_cannot_smuggle_recorded_run_metadata() -> None:
     """A plan does not masquerade as already observed run evidence."""
-    text = _run_manifest().replace('record_kind = "run"', 'record_kind = "plan"')
-    _expect_failure(text, "plan experiment manifest must not contain a run table")
+    text = _run_manifest().replace(
+        'record_kind = "run"', 'record_kind = "plan"'
+    )
+    _expect_failure(
+        text, "plan experiment manifest must not contain a run table"
+    )
 
 
 def test_canonical_target_profile_requires_fingerprint() -> None:
@@ -1160,14 +1208,12 @@ def test_canonical_target_profile_mismatch_is_deterministic() -> None:
         CURRENT_PROFILE_FINGERPRINT,
         MISMATCH_FINGERPRINT,
     )
-    expected = " ".join(
-        (
-            "MALBOLGE-PROFILE-ID-001",
-            "profile=malbolge-2026.2",
-            f"expected={MISMATCH_FINGERPRINT}",
-            f"observed={CURRENT_PROFILE_FINGERPRINT}",
-        )
-    )
+    expected = " ".join((
+        "MALBOLGE-PROFILE-ID-001",
+        "profile=malbolge-2026.2",
+        f"expected={MISMATCH_FINGERPRINT}",
+        f"observed={CURRENT_PROFILE_FINGERPRINT}",
+    ))
     _expect_failure(text, expected)
 
 
@@ -1255,7 +1301,9 @@ def test_core_manifest_refuses_decoder_restoring_itself_mid_call(
         return fabricated
 
     monkeypatch.setattr(validator.tomllib, "loads", self_restoring)
-    with pytest.raises(validator.ExperimentManifestError, match="TOML decoder provider"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="TOML decoder provider"
+    ):
         _ = validator._parse_document(source)
 
 
@@ -1342,7 +1390,9 @@ def test_manifest_host_failures_do_not_format_foreign_exceptions(
         del self
         raise AssertionError("untrusted filesystem exception formatter invoked")
 
-    foreign_type = type("ForeignHostFault", (fault_type,), {"__str__": unsafe_str})
+    foreign_type = type(
+        "ForeignHostFault", (fault_type,), {"__str__": unsafe_str}
+    )
     source = _repository_manifest_fixture(tmp_path, monkeypatch)
     fault = foreign_type("unsafe host detail")
     if operation == "inspect":
@@ -1365,13 +1415,15 @@ def test_manifest_host_failures_do_not_format_foreign_exceptions(
         monkeypatch.setattr(os, "open", fail_open)
     with pytest.raises(
         validator.ExperimentManifestError,
-        match=f"experiment manifest cannot be {'inspected' if operation == 'inspect' else 'read'}",
+        match=f"experiment manifest cannot be {"inspected" if operation == "inspect" else "read"}",
     ) as caught:
         validator.validate_repository_manifest(source)
     assert caught.value.__cause__ is fault
 
 
-@pytest.mark.parametrize("fault_type", [validator.ExperimentManifestError, OSError])
+@pytest.mark.parametrize(
+    "fault_type", [validator.ExperimentManifestError, OSError]
+)
 def test_manifest_cli_never_formats_foreign_error(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -1383,7 +1435,9 @@ def test_manifest_cli_never_formats_foreign_error(
         del self
         raise AssertionError("foreign experiment CLI formatter executed")
 
-    foreign = type("ForeignManifestCliFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignManifestCliFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("unsafe CLI detail")
 
     def fail_validate() -> None:
@@ -1411,7 +1465,8 @@ def test_manifest_cli_native_error_retains_detail(
 
 
 @pytest.mark.parametrize(
-    "case", ("partial", "foreign-count", "write-fault", "flush-fault", "foreign-flush")
+    "case",
+    ("partial", "foreign-count", "write-fault", "flush-fault", "foreign-flush"),
 )
 def test_manifest_cli_requires_delivered_success(
     monkeypatch: pytest.MonkeyPatch, case: str
@@ -1436,7 +1491,9 @@ def test_manifest_cli_requires_delivered_success(
             return None
 
     monkeypatch.setattr(validator, "validate_repository", lambda: ("one",))
-    monkeypatch.setattr(sys, "stdout", cast("TextIO", cast("object", FakeOutput())))
+    monkeypatch.setattr(
+        sys, "stdout", cast("TextIO", cast("object", FakeOutput()))
+    )
     assert validator.main() == 1
 
 
@@ -1479,7 +1536,9 @@ def test_manifest_cli_failed_stderr_does_not_mask_failure(
         raise validator.ExperimentManifestError("invalid manifest")
 
     monkeypatch.setattr(validator, "validate_repository", reject_manifest)
-    monkeypatch.setattr(sys, "stderr", cast("TextIO", cast("object", FailingStderr())))
+    monkeypatch.setattr(
+        sys, "stderr", cast("TextIO", cast("object", FailingStderr()))
+    )
     assert validator.main() == 1
 
 
@@ -1490,12 +1549,16 @@ def test_manifest_foreign_bytes_rejected_before_decode_hook(
 
     class ForeignBytes(bytes):
         def decode(self, *_args: object, **_kwargs: object) -> str:
-            raise AssertionError("foreign experiment byte decoder hook executed")
+            raise AssertionError(
+                "foreign experiment byte decoder hook executed"
+            )
 
     monkeypatch.setattr(
         validator, "_read_manifest_bytes", lambda _path: ForeignBytes(b"data")
     )
-    with pytest.raises(validator.ExperimentManifestError, match="native byte receipt"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native byte receipt"
+    ):
         _ = validator._read_utf8(Path("manifest.toml"))
 
 
@@ -1503,9 +1566,12 @@ def test_manifest_invalid_utf8_keeps_decoder_cause(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Native invalid UTF-8 retains the underlying Unicode decoder evidence."""
-    monkeypatch.setattr(validator, "_read_manifest_bytes", lambda _path: b"\xff")
+    monkeypatch.setattr(
+        validator, "_read_manifest_bytes", lambda _path: b"\xff"
+    )
     with pytest.raises(
-        validator.ExperimentManifestError, match="invalid experiment manifest UTF-8"
+        validator.ExperimentManifestError,
+        match="invalid experiment manifest UTF-8",
     ) as caught:
         _ = validator._read_utf8(Path("manifest.toml"))
     assert type(caught.value.__cause__) is UnicodeDecodeError
@@ -1549,12 +1615,16 @@ def test_manifest_redirect_receipts_require_native_boolean(
         nonlocal inspections
         if candidate == target:
             inspections += 1
-            if (not is_after and inspections == 1) or (is_after and inspections == 2):
+            if (not is_after and inspections == 1) or (
+                is_after and inspections == 2
+            ):
                 return cast("bool", verdict)
         return native(candidate)
 
     monkeypatch.setattr(
         Path, "is_symlink" if symlink else "is_junction", forged_redirect
     )
-    with pytest.raises(validator.ExperimentManifestError, match="native redirect"):
+    with pytest.raises(
+        validator.ExperimentManifestError, match="native redirect"
+    ):
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]

@@ -50,7 +50,9 @@ from scripts.validate import target_profile as validator
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE_PATH = ROOT / "malbolge.json"
-TARGET_PROFILE_CONTRACT = ROOT / "docs/technical/specification/target-profile.md"
+TARGET_PROFILE_CONTRACT = (
+    ROOT / "docs/technical/specification/target-profile.md"
+)
 CURRENT_PROFILE = "malbolge-2026"
 CURRENT_VERSION = "2026"
 TRANSITION_PROFILE = "malbolge-2026.3"
@@ -91,7 +93,9 @@ def _expect_invalid(text: str) -> None:
 
 def test_validate_document_rejects_foreign_top_level_type() -> None:
     """Foreign direct inputs fail through the canonical validation boundary."""
-    with pytest.raises(validator.ProfileValidationError, match="must be an object"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="must be an object"
+    ):
         validator.validate_document(cast("validator.JsonObject", object()))
 
 
@@ -101,7 +105,9 @@ def test_json_integer_beyond_host_decimal_limit_fails_typed(
     """Large integer tokens cannot escape as raw Python parser failures."""
     digit_limit = sys.get_int_max_str_digits()
     if digit_limit == 0 or digit_limit > 20_000:
-        pytest.skip("host decimal digit admission is disabled or unusually high")
+        pytest.skip(
+            "host decimal digit admission is disabled or unusually high"
+        )
     payload = '{"schema_version":' + "9" * (digit_limit + 1) + "}"
     with pytest.raises(validator.ProfileValidationError, match="invalid JSON"):
         _ = validator.loads_document(payload)
@@ -125,16 +131,22 @@ def test_profile_loader_rejects_foreign_path_type() -> None:
     with pytest.raises(
         validator.ProfileValidationError, match="path must use pathlib Path"
     ):
-        _ = validator.load_document(cast("Path", cast("object", "malbolge.json")))
+        _ = validator.load_document(
+            cast("Path", cast("object", "malbolge.json"))
+        )
 
 
 def test_custom_profile_apis_reject_foreign_top_level_type() -> None:
     """Custom-profile APIs admit the document before key inspection."""
     canonical = validator.load_document(PROFILE_PATH)
     foreign = cast("validator.JsonObject", object())
-    with pytest.raises(validator.ProfileValidationError, match="must be an object"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="must be an object"
+    ):
         _ = validator.validate_custom_profile_document(foreign, canonical)
-    with pytest.raises(validator.ProfileValidationError, match="must be an object"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="must be an object"
+    ):
         _ = validator.custom_profile_fingerprint(foreign, canonical)
 
 
@@ -197,14 +209,22 @@ def test_current_profile_identity_is_distinct() -> None:
 
 def test_geometry_views_reject_foreign_direct_inputs() -> None:
     """Validate geometry documents and IDs before lookup operations."""
-    with pytest.raises(validator.ProfileValidationError, match="must be an object"):
-        _ = validator.current_profile_geometry(cast("validator.JsonObject", object()))
+    with pytest.raises(
+        validator.ProfileValidationError, match="must be an object"
+    ):
+        _ = validator.current_profile_geometry(
+            cast("validator.JsonObject", object())
+        )
 
     document = validator.load_document(PROFILE_PATH)
     foreign_id = cast("str", cast("object", []))
-    with pytest.raises(validator.ProfileValidationError, match="profile identity"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="profile identity"
+    ):
         _ = validator.profile_geometry(document, foreign_id)
-    with pytest.raises(validator.ProfileValidationError, match="profile identity"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="profile identity"
+    ):
         _ = validator.profile_fingerprint(document, foreign_id)
 
 
@@ -223,9 +243,9 @@ def test_current_profile_geometry_view_matches_canonical_document() -> None:
 def test_target_profile_contract_tracks_selected_geometry() -> None:
     """The owning human contract cannot lag the selected profile geometry."""
     text = TARGET_PROFILE_CONTRACT.read_text(encoding="utf-8")
-    implementation = text.split("### Implementation Status", maxsplit=1)[1].split(
-        "## Invariants", maxsplit=1
-    )[0]
+    implementation = text.split("### Implementation Status", maxsplit=1)[
+        1
+    ].split("## Invariants", maxsplit=1)[0]
     assert f"N = {CURRENT_TRITS}" in implementation
     assert f"{CURRENT_WORDS:,}" in implementation
     assert f"{CURRENT_EOF:,}" in implementation
@@ -269,11 +289,15 @@ def test_profile_file_utf8_error_never_formats_foreign_exception(
     fault = ForeignUnicodeFault("utf-8", b"\xff", 0, 1, "host failure")
 
     class FailingBytes(bytes):
-        def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        def decode(
+            self, encoding: str = "utf-8", errors: str = "strict"
+        ) -> str:
             del encoding, errors
             raise fault
 
-    monkeypatch.setattr(validator, "_read_profile_bytes", lambda _path: FailingBytes())
+    monkeypatch.setattr(
+        validator, "_read_profile_bytes", lambda _path: FailingBytes()
+    )
     with pytest.raises(
         validator.ProfileValidationError, match="invalid target-profile UTF-8"
     ) as caught:
@@ -293,7 +317,9 @@ def test_profile_file_rejects_linked_leaf_and_directory(tmp_path: Path) -> None:
     except (NotImplementedError, OSError) as error:
         pytest.skip(f"symlinks unsupported on this platform: {error}")
     for redirected in (leaf, parent / original.name):
-        with pytest.raises(validator.ProfileValidationError, match=r"redirect|regular"):
+        with pytest.raises(
+            validator.ProfileValidationError, match=r"redirect|regular"
+        ):
             _ = validator.load_document(redirected)
 
 
@@ -331,7 +357,9 @@ def test_profile_file_rejects_nonregular_and_oversized_sources(
     with pytest.raises(validator.ProfileValidationError, match="byte limit"):
         _ = validator.load_document(large)
     missing = tmp_path / "missing.json"
-    with pytest.raises(validator.ProfileValidationError, match="failed to read"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="failed to read"
+    ):
         _ = validator.load_document(missing)
 
 
@@ -374,7 +402,11 @@ def test_target_profile_host_file_faults_are_typed(
         "leaf_junction",
     }:
         target = source.parent if operation.startswith("parent_") else source
-        method = Path.is_symlink if operation.endswith("symlink") else Path.is_junction
+        method = (
+            Path.is_symlink
+            if operation.endswith("symlink")
+            else Path.is_junction
+        )
 
         def fail_redirect(path: Path) -> bool:
             if path == target:
@@ -407,7 +439,9 @@ def test_target_profile_host_file_faults_are_typed(
             raise fault_type("injected profile fstat fault")
 
         monkeypatch.setattr(os, "fstat", fail_fstat)
-    with pytest.raises(validator.ProfileValidationError, match="failed to read"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="failed to read"
+    ):
         _ = validator.load_document(source)
 
 
@@ -434,7 +468,9 @@ def test_target_profile_fdopen_failure_releases_descriptor(
 
     monkeypatch.setattr(os, "open", track_open)
     monkeypatch.setattr(os, "fdopen", fail_fdopen)
-    with pytest.raises(validator.ProfileValidationError, match="failed to read"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="failed to read"
+    ):
         _ = validator.load_document(source)
     assert len(opened) == 1
     with pytest.raises(OSError):
@@ -469,7 +505,9 @@ def test_profile_file_rejects_same_byte_swap_before_open(
         return real_open(path, flags)
 
     monkeypatch.setattr(os, "open", swap_on_open)
-    with pytest.raises(validator.ProfileValidationError, match="changed before read"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="changed before read"
+    ):
         _ = validator.load_document(source)
 
 
@@ -496,7 +534,9 @@ def test_profile_file_rejects_same_byte_swap_after_read(
         return real_lstat(path)
 
     monkeypatch.setattr(Path, "lstat", swap_at_recheck)
-    with pytest.raises(validator.ProfileValidationError, match="changed during read"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="changed during read"
+    ):
         _ = validator.load_document(source)
     assert checks == recheck_index
 
@@ -523,7 +563,9 @@ def test_profile_file_rejects_in_place_update_after_read(
         return real_lstat(path)
 
     monkeypatch.setattr(Path, "lstat", change_at_recheck)
-    with pytest.raises(validator.ProfileValidationError, match="changed during read"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="changed during read"
+    ):
         _ = validator.load_document(source)
     assert checks == recheck_index
 
@@ -655,8 +697,14 @@ def test_interpreter_compatible_transition_remains_versioned() -> None:
     transition_semantics = cast("dict[str, object]", transition["semantics"])
     current_semantics = cast("dict[str, object]", current["semantics"])
     assert {
-        key: value for key, value in transition_semantics.items() if key != EOF_WORD_KEY
-    } == {key: value for key, value in current_semantics.items() if key != EOF_WORD_KEY}
+        key: value
+        for key, value in transition_semantics.items()
+        if key != EOF_WORD_KEY
+    } == {
+        key: value
+        for key, value in current_semantics.items()
+        if key != EOF_WORD_KEY
+    }
     assert transition_semantics[EOF_WORD_KEY] == TRANSITION_EOF
     assert current_semantics[EOF_WORD_KEY] == CURRENT_EOF
     assert validator.profile_fingerprint(
@@ -673,7 +721,9 @@ def test_published_versioned_profile_cannot_be_omitted(profile_id: str) -> None:
     document = validator.loads_document(_canonical_text())
     profiles = cast("dict[str, object]", document["profiles"])
     del profiles[profile_id]
-    with pytest.raises(validator.ProfileValidationError, match="published profile"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="published profile"
+    ):
         validator.validate_document(document)
 
 
@@ -708,7 +758,9 @@ def test_published_versioned_profile_cannot_be_redefined(
             semantics["output_instruction"],
             semantics["input_instruction"],
         )
-    with pytest.raises(validator.ProfileValidationError, match="published profile"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="published profile"
+    ):
         validator.validate_document(document)
 
 
@@ -766,7 +818,9 @@ def test_rust_semantic_width_projection_matches_canonical_model() -> None:
     """Checked-in Rust width constants are a byte-exact JSON projection."""
     document = validator.load_document(PROFILE_PATH)
     expected = validator.render_rust_semantic_width_projection(document)
-    observed = validator.RUST_SEMANTIC_WIDTH_PROJECTION.read_text(encoding="utf-8")
+    observed = validator.RUST_SEMANTIC_WIDTH_PROJECTION.read_text(
+        encoding="utf-8"
+    )
     assert observed == expected
 
 
@@ -845,7 +899,9 @@ def test_target_profile_source_equivalent_public_json_encoder(
 
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONEncoder", DelegatingEncoder)
-        assert validator.render_profile_fingerprint_manifest(document) == expected
+        assert (
+            validator.render_profile_fingerprint_manifest(document) == expected
+        )
 
 
 def test_fingerprint_manifest_matches_canonical_profile() -> None:
@@ -875,9 +931,13 @@ def test_profile_json_parser_never_formats_foreign_errors(
 
     def unsafe_str(self: Exception) -> str:
         del self
-        raise AssertionError("foreign profile JSON exception formatter executed")
+        raise AssertionError(
+            "foreign profile JSON exception formatter executed"
+        )
 
-    foreign = type("ForeignProfileJsonFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignProfileJsonFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = (
         foreign("decoder fault", '{"invalid', 1)
         if fault_type is validator.json.JSONDecodeError
@@ -976,7 +1036,8 @@ def test_profile_json_parser_allows_equivalent_delegating_decoder(
         return native_loads(
             text,
             object_pairs_hook=cast(
-                "Callable[[list[tuple[str, object]]], object]", object_pairs_hook
+                "Callable[[list[tuple[str, object]]], object]",
+                object_pairs_hook,
             ),
         )
 
@@ -1045,11 +1106,15 @@ def test_profile_json_parser_rejects_foreign_nested_key_before_equality(
     native["profiles"] = profiles
     monkeypatch.setattr(json, "loads", lambda _text, **_kwargs: native)
 
-    with pytest.raises(validator.ProfileValidationError, match="non-native string key"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="non-native string key"
+    ):
         _ = validator.loads_document(source)
 
 
-def test_native_profile_json_syntax_diagnostic_keeps_position_and_cause() -> None:
+def test_native_profile_json_syntax_diagnostic_keeps_position_and_cause() -> (
+    None
+):
     """Native JSON syntax errors preserve actionable source coordinates."""
     with pytest.raises(
         validator.ProfileValidationError, match="invalid JSON"
@@ -1082,8 +1147,12 @@ def test_profile_json_parser_refuses_foreign_mapping_receipts(
         forged = {**native, "profiles": ForeignMap(native["profiles"])}
     else:
         forged = {**native, ForeignKey("untrusted"): "value"}
-    monkeypatch.setattr(validator.json, "loads", lambda _text, **_kwargs: forged)
-    expected = "non-native string key" if position == "key" else "must be an object"
+    monkeypatch.setattr(
+        validator.json, "loads", lambda _text, **_kwargs: forged
+    )
+    expected = (
+        "non-native string key" if position == "key" else "must be an object"
+    )
     with pytest.raises(validator.ProfileValidationError, match=expected):
         validator.validate_text(_canonical_text())
 
@@ -1100,7 +1169,9 @@ def test_profile_file_host_faults_never_format_foreign_errors(
         del self
         raise AssertionError("foreign target-profile host formatter executed")
 
-    foreign = type("ForeignProfileHostFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignProfileHostFault", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("unsafe filesystem detail")
     path = tmp_path / "profile.json"
     _ = path.write_text(_canonical_text(), encoding="utf-8")
@@ -1217,7 +1288,8 @@ def test_profile_foreign_stat_receipts_rejected_before_field_hooks(
 
 
 @pytest.mark.parametrize(
-    "phase", ["parent_symlink", "parent_junction", "leaf_symlink", "leaf_junction"]
+    "phase",
+    ["parent_symlink", "parent_junction", "leaf_symlink", "leaf_junction"],
 )
 @pytest.mark.parametrize("receipt", [0, 1, object()])
 def test_profile_foreign_redirect_receipts_rejected_without_truthiness(
@@ -1245,7 +1317,9 @@ def test_profile_foreign_redirect_receipts_rejected_without_truthiness(
     monkeypatch.setattr(
         Path, "is_symlink" if is_symlink else "is_junction", forged_method
     )
-    with pytest.raises(validator.ProfileValidationError, match="native redirect"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="native redirect"
+    ):
         _ = validator.load_document(source)
 
 
@@ -1264,7 +1338,9 @@ def test_profile_foreign_open_descriptor_rejected_before_fd_ownership(
         return original_open(path, flags)
 
     monkeypatch.setattr(os, "open", forged_open)
-    with pytest.raises(validator.ProfileValidationError, match="native descriptor"):
+    with pytest.raises(
+        validator.ProfileValidationError, match="native descriptor"
+    ):
         _ = validator.load_document(source)
 
 
@@ -1291,7 +1367,9 @@ def test_profile_rejects_forged_valid_json_from_foreign_stream(
     def substituted_fdopen(descriptor: int, mode: str) -> BinaryIO:
         stream = cast("BinaryIO", original_fdopen(os.dup(descriptor), mode))
         borrowed_profile_streams.append(stream)
-        return cast("BinaryIO", cast("object", _ProfileForgedStream(stream, expected)))
+        return cast(
+            "BinaryIO", cast("object", _ProfileForgedStream(stream, expected))
+        )
 
     monkeypatch.setattr(os, "fdopen", substituted_fdopen)
     with pytest.raises(validator.ProfileValidationError, match="native stream"):
@@ -1343,7 +1421,9 @@ class _ProfileForgedStream:
     def fileno(self) -> int:
         return cast(
             "int",
-            self.descriptor if self.descriptor is not None else self.stream.fileno(),
+            self.descriptor
+            if self.descriptor is not None
+            else self.stream.fileno(),
         )
 
     def read(self, size: int) -> bytes:
@@ -1378,7 +1458,8 @@ def test_profile_foreign_stream_byte_receipt_rejected_before_length(
         stream = cast("BinaryIO", original_fdopen(os.dup(fd), mode))
         borrowed_profile_streams.append(stream)
         return cast(
-            "BinaryIO", cast("object", _ProfileForgedStream(stream, receipts[kind]))
+            "BinaryIO",
+            cast("object", _ProfileForgedStream(stream, receipts[kind])),
         )
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
@@ -1402,7 +1483,8 @@ def test_profile_foreign_stream_descriptor_rejected_before_stat(
         stream = cast("BinaryIO", original_fdopen(os.dup(fd), mode))
         borrowed_profile_streams.append(stream)
         return cast(
-            "BinaryIO", cast("object", _ProfileForgedStream(stream, b"{}", receipt))
+            "BinaryIO",
+            cast("object", _ProfileForgedStream(stream, b"{}", receipt)),
         )
 
     monkeypatch.setattr(os, "fdopen", forged_fdopen)
@@ -1426,8 +1508,14 @@ def test_target_profile_cli_rejects_foreign_arguments_before_hooks(
             del other
             raise AssertionError("foreign CLI token equality executed")
 
-    arguments = ForeignList(["--help"]) if supplied == "list" else [ForeignToken("--help")]
-    parser = cast("Callable[[list[str]], Path]", vars(validator)["_profile_argument"])
+    arguments = (
+        ForeignList(["--help"])
+        if supplied == "list"
+        else [ForeignToken("--help")]
+    )
+    parser = cast(
+        "Callable[[list[str]], Path]", vars(validator)["_profile_argument"]
+    )
     with pytest.raises(validator.ProfileValidationError, match="native CLI"):
         _ = parser(cast("list[str]", arguments))
 
@@ -1466,7 +1554,15 @@ class _UntrustedTargetWriteCount(int):
 @pytest.mark.parametrize("command", ("success", "help"))
 @pytest.mark.parametrize(
     "receipt",
-    ("overlong", "bool", "foreign", "none", "write-error", "flush-error", "flush-receipt"),
+    (
+        "overlong",
+        "bool",
+        "foreign",
+        "none",
+        "write-error",
+        "flush-error",
+        "flush-receipt",
+    ),
 )
 def test_target_profile_cli_requires_complete_native_output(
     monkeypatch: pytest.MonkeyPatch,
@@ -1505,7 +1601,9 @@ def test_target_profile_cli_requires_complete_native_output(
     assert bool(flushes) == (receipt in ("flush-error", "flush-receipt"))
 
 
-@pytest.mark.parametrize("receipt", ("short", "write-error", "flush-error", "bad-flush"))
+@pytest.mark.parametrize(
+    "receipt", ("short", "write-error", "flush-error", "bad-flush")
+)
 def test_target_profile_cli_diagnostic_fault_preserves_rejection(
     monkeypatch: pytest.MonkeyPatch,
     receipt: str,
@@ -1544,10 +1642,14 @@ def test_target_profile_cli_preserves_normal_success_and_help_output(
     with pytest.raises(SystemExit) as exit_status:
         _ = validator.main()
     assert exit_status.value.code == 0
-    assert capsys.readouterr().out == "usage: target_profile.py [PROFILE.json]\n"
+    assert (
+        capsys.readouterr().out == "usage: target_profile.py [PROFILE.json]\n"
+    )
 
 
-@pytest.mark.parametrize("fault_type", [OSError, validator.ProfileValidationError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, validator.ProfileValidationError]
+)
 def test_profile_foreign_cli_exception_formatter_not_invoked(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1567,7 +1669,9 @@ def test_profile_foreign_cli_exception_formatter_not_invoked(
         raise fault
 
     monkeypatch.setattr(validator, "validate_document", fail_validate)
-    monkeypatch.setattr(sys, "argv", ["target_profile", str(tmp_path / "profile.json")])
+    monkeypatch.setattr(
+        sys, "argv", ["target_profile", str(tmp_path / "profile.json")]
+    )
     _ = (tmp_path / "profile.json").write_bytes(b"{}")
     assert validator.main() == 1
     assert "ForeignError" in capsys.readouterr().err

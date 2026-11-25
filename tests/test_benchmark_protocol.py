@@ -165,7 +165,8 @@ def test_benchmark_utf8_failure_preserves_native_cause(
     )
     assert admitted is not None
     with pytest.raises(
-        validator.BenchmarkProtocolError, match="invalid benchmark protocol UTF-8"
+        validator.BenchmarkProtocolError,
+        match="invalid benchmark protocol UTF-8",
     ) as caught:
         _ = validator._read_utf8(  # pyright: ignore[reportPrivateUsage]
             protocol, "benchmark protocol", admitted
@@ -196,7 +197,9 @@ def test_benchmark_utf8_failure_never_formats_foreign_decoder(
     @final
     class ForeignBytes(bytes):
         @override
-        def decode(self, encoding: str = "utf-8", errors: str = "strict") -> str:
+        def decode(
+            self, encoding: str = "utf-8", errors: str = "strict"
+        ) -> str:
             del encoding, errors
             raise fault
 
@@ -205,7 +208,8 @@ def test_benchmark_utf8_failure_never_formats_foreign_decoder(
 
     monkeypatch.setattr(validator, "_read_verified_bytes", forged_read)
     with pytest.raises(
-        validator.BenchmarkProtocolError, match="invalid benchmark protocol UTF-8"
+        validator.BenchmarkProtocolError,
+        match="invalid benchmark protocol UTF-8",
     ) as caught:
         _ = validator._read_utf8(  # pyright: ignore[reportPrivateUsage]
             protocol, "benchmark protocol", admitted
@@ -326,7 +330,9 @@ def test_benchmark_rejects_file_swapped_after_admission(
     """A post-status replacement cannot substitute checked benchmark input."""
     if replacement == SWAP_FIFO and not hasattr(os, "mkfifo"):
         pytest.skip("FIFO regression requires os.mkfifo")
-    fixture_dir, protocol, run = _isolated_benchmark_fixture(tmp_path, monkeypatch)
+    fixture_dir, protocol, run = _isolated_benchmark_fixture(
+        tmp_path, monkeypatch
+    )
     victim = protocol if swapped == SWAP_PROTOCOL else run
     shadow = fixture_dir / "shadow.toml"
     _ = shutil.copyfile(victim, shadow)
@@ -382,7 +388,9 @@ def test_benchmark_rejects_linked_parent_evidence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A valid manifest or raw CSV via an alias parent is not evidence."""
-    fixture_dir, protocol, run = _isolated_benchmark_fixture(tmp_path, monkeypatch)
+    fixture_dir, protocol, run = _isolated_benchmark_fixture(
+        tmp_path, monkeypatch
+    )
     if linked == SWAP_PROTOCOL:
         payload = tmp_path / "source-directory"
         _ = fixture_dir.rename(payload)
@@ -397,7 +405,9 @@ def test_benchmark_rejects_linked_parent_evidence(
             )
             _ = protocol.write_text(text, encoding="utf-8")
         else:
-            original = "benchmarks/research/protocol/examples/deterministic-raw.csv"
+            original = (
+                "benchmarks/research/protocol/examples/deterministic-raw.csv"
+            )
             changed = "untrusted-parent/deterministic-raw.csv"
             _ = protocol.write_text(
                 protocol.read_text(encoding="utf-8").replace(original, changed),
@@ -407,7 +417,9 @@ def test_benchmark_rejects_linked_parent_evidence(
                 run.read_text(encoding="utf-8").replace(original, changed),
                 encoding="utf-8",
             )
-    with pytest.raises(validator.BenchmarkProtocolError, match=r"redirect|linked"):
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match=r"redirect|linked"
+    ):
         _ = validator.validate_example(protocol)
 
 
@@ -418,7 +430,9 @@ def test_benchmark_rejects_linked_parent_swapped_during_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Moving a folder behind an alias must not retain trusted file bytes."""
-    fixture_dir, protocol, _ = _isolated_benchmark_fixture(tmp_path, monkeypatch)
+    fixture_dir, protocol, _ = _isolated_benchmark_fixture(
+        tmp_path, monkeypatch
+    )
     original_read = os.read
     reads = 0
     changed = False
@@ -436,7 +450,9 @@ def test_benchmark_rejects_linked_parent_swapped_during_read(
         return read
 
     monkeypatch.setattr(os, "read", swap_parent_on_read)
-    with pytest.raises(validator.BenchmarkProtocolError, match=r"redirect|linked"):
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match=r"redirect|linked"
+    ):
         _ = validator.validate_example(protocol)
     assert changed
 
@@ -448,7 +464,9 @@ def test_benchmark_reader_rejects_in_place_change_during_read(
     """The exact admitted contents must survive all read chunks."""
     _, protocol, _ = _isolated_benchmark_fixture(tmp_path, monkeypatch)
     source = (
-        protocol.read_bytes() + b"\n#" + b"x" * (validator.FILE_READ_CHUNK_BYTES + 3)
+        protocol.read_bytes()
+        + b"\n#"
+        + b"x" * (validator.FILE_READ_CHUNK_BYTES + 3)
     )
     _ = protocol.write_bytes(source)
     original_read = os.read
@@ -484,7 +502,9 @@ def test_benchmark_reader_bounds_text_and_reads_in_chunks(
     assert record.kind == validator.DETERMINISTIC_KIND
 
     _ = protocol.write_bytes(b"x" * (validator.MAX_PROTOCOL_BYTES + 1))
-    with pytest.raises(validator.BenchmarkProtocolError, match="admission limit"):
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match="admission limit"
+    ):
         _ = validator.validate_example(protocol)
 
 
@@ -525,7 +545,9 @@ def test_benchmark_reader_requires_exact_native_bytes(
         return cast("bytes", receipts[receipt_kind])
 
     monkeypatch.setattr(os, "read", forged_read)
-    with pytest.raises(validator.BenchmarkProtocolError, match="native read bytes"):
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match="native read bytes"
+    ):
         _ = validator._read_utf8(  # pyright: ignore[reportPrivateUsage]
             protocol, "benchmark protocol", admitted
         )
@@ -560,7 +582,9 @@ def test_benchmark_native_stat_requires_integer_identity_members(
     }
     fields[field_position[field]] = receipt
     forged = os.stat_result(cast("tuple[int, ...]", tuple(fields)))
-    with pytest.raises(validator.BenchmarkProtocolError, match="native stat fields"):
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match="native stat fields"
+    ):
         _ = validator._native_stat(  # pyright: ignore[reportPrivateUsage]
             forged, "benchmark identity"
         )
@@ -580,7 +604,9 @@ def test_benchmark_native_stat_rejects_negative_file_size() -> None:
     ]
     fields[6] = -1
     forged = os.stat_result(tuple(fields))
-    with pytest.raises(validator.BenchmarkProtocolError, match="native stat fields"):
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match="native stat fields"
+    ):
         _ = validator._native_stat(  # pyright: ignore[reportPrivateUsage]
             forged, "benchmark identity"
         )
@@ -615,14 +641,20 @@ def test_benchmark_read_rejects_forged_native_mode_in_all_file_receipts(
     forged = os.stat_result(cast("tuple[int, ...]", tuple(fields)))
 
     def forged_lstat(path: Path) -> os.stat_result:
-        return forged if path == target and position != "opened" else native_lstat(path)
+        return (
+            forged
+            if path == target and position != "opened"
+            else native_lstat(path)
+        )
 
     def forged_fstat(fd: int) -> os.stat_result:
         return forged if position == "opened" else native_fstat(fd)
 
     monkeypatch.setattr(Path, "lstat", forged_lstat)
     monkeypatch.setattr(os, "fstat", forged_fstat)
-    with pytest.raises(validator.BenchmarkProtocolError, match="native stat fields"):
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match="native stat fields"
+    ):
         if position == "opened":
             _ = validator._read_utf8(  # pyright: ignore[reportPrivateUsage]
                 protocol, "benchmark protocol", admitted
@@ -706,7 +738,9 @@ def test_benchmark_stat_receipts_are_native_before_field_access(
     monkeypatch.setattr(os, "open", tracked_open)
     monkeypatch.setattr(Path, "lstat", forged_lstat)
     monkeypatch.setattr(os, "fstat", forged_fstat)
-    with pytest.raises(validator.BenchmarkProtocolError, match="native stat receipt"):
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match="native stat receipt"
+    ):
         if admitted is None:
             _ = validator._regular_file_status(  # pyright: ignore[reportPrivateUsage]
                 protocol, context
@@ -756,12 +790,16 @@ def test_benchmark_rejects_non_native_junction_status(
         nonlocal leaf_checks
         if path == protocol:
             leaf_checks += 1
-        if path == victim and (component != AFTER_READ_JUNCTION or leaf_checks > 1):
+        if path == victim and (
+            component != AFTER_READ_JUNCTION or leaf_checks > 1
+        ):
             return cast("bool", receipt)
         return native_junction(path)
 
     monkeypatch.setattr(Path, "is_junction", forged_junction)
-    with pytest.raises(validator.BenchmarkProtocolError, match="native junction"):
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match="native junction"
+    ):
         _ = validator.validate_example(protocol)
     if component == AFTER_READ_JUNCTION:
         assert leaf_checks > 1
@@ -923,7 +961,9 @@ def test_benchmark_open_requires_native_descriptor(
     monkeypatch.setattr(os, "open", forged_open)
     monkeypatch.setattr(os, "fdopen", forbidden_fdopen)
     monkeypatch.setattr(os, "close", forbidden_close)
-    with pytest.raises(validator.BenchmarkProtocolError, match="native descriptor"):
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match="native descriptor"
+    ):
         _ = validator._read_utf8(  # pyright: ignore[reportPrivateUsage]
             protocol, "benchmark protocol", admitted
         )
@@ -1045,7 +1085,9 @@ def test_benchmark_stream_requires_bound_native_descriptor(
     @final
     class ForgedStream:
         def __init__(self, descriptor: int, mode: str) -> None:
-            self.real_stream = cast("BinaryIO", real_fdopen(os.dup(descriptor), mode))
+            self.real_stream = cast(
+                "BinaryIO", real_fdopen(os.dup(descriptor), mode)
+            )
             borrowed_benchmark_streams.append(self.real_stream)
             opened.append(descriptor)
 
@@ -1091,7 +1133,9 @@ def test_benchmark_rejects_switching_foreign_stream_before_hooks(
     @final
     class SwitchingStream:
         def __init__(self, descriptor: int, mode: str) -> None:
-            self.real_stream = cast("BinaryIO", real_fdopen(os.dup(descriptor), mode))
+            self.real_stream = cast(
+                "BinaryIO", real_fdopen(os.dup(descriptor), mode)
+            )
             borrowed_benchmark_streams.append(self.real_stream)
             self.descriptor = descriptor
 
@@ -1129,7 +1173,9 @@ def test_repository_protocol_examples_are_valid_and_retain_raw_data() -> None:
         ("path", "deterministic-raw.csv"),
     ),
 )
-def test_benchmark_evidence_paths_reject_escaped_nul(field: str, value: str) -> None:
+def test_benchmark_evidence_paths_reject_escaped_nul(
+    field: str, value: str
+) -> None:
     """TOML NUL escapes cannot reach host path APIs as raw ValueErrors."""
     text = _text(DETERMINISTIC).replace(
         f'{field} = "benchmarks/research/protocol/examples/{value}"',
@@ -1296,7 +1342,9 @@ def test_benchmark_parser_accepts_source_equivalent_decoder_wrapper(
     source = _text(DETERMINISTIC)
     native_loads = validator.tomllib.loads
     with monkeypatch.context() as context:
-        context.setattr(validator.tomllib, "loads", lambda text: native_loads(text))
+        context.setattr(
+            validator.tomllib, "loads", lambda text: native_loads(text)
+        )
         assert validator.parse_protocol(source).identifier == (
             "deterministic-protocol-fixture"
         )
@@ -1317,7 +1365,9 @@ def test_benchmark_parser_rejects_native_forged_toml_provider(
         native["study"]["id"] = "not-the-source-study"
     with monkeypatch.context() as context:
         context.setattr(validator.tomllib, "loads", lambda _text: native)
-        with pytest.raises(validator.BenchmarkProtocolError, match="TOML.*provider"):
+        with pytest.raises(
+            validator.BenchmarkProtocolError, match="TOML.*provider"
+        ):
             validator.parse_protocol(source)
     assert validator.parse_protocol(_text(DETERMINISTIC)).identifier == (
         "deterministic-protocol-fixture"
@@ -1344,7 +1394,9 @@ def test_benchmark_parser_refuses_decoder_restoring_itself_mid_call(
         return fabricated
 
     monkeypatch.setattr(validator.tomllib, "loads", self_restoring)
-    with pytest.raises(validator.BenchmarkProtocolError, match="TOML decoder provider"):
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match="TOML decoder provider"
+    ):
         _ = validator._parse_document(source)
 
 
@@ -1439,7 +1491,10 @@ def test_protocol_parser_rejects_foreign_containers_before_hooks(
     else:
         forged = {
             **native,
-            "objectives": {**native["objectives"], "metrics": ForeignArray(["cost"])},
+            "objectives": {
+                **native["objectives"],
+                "metrics": ForeignArray(["cost"]),
+            },
         }
     monkeypatch.setattr(validator.tomllib, "loads", lambda _text: forged)
     with pytest.raises(validator.BenchmarkProtocolError, match="benchmark"):
@@ -1460,7 +1515,9 @@ def test_protocol_host_fault_never_formats_foreign_exceptions(
         del self
         raise AssertionError("foreign benchmark filesystem formatter invoked")
 
-    foreign = type("ForeignBenchmarkHostFault", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignBenchmarkHostFault", (fault_type,), {"__str__": unsafe_str}
+    )
     _, protocol, _ = _isolated_benchmark_fixture(tmp_path, monkeypatch)
     fault = foreign("untrusted host detail")
     if phase in {"parent", "status"}:
@@ -1489,12 +1546,16 @@ def test_protocol_host_fault_never_formats_foreign_exceptions(
         if phase == "status"
         else "read failed"
     )
-    with pytest.raises(validator.BenchmarkProtocolError, match=expected) as caught:
+    with pytest.raises(
+        validator.BenchmarkProtocolError, match=expected
+    ) as caught:
         validator.validate_example(protocol)
     assert caught.value.__cause__ is fault
 
 
-@pytest.mark.parametrize("fault_type", [OSError, validator.BenchmarkProtocolError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, validator.BenchmarkProtocolError]
+)
 def test_benchmark_cli_never_formats_foreign_failure(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -1506,18 +1567,24 @@ def test_benchmark_cli_never_formats_foreign_failure(
         del self
         raise AssertionError("foreign benchmark CLI exception formatted")
 
-    foreign = type("ForeignBenchmarkFailure", (fault_type,), {"__str__": unsafe_str})
+    foreign = type(
+        "ForeignBenchmarkFailure", (fault_type,), {"__str__": unsafe_str}
+    )
     fault = foreign("unsafe diagnostics")
 
     def fail_examples() -> Never:
         raise fault
 
-    monkeypatch.setattr(validator, "validate_repository_examples", fail_examples)
+    monkeypatch.setattr(
+        validator, "validate_repository_examples", fail_examples
+    )
     assert validator.main() == 1
     assert "ForeignBenchmarkFailure" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("fault_type", [OSError, validator.BenchmarkProtocolError])
+@pytest.mark.parametrize(
+    "fault_type", [OSError, validator.BenchmarkProtocolError]
+)
 def test_benchmark_cli_keeps_native_failure_detail(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -1529,7 +1596,9 @@ def test_benchmark_cli_keeps_native_failure_detail(
     def fail_examples() -> Never:
         raise fault
 
-    monkeypatch.setattr(validator, "validate_repository_examples", fail_examples)
+    monkeypatch.setattr(
+        validator, "validate_repository_examples", fail_examples
+    )
     assert validator.main() == 1
     assert "native benchmark examples unavailable" in capsys.readouterr().err
 
@@ -1607,7 +1676,9 @@ def test_benchmark_cli_requires_complete_native_output_delivery(
         def invalid_examples() -> Never:
             raise validator.BenchmarkProtocolError("invalid benchmark fixture")
 
-        monkeypatch.setattr(validator, "validate_repository_examples", invalid_examples)
+        monkeypatch.setattr(
+            validator, "validate_repository_examples", invalid_examples
+        )
     else:
         monkeypatch.setattr(
             validator, "validate_repository_examples", lambda: (object(),)
