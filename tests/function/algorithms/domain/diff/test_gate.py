@@ -92,7 +92,9 @@ def _expect(condition: object, message: str) -> None:
 def _tree(label: str) -> dict[str, bytes]:
     return {
         f"src/file-{file_index}.c": b"".join(
-            hashlib.sha256(f"{label}:{file_index}:{block_index}".encode()).digest()
+            hashlib.sha256(
+                f"{label}:{file_index}:{block_index}".encode()
+            ).digest()
             for block_index in range(_BLOCK_COUNT)
         )
         for file_index in range(_FILE_COUNT)
@@ -115,12 +117,16 @@ def _source_evidence(candidate_label: str) -> TreeAdmissionEvidence:
 
 def _behavior_evidence(*, compatible: bool = True) -> BehaviorEvidence:
     profile = BehaviorProfile(
-        identity=(IdentityProbe(probe_id="identity", expected_digest=b"expected"),),
+        identity=(
+            IdentityProbe(probe_id="identity", expected_digest=b"expected"),
+        ),
         compatibility=(CompatibilityProbe(probe_id="compatible"),),
         bugs=(BugProbe(probe_id="bug", correction_id="fix"),),
     )
     observations = BehaviorObservations(
-        identity=(IdentityObservation(probe_id="identity", digest=b"expected"),),
+        identity=(
+            IdentityObservation(probe_id="identity", digest=b"expected"),
+        ),
         compatibility=(
             CompatibilityObservation(
                 probe_id="compatible",
@@ -151,7 +157,9 @@ def test_source_lineage_cannot_replace_failed_compatibility() -> None:
     _expect(source.admitted, "exact source lineage unexpectedly failed")
     _expect(not behavior.admitted, "failed compatibility passed behavior")
     combined = combine_admission(source, behavior)
-    _expect(not combined.admitted, "failed behavior was offset by source lineage")
+    _expect(
+        not combined.admitted, "failed behavior was offset by source lineage"
+    )
     _expect(
         combined.reasons == ("behavior admission failed",),
         "combined gate reported the wrong failure family",
@@ -214,14 +222,18 @@ def test_gate_revalidates_forged_exact_evidence(
     monkeypatch: pytest.MonkeyPatch, family: str, hook: str
 ) -> None:
     """Reason-slot forgery cannot hide rejected lineage or compatibility."""
-    source = _source_evidence("unrelated" if family == "source" else "reference")
+    source = _source_evidence(
+        "unrelated" if family == "source" else "reference"
+    )
     behavior = _behavior_evidence(compatible=family != "behavior")
     owner = type(source) if family == "source" else type(behavior)
     victim = source if family == "source" else behavior
     forged = object.__new__(owner)
     for name in owner.__slots__:
         slot = cast("MemberDescriptorType", owner.__dict__[name])
-        slot.__set__(forged, () if name == "reasons" else slot.__get__(victim, owner))
+        slot.__set__(
+            forged, () if name == "reasons" else slot.__get__(victim, owner)
+        )
     if family == "source":
         source = cast("TreeAdmissionEvidence", forged)
     else:
@@ -270,11 +282,15 @@ def test_gate_admitted_revalidates_fabricated_native_verdict(
         "behavior": _behavior_evidence(compatible=compatible),
         "reasons": reasons,
     }.items():
-        slot = cast("MemberDescriptorType", TransformAdmissionEvidence.__dict__[name])
+        slot = cast(
+            "MemberDescriptorType", TransformAdmissionEvidence.__dict__[name]
+        )
         slot.__set__(forged, stored)
     with monkeypatch.context() as patched:
         if late_validator:
-            patched.setattr(TransformAdmissionEvidence, "__post_init__", lambda _: None)
+            patched.setattr(
+                TransformAdmissionEvidence, "__post_init__", lambda _: None
+            )
         with pytest.raises(AdmissionError, match="evidence"):
             _ = forged.admitted
 
@@ -348,7 +364,9 @@ def test_gate_rejects_failed_evidence_after_admitted_descriptor_spoof(
         "unrelated" if failing_family == "source" else "reference"
     )
     behavior = _behavior_evidence(compatible=failing_family != "behavior")
-    spoofed_type = type(source) if failing_family == "source" else type(behavior)
+    spoofed_type = (
+        type(source) if failing_family == "source" else type(behavior)
+    )
 
     def forged_admitted(_: object) -> bool:
         return True
@@ -538,6 +556,7 @@ def test_gate_constructor_rejects_late_field_forgery(
         source = rejected_source
         reasons = (_ForeignReason("source lineage admission failed"),)
     else:
+
         class ForeignReasons(tuple[str, ...]):
             pass
 
@@ -598,7 +617,9 @@ def test_gate_constructor_rejects_late_validator_override(
     monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
     """A late class validator cannot approve false conjunctive admission."""
-    admitted = combine_admission(_source_evidence("reference"), _behavior_evidence())
+    admitted = combine_admission(
+        _source_evidence("reference"), _behavior_evidence()
+    )
     invalid: dict[str, object] = {
         "source": _source_evidence("unrelated"),
         "behavior": _behavior_evidence(compatible=False),
@@ -621,7 +642,9 @@ def test_gate_constructor_keeps_valid_after_validator_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A late class validator cannot reject admitted source/behavior evidence."""
-    admitted = combine_admission(_source_evidence("reference"), _behavior_evidence())
+    admitted = combine_admission(
+        _source_evidence("reference"), _behavior_evidence()
+    )
     calls = 0
 
     def reject_valid(_value: TransformAdmissionEvidence) -> None:
@@ -642,7 +665,9 @@ def test_gate_constructor_rejects_forged_field_setter(
     monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
     """Late field setters cannot turn failed evidence into admission."""
-    admitted = combine_admission(_source_evidence("reference"), _behavior_evidence())
+    admitted = combine_admission(
+        _source_evidence("reference"), _behavior_evidence()
+    )
     slot = TransformAdmissionEvidence.__dict__[field]
     original_value = getattr(admitted, field)
     invalid: dict[str, object] = {
@@ -658,7 +683,9 @@ def test_gate_constructor_rejects_forged_field_setter(
         slot.__set__(self, original_value)
 
     with monkeypatch.context() as patched:
-        patched.setattr(TransformAdmissionEvidence, field, property(fset=sanitize))
+        patched.setattr(
+            TransformAdmissionEvidence, field, property(fset=sanitize)
+        )
         with pytest.raises(AdmissionError):
             _ = replace(admitted, **{field: invalid[field]})
     assert calls == 0, "gate field setter laundered invalid evidence"
@@ -669,11 +696,15 @@ def test_gate_constructor_writes_original_slots(
     monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
     """Valid conjunctive evidence does not execute a foreign setter."""
-    admitted = combine_admission(_source_evidence("reference"), _behavior_evidence())
+    admitted = combine_admission(
+        _source_evidence("reference"), _behavior_evidence()
+    )
     original_value = getattr(admitted, field)
     calls = 0
 
-    def forbidden_setter(_self: TransformAdmissionEvidence, _value: object) -> None:
+    def forbidden_setter(
+        _self: TransformAdmissionEvidence, _value: object
+    ) -> None:
         nonlocal calls
         calls += 1
         raise AssertionError("gate constructor dispatched foreign setter")
@@ -757,9 +788,10 @@ else:
     assert require_transform_admission(source, behavior).admitted
 """
     env = os.environ.copy()
-    env["PYTHONPATH"] = os.pathsep.join(
-        [*sys.path, "tests/function/algorithms/domain/diff"]
-    )
+    env["PYTHONPATH"] = os.pathsep.join([
+        *sys.path,
+        "tests/function/algorithms/domain/diff",
+    ])
     result = subprocess.run(
         [sys.executable, "-B", "-c", script],
         env=env,
@@ -772,22 +804,32 @@ else:
 
 
 @pytest.mark.parametrize("receiver_kind", ["subclass", "unbound"])
-def test_gate_admitted_rejects_foreign_verdict_receiver(receiver_kind: str) -> None:
+def test_gate_admitted_rejects_foreign_verdict_receiver(
+    receiver_kind: str,
+) -> None:
     """Only native conjunctive receipts may expose public admission decisions."""
-    native = combine_admission(_source_evidence("reference"), _behavior_evidence())
+    native = combine_admission(
+        _source_evidence("reference"), _behavior_evidence()
+    )
 
     class ForeignGateEvidence(TransformAdmissionEvidence):
         pass
 
     foreign = object.__new__(ForeignGateEvidence)
     for field in TransformAdmissionEvidence.__slots__:
-        slot = cast("MemberDescriptorType", TransformAdmissionEvidence.__dict__[field])
+        slot = cast(
+            "MemberDescriptorType", TransformAdmissionEvidence.__dict__[field]
+        )
         slot.__set__(foreign, slot.__get__(native, TransformAdmissionEvidence))
-    with pytest.raises(AdmissionError, match="exact TransformAdmissionEvidence"):
+    with pytest.raises(
+        AdmissionError, match="exact TransformAdmissionEvidence"
+    ):
         if receiver_kind == "subclass":
             _ = foreign.admitted
         else:
-            getter = cast("property", TransformAdmissionEvidence.__dict__["admitted"]).fget
+            getter = cast(
+                "property", TransformAdmissionEvidence.__dict__["admitted"]
+            ).fget
             assert getter is not None
             _ = getter(object())
 
@@ -823,7 +865,9 @@ def test_gate_retains_typed_policy_failure_after_late_exception_alias(
     else:
         behavior = cast("BehaviorEvidence", forged)
 
-    alias = "AdmissionPolicyError" if family == "source" else "BehaviorPolicyError"
+    alias = (
+        "AdmissionPolicyError" if family == "source" else "BehaviorPolicyError"
+    )
     caught = False
     with monkeypatch.context() as patch:
         patch.setattr(gate_module, alias, LookupError)
@@ -840,13 +884,16 @@ def test_gate_retains_typed_policy_failure_after_late_exception_alias(
                     "reasons": (),
                 }.items():
                     slot = cast(
-                        "MemberDescriptorType", TransformAdmissionEvidence.__dict__[field]
+                        "MemberDescriptorType",
+                        TransformAdmissionEvidence.__dict__[field],
                     )
                     slot.__set__(gate, value)
                 _ = gate.admitted
         except AdmissionError as error:
             caught = "evidence is invalid" in str(error)
-    assert caught, "late policy error alias leaked an unwrapped validation failure"
+    assert caught, (
+        "late policy error alias leaked an unwrapped validation failure"
+    )
 
 
 @pytest.mark.parametrize("entrypoint", ["source", "behavior", "admitted"])
@@ -920,11 +967,17 @@ def test_gate_retains_native_rejection_after_public_error_alias(
         patched.setattr(gate_module, "AdmissionError", alias)
         with pytest.raises(AdmissionError):
             if entrypoint == "foreign-source":
-                _ = combine_admission(cast("TreeAdmissionEvidence", object()), behavior)
+                _ = combine_admission(
+                    cast("TreeAdmissionEvidence", object()), behavior
+                )
             elif entrypoint == "foreign-behavior":
-                _ = combine_admission(source, cast("BehaviorEvidence", object()))
+                _ = combine_admission(
+                    source, cast("BehaviorEvidence", object())
+                )
             elif entrypoint == "denied":
-                _ = require_transform_admission(_source_evidence("unrelated"), behavior)
+                _ = require_transform_admission(
+                    _source_evidence("unrelated"), behavior
+                )
             elif entrypoint == "forged":
                 _ = TransformAdmissionEvidence(source, behavior, ("forged",))
             else:

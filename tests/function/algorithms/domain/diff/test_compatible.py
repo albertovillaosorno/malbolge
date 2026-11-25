@@ -53,7 +53,11 @@ from algorithms.diff import compatible as compatible_module
 from algorithms.diff import exact as exact_module
 
 # jig-ignore-next-line: canonical Ruff import grouping requires one statement
-from algorithms.diff.admission import AdmissionError, AdmissionPolicy, identity_tree
+from algorithms.diff.admission import (
+    AdmissionError,
+    AdmissionPolicy,
+    identity_tree,
+)
 from algorithms.diff.behavior import (
     BehaviorObservations,
     BehaviorProfile,
@@ -79,7 +83,11 @@ from algorithms.diff.compatible import (
 )
 
 # jig-ignore-next-line: canonical Ruff import grouping requires one statement
-from algorithms.diff.exact import ExactTreeError, build_exact_plan, snapshot_tree
+from algorithms.diff.exact import (
+    ExactTreeError,
+    build_exact_plan,
+    snapshot_tree,
+)
 from algorithms.diff.mapped import MappedUnit, MappedView
 from algorithms.diff.model import (
     ExactAuthoringPlan,
@@ -910,7 +918,9 @@ def test_compatible_bindings_reject_late_any_foreign_record(
         "CompatibleCorrectionBinding",
         cast(
             "object",
-            SimpleNamespace(output_path="code.src", edit_index=0, correction_id="fix"),
+            SimpleNamespace(
+                output_path="code.src", edit_index=0, correction_id="fix"
+            ),
         ),
     )
     rejected = False
@@ -986,7 +996,6 @@ def test_compatible_binding_unknown_path_rejects_late_set_override(
         except CompatiblePlanError:
             rejected = True
     assert rejected, "late set hook ignored an unknown correction target"
-
 
 
 @pytest.mark.parametrize(
@@ -1110,9 +1119,10 @@ def test_compatible_bindings_reject_late_len_hook(
     with monkeypatch.context() as patch:
         patch.setattr(builtins, "len", forged_len)
         try:
-            _ = compatible_module._validate_correction_bindings(
-                (binding, binding)
-            )
+            _ = compatible_module._validate_correction_bindings((
+                binding,
+                binding,
+            ))
         except CompatiblePlanError:
             rejected = True
     assert rejected, "late len hook admitted duplicate correction bindings"
@@ -1124,7 +1134,8 @@ def test_compatible_routing_ignores_late_zip_hook(
     """A consumer hook cannot erase mandatory semantic edits during routing."""
     plan = _plan(tmp_path)
     semantic = next(
-        item for item in plan.instructions
+        item
+        for item in plan.instructions
         if item.kind is CompatibleFileKind.SEMANTIC_PATCH
     )
     assert semantic.semantic is not None
@@ -1365,7 +1376,9 @@ def test_compatible_containment_rejects_late_host_realpath_forgery(
 
     with monkeypatch.context() as patch:
         patch.setattr(os.path, "realpath", forged_realpath)
-        with pytest.raises(CompatiblePlanError, match="resolution.*hooks changed"):
+        with pytest.raises(
+            CompatiblePlanError, match="resolution.*hooks changed"
+        ):
             guard(request)
     assert calls == 0
     assert not output.exists()
@@ -1472,7 +1485,9 @@ def test_compatible_containment_rejects_late_host_resolver_dependencies(
 
     with monkeypatch.context() as patch:
         patch.setattr(os, hook, forbidden)
-        with pytest.raises(CompatiblePlanError, match="resolution.*hooks changed"):
+        with pytest.raises(
+            CompatiblePlanError, match="resolution.*hooks changed"
+        ):
             resolve(candidate, "candidate")
     assert calls == 0
 
@@ -1585,7 +1600,9 @@ def test_compatible_containment_rejects_silent_parent_omission(
         if hook == "parents":
             patch.setattr(PurePath, "parents", property(omit_parents))
         else:
-            patch.setattr(type(candidate.parents), "__contains__", omit_membership)
+            patch.setattr(
+                type(candidate.parents), "__contains__", omit_membership
+            )
         try:
             guard(request)
         except CompatiblePlanError as error:
@@ -1614,7 +1631,9 @@ def test_compatible_containment_rejects_late_path_factories(
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, hook, forbidden)
-        with pytest.raises(CompatiblePlanError, match="resolution.*hooks changed"):
+        with pytest.raises(
+            CompatiblePlanError, match="resolution.*hooks changed"
+        ):
             resolve(candidate, "candidate")
     assert calls == 0
 
@@ -1638,7 +1657,9 @@ def test_compatible_containment_rejects_late_symlink_classifier(
 
     with monkeypatch.context() as patch:
         patch.setattr(compatible_module.stat, "S_ISLNK", forbidden)
-        with pytest.raises(CompatiblePlanError, match="resolution.*hooks changed"):
+        with pytest.raises(
+            CompatiblePlanError, match="resolution.*hooks changed"
+        ):
             resolve(candidate, "candidate")
     assert calls == 0
 
@@ -1660,15 +1681,21 @@ def test_compatible_containment_checks_mutation_after_resolver(
             resolved = original_resolve(path)
             if calls == 0:
                 calls += 1
-                patch.setattr(os.path, "realpath", lambda *_args, **_kwargs: "/other")
+                patch.setattr(
+                    os.path, "realpath", lambda *_args, **_kwargs: "/other"
+                )
             return resolved
 
-        patch.setattr(compatible_module, "_NATIVE_RESOLVE", mutate_after_resolve)
+        patch.setattr(
+            compatible_module, "_NATIVE_RESOLVE", mutate_after_resolve
+        )
         resolve = cast(
             "Callable[[Path, str], Path]",
             vars(compatible_module)["_resolve_request_root"],
         )
-        with pytest.raises(CompatiblePlanError, match="resolution.*hooks changed"):
+        with pytest.raises(
+            CompatiblePlanError, match="resolution.*hooks changed"
+        ):
             resolve(candidate, "candidate")
     assert calls == 1
 
@@ -2188,8 +2215,11 @@ def test_exact_gate_rejects_forged_process_global_sha256(
 @pytest.mark.parametrize("with_note", [False, True])
 @pytest.mark.parametrize("hooked_attribute", ["args", "__notes__"])
 def test_compatible_native_error_fields_ignore_late_class_getter(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    *, with_note: bool, hooked_attribute: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    with_note: bool,
+    hooked_attribute: str,
 ) -> None:
     """Native exact-read errors bypass late class getters for diagnostics."""
     native_error = ExactTreeError("native read blocked")
@@ -2522,8 +2552,8 @@ def test_compatible_cleanup_failure_preserves_primary_error(
         raise failure_type(message)
 
     monkeypatch.setattr(
-            compatible_module, "_NATIVE_WRITE_COMPATIBLE_BYTES", fail_write
-        )
+        compatible_module, "_NATIVE_WRITE_COMPATIBLE_BYTES", fail_write
+    )
     monkeypatch.setattr(compatible_module, "_NATIVE_RMTREE", fail_cleanup)
     with pytest.raises(
         CompatiblePlanError,
@@ -2585,8 +2615,8 @@ def test_compatible_cleanup_does_not_format_hostile_cleanup(
         raise _HostileFormattingError(message)
 
     monkeypatch.setattr(
-            compatible_module, "_NATIVE_WRITE_COMPATIBLE_BYTES", fail_write
-        )
+        compatible_module, "_NATIVE_WRITE_COMPATIBLE_BYTES", fail_write
+    )
     monkeypatch.setattr(compatible_module, "_NATIVE_RMTREE", fail_cleanup)
     with pytest.raises(
         CompatiblePlanError, match="staging cleanup failed"
@@ -2797,7 +2827,7 @@ def test_compatible_staging_ignores_late_path_name_hook(
 
 
 def test_compatible_staging_writer_rejects_existing_or_linked_file(
-    tmp_path: Path
+    tmp_path: Path,
 ) -> None:
     """A staged duplicate or symlink cannot overwrite existing target bytes."""
     directory = tmp_path / "stage"
@@ -2844,8 +2874,8 @@ def test_compatible_output_write_error_fails_closed(
         return original_write(path, data)
 
     monkeypatch.setattr(
-            compatible_module, "_NATIVE_WRITE_COMPATIBLE_BYTES", fail_write
-        )
+        compatible_module, "_NATIVE_WRITE_COMPATIBLE_BYTES", fail_write
+    )
     with pytest.raises(
         CompatiblePlanError,
         match="compatible instruction output write failed",
@@ -2942,7 +2972,9 @@ def test_compatible_staging_creation_errors_are_typed(
             raise failure_type(message)
         original_mkdir(path)
 
-    monkeypatch.setattr(compatible_module, "_NATIVE_OS_MKDIR", fail_staging_mkdir)
+    monkeypatch.setattr(
+        compatible_module, "_NATIVE_OS_MKDIR", fail_staging_mkdir
+    )
     with pytest.raises(
         CompatiblePlanError, match="staging root creation failed"
     ):
@@ -3150,7 +3182,6 @@ def test_compatible_publication_collision_preserves_foreign_output(
     assert not (tmp_path / ".out.compatible-staging").exists()
 
 
-
 @pytest.mark.parametrize(
     "late_change", ["published-modify", "published-create", "candidate-modify"]
 )
@@ -3171,7 +3202,9 @@ def test_compatible_publication_rejects_late_tree_mutation(
         nonlocal mutated
         original_publish(staging, destination)
         if late_change == "published-modify":
-            _ = (destination / "code.src").write_bytes(b"late unvalidated bytes")
+            _ = (destination / "code.src").write_bytes(
+                b"late unvalidated bytes"
+            )
         elif late_change == "published-create":
             _write(destination, "unvalidated-new.bin", b"unvalidated")
         else:
@@ -3377,7 +3410,9 @@ def test_compatible_writer_rejects_late_integer_alias_for_boolean_receipt(
     rejected = False
     with monkeypatch.context() as patch:
         patch.setattr(builtins, "int", bool)
-        patch.setattr(compatible_module, "_NATIVE_WRITE_COMPATIBLE_BYTES", fake_write)
+        patch.setattr(
+            compatible_module, "_NATIVE_WRITE_COMPATIBLE_BYTES", fake_write
+        )
         try:
             write_bytes(output, _CREATED[:1], "compatible materialization")
         except CompatiblePlanError:
@@ -3574,7 +3609,8 @@ def test_compatible_routing_ignores_late_semantic_edits_getter(
     """Mandatory corrections cannot disappear when a plan class is altered."""
     plan = _plan(tmp_path)
     semantic = next(
-        item for item in plan.instructions
+        item
+        for item in plan.instructions
         if item.kind is CompatibleFileKind.SEMANTIC_PATCH
     )
     assert semantic.semantic is not None
@@ -3619,7 +3655,8 @@ def test_compatible_correction_cardinality_ignores_late_semantic_getter(
         b"alpha = new ; stable1 ; stable2 ; beta = new ; omega",
     )
     instruction = next(
-        item for item in plan.instructions
+        item
+        for item in plan.instructions
         if item.kind is CompatibleFileKind.SEMANTIC_PATCH
     )
     semantic = instruction.semantic
@@ -3664,7 +3701,9 @@ def test_correction_constructor_rejects_late_validator_override(
         calls += 1
 
     with monkeypatch.context() as patch:
-        patch.setattr(CompatibleCorrectionBinding, "__post_init__", skip_validation)
+        patch.setattr(
+            CompatibleCorrectionBinding, "__post_init__", skip_validation
+        )
         with pytest.raises(CompatiblePlanError):
             _ = replace(baseline, **{field: invalid})
     assert calls == 0, "late correction class hook admitted invalid metadata"
@@ -3683,7 +3722,9 @@ def test_correction_constructor_preserves_valid_after_validator_override(
         raise CompatiblePlanError("forged rejection")
 
     with monkeypatch.context() as patch:
-        patch.setattr(CompatibleCorrectionBinding, "__post_init__", reject_valid)
+        patch.setattr(
+            CompatibleCorrectionBinding, "__post_init__", reject_valid
+        )
         clone = replace(baseline)
     assert clone == baseline
     assert calls == 0, "late correction class hook rejected valid metadata"
@@ -3704,8 +3745,12 @@ def test_correction_constructor_reads_original_path_after_getter_override(
         return cast("object", original_getattribute(value, name))
 
     with monkeypatch.context() as patch:
-        patch.setattr(CompatibleCorrectionBinding, "__getattribute__", forged_path)
-        with pytest.raises(CompatiblePlanError, match="unsafe compatible tree path"):
+        patch.setattr(
+            CompatibleCorrectionBinding, "__getattribute__", forged_path
+        )
+        with pytest.raises(
+            CompatiblePlanError, match="unsafe compatible tree path"
+        ):
             _ = CompatibleCorrectionBinding("../unsafe", 0, "fix")
     assert calls == 0, "late correction getter concealed unsafe routing"
 
@@ -3812,7 +3857,9 @@ def test_compatible_constructor_ignores_late_builtin_type(
     assert calls == 0, "constructor dispatched through mutable builtin type"
 
 
-@pytest.mark.parametrize("record_kind", ["instruction", "build", "plan", "materialize"])
+@pytest.mark.parametrize(
+    "record_kind", ["instruction", "build", "plan", "materialize"]
+)
 def test_compatible_envelope_constructor_keeps_valid_after_late_rejection(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -4097,7 +4144,9 @@ def test_compatible_opaque_gate_ignores_late_exact_getters(
 
     with monkeypatch.context() as patch:
         patch.setattr(ExactInstruction, "__getattribute__", forged_getter)
-        admitted = materialize_compatible_plan(_request(candidate, plan, output))
+        admitted = materialize_compatible_plan(
+            _request(candidate, plan, output)
+        )
     assert admitted.admitted
     assert (output / "blob.bin").read_bytes() == _BLOB
     assert calls == 0, "exact gate read replaceable getter during replay"
@@ -4164,7 +4213,9 @@ def test_compatible_postcondition_cannot_forge_tree_equality(
         patch.setattr(compatible_module.TreeSnapshot, "__eq__", lambda *_: True)
         with pytest.raises(CompatiblePlanError, match="candidate tree changed"):
             _ = materialize_compatible_plan(request)
-    assert not output.exists(), "forged snapshot equality published mutated tree"
+    assert not output.exists(), (
+        "forged snapshot equality published mutated tree"
+    )
 
 
 def test_compatible_authoring_cannot_forge_tree_equality(
@@ -4358,7 +4409,9 @@ def test_compatible_transient_context_constructor_ignores_class_setters(
     field: str,
 ) -> None:
     """Class setters cannot rewrite transient authoring or routing state."""
-    owner = cast("type[object]", cast("object", vars(compatible_module)[owner_name]))
+    owner = cast(
+        "type[object]", cast("object", vars(compatible_module)[owner_name])
+    )
     kwargs: dict[str, object] = (
         {"request": object(), "exact": object(), "source_records": {}}
         if owner_name == "_BuildContext"
@@ -4381,7 +4434,9 @@ def test_compatible_transient_context_constructor_ignores_class_setters(
     with monkeypatch.context() as patch:
         patch.setattr(owner, field, property(fset=forbidden_setter))
         record = factory(**kwargs)
-        assert cast("object", native_slot.__get__(record, owner)) == kwargs[field]
+        assert (
+            cast("object", native_slot.__get__(record, owner)) == kwargs[field]
+        )
     assert calls == 0
 
 
@@ -4397,7 +4452,8 @@ def test_compatible_transient_context_ignores_late_candidate_root_getter(
     _ = (good / "input.bin").write_bytes(b"trusted bytes")
     _ = (bad / "input.bin").write_bytes(b"foreign bytes")
     context_type = cast(
-        "type[object]", cast("object", vars(compatible_module)["_MaterializeContext"])
+        "type[object]",
+        cast("object", vars(compatible_module)["_MaterializeContext"]),
     )
     factory = cast("Callable[..., object]", context_type)
     context = factory(
@@ -4457,7 +4513,9 @@ def test_compatible_transient_build_ignores_late_request_getter(
         slot.__set__(record, value)
 
     with monkeypatch.context() as patch:
-        patch.setattr(context_type, "request", property(forged_getter, native_setter))
+        patch.setattr(
+            context_type, "request", property(forged_getter, native_setter)
+        )
         plan = build_compatible_plan(request)
     assert any(item.output_path == "code.src" for item in plan.instructions)
     assert calls == 0
@@ -4478,7 +4536,8 @@ def test_compatible_transient_routing_ignores_late_correction_getter(
         if item.kind is CompatibleFileKind.SEMANTIC_PATCH
     )
     context_type = cast(
-        "type[object]", cast("object", vars(compatible_module)["_MaterializeContext"])
+        "type[object]",
+        cast("object", vars(compatible_module)["_MaterializeContext"]),
     )
     factory = cast("Callable[..., object]", context_type)
     context = factory(
@@ -4499,7 +4558,9 @@ def test_compatible_transient_routing_ignores_late_correction_getter(
         return frozenset()
 
     with monkeypatch.context() as patch:
-        patch.setattr(context_type, "corrections_to_apply", property(forged_getter))
+        patch.setattr(
+            context_type, "corrections_to_apply", property(forged_getter)
+        )
         routed = routed_plan(context, semantic)
     assert semantic.semantic is not None
     assert len(routed.edits) == len(semantic.semantic.edits)
@@ -4548,7 +4609,8 @@ def _guard_late_constructor(
 
 @pytest.mark.parametrize("hook", ["__init__", "__new__"])
 @pytest.mark.parametrize(
-    "record_type", [CompatibleInstruction, compatible_module.CompatibleAuthoringPlan]
+    "record_type",
+    [CompatibleInstruction, compatible_module.CompatibleAuthoringPlan],
 )
 def test_compatible_authoring_ignores_late_receipt_constructors(
     tmp_path: Path,
@@ -4574,7 +4636,9 @@ def test_compatible_authoring_ignores_late_receipt_constructors(
             nonlocal installed
             if not installed:
                 stack.enter_context(
-                    _guard_late_constructor(record_type, hook, forbidden_constructor)
+                    _guard_late_constructor(
+                        record_type, hook, forbidden_constructor
+                    )
                 )
                 installed = True
             return _mapper(path, raw)
@@ -4593,7 +4657,8 @@ def test_compatible_authoring_ignores_late_receipt_constructors(
 
 @pytest.mark.parametrize("hook", ["__init__", "__new__"])
 @pytest.mark.parametrize(
-    "record_type", [CompatibleInstruction, compatible_module.CompatibleAuthoringPlan]
+    "record_type",
+    [CompatibleInstruction, compatible_module.CompatibleAuthoringPlan],
 )
 def test_compatible_binding_ignores_late_receipt_constructors(
     tmp_path: Path,
@@ -4644,16 +4709,22 @@ def test_compatible_build_context_ignores_late_constructor(
     def forbidden_constructor(*_args: object, **_kwargs: object) -> None:
         nonlocal calls
         calls += 1
-        raise AssertionError("late compatible build-context constructor executed")
+        raise AssertionError(
+            "late compatible build-context constructor executed"
+        )
 
     with monkeypatch.context() as patched, ExitStack() as stack:
 
         def install_after_exact(*args: Path) -> ExactAuthoringPlan:
             result = original(*args)
-            stack.enter_context(_guard_late_constructor(owner, hook, forbidden_constructor))
+            stack.enter_context(
+                _guard_late_constructor(owner, hook, forbidden_constructor)
+            )
             return result
 
-        patched.setattr(compatible_module, "build_exact_plan", install_after_exact)
+        patched.setattr(
+            compatible_module, "build_exact_plan", install_after_exact
+        )
         plan = build_compatible_plan(build_request)
         assert any(item.output_path == "code.src" for item in plan.instructions)
     assert calls == 0
@@ -4707,7 +4778,9 @@ def test_compatible_semantic_routing_ignores_late_plan_constructor(
         calls += 1
         raise AssertionError("late semantic routing plan constructor executed")
 
-    with _guard_late_constructor(SemanticAuthoringPlan, hook, forbidden_constructor):
+    with _guard_late_constructor(
+        SemanticAuthoringPlan, hook, forbidden_constructor
+    ):
         admitted = materialize_compatible_plan(materialize_request)
         assert admitted.admitted
     assert (output / "code.src").read_bytes() == _EXPECTED_CODE
@@ -4742,7 +4815,9 @@ def test_compatible_authoring_rejects_spoofed_exact_plan_snapshot(
                 return forged_snapshot
 
             if hook == "slot":
-                patched.setattr(ExactAuthoringPlan, field, property(forged_getter))
+                patched.setattr(
+                    ExactAuthoringPlan, field, property(forged_getter)
+                )
             else:
                 original_getter = ExactAuthoringPlan.__getattribute__
 
@@ -4767,11 +4842,15 @@ def test_compatible_authoring_rejects_spoofed_exact_plan_snapshot(
     )
     with (
         monkeypatch.context() as patched,
-        pytest.raises(CompatiblePlanError, match=f"compatible {field} tree changed"),
+        pytest.raises(
+            CompatiblePlanError, match=f"compatible {field} tree changed"
+        ),
     ):
         _ = build_compatible_plan(request)
     assert spoofed, "mapper did not change the source or oracle tree"
-    assert getter_calls == 0, "mutable exact-plan getter certified altered bytes"
+    assert getter_calls == 0, (
+        "mutable exact-plan getter certified altered bytes"
+    )
 
 
 @pytest.mark.parametrize("field", ["source", "target"])
@@ -4797,7 +4876,9 @@ def test_compatible_authoring_uses_stored_exact_plan_for_valid_tree(
             raise AssertionError("late exact-plan getter consulted")
 
         if hook == "slot":
-            patched.setattr(ExactAuthoringPlan, field, property(forbidden_getter))
+            patched.setattr(
+                ExactAuthoringPlan, field, property(forbidden_getter)
+            )
         else:
             original_getter = ExactAuthoringPlan.__getattribute__
 
@@ -4821,7 +4902,9 @@ def test_compatible_authoring_uses_stored_exact_plan_for_valid_tree(
         mapper=_mapper,
     )
     with monkeypatch.context() as patched:
-        patched.setattr(compatible_module, "build_exact_plan", build_then_replace)
+        patched.setattr(
+            compatible_module, "build_exact_plan", build_then_replace
+        )
         plan = build_compatible_plan(request)
     assert getter_calls == 0, "late exact-plan getter altered valid authoring"
     assert len(plan.instructions) > 0
@@ -4841,7 +4924,9 @@ def _forged_compatible_native(
         if name in missing:
             continue
         slot = cast("MemberDescriptorType", owner.__dict__[name])
-        value = changes[name] if name in changes else slot.__get__(record, owner)
+        value = (
+            changes[name] if name in changes else slot.__get__(record, owner)
+        )
         slot.__set__(forged, value)
     return forged
 
@@ -4884,11 +4969,15 @@ def test_compatible_materialization_revalidates_native_request_before_admission(
     )
 
     def forbidden(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("forged native materialize request entered admission")
+        raise AssertionError(
+            "forged native materialize request entered admission"
+        )
 
     monkeypatch.setattr(compatible_module, "_admit", forbidden)
     with pytest.raises(CompatiblePlanError):
-        _ = materialize_compatible_plan(cast("CompatibleMaterializeRequest", forged))
+        _ = materialize_compatible_plan(
+            cast("CompatibleMaterializeRequest", forged)
+        )
 
 
 @pytest.mark.parametrize("forgery", ["dropped", "literal", "nested"])
@@ -4900,7 +4989,8 @@ def test_compatible_materialization_revalidates_native_plan_before_publish(
     candidate = _candidate(tmp_path)
     output = tmp_path / "output"
     creations = [
-        item for item in plan.instructions
+        item
+        for item in plan.instructions
         if item.kind is CompatibleFileKind.CREATE_LITERAL
     ]
     assert creations
@@ -4912,7 +5002,8 @@ def test_compatible_materialization_revalidates_native_plan_before_publish(
     else:
         child = _forged_compatible_native(
             original,
-            {"literal": b"forged-output"} if forgery == "literal"
+            {"literal": b"forged-output"}
+            if forgery == "literal"
             else {"source_path": "identity.txt"},
         )
         instructions = tuple(
@@ -4920,7 +5011,9 @@ def test_compatible_materialization_revalidates_native_plan_before_publish(
             for item in plan.instructions
         )
     forged = _forged_compatible_native(plan, {"instructions": instructions})
-    request = _request(candidate, cast("CompatibleAuthoringPlan", forged), output)
+    request = _request(
+        candidate, cast("CompatibleAuthoringPlan", forged), output
+    )
     with pytest.raises(CompatiblePlanError):
         _ = materialize_compatible_plan(request)
     assert not output.exists(), "forged compatible plan was published"
@@ -4959,7 +5052,9 @@ def test_compatible_instruction_rejects_forged_semantic_evidence(
                 SemanticEdit.__dict__[field].__set__(edit, value)
             edits = (edit,)
         SemanticAuthoringPlan.__dict__["edits"].__set__(semantic, edits)
-    with pytest.raises(CompatiblePlanError, match="compatible semantic evidence"):
+    with pytest.raises(
+        CompatiblePlanError, match="compatible semantic evidence"
+    ):
         _ = CompatibleInstruction(
             output_path="code.src",
             kind=CompatibleFileKind.SEMANTIC_PATCH,
@@ -4983,7 +5078,9 @@ def test_compatible_rejects_forged_semantic_after_late_validator_swap(
 
     with monkeypatch.context() as patched:
         patched.setattr(SemanticAuthoringPlan, "__post_init__", skip_validation)
-        with pytest.raises(CompatiblePlanError, match="compatible semantic evidence"):
+        with pytest.raises(
+            CompatiblePlanError, match="compatible semantic evidence"
+        ):
             _ = CompatibleInstruction(
                 output_path="code.src",
                 kind=CompatibleFileKind.SEMANTIC_PATCH,
@@ -5098,7 +5195,9 @@ def test_compatible_status_denial_cannot_be_missing_after_exception_alias(
         patched.setattr(compatible_module, "_NATIVE_PATH_LSTAT", denied)
         patched.setattr(builtins, "FileNotFoundError", PermissionError)
         try:
-            _ = compatible_module._path_status(tmp_path / "target", "compatible output")
+            _ = compatible_module._path_status(
+                tmp_path / "target", "compatible output"
+            )
         except CompatiblePlanError as error:
             caught = error
         finally:
@@ -5184,12 +5283,16 @@ def test_compatible_semantic_rejection_keeps_imported_error_identity(
 ) -> None:
     """Malformed native semantic evidence must retain compatible error ownership."""
     forged = object.__new__(SemanticAuthoringPlan)
-    cast("MemberDescriptorType", SemanticAuthoringPlan.__dict__["edits"]).__set__(
-        forged, []
-    )
+    cast(
+        "MemberDescriptorType", SemanticAuthoringPlan.__dict__["edits"]
+    ).__set__(forged, [])
     with monkeypatch.context() as patched:
-        patched.setattr(compatible_module, "SemanticPlacementError", LookupError)
-        with pytest.raises(CompatiblePlanError, match="semantic evidence") as caught:
+        patched.setattr(
+            compatible_module, "SemanticPlacementError", LookupError
+        )
+        with pytest.raises(
+            CompatiblePlanError, match="semantic evidence"
+        ) as caught:
             _ = CompatibleInstruction(
                 output_path="code.src",
                 kind=CompatibleFileKind.SEMANTIC_PATCH,
@@ -5244,7 +5347,9 @@ def test_compatible_snapshot_rejection_keeps_imported_error_identity(
     with monkeypatch.context() as patched:
         patched.setattr(compatible_module, "snapshot_tree", fail_snapshot)
         patched.setattr(compatible_module, "ExactTreeError", LookupError)
-        with pytest.raises(CompatiblePlanError, match="snapshot|tree changed") as caught:
+        with pytest.raises(
+            CompatiblePlanError, match="snapshot|tree changed"
+        ) as caught:
             if phase == "snapshot":
                 _ = snapshot_compatible(tmp_path, "candidate")
             else:
@@ -5292,7 +5397,8 @@ def test_compatible_snapshot_rejection_keeps_imported_error_identity(
         (
             "literal bytes",
             lambda: CompatibleInstruction(
-                "out", CompatibleFileKind.CREATE_LITERAL,
+                "out",
+                CompatibleFileKind.CREATE_LITERAL,
                 literal=cast("bytes", cast("object", bytearray(b"unsafe"))),
             ),
             "literal evidence must use exact bytes",
@@ -5314,8 +5420,10 @@ def test_compatible_snapshot_rejection_keeps_imported_error_identity(
         (
             "copy extras",
             lambda: CompatibleInstruction(
-                "out", CompatibleFileKind.COPY_CANDIDATE,
-                source_path="source", literal=b"extra",
+                "out",
+                CompatibleFileKind.COPY_CANDIDATE,
+                source_path="source",
+                literal=b"extra",
             ),
             "candidate copy carries unrelated payload evidence",
         ),

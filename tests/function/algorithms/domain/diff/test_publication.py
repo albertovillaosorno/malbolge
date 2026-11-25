@@ -570,7 +570,9 @@ def test_windows_publication_wraps_unexpected_rename_failure(
     )
     monkeypatch.setattr(publication, "sys", SimpleNamespace(platform="win32"))
     _simulate_host(monkeypatch, os_name="nt", platform="win32")
-    with pytest.raises(OSError, match="Windows directory rename failed") as caught:
+    with pytest.raises(
+        OSError, match="Windows directory rename failed"
+    ) as caught:
         publication.publish_directory_no_replace(
             staging, destination, os_name="nt", platform="win32"
         )
@@ -628,7 +630,9 @@ def test_linux_route_uses_renameat2(
         "os",
         SimpleNamespace(name="posix", fsencode=os.fsencode),
     )
-    monkeypatch.setattr(publication, "sys", SimpleNamespace(platform=_LINUX_PLATFORM))
+    monkeypatch.setattr(
+        publication, "sys", SimpleNamespace(platform=_LINUX_PLATFORM)
+    )
     publication.publish_directory_no_replace(
         staging, destination, os_name="posix", platform=_LINUX_PLATFORM
     )
@@ -692,7 +696,9 @@ def test_unsupported_host_fails_closed(
     monkeypatch.setattr(
         publication, "os", SimpleNamespace(name="posix", fsencode=os.fsencode)
     )
-    monkeypatch.setattr(publication, "sys", SimpleNamespace(platform="unsupported"))
+    monkeypatch.setattr(
+        publication, "sys", SimpleNamespace(platform="unsupported")
+    )
     _simulate_host(monkeypatch, os_name="posix", platform="unsupported")
     with pytest.raises(OSError, match="unsupported") as caught:
         publication.publish_directory_no_replace(
@@ -771,7 +777,9 @@ def test_host_collision_preserves_both_directories(tmp_path: Path) -> None:
     _ = (staging / "ours.txt").write_bytes(_OURS)
     _ = (destination / "foreign.txt").write_bytes(_FOREIGN)
 
-    with pytest.raises(OSError, match=r"already exists|Cannot create|File exists"):
+    with pytest.raises(
+        OSError, match=r"already exists|Cannot create|File exists"
+    ):
         publication.publish_directory_no_replace(staging, destination)
 
     assert (staging / "ours.txt").read_bytes() == _OURS
@@ -831,7 +839,9 @@ def test_staging_status_errors_fail_closed_as_os_error(
 
     monkeypatch.setattr(publication, "_NATIVE_PATH_LSTAT", fail_staging_stat)
     monkeypatch.setattr(publication, "_linux_rename_noreplace", record_rename)
-    with pytest.raises(OSError, match="staging directory status failed") as rejected:
+    with pytest.raises(
+        OSError, match="staging directory status failed"
+    ) as rejected:
         publication.publish_directory_no_replace(staging, destination)
     assert rejected.value.errno == errno.EINVAL
     assert not rename_calls
@@ -908,7 +918,9 @@ def test_publication_rejects_foreign_destination_attestation(
         "_NATIVE_PATH_LSTAT",
         forged_destination_stat,
     )
-    with pytest.raises(OSError, match=r"publication.*not completed") as rejected:
+    with pytest.raises(
+        OSError, match=r"publication.*not completed"
+    ) as rejected:
         publication.publish_directory_no_replace(staging, destination)
     assert rejected.value.errno == errno.EIO
     assert not staging.exists()
@@ -1169,7 +1181,9 @@ def test_linux_publication_pins_ctypes_argument_error_after_import(
     destination = tmp_path / "destination"
     staging.mkdir()
     original_argument_error = ctypes.ArgumentError
-    native = Mock(side_effect=original_argument_error("invalid native arguments"))
+    native = Mock(
+        side_effect=original_argument_error("invalid native arguments")
+    )
 
     def fake_cdll(_name: object, **_options: bool) -> SimpleNamespace:
         _ = (_name, _options)
@@ -1217,7 +1231,9 @@ def test_publication_rejects_foreign_success_without_rename(
             "os",
             SimpleNamespace(name="nt", fsencode=os.fsencode),
         )
-        monkeypatch.setattr(publication, "sys", SimpleNamespace(platform="win32"))
+        monkeypatch.setattr(
+            publication, "sys", SimpleNamespace(platform="win32")
+        )
         _simulate_host(monkeypatch, os_name="nt", platform="win32")
         os_name, host_platform = "nt", "win32"
 
@@ -1700,7 +1716,9 @@ def test_linux_publication_rejects_late_ctypes_function_pointer_type(
     os.name == _WINDOWS_OS_NAME or sys.platform != _LINUX_PLATFORM,
     reason="requires native Linux renameat2",
 )
-@pytest.mark.parametrize("flag", ["_FUNCFLAG_USE_ERRNO", "_FUNCFLAG_USE_LASTERROR"])
+@pytest.mark.parametrize(
+    "flag", ["_FUNCFLAG_USE_ERRNO", "_FUNCFLAG_USE_LASTERROR"]
+)
 def test_linux_publication_rejects_late_ctypes_function_pointer_flags(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: str
 ) -> None:
@@ -1741,7 +1759,9 @@ def test_linux_publication_rejects_cdll_redirect_after_late_any_swap(
             caught = error
 
     assert caught is not None and caught.errno == errno.ENOTSUP
-    assert fake_rename.call_count == 0, "forged renameat2 symbol reached dispatch"
+    assert fake_rename.call_count == 0, (
+        "forged renameat2 symbol reached dispatch"
+    )
     assert (staging / "payload").read_bytes() == _OURS
     assert list(destination.iterdir()) == []
 
@@ -1762,7 +1782,11 @@ def test_publication_path_guard_ignores_late_any_override(
     with monkeypatch.context() as patched:
         patched.setattr(builtins, "any", lambda _items: false_or_true)
         if not false_or_true:
-            patched.setattr(PurePath, "_tail", property(lambda value: original.__get__(value, PurePath)))
+            patched.setattr(
+                PurePath,
+                "_tail",
+                property(lambda value: original.__get__(value, PurePath)),
+            )
         if false_or_true:
             assert native_path_string(path) == original_text
         else:
@@ -1803,7 +1827,9 @@ def test_linux_publication_rejects_loader_override_after_late_any_swap(
     os.name == _WINDOWS_OS_NAME or sys.platform != _LINUX_PLATFORM,
     reason="requires native Linux no-replace directory semantics",
 )
-@pytest.mark.parametrize("alias", ["setattr", "isinstance", "int", "__build_class__"])
+@pytest.mark.parametrize(
+    "alias", ["setattr", "isinstance", "int", "__build_class__"]
+)
 def test_linux_publication_rejects_late_cdll_builtin_dispatch_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, alias: str
 ) -> None:
@@ -1825,7 +1851,9 @@ def test_linux_publication_rejects_late_cdll_builtin_dispatch_alias(
         def __instancecheck__(cls, _value: object) -> bool:
             nonlocal calls
             calls += 1
-            raise AssertionError("foreign integer class checked a native symbol")
+            raise AssertionError(
+                "foreign integer class checked a native symbol"
+            )
 
     class ForeignInt(metaclass=ForeignIntMeta):
         pass

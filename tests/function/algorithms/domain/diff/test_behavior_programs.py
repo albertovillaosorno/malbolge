@@ -101,9 +101,7 @@ _IDENTITY_A = "identity-a"
 _IDENTITY_B = "identity-b"
 _CHANGED_SECOND_BYTES = b"different"
 _STABLE_IDENTITY_BYTES = b"stable"
-_READ_BYTES = (
-    "import pathlib,sys;sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())"
-)
+_READ_BYTES = "import pathlib,sys;sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())"
 _REQUIRE_FILE = (
     "import pathlib,sys;"
     "raise SystemExit(0 if pathlib.Path(sys.argv[1]).is_file() else 9)"
@@ -277,7 +275,10 @@ def test_behavior_error_detail_bypasses_late_native_class_getter(
 
     with monkeypatch.context() as patched:
         patched.setattr(error_type, "__getattribute__", reject_args)
-        assert behavior_module._behavior_error_detail(error) == "trusted native failure"
+        assert (
+            behavior_module._behavior_error_detail(error)
+            == "trusted native failure"
+        )
     assert calls == 0, "native error detail used the mutable class getter"
 
 
@@ -426,7 +427,9 @@ def test_behavior_authoring_does_not_format_foreign_probe_errors(
     _expect(caught.value.__cause__ is failure, "recheck cause was lost")
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_context_repository_resolution_error_fails_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -443,7 +446,9 @@ def test_context_repository_resolution_error_fails_closed(
         return original_resolve(path, strict=strict)
 
     monkeypatch.setattr(behavior_module, "_NATIVE_PATH_RESOLVE", fail_resolve)
-    with pytest.raises(BehaviorProgramError, match="repository resolution failed"):
+    with pytest.raises(
+        BehaviorProgramError, match="repository resolution failed"
+    ):
         _ = author_behavior_programs(
             _programs(),
             _context(source, tmp_path),
@@ -451,7 +456,9 @@ def test_context_repository_resolution_error_fails_closed(
         )
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_context_tool_resolution_error_fails_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -512,7 +519,9 @@ def test_behavior_authoring_rejects_foreign_resolved_context_receipt(
             return ForgedResolvedPath(path)
         return native_resolve(path, strict=strict)
 
-    monkeypatch.setattr(behavior_module, "_NATIVE_PATH_RESOLVE", return_foreign_path)
+    monkeypatch.setattr(
+        behavior_module, "_NATIVE_PATH_RESOLVE", return_foreign_path
+    )
     with pytest.raises(BehaviorProgramError, match="native resolved Path"):
         _ = author_behavior_programs(programs, source_context, oracle_context)
 
@@ -951,7 +960,9 @@ def test_bug_program_rejects_late_str_alias_before_foreign_hooks(
         except BehaviorProgramError:
             rejected = True
     assert rejected, "late str alias admitted foreign correction ID"
-    assert foreign.calls == 0, "foreign correction hooks executed before rejection"
+    assert foreign.calls == 0, (
+        "foreign correction hooks executed before rejection"
+    )
 
 
 @pytest.mark.parametrize("kind", ["program", "correction"])
@@ -1166,7 +1177,9 @@ def test_behavior_program_apis_reject_foreign_records_before_execution(
             oracle_context,
         )
 
-    authored = author_behavior_programs(_programs(), source_context, oracle_context)
+    authored = author_behavior_programs(
+        _programs(), source_context, oracle_context
+    )
     with pytest.raises(
         BehaviorProgramError,
         match="exact AuthoredBehaviorPrograms",
@@ -1252,7 +1265,9 @@ def test_identity_only_authoring_does_not_require_oracle_tree(
         _context(source, tmp_path),
         _context(missing_oracle, tmp_path),
     )
-    _expect(authored.profile.identity[0].probe_id == identity.probe_id, "ID drift")
+    _expect(
+        authored.profile.identity[0].probe_id == identity.probe_id, "ID drift"
+    )
     _expect(not authored.bugs, "identity-only authoring gained a bug baseline")
 
 
@@ -1263,8 +1278,12 @@ def test_authoring_derives_identity_and_distinct_bug_baselines(
     authored, _, _ = _authored(tmp_path)
     bug = authored.bugs[0]
 
-    _expect(bool(authored.profile.identity[0].expected_digest), "identity is empty")
-    _expect(bug.present_digest != bug.fixed_digest, "bug baselines are ambiguous")
+    _expect(
+        bool(authored.profile.identity[0].expected_digest), "identity is empty"
+    )
+    _expect(
+        bug.present_digest != bug.fixed_digest, "bug baselines are ambiguous"
+    )
 
 
 def test_original_bug_state_routes_correction_to_apply(tmp_path: Path) -> None:
@@ -1417,7 +1436,9 @@ def test_observation_rejects_copy_time_mirror_drift(
         return copied
 
     monkeypatch.setattr(behavior_module, "_NATIVE_COPYTREE", changed_copy)
-    with pytest.raises(ProbeExecutionError, match="changed while creating mirror"):
+    with pytest.raises(
+        ProbeExecutionError, match="changed while creating mirror"
+    ):
         _ = observe_behavior_programs(authored, _context(source, tmp_path))
     _expect(
         (source / "identity.txt").read_bytes() == _STABLE_IDENTITY_BYTES,
@@ -1471,7 +1492,9 @@ def test_observation_temporary_root_creation_errors_are_typed(
     """Probe observation cannot leak temp-root initialization errors."""
     authored, source, _ = _authored(tmp_path)
 
-    def denied_temporary_root(*, prefix: str) -> tempfile.TemporaryDirectory[str]:
+    def denied_temporary_root(
+        *, prefix: str
+    ) -> tempfile.TemporaryDirectory[str]:
         del prefix
         message = "temporary root host failure"
         raise failure_type(message)
@@ -1495,7 +1518,9 @@ def test_failed_compatibility_program_rejects_candidate(tmp_path: Path) -> None:
         _context(candidate, tmp_path),
         minimum_similarity=0.80,
     )
-    _expect(not evidence.admitted, "missing compatibility capability was admitted")
+    _expect(
+        not evidence.admitted, "missing compatibility capability was admitted"
+    )
 
 
 def test_changed_identity_program_output_reduces_similarity(
@@ -1533,7 +1558,9 @@ def test_bug_probe_must_distinguish_source_from_oracle(tmp_path: Path) -> None:
         )
 
 
-@pytest.mark.parametrize("receipt_kind", ["none", "false", "other", "foreign-path"])
+@pytest.mark.parametrize(
+    "receipt_kind", ["none", "false", "other", "foreign-path"]
+)
 def test_observation_mirror_requires_native_copy_completion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receipt_kind: str
 ) -> None:
@@ -1642,7 +1669,9 @@ def test_authoring_rejects_incomplete_or_foreign_transcript_batch(
         source_batch_mutated = True
         if mutation == "missing-compatibility":
             return tuple(
-                item for item in reported if item.probe_id != "runtime-capability"
+                item
+                for item in reported
+                if item.probe_id != "runtime-capability"
             )
         if mutation == "duplicate":
             return (*reported, reported[0])
@@ -1714,7 +1743,12 @@ def test_behavior_observation_root_ignores_late_tempfile_constructor(
 
 @pytest.mark.parametrize(
     "record_type",
-    [BugProgram, BehaviorPrograms, AuthoredBugProgram, AuthoredBehaviorPrograms],
+    [
+        BugProgram,
+        BehaviorPrograms,
+        AuthoredBugProgram,
+        AuthoredBehaviorPrograms,
+    ],
 )
 def test_behavior_record_constructor_ignores_late_post_init_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_type: type[object]
@@ -1740,7 +1774,12 @@ def test_behavior_record_constructor_ignores_late_post_init_override(
             "exact ProbeProgram",
         ),
         AuthoredBehaviorPrograms: (
-            {"profile": object(), "identity": (), "compatibility": (), "bugs": ()},
+            {
+                "profile": object(),
+                "identity": (),
+                "compatibility": (),
+                "bugs": (),
+            },
             "exact BehaviorProfile",
         ),
     }
@@ -1760,7 +1799,12 @@ def test_behavior_record_constructor_ignores_late_post_init_override(
 
 @pytest.mark.parametrize(
     "record_type",
-    [BugProgram, BehaviorPrograms, AuthoredBugProgram, AuthoredBehaviorPrograms],
+    [
+        BugProgram,
+        BehaviorPrograms,
+        AuthoredBugProgram,
+        AuthoredBehaviorPrograms,
+    ],
 )
 def test_behavior_record_validator_reads_original_fields(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_type: type[object]
@@ -1821,7 +1865,9 @@ def test_observation_uses_stored_authored_probe_groups(
 
     with monkeypatch.context() as patched:
         patched.setattr(AuthoredBehaviorPrograms, field, property(hide_group))
-        observed = observe_behavior_programs(authored, _context(source, tmp_path))
+        observed = observe_behavior_programs(
+            authored, _context(source, tmp_path)
+        )
     assert len(getattr(observed, field)) == 1
     assert calls == 0, "late getter suppressed an authored probe group"
 
@@ -1843,8 +1889,12 @@ def test_bug_state_uses_stored_authored_digest(
         return fixed
 
     with monkeypatch.context() as patched:
-        patched.setattr(AuthoredBugProgram, "present_digest", property(forge_present))
-        assert behavior_module._bug_state(authored, transcript) is BugState.PRESENT
+        patched.setattr(
+            AuthoredBugProgram, "present_digest", property(forge_present)
+        )
+        assert (
+            behavior_module._bug_state(authored, transcript) is BugState.PRESENT
+        )
     assert calls == 0, "late getter diverted bug state classification"
 
 
@@ -1900,7 +1950,9 @@ def _valid_behavior_record(record_type: type[object], tmp_path: Path) -> object:
     return authored
 
 
-@pytest.mark.parametrize(("record_type", "field", "invalid"), _BEHAVIOR_RECORD_FIELDS)
+@pytest.mark.parametrize(
+    ("record_type", "field", "invalid"), _BEHAVIOR_RECORD_FIELDS
+)
 def test_behavior_constructor_rejects_forged_field_setter(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2066,15 +2118,18 @@ def test_behavior_program_ids_ignore_late_program_id_getter(
     assert calls == 0
 
 
-def _isolate_late_receipt_new(test_name: str, record_type: type[object]) -> bool:
+def _isolate_late_receipt_new(
+    test_name: str, record_type: type[object]
+) -> bool:
     """Do not poison CPython's cached native __new__ slots in other tests."""
     if os.environ.get("_DIFF_BEHAVIOR_RECEIPT_CHILD") == "1":
         return False
     environment = os.environ.copy()
     environment["_DIFF_BEHAVIOR_RECEIPT_CHILD"] = "1"
-    environment["PYTHONPATH"] = os.pathsep.join(
-        [*sys.path, "tests/function/algorithms/domain/diff"]
-    )
+    environment["PYTHONPATH"] = os.pathsep.join([
+        *sys.path,
+        "tests/function/algorithms/domain/diff",
+    ])
     node = f"{__file__}::{test_name}[{record_type.__name__}-__new__]"
     completed = subprocess.run(
         [sys.executable, "-B", "-m", "pytest", node, "-q"],
@@ -2133,7 +2188,9 @@ def test_behavior_authoring_ignores_late_receipt_constructors(
             return results
 
         _ = stack.enter_context(
-            patch.object(behavior_module, "run_probe_programs", run_then_replace)
+            patch.object(
+                behavior_module, "run_probe_programs", run_then_replace
+            )
         )
         authored = author_behavior_programs(
             _programs(), _context(source, tmp_path), _context(oracle, tmp_path)
@@ -2158,7 +2215,8 @@ def test_behavior_observation_ignores_late_receipt_constructors(
 ) -> None:
     """An executed probe cannot swap observations used for admission."""
     if hook == "__new__" and _isolate_late_receipt_new(
-        "test_behavior_observation_ignores_late_receipt_constructors", record_type
+        "test_behavior_observation_ignores_late_receipt_constructors",
+        record_type,
     ):
         return
     authored, source, _ = _authored(tmp_path)
@@ -2188,7 +2246,9 @@ def test_behavior_observation_ignores_late_receipt_constructors(
         _ = stack.enter_context(
             patch.object(behavior_module, "run_probe_program", run_then_replace)
         )
-        observations = observe_behavior_programs(authored, _context(source, tmp_path))
+        observations = observe_behavior_programs(
+            authored, _context(source, tmp_path)
+        )
         assert observations.bugs[0].state is BugState.PRESENT
     assert installed and calls == 0
 
@@ -2285,7 +2345,7 @@ def test_behavior_mirror_context_preserves_stored_tool_bindings(
 
 
 def test_behavior_observation_rejects_original_drift_under_late_root_getter(
-    tmp_path: Path
+    tmp_path: Path,
 ) -> None:
     """A copy callback cannot hide original-source drift with a fake root."""
     authored, source, _ = _authored(tmp_path)
@@ -2308,7 +2368,9 @@ def test_behavior_observation_rejects_original_drift_under_late_root_getter(
             destination = mirror
             _write(source_root, "identity.txt", b"mutated outside mirror")
             _ = stack.enter_context(
-                patch.object(ProbeRunContext, "source_root", property(forged_root))
+                patch.object(
+                    ProbeRunContext, "source_root", property(forged_root)
+                )
             )
             return completed
 
@@ -2485,13 +2547,19 @@ def test_behavior_selector_ignores_late_probe_class_getters(
         if hook == "commands":
             patched.setattr(ProbeProgram, "commands", property(forged_commands))
         elif hook == "selector":
-            patched.setattr(ProbeCommand, "digest_stdout", property(forged_selector))
+            patched.setattr(
+                ProbeCommand, "digest_stdout", property(forged_selector)
+            )
         else:
-            patched.setattr(ProbeCommand, "digest_exit_code", property(forged_selector))
+            patched.setattr(
+                ProbeCommand, "digest_exit_code", property(forged_selector)
+            )
         if selected:
             assert author() is not None
         else:
-            with pytest.raises(BehaviorProgramError, match="selected observation"):
+            with pytest.raises(
+                BehaviorProgramError, match="selected observation"
+            ):
                 _ = author()
     assert getter_calls == 0, "late probe getter influenced selector admission"
 
@@ -2516,7 +2584,9 @@ def test_behavior_selector_rejects_fabricated_nonboolean_evidence(
 
 
 @pytest.mark.parametrize("missing", ["digest_stdout", "digest_exit_code"])
-def test_behavior_selector_rejects_uninitialized_probe_slots(missing: str) -> None:
+def test_behavior_selector_rejects_uninitialized_probe_slots(
+    missing: str,
+) -> None:
     """A missing selector field must fail through the typed behavior boundary."""
     command = object.__new__(ProbeCommand)
     for name in ("digest_stdout", "digest_exit_code"):
@@ -2525,11 +2595,15 @@ def test_behavior_selector_rejects_uninitialized_probe_slots(missing: str) -> No
         slot = cast("MemberDescriptorType", ProbeCommand.__dict__[name])
         slot.__set__(command, True)
     program = ProbeProgram("identity", (command,))
-    with pytest.raises(BehaviorProgramError, match="incomplete command selectors"):
+    with pytest.raises(
+        BehaviorProgramError, match="incomplete command selectors"
+    ):
         _ = BehaviorPrograms((program,), (), ())
 
 
-@pytest.mark.parametrize("dependency", ["lstat", "readlink", "getcwd", "islink"])
+@pytest.mark.parametrize(
+    "dependency", ["lstat", "readlink", "getcwd", "islink"]
+)
 def test_behavior_context_rejects_late_native_realpath_dependencies(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dependency: str
 ) -> None:
@@ -2541,7 +2615,7 @@ def test_behavior_context_rejects_late_native_realpath_dependencies(
     alias = tmp_path / "alias"
     try:
         alias.symlink_to(outside, target_is_directory=True)
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks unavailable")
     assert alias.resolve() == outside
     native_lstat = os.lstat
@@ -2571,7 +2645,9 @@ def test_behavior_context_rejects_late_native_realpath_dependencies(
     }[dependency]
     with monkeypatch.context() as patched:
         patched.setattr(owner, attribute, replacement)
-        with pytest.raises(BehaviorProgramError, match="host resolver hooks changed"):
+        with pytest.raises(
+            BehaviorProgramError, match="host resolver hooks changed"
+        ):
             _ = behavior_module._resolved_context_path(alias, "repository")  # pyright: ignore[reportPrivateUsage]
     assert alias.resolve() == outside
 
@@ -2587,7 +2663,9 @@ def test_behavior_context_rejects_late_path_factory_redirect(
     native_new = cast("Callable[..., Path]", Path.__new__)
     calls = 0
 
-    def redirected_new(cls: type[Path], *args: object, **kwargs: object) -> Path:
+    def redirected_new(
+        cls: type[Path], *args: object, **kwargs: object
+    ) -> Path:
         nonlocal calls
         if args and args[0] == os.fspath(source):
             calls += 1
@@ -2596,7 +2674,9 @@ def test_behavior_context_rejects_late_path_factory_redirect(
 
     with monkeypatch.context() as patched:
         patched.setattr(Path, "__new__", redirected_new)
-        with pytest.raises(BehaviorProgramError, match="host resolver hooks changed"):
+        with pytest.raises(
+            BehaviorProgramError, match="host resolver hooks changed"
+        ):
             _ = behavior_module._resolved_context_path(source, "repository")  # pyright: ignore[reportPrivateUsage]
     assert calls == 0, "late path constructor was called before guard"
 
@@ -2611,7 +2691,7 @@ def test_behavior_context_matching_cannot_accept_alias_after_readlink_spoof(
     alias = tmp_path / "alias"
     try:
         alias.symlink_to(outside, target_is_directory=True)
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks unavailable")
     source_context = _context(source, tmp_path)
     oracle_context = ProbeRunContext(
@@ -2628,13 +2708,17 @@ def test_behavior_context_matching_cannot_accept_alias_after_readlink_spoof(
 
     with monkeypatch.context() as patched:
         patched.setattr(os, "readlink", forged_readlink)
-        with pytest.raises(BehaviorProgramError, match="host resolver hooks changed"):
+        with pytest.raises(
+            BehaviorProgramError, match="host resolver hooks changed"
+        ):
             _ = behavior_module._require_matching_contexts(  # pyright: ignore[reportPrivateUsage]
                 source_context, oracle_context
             )
 
 
-@pytest.mark.parametrize("dependency", ["fspath", "path-init", "path-getattribute"])
+@pytest.mark.parametrize(
+    "dependency", ["fspath", "path-init", "path-getattribute"]
+)
 def test_behavior_context_rejects_late_conversion_hooks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dependency: str
 ) -> None:
@@ -2670,7 +2754,9 @@ def test_behavior_context_rejects_late_conversion_hooks(
     }[dependency]
     with monkeypatch.context() as patched:
         patched.setattr(owner, attribute, replacement)
-        with pytest.raises(BehaviorProgramError, match="host resolver hooks changed"):
+        with pytest.raises(
+            BehaviorProgramError, match="host resolver hooks changed"
+        ):
             _ = behavior_module._resolved_context_path(root, "repository")  # pyright: ignore[reportPrivateUsage]
     assert calls == 0, "late conversion hook ran before the resolver guard"
 
@@ -2696,8 +2782,12 @@ def test_behavior_context_rejects_resolver_hook_swap_during_resolution(
         return resolved
 
     with monkeypatch.context() as patched:
-        patched.setattr(behavior_module, "_NATIVE_PATH_RESOLVE", mutate_after_resolve)
-        with pytest.raises(BehaviorProgramError, match="host resolver hooks changed"):
+        patched.setattr(
+            behavior_module, "_NATIVE_PATH_RESOLVE", mutate_after_resolve
+        )
+        with pytest.raises(
+            BehaviorProgramError, match="host resolver hooks changed"
+        ):
             _ = behavior_module._resolved_context_path(root, "repository")  # pyright: ignore[reportPrivateUsage]
     assert changed, "captured resolver was not exercised"
     assert os.readlink is native_readlink
@@ -2740,7 +2830,9 @@ def test_behavior_context_matching_rejects_late_context_getters(
         if hook == "descriptor":
             patched.setattr(ProbeRunContext, field, property(forged_descriptor))
         else:
-            patched.setattr(ProbeRunContext, "__getattribute__", forged_getattribute)
+            patched.setattr(
+                ProbeRunContext, "__getattribute__", forged_getattribute
+            )
         with pytest.raises(BehaviorProgramError, match="same tool bindings"):
             _ = behavior_module._require_matching_contexts(  # pyright: ignore[reportPrivateUsage]
                 source_context, oracle_context
@@ -2810,13 +2902,17 @@ def test_behavior_authoring_rejects_uninitialized_native_context(
         oracle_context = forged
 
     def unexpected_snapshot(_root: Path) -> TreeSnapshot:
-        raise AssertionError("unvalidated native context reached source snapshot")
+        raise AssertionError(
+            "unvalidated native context reached source snapshot"
+        )
 
     monkeypatch.setattr(
         behavior_module, "_snapshot_observed_source", unexpected_snapshot
     )
     with pytest.raises(BehaviorProgramError, match="behavior context.*invalid"):
-        _ = author_behavior_programs(_programs(), source_context, oracle_context)
+        _ = author_behavior_programs(
+            _programs(), source_context, oracle_context
+        )
 
 
 @pytest.mark.parametrize(
@@ -2868,13 +2964,17 @@ def test_behavior_authoring_rejects_forged_native_context_fields(
         oracle_context = forged
 
     def unexpected_snapshot(_root: Path) -> TreeSnapshot:
-        raise AssertionError("unvalidated native context reached source snapshot")
+        raise AssertionError(
+            "unvalidated native context reached source snapshot"
+        )
 
     monkeypatch.setattr(
         behavior_module, "_snapshot_observed_source", unexpected_snapshot
     )
     with pytest.raises(BehaviorProgramError, match="behavior context.*invalid"):
-        _ = author_behavior_programs(_programs(), source_context, oracle_context)
+        _ = author_behavior_programs(
+            _programs(), source_context, oracle_context
+        )
 
 
 def test_behavior_context_validation_ignores_late_post_init_override(
@@ -2893,7 +2993,9 @@ def test_behavior_context_validation_ignores_late_post_init_override(
         slot = ProbeRunContext.__dict__[name]
         slot.__set__(
             forged,
-            "not-a-repository" if name == "repository_root" else slot.__get__(native, ProbeRunContext),
+            "not-a-repository"
+            if name == "repository_root"
+            else slot.__get__(native, ProbeRunContext),
         )
     calls = 0
 
@@ -2903,13 +3005,18 @@ def test_behavior_context_validation_ignores_late_post_init_override(
 
     with monkeypatch.context() as patched:
         patched.setattr(ProbeRunContext, "__post_init__", forged_validator)
-        with pytest.raises(BehaviorProgramError, match="behavior context.*invalid"):
+        with pytest.raises(
+            BehaviorProgramError, match="behavior context.*invalid"
+        ):
             _ = behavior_module._require_run_context(  # pyright: ignore[reportPrivateUsage]
                 forged, "source behavior context"
             )
-        assert behavior_module._require_run_context(  # pyright: ignore[reportPrivateUsage]
-            native, "source behavior context"
-        ) is native
+        assert (
+            behavior_module._require_run_context(  # pyright: ignore[reportPrivateUsage]
+                native, "source behavior context"
+            )
+            is native
+        )
     assert calls == 0, "late validator was called instead of the original"
 
 
@@ -2933,7 +3040,9 @@ def test_behavior_context_rejects_late_lazy_path_tail_redirect(
 
     with monkeypatch.context() as patched:
         patched.setattr(PurePath, "_tail", property(redirected_tail))
-        with pytest.raises(BehaviorProgramError, match="host resolver hooks changed"):
+        with pytest.raises(
+            BehaviorProgramError, match="host resolver hooks changed"
+        ):
             _ = behavior_module._resolved_context_path(  # pyright: ignore[reportPrivateUsage]
                 repository, "repository"
             )
@@ -2954,7 +3063,7 @@ def test_behavior_context_rejects_late_lazy_path_tail_redirect(
         "_from_parsed_parts",
         "with_segments",
         "__fspath__",
-        ],
+    ],
 )
 def test_behavior_context_rejects_late_path_string_dependencies(
     tmp_path: Path,
@@ -2976,7 +3085,9 @@ def test_behavior_context_rejects_late_path_string_dependencies(
 
     with monkeypatch.context() as patched:
         patched.setattr(owner, hook, forbidden, raising=False)
-        with pytest.raises(BehaviorProgramError, match="host resolver hooks changed"):
+        with pytest.raises(
+            BehaviorProgramError, match="host resolver hooks changed"
+        ):
             _ = behavior_module._resolved_context_path(  # pyright: ignore[reportPrivateUsage]
                 repository, "repository"
             )
@@ -3001,8 +3112,12 @@ def test_behavior_context_rejects_lazy_hook_changed_mid_resolution(
         return resolved
 
     with monkeypatch.context() as patched:
-        patched.setattr(behavior_module, "_NATIVE_PATH_RESOLVE", mutate_after_resolve)
-        with pytest.raises(BehaviorProgramError, match="host resolver hooks changed"):
+        patched.setattr(
+            behavior_module, "_NATIVE_PATH_RESOLVE", mutate_after_resolve
+        )
+        with pytest.raises(
+            BehaviorProgramError, match="host resolver hooks changed"
+        ):
             _ = behavior_module._resolved_context_path(  # pyright: ignore[reportPrivateUsage]
                 repository, "repository"
             )
@@ -3340,7 +3455,9 @@ def test_behavior_host_errors_ignore_late_builtin_exception_aliases(
     native_runtime_error = builtins.RuntimeError
     native_exception = builtins.Exception
     failure = native_runtime_error("native host failure")
-    expected = BehaviorProgramError if route == "context" else ProbeExecutionError
+    expected = (
+        BehaviorProgramError if route == "context" else ProbeExecutionError
+    )
     caught: Exception | None = None
 
     def deny(*args: object, **kwargs: object) -> object:
@@ -3354,7 +3471,9 @@ def test_behavior_host_errors_ignore_late_builtin_exception_aliases(
         if route == "context":
             patched.setattr(behavior_module, "_NATIVE_PATH_RESOLVE", deny)
         elif route == "temporary-root":
-            patched.setattr(behavior_module, "_NATIVE_TEMPORARY_DIRECTORY", deny)
+            patched.setattr(
+                behavior_module, "_NATIVE_TEMPORARY_DIRECTORY", deny
+            )
         else:
             patched.setattr(behavior_module, "_NATIVE_COPYTREE", deny)
         patched.setattr(builtins, "OSError", ForeignError)
@@ -3437,7 +3556,9 @@ def test_behavior_context_rejects_late_native_type_aliases(
     assert "resolver hooks changed" in str(caught)
 
 
-@pytest.mark.parametrize("route", ["unavailable-probe", "authoring-recheck", "tree-snapshot"])
+@pytest.mark.parametrize(
+    "route", ["unavailable-probe", "authoring-recheck", "tree-snapshot"]
+)
 def test_behavior_expected_error_routes_ignore_late_module_exception_aliases(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
@@ -3445,7 +3566,9 @@ def test_behavior_expected_error_routes_ignore_late_module_exception_aliases(
     probe_failure = ProbeExecutionError("trusted failed probe")
     tree_failure = ExactTreeError("trusted failed tree snapshot")
 
-    def fail_probe(_program: ProbeProgram, _context: ProbeRunContext) -> ProbeTranscript:
+    def fail_probe(
+        _program: ProbeProgram, _context: ProbeRunContext
+    ) -> ProbeTranscript:
         raise probe_failure
 
     def fail_recheck(_root: Path) -> TreeSnapshot:
@@ -3459,13 +3582,16 @@ def test_behavior_expected_error_routes_ignore_late_module_exception_aliases(
             patched.setattr(behavior_module, "ExactTreeError", LookupError)
             patched.setattr(behavior_module, "snapshot_tree", fail_snapshot)
             with pytest.raises(
-                ProbeExecutionError, match="candidate tree changed between probes"
+                ProbeExecutionError,
+                match="candidate tree changed between probes",
             ) as caught:
                 _ = behavior_module._snapshot_observed_source(tmp_path)  # pyright: ignore[reportPrivateUsage]
             assert caught.value.__cause__ is tree_failure
         elif route == "authoring-recheck":
             patched.setattr(behavior_module, "ProbeExecutionError", LookupError)
-            patched.setattr(behavior_module, "_snapshot_observed_source", fail_recheck)
+            patched.setattr(
+                behavior_module, "_snapshot_observed_source", fail_recheck
+            )
             with pytest.raises(
                 ProbeExecutionError, match="tree changed during authoring"
             ) as caught:
@@ -3476,10 +3602,13 @@ def test_behavior_expected_error_routes_ignore_late_module_exception_aliases(
         else:
             patched.setattr(behavior_module, "ProbeExecutionError", LookupError)
             patched.setattr(behavior_module, "run_probe_program", fail_probe)
-            assert behavior_module._try_transcript(  # pyright: ignore[reportPrivateUsage]
-                cast("ProbeProgram", object()),
-                cast("ProbeRunContext", object()),
-            ) is None
+            assert (
+                behavior_module._try_transcript(  # pyright: ignore[reportPrivateUsage]
+                    cast("ProbeProgram", object()),
+                    cast("ProbeRunContext", object()),
+                )
+                is None
+            )
 
 
 def test_behavior_unexpected_probe_error_not_swallowed_by_late_class_alias(
@@ -3488,7 +3617,9 @@ def test_behavior_unexpected_probe_error_not_swallowed_by_late_class_alias(
     """A broad alias cannot make an unexpected failure a missing probe."""
     failure = ValueError("unexpected probe failure")
 
-    def fail_probe(_program: ProbeProgram, _context: ProbeRunContext) -> ProbeTranscript:
+    def fail_probe(
+        _program: ProbeProgram, _context: ProbeRunContext
+    ) -> ProbeTranscript:
         raise failure
 
     with monkeypatch.context() as patched:
@@ -3496,7 +3627,8 @@ def test_behavior_unexpected_probe_error_not_swallowed_by_late_class_alias(
         patched.setattr(behavior_module, "run_probe_program", fail_probe)
         with pytest.raises(ValueError) as caught:
             _ = behavior_module._try_transcript(  # pyright: ignore[reportPrivateUsage]
-                cast("ProbeProgram", object()), cast("ProbeRunContext", object())
+                cast("ProbeProgram", object()),
+                cast("ProbeRunContext", object()),
             )
     assert caught.value is failure
 
@@ -3521,7 +3653,9 @@ def test_behavior_delegated_validator_ignores_late_error_alias(
     with monkeypatch.context() as patched:
         patched.setattr(
             behavior_module,
-            "BehaviorPolicyError" if route == "profile" else "ProbeProgramError",
+            "BehaviorPolicyError"
+            if route == "profile"
+            else "ProbeProgramError",
             LookupError,
         )
         try:

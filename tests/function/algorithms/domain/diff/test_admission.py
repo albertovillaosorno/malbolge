@@ -286,8 +286,8 @@ def test_tree_evidence_admitted_ignores_late_reason_hook(
             )
         else:
             patched.setattr(
-            TreeAdmissionEvidence, "__getattribute__", forged_attribute
-        )
+                TreeAdmissionEvidence, "__getattribute__", forged_attribute
+            )
         assert not rejected.admitted
 
 
@@ -329,7 +329,6 @@ def test_direct_admission_evidence_requires_exact_policy() -> None:
         _ = replace(evidence, policy=cast("AdmissionPolicy", object()))
 
 
-
 @pytest.mark.parametrize("invalid_order", ["unsorted", "duplicate"])
 def test_identity_tree_ignores_late_sort_and_set_hooks(
     monkeypatch: pytest.MonkeyPatch,
@@ -338,9 +337,7 @@ def test_identity_tree_ignores_late_sort_and_set_hooks(
     """A late hook cannot admit unordered or duplicated source identities."""
     reference = identity_tree({"first.c": b"first", "second.c": b"second"})
     first, second = reference.files
-    records = (
-        (second, first) if invalid_order == "unsorted" else (first, first)
-    )
+    records = (second, first) if invalid_order == "unsorted" else (first, first)
     rejected = False
     with monkeypatch.context() as patch:
         patch.setattr(builtins, "sorted", lambda values: list(values))
@@ -350,7 +347,6 @@ def test_identity_tree_ignores_late_sort_and_set_hooks(
         except AdmissionPolicyError:
             rejected = True
     assert rejected, "late hooks admitted malformed source identity records"
-
 
 
 @pytest.mark.parametrize(
@@ -369,6 +365,7 @@ def test_identity_path_rejects_late_truth_hooks(
     """Replacing built-in predicates cannot admit unsafe source labels."""
     identity_rejected = False
     evidence_rejected = False
+
     def forged_predicate(values: object) -> bool:
         del values
         return forged_verdict
@@ -671,7 +668,9 @@ def test_require_admission_ignores_late_admitted_descriptor(
         patch.setattr(
             TreeAdmissionEvidence, "admitted", property(lambda evidence: True)
         )
-        with pytest.raises(AdmissionError, match="structural source similarity"):
+        with pytest.raises(
+            AdmissionError, match="structural source similarity"
+        ):
             _ = require_admission(reference, unrelated, _policy())
 
 
@@ -1448,9 +1447,9 @@ def test_admission_identity_file_reads_ignore_late_getters(
 ) -> None:
     """Source path matching and content comparison require stored identity."""
     reference = identity_tree({"source.c": b"reproducible source bytes"})
-    candidate = identity_tree(
-        {"other.c" if field == "path" else "source.c": b"unrelated bytes"}
-    )
+    candidate = identity_tree({
+        "other.c" if field == "path" else "source.c": b"unrelated bytes"
+    })
     policy = _policy(source_similarity=0.8)
     expected = evaluate_admission(reference, candidate, policy)
     assert not expected.admitted
@@ -1776,7 +1775,11 @@ def test_admission_record_construction_pins_original_validator(
         (IdentityFile("source.c", b"source"), "path", "../escape.c"),
         (IdentityTree((IdentityFile("source.c", b"source"),)), "files", []),
         (AdmissionPolicy(0.5, 0.5, 1, 1), "minimum_anchor_files", 0),
-        (FileAdmissionEvidence("source.c", 1.0, 1.0, 1, 1), "matched_anchor_count", 2),
+        (
+            FileAdmissionEvidence("source.c", 1.0, 1.0, 1, 1),
+            "matched_anchor_count",
+            2,
+        ),
         (
             TreeAdmissionEvidence(
                 1.0,
@@ -1850,8 +1853,12 @@ def test_admission_rejects_late_aggregate_getter_spoof(
 
     with monkeypatch.context() as patch:
         for name in _AGGREGATE_FIELDS:
-            original_slot = cast("MemberDescriptorType", aggregate_type.__dict__[name])
-            forged = 1.0 if name in {"source_similarity", "anchor_average"} else 999
+            original_slot = cast(
+                "MemberDescriptorType", aggregate_type.__dict__[name]
+            )
+            forged = (
+                1.0 if name in {"source_similarity", "anchor_average"} else 999
+            )
 
             def getter(_self: object, value: object = forged) -> object:
                 nonlocal calls
@@ -2087,9 +2094,7 @@ def test_admission_revalidates_fabricated_identity_tree(
         if invalid_files is not None
         else None
     )
-    slots: dict[str, object] = (
-        {"files": entries} if entries is not None else {}
-    )
+    slots: dict[str, object] = {"files": entries} if entries is not None else {}
     forged_tree = cast(
         "IdentityTree", _fabricate_admission_slots(IdentityTree, slots)
     )
@@ -2222,7 +2227,9 @@ def test_tree_admitted_revalidates_fabricated_native_receipt(
 
 
 @pytest.mark.parametrize("receiver_kind", ["subclass", "unbound"])
-def test_tree_admitted_rejects_foreign_verdict_receiver(receiver_kind: str) -> None:
+def test_tree_admitted_rejects_foreign_verdict_receiver(
+    receiver_kind: str,
+) -> None:
     """Only native source receipts may expose public admission decisions."""
     reference = identity_tree(_reference_files())
     native = evaluate_admission(reference, reference, _policy())
@@ -2232,13 +2239,19 @@ def test_tree_admitted_rejects_foreign_verdict_receiver(receiver_kind: str) -> N
 
     foreign = object.__new__(ForeignTreeEvidence)
     for field in TreeAdmissionEvidence.__slots__:
-        slot = cast("MemberDescriptorType", TreeAdmissionEvidence.__dict__[field])
+        slot = cast(
+            "MemberDescriptorType", TreeAdmissionEvidence.__dict__[field]
+        )
         slot.__set__(foreign, slot.__get__(native, TreeAdmissionEvidence))
-    with pytest.raises(AdmissionPolicyError, match="exact TreeAdmissionEvidence"):
+    with pytest.raises(
+        AdmissionPolicyError, match="exact TreeAdmissionEvidence"
+    ):
         if receiver_kind == "subclass":
             _ = foreign.admitted
         else:
-            getter = cast("property", TreeAdmissionEvidence.__dict__["admitted"]).fget
+            getter = cast(
+                "property", TreeAdmissionEvidence.__dict__["admitted"]
+            ).fget
             assert getter is not None
             _ = getter(object())
 
@@ -2270,7 +2283,9 @@ def test_incomplete_native_admission_receipt_rejects_late_attribute_error_alias(
                 file = cast("IdentityFile", object.__new__(IdentityFile))
                 _ = IdentityTree((file,))
             elif route == "nested-anchor-policy":
-                anchor_policy = cast("AnchorPolicy", object.__new__(AnchorPolicy))
+                anchor_policy = cast(
+                    "AnchorPolicy", object.__new__(AnchorPolicy)
+                )
                 _ = AdmissionPolicy(
                     0.0, 0.0, 1, 1, structural_policy=anchor_policy
                 )
@@ -2281,7 +2296,8 @@ def test_incomplete_native_admission_receipt_rejects_late_attribute_error_alias(
                 _ = evaluate_admission(source, source, malformed_policy)
             elif route == "nested-file-evidence":
                 file_evidence = cast(
-                    "FileAdmissionEvidence", object.__new__(FileAdmissionEvidence)
+                    "FileAdmissionEvidence",
+                    object.__new__(FileAdmissionEvidence),
                 )
                 _ = TreeAdmissionEvidence(
                     1.0, 1.0, 1, 1, (file_evidence,), (), policy
@@ -2298,7 +2314,8 @@ def test_incomplete_native_admission_receipt_rejects_late_attribute_error_alias(
                 )
             elif route == "self-certifying-receipt":
                 evidence = cast(
-                    "TreeAdmissionEvidence", object.__new__(TreeAdmissionEvidence)
+                    "TreeAdmissionEvidence",
+                    object.__new__(TreeAdmissionEvidence),
                 )
                 _ = evidence.admitted
             else:
@@ -2369,10 +2386,14 @@ def test_native_anchor_error_ignores_late_imported_policy_alias(
                     1,
                     1,
                     structural_policy=(
-                        malformed if field == "structural_policy" else AnchorPolicy()
+                        malformed
+                        if field == "structural_policy"
+                        else AnchorPolicy()
                     ),
                     anchor_policy=(
-                        malformed if field == "anchor_policy" else AnchorPolicy()
+                        malformed
+                        if field == "anchor_policy"
+                        else AnchorPolicy()
                     ),
                 )
             else:
@@ -2384,7 +2405,8 @@ def test_native_anchor_error_ignores_late_imported_policy_alias(
                 }
                 slots[field] = malformed
                 policy = cast(
-                    "AdmissionPolicy", _fabricate_admission_slots(AdmissionPolicy, slots)
+                    "AdmissionPolicy",
+                    _fabricate_admission_slots(AdmissionPolicy, slots),
                 )
                 source = identity_tree({"source.c": b"original source"})
                 _ = evaluate_admission(source, source, policy)
@@ -2437,7 +2459,9 @@ def test_admission_preserves_native_records_after_public_class_alias(
     expected = evaluate_admission(source, source, policy)
     with monkeypatch.context() as patched:
         patched.setattr(admission_module, class_name, dict)
-        observed_tree = identity_tree({"source.c": b"unchanged source evidence"})
+        observed_tree = identity_tree({
+            "source.c": b"unchanged source evidence"
+        })
         observed = evaluate_admission(source, observed_tree, policy)
     assert type(observed_tree) is IdentityTree
     assert type(observed) is TreeAdmissionEvidence
@@ -2462,7 +2486,9 @@ def test_admission_rejects_foreign_receipts_after_public_class_alias(
     policy = AdmissionPolicy(0.0, 0.0, 1, 1)
     with monkeypatch.context() as patched:
         patched.setattr(
-            admission_module, class_name, object if invalid == "verdict" else dict
+            admission_module,
+            class_name,
+            object if invalid == "verdict" else dict,
         )
         with pytest.raises(AdmissionPolicyError):
             if invalid == "nested-file":
@@ -2505,10 +2531,14 @@ def test_admission_preserves_native_error_classes_after_public_alias(
     empty = identity_tree({})
     policy = AdmissionPolicy(1.0, 1.0, 1, 1)
     error_name = (
-        "AdmissionError" if route in {"empty", "denied"} else "AdmissionPolicyError"
+        "AdmissionError"
+        if route in {"empty", "denied"}
+        else "AdmissionPolicyError"
     )
     expected_error = (
-        AdmissionError if error_name == "AdmissionError" else AdmissionPolicyError
+        AdmissionError
+        if error_name == "AdmissionError"
+        else AdmissionPolicyError
     )
     with monkeypatch.context() as patched:
         patched.setattr(admission_module, error_name, alias)

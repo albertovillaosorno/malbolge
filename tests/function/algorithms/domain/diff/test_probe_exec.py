@@ -98,10 +98,10 @@ _POSIX_WAIT_NOHANG = cast("int", getattr(os, "WNOHANG", 1))
 _LINK_CREATE_CODE = (
     "import pathlib,sys;pathlib.Path(sys.argv[1]).symlink_to(sys.argv[2])"
 )
-_READ_BYTES_CODE = (
-    "import pathlib,sys;sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())"
+_READ_BYTES_CODE = "import pathlib,sys;sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())"
+_MUTATE_CODE = (
+    "import pathlib,sys;pathlib.Path(sys.argv[1]).write_text('after')"
 )
-_MUTATE_CODE = "import pathlib,sys;pathlib.Path(sys.argv[1]).write_text('after')"
 
 
 def _expect(condition: object, message: str) -> None:
@@ -156,7 +156,9 @@ def _context(source_root: Path, repository_root: Path) -> ProbeRunContext:
     )
 
 
-def _program(probe_id: str, code: str, *, digest_stdout: bool = True) -> ProbeProgram:
+def _program(
+    probe_id: str, code: str, *, digest_stdout: bool = True
+) -> ProbeProgram:
     return ProbeProgram(
         probe_id=probe_id,
         commands=(
@@ -207,7 +209,9 @@ def test_selected_commands_reject_late_enumerate_suppression(
 
     with monkeypatch.context() as patch:
         patch.setattr(builtins, "enumerate", suppress_commands)
-        with pytest.raises(ProbeExecutionError, match="native path hooks changed"):
+        with pytest.raises(
+            ProbeExecutionError, match="native path hooks changed"
+        ):
             _ = run_probe_program(program, context)
     assert calls == 0, "host enumerate controlled authenticated probe execution"
 
@@ -267,7 +271,9 @@ def test_structured_source_path_is_passed_without_shell(tmp_path: Path) -> None:
     expected.update((0).to_bytes(8, byteorder="big"))
     expected.update(len(b"payload").to_bytes(8, byteorder="big"))
     expected.update(b"payload")
-    _expect(transcript.digest == expected.digest(), "structured argv changed bytes")
+    _expect(
+        transcript.digest == expected.digest(), "structured argv changed bytes"
+    )
 
 
 def _standalone_fixture(tmp_path: Path) -> tuple[Path, tuple[str, ...]]:
@@ -322,7 +328,9 @@ def test_scratch_executable_can_be_produced_then_run(tmp_path: Path) -> None:
     _expect(transcript.digested_commands == 1, "scratch executable did not run")
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_repository_root_resolution_error_fails_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -357,7 +365,9 @@ def test_repository_root_resolution_error_fails_closed(
         _ = run_probe_program(program, _context(source, tmp_path))
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_rooted_argument_resolution_error_fails_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -389,7 +399,9 @@ def test_rooted_argument_resolution_error_fails_closed(
             ),
         ),
     )
-    with pytest.raises(ProbeExecutionError, match="probe path resolution failed"):
+    with pytest.raises(
+        ProbeExecutionError, match="probe path resolution failed"
+    ):
         _ = run_probe_program(program, _context(source, tmp_path))
 
 
@@ -415,7 +427,9 @@ def test_repository_alias_second_resolution_failure_is_typed(
                 raise failure_type(message)
         return original_resolve(path, strict=strict)
 
-    monkeypatch.setattr(probe_exec_module, "_NATIVE_PATH_RESOLVE", fail_second_resolve)
+    monkeypatch.setattr(
+        probe_exec_module, "_NATIVE_PATH_RESOLVE", fail_second_resolve
+    )
     program = ProbeProgram(
         "alias-resolution",
         (
@@ -453,7 +467,9 @@ def test_missing_tool_executable_fails_closed(tmp_path: Path) -> None:
         _ = run_probe_program(_program("missing-tool", "pass"), context)
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_tool_executable_status_error_fails_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -474,14 +490,14 @@ def test_tool_executable_status_error_fails_closed(
             raise failure_type(message)
         return original_stat(path, *args, **kwargs)
 
-    monkeypatch.setattr(
-        probe_exec_module, "_NATIVE_PATH_STAT", fail_stat
-    )
+    monkeypatch.setattr(probe_exec_module, "_NATIVE_PATH_STAT", fail_stat)
     with pytest.raises(ProbeExecutionError, match="status failed"):
         _ = run_probe_program(_program("blocked-tool", "pass"), context)
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_tool_resolution_error_fails_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -527,7 +543,9 @@ def test_exit_code_can_be_observed_instead_of_required(tmp_path: Path) -> None:
     expected.update(b"E")
     expected.update((0).to_bytes(8, byteorder="big"))
     expected.update((37).to_bytes(8, byteorder="big", signed=True))
-    _expect(transcript.digest == expected.digest(), "exit-code transcript changed")
+    _expect(
+        transcript.digest == expected.digest(), "exit-code transcript changed"
+    )
     _expect(transcript.digested_commands == 1, "exit code was not selected")
 
 
@@ -1085,7 +1103,9 @@ def _hostile_primary_probe_fault() -> RuntimeError:
         del self, note
         raise AssertionError("foreign probe primary note hook executed")
 
-    foreign = type("ForeignProbePrimary", (RuntimeError,), {"add_note": reject_note})
+    foreign = type(
+        "ForeignProbePrimary", (RuntimeError,), {"add_note": reject_note}
+    )
     return foreign("original probe operation failed")
 
 
@@ -1173,9 +1193,14 @@ def test_unowned_probe_pipe_close_keeps_foreign_primary(
     probe_exec_module._close_unowned_pipe(stream, None, primary)
     _expect(stream.closed, "unowned pipe was not closed")
     notes = cast("list[str]", getattr(primary, "__notes__", []))
-    _expect(len(notes) == 1 and "pipe close failed" in notes[0], "cleanup note missing")
+    _expect(
+        len(notes) == 1 and "pipe close failed" in notes[0],
+        "cleanup note missing",
+    )
     if cleanup_kind == "native":
-        _expect("native pipe close denied" in notes[0], "native note detail lost")
+        _expect(
+            "native pipe close denied" in notes[0], "native note detail lost"
+        )
 
 
 @pytest.mark.parametrize(
@@ -1256,12 +1281,18 @@ def test_probe_child_cleanup_keeps_foreign_primary(
 
     _expect(caught.value is primary, "child cleanup replaced original failure")
     notes = cast("list[str]", getattr(primary, "__notes__", []))
-    _expect(len(notes) == 1 and "child cleanup" in notes[0], "cleanup note missing")
+    _expect(
+        len(notes) == 1 and "child cleanup" in notes[0], "cleanup note missing"
+    )
     if cleanup_kind == "native":
-        _expect("native child cleanup denied" in notes[0], "native note detail lost")
+        _expect(
+            "native child cleanup denied" in notes[0], "native note detail lost"
+        )
 
 
-@pytest.mark.skipif(os.name != _POSIX_OS_NAME, reason="POSIX child group branch")
+@pytest.mark.skipif(
+    os.name != _POSIX_OS_NAME, reason="POSIX child group branch"
+)
 @pytest.mark.parametrize("site", ["reap", "group", "direct", "group-note"])
 @pytest.mark.parametrize("fault_kind", ["foreign", "hostile-args", "native"])
 def test_probe_child_stop_never_formats_foreign_host_faults(
@@ -1299,9 +1330,13 @@ def test_probe_child_stop_never_formats_foreign_host_faults(
             return 0
 
     with monkeypatch.context() as patch:
-        patch.setattr(probe_exec_module, "_signal_probe_group", lambda *_: group_error)
         patch.setattr(
-            probe_exec_module, "_kill_direct_probe_child", lambda *_: direct_error
+            probe_exec_module, "_signal_probe_group", lambda *_: group_error
+        )
+        patch.setattr(
+            probe_exec_module,
+            "_kill_direct_probe_child",
+            lambda *_: direct_error,
         )
         with pytest.raises(ProbeExecutionError) as caught:
             probe_exec_module._stop_child(cast("Popen[bytes]", FakeChild()))
@@ -1309,18 +1344,29 @@ def test_probe_child_stop_never_formats_foreign_host_faults(
     if site == "group-note":
         _expect(caught.value.__cause__ is direct_error, "direct failure lost")
         notes = cast("list[str]", getattr(caught.value, "__notes__", []))
-        _expect(len(notes) == 1 and "group cleanup" in notes[0], "group note lost")
+        _expect(
+            len(notes) == 1 and "group cleanup" in notes[0], "group note lost"
+        )
         if fault_kind == "native":
             _expect("native stop denied" in notes[0], "native group note lost")
     else:
         _expect(caught.value.__cause__ is fault, "host stop failure cause lost")
         if fault_kind == "native":
-            _expect("native stop denied" in str(caught.value), "native detail lost")
+            _expect(
+                "native stop denied" in str(caught.value), "native detail lost"
+            )
 
 
 @pytest.mark.parametrize(
     "failure_type",
-    [ValueError, RuntimeError, TypeError, AttributeError, IndexError, OverflowError],
+    [
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+        IndexError,
+        OverflowError,
+    ],
 )
 def test_probe_spawn_unexpected_host_fault_remains_typed(
     monkeypatch: pytest.MonkeyPatch,
@@ -1335,7 +1381,9 @@ def test_probe_spawn_unexpected_host_fault_remains_typed(
         raise primary
 
     monkeypatch.setattr(probe_exec_module, "_NATIVE_POPEN", fail_launch)
-    with pytest.raises(ProbeExecutionError, match="command launch failed") as caught:
+    with pytest.raises(
+        ProbeExecutionError, match="command launch failed"
+    ) as caught:
         _ = probe_exec_module._spawn_probe(["probe"], tmp_path)
     assert caught.value.__cause__ is primary
 
@@ -1355,7 +1403,9 @@ def test_probe_reap_unexpected_host_fault_remains_typed(
             del timeout
             raise primary
 
-    monkeypatch.setattr(probe_exec_module, "_signal_probe_group", lambda *_: None)
+    monkeypatch.setattr(
+        probe_exec_module, "_signal_probe_group", lambda *_: None
+    )
     monkeypatch.setattr(
         probe_exec_module, "_kill_direct_probe_child", lambda *_: None
     )
@@ -1383,7 +1433,9 @@ def test_probe_host_launch_and_worker_failures_reject_foreign_hooks(
 
     class HostileArgument:
         def __str__(self) -> str:
-            raise AssertionError("foreign probe host argument formatter executed")
+            raise AssertionError(
+                "foreign probe host argument formatter executed"
+            )
 
     foreign_type = type(
         "ForeignProbeHostError", (fault_class,), {"__str__": unsafe_format}
@@ -1413,9 +1465,13 @@ def test_probe_host_launch_and_worker_failures_reject_foreign_hooks(
         with pytest.raises(ProbeExecutionError, match=label) as caught:
             _ = call()
 
-    _expect(caught.value.__cause__ is fault, "foreign probe host cause was lost")
+    _expect(
+        caught.value.__cause__ is fault, "foreign probe host cause was lost"
+    )
     if fault_kind == "native":
-        _expect("native host fault" in str(caught.value), "native reason was lost")
+        _expect(
+            "native host fault" in str(caught.value), "native reason was lost"
+        )
 
 
 @pytest.mark.parametrize(
@@ -1433,7 +1489,9 @@ def test_unexpected_worker_setup_fault_is_typed(
         raise primary
 
     monkeypatch.setattr(probe_exec_module, "_start_capture", fail_setup)
-    with pytest.raises(ProbeExecutionError, match="worker startup failed") as caught:
+    with pytest.raises(
+        ProbeExecutionError, match="worker startup failed"
+    ) as caught:
         _ = probe_exec_module._start_capture_checked(
             cast("Popen[bytes]", object()),
             ProbeCommand(ToolExecutable(_PYTHON_TOOL)),
@@ -1449,7 +1507,9 @@ def test_capture_reader_forged_close_completion_rejects(
     """A reader cannot declare a complete transcript after forged close."""
     stream = _ForgedCloseStream(receipt)
     capture = probe_exec_module._PipeCapture(limit=32)
-    monkeypatch.setattr(probe_exec_module, "_capture_fragment", lambda *_: False)
+    monkeypatch.setattr(
+        probe_exec_module, "_capture_fragment", lambda *_: False
+    )
     probe_exec_module._drain_pipe(stream, capture)
     assert stream.closed and capture.finished
     assert isinstance(capture.error, ValueError)
@@ -1694,7 +1754,9 @@ def test_full_duplex_stdin_and_stdout_preserves_transcript(
     expected.update((0).to_bytes(8, byteorder="big"))
     expected.update(len(expected_data).to_bytes(8, byteorder="big"))
     expected.update(expected_data)
-    _expect(transcript.digest == expected.digest(), "stdin/stdout transcript drift")
+    _expect(
+        transcript.digest == expected.digest(), "stdin/stdout transcript drift"
+    )
 
 
 def test_source_mutation_is_isolated_from_user_source(tmp_path: Path) -> None:
@@ -1734,10 +1796,14 @@ def test_source_mirror_checked_after_each_command(
     source.mkdir()
     target = source / "input.txt"
     _ = target.write_text(_ORIGINAL_TEXT, encoding="utf-8")
-    mutation = "import pathlib,sys;pathlib.Path(sys.argv[1]).write_text('during');"
+    mutation = (
+        "import pathlib,sys;pathlib.Path(sys.argv[1]).write_text('during');"
+    )
     if mutator_fails:
         mutation += "raise SystemExit(7)"
-    restore = "import pathlib,sys;pathlib.Path(sys.argv[1]).write_text(sys.argv[2])"
+    restore = (
+        "import pathlib,sys;pathlib.Path(sys.argv[1]).write_text(sys.argv[2])"
+    )
     program = ProbeProgram(
         "transient-source-mutation",
         (
@@ -1794,7 +1860,9 @@ def test_repository_rooted_argument_cannot_modify_original_source(
         except OSError, NotImplementedError:
             pytest.skip("directory symlinks unavailable")
         relative = "alias/input.txt"
-    context = replace(_context(source, tmp_path), enforce_source_immutable=False)
+    context = replace(
+        _context(source, tmp_path), enforce_source_immutable=False
+    )
     program = ProbeProgram(
         "repository-source-alias",
         (
@@ -1831,7 +1899,7 @@ def test_repository_alias_rejects_forged_native_resolution(
             source if via_directory else leaf,
             target_is_directory=via_directory,
         )
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("symlinks unavailable")
     relative = "alias/input.txt" if via_directory else "alias"
     aliased_leaf = alias / "input.txt" if via_directory else alias
@@ -1879,7 +1947,9 @@ def test_repository_hardlink_to_original_source_is_rejected(
         os.link(target, hardlink)
     except OSError, NotImplementedError:
         pytest.skip("hard links are unavailable")
-    context = replace(_context(source, tmp_path), enforce_source_immutable=False)
+    context = replace(
+        _context(source, tmp_path), enforce_source_immutable=False
+    )
     command = (
         ProbeCommand(
             executable=RootedExecutable(ProbeRoot.REPOSITORY, hardlink.name),
@@ -1922,9 +1992,7 @@ def test_repository_path_status_failure_is_typed(
             raise failure_type(message)
         return original_stat(path, *args, **kwargs)
 
-    monkeypatch.setattr(
-        probe_exec_module, "_NATIVE_PATH_STAT", fail_stat
-    )
+    monkeypatch.setattr(probe_exec_module, "_NATIVE_PATH_STAT", fail_stat)
     program = ProbeProgram(
         "repository-inode-failure",
         (
@@ -1938,7 +2006,9 @@ def test_repository_path_status_failure_is_typed(
             ),
         ),
     )
-    with pytest.raises(ProbeExecutionError, match="repository path status failed"):
+    with pytest.raises(
+        ProbeExecutionError, match="repository path status failed"
+    ):
         _ = run_probe_program(program, _context(source, tmp_path))
 
 
@@ -1966,9 +2036,7 @@ def test_source_inode_status_failure_is_typed(
             raise failure_type(message)
         return original_stat(path, *args, **kwargs)
 
-    monkeypatch.setattr(
-        probe_exec_module, "_NATIVE_PATH_STAT", fail_stat
-    )
+    monkeypatch.setattr(probe_exec_module, "_NATIVE_PATH_STAT", fail_stat)
     program = ProbeProgram(
         "source-inode-failure",
         (
@@ -2030,7 +2098,9 @@ def test_repository_rooted_executable_cannot_alias_original_source(
         "repository-source-tool",
         (
             ProbeCommand(
-                executable=RootedExecutable(ProbeRoot.REPOSITORY, "source/tool.bin"),
+                executable=RootedExecutable(
+                    ProbeRoot.REPOSITORY, "source/tool.bin"
+                ),
             ),
         ),
     )
@@ -2054,7 +2124,9 @@ def test_source_symlink_fails_before_mirror_even_without_immutability(
     except OSError, NotImplementedError:
         pytest.skip("directory symlinks unavailable")
 
-    context = replace(_context(source, tmp_path), enforce_source_immutable=False)
+    context = replace(
+        _context(source, tmp_path), enforce_source_immutable=False
+    )
     program = ProbeProgram(
         "linked-input",
         (
@@ -2158,7 +2230,9 @@ def test_probe_rejects_temporary_parent_inside_source_before_copy(
         except OSError, NotImplementedError:
             pytest.skip("temporary-parent symlink creation unavailable")
     before = sorted(path.relative_to(source) for path in source.rglob("*"))
-    context = replace(_context(source, tmp_path), enforce_source_immutable=False)
+    context = replace(
+        _context(source, tmp_path), enforce_source_immutable=False
+    )
 
     def reject_copy(*_args: object, **_kwargs: object) -> Path:
         message = "source-rooted temporary directory reached recursive copy"
@@ -2174,7 +2248,8 @@ def test_probe_rejects_temporary_parent_inside_source_before_copy(
 
     _expect(input_file.read_bytes() == _ADMITTED_INPUT, "input changed")
     _expect(
-        sorted(path.relative_to(source) for path in source.rglob("*")) == before,
+        sorted(path.relative_to(source) for path in source.rglob("*"))
+        == before,
         "unsafe probe scratch root was created inside the source",
     )
 
@@ -2209,7 +2284,9 @@ def test_probe_temporary_parent_resolution_errors_are_typed(
         ):
             _ = run_probe_program(
                 _program("failed-tempdir", "print('unreachable')"),
-                replace(_context(source, tmp_path), enforce_source_immutable=False),
+                replace(
+                    _context(source, tmp_path), enforce_source_immutable=False
+                ),
             )
 
     _expect(input_file.read_bytes() == _ADMITTED_INPUT, "source changed")
@@ -2281,14 +2358,18 @@ def test_mirror_snapshot_catches_copy_time_source_drift(
     def mutate_mirror_after_copy(
         source_root: Path, destination_root: Path, *, symlinks: bool = False
     ) -> Path:
-        copied = actual_copytree(source_root, destination_root, symlinks=symlinks)
+        copied = actual_copytree(
+            source_root, destination_root, symlinks=symlinks
+        )
         _ = (copied / "input.txt").write_bytes(b"injected")
         return copied
 
     monkeypatch.setattr(
         probe_exec_module, "_NATIVE_COPYTREE", mutate_mirror_after_copy
     )
-    context = replace(_context(source, tmp_path), enforce_source_immutable=False)
+    context = replace(
+        _context(source, tmp_path), enforce_source_immutable=False
+    )
     program = ProbeProgram(
         "copy-time-drift",
         (
@@ -2308,7 +2389,9 @@ def test_mirror_snapshot_catches_copy_time_source_drift(
     _expect(input_file.read_bytes() == _ADMITTED_INPUT, "source was modified")
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_probe_mirror_copy_errors_are_typed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2326,7 +2409,9 @@ def test_probe_mirror_copy_errors_are_typed(
         raise failure_type(message)
 
     monkeypatch.setattr(probe_exec_module, "_NATIVE_COPYTREE", denied_copy)
-    with pytest.raises(ProbeExecutionError, match="source mirror creation failed"):
+    with pytest.raises(
+        ProbeExecutionError, match="source mirror creation failed"
+    ):
         _ = run_probe_program(
             _program("mirror-failure", "print('unreachable')"),
             _context(source, tmp_path),
@@ -2375,7 +2460,9 @@ def test_missing_source_rejected_before_copy_without_immutability(
 ) -> None:
     """Optional post-run immutability does not disable source admission."""
     missing = tmp_path / "missing"
-    context = replace(_context(missing, tmp_path), enforce_source_immutable=False)
+    context = replace(
+        _context(missing, tmp_path), enforce_source_immutable=False
+    )
     with pytest.raises(ProbeExecutionError, match="source snapshot rejected"):
         _ = run_probe_program(_program("missing", "pass"), context)
 
@@ -2835,14 +2922,14 @@ def test_probe_executable_rejects_foreign_status_receipt(
     native = original_stat(tool)
     foreign = SimpleNamespace(st_mode=native.st_mode)
 
-    def forged_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+    def forged_stat(
+        path: Path, *, follow_symlinks: bool = True
+    ) -> os.stat_result:
         if path == tool:
             return cast("os.stat_result", cast("object", foreign))
         return original_stat(path, follow_symlinks=follow_symlinks)
 
-    monkeypatch.setattr(
-        probe_exec_module, "_NATIVE_PATH_STAT", forged_stat
-    )
+    monkeypatch.setattr(probe_exec_module, "_NATIVE_PATH_STAT", forged_stat)
     require_executable = cast(
         "Callable[[Path], None]",
         vars(probe_exec_module)["_require_executable"],
@@ -2872,16 +2959,16 @@ def test_probe_inode_status_rejects_forged_foreign_receipts(
     )
     consumed = False
 
-    def fake_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+    def fake_stat(
+        path: Path, *, follow_symlinks: bool = True
+    ) -> os.stat_result:
         nonlocal consumed
         if path == target:
             consumed = True
             return cast("os.stat_result", cast("object", forged))
         return original_stat(path, follow_symlinks=follow_symlinks)
 
-    monkeypatch.setattr(
-        probe_exec_module, "_NATIVE_PATH_STAT", fake_stat
-    )
+    monkeypatch.setattr(probe_exec_module, "_NATIVE_PATH_STAT", fake_stat)
     if role == "source":
         source_inodes = cast(
             "Callable[[Path], frozenset[tuple[int, int]]]",
@@ -2894,7 +2981,9 @@ def test_probe_inode_status_rejects_forged_foreign_receipts(
             vars(probe_exec_module)["_repository_inode_status"],
         )
         verify = lambda: repository_status(repository_path)
-    with pytest.raises(ProbeExecutionError, match="native.*inode|inode.*native"):
+    with pytest.raises(
+        ProbeExecutionError, match="native.*inode|inode.*native"
+    ):
         _ = verify()
     _expect(consumed, "forged inode status was not tested")
 
@@ -3001,7 +3090,9 @@ def test_probe_host_boundaries_reject_foreign_formatters(
         else:
             require_disjoint = cast(
                 "Callable[[PathArgument, ProbeRunContext, Path], None]",
-                vars(probe_exec_module)["_require_repository_argument_disjoint"],
+                vars(probe_exec_module)[
+                    "_require_repository_argument_disjoint"
+                ],
             )
             invoke = lambda: require_disjoint(
                 PathArgument(ProbeRoot.REPOSITORY, external.name),
@@ -3010,7 +3101,9 @@ def test_probe_host_boundaries_reject_foreign_formatters(
             )
     elif operation == "temporary":
 
-        def fail_temp(*, prefix: str, dir: Path) -> tempfile.TemporaryDirectory[str]:
+        def fail_temp(
+            *, prefix: str, dir: Path
+        ) -> tempfile.TemporaryDirectory[str]:
             _ = prefix, dir
             raise failure
 
@@ -3038,14 +3131,14 @@ def test_probe_host_boundaries_reject_foreign_formatters(
         original_stat = Path.stat
         target = source_leaf if operation == "source_inode" else external
 
-        def fail_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        def fail_stat(
+            path: Path, *, follow_symlinks: bool = True
+        ) -> os.stat_result:
             if path == target:
                 raise failure
             return original_stat(path, follow_symlinks=follow_symlinks)
 
-        monkeypatch.setattr(
-        probe_exec_module, "_NATIVE_PATH_STAT", fail_stat
-    )
+        monkeypatch.setattr(probe_exec_module, "_NATIVE_PATH_STAT", fail_stat)
         if operation == "source_inode":
             source_inodes = cast(
                 "Callable[[Path], frozenset[tuple[int, int]]]",
@@ -3104,14 +3197,14 @@ def test_probe_executable_status_error_does_not_format_foreign_exception(
 
     failure = HostileStatusError("untrusted filesystem fault")
 
-    def fail_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+    def fail_stat(
+        path: Path, *, follow_symlinks: bool = True
+    ) -> os.stat_result:
         if path == tool:
             raise failure
         return original_stat(path, follow_symlinks=follow_symlinks)
 
-    monkeypatch.setattr(
-        probe_exec_module, "_NATIVE_PATH_STAT", fail_stat
-    )
+    monkeypatch.setattr(probe_exec_module, "_NATIVE_PATH_STAT", fail_stat)
     require_executable = cast(
         "Callable[[Path], None]",
         vars(probe_exec_module)["_require_executable"],
@@ -3323,7 +3416,7 @@ def test_probe_rejects_late_host_realpath_replacement(
             source if case == "repository-source-alias" else outside,
             target_is_directory=True,
         )
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks unavailable")
     context = _context(source, repository)
     original_realpath = os.path.realpath
@@ -3335,7 +3428,9 @@ def test_probe_rejects_late_host_realpath_replacement(
         "repository-source-alias": alias / "private.txt",
     }[case]
 
-    def forged_realpath(path: str | os.PathLike[str], *, strict: bool = False) -> str:
+    def forged_realpath(
+        path: str | os.PathLike[str], *, strict: bool = False
+    ) -> str:
         nonlocal forged_calls
         if os.fspath(path) == os.fspath(targeted):
             forged_calls += 1
@@ -3348,12 +3443,14 @@ def test_probe_rejects_late_host_realpath_replacement(
 
     if case == "root":
         require_root = cast(
-            "Callable[[Path, str], Path]", vars(probe_exec_module)["_resolved_root"]
+            "Callable[[Path, str], Path]",
+            vars(probe_exec_module)["_resolved_root"],
         )
         invoke: Callable[[], object] = lambda: require_root(source, "source")
     elif case == "tool":
         require_tool = cast(
-            "Callable[[Path], Path]", vars(probe_exec_module)["_resolved_tool_path"]
+            "Callable[[Path], Path]",
+            vars(probe_exec_module)["_resolved_tool_path"],
         )
         invoke = lambda: require_tool(targeted)
     elif case == "rooted-escape":
@@ -3379,7 +3476,9 @@ def test_probe_rejects_late_host_realpath_replacement(
 
     with monkeypatch.context() as patch:
         patch.setattr(os.path, "realpath", forged_realpath)
-        with pytest.raises(ProbeExecutionError, match="native host resolver changed"):
+        with pytest.raises(
+            ProbeExecutionError, match="native host resolver changed"
+        ):
             _ = invoke()
     assert forged_calls == 0, "late host realpath callback was consulted"
 
@@ -3402,11 +3501,16 @@ def test_probe_rejects_host_resolver_mutation_during_native_resolution(
         return resolved
 
     with monkeypatch.context() as patch:
-        patch.setattr(probe_exec_module, "_NATIVE_PATH_RESOLVE", replace_host_resolver)
-        require_root = cast(
-            "Callable[[Path, str], Path]", vars(probe_exec_module)["_resolved_root"]
+        patch.setattr(
+            probe_exec_module, "_NATIVE_PATH_RESOLVE", replace_host_resolver
         )
-        with pytest.raises(ProbeExecutionError, match="native host resolver changed"):
+        require_root = cast(
+            "Callable[[Path, str], Path]",
+            vars(probe_exec_module)["_resolved_root"],
+        )
+        with pytest.raises(
+            ProbeExecutionError, match="native host resolver changed"
+        ):
             _ = require_root(source, "source")
     assert changed, "native resolution hook was not exercised"
     assert os.path.realpath is native_realpath
@@ -3418,7 +3522,7 @@ def _probe_host_alias(tmp_path: Path) -> tuple[Path, Path]:
     alias = tmp_path / "alias"
     try:
         alias.symlink_to(outside, target_is_directory=True)
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks unavailable")
     return alias, outside
 
@@ -3782,7 +3886,9 @@ def test_probe_context_rejects_native_constructor_before_allocation(
     native_init = PurePath.__init__
     calls = 0
 
-    def forged_new(path_type: type[Path], *args: object, **kwargs: object) -> Path:
+    def forged_new(
+        path_type: type[Path], *args: object, **kwargs: object
+    ) -> Path:
         nonlocal calls
         _ = (path_type, args, kwargs)
         calls += 1
@@ -3795,16 +3901,21 @@ def test_probe_context_rejects_native_constructor_before_allocation(
         native_init(path, source)
 
     target = (
-        Path if owner == "base" and method == "__new__"
-        else PurePath if owner == "base"
+        Path
+        if owner == "base" and method == "__new__"
+        else PurePath
+        if owner == "base"
         else type(source)
     )
     with monkeypatch.context() as patch:
         patch.setattr(
-            target, method,
+            target,
+            method,
             forged_new if method == "__new__" else forged_init,
         )
-        with pytest.raises(ProbeProgramError, match="native path hooks changed"):
+        with pytest.raises(
+            ProbeProgramError, match="native path hooks changed"
+        ):
             _ = ProbeRunContext(source, tmp_path, ())
     assert calls == 0, "context admission invoked a changed Path constructor"
 
@@ -3843,7 +3954,8 @@ def test_probe_rejects_late_platform_path_resolution_hooks(
 
     with monkeypatch.context() as patch:
         patch.setattr(
-            type(source), method,
+            type(source),
+            method,
             forged_str if method == "__str__" else forged_segments,
         )
         resolve = cast(
@@ -3877,7 +3989,7 @@ def test_probe_rooted_containment_rejects_late_path_hooks(
     _ = (outside / "private.txt").write_bytes(b"outside")
     try:
         (source / "alias").symlink_to(outside, target_is_directory=True)
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks unavailable")
     context = _context(source, repository)
     original_parents = PurePath.parents
@@ -3906,7 +4018,9 @@ def test_probe_rooted_containment_rejects_late_path_hooks(
             "Callable[[PathArgument, ProbeRunContext, Path], Path]",
             vars(probe_exec_module)["_rooted_path"],
         )
-        with pytest.raises(ProbeExecutionError, match="native path hooks changed"):
+        with pytest.raises(
+            ProbeExecutionError, match="native path hooks changed"
+        ):
             _ = rooted_path(
                 PathArgument(ProbeRoot.SOURCE, "alias/private.txt"),
                 context,
@@ -3937,7 +4051,7 @@ def test_probe_rooted_containment_rejects_late_path_factories(
     repository.mkdir()
     try:
         (source / "alias").symlink_to(outside, target_is_directory=True)
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks unavailable")
     context = _context(source, repository)
     calls = 0
@@ -3988,7 +4102,7 @@ def test_probe_rooted_containment_rejects_late_relative_to_globals(
     repository.mkdir()
     try:
         (source / "alias").symlink_to(outside, target_is_directory=True)
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks unavailable")
     context = _context(source, repository)
     calls = 0
@@ -4048,7 +4162,7 @@ def test_probe_rooted_containment_rejects_late_parent_sequence_hooks(
     _ = (outside / "private.txt").write_bytes(b"outside")
     try:
         (source / "alias").symlink_to(outside, target_is_directory=True)
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks unavailable")
     context = _context(source, repository)
     calls = 0
@@ -4089,7 +4203,9 @@ def test_probe_rooted_containment_rejects_late_parent_sequence_hooks(
             "Callable[[PathArgument, ProbeRunContext, Path], Path]",
             vars(probe_exec_module)["_rooted_path"],
         )
-        with pytest.raises(ProbeExecutionError, match="native path hooks changed"):
+        with pytest.raises(
+            ProbeExecutionError, match="native path hooks changed"
+        ):
             _ = rooted_path(
                 PathArgument(ProbeRoot.SOURCE, "alias/private.txt"),
                 context,
@@ -4140,7 +4256,9 @@ def test_probe_containment_rechecks_native_hooks_after_comparison(
                 vars(probe_exec_module)["_native_path_inside"],
             )
             invoke = lambda: native_inside(source / "allowed.txt", source)
-        with pytest.raises(ProbeExecutionError, match="native path hooks changed"):
+        with pytest.raises(
+            ProbeExecutionError, match="native path hooks changed"
+        ):
             _ = invoke()
     assert changed, "native containment comparison was not exercised"
 
@@ -4214,7 +4332,8 @@ def test_probe_executable_status_rejects_late_path_cache_spoof(
         else:
             patch.setattr(PurePath, "_str", property(forged_cached))
         require_executable = cast(
-            "Callable[[Path], None]", vars(probe_exec_module)["_require_executable"]
+            "Callable[[Path], None]",
+            vars(probe_exec_module)["_require_executable"],
         )
         with pytest.raises(ProbeExecutionError, match="path hooks changed"):
             require_executable(missing)
@@ -4242,18 +4361,22 @@ def test_probe_execution_rejects_late_path_str_redirection(
 
     if operation == "resolve-tool":
         require_path = cast(
-            "Callable[[Path], Path]", vars(probe_exec_module)["_resolved_tool_path"]
+            "Callable[[Path], Path]",
+            vars(probe_exec_module)["_resolved_tool_path"],
         )
         invoke: Callable[[], object] = lambda: require_path(tool)
     else:
         require_status = cast(
-            "Callable[[Path], None]", vars(probe_exec_module)["_require_executable"]
+            "Callable[[Path], None]",
+            vars(probe_exec_module)["_require_executable"],
         )
         invoke = lambda: require_status(tool)
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "__str__", forged_str)
-        with pytest.raises(ProbeExecutionError, match="native path hooks changed"):
+        with pytest.raises(
+            ProbeExecutionError, match="native path hooks changed"
+        ):
             _ = invoke()
     assert calls == 0, "late host path-string callback was consulted"
 
@@ -4279,18 +4402,22 @@ def test_probe_rejects_late_path_with_segments_redirect(
 
     if role == "root":
         require_root = cast(
-            "Callable[[Path, str], Path]", vars(probe_exec_module)["_resolved_root"]
+            "Callable[[Path, str], Path]",
+            vars(probe_exec_module)["_resolved_root"],
         )
         invoke: Callable[[], object] = lambda: require_root(selected, "source")
     else:
         require_tool = cast(
-            "Callable[[Path], Path]", vars(probe_exec_module)["_resolved_tool_path"]
+            "Callable[[Path], Path]",
+            vars(probe_exec_module)["_resolved_tool_path"],
         )
         invoke = lambda: require_tool(selected)
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "with_segments", forged_segments)
-        with pytest.raises(ProbeExecutionError, match="native path hooks changed"):
+        with pytest.raises(
+            ProbeExecutionError, match="native path hooks changed"
+        ):
             _ = invoke()
     assert called == 0, "late path-constructor hook was consulted"
 
@@ -4553,7 +4680,8 @@ def test_native_filesystem_encoding_captures_platform_errors() -> None:
 
 
 @pytest.mark.parametrize(
-    "record", ["path", "tool", "rooted", "command", "program", "context", "transcript"]
+    "record",
+    ["path", "tool", "rooted", "command", "program", "context", "transcript"],
 )
 def test_probe_record_constructor_rejects_late_validator_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: str
@@ -4570,15 +4698,18 @@ def test_probe_record_constructor_rejects_late_validator_override(
         "context": _context(tmp_path / "source", tmp_path),
         "transcript": ProbeTranscript("probe", bytes(32), 1),
     }[record]
-    invalid = cast("dict[str, object]", {
-        "path": {"relative_path": "../unsafe"},
-        "tool": {"tool_id": ""},
-        "rooted": {"root": object()},
-        "command": {"timeout_ms": 0},
-        "program": {"commands": ()},
-        "context": {"enforce_source_immutable": 1},
-        "transcript": {"digest": b"short"},
-    }[record])
+    invalid = cast(
+        "dict[str, object]",
+        {
+            "path": {"relative_path": "../unsafe"},
+            "tool": {"tool_id": ""},
+            "rooted": {"root": object()},
+            "command": {"timeout_ms": 0},
+            "program": {"commands": ()},
+            "context": {"enforce_source_immutable": 1},
+            "transcript": {"digest": b"short"},
+        }[record],
+    )
     calls = 0
 
     def skip_validation(_value: object) -> None:
@@ -4593,7 +4724,8 @@ def test_probe_record_constructor_rejects_late_validator_override(
 
 
 @pytest.mark.parametrize(
-    "record", ["path", "tool", "rooted", "command", "program", "context", "transcript"]
+    "record",
+    ["path", "tool", "rooted", "command", "program", "context", "transcript"],
 )
 def test_probe_record_constructor_preserves_valid_after_validator_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: str
@@ -4833,7 +4965,9 @@ def test_probe_execution_ignores_late_metadata_getters(
     program = ProbeProgram("identity", (command,))
     context = _context(source, tmp_path)
     baseline = run_probe_program(program, context)
-    target = {"command": command, "program": program, "context": context}[record]
+    target = {"command": command, "program": program, "context": context}[
+        record
+    ]
     calls = 0
 
     def spoof(_record: object) -> object:
@@ -4887,15 +5021,20 @@ def test_probe_runtime_ignores_late_executable_and_path_getters(
     program = ProbeProgram("identity", (command,))
     context = _context(source, tmp_path)
     baseline = run_probe_program(program, context)
-    target = {"command": command, "tool": tool, "path": path, "context": context}[
-        record
-    ]
+    target = {
+        "command": command,
+        "tool": tool,
+        "path": path,
+        "context": context,
+    }[record]
     calls = 0
 
     def forbidden_getter(_record: object) -> object:
         nonlocal calls
         calls += 1
-        raise AssertionError("late probe getter changed admitted runtime evidence")
+        raise AssertionError(
+            "late probe getter changed admitted runtime evidence"
+        )
 
     with monkeypatch.context() as patched:
         patched.setattr(type(target), field, property(forbidden_getter))
@@ -4957,7 +5096,14 @@ def test_probe_command_result_ignores_late_class_field_hooks(
     [
         *(
             ("capture", name)
-            for name in ("limit", "fragments", "size", "exceeded", "error", "finished")
+            for name in (
+                "limit",
+                "fragments",
+                "size",
+                "exceeded",
+                "error",
+                "finished",
+            )
         ),
         *(
             ("running", name)
@@ -5012,14 +5158,18 @@ def test_probe_transient_runtime_ignores_late_class_field_hooks(
         nonlocal calls
         if hook == "getter":
             calls += 1
-            raise AssertionError("late transient getter controlled probe runtime")
+            raise AssertionError(
+                "late transient getter controlled probe runtime"
+            )
         return cast("object", slot.__get__(obj, owner))
 
     def forged_setter(obj: object, value: object) -> None:
         nonlocal calls
         if hook == "setter":
             calls += 1
-            raise AssertionError("late transient setter controlled probe runtime")
+            raise AssertionError(
+                "late transient setter controlled probe runtime"
+            )
         slot.__set__(obj, value)
 
     with monkeypatch.context() as patched:
@@ -5033,9 +5183,13 @@ def test_probe_capture_quota_ignores_late_limit_getter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A forged quota getter must not retain bytes above the original limit."""
-    capture_type = cast("Callable[[int], object]", vars(probe_exec_module)["_PipeCapture"])
+    capture_type = cast(
+        "Callable[[int], object]", vars(probe_exec_module)["_PipeCapture"]
+    )
     capture = capture_type(2)
-    original_limit = cast("MemberDescriptorType", type(capture).__dict__["limit"])
+    original_limit = cast(
+        "MemberDescriptorType", type(capture).__dict__["limit"]
+    )
     fragment = cast(
         "Callable[[IO[bytes], object], bool]",
         vars(probe_exec_module)["_capture_fragment"],
@@ -5103,7 +5257,9 @@ def test_probe_execution_ignores_late_receipt_constructors(
     context = _context(source, tmp_path)
     expected = run_probe_program(program, context)
     owner = cast("type[object]", vars(probe_exec_module)[record])
-    original = cast("Callable[..., object]", getattr(probe_exec_module, callback))
+    original = cast(
+        "Callable[..., object]", getattr(probe_exec_module, callback)
+    )
     calls = 0
     installed = False
 
@@ -5165,7 +5321,10 @@ def test_probe_completed_process_cannot_rewrite_captured_observations(
     source.mkdir()
     command = ProbeCommand(
         ToolExecutable(_PYTHON_TOOL),
-        arguments=("-c", "import sys; print('trusted'); sys.stderr.write('stderr')"),
+        arguments=(
+            "-c",
+            "import sys; print('trusted'); sys.stderr.write('stderr')",
+        ),
         digest_stdout=True,
         digest_exit_code=True,
     )
@@ -5173,7 +5332,8 @@ def test_probe_completed_process_cannot_rewrite_captured_observations(
     context = _context(source, tmp_path)
     baseline = run_probe_program(program, context)
     original_wait = cast(
-        "Callable[..., None]", vars(probe_exec_module)["_wait_for_bounded_pipes"]
+        "Callable[..., None]",
+        vars(probe_exec_module)["_wait_for_bounded_pipes"],
     )
     owner = subprocess.CompletedProcess
     installed = False
@@ -5215,7 +5375,9 @@ def test_probe_completed_process_cannot_rewrite_captured_observations(
                     )
                 installed = True
 
-        patched.setattr(probe_exec_module, "_wait_for_bounded_pipes", after_capture)
+        patched.setattr(
+            probe_exec_module, "_wait_for_bounded_pipes", after_capture
+        )
         observed = run_probe_program(program, context)
         assert observed == baseline
     assert installed and calls == 0
@@ -5232,7 +5394,10 @@ def test_probe_captured_process_ignores_late_field_getters(
     source.mkdir()
     command = ProbeCommand(
         ToolExecutable(_PYTHON_TOOL),
-        arguments=("-c", "import sys; print('trusted'); sys.stderr.write('error')"),
+        arguments=(
+            "-c",
+            "import sys; print('trusted'); sys.stderr.write('error')",
+        ),
         digest_stdout=True,
         digest_exit_code=True,
     )
@@ -5240,7 +5405,9 @@ def test_probe_captured_process_ignores_late_field_getters(
     context = _context(source, tmp_path)
     baseline = run_probe_program(program, context)
     owner = cast("type[object]", vars(probe_exec_module)["_CapturedProcess"])
-    original = cast("Callable[..., object]", vars(probe_exec_module)["_launch_command"])
+    original = cast(
+        "Callable[..., object]", vars(probe_exec_module)["_launch_command"]
+    )
     calls = 0
 
     def forbidden_getter(_receipt: object) -> object:
@@ -5255,7 +5422,9 @@ def test_probe_captured_process_ignores_late_field_getters(
             patched.setattr(owner, field, property(forbidden_getter))
             return result
 
-        patched.setattr(probe_exec_module, "_launch_command", install_after_launch)
+        patched.setattr(
+            probe_exec_module, "_launch_command", install_after_launch
+        )
         observed = run_probe_program(program, context)
         assert observed == baseline
     assert calls == 0
@@ -5305,7 +5474,11 @@ def test_probe_batch_revalidates_native_nested_metadata_before_work(
     context = _context(source, tmp_path)
     command = ProbeCommand(
         ToolExecutable(_PYTHON_TOOL),
-        arguments=("-c", "print('trusted')", PathArgument(ProbeRoot.SOURCE, "input")),
+        arguments=(
+            "-c",
+            "print('trusted')",
+            PathArgument(ProbeRoot.SOURCE, "input"),
+        ),
         digest_stdout=True,
     )
     program = ProbeProgram("native-identity", (command,))
@@ -5328,19 +5501,26 @@ def test_probe_batch_revalidates_native_nested_metadata_before_work(
         elif forgery == "tool":
             tool = cast(
                 "ToolExecutable",
-                _forged_native_probe_record(command.executable, {field: invalid}),
+                _forged_native_probe_record(
+                    command.executable, {field: invalid}
+                ),
             )
             command = replace(command, executable=tool)
         elif forgery == "rooted":
             rooted = RootedExecutable(ProbeRoot.SCRATCH, "run")
             forged = _forged_native_probe_record(rooted, {field: invalid})
-            command = replace(command, executable=cast("RootedExecutable", forged))
+            command = replace(
+                command, executable=cast("RootedExecutable", forged)
+            )
         else:
             path = cast("PathArgument", command.arguments[-1])
             forged = _forged_native_probe_record(path, {field: invalid})
             command = replace(
                 command,
-                arguments=(*command.arguments[:-1], cast("PathArgument", forged)),
+                arguments=(
+                    *command.arguments[:-1],
+                    cast("PathArgument", forged),
+                ),
             )
         program = cast(
             "ProbeProgram",
@@ -5350,21 +5530,25 @@ def test_probe_batch_revalidates_native_nested_metadata_before_work(
     def forbidden(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("invalid probe metadata entered host preflight")
 
-    monkeypatch.setattr(probe_exec_module, "_require_repository_paths_disjoint", forbidden)
+    monkeypatch.setattr(
+        probe_exec_module, "_require_repository_paths_disjoint", forbidden
+    )
     with pytest.raises(ProbeProgramError):
         _ = run_probe_program(program, context)
 
 
 @pytest.mark.parametrize("missing", ["commands", "probe_id"])
 def test_probe_batch_rejects_missing_native_program_slots(
-    tmp_path: Path, missing: str,
+    tmp_path: Path,
+    missing: str,
 ) -> None:
     """Absent native program storage produces a typed error before execution."""
     original = _program("identity", "print('ok')")
     forged = _forged_native_probe_record(original, missing=(missing,))
     with pytest.raises(ProbeProgramError):
         _ = run_probe_program(
-            cast("ProbeProgram", forged), _context(tmp_path / "source", tmp_path)
+            cast("ProbeProgram", forged),
+            _context(tmp_path / "source", tmp_path),
         )
 
 
@@ -5627,9 +5811,13 @@ def test_probe_unicode_encoding_failure_stays_typed_after_alias(
         patched.setattr(builtins, "UnicodeEncodeError", LookupError)
         try:
             if boundary == "identifier":
-                probe_exec_module._require_portable_utf8_text("\ud800", "probe ID")
+                probe_exec_module._require_portable_utf8_text(
+                    "\ud800", "probe ID"
+                )
             else:
-                probe_exec_module._require_fs_encodable("\ud800", "probe argument")
+                probe_exec_module._require_fs_encodable(
+                    "\ud800", "probe argument"
+                )
         except ProbeProgramError as error:
             caught = error
         finally:
@@ -5677,7 +5865,9 @@ def test_probe_native_exact_error_detail_survives_late_alias(
         assert detail(failure) == "native probe detail"
 
 
-@pytest.mark.parametrize("route", ["snapshot", "status", "native-status", "detail"])
+@pytest.mark.parametrize(
+    "route", ["snapshot", "status", "native-status", "detail"]
+)
 def test_probe_native_execution_error_survives_late_module_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
@@ -5697,9 +5887,13 @@ def test_probe_native_execution_error_survives_late_module_alias(
         if route == "snapshot":
             patched.setattr(probe_exec_module, "snapshot_tree", failed_snapshot)
         elif route == "status":
-            patched.setattr(probe_exec_module, "_NATIVE_PATH_STAT", failed_status)
+            patched.setattr(
+                probe_exec_module, "_NATIVE_PATH_STAT", failed_status
+            )
         elif route == "native-status":
-            patched.setattr(probe_exec_module, "_NATIVE_PATH_STAT", failed_host_status)
+            patched.setattr(
+                probe_exec_module, "_NATIVE_PATH_STAT", failed_host_status
+            )
         patched.setattr(probe_exec_module, "ProbeExecutionError", LookupError)
         if route == "detail":
             detail = cast(
@@ -5710,7 +5904,9 @@ def test_probe_native_execution_error_survives_late_module_alias(
         else:
             with pytest.raises(ProbeExecutionError) as caught:
                 if route == "snapshot":
-                    _ = probe_exec_module._snapshot_probe_tree(tmp_path, "source")
+                    _ = probe_exec_module._snapshot_probe_tree(
+                        tmp_path, "source"
+                    )
                 else:
                     probe_exec_module._require_executable(tmp_path)
             if route == "status":
@@ -5783,7 +5979,9 @@ def test_probe_program_rejections_ignore_late_public_error_alias(
                 _ = probe_exec_module._validate_probe_batch([], context)
             elif route == "incomplete":
                 incomplete = object.__new__(ProbeProgram)
-                _ = probe_exec_module._validate_probe_batch((incomplete,), context)
+                _ = probe_exec_module._validate_probe_batch(
+                    (incomplete,), context
+                )
             elif route == "unicode":
                 _ = ToolExecutable("unpaired\ud800")
     assert calls == 0, f"{route} executed a foreign probe error factory"

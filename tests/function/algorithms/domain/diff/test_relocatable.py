@@ -208,8 +208,8 @@ def test_relocatable_host_failures_do_not_invoke_foreign_formatters(
             return native_write(path, data)
 
         monkeypatch.setattr(
-        relocatable_module, "_NATIVE_WRITE_RELOCATABLE_BYTES", fail_write
-    )
+            relocatable_module, "_NATIVE_WRITE_RELOCATABLE_BYTES", fail_write
+        )
     elif operation == "publication":
 
         def fail_publication(staged: Path, destination: Path) -> None:
@@ -264,8 +264,11 @@ def test_relocatable_host_failures_do_not_invoke_foreign_formatters(
 @pytest.mark.parametrize("with_note", [False, True])
 @pytest.mark.parametrize("hooked_attribute", ["args", "__notes__"])
 def test_relocatable_exact_reader_notes_ignore_late_class_getter(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    *, with_note: bool, hooked_attribute: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    with_note: bool,
+    hooked_attribute: str,
 ) -> None:
     """Native exact-reader arguments and notes ignore late class getters."""
     native_error = ExactTreeError("native read failed")
@@ -322,9 +325,7 @@ def test_relocatable_reader_preserves_notes_after_builtin_list_swap(
     assert getattr(caught.value, "__notes__", []) == ["trusted reader note"]
 
 
-@pytest.mark.parametrize(
-    "method", ["is_symlink", "is_junction", "resolve"]
-)
+@pytest.mark.parametrize("method", ["is_symlink", "is_junction", "resolve"])
 def test_relocatable_nested_path_errors_do_not_format_foreign_failures(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str
 ) -> None:
@@ -750,9 +751,7 @@ def test_relocatable_nested_output_rejects_host_path_spoof(
     _write(candidate, "copy.bin", _blocks("copy"))
     output = candidate / "nested" / "out"
     if forge_resolve:
-        _forge_relocatable_resolution(
-            monkeypatch, output, tmp_path / "outside"
-        )
+        _forge_relocatable_resolution(monkeypatch, output, tmp_path / "outside")
     else:
         _forge_relocatable_containment(monkeypatch, output)
 
@@ -760,8 +759,7 @@ def test_relocatable_nested_output_rejects_host_path_spoof(
         materialize_relocatable_plan(candidate, plan, output)
     assert not output.exists()
     entries = sorted(
-        path.relative_to(candidate).as_posix()
-        for path in candidate.rglob("*")
+        path.relative_to(candidate).as_posix() for path in candidate.rglob("*")
     )
     assert entries == ["code.bin", "copy.bin"]
 
@@ -1238,9 +1236,13 @@ def test_relocatable_output_rejects_late_host_realpath_redirection(
 
     with monkeypatch.context() as patched:
         patched.setattr(os.path, "realpath", forged_realpath)
-        with pytest.raises(RelocationError, match="resolution.*failed|hooks changed"):
+        with pytest.raises(
+            RelocationError, match="resolution.*failed|hooks changed"
+        ):
             materialize_relocatable_plan(
-                candidate, relocatable_module.RelocatableAuthoringPlan(()), output
+                candidate,
+                relocatable_module.RelocatableAuthoringPlan(()),
+                output,
             )
     assert calls == 0
     assert not output.exists()
@@ -1280,15 +1282,21 @@ def test_relocatable_output_rejects_host_resolver_mutation_during_resolution(
         patched.setattr(
             relocatable_module, "_NATIVE_RESOLVE", change_after_first_resolve
         )
-        with pytest.raises(RelocationError, match="resolution.*failed|hooks changed"):
+        with pytest.raises(
+            RelocationError, match="resolution.*failed|hooks changed"
+        ):
             materialize_relocatable_plan(
-                candidate, relocatable_module.RelocatableAuthoringPlan(()), output
+                candidate,
+                relocatable_module.RelocatableAuthoringPlan(()),
+                output,
             )
     assert calls == 1
     assert not output.exists()
 
 
-@pytest.mark.parametrize("dependency", ["lstat", "readlink", "getcwd", "islink", "fspath"])
+@pytest.mark.parametrize(
+    "dependency", ["lstat", "readlink", "getcwd", "islink", "fspath"]
+)
 def test_relocatable_output_rejects_late_host_resolution_dependencies(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dependency: str
 ) -> None:
@@ -1308,9 +1316,13 @@ def test_relocatable_output_rejects_late_host_resolution_dependencies(
             patched.setattr(relocatable_module.stat, "S_ISLNK", forbidden)
         else:
             patched.setattr(os, dependency, forbidden)
-        with pytest.raises(RelocationError, match="resolution.*failed|hooks changed"):
+        with pytest.raises(
+            RelocationError, match="resolution.*failed|hooks changed"
+        ):
             materialize_relocatable_plan(
-                candidate, relocatable_module.RelocatableAuthoringPlan(()), output
+                candidate,
+                relocatable_module.RelocatableAuthoringPlan(()),
+                output,
             )
     assert calls == 0
     assert not output.exists()
@@ -1333,9 +1345,13 @@ def test_relocatable_output_rejects_late_path_factories(
 
     with monkeypatch.context() as patched:
         patched.setattr(Path, hook, forbidden)
-        with pytest.raises(RelocationError, match="resolution.*failed|hooks changed"):
+        with pytest.raises(
+            RelocationError, match="resolution.*failed|hooks changed"
+        ):
             materialize_relocatable_plan(
-                candidate, relocatable_module.RelocatableAuthoringPlan(()), output
+                candidate,
+                relocatable_module.RelocatableAuthoringPlan(()),
+                output,
             )
     assert calls == 0
     assert not output.exists()
@@ -1367,7 +1383,9 @@ def test_relocatable_output_rejects_late_path_tail_redirection(
 
     with monkeypatch.context() as patched:
         patched.setattr(PurePath, "_tail", property(forged_tail))
-        with pytest.raises(RelocationError, match="path resolution hooks changed"):
+        with pytest.raises(
+            RelocationError, match="path resolution hooks changed"
+        ):
             require_output(candidate, output)
     assert calls == 0, "the late path-tail redirection was consulted"
 
@@ -1401,7 +1419,9 @@ def test_relocatable_path_resolution_rejects_late_path_string_descriptors(
 
     with monkeypatch.context() as patched:
         patched.setattr(owner, hook, property(forbidden), raising=False)
-        with pytest.raises(RelocationError, match="path resolution hooks changed"):
+        with pytest.raises(
+            RelocationError, match="path resolution hooks changed"
+        ):
             _ = resolve(path)
     assert calls == 0, "late pathname descriptor was consulted"
 
@@ -1498,7 +1518,9 @@ def test_relocatable_output_rejects_late_parent_path_hooks(
             patched.setattr(owner, hook, property(forbidden), raising=False)
         else:
             patched.setattr(owner, hook, forbidden, raising=False)
-        with pytest.raises(RelocationError, match="path resolution hooks changed"):
+        with pytest.raises(
+            RelocationError, match="path resolution hooks changed"
+        ):
             require_output(candidate, output)
     assert calls == 0, "late native path hook was consulted"
 
@@ -1538,10 +1560,14 @@ def test_relocatable_output_rejects_late_parent_sequence_hooks(
 
     with monkeypatch.context() as patched:
         if hook in {"_path", "_tail"}:
-            patched.setattr(parent_type, hook, property(forbidden), raising=False)
+            patched.setattr(
+                parent_type, hook, property(forbidden), raising=False
+            )
         else:
             patched.setattr(parent_type, hook, forbidden)
-        with pytest.raises(RelocationError, match="path resolution hooks changed"):
+        with pytest.raises(
+            RelocationError, match="path resolution hooks changed"
+        ):
             require_output(candidate, output)
     assert calls == 0, "late parent-sequence hook was consulted"
 
@@ -1568,7 +1594,9 @@ def test_relocatable_output_rejects_parent_class_alias_redirect(
 
     with monkeypatch.context() as patched:
         patched.setattr(pathlib, "_PathParents", forged_parents)
-        with pytest.raises(RelocationError, match="path resolution hooks changed"):
+        with pytest.raises(
+            RelocationError, match="path resolution hooks changed"
+        ):
             require_output(candidate, output)
     assert calls == 0, "late native parent class alias was invoked"
 
@@ -1598,7 +1626,9 @@ def test_relocatable_output_rejects_late_isinstance_ancestry_spoof(
 
     with monkeypatch.context() as patched:
         patched.setattr(builtins, "isinstance", forged_isinstance)
-        with pytest.raises(RelocationError, match="path resolution hooks changed"):
+        with pytest.raises(
+            RelocationError, match="path resolution hooks changed"
+        ):
             require_output(candidate, output)
     assert calls == 0, "late builtin reclassified native path ancestry"
 
@@ -1940,9 +1970,7 @@ def test_relocatable_locator_rejects_late_type_spoof(
     with monkeypatch.context() as patched:
         patched.setattr(builtins, "type", forged_type)
         try:
-            _ = RangeLocator(
-                1, 1, cast("bytes", cast("object", foreign))
-            )
+            _ = RangeLocator(1, 1, cast("bytes", cast("object", foreign)))
         except RelocationError:
             digest_rejected = True
         try:
@@ -2185,9 +2213,10 @@ def test_relocatable_plan_rejects_late_set_uniqueness_spoof(
     def construct_after_hook_swap() -> RelocatableAuthoringPlan:
         with monkeypatch.context() as patch:
             patch.setattr(builtins, "set", lambda values: list(values))
-            return relocatable_module.RelocatableAuthoringPlan(
-                (instruction, instruction)
-            )
+            return relocatable_module.RelocatableAuthoringPlan((
+                instruction,
+                instruction,
+            ))
 
     with pytest.raises(RelocationError, match="unique output paths"):
         _ = construct_after_hook_swap()
@@ -2274,12 +2303,16 @@ def test_relocatable_plan_overlap_ignores_late_posix_parents(
     from pathlib import PurePosixPath
 
     first = RelocatableInstruction(
-        output_path="out/item", source_path=None,
-        copy_candidate_file=False, literal=b"parent",
+        output_path="out/item",
+        source_path=None,
+        copy_candidate_file=False,
+        literal=b"parent",
     )
     second = RelocatableInstruction(
-        output_path="out/item/child", source_path=None,
-        copy_candidate_file=False, literal=b"child",
+        output_path="out/item/child",
+        source_path=None,
+        copy_candidate_file=False,
+        literal=b"child",
     )
     with monkeypatch.context() as patch:
         patch.setattr(PurePosixPath, "parents", property(lambda _path: ()))
@@ -2457,7 +2490,9 @@ def test_relocation_writer_rejects_late_integer_alias_for_boolean_receipt(
     rejected = False
     with monkeypatch.context() as patch:
         patch.setattr(builtins, "int", bool)
-        patch.setattr(relocatable_module, "_NATIVE_WRITE_RELOCATABLE_BYTES", fake_write)
+        patch.setattr(
+            relocatable_module, "_NATIVE_WRITE_RELOCATABLE_BYTES", fake_write
+        )
         try:
             write_bytes(output, b"x", "relocatable target")
         except RelocationError:
@@ -2722,7 +2757,9 @@ def test_relocation_range_placement_ignores_late_digest_getter(
     locator = RangeLocator(3, 3, hashlib.sha256(b"abc").digest())
     plan = relocatable_module.RelocatableAuthoringPlan((
         RelocatableInstruction(
-            "target.bin", "source.bin", False,
+            "target.bin",
+            "source.bin",
+            False,
             segments=(RelocatableSourceRange(locator),),
         ),
     ))
@@ -2901,12 +2938,14 @@ def test_relocation_materialization_ignores_late_plan_getter(
         if hook == "slot":
             patched.setattr(
                 relocatable_module.RelocatableAuthoringPlan,
-                "instructions", property(forged_property),
+                "instructions",
+                property(forged_property),
             )
         else:
             patched.setattr(
                 relocatable_module.RelocatableAuthoringPlan,
-                "__getattribute__", getter,
+                "__getattribute__",
+                getter,
             )
         materialize_relocatable_plan(
             tmp_path / "candidate", plan, tmp_path / "out"
@@ -3071,12 +3110,11 @@ def test_relocation_authoring_ignores_late_exact_instruction_getter(
         if hook == "slot":
             patched.setattr(
                 ExactInstruction,
-                "output_path", property(forged_property),
+                "output_path",
+                property(forged_property),
             )
         else:
-            patched.setattr(
-                ExactInstruction, "__getattribute__", getter
-            )
+            patched.setattr(ExactInstruction, "__getattribute__", getter)
         observed = build_relocatable_plan(source, exact)
     assert observed == expected
     assert calls == 0, "late exact instruction getter changed output path"
@@ -3105,9 +3143,7 @@ def test_relocation_authoring_ignores_late_exact_plan_getter(
         return cast("object", original(value, name))
 
     with monkeypatch.context() as patched:
-        patched.setattr(
-            ExactAuthoringPlan, "__getattribute__", getter
-        )
+        patched.setattr(ExactAuthoringPlan, "__getattribute__", getter)
         if field == "source":
             with pytest.raises(RelocationError, match="differs from exact"):
                 _ = build_relocatable_plan(source, exact)
@@ -3210,8 +3246,12 @@ def test_relocation_snapshot_attestation_ignores_false_comparison(
         ),
         (
             RelocatableInstruction,
-            {"output_path": "../escape", "source_path": None,
-             "copy_candidate_file": False, "literal": b"target"},
+            {
+                "output_path": "../escape",
+                "source_path": None,
+                "copy_candidate_file": False,
+                "literal": b"target",
+            },
             "unsafe relocatable tree path",
         ),
         (
@@ -3311,7 +3351,9 @@ def test_relocatable_constructors_reject_late_property_setters(
     assert not intercepted, "late placement setter intercepted construction"
 
 
-@pytest.mark.parametrize("hook", ("write_bytes", "mkdir", "with_name", "parent"))
+@pytest.mark.parametrize(
+    "hook", ("write_bytes", "mkdir", "with_name", "parent")
+)
 def test_relocatable_output_ignores_late_path_write_hooks(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -3437,9 +3479,10 @@ with TemporaryDirectory() as directory:
     assert relocation.build_relocatable_plan(source, exact_plan) == expected
 """
     env = os.environ.copy()
-    env["PYTHONPATH"] = os.pathsep.join(
-        [*sys.path, "tests/function/algorithms/domain/diff"]
-    )
+    env["PYTHONPATH"] = os.pathsep.join([
+        *sys.path,
+        "tests/function/algorithms/domain/diff",
+    ])
     result = subprocess.run(
         [sys.executable, "-B", "-c", script],
         env=env,
@@ -3621,7 +3664,6 @@ def test_relocation_materialize_revalidates_raw_native_plan_before_staging(
         materialize_relocatable_plan(tmp_path / "candidate", plan, destination)
     assert not destination.exists()
     assert not (tmp_path / "output.relocatable-staging").exists()
-
 
 
 def _raw_exact_clone(
@@ -3830,7 +3872,7 @@ def test_relocation_rejects_late_ancestor_division_redirect(
     linked = root / "link"
     try:
         linked.symlink_to(actual, target_is_directory=True)
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks are unsupported by this host")
     original_divide = Path.__truediv__
     intercepted: list[str] = []
@@ -3908,7 +3950,9 @@ def test_relocation_writer_wraps_native_denial_after_oserror_alias_swap(
 
     caught: RelocationError | None = None
     with monkeypatch.context() as patched:
-        patched.setattr(relocatable_module, "_NATIVE_WRITE_RELOCATABLE_BYTES", denied)
+        patched.setattr(
+            relocatable_module, "_NATIVE_WRITE_RELOCATABLE_BYTES", denied
+        )
         patched.setattr(builtins, "OSError", LookupError)
         try:
             relocatable_module._write_relocatable_bytes(
@@ -3958,7 +4002,9 @@ def test_relocation_path_rejects_unencodable_unicode_after_alias_swap(
     with monkeypatch.context() as patched:
         patched.setattr(builtins, "UnicodeError", LookupError)
         try:
-            relocatable_module._validate_path(Path("\ud800"), "relocatable source")
+            relocatable_module._validate_path(
+                Path("\ud800"), "relocatable source"
+            )
         except RelocationError as error:
             caught = error
         finally:
@@ -4009,18 +4055,24 @@ def test_relocation_rejects_missing_record_after_attribute_alias_swap(
 
         def validate() -> None:
             _ = RelocatableSourceRange(invalid_range)
+
     elif record == "instruction":
         invalid_instruction = object.__new__(RelocatableInstruction)
 
         def validate() -> None:
-            relocatable_module._require_valid_relocatable_instructions(
-                (invalid_instruction,)
-            )
+            relocatable_module._require_valid_relocatable_instructions((
+                invalid_instruction,
+            ))
+
     else:
-        invalid_plan = object.__new__(relocatable_module.RelocatableAuthoringPlan)
+        invalid_plan = object.__new__(
+            relocatable_module.RelocatableAuthoringPlan
+        )
 
         def validate() -> None:
-            relocatable_module._require_valid_native_relocatable_plan(invalid_plan)
+            relocatable_module._require_valid_native_relocatable_plan(
+                invalid_plan
+            )
 
     caught: RelocationError | None = None
     with monkeypatch.context() as patched:
@@ -4043,9 +4095,11 @@ def test_relocation_cleanup_runs_after_exception_alias_swap(
     candidate = tmp_path / "candidate"
     candidate.mkdir()
     output = tmp_path / "output"
-    plan = relocatable_module.RelocatableAuthoringPlan(
-        (RelocatableInstruction("target", None, copy_candidate_file=False, literal=b"target"),)
-    )
+    plan = relocatable_module.RelocatableAuthoringPlan((
+        RelocatableInstruction(
+            "target", None, copy_candidate_file=False, literal=b"target"
+        ),
+    ))
     failure = RelocationError("publish denied")
     native_exception = builtins.Exception
 
@@ -4054,7 +4108,9 @@ def test_relocation_cleanup_runs_after_exception_alias_swap(
 
     caught: RelocationError | None = None
     with monkeypatch.context() as patched:
-        patched.setattr(relocatable_module, "_publish_relocatable_output", denied)
+        patched.setattr(
+            relocatable_module, "_publish_relocatable_output", denied
+        )
         patched.setattr(builtins, "Exception", LookupError)
         try:
             materialize_relocatable_plan(candidate, plan, output)
@@ -4079,8 +4135,10 @@ def test_relocation_segment_keeps_native_model_error_after_import_alias_swap(
         patched.setattr(relocatable_module, "TreeModelError", LookupError)
         with pytest.raises(RelocationError, match="invalid native segment"):
             _ = RelocatableInstruction(
-                "output.bin", "source.bin",
-                copy_candidate_file=False, segments=(malformed,)
+                "output.bin",
+                "source.bin",
+                copy_candidate_file=False,
+                segments=(malformed,),
             )
 
 
@@ -4108,9 +4166,13 @@ def test_relocation_snapshot_keeps_native_exact_error_after_import_alias_swap(
         raise failure
 
     with monkeypatch.context() as patched:
-        patched.setattr(relocatable_module, "snapshot_tree_excluding", fail_snapshot)
+        patched.setattr(
+            relocatable_module, "snapshot_tree_excluding", fail_snapshot
+        )
         patched.setattr(relocatable_module, "ExactTreeError", LookupError)
-        with pytest.raises(RelocationError, match="source snapshot failed") as caught:
+        with pytest.raises(
+            RelocationError, match="source snapshot failed"
+        ) as caught:
             _ = build_relocatable_plan(source, exact)
     assert caught.value.__cause__ is failure
 
@@ -4128,9 +4190,13 @@ def test_relocation_read_keeps_native_exact_error_after_import_alias_swap(
         raise failure
 
     with monkeypatch.context() as patched:
-        patched.setattr(relocatable_module, "read_exact_regular_file", fail_read)
+        patched.setattr(
+            relocatable_module, "read_exact_regular_file", fail_read
+        )
         patched.setattr(relocatable_module, "ExactTreeError", LookupError)
-        with pytest.raises(RelocationError, match="source read failed") as caught:
+        with pytest.raises(
+            RelocationError, match="source read failed"
+        ) as caught:
             _ = relocatable_module._read_relocatable_bytes(
                 Path("missing.bin"), "source"
             )
@@ -4202,7 +4268,9 @@ def _native_range_with_foreign_locator() -> RelocatableSourceRange:
         (
             "literal",
             lambda: RelocatableInstruction(
-                "out", None, copy_candidate_file=False,
+                "out",
+                None,
+                copy_candidate_file=False,
                 literal=cast("bytes", cast("object", bytearray(b"unsafe"))),
             ),
             "literal must use exact bytes",
@@ -4229,7 +4297,9 @@ def _native_range_with_foreign_locator() -> RelocatableSourceRange:
         (
             "nested range",
             lambda: RelocatableInstruction(
-                "out", "source", copy_candidate_file=False,
+                "out",
+                "source",
+                copy_candidate_file=False,
                 segments=(_native_range_with_foreign_locator(),),
             ),
             "invalid native segment",

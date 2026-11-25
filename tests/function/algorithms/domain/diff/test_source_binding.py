@@ -49,7 +49,11 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 from algorithms.diff import source_binding as binding_module
-from algorithms.diff.admission import AdmissionPolicyError, IdentityTree, identity_tree
+from algorithms.diff.admission import (
+    AdmissionPolicyError,
+    IdentityTree,
+    identity_tree,
+)
 from algorithms.diff.fingerprints import AnchorPolicy, StableAnchor
 from algorithms.diff.source_binding import (
     SourceBindingError,
@@ -84,7 +88,9 @@ def _expect(condition: object, message: str) -> None:
 def _files(label: str) -> dict[str, bytes]:
     return {
         f"src/file-{file_index}.c": b"".join(
-            hashlib.sha256(f"{label}:{file_index}:{block_index}".encode()).digest()
+            hashlib.sha256(
+                f"{label}:{file_index}:{block_index}".encode()
+            ).digest()
             for block_index in range(_BLOCKS_PER_FILE)
         )
         for file_index in range(_FILE_COUNT)
@@ -104,7 +110,9 @@ def _reference() -> IdentityTree:
     return identity_tree(_files("reference"))
 
 
-def _candidate_paths(reference: IdentityTree, paths: tuple[str, ...]) -> IdentityTree:
+def _candidate_paths(
+    reference: IdentityTree, paths: tuple[str, ...]
+) -> IdentityTree:
     by_path = {item.path: item.canonical for item in reference.files}
     return identity_tree({path: by_path[path] for path in paths})
 
@@ -127,9 +135,7 @@ def test_binding_rejects_late_type_foreign_records(
     )
     if foreign_role == "share":
         foreign_share = cast("BoundShare", cast("object", shape))
-        foreign = replace(
-            valid, shares=(foreign_share, *valid.shares[1:])
-        )
+        foreign = replace(valid, shares=(foreign_share, *valid.shares[1:]))
     else:
         foreign = cast(
             "ThresholdBinding",
@@ -220,6 +226,7 @@ def test_binding_threshold_ignores_late_str_spoof(
     reference = _reference()
     policy = _policy(threshold_fraction=0.8)
     expected = bind_secret(reference, _SECRET, policy=policy, context=_CONTEXT)
+
     def forged_str(_value: object) -> str:
         return "0.2"
 
@@ -452,7 +459,9 @@ def test_binding_policy_validation_rejects_late_getattribute_forgery(
             SourceBindingPolicy, "__getattribute__", forged_attribute
         )
         with pytest.raises(SourceBindingPolicyError, match="positive integer"):
-            _ = SourceBindingPolicy(threshold_fraction=0.6, maximum_anchors=True)
+            _ = SourceBindingPolicy(
+                threshold_fraction=0.6, maximum_anchors=True
+            )
 
 
 def test_hkdf_expand_ignores_late_range_spoof(
@@ -460,6 +469,7 @@ def test_hkdf_expand_ignores_late_range_spoof(
 ) -> None:
     """A late loop hook cannot suppress output key-schedule blocks."""
     expected = hkdf_expand_sha256(b"k" * 32, b"source", 64)
+
     def forged_range(*_args: object) -> tuple[()]:
         return ()
 
@@ -474,6 +484,7 @@ def test_hkdf_expand_ignores_late_ceil_spoof(
 ) -> None:
     """An overridden math helper cannot erase HKDF output blocks."""
     expected = hkdf_expand_sha256(b"k" * 32, b"source", 64)
+
     def forged_ceil(_value: object) -> int:
         return 0
 
@@ -488,6 +499,7 @@ def test_binding_policy_rejects_late_isfinite_spoof(
 ) -> None:
     """Nonfinite threshold policies cannot be admitted by a late math hook."""
     rejected = False
+
     def forged_isfinite(_value: object) -> bool:
         return True
 
@@ -513,7 +525,9 @@ def test_binding_shares_ignore_late_enumerate_spoof(
 
     with monkeypatch.context() as patched:
         patched.setattr(builtins, "enumerate", forged_enumerate)
-        observed = bind_secret(reference, _SECRET, policy=policy, context=_CONTEXT)
+        observed = bind_secret(
+            reference, _SECRET, policy=policy, context=_CONTEXT
+        )
     assert observed == expected
 
 
@@ -526,7 +540,9 @@ def test_binding_rejects_late_tuple_spoof_of_mutable_shares(
     )
     forged = replace(
         valid,
-        shares=cast("tuple[BoundShare, ...]", cast("object", list(valid.shares))),
+        shares=cast(
+            "tuple[BoundShare, ...]", cast("object", list(valid.shares))
+        ),
     )
     rejected = False
     with monkeypatch.context() as patched:
@@ -688,7 +704,9 @@ def test_hkdf_ignores_replaced_global_sha256_constructor(
         raise AssertionError(message)
 
     monkeypatch.setattr(hashlib, "sha256", forged_hash)
-    _expect(hkdf_extract_sha256(salt, ikm) == reference_prk, "HKDF extract changed")
+    _expect(
+        hkdf_extract_sha256(salt, ikm) == reference_prk, "HKDF extract changed"
+    )
     _expect(
         hkdf_expand_sha256(reference_prk, info, 42) == reference_okm,
         "HKDF expand changed",
@@ -718,13 +736,17 @@ def test_bound_shares_ignore_replaced_global_hmac_constructor(
 
     monkeypatch.setattr(hmac, "new", forge_hmac)
     monkeypatch.setattr(hmac, "HMAC", forge_hmac)
-    binding = bind_secret(reference, _SECRET, policy=_policy(), context=_CONTEXT)
+    binding = bind_secret(
+        reference, _SECRET, policy=_policy(), context=_CONTEXT
+    )
     _expect(
         all(share.masked_share != _SECRET for share in binding.shares),
         "replaced HMAC made distributable masked shares expose the secret",
     )
     _expect(calls == 0, "mutable global HMAC constructor was consulted")
-    _expect(recover_secret(binding, reference) == _SECRET, "valid binding changed")
+    _expect(
+        recover_secret(binding, reference) == _SECRET, "valid binding changed"
+    )
 
 
 @pytest.mark.parametrize("method", ["digest", "_current"])
@@ -769,19 +791,25 @@ def test_bound_shares_ignore_replaced_hmac_class_methods(
 def test_full_reference_recovers_bound_secret() -> None:
     """Recover key material from the exact canonical reference source."""
     reference = _reference()
-    binding = bind_secret(reference, _SECRET, policy=_policy(), context=_CONTEXT)
+    binding = bind_secret(
+        reference, _SECRET, policy=_policy(), context=_CONTEXT
+    )
 
     recovered = recover_secret(binding, reference)
 
     _expect(recovered == _SECRET, "exact reference did not recover secret")
-    _expect(binding.threshold == _DEFAULT_THRESHOLD, "synthetic threshold changed")
+    _expect(
+        binding.threshold == _DEFAULT_THRESHOLD, "synthetic threshold changed"
+    )
     _expect(len(binding.shares) == _FILE_COUNT, "binding share count changed")
 
 
 def test_every_exact_threshold_file_combination_recovers() -> None:
     """Recover from every exact-threshold combination of source files."""
     reference = _reference()
-    binding = bind_secret(reference, _SECRET, policy=_policy(), context=_CONTEXT)
+    binding = bind_secret(
+        reference, _SECRET, policy=_policy(), context=_CONTEXT
+    )
     paths = tuple(share.source_path for share in binding.shares)
 
     for selected in itertools.combinations(paths, binding.threshold):
@@ -795,21 +823,29 @@ def test_every_exact_threshold_file_combination_recovers() -> None:
 def test_below_threshold_fails_before_secret_recovery() -> None:
     """Reject a candidate with one fewer bound source file than required."""
     reference = _reference()
-    binding = bind_secret(reference, _SECRET, policy=_policy(), context=_CONTEXT)
+    binding = bind_secret(
+        reference, _SECRET, policy=_policy(), context=_CONTEXT
+    )
     selected = tuple(
         share.source_path for share in binding.shares[: binding.threshold - 1]
     )
     candidate = _candidate_paths(reference, selected)
 
-    with pytest.raises(SourceBindingError, match="insufficient source-bound anchors"):
+    with pytest.raises(
+        SourceBindingError, match="insufficient source-bound anchors"
+    ):
         _ = recover_secret(binding, candidate)
 
 
 def test_empty_source_cannot_materialize_bound_secret() -> None:
     """Prove the distributable binding metadata is insufficient by itself."""
-    binding = bind_secret(_reference(), _SECRET, policy=_policy(), context=_CONTEXT)
+    binding = bind_secret(
+        _reference(), _SECRET, policy=_policy(), context=_CONTEXT
+    )
 
-    with pytest.raises(SourceBindingError, match="insufficient source-bound anchors"):
+    with pytest.raises(
+        SourceBindingError, match="insufficient source-bound anchors"
+    ):
         _ = recover_secret(binding, identity_tree({}))
 
 
@@ -848,9 +884,10 @@ def test_insertions_shift_offsets_without_breaking_bound_anchors() -> None:
         policy=_policy(),
         context=_CONTEXT,
     )
-    candidate = identity_tree(
-        {path: b"inserted-prefix:" + data for path, data in reference_files.items()}
-    )
+    candidate = identity_tree({
+        path: b"inserted-prefix:" + data
+        for path, data in reference_files.items()
+    })
 
     _expect(
         recover_secret(binding, candidate) == _SECRET,
@@ -860,10 +897,14 @@ def test_insertions_shift_offsets_without_breaking_bound_anchors() -> None:
 
 def test_unrelated_same_shape_source_cannot_recover_secret() -> None:
     """Reject unrelated canonical bytes with similar paths and sizes."""
-    binding = bind_secret(_reference(), _SECRET, policy=_policy(), context=_CONTEXT)
+    binding = bind_secret(
+        _reference(), _SECRET, policy=_policy(), context=_CONTEXT
+    )
     unrelated = identity_tree(_files("unrelated"))
 
-    with pytest.raises(SourceBindingError, match="insufficient source-bound anchors"):
+    with pytest.raises(
+        SourceBindingError, match="insufficient source-bound anchors"
+    ):
         _ = recover_secret(binding, unrelated)
 
 
@@ -922,7 +963,8 @@ def test_recovery_reconstructs_from_distributed_threshold_shares() -> None:
 
     malformed_share = replace(
         minority,
-        masked_share=bytes([minority.masked_share[0] ^ 1]) + minority.masked_share[1:],
+        masked_share=bytes([minority.masked_share[0] ^ 1])
+        + minority.masked_share[1:],
     )
     forged = replace(
         binding,
@@ -935,7 +977,9 @@ def test_recovery_reconstructs_from_distributed_threshold_shares() -> None:
 def test_tampered_masked_share_fails_secret_commitment() -> None:
     """Reject malformed transform metadata rather than returning a wrong key."""
     reference = _reference()
-    binding = bind_secret(reference, _SECRET, policy=_policy(), context=_CONTEXT)
+    binding = bind_secret(
+        reference, _SECRET, policy=_policy(), context=_CONTEXT
+    )
     first = binding.shares[0]
     tampered_bytes = bytes([first.masked_share[0] ^ 1]) + first.masked_share[1:]
     tampered_share = replace(first, masked_share=tampered_bytes)
@@ -1024,7 +1068,9 @@ def test_binding_rejects_threshold_below_required_file_count() -> None:
 
 def test_recovery_rejects_file_requirement_above_share_threshold() -> None:
     """A forged envelope cannot declare more required files than shares."""
-    valid = bind_secret(_reference(), _SECRET, policy=_policy(), context=_CONTEXT)
+    valid = bind_secret(
+        _reference(), _SECRET, policy=_policy(), context=_CONTEXT
+    )
     malformed = replace(valid, threshold=valid.minimum_anchor_files - 1)
     with pytest.raises(SourceBindingError, match=r"threshold.*minimum"):
         _ = validate_threshold_binding(malformed)
@@ -1093,7 +1139,9 @@ def test_decimal_share_boundaries_keep_expected_quorum(
         minimum_anchor_files=1,
         anchor_policy=AnchorPolicy(window_bytes=16, selection_modulus=1),
     )
-    binding = bind_secret(_reference(), _SECRET, policy=policy, context=_CONTEXT)
+    binding = bind_secret(
+        _reference(), _SECRET, policy=policy, context=_CONTEXT
+    )
     assert binding.threshold == expected_threshold
 
 
@@ -1110,9 +1158,13 @@ def test_bound_threshold_ignores_late_max_hook(
     )
     with monkeypatch.context() as patch:
         patch.setattr(builtins, "max", lambda *args, **kwargs: 1)
-        binding = bind_secret(reference, _SECRET, policy=policy, context=_CONTEXT)
+        binding = bind_secret(
+            reference, _SECRET, policy=policy, context=_CONTEXT
+        )
 
-    single_source = _candidate_paths(reference, (binding.shares[0].source_path,))
+    single_source = _candidate_paths(
+        reference, (binding.shares[0].source_path,)
+    )
     with pytest.raises(SourceBindingError, match="insufficient"):
         _ = recover_secret(binding, single_source)
     assert binding.threshold == 4
@@ -1131,9 +1183,13 @@ def test_bound_anchors_ignore_late_sorted_hook(
         patch.setattr(
             builtins,
             "sorted",
-            lambda values, *, key: list(reversed(native_sorted(values, key=key))),
+            lambda values, *, key: list(
+                reversed(native_sorted(values, key=key))
+            ),
         )
-        after_hook = bind_secret(reference, _SECRET, policy=policy, context=_CONTEXT)
+        after_hook = bind_secret(
+            reference, _SECRET, policy=policy, context=_CONTEXT
+        )
 
     assert after_hook == baseline
 
@@ -1179,7 +1235,9 @@ def test_public_source_binding_inputs_fail_closed() -> None:
             policy=policy,
             context=_CONTEXT,
         )
-    with pytest.raises(SourceBindingPolicyError, match="exact SourceBindingPolicy"):
+    with pytest.raises(
+        SourceBindingPolicyError, match="exact SourceBindingPolicy"
+    ):
         _ = bind_secret(
             reference,
             _SECRET,
@@ -1194,7 +1252,9 @@ def test_public_source_binding_inputs_fail_closed() -> None:
             context=cast("bytes", cast("object", bytearray(_CONTEXT))),
         )
     with pytest.raises(SourceBindingPolicyError, match="extract inputs"):
-        _ = hkdf_extract_sha256(cast("bytes", cast("object", bytearray())), _SECRET)
+        _ = hkdf_extract_sha256(
+            cast("bytes", cast("object", bytearray())), _SECRET
+        )
     with pytest.raises(SourceBindingPolicyError, match="expand inputs"):
         _ = hkdf_expand_sha256(
             _SECRET, cast("bytes", cast("object", bytearray(b"info"))), 1
@@ -1231,8 +1291,10 @@ def test_binding_rejects_incomplete_native_policy_before_source_use() -> None:
     object.__setattr__(raw, "threshold_fraction", 0.6)
     with pytest.raises(SourceBindingPolicyError):
         _ = bind_secret(
-            _reference(), _SECRET,
-            policy=raw, context=_CONTEXT,
+            _reference(),
+            _SECRET,
+            policy=raw,
+            context=_CONTEXT,
         )
 
 
@@ -1243,13 +1305,17 @@ def test_binding_policy_rejects_unvalidated_nested_anchor_fields(
 ) -> None:
     """A forged exact policy record must not bypass nested anchor admission."""
     raw = object.__new__(AnchorPolicy)
-    object.__setattr__(raw, "window_bytes", invalid if field == "window_bytes" else 16)
+    object.__setattr__(
+        raw, "window_bytes", invalid if field == "window_bytes" else 16
+    )
     object.__setattr__(
         raw, "selection_modulus", invalid if field == "selection_modulus" else 1
     )
     with pytest.raises(SourceBindingPolicyError, match="anchor_policy"):
         _ = SourceBindingPolicy(
-            0.6, maximum_anchors=5, minimum_anchor_files=3,
+            0.6,
+            maximum_anchors=5,
+            minimum_anchor_files=3,
             anchor_policy=raw,
         )
 
@@ -1264,7 +1330,9 @@ def test_binding_validation_rejects_unvalidated_nested_anchor_fields(
         _reference(), _SECRET, policy=_policy(), context=_CONTEXT
     )
     raw = object.__new__(AnchorPolicy)
-    object.__setattr__(raw, "window_bytes", invalid if field == "window_bytes" else 16)
+    object.__setattr__(
+        raw, "window_bytes", invalid if field == "window_bytes" else 16
+    )
     object.__setattr__(
         raw, "selection_modulus", invalid if field == "selection_modulus" else 1
     )
@@ -1282,15 +1350,17 @@ def test_binding_rejects_nested_anchor_record_changed_after_policy_creation(
     """An invalid nested anchor policy cannot be admitted by a later bind."""
     policy = _policy()
     unvalidated = object.__new__(AnchorPolicy)
-    object.__setattr__(unvalidated, "window_bytes", 0 if field == "window_bytes" else 16)
     object.__setattr__(
-        unvalidated, "selection_modulus", 0 if field == "selection_modulus" else 1
+        unvalidated, "window_bytes", 0 if field == "window_bytes" else 16
+    )
+    object.__setattr__(
+        unvalidated,
+        "selection_modulus",
+        0 if field == "selection_modulus" else 1,
     )
     object.__setattr__(policy, "anchor_policy", unvalidated)
     with pytest.raises(SourceBindingPolicyError, match="anchor_policy"):
-        _ = bind_secret(
-            _reference(), _SECRET, policy=policy, context=_CONTEXT
-        )
+        _ = bind_secret(_reference(), _SECRET, policy=policy, context=_CONTEXT)
 
 
 @pytest.mark.parametrize("role", ["policy", "envelope"])
@@ -1348,7 +1418,9 @@ def test_binding_nested_anchor_validation_ignores_late_getters(
                 AnchorPolicy, "__getattribute__", forbidden_getattribute
             )
         _ = SourceBindingPolicy(
-            0.6, maximum_anchors=5, minimum_anchor_files=3,
+            0.6,
+            maximum_anchors=5,
+            minimum_anchor_files=3,
             anchor_policy=policy.anchor_policy,
         )
         assert validate_threshold_binding(baseline) is baseline
@@ -1361,19 +1433,30 @@ def test_binding_nested_anchor_validation_ignores_late_getters(
 
 @pytest.mark.parametrize(
     ("record", "missing"),
-    [("binding", "context"), ("binding", "shares"),
-     ("share", "source_path"), ("share", "masked_share")],
+    [
+        ("binding", "context"),
+        ("binding", "shares"),
+        ("share", "source_path"),
+        ("share", "masked_share"),
+    ],
 )
 def test_incomplete_source_binding_records_fail_with_typed_error(
     record: str, missing: str
 ) -> None:
     """Uninitialized envelope/share slots must not expose AttributeError."""
-    valid = bind_secret(_reference(), _SECRET, policy=_policy(), context=_CONTEXT)
+    valid = bind_secret(
+        _reference(), _SECRET, policy=_policy(), context=_CONTEXT
+    )
     if record == "binding":
         raw = object.__new__(type(valid))
         for field in (
-            "context", "threshold", "minimum_anchor_files", "secret_length",
-            "secret_commitment", "anchor_policy", "shares",
+            "context",
+            "threshold",
+            "minimum_anchor_files",
+            "secret_length",
+            "secret_commitment",
+            "anchor_policy",
+            "shares",
         ):
             if field != missing:
                 object.__setattr__(raw, field, getattr(valid, field))
@@ -1393,7 +1476,7 @@ def test_incomplete_source_binding_records_fail_with_typed_error(
 
 @pytest.mark.parametrize("role", ["reference", "candidate"])
 def test_incomplete_source_identity_fails_with_typed_binding_error(
-    role: str
+    role: str,
 ) -> None:
     """Uninitialized identity-tree slots cannot escape public error classes."""
     raw_identity = object.__new__(IdentityTree)
@@ -1417,7 +1500,9 @@ def test_binding_rejects_unvalidated_native_source_identity(
 ) -> None:
     """Raw identity slots cannot bypass portable path and tree admission."""
     reference = _reference()
-    binding = bind_secret(reference, _SECRET, policy=_policy(), context=_CONTEXT)
+    binding = bind_secret(
+        reference, _SECRET, policy=_policy(), context=_CONTEXT
+    )
     files = reference.files
     if mutation == "noncanonical_file":
         first = files[0]
@@ -1431,24 +1516,35 @@ def test_binding_rejects_unvalidated_native_source_identity(
     object.__setattr__(raw_tree, "files", unsafe_files)
     if role == "reference":
         with pytest.raises(SourceBindingPolicyError):
-            _ = bind_secret(raw_tree, _SECRET, policy=_policy(), context=_CONTEXT)
+            _ = bind_secret(
+                raw_tree, _SECRET, policy=_policy(), context=_CONTEXT
+            )
     else:
         with pytest.raises(SourceBindingError):
             _ = recover_secret(binding, raw_tree)
 
 
 @pytest.mark.parametrize("role", ["reference", "candidate"])
-@pytest.mark.parametrize("mutation", ["foreign_file", "mutable_canonical", "mutable_files"])
+@pytest.mark.parametrize(
+    "mutation", ["foreign_file", "mutable_canonical", "mutable_files"]
+)
 def test_binding_rejects_unvalidated_identity_record_shapes(
     role: str, mutation: str
 ) -> None:
     """Raw source identity cannot certify foreign or mutable nested evidence."""
     reference = _reference()
-    binding = bind_secret(reference, _SECRET, policy=_policy(), context=_CONTEXT)
+    binding = bind_secret(
+        reference, _SECRET, policy=_policy(), context=_CONTEXT
+    )
     first = reference.files[0]
     if mutation == "foreign_file":
-        files = (cast("object", SimpleNamespace(path=first.path, canonical=first.canonical)),
-                 *reference.files[1:])
+        files = (
+            cast(
+                "object",
+                SimpleNamespace(path=first.path, canonical=first.canonical),
+            ),
+            *reference.files[1:],
+        )
     elif mutation == "mutable_canonical":
         raw_file = object.__new__(type(first))
         object.__setattr__(raw_file, "path", first.path)
@@ -1460,7 +1556,9 @@ def test_binding_rejects_unvalidated_identity_record_shapes(
     object.__setattr__(raw_tree, "files", files)
     if role == "reference":
         with pytest.raises(SourceBindingPolicyError):
-            _ = bind_secret(raw_tree, _SECRET, policy=_policy(), context=_CONTEXT)
+            _ = bind_secret(
+                raw_tree, _SECRET, policy=_policy(), context=_CONTEXT
+            )
     else:
         with pytest.raises(SourceBindingError):
             _ = recover_secret(binding, raw_tree)
@@ -1473,7 +1571,9 @@ def test_source_binding_validation_uses_original_identity_validators(
 ) -> None:
     """Late class validators cannot override stored source admission."""
     reference = _reference()
-    binding = bind_secret(reference, _SECRET, policy=_policy(), context=_CONTEXT)
+    binding = bind_secret(
+        reference, _SECRET, policy=_policy(), context=_CONTEXT
+    )
     owner = IdentityTree if record == "tree" else type(reference.files[0])
     calls = 0
 
@@ -1518,7 +1618,9 @@ def test_recovery_rejects_malformed_binding_before_candidate_use() -> None:
         replace(binding, anchor_policy=cast("AnchorPolicy", object())),
         replace(
             binding,
-            shares=cast("tuple[BoundShare, ...]", cast("object", list(binding.shares))),
+            shares=cast(
+                "tuple[BoundShare, ...]", cast("object", list(binding.shares))
+            ),
         ),
         replace(binding, threshold=len(binding.shares) + 1),
         replace(binding, minimum_anchor_files=len(binding.shares) + 1),
@@ -1546,9 +1648,7 @@ def test_binding_validation_ignores_late_metadata_forgery(
         target = malformed
     else:
         malformed_share = replace(first, source_path="src/../escape.c")
-        malformed = replace(
-            valid, shares=(malformed_share, *valid.shares[1:])
-        )
+        malformed = replace(valid, shares=(malformed_share, *valid.shares[1:]))
         owner = type(first)
         field = "source_path"
         forged = first.source_path
@@ -1645,7 +1745,9 @@ def test_binding_inputs_reject_windows_drive_prefixed_paths() -> None:
 
 def test_recovery_rejects_windows_drive_prefixed_share_paths() -> None:
     """Portable bindings reject Windows drive paths before candidate use."""
-    binding = bind_secret(_reference(), _SECRET, policy=_policy(), context=_CONTEXT)
+    binding = bind_secret(
+        _reference(), _SECRET, policy=_policy(), context=_CONTEXT
+    )
     for drive_path in ("C:/unsafe.c", "C:unsafe.c"):
         malformed = replace(
             binding,
@@ -1663,8 +1765,14 @@ def test_recovery_rejects_windows_drive_prefixed_share_paths() -> None:
 @pytest.mark.parametrize(
     "reserved_path",
     [
-        "NUL", "src/CON.txt", "src/COM1", "src/name:stream",
-        "src/end.", "src/end ", "src/LPT².txt", "src/CONOUT$",
+        "NUL",
+        "src/CON.txt",
+        "src/COM1",
+        "src/name:stream",
+        "src/end.",
+        "src/end ",
+        "src/LPT².txt",
+        "src/CONOUT$",
     ],
 )
 def test_recovery_rejects_windows_reserved_share_paths(
@@ -1988,7 +2096,9 @@ def test_recovery_rejects_malformed_share_metadata() -> None:
     )
     with pytest.raises(SourceBindingError, match="anchors must be unique"):
         _ = recover_secret(
-            replace(binding, shares=(first, duplicate_anchor, *binding.shares[2:])),
+            replace(
+                binding, shares=(first, duplicate_anchor, *binding.shares[2:])
+            ),
             reference,
         )
 
@@ -2033,7 +2143,9 @@ def test_binding_policy_keeps_valid_data_after_validator_override(
 
     with monkeypatch.context() as patch:
         patch.setattr(SourceBindingPolicy, "__post_init__", reject_any)
-        policy = SourceBindingPolicy(0.6, maximum_anchors=5, minimum_anchor_files=3)
+        policy = SourceBindingPolicy(
+            0.6, maximum_anchors=5, minimum_anchor_files=3
+        )
     assert policy.threshold_fraction == 0.6
     assert policy.maximum_anchors == 5
     assert calls == 0, "late class checker rejected a valid binding policy"
@@ -2049,7 +2161,9 @@ def test_binding_policy_keeps_valid_data_after_validator_override(
     ],
 )
 def test_binding_policy_constructor_rejects_property_setter_substitution(
-    monkeypatch: pytest.MonkeyPatch, field: str, invalid: object,
+    monkeypatch: pytest.MonkeyPatch,
+    field: str,
+    invalid: object,
     replacement: object,
 ) -> None:
     """A class property setter cannot replace invalid quorum policy inputs."""
@@ -2074,9 +2188,7 @@ def test_binding_policy_constructor_rejects_property_setter_substitution(
             property(stored_field, forged_setter),
         )
         with pytest.raises(SourceBindingPolicyError):
-            _ = replace(
-                valid_policy, **{field: invalid}
-            )
+            _ = replace(valid_policy, **{field: invalid})
     assert calls == 0, "late policy property setter intercepted construction"
 
 
@@ -2113,13 +2225,12 @@ def test_bound_share_constructor_rejects_property_setter_substitution(
 
     with monkeypatch.context() as patched:
         patched.setattr(
-            owner, field,
+            owner,
+            field,
             property(stored_field, forged_setter),
         )
         changed = replace(original, **{field: invalid})
-        malformed = replace(
-            binding, shares=(changed, *binding.shares[1:])
-        )
+        malformed = replace(binding, shares=(changed, *binding.shares[1:]))
         with pytest.raises(SourceBindingError):
             _ = validate_threshold_binding(malformed)
     assert calls == 0, "late share property setter intercepted construction"
@@ -2160,7 +2271,8 @@ def test_threshold_binding_constructor_rejects_property_setter_substitution(
 
     with monkeypatch.context() as patched:
         patched.setattr(
-            owner, field,
+            owner,
+            field,
             property(stored_field, forged_setter),
         )
         malformed = replace(binding, **{field: invalid})
@@ -2198,7 +2310,8 @@ def test_anchor_material_constructor_ignores_property_setters(
 
     with monkeypatch.context() as patched:
         patched.setattr(
-            owner, field,
+            owner,
+            field,
             property(stored_field, forged_setter),
         )
         observed = bind_secret(
@@ -2238,14 +2351,17 @@ def test_recovered_share_constructor_ignores_property_setters(
 
     with monkeypatch.context() as patched:
         patched.setattr(
-            owner, field,
+            owner,
+            field,
             property(stored_field, forged_setter),
         )
         assert recover_secret(binding, reference) == _SECRET
     assert calls == 0, "late recovered share setter intercepted construction"
 
 
-@pytest.mark.parametrize("record", ["material", "share", "binding", "recovered"])
+@pytest.mark.parametrize(
+    "record", ["material", "share", "binding", "recovered"]
+)
 def test_binding_internal_creation_ignores_late_class_initializers(
     monkeypatch: pytest.MonkeyPatch, record: str
 ) -> None:
@@ -2254,10 +2370,14 @@ def test_binding_internal_creation_ignores_late_class_initializers(
     policy = _policy()
     baseline = bind_secret(reference, _SECRET, policy=policy, context=_CONTEXT)
     owners: dict[str, type[object]] = {
-        "material": cast("type[object]", vars(binding_module)["_AnchorMaterial"]),
+        "material": cast(
+            "type[object]", vars(binding_module)["_AnchorMaterial"]
+        ),
         "share": type(baseline.shares[0]),
         "binding": type(baseline),
-        "recovered": cast("type[object]", vars(binding_module)["_RecoveredShare"]),
+        "recovered": cast(
+            "type[object]", vars(binding_module)["_RecoveredShare"]
+        ),
     }
     calls = 0
 
@@ -2279,8 +2399,12 @@ def test_binding_internal_creation_ignores_late_class_initializers(
     assert calls == 0, f"late {record} initializer was consulted"
 
 
-@pytest.mark.parametrize("record", ["material", "share", "binding", "recovered"])
-def test_binding_internal_allocation_ignores_late_class_new(record: str) -> None:
+@pytest.mark.parametrize(
+    "record", ["material", "share", "binding", "recovered"]
+)
+def test_binding_internal_allocation_ignores_late_class_new(
+    record: str,
+) -> None:
     """Check unsafe class allocation changes in an isolated interpreter."""
     script = """
 from algorithms.diff import source_binding as module
@@ -2357,14 +2481,17 @@ def test_source_binding_native_guards_reject_late_attribute_error_alias(
                 )
             elif route == "policy":
                 _ = bind_secret(
-                    reference, _SECRET,
+                    reference,
+                    _SECRET,
                     policy=object.__new__(SourceBindingPolicy),
                     context=_CONTEXT,
                 )
             elif route == "reference":
                 _ = bind_secret(
-                    object.__new__(IdentityTree), _SECRET,
-                    policy=policy, context=_CONTEXT,
+                    object.__new__(IdentityTree),
+                    _SECRET,
+                    policy=policy,
+                    context=_CONTEXT,
                 )
             elif route == "envelope":
                 _ = validate_threshold_binding(object.__new__(type(valid)))
@@ -2408,7 +2535,9 @@ def test_source_binding_share_path_unicode_error_alias_fails_closed(
         except SourceBindingError as error:
             rejected = error
         finally:
-            builtins.__dict__["UnicodeEncodeError"] = native_unicode_encode_error
+            builtins.__dict__["UnicodeEncodeError"] = (
+                native_unicode_encode_error
+            )
     assert rejected is not None, route
     assert "UTF-8 encodable" in str(rejected)
     assert type(rejected.__cause__) is native_unicode_encode_error
@@ -2422,13 +2551,17 @@ def test_source_binding_identity_validator_ignores_late_error_alias(
     reference = _reference()
     invalid = object.__new__(IdentityTree)
     object.__setattr__(invalid, "files", tuple(reversed(reference.files)))
-    valid_binding = bind_secret(reference, _SECRET, policy=_policy(), context=_CONTEXT)
+    valid_binding = bind_secret(
+        reference, _SECRET, policy=_policy(), context=_CONTEXT
+    )
     rejected: SourceBindingPolicyError | SourceBindingError | None = None
     with monkeypatch.context() as patched:
         patched.setattr(binding_module, "AdmissionPolicyError", LookupError)
         try:
             if route == "reference":
-                _ = bind_secret(invalid, _SECRET, policy=_policy(), context=_CONTEXT)
+                _ = bind_secret(
+                    invalid, _SECRET, policy=_policy(), context=_CONTEXT
+                )
             else:
                 _ = recover_secret(valid_binding, invalid)
         except (SourceBindingPolicyError, SourceBindingError) as error:
@@ -2441,9 +2574,7 @@ def test_source_binding_identity_validator_ignores_late_error_alias(
     assert "invalid identity metadata" in str(rejected)
 
 
-@pytest.mark.parametrize(
-    "route", ["constructor", "bind", "hkdf"]
-)
+@pytest.mark.parametrize("route", ["constructor", "bind", "hkdf"])
 def test_source_binding_policy_error_preserves_native_class_after_alias(
     monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
@@ -2455,8 +2586,10 @@ def test_source_binding_policy_error_preserves_native_class_after_alias(
                 _ = SourceBindingPolicy(threshold_fraction=0.0)
             elif route == "bind":
                 _ = bind_secret(
-                    cast("IdentityTree", object()), _SECRET,
-                    policy=_policy(), context=_CONTEXT,
+                    cast("IdentityTree", object()),
+                    _SECRET,
+                    policy=_policy(),
+                    context=_CONTEXT,
                 )
             else:
                 _ = hkdf_extract_sha256(
@@ -2464,9 +2597,7 @@ def test_source_binding_policy_error_preserves_native_class_after_alias(
                 )
 
 
-@pytest.mark.parametrize(
-    "route", ["header", "share", "recovery"]
-)
+@pytest.mark.parametrize("route", ["header", "share", "recovery"])
 def test_source_binding_recovery_error_preserves_native_class_after_alias(
     monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
@@ -2490,9 +2621,7 @@ def test_source_binding_recovery_error_preserves_native_class_after_alias(
             elif route == "share":
                 _ = validate_threshold_binding(invalid)
             else:
-                _ = recover_secret(
-                    valid, cast("IdentityTree", object())
-                )
+                _ = recover_secret(valid, cast("IdentityTree", object()))
 
 
 @pytest.mark.parametrize(

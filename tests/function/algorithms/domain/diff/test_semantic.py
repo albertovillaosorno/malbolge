@@ -421,17 +421,15 @@ def test_semantic_digest_records_reject_late_any_override(
     attempts = (
         lambda: SemanticLocator((b"short",), (), ()),
         lambda: SemanticEdit(locator, b"new", (b"short",)),
-        lambda: SemanticAuthoringPlan(
-            (
+        lambda: SemanticAuthoringPlan((
+            cast(
+                "SemanticEdit",
                 cast(
-                    "SemanticEdit",
-                    cast(
-                        "object",
-                        SimpleNamespace(locator=locator, replacement=b"new"),
-                    ),
+                    "object",
+                    SimpleNamespace(locator=locator, replacement=b"new"),
                 ),
-            )
-        ),
+            ),
+        )),
     )
     rejected: list[bool] = []
     with monkeypatch.context() as patched:
@@ -481,7 +479,6 @@ def test_semantic_placement_rejects_late_sorted_edit_drop(
         except SemanticPlacementError:
             rejected = True
     assert rejected, "late sorted hook discarded a duplicate edit"
-
 
 
 @pytest.mark.parametrize(
@@ -808,9 +805,9 @@ def test_semantic_late_type_rejects_foreign_edit_record(
     with monkeypatch.context() as patch:
         patch.setattr(builtins, "type", forged_type)
         try:
-            _ = SemanticAuthoringPlan(
-                (cast("SemanticEdit", cast("object", foreign)),)
-            )
+            _ = SemanticAuthoringPlan((
+                cast("SemanticEdit", cast("object", foreign)),
+            ))
         except SemanticPlacementError:
             rejected = True
     assert rejected, "late type hook admitted foreign semantic edit"
@@ -1290,7 +1287,9 @@ def test_semantic_authoring_ignores_late_range_and_context_getters(
         patch.setattr(record_type, "__getattribute__", forged_getter)
         plan = build_semantic_plan(source, target)
     assert plan == expected
-    assert calls == 0, "late range/context getter changed authored edit evidence"
+    assert calls == 0, (
+        "late range/context getter changed authored edit evidence"
+    )
 
 
 @pytest.mark.parametrize("field", ["source_start", "target_start", "length"])
@@ -1352,7 +1351,9 @@ def test_semantic_authoring_ignores_late_match_region_getters(
         patch.setattr(record_type, "__getattribute__", forged_getter)
         plan = build_semantic_plan(source, target)
     assert plan == expected
-    assert calls == 0, "late matching region getter changed authored source evidence"
+    assert calls == 0, (
+        "late matching region getter changed authored source evidence"
+    )
 
 
 @pytest.mark.parametrize("field", ["source_start", "target_start"])
@@ -1566,7 +1567,9 @@ def test_semantic_authoring_pins_internal_initializers(
         nonlocal calls
         del args, kwargs
         calls += 1
-        raise AssertionError("semantic source evidence rewritten by class initializer")
+        raise AssertionError(
+            "semantic source evidence rewritten by class initializer"
+        )
 
     with monkeypatch.context() as patch:
         patch.setattr(owners[record], "__init__", forbidden_init)
@@ -1792,7 +1795,9 @@ def test_semantic_public_readers_require_exact_native_type(kind: str) -> None:
         class DerivedLocator(SemanticLocator):
             pass
 
-        read = lambda: read_semantic_locator(DerivedLocator((bytes(32),), (), ()))
+        read = lambda: read_semantic_locator(
+            DerivedLocator((bytes(32),), (), ())
+        )
     elif kind == "edit":
 
         class DerivedEdit(SemanticEdit):

@@ -949,7 +949,9 @@ def test_stable_anchor_selection_ignores_late_init_hook(
     with monkeypatch.context() as patched:
         patched.setattr(StableAnchor, "__init__", forged_init)
         observed = stable_anchors(source)
-    assert observed == expected, "late initializer rewrote selected source anchors"
+    assert observed == expected, (
+        "late initializer rewrote selected source anchors"
+    )
     assert calls == 0, "late anchor initializer was consulted"
 
 
@@ -960,7 +962,9 @@ def test_anchor_coverage_ignores_late_init_hook(
     reference = (StableAnchor(b"r" * 32, 0),)
     candidate = (StableAnchor(b"c" * 32, 0),)
     expected = AnchorCoverage(matched=0, total=1, ratio=0.0)
-    matched_slot = cast("MemberDescriptorType", AnchorCoverage.__dict__["matched"])
+    matched_slot = cast(
+        "MemberDescriptorType", AnchorCoverage.__dict__["matched"]
+    )
     total_slot = cast("MemberDescriptorType", AnchorCoverage.__dict__["total"])
     ratio_slot = cast("MemberDescriptorType", AnchorCoverage.__dict__["ratio"])
     calls = 0

@@ -253,8 +253,12 @@ def test_canonical_entry_rejects_foreign_bytes_after_late_helper_alias(
 ) -> None:
     """An injected converter cannot certify non-byte source identity."""
     with monkeypatch.context() as patch:
-        patch.setattr(canonicalize_module, "normalize_line_endings", lambda _: b"")
-        patch.setattr(canonicalize_module, "collapse_ascii_whitespace", lambda _: b"")
+        patch.setattr(
+            canonicalize_module, "normalize_line_endings", lambda _: b""
+        )
+        patch.setattr(
+            canonicalize_module, "collapse_ascii_whitespace", lambda _: b""
+        )
         with pytest.raises(CanonicalIdentityError, match="exact bytes"):
             _ = canonicalize_text_identity(
                 cast("bytes", cast("object", "not bytes")),
@@ -267,7 +271,9 @@ def test_canonical_policy_ignores_late_validator_alias(
 ) -> None:
     """A late policy callback cannot admit non-boolean formatting metadata."""
     with monkeypatch.context() as patch:
-        patch.setattr(canonicalize_module, "_require_formatting_policy", lambda _: True)
+        patch.setattr(
+            canonicalize_module, "_require_formatting_policy", lambda _: True
+        )
         with pytest.raises(CanonicalIdentityError, match="exact bool"):
             _ = canonicalize_text_identity(
                 b"source", ignore_formatting=cast("bool", cast("object", 1))

@@ -57,7 +57,11 @@ from algorithms.diff.emit_rust import (
     emit_rust_transform,
     write_rust_transform,
 )
-from algorithms.diff.exact import ExactTreeError, build_exact_plan, snapshot_tree
+from algorithms.diff.exact import (
+    ExactTreeError,
+    build_exact_plan,
+    snapshot_tree,
+)
 from algorithms.diff.fingerprints import AnchorPolicy
 from algorithms.diff.protected import protect_exact_plan
 from algorithms.diff.source_binding import (
@@ -605,6 +609,7 @@ def test_emitter_rejects_late_int_spoof_of_boolean_write_count(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A boolean staged count cannot impersonate a one-character write."""
+
     class _ForeignCountWriter:
         def write(self, _source: str) -> int:
             return cast("int", True)
@@ -964,9 +969,7 @@ def _lower_embedded_binding_threshold(
     return generated.replace(declaration, replacement, 1)
 
 
-def _replace_embedded_constant(
-    generated: str, name: str, data: bytes
-) -> str:
+def _replace_embedded_constant(generated: str, name: str, data: bytes) -> str:
     marker = f"const {name}: &str = concat!("
     begin = generated.index(marker)
     end = generated.index(");", begin) + 2
@@ -1050,16 +1053,17 @@ def _binding_with_share_count(
     )(binding)
     encoded = bytearray(raw_binding)
     fields_before_count = (
-        _BINDING_U64_BYTES + len(binding.context)
+        _BINDING_U64_BYTES
+        + len(binding.context)
         + _BINDING_U64_BYTES * 3
-        + _BINDING_U64_BYTES + len(binding.secret_commitment)
+        + _BINDING_U64_BYTES
+        + len(binding.secret_commitment)
         + _BINDING_U64_BYTES * 2
     )
     count_end = fields_before_count + _BINDING_U64_BYTES
     _expect(
-        int.from_bytes(
-            encoded[fields_before_count:count_end], byteorder="big"
-        ) == len(binding.shares),
+        int.from_bytes(encoded[fields_before_count:count_end], byteorder="big")
+        == len(binding.shares),
         "source-binding share-count frame moved",
     )
     encoded[fields_before_count:count_end] = count.to_bytes(
@@ -1156,9 +1160,12 @@ def _aad_with_oversized_count(
     marker = "const AAD_HEX: &str = concat!("
     begin = generated.index(marker)
     end = generated.index(");", begin) + 2
-    encoded = bytearray.fromhex("".join(
-        line.split('"')[1] for line in generated[begin:end].splitlines()[1:-1]
-    ))
+    encoded = bytearray.fromhex(
+        "".join(
+            line.split('"')[1]
+            for line in generated[begin:end].splitlines()[1:-1]
+        )
+    )
     position = _aad_count_position(encoded, section)
     expected = {
         _SNAPSHOT_COUNT: len(protected.source.files),
@@ -1191,7 +1198,8 @@ def test_emitted_rust_rejects_oversized_metadata_count_without_panic(
     output = tmp_path / "out"
     _ = rust_source.write_text(
         _replace_embedded_constant(
-            generated, "AAD_HEX",
+            generated,
+            "AAD_HEX",
             _aad_with_oversized_count(generated, protected, section),
         ),
         encoding="utf-8",
@@ -1581,7 +1589,9 @@ def test_writer_template_resolve_rejects_replaced_host_realpath(
     assert calls == 0
 
 
-@pytest.mark.parametrize("dependency", ["lstat", "readlink", "getcwd", "islink"])
+@pytest.mark.parametrize(
+    "dependency", ["lstat", "readlink", "getcwd", "islink"]
+)
 def test_writer_template_resolution_rejects_late_host_dependencies(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dependency: str
 ) -> None:
@@ -1604,7 +1614,9 @@ def test_writer_template_resolution_rejects_late_host_dependencies(
             patch.setattr(stat, "S_ISLNK", forbidden)
         else:
             patch.setattr(os, dependency, forbidden)
-        with pytest.raises(RustEmissionError, match="path resolution hooks changed"):
+        with pytest.raises(
+            RustEmissionError, match="path resolution hooks changed"
+        ):
             guard(template)
     assert calls == 0
 
@@ -1721,7 +1733,9 @@ def test_writer_template_resolution_rejects_late_path_factories(
     with monkeypatch.context() as patch:
         patch.setattr(Path, hook, forbidden)
         patch.setattr(emit_rust_module, "_RUNTIME_TEMPLATE", template)
-        with pytest.raises(RustEmissionError, match="path resolution hooks changed"):
+        with pytest.raises(
+            RustEmissionError, match="path resolution hooks changed"
+        ):
             guard(template)
     assert calls == 0
 
@@ -1759,7 +1773,9 @@ def test_writer_template_symlink_alias_rejects_late_readlink(
     with monkeypatch.context() as patch:
         patch.setattr(emit_rust_module, "_RUNTIME_TEMPLATE", template)
         patch.setattr(os, "readlink", misdirected_readlink)
-        with pytest.raises(RustEmissionError, match="path resolution hooks changed"):
+        with pytest.raises(
+            RustEmissionError, match="path resolution hooks changed"
+        ):
             guard(output)
     assert calls == 0
     assert template.read_text(encoding="utf-8") == "keep"
@@ -2129,9 +2145,7 @@ def test_writer_wraps_output_junction_inspection_failure(
             raise failure_type(message)
         return original_is_junction(path)
 
-    monkeypatch.setattr(
-        emit_rust_module, "_NATIVE_IS_JUNCTION", fail_junction
-    )
+    monkeypatch.setattr(emit_rust_module, "_NATIVE_IS_JUNCTION", fail_junction)
     with pytest.raises(RustEmissionError, match="junction status failed"):
         write_rust_transform(protected, _PROFILE, output)
     if location == _LOCATION_LEAF:
@@ -2639,7 +2653,9 @@ def test_emitted_rust_rejects_linked_source_root(
         "linked root failed without the no-follow admission diagnosis",
     )
     _expect(not output.exists(), "linked-root output was published")
-    _expect(snapshot_tree(source) == baseline, "linked-root source was modified")
+    _expect(
+        snapshot_tree(source) == baseline, "linked-root source was modified"
+    )
 
 
 @pytest.mark.parametrize("root_spelling", ["dot", "trailing-slash"])
@@ -3048,8 +3064,12 @@ def test_writer_ignores_late_output_parent_redirect(
 @pytest.mark.parametrize(
     "invalid",
     [
-        "binding-threshold", "missing-target", "missing-payload",
-        "invalid-context", "invalid-nonce", "foreign-source",
+        "binding-threshold",
+        "missing-target",
+        "missing-payload",
+        "invalid-context",
+        "invalid-nonce",
+        "foreign-source",
     ],
 )
 @pytest.mark.parametrize("write_to_disk", [False, True])
@@ -3063,8 +3083,14 @@ def test_rust_emitter_revalidates_exact_native_plan_before_template_read(
     _, _, _, protected = _fixture(tmp_path)
     forged = object.__new__(type(protected))
     for name in (
-        "source", "target", "instructions", "passthrough_roots",
-        "context", "nonce", "payload", "binding",
+        "source",
+        "target",
+        "instructions",
+        "passthrough_roots",
+        "context",
+        "nonce",
+        "payload",
+        "binding",
     ):
         if invalid == "missing-target" and name == "target":
             continue
@@ -3082,8 +3108,13 @@ def test_rust_emitter_revalidates_exact_native_plan_before_template_read(
         binding = protected.binding
         forged_binding = object.__new__(type(binding))
         for name in (
-            "context", "threshold", "minimum_anchor_files", "secret_length",
-            "secret_commitment", "anchor_policy", "shares",
+            "context",
+            "threshold",
+            "minimum_anchor_files",
+            "secret_length",
+            "secret_commitment",
+            "anchor_policy",
+            "shares",
         ):
             value = 0 if name == "threshold" else getattr(binding, name)
             object.__setattr__(forged_binding, name, value)
@@ -3097,7 +3128,9 @@ def test_rust_emitter_revalidates_exact_native_plan_before_template_read(
         raise AssertionError("unadmitted plan reached the runtime template")
 
     with monkeypatch.context() as patched:
-        patched.setattr(emit_rust_module, "_NATIVE_TEMPLATE_READ", forbidden_template_read)
+        patched.setattr(
+            emit_rust_module, "_NATIVE_TEMPLATE_READ", forbidden_template_read
+        )
         with pytest.raises(RustEmissionError, match="plan"):
             if write_to_disk:
                 write_rust_transform(forged, _PROFILE, output)
@@ -3114,8 +3147,14 @@ def test_rust_emitter_ignores_late_protected_plan_validator_override(
     _, _, _, protected = _fixture(tmp_path)
     forged = object.__new__(type(protected))
     for name in (
-        "source", "target", "instructions", "passthrough_roots",
-        "context", "nonce", "payload", "binding",
+        "source",
+        "target",
+        "instructions",
+        "passthrough_roots",
+        "context",
+        "nonce",
+        "payload",
+        "binding",
     ):
         object.__setattr__(forged, name, getattr(protected, name))
     object.__setattr__(forged, "nonce", b"too-short")
@@ -3163,7 +3202,8 @@ _NATIVE_EMIT_OUTPUT_MODE = cast(
     "Callable[[Path, str], int | None]", vars(emit_rust_module)["_output_mode"]
 )
 _NATIVE_EMIT_CLEANUP = cast(
-    "Callable[[Path], str | None]", vars(emit_rust_module)["_cleanup_owned_temporary"]
+    "Callable[[Path], str | None]",
+    vars(emit_rust_module)["_cleanup_owned_temporary"],
 )
 _NATIVE_EMIT_MKDIR = cast(
     "Callable[[Path], None]", vars(emit_rust_module)["_output_mkdir"]
@@ -3333,7 +3373,9 @@ def test_emitter_short_write_raises_native_valueerror_after_alias_swap(
     with monkeypatch.context() as patched:
         patched.setattr(builtins, "ValueError", LookupError)
         try:
-            _NATIVE_EMIT_WRITE_SOURCE(cast("IO[str]", cast("object", ShortWriter())), "payload")
+            _NATIVE_EMIT_WRITE_SOURCE(
+                cast("IO[str]", cast("object", ShortWriter())), "payload"
+            )
         except (native_value_error, LookupError) as error:
             caught = error
         finally:
@@ -3349,15 +3391,23 @@ def test_emitter_catches_original_protected_error_after_import_alias_swap(
     _, _, _, protected = _fixture(tmp_path)
     forged = object.__new__(type(protected))
     for name in (
-        "source", "target", "instructions", "passthrough_roots",
-        "context", "nonce", "payload", "binding",
+        "source",
+        "target",
+        "instructions",
+        "passthrough_roots",
+        "context",
+        "nonce",
+        "payload",
+        "binding",
     ):
         value = b"too-short" if name == "nonce" else getattr(protected, name)
         object.__setattr__(forged, name, value)
     output = tmp_path / "invalid.rs"
     with monkeypatch.context() as patched:
         patched.setattr(emit_rust_module, "ProtectedPlanError", LookupError)
-        with pytest.raises(RustEmissionError, match="valid native protected plan"):
+        with pytest.raises(
+            RustEmissionError, match="valid native protected plan"
+        ):
             if publish:
                 write_rust_transform(forged, _PROFILE, output)
             else:
@@ -3386,12 +3436,15 @@ def test_emitter_catches_original_exact_error_after_import_alias_swap(
     assert caught.value.__cause__ is failure
 
 
-_NATIVE_EMIT_U64 = cast("Callable[[int], bytes]", vars(emit_rust_module)["_u64"])
+_NATIVE_EMIT_U64 = cast(
+    "Callable[[int], bytes]", vars(emit_rust_module)["_u64"]
+)
 _NATIVE_EMIT_RUST_CHARACTER = cast(
     "Callable[[str], str]", vars(emit_rust_module)["_rust_character"]
 )
 _NATIVE_EMIT_SAFE_DETAIL = cast(
-    "Callable[[Exception], str]", vars(emit_rust_module)["_safe_emission_error_detail"]
+    "Callable[[Exception], str]",
+    vars(emit_rust_module)["_safe_emission_error_detail"],
 )
 
 
@@ -3431,7 +3484,9 @@ def test_emitter_error_detail_retains_native_class_after_public_alias(
     """Original emission errors keep safe text after a public name swap."""
     with monkeypatch.context() as patched:
         patched.setattr(emit_rust_module, "RustEmissionError", RuntimeError)
-        detail = _NATIVE_EMIT_SAFE_DETAIL(RustEmissionError("safe native reason"))
+        detail = _NATIVE_EMIT_SAFE_DETAIL(
+            RustEmissionError("safe native reason")
+        )
     assert detail == "safe native reason"
 
 
@@ -3456,8 +3511,12 @@ def test_emitter_cleanup_rejects_with_native_class_after_public_alias(
         return "denied"
 
     with monkeypatch.context() as patched:
-        patched.setattr(emit_rust_module, "_verify_rust_source_bytes", fail_verify)
-        patched.setattr(emit_rust_module, "_cleanup_owned_temporary", fail_cleanup)
+        patched.setattr(
+            emit_rust_module, "_verify_rust_source_bytes", fail_verify
+        )
+        patched.setattr(
+            emit_rust_module, "_cleanup_owned_temporary", fail_cleanup
+        )
         patched.setattr(emit_rust_module, "RustEmissionError", replaced)
         with pytest.raises(
             RustEmissionError, match="temporary cleanup failed"

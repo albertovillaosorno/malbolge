@@ -274,7 +274,9 @@ def test_source_pin_rejects_linked_directory_after_enumeration(
     )
     changed = False
 
-    def replace_after_discovery(root: Path, roots: tuple[str, ...]) -> tuple[Path, ...]:
+    def replace_after_discovery(
+        root: Path, roots: tuple[str, ...]
+    ) -> tuple[Path, ...]:
         nonlocal changed
         files = original_pinned_files(root, roots)
         _ = (root / "src/nested").rename(root / "src/actual")
@@ -287,7 +289,9 @@ def test_source_pin_rejects_linked_directory_after_enumeration(
         changed = True
         return files
 
-    monkeypatch.setattr(provenance_module, "_pinned_files", replace_after_discovery)
+    monkeypatch.setattr(
+        provenance_module, "_pinned_files", replace_after_discovery
+    )
     with pytest.raises(SourcePinError, match="symlink"):
         _ = source_snapshot_evidence(tmp_path, ("src",))
     _expect(changed, "post-enumeration alias fixture was not installed")
@@ -533,10 +537,15 @@ def test_source_pin_errors_do_not_invoke_foreign_formatters(
 
     selected = {
         "status": (
-            provenance_module, "_NATIVE_PATH_LSTAT", fail_lstat, "status failed"
+            provenance_module,
+            "_NATIVE_PATH_LSTAT",
+            fail_lstat,
+            "status failed",
         ),
         "junction": (
-            provenance_module, "_NATIVE_PATH_IS_JUNCTION", fail_junction,
+            provenance_module,
+            "_NATIVE_PATH_IS_JUNCTION",
+            fail_junction,
             "status failed",
         ),
         "resolve": (
@@ -546,7 +555,9 @@ def test_source_pin_errors_do_not_invoke_foreign_formatters(
             "resolution failed",
         ),
         "walk": (
-            provenance_module, "_NATIVE_OS_SCANDIR", fail_scandir,
+            provenance_module,
+            "_NATIVE_OS_SCANDIR",
+            fail_scandir,
             "traversal failed",
         ),
     }[operation]
@@ -559,8 +570,11 @@ def test_source_pin_errors_do_not_invoke_foreign_formatters(
 @pytest.mark.parametrize("with_note", [False, True])
 @pytest.mark.parametrize("hooked_attribute", ["args", "__notes__"])
 def test_source_pin_native_error_fields_ignore_late_class_getter(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    *, with_note: bool, hooked_attribute: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    with_note: bool,
+    hooked_attribute: str,
 ) -> None:
     """Pinned reads copy original error diagnostics without class hooks."""
     _write(tmp_path, "README", b"trusted")
@@ -641,7 +655,9 @@ def test_source_pin_read_failure_does_not_invoke_foreign_formatter(
         _ = source_snapshot_evidence(tmp_path, ("README",))
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_pinned_source_root_status_error_fails_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -700,8 +716,13 @@ def test_source_pin_rejects_uncached_late_host_parser_redirect(
     _write(source, "README", b"authenticated source")
     _write(foreign, "README", b"unselected foreign tree")
     baseline = source_snapshot_evidence(source, ("README",))
-    pin = SourcePin("repository", _COMMIT, ("README",),
-                    baseline.file_count, baseline.snapshot_sha256)
+    pin = SourcePin(
+        "repository",
+        _COMMIT,
+        ("README",),
+        baseline.file_count,
+        baseline.snapshot_sha256,
+    )
     selected = tmp_path / "source"
     source_spelling = f"{tmp_path}/source"
     foreign_spelling = str(foreign)
@@ -794,7 +815,9 @@ def test_source_pin_rejects_late_host_realpath_replacement(
     original_realpath = os.path.realpath
     calls = 0
 
-    def forged_realpath(path: str | os.PathLike[str], *, strict: bool = False) -> str:
+    def forged_realpath(
+        path: str | os.PathLike[str], *, strict: bool = False
+    ) -> str:
         nonlocal calls
         if os.fspath(path) == str(source):
             calls += 1
@@ -827,20 +850,26 @@ def test_source_pin_rejects_host_realpath_swap_during_root_preflight(
     _write(foreign, "README", b"unselected source")
     baseline = source_snapshot_evidence(source, ("README",))
     reference = SourcePin(
-        "source-repository", _COMMIT, ("README",),
-        baseline.file_count, baseline.snapshot_sha256,
+        "source-repository",
+        _COMMIT,
+        ("README",),
+        baseline.file_count,
+        baseline.snapshot_sha256,
     )
     original_lstat = provenance_module._NATIVE_PATH_LSTAT  # pyright: ignore[reportPrivateUsage]
     original_realpath = os.path.realpath
     calls = 0
     swapped = False
 
-    def forged_realpath(_path: str | os.PathLike[str], *, strict: bool = False) -> str:
+    def forged_realpath(
+        _path: str | os.PathLike[str], *, strict: bool = False
+    ) -> str:
         nonlocal calls
         calls += 1
         return original_realpath(foreign, strict=strict)
 
     with monkeypatch.context() as patched:
+
         def switching_lstat(path: Path) -> os.stat_result:
             nonlocal swapped
             receipt = original_lstat(path)
@@ -849,8 +878,12 @@ def test_source_pin_rejects_host_realpath_swap_during_root_preflight(
                 patched.setattr(os.path, "realpath", forged_realpath)
             return receipt
 
-        patched.setattr(provenance_module, "_NATIVE_PATH_LSTAT", switching_lstat)
-        with pytest.raises(SourcePinError, match="native host resolver changed"):
+        patched.setattr(
+            provenance_module, "_NATIVE_PATH_LSTAT", switching_lstat
+        )
+        with pytest.raises(
+            SourcePinError, match="native host resolver changed"
+        ):
             if operation == "require":
                 _ = require_source_pin(source, reference)
             else:
@@ -876,7 +909,9 @@ def test_pinned_source_root_resolution_errors_fail_typed(
         return original_resolve(path, strict=strict)
 
     monkeypatch.setattr(provenance_module, "_NATIVE_PATH_RESOLVE", fail_resolve)
-    with pytest.raises(SourcePinError, match="pinned source root resolution failed"):
+    with pytest.raises(
+        SourcePinError, match="pinned source root resolution failed"
+    ):
         _ = source_snapshot_evidence(tmp_path, ("README",))
 
 
@@ -1008,7 +1043,9 @@ def test_source_pin_rejects_mutation_hidden_by_late_walk_hook(
             patched.setattr(os, "scandir", forged_scandir)
         with pytest.raises(SourcePinError, match="file count mismatch"):
             _ = require_source_pin(tmp_path, pin)
-    assert calls == 0, "late host traversal hook received source identity authority"
+    assert calls == 0, (
+        "late host traversal hook received source identity authority"
+    )
 
 
 def test_pinned_snapshot_walk_errors_fail_closed(
@@ -1048,7 +1085,9 @@ def test_pinned_source_junction_status_errors_fail_typed(
             raise failure_type(message)
         return original_is_junction(path)
 
-    monkeypatch.setattr(provenance_module, "_NATIVE_PATH_IS_JUNCTION", fail_junction)
+    monkeypatch.setattr(
+        provenance_module, "_NATIVE_PATH_IS_JUNCTION", fail_junction
+    )
     with pytest.raises(SourcePinError, match="pinned source status failed"):
         _ = source_snapshot_evidence(tmp_path, ("src",))
 
@@ -1067,6 +1106,7 @@ def test_pinned_source_walk_iterator_errors_fail_typed(
     @contextmanager
     def fail_scandir(path: str) -> Generator[Iterator[os.DirEntry[str]]]:
         with original_scandir(path) as entries:
+
             def interrupted() -> Iterator[os.DirEntry[str]]:
                 for item in entries:
                     yield item
@@ -1081,7 +1121,9 @@ def test_pinned_source_walk_iterator_errors_fail_typed(
         _ = source_snapshot_evidence(tmp_path, ("src",))
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_pinned_entry_status_errors_fail_closed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1159,7 +1201,9 @@ def test_pinned_source_rejects_symlink_swapped_after_status(
             swapped = True
         return status
 
-    monkeypatch.setattr(provenance_module, "_NATIVE_PATH_LSTAT", swap_after_status)
+    monkeypatch.setattr(
+        provenance_module, "_NATIVE_PATH_LSTAT", swap_after_status
+    )
     with pytest.raises(
         SourcePinError, match=r"pinned source (read failed|file changed)"
     ):
@@ -1253,7 +1297,9 @@ def test_source_pin_root_order_ignores_late_sorted_and_set_overrides(
 
     rejected = False
     with monkeypatch.context() as patched:
-        patched.setattr(builtins, "sorted", lambda values, *, key=None: list(values))
+        patched.setattr(
+            builtins, "sorted", lambda values, *, key=None: list(values)
+        )
         patched.setattr(builtins, "set", lambda values=(): ForgedSet(values))
         try:
             _ = SourcePin("repo", _COMMIT, roots, 1, "0" * 64)
@@ -1452,8 +1498,12 @@ def test_pinned_snapshot_ignores_late_zip_receipt_drop(
         return data
 
     with monkeypatch.context() as patched:
-        patched.setattr(provenance_module, "_read_pinned_source", change_after_read)
-        patched.setattr(builtins, "zip", lambda left, right, *, strict=True: iter(()))
+        patched.setattr(
+            provenance_module, "_read_pinned_source", change_after_read
+        )
+        patched.setattr(
+            builtins, "zip", lambda left, right, *, strict=True: iter(())
+        )
         with pytest.raises(SourcePinError, match="changed during snapshot"):
             _ = require_source_pin(tmp_path, pin)
     assert changed, "the within-snapshot mutation did not execute"
@@ -1839,7 +1889,11 @@ def test_require_source_pin_revalidates_forged_native_pin(
     valid = _pin(tmp_path)
     forged = object.__new__(SourcePin)
     for name in (
-        "repository", "commit", "roots", "file_count", "snapshot_sha256"
+        "repository",
+        "commit",
+        "roots",
+        "file_count",
+        "snapshot_sha256",
     ):
         slot = cast("MemberDescriptorType", SourcePin.__dict__[name])
         stored = slot.__get__(valid, SourcePin)
@@ -1909,9 +1963,7 @@ def test_require_source_pin_revalidates_native_observed_record(
             _ = require_source_pin(tmp_path, valid)
 
 
-@pytest.mark.parametrize(
-    "field", ["roots", "file_count", "snapshot_sha256"]
-)
+@pytest.mark.parametrize("field", ["roots", "file_count", "snapshot_sha256"])
 def test_require_source_pin_ignores_late_pin_getter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
@@ -1963,9 +2015,7 @@ def test_require_source_pin_ignores_late_evidence_getter(
         "file_count": valid.file_count,
         "snapshot_sha256": valid.snapshot_sha256,
     }
-    fields[field] = (
-        valid.file_count + 1 if field == "file_count" else "f" * 64
-    )
+    fields[field] = valid.file_count + 1 if field == "file_count" else "f" * 64
     forged = replace(valid, **fields)
     fake_calls = 0
 
@@ -2055,7 +2105,9 @@ def test_snapshot_evidence_ignores_late_initializer_forgery(
     _write(tmp_path, "src/main.c", b"int main(void) { return 0; }\n")
     baseline = source_snapshot_evidence(tmp_path, ("src",))
     original_init = SourcePinEvidence.__init__
-    original_slot = cast("MemberDescriptorType", SourcePinEvidence.__dict__[field])
+    original_slot = cast(
+        "MemberDescriptorType", SourcePinEvidence.__dict__[field]
+    )
     calls = 0
 
     def forged_init(
@@ -2069,7 +2121,9 @@ def test_snapshot_evidence_ignores_late_initializer_forgery(
     with monkeypatch.context() as patched:
         patched.setattr(SourcePinEvidence, "__init__", forged_init)
         observed = source_snapshot_evidence(tmp_path, ("src",))
-    assert observed == baseline, "late class initializer changed source evidence"
+    assert observed == baseline, (
+        "late class initializer changed source evidence"
+    )
     assert calls == 0, "late evidence initializer was consulted"
 
 
@@ -2080,7 +2134,9 @@ def test_source_pin_rejects_forged_evidence_initializer(
     _write(tmp_path, "src/main.c", b"int main(void) { return 0; }\n")
     actual = source_snapshot_evidence(tmp_path, ("src",))
     bad_digest = "0" * 64 if actual.snapshot_sha256 != "0" * 64 else "1" * 64
-    pin = SourcePin("repository", _COMMIT, ("src",), actual.file_count, bad_digest)
+    pin = SourcePin(
+        "repository", _COMMIT, ("src",), actual.file_count, bad_digest
+    )
     digest_slot = cast(
         "MemberDescriptorType", SourcePinEvidence.__dict__["snapshot_sha256"]
     )
@@ -2102,7 +2158,9 @@ def test_source_pin_rejects_forged_evidence_initializer(
     assert calls == 0, "late class initializer promoted mismatched source pin"
 
 
-def test_pinned_snapshot_ignores_late_evidence_new_in_isolated_process() -> None:
+def test_pinned_snapshot_ignores_late_evidence_new_in_isolated_process() -> (
+    None
+):
     """A late allocator cannot forge observed source digest/count evidence."""
     script = """
 from pathlib import Path
@@ -2161,7 +2219,9 @@ def test_source_pin_rejects_late_root_string_getter_redirection(
         "native": type(source),
         "native_pure": type(source).__mro__[2],
     }[hook_owner]
-    original_getattribute = cast("Callable[[Path, str], object]", owner.__getattribute__)
+    original_getattribute = cast(
+        "Callable[[Path, str], object]", owner.__getattribute__
+    )
     calls = 0
 
     def redirect_string(path: Path, field: str) -> object:
@@ -2267,8 +2327,11 @@ def test_source_pin_rejects_late_realpath_lstat_symlink_spoof(
     linked.symlink_to(foreign, target_is_directory=True)
     foreign_evidence = source_snapshot_evidence(foreign, ("README",))
     foreign_pin = SourcePin(
-        "source-repository", _COMMIT, ("README",),
-        foreign_evidence.file_count, foreign_evidence.snapshot_sha256,
+        "source-repository",
+        _COMMIT,
+        ("README",),
+        foreign_evidence.file_count,
+        foreign_evidence.snapshot_sha256,
     )
     original_lstat = os.lstat
     original_readlink = os.readlink
@@ -2320,8 +2383,11 @@ def test_source_pin_rejects_late_realpath_parent_readlink_redirect(
     requested = alias / "source"
     foreign_evidence = source_snapshot_evidence(foreign, ("README",))
     foreign_pin = SourcePin(
-        "source-repository", _COMMIT, ("README",),
-        foreign_evidence.file_count, foreign_evidence.snapshot_sha256,
+        "source-repository",
+        _COMMIT,
+        ("README",),
+        foreign_evidence.file_count,
+        foreign_evidence.snapshot_sha256,
     )
     original_readlink = os.readlink
     calls = 0
@@ -2357,8 +2423,11 @@ def test_source_pin_rejects_late_realpath_cwd_redirect(
         foreign_parent / "source", ("README",)
     )
     foreign_pin = SourcePin(
-        "source-repository", _COMMIT, ("README",),
-        foreign_evidence.file_count, foreign_evidence.snapshot_sha256,
+        "source-repository",
+        _COMMIT,
+        ("README",),
+        foreign_evidence.file_count,
+        foreign_evidence.snapshot_sha256,
     )
     original_getcwd = os.getcwd
     calls = 0
@@ -2391,8 +2460,11 @@ def test_source_pin_rejects_late_path_factory_redirect(
     _write(foreign, "README", b"foreign source")
     foreign_evidence = source_snapshot_evidence(foreign, ("README",))
     foreign_pin = SourcePin(
-        "source-repository", _COMMIT, ("README",),
-        foreign_evidence.file_count, foreign_evidence.snapshot_sha256,
+        "source-repository",
+        _COMMIT,
+        ("README",),
+        foreign_evidence.file_count,
+        foreign_evidence.snapshot_sha256,
     )
     original_with_segments = Path.with_segments
     calls = 0
@@ -2427,8 +2499,11 @@ def test_source_pin_rejects_late_realpath_directory_classifier(
     _write(source, "README", b"requested source")
     baseline = source_snapshot_evidence(source, ("README",))
     pin = SourcePin(
-        "source-repository", _COMMIT, ("README",),
-        baseline.file_count, baseline.snapshot_sha256,
+        "source-repository",
+        _COMMIT,
+        ("README",),
+        baseline.file_count,
+        baseline.snapshot_sha256,
     )
     calls = 0
 
@@ -2439,7 +2514,9 @@ def test_source_pin_rejects_late_realpath_directory_classifier(
 
     with monkeypatch.context() as patched:
         patched.setattr(stat, "S_ISDIR", forged_directory)
-        with pytest.raises(SourcePinError, match="host resolver dependencies changed"):
+        with pytest.raises(
+            SourcePinError, match="host resolver dependencies changed"
+        ):
             if operation == "require":
                 _ = require_source_pin(source, pin)
             else:
@@ -2461,8 +2538,11 @@ def test_source_pin_rejects_posix_backslash_alias_to_different_tree(
     (aliased / "src" / "subdir").mkdir()
     baseline = source_snapshot_evidence(canonical, ("src",))
     pin = SourcePin(
-        "source-repository", _COMMIT, ("src",),
-        baseline.file_count, baseline.snapshot_sha256,
+        "source-repository",
+        _COMMIT,
+        ("src",),
+        baseline.file_count,
+        baseline.snapshot_sha256,
     )
     with pytest.raises(SourcePinError, match="unsafe pinned source path"):
         if operation == "require":
@@ -2471,7 +2551,9 @@ def test_source_pin_rejects_posix_backslash_alias_to_different_tree(
             _ = source_snapshot_evidence(aliased, ("src",))
 
 
-@pytest.mark.skipif(os.sep == "\\", reason="POSIX-only Windows-reserved file names")
+@pytest.mark.skipif(
+    os.sep == "\\", reason="POSIX-only Windows-reserved file names"
+)
 @pytest.mark.parametrize("unsafe_name", ["CON", "name:fork", "trailing."])
 def test_source_pin_rejects_nonportable_discovered_file_names(
     tmp_path: Path, unsafe_name: str
@@ -2582,7 +2664,9 @@ def test_source_pin_native_errors_reject_late_attribute_error_alias(
         if route == "observed":
             observed = object.__new__(SourcePinEvidence)
             patched.setattr(
-                provenance_module, "source_snapshot_evidence", lambda *_: observed
+                provenance_module,
+                "source_snapshot_evidence",
+                lambda *_: observed,
             )
         elif route == "missing-notes":
             native_error = ExactTreeError("reader failed")
@@ -2590,7 +2674,9 @@ def test_source_pin_native_errors_reject_late_attribute_error_alias(
             def fail_read(*_args: object) -> bytes:
                 raise native_error
 
-            patched.setattr(provenance_module, "read_exact_regular_file", fail_read)
+            patched.setattr(
+                provenance_module, "read_exact_regular_file", fail_read
+            )
         patched.setattr(builtins, "AttributeError", RuntimeError)
         try:
             if route == "pin":
@@ -2664,7 +2750,9 @@ def test_source_pin_native_os_denials_survive_exception_alias(
             elif route == "walk":
                 _ = provenance_module._directory_paths(tmp_path)
             elif route == "receipt":
-                _ = provenance_module._pinned_file_receipt(tmp_path / "input", "input")
+                _ = provenance_module._pinned_file_receipt(
+                    tmp_path / "input", "input"
+                )
             else:
                 _ = provenance_module._resolved_source_root(tmp_path)
         except SourcePinError as error:
@@ -2721,7 +2809,9 @@ def test_source_pin_keeps_imported_exact_error_identity_after_alias(
     with monkeypatch.context() as patched:
         patched.setattr(provenance_module, "read_exact_regular_file", fail_read)
         patched.setattr(provenance_module, "ExactTreeError", LookupError)
-        with pytest.raises(SourcePinError, match="native pinned file denied") as caught:
+        with pytest.raises(
+            SourcePinError, match="native pinned file denied"
+        ) as caught:
             _ = read_pinned(tmp_path, tmp_path / "README", "README")
     assert caught.value.__cause__ is failure
     assert getattr(caught.value, "__notes__", []) == (
@@ -2783,7 +2873,9 @@ def test_source_pin_rechecks_host_junction_classifier_after_reader(
             patched.setattr(os.path, "isjunction", foreign_junction)
             return data
 
-        patched.setattr(provenance_module, "read_exact_regular_file", change_after_read)
+        patched.setattr(
+            provenance_module, "read_exact_regular_file", change_after_read
+        )
         with pytest.raises(SourcePinError, match="junction classifier changed"):
             _ = source_snapshot_evidence(tmp_path, ("README",))
     assert calls == 0, "foreign junction classifier executed on repeated scan"
@@ -2850,7 +2942,9 @@ def test_source_pin_native_rejections_ignore_public_error_alias(
             def denied(_path: Path, _label: str) -> bytes:
                 raise ExactTreeError("native source reader denied")
 
-            patched.setattr(provenance_module, "read_exact_regular_file", denied)
+            patched.setattr(
+                provenance_module, "read_exact_regular_file", denied
+            )
         elif route == "walk":
             (tmp_path / "src" / "shortcut").symlink_to("entry.txt")
         patched.setattr(provenance_module, "SourcePinError", foreign_error)
@@ -2860,7 +2954,9 @@ def test_source_pin_native_rejections_ignore_public_error_alias(
             elif route == "commit":
                 _ = SourcePin("repo", "short", ("src",), 1, "0" * 64)
             elif route == "roots":
-                _ = SourcePin("repo", _COMMIT, ("src", "src/entry.txt"), 1, "0" * 64)
+                _ = SourcePin(
+                    "repo", _COMMIT, ("src", "src/entry.txt"), 1, "0" * 64
+                )
             elif route == "evidence":
                 _ = SourcePinEvidence(0, "0" * 64)
             elif route == "missing":

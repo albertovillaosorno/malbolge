@@ -62,7 +62,9 @@ def test_emitter_rejects_late_path_getattribute_redirection(
 
     with monkeypatch.context() as patched:
         patched.setattr(Path, "__getattribute__", forged_getattribute)
-        with pytest.raises(emit_rust.RustEmissionError, match="path hooks changed"):
+        with pytest.raises(
+            emit_rust.RustEmissionError, match="path hooks changed"
+        ):
             emit_rust._validate_output_path(destination)
     assert calls == 0
     assert not destination.exists()
@@ -86,13 +88,17 @@ def test_emitter_rejects_late_path_getter_status_redirection(
 
     with monkeypatch.context() as patched:
         patched.setattr(Path, "__getattribute__", forged_getattribute)
-        with pytest.raises(emit_rust.RustEmissionError, match="path hooks changed"):
+        with pytest.raises(
+            emit_rust.RustEmissionError, match="path hooks changed"
+        ):
             emit_rust._native_path_lstat(destination)
     assert not destination.exists()
     assert redirected.read_bytes() == b"foreign"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX raw-path encoding regression")
+@pytest.mark.skipif(
+    os.name == "nt", reason="POSIX raw-path encoding regression"
+)
 def test_emitter_rejects_late_fspath_redirect_of_fresh_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -112,7 +118,9 @@ def test_emitter_rejects_late_fspath_redirect_of_fresh_output(
 
     with monkeypatch.context() as patched:
         patched.setattr(os, "fspath", forged_fspath)
-        with pytest.raises(emit_rust.RustEmissionError, match="path hooks changed"):
+        with pytest.raises(
+            emit_rust.RustEmissionError, match="path hooks changed"
+        ):
             emit_rust._validate_output_path(destination)
     assert calls == 0
     assert not destination.exists()
@@ -161,7 +169,9 @@ def test_emitter_rejects_late_junction_classifier_hook(
 
     with monkeypatch.context() as patched:
         patched.setattr(os.path, "isjunction", forged_classifier)
-        with pytest.raises(emit_rust.RustEmissionError, match="junction hooks changed"):
+        with pytest.raises(
+            emit_rust.RustEmissionError, match="junction hooks changed"
+        ):
             if role == "leaf":
                 emit_rust._validate_output_leaf(checked)
             else:
@@ -200,6 +210,7 @@ def test_emitter_error_detail_rejects_late_builtin_error_type_alias(
     monkeypatch: pytest.MonkeyPatch, alias: str
 ) -> None:
     """A foreign error cannot become a trusted native diagnostic by alias."""
+
     class ForeignFailure(Exception):
         pass
 

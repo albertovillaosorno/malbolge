@@ -59,7 +59,9 @@ _RFC_AAD = bytes.fromhex("50515253c0c1c2c3c4c5c6c7")
 _RFC_PLAINTEXT_PREFIX = (
     b"Ladies and Gentlemen of the class of '99: If I could offer you only one "
 )
-_RFC_PLAINTEXT = _RFC_PLAINTEXT_PREFIX + (b"tip for the future, sunscreen would be it.")
+_RFC_PLAINTEXT = _RFC_PLAINTEXT_PREFIX + (
+    b"tip for the future, sunscreen would be it."
+)
 _RFC_CIPHERTEXT_HEX = (
     "d31a8d34648e60db7b86afbc53ef7ec2",
     "a4aded51296e08fea9e2b5a736ee62d6",
@@ -109,7 +111,9 @@ def test_empty_and_multiblock_payloads_round_trip() -> None:
     for plaintext in (b"", b"x", bytes(range(251)) * 3):
         payload = chacha20_poly1305_encrypt(key, nonce, plaintext, aad=b"aad")
         recovered = chacha20_poly1305_decrypt(key, nonce, payload, aad=b"aad")
-        _expect(recovered == plaintext, "authenticated payload round-trip changed")
+        _expect(
+            recovered == plaintext, "authenticated payload round-trip changed"
+        )
 
 
 def test_ciphertext_tampering_fails_before_plaintext_release() -> None:
@@ -163,7 +167,9 @@ def test_authentication_preserves_valid_tag_after_global_comparator_replacement(
         return False
 
     monkeypatch.setattr(hmac, "compare_digest", reject_any_tag)
-    recovered = chacha20_poly1305_decrypt(_RFC_KEY, _RFC_NONCE, payload, aad=_RFC_AAD)
+    recovered = chacha20_poly1305_decrypt(
+        _RFC_KEY, _RFC_NONCE, payload, aad=_RFC_AAD
+    )
     _expect(recovered == _RFC_PLAINTEXT, "valid RFC payload was rejected")
     _expect(calls == 0, "mutable process-global comparison was consulted")
 
@@ -371,7 +377,9 @@ class _ForgedInt:
 
     @staticmethod
     # jig-ignore-next-line: native int.from_bytes signature is Ruff-indivisible
-    def from_bytes(data: bytes, byteorder: str = "big", *, signed: bool = False) -> int:
+    def from_bytes(
+        data: bytes, byteorder: str = "big", *, signed: bool = False
+    ) -> int:
         """Return a zero even for nonzero inputs.
 
         Returns:
@@ -457,9 +465,15 @@ def test_payload_api_rejects_non_bytes_without_crypto_work() -> None:
         _ = chacha20_poly1305_encrypt(
             key, cast("bytes", cast("object", bytearray(nonce))), b"payload"
         )
-    with pytest.raises(PayloadCryptoError, match="plaintext must use exact bytes"):
-        _ = chacha20_poly1305_encrypt(key, nonce, cast("bytes", cast("object", "")))
-    with pytest.raises(PayloadCryptoError, match="plaintext must use exact bytes"):
+    with pytest.raises(
+        PayloadCryptoError, match="plaintext must use exact bytes"
+    ):
+        _ = chacha20_poly1305_encrypt(
+            key, nonce, cast("bytes", cast("object", ""))
+        )
+    with pytest.raises(
+        PayloadCryptoError, match="plaintext must use exact bytes"
+    ):
         _ = chacha20_poly1305_encrypt(key, nonce, foreign)
     with pytest.raises(
         PayloadCryptoError, match="associated data must use exact bytes"
@@ -469,7 +483,9 @@ def test_payload_api_rejects_non_bytes_without_crypto_work() -> None:
 
 def test_authenticated_payload_rejects_foreign_ciphertext_and_tag() -> None:
     """Detached payload metadata cannot carry mutable or foreign byte values."""
-    with pytest.raises(PayloadCryptoError, match="ciphertext must use exact bytes"):
+    with pytest.raises(
+        PayloadCryptoError, match="ciphertext must use exact bytes"
+    ):
         _ = AuthenticatedPayload(
             ciphertext=cast("bytes", cast("object", bytearray(b"x"))),
             tag=bytes(16),
@@ -634,7 +650,9 @@ def test_payload_constructor_ignores_replaced_validator(
         patch.setattr(AuthenticatedPayload, "__post_init__", skip_validation)
         with pytest.raises(PayloadCryptoError, match=message):
             _ = AuthenticatedPayload(ciphertext, tag)
-    assert calls == 0, "replaced class validator bypassed authenticated metadata"
+    assert calls == 0, (
+        "replaced class validator bypassed authenticated metadata"
+    )
 
 
 def test_payload_constructor_preserves_valid_metadata_after_validator_swap(
@@ -649,7 +667,9 @@ def test_payload_constructor_preserves_valid_metadata_after_validator_swap(
         raise PayloadCryptoError("forged rejection")
 
     with monkeypatch.context() as patch:
-        patch.setattr(AuthenticatedPayload, "__post_init__", reject_every_payload)
+        patch.setattr(
+            AuthenticatedPayload, "__post_init__", reject_every_payload
+        )
         payload = AuthenticatedPayload(_RFC_CIPHERTEXT, _RFC_TAG)
     assert payload.ciphertext == _RFC_CIPHERTEXT
     assert payload.tag == _RFC_TAG
@@ -813,7 +833,9 @@ def test_encrypt_ignores_late_payload_initializer(
         observed = chacha20_poly1305_encrypt(
             _RFC_KEY, _RFC_NONCE, b"source-bound"
         )
-    assert observed == expected, "late constructor replaced authenticated output"
+    assert observed == expected, (
+        "late constructor replaced authenticated output"
+    )
     assert calls == 0, "late payload initializer was consulted"
 
 
@@ -849,10 +871,13 @@ def test_encrypt_keeps_native_payload_class_after_public_alias(
     """A replaced public record name cannot redirect authenticated allocation."""
     with monkeypatch.context() as patched:
         patched.setattr(payload_module, "AuthenticatedPayload", object)
-        observed = chacha20_poly1305_encrypt(_RFC_KEY, _RFC_NONCE, b"verified literal")
+        observed = chacha20_poly1305_encrypt(
+            _RFC_KEY, _RFC_NONCE, b"verified literal"
+        )
     assert type(observed) is AuthenticatedPayload
     assert (
-        chacha20_poly1305_decrypt(_RFC_KEY, _RFC_NONCE, observed) == b"verified literal"
+        chacha20_poly1305_decrypt(_RFC_KEY, _RFC_NONCE, observed)
+        == b"verified literal"
     )
 
 
@@ -878,7 +903,9 @@ def test_decrypt_rejects_foreign_payload_after_public_class_alias(
     foreign = ForeignPayload()
     with monkeypatch.context() as patched:
         patched.setattr(payload_module, "AuthenticatedPayload", ForeignPayload)
-        with pytest.raises(PayloadCryptoError, match="exact authenticated type"):
+        with pytest.raises(
+            PayloadCryptoError, match="exact authenticated type"
+        ):
             _ = chacha20_poly1305_decrypt(
                 _RFC_KEY,
                 _RFC_NONCE,
@@ -902,7 +929,8 @@ def test_decrypt_rejects_foreign_payload_after_public_class_alias(
         (
             "plaintext",
             lambda: chacha20_poly1305_encrypt(
-                _RFC_KEY, _RFC_NONCE,
+                _RFC_KEY,
+                _RFC_NONCE,
                 cast("bytes", cast("object", bytearray(b"unsafe"))),
             ),
             "plaintext must use exact bytes",
@@ -910,7 +938,9 @@ def test_decrypt_rejects_foreign_payload_after_public_class_alias(
         (
             "aad",
             lambda: chacha20_poly1305_encrypt(
-                _RFC_KEY, _RFC_NONCE, b"",
+                _RFC_KEY,
+                _RFC_NONCE,
+                b"",
                 aad=cast("bytes", cast("object", bytearray(b"unsafe"))),
             ),
             "associated data must use exact bytes",
@@ -923,7 +953,8 @@ def test_decrypt_rejects_foreign_payload_after_public_class_alias(
         (
             "foreign payload",
             lambda: chacha20_poly1305_decrypt(
-                _RFC_KEY, _RFC_NONCE,
+                _RFC_KEY,
+                _RFC_NONCE,
                 cast("AuthenticatedPayload", object()),
             ),
             "exact authenticated type",
@@ -931,7 +962,9 @@ def test_decrypt_rejects_foreign_payload_after_public_class_alias(
         (
             "incomplete payload",
             lambda: chacha20_poly1305_decrypt(
-                _RFC_KEY, _RFC_NONCE, object.__new__(AuthenticatedPayload),
+                _RFC_KEY,
+                _RFC_NONCE,
+                object.__new__(AuthenticatedPayload),
             ),
             "missing authenticated fields",
         ),

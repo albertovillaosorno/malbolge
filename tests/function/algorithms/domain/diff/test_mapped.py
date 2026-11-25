@@ -74,7 +74,9 @@ def test_mapped_view_revalidates_fabricated_native_unit(
     """Exact native units must retain their own coordinate/content contract."""
     unit = object.__new__(MappedUnit)
     values: dict[str, object] = {
-        "canonical": b"A", "raw_start": 0, "raw_end": 1
+        "canonical": b"A",
+        "raw_start": 0,
+        "raw_end": 1,
     }
     values[field] = invalid
     for name, value in values.items():
@@ -89,7 +91,9 @@ def test_mapped_view_rejects_incomplete_native_unit(missing: str) -> None:
     """Uninitialized native unit slots must fail with typed errors."""
     unit = object.__new__(MappedUnit)
     values: dict[str, object] = {
-        "canonical": b"A", "raw_start": 0, "raw_end": 1
+        "canonical": b"A",
+        "raw_start": 0,
+        "raw_end": 1,
     }
     for name, value in values.items():
         if name == missing:
@@ -101,18 +105,25 @@ def test_mapped_view_rejects_incomplete_native_unit(missing: str) -> None:
 
 
 @pytest.mark.parametrize("property_name", ["canonical", "keys"])
-@pytest.mark.parametrize("invalid", ["empty-unit", "mutable-raw", "missing-units"])
+@pytest.mark.parametrize(
+    "invalid", ["empty-unit", "mutable-raw", "missing-units"]
+)
 def test_mapped_properties_revalidate_fabricated_view(
     property_name: str, invalid: str
 ) -> None:
     """Direct native allocation cannot promote malformed canonical identity."""
     view = object.__new__(MappedView)
     values: dict[str, object] = {
-        "raw": b"raw", "units": (MappedUnit(b"A", 0, 1),)
+        "raw": b"raw",
+        "units": (MappedUnit(b"A", 0, 1),),
     }
     if invalid == "empty-unit":
         unit = object.__new__(MappedUnit)
-        for name, value in {"canonical": b"", "raw_start": 0, "raw_end": 0}.items():
+        for name, value in {
+            "canonical": b"",
+            "raw_start": 0,
+            "raw_end": 0,
+        }.items():
             slot = cast("MemberDescriptorType", MappedUnit.__dict__[name])
             slot.__set__(unit, value)
         values["units"] = (unit,)
@@ -137,7 +148,9 @@ def test_mapped_view_concatenates_canonical_units() -> None:
         ),
     )
 
-    _expect(view.canonical == _CANONICAL_PAIR, "mapped canonical stream changed")
+    _expect(
+        view.canonical == _CANONICAL_PAIR, "mapped canonical stream changed"
+    )
     _expect(view.keys == (b"A", b"B"), "mapped unit sequence changed")
 
 
@@ -274,9 +287,7 @@ def test_mapped_view_rejects_foreign_unit_after_late_type_hook(
     with monkeypatch.context() as patched:
         patched.setattr(builtins, "type", forged_type)
         try:
-            _ = MappedView(
-                b"a", (cast("MappedUnit", cast("object", foreign)),)
-            )
+            _ = MappedView(b"a", (cast("MappedUnit", cast("object", foreign)),))
         except MappedViewError:
             rejected = True
     assert rejected, "late type admitted a foreign canonical unit"
@@ -352,9 +363,7 @@ def test_mapped_unit_rejects_late_bytes_alias_for_mutable_canonical(
     with monkeypatch.context() as patched:
         patched.setattr(builtins, "bytes", bytearray)
         try:
-            _ = MappedUnit(
-                cast("bytes", cast("object", bytearray(b"A"))), 0, 1
-            )
+            _ = MappedUnit(cast("bytes", cast("object", bytearray(b"A"))), 0, 1)
         except MappedViewError:
             rejected = True
     assert rejected, "mutable canonical unit passed a late bytes alias"
@@ -423,7 +432,9 @@ def test_mapped_unit_constructor_ignores_late_class_getter(
 ) -> None:
     """Malformed stored unit evidence cannot be laundered by class hooks."""
     values: dict[str, object] = {
-        "canonical": b"A", "raw_start": 0, "raw_end": 1
+        "canonical": b"A",
+        "raw_start": 0,
+        "raw_end": 1,
     }
     values[field] = invalid
     original = MappedUnit.__getattribute__
@@ -459,7 +470,8 @@ def test_mapped_view_constructor_ignores_late_class_getter(
 ) -> None:
     """A late mapped-view hook must not conceal a mutable input container."""
     values: dict[str, object] = {
-        "raw": b"a", "units": (MappedUnit(b"A", 0, 1),)
+        "raw": b"a",
+        "units": (MappedUnit(b"A", 0, 1),),
     }
     values[field] = invalid
     original = MappedView.__getattribute__
@@ -538,7 +550,9 @@ def test_mapped_unit_constructor_ignores_late_validator_override(
 ) -> None:
     """Replacing the class post-init method cannot admit malformed storage."""
     values: dict[str, object] = {
-        "canonical": b"A", "raw_start": 0, "raw_end": 1
+        "canonical": b"A",
+        "raw_start": 0,
+        "raw_end": 1,
     }
     values[field] = bytearray(b"A") if field == "canonical" else True
     calls = 0
@@ -561,7 +575,8 @@ def test_mapped_view_constructor_ignores_late_validator_override(
 ) -> None:
     """A late class validation hook cannot admit mutable or escaping views."""
     values: dict[str, object] = {
-        "raw": b"a", "units": (MappedUnit(b"A", 0, 1),)
+        "raw": b"a",
+        "units": (MappedUnit(b"A", 0, 1),),
     }
     if field == "raw":
         values["raw"] = bytearray(b"a")
@@ -581,7 +596,6 @@ def test_mapped_view_constructor_ignores_late_validator_override(
         with pytest.raises(MappedViewError):
             _ = constructor(**values)
     assert calls == 0, "late view validator override gained authoring authority"
-
 
 
 def test_mapped_explicit_initializers_preserve_dataclass_replacement() -> None:
@@ -639,18 +653,25 @@ def test_mapped_constructors_ignore_late_class_field_setters(
     assert calls == 0, "mutable setter rewrote the original mapped storage"
 
 
-@pytest.mark.parametrize("field,invalid", [
-    ("canonical", b""),
-    ("canonical", bytearray(b"A")),
-    ("raw_start", True),
-    ("raw_end", -1),
-])
+@pytest.mark.parametrize(
+    "field,invalid",
+    [
+        ("canonical", b""),
+        ("canonical", bytearray(b"A")),
+        ("raw_start", True),
+        ("raw_end", -1),
+    ],
+)
 def test_public_mapped_unit_reader_revalidates_native_storage(
     field: str, invalid: object
 ) -> None:
     """Public mapped reads cannot admit a fabricated same-type unit."""
     unit = object.__new__(MappedUnit)
-    values: dict[str, object] = {"canonical": b"A", "raw_start": 0, "raw_end": 1}
+    values: dict[str, object] = {
+        "canonical": b"A",
+        "raw_start": 0,
+        "raw_end": 1,
+    }
     values[field] = invalid
     for name, value in values.items():
         slot = cast("MemberDescriptorType", MappedUnit.__dict__[name])
@@ -659,9 +680,15 @@ def test_public_mapped_unit_reader_revalidates_native_storage(
         _ = read_mapped_unit(unit)
 
 
-@pytest.mark.parametrize("corruption", [
-    "mutable-raw", "mutable-units", "escaping-unit", "missing-units",
-])
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "mutable-raw",
+        "mutable-units",
+        "escaping-unit",
+        "missing-units",
+    ],
+)
 def test_public_mapped_view_reader_revalidates_native_storage(
     corruption: str,
 ) -> None:
@@ -743,7 +770,9 @@ def test_public_mapped_readers_ignore_late_validator_override(
     if record == "unit":
         forged = object.__new__(MappedUnit)
         for name, value in {
-            "canonical": bytearray(b"A"), "raw_start": 0, "raw_end": 1,
+            "canonical": bytearray(b"A"),
+            "raw_start": 0,
+            "raw_end": 1,
         }.items():
             slot = cast("MemberDescriptorType", MappedUnit.__dict__[name])
             slot.__set__(forged, value)
@@ -800,7 +829,8 @@ def test_mapped_identity_properties_reject_foreign_unbound_receiver(
 
 
 @pytest.mark.parametrize(
-    "entrypoint", ["unit-reader", "view-constructor", "view-reader", "canonical", "keys"]
+    "entrypoint",
+    ["unit-reader", "view-constructor", "view-reader", "canonical", "keys"],
 )
 def test_mapped_valid_native_receipts_ignore_late_module_class_aliases(
     monkeypatch: pytest.MonkeyPatch, entrypoint: str
@@ -814,7 +844,10 @@ def test_mapped_valid_native_receipts_ignore_late_module_class_aliases(
         if entrypoint == "unit-reader":
             assert read_mapped_unit(unit) == (b"A", 0, 1)
         elif entrypoint == "view-constructor":
-            assert read_mapped_view(MappedView(b"a", (unit,))) == (b"a", (unit,))
+            assert read_mapped_view(MappedView(b"a", (unit,))) == (
+                b"a",
+                (unit,),
+            )
         elif entrypoint == "view-reader":
             assert read_mapped_view(view) == (b"a", (unit,))
         elif entrypoint == "canonical":
@@ -872,7 +905,10 @@ def test_mapped_native_errors_survive_late_public_error_alias(
             elif entrypoint == "incomplete-unit":
                 _ = read_mapped_unit(object.__new__(MappedUnit))
             elif entrypoint == "invalid-view-raw":
-                _ = MappedView(cast("bytes", cast("object", bytearray(b"a"))), (native_unit,))
+                _ = MappedView(
+                    cast("bytes", cast("object", bytearray(b"a"))),
+                    (native_unit,),
+                )
             elif entrypoint == "foreign-view-unit":
                 _ = MappedView(b"a", (cast("MappedUnit", object()),))
             elif entrypoint == "escaping-view-unit":

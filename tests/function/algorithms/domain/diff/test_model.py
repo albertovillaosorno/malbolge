@@ -63,8 +63,12 @@ _HASH = "0" * 64
 _LITERAL_FIELD = "data"
 
 type ModelRecord = (
-    FileRecord | TreeSnapshot | SourceSlice | OracleLiteral
-    | ExactInstruction | ExactAuthoringPlan
+    FileRecord
+    | TreeSnapshot
+    | SourceSlice
+    | OracleLiteral
+    | ExactInstruction
+    | ExactAuthoringPlan
 )
 
 
@@ -537,9 +541,7 @@ def test_exact_instruction_revalidates_fabricated_native_segment(
     """Patch instructions cannot inherit constructor-bypassed segment data."""
     segment = object.__new__(kind)
     values: dict[str, object] = (
-        {"offset": 0, "length": 1}
-        if kind is SourceSlice
-        else {"data": b"safe"}
+        {"offset": 0, "length": 1} if kind is SourceSlice else {"data": b"safe"}
     )
     values[field] = invalid
     for name, value in values.items():
@@ -547,7 +549,9 @@ def test_exact_instruction_revalidates_fabricated_native_segment(
         slot.__set__(segment, value)
     with pytest.raises(TreeModelError):
         _ = ExactInstruction(
-            "out.bin", ExactInstructionKind.PATCH_SOURCE, _HASH,
+            "out.bin",
+            ExactInstructionKind.PATCH_SOURCE,
+            _HASH,
             source_path="src.bin",
             segments=(segment,),
         )
@@ -561,7 +565,9 @@ def test_exact_instruction_rejects_incomplete_native_segment(
     segment = object.__new__(kind)
     with pytest.raises(TreeModelError, match="incomplete native segment"):
         _ = ExactInstruction(
-            "out.bin", ExactInstructionKind.PATCH_SOURCE, _HASH,
+            "out.bin",
+            ExactInstructionKind.PATCH_SOURCE,
+            _HASH,
             source_path="src.bin",
             segments=(segment,),
         )
@@ -608,15 +614,22 @@ def test_exact_plan_revalidates_fabricated_native_instruction(
         slot.__set__(instruction, value)
     with pytest.raises(TreeModelError):
         _ = ExactAuthoringPlan(
-            TreeSnapshot(()), TreeSnapshot((FileRecord("out.bin", _HASH, 0),)),
+            TreeSnapshot(()),
+            TreeSnapshot((FileRecord("out.bin", _HASH, 0),)),
             (instruction,),
         )
 
 
 @pytest.mark.parametrize(
     "entrypoint",
-    ["snapshot-file", "patch-slice", "patch-literal",
-     "plan-source", "plan-target", "plan-instruction"],
+    [
+        "snapshot-file",
+        "patch-slice",
+        "patch-literal",
+        "plan-source",
+        "plan-target",
+        "plan-instruction",
+    ],
 )
 def test_model_incomplete_native_receipts_reject_late_attribute_error_alias(
     monkeypatch: pytest.MonkeyPatch, entrypoint: str
@@ -636,8 +649,11 @@ def test_model_incomplete_native_receipts_reject_late_attribute_error_alias(
                     else object.__new__(OracleLiteral)
                 )
                 _ = ExactInstruction(
-                    "out.bin", ExactInstructionKind.PATCH_SOURCE, _HASH,
-                    source_path="src.bin", segments=(segment,),
+                    "out.bin",
+                    ExactInstructionKind.PATCH_SOURCE,
+                    _HASH,
+                    source_path="src.bin",
+                    segments=(segment,),
                 )
             else:
                 missing_snapshot = object.__new__(TreeSnapshot)
@@ -783,7 +799,9 @@ _MODEL_VALID_RECORDS = (
     (
         ExactInstruction,
         lambda: ExactInstruction(
-            "ok.bin", ExactInstructionKind.COPY_SOURCE, _HASH,
+            "ok.bin",
+            ExactInstructionKind.COPY_SOURCE,
+            _HASH,
             source_path="ok.bin",
         ),
     ),
@@ -935,8 +953,10 @@ def test_model_exact_plan_rejects_late_descriptor_spoof(
 ) -> None:
     """Plans never admit foreign record fields through patched getters."""
     fields: dict[str, object] = {
-        "source": TreeSnapshot(()), "target": TreeSnapshot(()),
-        "instructions": (), "passthrough_roots": (),
+        "source": TreeSnapshot(()),
+        "target": TreeSnapshot(()),
+        "instructions": (),
+        "passthrough_roots": (),
     }
     fields[field] = invalid
     calls = 0
@@ -968,7 +988,9 @@ def test_model_plan_does_not_trust_late_source_digest_getter(
     target_hash = "f" * 64
     target_file = FileRecord("output.bin", target_hash, 1)
     instruction = ExactInstruction(
-        "output.bin", ExactInstructionKind.COPY_SOURCE, target_hash,
+        "output.bin",
+        ExactInstructionKind.COPY_SOURCE,
+        target_hash,
         source_path="source.bin",
     )
     original = FileRecord.__getattribute__
@@ -986,7 +1008,8 @@ def test_model_plan_does_not_trust_late_source_digest_getter(
         with pytest.raises(TreeModelError, match="copy-source digest"):
             _ = ExactAuthoringPlan(
                 TreeSnapshot((source_file,)),
-                TreeSnapshot((target_file,)), (instruction,),
+                TreeSnapshot((target_file,)),
+                (instruction,),
             )
     assert calls == 0, "late source hash getter influenced plan admission"
 
@@ -999,8 +1022,11 @@ def test_model_plan_does_not_trust_late_source_slice_offset(
     target_file = FileRecord("output.bin", _HASH, 1)
     segment = SourceSlice(50, 1)
     instruction = ExactInstruction(
-        "output.bin", ExactInstructionKind.PATCH_SOURCE, _HASH,
-        source_path="source.bin", segments=(segment,),
+        "output.bin",
+        ExactInstructionKind.PATCH_SOURCE,
+        _HASH,
+        source_path="source.bin",
+        segments=(segment,),
     )
     original = SourceSlice.__getattribute__
     calls = 0
@@ -1017,7 +1043,8 @@ def test_model_plan_does_not_trust_late_source_slice_offset(
         with pytest.raises(TreeModelError, match="slice exceeds"):
             _ = ExactAuthoringPlan(
                 TreeSnapshot((source_file,)),
-                TreeSnapshot((target_file,)), (instruction,),
+                TreeSnapshot((target_file,)),
+                (instruction,),
             )
     assert calls == 0, "late slice offset getter influenced plan admission"
 
@@ -1153,7 +1180,9 @@ def test_model_valid_constructor_writes_all_original_slots(
                 instructions=(),
             )
     assert type(value) is record_type
-    assert calls == 0, f"valid {record_type.__name__}.{field} used foreign setter"
+    assert calls == 0, (
+        f"valid {record_type.__name__}.{field} used foreign setter"
+    )
 
 
 @pytest.mark.parametrize("route", ["file", "instruction", "passthrough"])
@@ -1242,7 +1271,9 @@ def test_model_unencodable_path_rejection_survives_unicode_exception_alias(
                 TreeSnapshot((FileRecord("out", _HASH, 0),)),
                 (
                     ExactInstruction(
-                        "out", ExactInstructionKind.COPY_SOURCE, _HASH,
+                        "out",
+                        ExactInstructionKind.COPY_SOURCE,
+                        _HASH,
                         source_path="missing",
                     ),
                 ),

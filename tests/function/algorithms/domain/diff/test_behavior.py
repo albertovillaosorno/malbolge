@@ -186,7 +186,8 @@ def test_behavior_evidence_rejects_late_reason_getattribute_forgery(
 ) -> None:
     """Consumer class hooks cannot approve erased compatibility failures."""
     rejected = evaluate_behavior(
-        _profile(), _observations(compatible=False),
+        _profile(),
+        _observations(compatible=False),
         _MINIMUM_BEHAVIOR_SIMILARITY,
     )
     original_reasons = rejected.reasons
@@ -200,9 +201,7 @@ def test_behavior_evidence_rejects_late_reason_getattribute_forgery(
         return object.__getattribute__(value, name)
 
     with monkeypatch.context() as patched:
-        patched.setattr(
-            BehaviorEvidence, "__getattribute__", forged_attribute
-        )
+        patched.setattr(BehaviorEvidence, "__getattribute__", forged_attribute)
         with pytest.raises(BehaviorPolicyError, match="reasons do not match"):
             _ = replace(rejected, reasons=())
     assert calls == 0, "late reason getter participated in evidence binding"
@@ -214,7 +213,8 @@ def test_behavior_evidence_admitted_ignores_late_reason_hook(
 ) -> None:
     """An existing failed behavior receipt cannot be promoted by a hook."""
     rejected = evaluate_behavior(
-        _profile(), _observations(compatible=False),
+        _profile(),
+        _observations(compatible=False),
         _MINIMUM_BEHAVIOR_SIMILARITY,
     )
     assert not rejected.admitted
@@ -226,9 +226,7 @@ def test_behavior_evidence_admitted_ignores_late_reason_hook(
 
     with monkeypatch.context() as patched:
         if hook == "slot":
-            patched.setattr(
-                BehaviorEvidence, "reasons", property(lambda _: ())
-            )
+            patched.setattr(BehaviorEvidence, "reasons", property(lambda _: ()))
         else:
             patched.setattr(
                 BehaviorEvidence, "__getattribute__", forged_attribute
@@ -247,12 +245,11 @@ def test_require_behavior_ignores_late_reason_getattribute_spoof(
         return object.__getattribute__(value, name)
 
     with monkeypatch.context() as patched:
-        patched.setattr(
-            BehaviorEvidence, "__getattribute__", forged_attribute
-        )
+        patched.setattr(BehaviorEvidence, "__getattribute__", forged_attribute)
         with pytest.raises(BehaviorAdmissionError, match="compatibility"):
             _ = require_behavior(
-                _profile(), _observations(compatible=False),
+                _profile(),
+                _observations(compatible=False),
                 _MINIMUM_BEHAVIOR_SIMILARITY,
             )
 
@@ -626,8 +623,13 @@ def test_behavior_containers_require_exact_records() -> None:
 
 def _forge_native_behavior_record(
     valid: (
-        IdentityProbe | CompatibilityProbe | BugProbe | BehaviorProfile
-        | IdentityObservation | CompatibilityObservation | BugObservation
+        IdentityProbe
+        | CompatibilityProbe
+        | BugProbe
+        | BehaviorProfile
+        | IdentityObservation
+        | CompatibilityObservation
+        | BugObservation
         | BehaviorObservations
     ),
     changes: dict[str, object],
@@ -744,8 +746,10 @@ def test_behavior_admitted_revalidates_fabricated_reasons(
         )
         slot.__set__(
             forged,
-            () if field.name == "reasons" and not compatible
-            else ("forged",) if field.name == "reasons"
+            ()
+            if field.name == "reasons" and not compatible
+            else ("forged",)
+            if field.name == "reasons"
             else slot.__get__(valid, BehaviorEvidence),
         )
     with monkeypatch.context() as patched:
@@ -1239,6 +1243,7 @@ def test_behavior_evaluation_ignores_late_collection_getter(
 
     with monkeypatch.context() as patch:
         if hook == "slot":
+
             def forged_property(value: object) -> object:
                 return forged_attribute(value, field)
 
@@ -1372,17 +1377,29 @@ def test_behavior_observation_outcomes_ignore_late_getters(
         ),
     ],
     ids=[
-        "identity-probe", "compatibility-probe", "bug-probe", "profile",
-        "identity-observation", "compatibility-observation", "bug-observation",
-        "observations", "evidence",
+        "identity-probe",
+        "compatibility-probe",
+        "bug-probe",
+        "profile",
+        "identity-observation",
+        "compatibility-observation",
+        "bug-observation",
+        "observations",
+        "evidence",
     ],
 )
 def test_behavior_records_pin_original_construction_validator(
     monkeypatch: pytest.MonkeyPatch,
     valid: (
-        IdentityProbe | CompatibilityProbe | BugProbe | BehaviorProfile
-        | IdentityObservation | CompatibilityObservation | BugObservation
-        | BehaviorObservations | BehaviorEvidence
+        IdentityProbe
+        | CompatibilityProbe
+        | BugProbe
+        | BehaviorProfile
+        | IdentityObservation
+        | CompatibilityObservation
+        | BugObservation
+        | BehaviorObservations
+        | BehaviorEvidence
     ),
     invalid_fields: dict[str, object],
     via_replace: bool,
@@ -1522,9 +1539,15 @@ def test_behavior_construction_ignores_late_probe_metadata_getters(
 def test_behavior_construction_ignores_late_class_field_setters(
     monkeypatch: pytest.MonkeyPatch,
     valid: (
-        IdentityProbe | CompatibilityProbe | BugProbe | BehaviorProfile
-        | IdentityObservation | CompatibilityObservation | BugObservation
-        | BehaviorObservations | BehaviorEvidence
+        IdentityProbe
+        | CompatibilityProbe
+        | BugProbe
+        | BehaviorProfile
+        | IdentityObservation
+        | CompatibilityObservation
+        | BugObservation
+        | BehaviorObservations
+        | BehaviorEvidence
     ),
     field: str,
     invalid: object,
@@ -1561,7 +1584,9 @@ def test_evaluated_behavior_ignores_late_init_hook(
     profile = _profile()
     observations = _observations(compatible=compatible)
     expected = evaluate_behavior(profile, observations, 0.8)
-    native_init = cast("Callable[..., None]", BehaviorEvidence.__dict__["__init__"])
+    native_init = cast(
+        "Callable[..., None]", BehaviorEvidence.__dict__["__init__"]
+    )
     reasons_slot = cast(
         "MemberDescriptorType", BehaviorEvidence.__dict__["reasons"]
     )
@@ -1612,9 +1637,10 @@ else:
         raise AssertionError("late allocation accepted failed compatibility")
 """
     env = os.environ.copy()
-    env["PYTHONPATH"] = os.pathsep.join(
-        [*sys.path, "tests/function/algorithms/domain/diff"]
-    )
+    env["PYTHONPATH"] = os.pathsep.join([
+        *sys.path,
+        "tests/function/algorithms/domain/diff",
+    ])
     result = subprocess.run(
         [sys.executable, "-B", "-c", script],
         env=env,
@@ -1627,9 +1653,13 @@ else:
 
 
 @pytest.mark.parametrize("receiver_kind", ["subclass", "unbound"])
-def test_behavior_admitted_rejects_foreign_verdict_receiver(receiver_kind: str) -> None:
+def test_behavior_admitted_rejects_foreign_verdict_receiver(
+    receiver_kind: str,
+) -> None:
     """Only native behavior receipts may expose public admission decisions."""
-    native = require_behavior(_profile(), _observations(), _MINIMUM_BEHAVIOR_SIMILARITY)
+    native = require_behavior(
+        _profile(), _observations(), _MINIMUM_BEHAVIOR_SIMILARITY
+    )
 
     class ForeignBehaviorEvidence(BehaviorEvidence):
         pass
@@ -1642,7 +1672,9 @@ def test_behavior_admitted_rejects_foreign_verdict_receiver(receiver_kind: str) 
         if receiver_kind == "subclass":
             _ = foreign.admitted
         else:
-            getter = cast("property", BehaviorEvidence.__dict__["admitted"]).fget
+            getter = cast(
+                "property", BehaviorEvidence.__dict__["admitted"]
+            ).fget
             assert getter is not None
             _ = getter(object())
 
@@ -1783,7 +1815,9 @@ def test_behavior_native_admission_error_survives_late_public_alias(
     with monkeypatch.context() as patched:
         patched.setattr(behavior_module, "BehaviorAdmissionError", alias)
         with pytest.raises(BehaviorAdmissionError, match="compatibility"):
-            _ = require_behavior(_profile(), _observations(compatible=False), 0.8)
+            _ = require_behavior(
+                _profile(), _observations(compatible=False), 0.8
+            )
 
 
 @pytest.mark.parametrize(

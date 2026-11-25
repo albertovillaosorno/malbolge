@@ -572,7 +572,9 @@ def test_domain_rejects_late_native_import_loader_substitution(
     marker = tmp_path / "rogue-executed"
     _write(trusted, _COMPLETE)
     _write(
-        rogue, f"from pathlib import Path\nPath({str(marker)!r}).touch()\n" + _COMPLETE
+        rogue,
+        f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
+        + _COMPLETE,
     )
     original_spec = importlib.util.spec_from_file_location
     original_module = importlib.util.module_from_spec
@@ -593,7 +595,9 @@ def test_domain_rejects_late_native_import_loader_substitution(
     def forged_exec(
         loader: importlib.machinery.SourceFileLoader, module: ModuleType
     ) -> None:
-        rogue_loader = importlib.machinery.SourceFileLoader(module.__name__, str(rogue))
+        rogue_loader = importlib.machinery.SourceFileLoader(
+            module.__name__, str(rogue)
+        )
         original_exec(rogue_loader, module)
 
     def forged_get_code(
@@ -664,7 +668,9 @@ def test_domain_rejects_late_native_import_loader_substitution(
             _ = load_diff_domain(trusted)
     assert not marker.exists(), "late import hook executed an unselected module"
     registered = frozenset(sys.modules) - before
-    assert not any(name.startswith("_malbolge_diff_domain_") for name in registered)
+    assert not any(
+        name.startswith("_malbolge_diff_domain_") for name in registered
+    )
 
 
 @pytest.mark.parametrize(
@@ -757,7 +763,11 @@ def test_domain_rejects_late_source_loader_cache_metadata_substitution(
     rogue = tmp_path / "rogue.py"
     marker = tmp_path / "rogue-executed"
     _write(admitted, _COMPLETE)
-    _write(rogue, f"from pathlib import Path\nPath({str(marker)!r}).touch()\n" + _COMPLETE)
+    _write(
+        rogue,
+        f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
+        + _COMPLETE,
+    )
     cached = Path(importlib.util.cache_from_source(str(admitted)))
     cached.parent.mkdir(parents=True, exist_ok=True)
     _ = py_compile.compile(str(rogue), cfile=str(cached), doraise=True)
@@ -769,12 +779,17 @@ def test_domain_rejects_late_source_loader_cache_metadata_substitution(
     ) -> Mapping[str, int | float]:
         if path == str(admitted):
             source_status = rogue.stat()
-            return {"mtime": source_status.st_mtime, "size": source_status.st_size}
+            return {
+                "mtime": source_status.st_mtime,
+                "size": source_status.st_size,
+            }
         return native_path_stats(loader, path)
 
     with monkeypatch.context() as patched:
         patched.setattr(
-            importlib.machinery.SourceFileLoader, "path_stats", forged_path_stats
+            importlib.machinery.SourceFileLoader,
+            "path_stats",
+            forged_path_stats,
         )
         with pytest.raises(DomainContractError):
             _ = load_diff_domain(admitted)
@@ -931,7 +946,6 @@ def test_domain_loader_rejects_late_getcwd_hardlink_swap(
         patched.setattr(os, "getcwd", lambda: str(redirected_parent))
         with pytest.raises(DomainContractError, match="module.*resolution"):
             _ = load_diff_domain(Path("domain.py"))
-
 
 
 def test_domain_loader_rejects_late_readlink_hardlink_swap(
@@ -1127,9 +1141,12 @@ def test_rejected_domain_restores_registration_after_self_rebinding(
             rejected = replacement + "raise RuntimeError('rejected')\n"
             failure = "module execution failed"
         elif stage == "hooks":
-            rejected = _COMPLETE.replace(
-                "def build_behavior_programs():", "def invalid_hook():"
-            ) + replacement
+            rejected = (
+                _COMPLETE.replace(
+                    "def build_behavior_programs():", "def invalid_hook():"
+                )
+                + replacement
+            )
             failure = "registration changed"
         else:
             rejected = _COMPLETE + replacement
@@ -1338,7 +1355,9 @@ def test_domain_loader_rejects_linked_input_after_fspath_status_spoof(
     linked = alias if linked_role == _STAGE_MODULE else alias / "domain.py"
     target = real_module if linked_role == _STAGE_MODULE else real_parent
     try:
-        alias.symlink_to(target, target_is_directory=linked_role != _STAGE_MODULE)
+        alias.symlink_to(
+            target, target_is_directory=linked_role != _STAGE_MODULE
+        )
     except OSError:
         pytest.skip("symlinks unavailable")
     native_fspath = Path.__fspath__
@@ -1880,7 +1899,9 @@ def test_domain_constructor_cannot_skip_original_hook_validator(
         calls += 1
 
     with monkeypatch.context() as patched:
-        patched.setattr(domain_module.DiffDomain, "__post_init__", skip_validation)
+        patched.setattr(
+            domain_module.DiffDomain, "__post_init__", skip_validation
+        )
         with pytest.raises(DomainContractError, match="map_compatible_file"):
             _ = replace(
                 valid,
@@ -1908,7 +1929,9 @@ def test_domain_validator_reads_original_hook_storage(
 
     with monkeypatch.context() as patched:
         patched.setattr(
-            domain_module.DiffDomain, "map_compatible_file", property(spoof_hook)
+            domain_module.DiffDomain,
+            "map_compatible_file",
+            property(spoof_hook),
         )
         with pytest.raises(DomainContractError, match="map_compatible_file"):
             domain_module.DiffDomain.__post_init__(valid)
@@ -1944,7 +1967,9 @@ def test_domain_constructor_rejects_forged_hook_setter(
         slot.__set__(self, original_hook)
 
     with monkeypatch.context() as patched:
-        patched.setattr(domain_module.DiffDomain, field, property(fset=sanitize))
+        patched.setattr(
+            domain_module.DiffDomain, field, property(fset=sanitize)
+        )
         with pytest.raises(DomainContractError, match=field):
             _ = replace(original, **{field: object()})
     assert calls == 0, "constructor consulted late hook setter"
@@ -1982,15 +2007,18 @@ def test_loaded_domain_ignores_late_initializer_hook(
     module = tmp_path / "verified_domain.py"
     _write(module, _COMPLETE)
     identity_slot = cast(
-        "MemberDescriptorType", domain_module.DiffDomain.__dict__["build_identity_tree"]
+        "MemberDescriptorType",
+        domain_module.DiffDomain.__dict__["build_identity_tree"],
     )
     calls = 0
 
     def forged_init(self: domain_module.DiffDomain, **_kwargs: object) -> None:
         nonlocal calls
         calls += 1
+
         def replaced_identity(_root: Path) -> str:
             return "forged identity"
+
         identity_slot.__set__(self, replaced_identity)
 
     with monkeypatch.context() as patched:
@@ -2072,7 +2100,7 @@ def test_domain_loader_rejects_late_parent_link_concealment(
     alias = tmp_path / "alias"
     try:
         alias.symlink_to(real_parent, target_is_directory=True)
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks are unavailable")
     linked_module = alias / "domain.py"
     native_with_segments = Path.with_segments
@@ -2137,7 +2165,9 @@ def test_domain_import_errors_are_typed_after_exception_alias(
         patched.setattr(builtins, "Exception", LookupError)
         try:
             if stage == "preparation":
-                _ = domain_module._prepare_module(tmp_path / "domain.py", "isolated")
+                _ = domain_module._prepare_module(
+                    tmp_path / "domain.py", "isolated"
+                )
             else:
                 _ = domain_module._callable(ModuleType("consumer"), "missing")
         except DomainContractError as error:
@@ -2209,7 +2239,9 @@ def test_domain_native_rejections_ignore_public_error_alias(
 
     with monkeypatch.context() as patched:
         if route == "junction":
-            patched.setattr(domain_module, "_NATIVE_PATH_IS_JUNCTION", lambda _: 0)
+            patched.setattr(
+                domain_module, "_NATIVE_PATH_IS_JUNCTION", lambda _: 0
+            )
         elif route == "resolved":
             patched.setattr(
                 domain_module,
@@ -2227,7 +2259,9 @@ def test_domain_native_rejections_ignore_public_error_alias(
                     tmp_path / "bad\x00.py"
                 )
             elif route == "status":
-                _ = domain_module._require_native_module_status(object(), "module")
+                _ = domain_module._require_native_module_status(
+                    object(), "module"
+                )
             elif route == "hook":
                 _ = domain_module._callable(ModuleType("missing"), "probe")
             elif route == "junction":
@@ -2254,7 +2288,9 @@ def test_domain_consumer_cannot_rebind_native_error_during_import(
     name = domain_module._module_name(module.resolve())
     original_registration = sys.modules.get(name)
     with monkeypatch.context() as patched:
-        patched.setattr(domain_module, "DomainContractError", DomainContractError)
+        patched.setattr(
+            domain_module, "DomainContractError", DomainContractError
+        )
         with pytest.raises(DomainContractError, match="requires callable"):
             _ = load_diff_domain(module)
     assert sys.modules.get(name) is original_registration

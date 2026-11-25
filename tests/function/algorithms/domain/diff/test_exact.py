@@ -432,8 +432,13 @@ def test_exact_passthrough_rejects_late_ntpath_dependency_hooks(
 @pytest.mark.parametrize(
     "attack",
     [
-        "sha256", "path", "foreign-record", "ancestor-overlap",
-        "patch-overrun", "passthrough-overlap", "static-target",
+        "sha256",
+        "path",
+        "foreign-record",
+        "ancestor-overlap",
+        "patch-overrun",
+        "passthrough-overlap",
+        "static-target",
     ],
 )
 def test_exact_model_rejects_late_any_metadata_bypass(
@@ -518,7 +523,6 @@ def test_exact_model_rejects_late_set_duplicate_snapshot(
         except TreeModelError:
             rejected = True
     assert rejected, "late set hook admitted duplicate snapshot file paths"
-
 
 
 def test_exact_model_rejects_late_bool_drive_bypass(
@@ -771,7 +775,8 @@ def test_exact_plan_reconstructs_synthetic_tree_byte_for_byte(
     _expect(snapshot_tree(output) == snapshot_tree(oracle), "tree mismatch")
     _expect(not (output / "delete.txt").exists(), "deleted file survived")
     by_output = {
-        instruction.output_path: instruction for instruction in plan.instructions
+        instruction.output_path: instruction
+        for instruction in plan.instructions
     }
     moved = by_output["moved.txt"]
     modified = by_output["modify.txt"]
@@ -889,7 +894,9 @@ def test_exact_authoring_rejects_tree_drift_during_instruction_replay(
                 _write(oracle, "new-target-after-snapshot.txt", b"new oracle\n")
         return data
 
-    monkeypatch.setattr(exact_module, "read_exact_regular_file", read_then_mutate)
+    monkeypatch.setattr(
+        exact_module, "read_exact_regular_file", read_then_mutate
+    )
     expected = "source tree" if change_source else "oracle tree"
     with pytest.raises(ExactTreeError, match=expected):
         _ = build_exact_plan(source, oracle)
@@ -1038,7 +1045,9 @@ def test_direct_exact_plan_rejects_impossible_output_lengths_and_digest(
             source_path="src.bin",
             segments=(SourceSlice(offset=0, length=4), OracleLiteral(b"more!")),
         )
-    target = TreeSnapshot(files=(FileRecord("out.bin", target_digest, target_size),))
+    target = TreeSnapshot(
+        files=(FileRecord("out.bin", target_digest, target_size),)
+    )
     with pytest.raises(TreeModelError, match=error_fragment):
         _ = ExactAuthoringPlan(
             source=source,
@@ -1080,7 +1089,9 @@ def test_exact_plan_literal_digest_ignores_replaced_global_sha256(
     expected = b"authentic"
     forged = b"forgeries"
     target_hash = hashlib.sha256(expected).hexdigest()
-    target = TreeSnapshot(files=(FileRecord("out.bin", target_hash, len(expected)),))
+    target = TreeSnapshot(
+        files=(FileRecord("out.bin", target_hash, len(expected)),)
+    )
     instruction = ExactInstruction(
         output_path="out.bin",
         kind=ExactInstructionKind.LITERAL_ORACLE,
@@ -1185,7 +1196,9 @@ def test_exact_rejects_static_source_drift_after_staging(
                 _write(source, "new-after-staging.txt", b"new static file\n")
         return measured
 
-    monkeypatch.setattr(exact_module, "snapshot_tree", snapshot_then_change_source)
+    monkeypatch.setattr(
+        exact_module, "snapshot_tree", snapshot_then_change_source
+    )
     with pytest.raises(ExactTreeError, match="source tree"):
         materialize_exact_plan(source, plan, output)
     _expect(not output.exists(), "source drift published the exact target")
@@ -1207,7 +1220,9 @@ def test_exact_allows_dynamic_source_changes_after_staging(
             _write(source, "assets/blob.bin", b"new runtime payload")
         return measured
 
-    monkeypatch.setattr(exact_module, "snapshot_tree", snapshot_then_change_runtime)
+    monkeypatch.setattr(
+        exact_module, "snapshot_tree", snapshot_then_change_runtime
+    )
     output = tmp_path / "result"
     materialize_exact_plan(source, plan, output)
     _expect(
@@ -1517,7 +1532,9 @@ def test_exact_materialization_rejects_linked_source_root_when_supported(
     _expect(not output.exists(), "linked-source rejection published output")
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_exact_materialization_wraps_output_root_resolution_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1541,7 +1558,9 @@ def test_exact_materialization_wraps_output_root_resolution_error(
     _expect(not output.exists(), "output resolution failure published output")
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_exact_materialization_wraps_tree_path_resolution_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1580,7 +1599,9 @@ def test_exact_publication_collision_preserves_foreign_output(
         _ = (destination / "foreign.txt").write_bytes(_FOREIGN_OUTPUT)
         raise FileExistsError(destination)
 
-    monkeypatch.setattr(exact_module, "_NATIVE_PUBLISH_DIRECTORY_NO_REPLACE", collide)
+    monkeypatch.setattr(
+        exact_module, "_NATIVE_PUBLISH_DIRECTORY_NO_REPLACE", collide
+    )
     with pytest.raises(ExactTreeError, match="output publication failed"):
         materialize_exact_plan(source, plan, output)
 
@@ -1607,7 +1628,8 @@ def test_exact_output_writer_ignores_late_path_write_redirection(
         return original_write(path, data)
 
     writer = cast(
-        "Callable[[Path, bytes, str], None]", vars(exact_module)["_write_output_file"]
+        "Callable[[Path, bytes, str], None]",
+        vars(exact_module)["_write_output_file"],
     )
     with monkeypatch.context() as patched:
         patched.setattr(Path, "write_bytes", forged_write)
@@ -1634,7 +1656,8 @@ def test_exact_output_writer_ignores_late_parent_redirection(
         return original_parent.__get__(path, type(path))
 
     writer = cast(
-        "Callable[[Path, bytes, str], None]", vars(exact_module)["_write_output_file"]
+        "Callable[[Path, bytes, str], None]",
+        vars(exact_module)["_write_output_file"],
     )
     with monkeypatch.context() as patched:
         patched.setattr(Path, "parent", property(forged_parent))
@@ -1660,7 +1683,9 @@ def test_exact_staging_ignores_late_path_with_name_hook(
             return victim
         return original_with_name(path, name)
 
-    prepare = cast("Callable[[Path], Path]", vars(exact_module)["_prepare_staging"])
+    prepare = cast(
+        "Callable[[Path], Path]", vars(exact_module)["_prepare_staging"]
+    )
     with monkeypatch.context() as patched:
         patched.setattr(Path, "with_name", forged_with_name)
         staging = prepare(output)
@@ -1678,7 +1703,9 @@ def test_exact_staging_ignores_late_directory_creation_hooks(
     output = tmp_path / "nested" / "target"
     calls = 0
 
-    def forged_path_mkdir(_path: Path, *_args: object, **_kwargs: object) -> None:
+    def forged_path_mkdir(
+        _path: Path, *_args: object, **_kwargs: object
+    ) -> None:
         nonlocal calls
         calls += 1
         raise AssertionError("late pathlib mkdir reached")
@@ -1690,7 +1717,9 @@ def test_exact_staging_ignores_late_directory_creation_hooks(
         calls += 1
         raise AssertionError("late os.mkdir reached")
 
-    prepare = cast("Callable[[Path], Path]", vars(exact_module)["_prepare_staging"])
+    prepare = cast(
+        "Callable[[Path], Path]", vars(exact_module)["_prepare_staging"]
+    )
     with monkeypatch.context() as patched:
         if hook == "path-mkdir":
             patched.setattr(Path, "mkdir", forged_path_mkdir)
@@ -1722,7 +1751,8 @@ def test_exact_writer_ignores_late_io_open_redirection(
         raise AssertionError("late io.open reached")
 
     writer = cast(
-        "Callable[[Path, bytes, str], None]", vars(exact_module)["_write_output_file"]
+        "Callable[[Path, bytes, str], None]",
+        vars(exact_module)["_write_output_file"],
     )
     with monkeypatch.context() as patched:
         patched.setattr(io, "open", forged_open)
@@ -1747,7 +1777,9 @@ def test_exact_staging_ignores_late_path_name_hook(
             return "foreign"
         return original_name.__get__(path, type(path))
 
-    prepare = cast("Callable[[Path], Path]", vars(exact_module)["_prepare_staging"])
+    prepare = cast(
+        "Callable[[Path], Path]", vars(exact_module)["_prepare_staging"]
+    )
     with monkeypatch.context() as patched:
         patched.setattr(Path, "name", property(forged_name))
         staging = prepare(output)
@@ -1757,20 +1789,25 @@ def test_exact_staging_ignores_late_path_name_hook(
     assert not (tmp_path / ".foreign.staging").exists()
 
 
-def test_exact_writer_never_replaces_existing_staged_file(tmp_path: Path) -> None:
+def test_exact_writer_never_replaces_existing_staged_file(
+    tmp_path: Path,
+) -> None:
     """One staged file should only be created once, without truncation."""
     target = tmp_path / "staging" / "existing"
     target.parent.mkdir()
     _ = target.write_bytes(b"existing")
     writer = cast(
-        "Callable[[Path, bytes, str], None]", vars(exact_module)["_write_output_file"]
+        "Callable[[Path, bytes, str], None]",
+        vars(exact_module)["_write_output_file"],
     )
     with pytest.raises(ExactTreeError, match="write failed"):
         writer(target, b"replacement", "staging output")
     assert target.read_bytes() == b"existing"
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_exact_materialization_wraps_output_write_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1782,7 +1819,8 @@ def test_exact_materialization_wraps_output_write_failure(
     output = tmp_path / "result"
     blocked = tmp_path / ".result.staging" / "created.txt"
     original_write = cast(
-        "Callable[[Path, bytes], int]", vars(exact_module)["_NATIVE_WRITE_OUTPUT_BYTES"]
+        "Callable[[Path, bytes], int]",
+        vars(exact_module)["_NATIVE_WRITE_OUTPUT_BYTES"],
     )
 
     def fail_write(path: Path, data: bytes) -> int:
@@ -1798,7 +1836,9 @@ def test_exact_materialization_wraps_output_write_failure(
     _expect(not (tmp_path / ".result.staging").exists(), "staging survived")
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_exact_materialization_wraps_staging_directory_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1852,7 +1892,9 @@ def test_exact_cleanup_ignores_post_import_rmtree_hook(
     assert not staging.exists(), "owned staging remained after cleanup"
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_exact_cleanup_failure_is_reported_with_primary_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1864,7 +1906,8 @@ def test_exact_cleanup_failure_is_reported_with_primary_error(
     output = tmp_path / "result"
     blocked = tmp_path / ".result.staging" / "created.txt"
     original_write = cast(
-        "Callable[[Path, bytes], int]", vars(exact_module)["_NATIVE_WRITE_OUTPUT_BYTES"]
+        "Callable[[Path, bytes], int]",
+        vars(exact_module)["_NATIVE_WRITE_OUTPUT_BYTES"],
     )
 
     def fail_write(path: Path, data: bytes) -> int:
@@ -1920,7 +1963,9 @@ def test_exact_materialization_rejects_existing_output(tmp_path: Path) -> None:
         materialize_exact_plan(source, plan, output)
 
 
-@pytest.mark.parametrize("failure_type", [PermissionError, ValueError, RuntimeError])
+@pytest.mark.parametrize(
+    "failure_type", [PermissionError, ValueError, RuntimeError]
+)
 def test_exact_tree_root_resolution_failure_stays_typed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2120,7 +2165,9 @@ def test_exact_snapshot_rejects_hostile_host_errors_without_formatting(
     fault = _HostileExactHostError("host refused")
     methods = {
         "status": (
-            exact_module, "_NATIVE_PATH_LSTAT", "tree root status failed"
+            exact_module,
+            "_NATIVE_PATH_LSTAT",
+            "tree root status failed",
         ),
         "junction": (
             exact_module,
@@ -2129,7 +2176,9 @@ def test_exact_snapshot_rejects_hostile_host_errors_without_formatting(
         ),
         "walk": (exact_module, "_NATIVE_PATH_WALK", "tree traversal failed"),
         "resolve": (
-            exact_module, "_NATIVE_PATH_RESOLVE", "tree root resolution failed"
+            exact_module,
+            "_NATIVE_PATH_RESOLVE",
+            "tree root resolution failed",
         ),
     }
     owner, method, expected = methods[operation]
@@ -2488,7 +2537,9 @@ class _ExactHostileNoteError(OSError):
         return cast("object", super().__getattribute__(name))
 
 
-@pytest.mark.parametrize("secondary_kind", ["native", "foreign", "hostile-args"])
+@pytest.mark.parametrize(
+    "secondary_kind", ["native", "foreign", "hostile-args"]
+)
 def test_exact_descriptor_close_cannot_override_original_read_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2559,7 +2610,9 @@ def test_exact_regular_reader_cannot_dispatch_foreign_host_error_hooks(
 
     with monkeypatch.context() as patch:
         patch.setattr(exact_module, "_NATIVE_OS_READ", fail_read)
-        with pytest.raises(ExactTreeError, match="tree entry read failed") as caught:
+        with pytest.raises(
+            ExactTreeError, match="tree entry read failed"
+        ) as caught:
             _ = exact_module.read_exact_regular_file(leaf, "tree entry")
 
     _expect(caught.value.__cause__ is fault, "foreign host read cause lost")
@@ -2603,7 +2656,10 @@ def test_exact_host_detail_ignores_late_native_error_getter(
 
     with monkeypatch.context() as patched:
         patched.setattr(ExactTreeError, "__getattribute__", forged_attribute)
-        assert exact_module._safe_host_error_detail(failure) == "trusted native failure"
+        assert (
+            exact_module._safe_host_error_detail(failure)
+            == "trusted native failure"
+        )
     assert calls == 0, "native error detail consulted a late class getter"
 
 
@@ -2625,9 +2681,12 @@ def test_exact_cleanup_keeps_native_failure_without_late_error_getter(
     with monkeypatch.context() as patched:
         patched.setattr(ExactTreeError, "__getattribute__", forged_attribute)
         with pytest.raises(
-            ExactTreeError, match="trusted native read failure; staging cleanup failed"
+            ExactTreeError,
+            match="trusted native read failure; staging cleanup failed",
         ) as caught:
-            exact_module._raise_exact_cleanup_failure(failure, "recovery denied")
+            exact_module._raise_exact_cleanup_failure(
+                failure, "recovery denied"
+            )
     assert caught.value.__cause__ is failure
     assert calls == 0, "native cleanup failure used late error metadata"
 
@@ -2926,7 +2985,9 @@ def test_exact_reader_rejects_postclose_source_mutation(
 
     with monkeypatch.context() as patch:
         patch.setattr(exact_module, "_NATIVE_OS_CLOSE", mutate_after_close)
-        with pytest.raises(ExactTreeError, match="changed after descriptor close"):
+        with pytest.raises(
+            ExactTreeError, match="changed after descriptor close"
+        ):
             _ = exact_module.read_exact_regular_file(leaf, "tree entry")
     _expect(changed, "the descriptor close mutation did not execute")
     assert leaf.read_bytes() == _EXACT_TAMPERED
@@ -2992,7 +3053,9 @@ def test_passthrough_root_is_dynamic_after_exact_authoring(
         "passthrough candidate-only file was lost",
     )
     _expect(
-        all(not item.path.startswith("external/") for item in plan.source.files),
+        all(
+            not item.path.startswith("external/") for item in plan.source.files
+        ),
         "passthrough path leaked into static source snapshot",
     )
 
@@ -3016,7 +3079,8 @@ def test_passthrough_write_count_must_not_publish_incomplete_dynamic_bytes(
     staging = tmp_path / ".passthrough-out.staging"
     blocked = staging / "external/game.bin"
     original_write = cast(
-        "Callable[[Path, bytes], int]", vars(exact_module)["_NATIVE_WRITE_OUTPUT_BYTES"]
+        "Callable[[Path, bytes], int]",
+        vars(exact_module)["_NATIVE_WRITE_OUTPUT_BYTES"],
     )
 
     def misreported_write(path: Path, data: bytes) -> int:
@@ -3027,7 +3091,9 @@ def test_passthrough_write_count_must_not_publish_incomplete_dynamic_bytes(
             return cast("int", reported)
         return written
 
-    monkeypatch.setattr(exact_module, "_NATIVE_WRITE_OUTPUT_BYTES", misreported_write)
+    monkeypatch.setattr(
+        exact_module, "_NATIVE_WRITE_OUTPUT_BYTES", misreported_write
+    )
     with pytest.raises(ExactTreeError, match="short or invalid byte count"):
         materialize_exact_plan(source, plan, output)
     assert not output.exists()
@@ -3130,7 +3196,9 @@ def test_exact_snapshot_rejects_late_len_size_spoof(
         patched.setattr(builtins, "len", forged_len)
         with pytest.raises(ExactTreeError, match="path hooks changed"):
             _ = snapshot_tree(root)
-        observed_bytes = exact_module.read_exact_regular_file(file_path, "source")
+        observed_bytes = exact_module.read_exact_regular_file(
+            file_path, "source"
+        )
     assert observed_bytes == source_bytes
     assert baseline.files[0].size == native_len(source_bytes)
 
@@ -3465,7 +3533,9 @@ def test_exact_materialization_rejects_foreign_plan_before_tree_reads(
     source = tmp_path / "missing-source"
     output = tmp_path / "output"
     with pytest.raises(ExactTreeError, match="exact authoring plan"):
-        materialize_exact_plan(source, cast("ExactAuthoringPlan", object()), output)
+        materialize_exact_plan(
+            source, cast("ExactAuthoringPlan", object()), output
+        )
     assert not output.exists()
 
 
@@ -3527,13 +3597,17 @@ def test_exact_plan_ignores_late_init_hook(
     if test_case == "matching":
         _write(oracle, "modify.txt", b"old\n")
     expected = build_exact_plan(source, oracle)
-    original_init = cast("Callable[..., None]", ExactAuthoringPlan.__dict__["__init__"])
+    original_init = cast(
+        "Callable[..., None]", ExactAuthoringPlan.__dict__["__init__"]
+    )
     instruction_slot = cast(
         "MemberDescriptorType", ExactAuthoringPlan.__dict__["instructions"]
     )
     calls = 0
 
-    def forged_init(self: ExactAuthoringPlan, *args: object, **kwargs: object) -> None:
+    def forged_init(
+        self: ExactAuthoringPlan, *args: object, **kwargs: object
+    ) -> None:
         nonlocal calls
         calls += 1
         original_init(self, *args, **kwargs)
@@ -3565,9 +3639,10 @@ with TemporaryDirectory() as directory:
     assert build_exact_plan(source, oracle) == baseline
 """
     env = os.environ.copy()
-    env["PYTHONPATH"] = os.pathsep.join(
-        [*sys.path, "tests/function/algorithms/domain/diff"]
-    )
+    env["PYTHONPATH"] = os.pathsep.join([
+        *sys.path,
+        "tests/function/algorithms/domain/diff",
+    ])
     result = subprocess.run(
         [sys.executable, "-B", "-c", script],
         env=env,
@@ -3596,7 +3671,9 @@ def test_exact_internal_records_ignore_late_init_hook(
     def forbidden_init(*_args: object, **_kwargs: object) -> None:
         nonlocal calls
         calls += 1
-        raise AssertionError("late instruction/segment initializer was consulted")
+        raise AssertionError(
+            "late instruction/segment initializer was consulted"
+        )
 
     with monkeypatch.context() as patched:
         patched.setattr(owner, "__init__", forbidden_init)
@@ -3627,9 +3704,10 @@ with TemporaryDirectory() as directory:
     assert build_exact_plan(source, oracle) == expected
 """
     env = os.environ.copy()
-    env["PYTHONPATH"] = os.pathsep.join(
-        [*sys.path, "tests/function/algorithms/domain/diff"]
-    )
+    env["PYTHONPATH"] = os.pathsep.join([
+        *sys.path,
+        "tests/function/algorithms/domain/diff",
+    ])
     result = subprocess.run(
         [sys.executable, "-B", "-c", script],
         env=env,
@@ -3654,7 +3732,9 @@ def test_exact_internal_contexts_ignore_late_init_hook(
     def forged_init(*_args: object, **_kwargs: object) -> None:
         nonlocal calls
         calls += 1
-        raise AssertionError("late matching/planning context initializer was called")
+        raise AssertionError(
+            "late matching/planning context initializer was called"
+        )
 
     with monkeypatch.context() as patched:
         patched.setattr(owner, "__init__", forged_init)
@@ -3681,9 +3761,10 @@ with TemporaryDirectory() as directory:
     assert build_exact_plan(source, oracle) == expected
 """
     env = os.environ.copy()
-    env["PYTHONPATH"] = os.pathsep.join(
-        [*sys.path, "tests/function/algorithms/domain/diff"]
-    )
+    env["PYTHONPATH"] = os.pathsep.join([
+        *sys.path,
+        "tests/function/algorithms/domain/diff",
+    ])
     result = subprocess.run(
         [sys.executable, "-B", "-c", script],
         env=env,
@@ -3719,7 +3800,9 @@ def test_exact_snapshot_ignores_late_record_init_hook(
         if entrypoint == "excluded":
             return snapshot_tree_excluding(source, ("assets",))
         if entrypoint == "filtered":
-            return exact_module._filter_snapshot(baseline, ("assets",), inside=False)
+            return exact_module._filter_snapshot(
+                baseline, ("assets",), inside=False
+            )
         return snapshot_tree(source)
 
     expected = snapshot()
@@ -3743,7 +3826,7 @@ def test_exact_snapshot_ignores_late_record_new_hook(
     entrypoint: str,
 ) -> None:
     """Test native snapshot allocation after class mutation in a child."""
-    script = f'''
+    script = f"""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from test_exact import _synthetic_pair
@@ -3764,11 +3847,12 @@ with TemporaryDirectory() as directory:
         raise AssertionError("late snapshot allocation executed")
     owner.__new__ = staticmethod(forbidden_new)
     assert snapshot() == expected
-'''
+"""
     env = os.environ.copy()
-    env["PYTHONPATH"] = os.pathsep.join(
-        [*sys.path, "tests/function/algorithms/domain/diff"]
-    )
+    env["PYTHONPATH"] = os.pathsep.join([
+        *sys.path,
+        "tests/function/algorithms/domain/diff",
+    ])
     result = subprocess.run(
         [sys.executable, "-B", "-c", script],
         env=env,
@@ -3851,7 +3935,9 @@ def test_exact_descriptor_read_rejects_late_path_cache_redirection(
     assert trusted.read_bytes() == b"trusted"
 
 
-@pytest.mark.parametrize("hook", ["path-fspath", "os-fspath", "cached-descriptor"])
+@pytest.mark.parametrize(
+    "hook", ["path-fspath", "os-fspath", "cached-descriptor"]
+)
 def test_exact_snapshot_rejects_late_native_formatter_dependencies(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -4004,11 +4090,15 @@ def test_exact_materialization_revalidates_forged_native_plan(
     instruction = plan.instructions[0]
     if corruption == "source-size-bool":
         forged_file = _unchecked_exact_record(plan.source.files[0], size=True)
-        forged_source = _unchecked_exact_record(plan.source, files=(forged_file,))
+        forged_source = _unchecked_exact_record(
+            plan.source, files=(forged_file,)
+        )
         plan = _unchecked_exact_record(plan, source=forged_source)
     elif corruption == "target-size-bool":
         forged_file = _unchecked_exact_record(plan.target.files[0], size=True)
-        forged_target = _unchecked_exact_record(plan.target, files=(forged_file,))
+        forged_target = _unchecked_exact_record(
+            plan.target, files=(forged_file,)
+        )
         plan = _unchecked_exact_record(plan, target=forged_target)
     elif corruption == "mutable-snapshot-files":
         forged_source = _unchecked_exact_record(
@@ -4026,7 +4116,9 @@ def test_exact_materialization_revalidates_forged_native_plan(
     elif corruption == "mutable-plan-roots":
         plan = _unchecked_exact_record(plan, passthrough_roots=[])
     elif corruption == "mutable-instructions":
-        plan = _unchecked_exact_record(plan, instructions=list(plan.instructions))
+        plan = _unchecked_exact_record(
+            plan, instructions=list(plan.instructions)
+        )
     elif corruption == "zero-source-slice":
         zero_slice = _unchecked_exact_record(SourceSlice(0, 1), length=0)
         forged_instruction = _unchecked_exact_record(
@@ -4388,7 +4480,9 @@ def test_exact_rejects_late_realpath_helper_aliases(
     assert calls == 0, f"late host resolver {helper} was executed"
 
 
-@pytest.mark.parametrize("dependency", ["lstat", "readlink", "getcwd", "islink"])
+@pytest.mark.parametrize(
+    "dependency", ["lstat", "readlink", "getcwd", "islink"]
+)
 def test_exact_rejects_late_host_realpath_dependencies(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dependency: str
 ) -> None:
@@ -4400,7 +4494,7 @@ def test_exact_rejects_late_host_realpath_dependencies(
     alias = tmp_path / "alias"
     try:
         alias.symlink_to(source, target_is_directory=True)
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks unavailable")
     output = alias / "generated"
     assert output.resolve() == source / "generated"
@@ -4470,7 +4564,9 @@ def test_exact_rejects_host_dependency_changed_during_path_resolution(
         "Callable[[Path, str], Path]", vars(exact_module)["_safe_tree_path"]
     )
     with monkeypatch.context() as patched:
-        patched.setattr(exact_module, "_NATIVE_PATH_RESOLVE", mutate_after_resolve)
+        patched.setattr(
+            exact_module, "_NATIVE_PATH_RESOLVE", mutate_after_resolve
+        )
         with pytest.raises(ExactTreeError, match="path hooks changed"):
             if entrypoint == "tree":
                 _ = resolve_tree(root)
@@ -4483,7 +4579,8 @@ def test_exact_rejects_host_dependency_changed_during_path_resolution(
 
 
 @pytest.mark.parametrize(
-    "hook", ["pure-with-segments", "path-with-segments", "native-new", "native-init"]
+    "hook",
+    ["pure-with-segments", "path-with-segments", "native-new", "native-init"],
 )
 @pytest.mark.parametrize("entrypoint", ["output", "nested"])
 def test_exact_rejects_late_native_path_factories(
@@ -4572,7 +4669,9 @@ def test_exact_rejects_path_factory_mutation_during_resolution(
     )
     output = root / "output"
     with monkeypatch.context() as patched:
-        patched.setattr(exact_module, "_NATIVE_PATH_RESOLVE", mutate_after_resolve)
+        patched.setattr(
+            exact_module, "_NATIVE_PATH_RESOLVE", mutate_after_resolve
+        )
         with pytest.raises(ExactTreeError, match="path hooks changed"):
             if entrypoint == "tree":
                 _ = resolve_tree(root)
@@ -4601,7 +4700,10 @@ def test_exact_direct_file_reader_ignores_late_path_factory(
 
     with monkeypatch.context() as patched:
         patched.setattr(PurePath, "with_segments", forbidden_factory)
-        assert exact_module.read_exact_regular_file(path, "source") == b"admitted source"
+        assert (
+            exact_module.read_exact_regular_file(path, "source")
+            == b"admitted source"
+        )
     assert calls == 0
 
 
@@ -4679,7 +4781,9 @@ def test_exact_tree_walk_rejects_late_parsed_path_factory(
                 _ = snapshot_tree(source)
             else:
                 _ = snapshot_tree_excluding(source, ())
-    assert callbacks == 0, "late parsed-string factory executed during tree walk"
+    assert callbacks == 0, (
+        "late parsed-string factory executed during tree walk"
+    )
 
 
 def test_exact_direct_file_reader_ignores_late_parsed_path_factory(
@@ -4889,7 +4993,9 @@ def test_exact_walk_rejects_late_host_builtin_aliases(
     assert "path hooks changed" in rejected_message
 
 
-@pytest.mark.parametrize("route", ["notes", "native-plan", "existing-dir", "publish"])
+@pytest.mark.parametrize(
+    "route", ["notes", "native-plan", "existing-dir", "publish"]
+)
 def test_exact_native_error_guards_reject_late_builtin_exception_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
@@ -4907,7 +5013,11 @@ def test_exact_native_error_guards_reject_late_builtin_exception_alias(
             def fail_publish(_staging: Path, _destination: Path) -> None:
                 raise native_os_error("publication refused")
 
-            patched.setattr(exact_module, "_NATIVE_PUBLISH_DIRECTORY_NO_REPLACE", fail_publish)
+            patched.setattr(
+                exact_module,
+                "_NATIVE_PUBLISH_DIRECTORY_NO_REPLACE",
+                fail_publish,
+            )
         try:
             if route == "notes":
                 error = ExactTreeError("native reader failure")
@@ -4915,7 +5025,9 @@ def test_exact_native_error_guards_reject_late_builtin_exception_alias(
                 exact_module._copy_native_failure_notes(error, failure)
             elif route == "native-plan":
                 _ = materialize_exact_plan(
-                    tmp_path, object.__new__(ExactAuthoringPlan), tmp_path / "out"
+                    tmp_path,
+                    object.__new__(ExactAuthoringPlan),
+                    tmp_path / "out",
                 )
             elif route == "existing-dir":
                 exact_module._native_make_output_directory(
@@ -4980,12 +5092,14 @@ _NATIVE_EXACT_MKDIR = cast(
     "Callable[..., None]", vars(exact_module)["_native_make_output_directory"]
 )
 _NATIVE_EXACT_PORTABLE_LABEL = cast(
-    "Callable[[object], str]", vars(exact_module)["_require_portable_path_label"]
+    "Callable[[object], str]",
+    vars(exact_module)["_require_portable_path_label"],
 )
 
 
 def test_exact_status_does_not_hide_denial_as_missing_under_late_alias(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An lstat permission denial is not evidence that an entry is absent."""
     failure = PermissionError("native status denied")
@@ -5009,7 +5123,8 @@ def test_exact_status_does_not_hide_denial_as_missing_under_late_alias(
 
 
 def test_exact_cleanup_does_not_certify_denied_staging_as_missing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed staging cleanup cannot become a successful no-op."""
     failure = PermissionError("native staging cleanup denied")
@@ -5090,7 +5205,9 @@ def test_exact_reader_wraps_native_failure_after_late_error_alias(
         patched.setattr(exact_module, "_read_bound_file", fail_read)
         patched.setattr(exact_module, "ExactTreeError", LookupError)
         with pytest.raises(ExactTreeError, match="native .* failed") as caught:
-            _ = exact_module.read_exact_regular_file(tmp_path / "source", "source")
+            _ = exact_module.read_exact_regular_file(
+                tmp_path / "source", "source"
+            )
     assert caught.value.__cause__ is failure
 
 
@@ -5106,8 +5223,12 @@ def test_exact_reader_preserves_original_exact_failure_after_late_alias(
     with monkeypatch.context() as patched:
         patched.setattr(exact_module, "_read_bound_file", fail_read)
         patched.setattr(exact_module, "ExactTreeError", LookupError)
-        with pytest.raises(ExactTreeError, match="native source changed") as caught:
-            _ = exact_module.read_exact_regular_file(tmp_path / "source", "source")
+        with pytest.raises(
+            ExactTreeError, match="native source changed"
+        ) as caught:
+            _ = exact_module.read_exact_regular_file(
+                tmp_path / "source", "source"
+            )
     assert caught.value is failure
 
 
@@ -5139,7 +5260,9 @@ def test_exact_tree_rejection_never_calls_late_foreign_error_constructor(
 
     with monkeypatch.context() as patched:
         patched.setattr(exact_module, "ExactTreeError", ForeignExactError)
-        with pytest.raises(ExactTreeError, match="tree root is not a directory"):
+        with pytest.raises(
+            ExactTreeError, match="tree root is not a directory"
+        ):
             _ = snapshot_tree(tmp_path / "missing")
     assert calls == 0
 
@@ -5167,7 +5290,9 @@ def test_exact_path_rejects_reserved_components_after_helper_alias(
         "Callable[[str], str]", vars(exact_module)["_validate_relative_path"]
     )
     with monkeypatch.context() as patched:
-        patched.setattr(exact_module, "reserved_windows_component", lambda _part: False)
+        patched.setattr(
+            exact_module, "reserved_windows_component", lambda _part: False
+        )
         with pytest.raises(TreeModelError, match="unsafe relative path"):
             _ = validate(invalid)
 
@@ -5181,7 +5306,9 @@ def test_exact_path_keeps_safe_labels_after_helper_alias(
         "Callable[[str], str]", vars(exact_module)["_validate_relative_path"]
     )
     with monkeypatch.context() as patched:
-        patched.setattr(exact_module, "reserved_windows_component", lambda _part: True)
+        patched.setattr(
+            exact_module, "reserved_windows_component", lambda _part: True
+        )
         assert validate(valid) == valid
 
 
@@ -5218,7 +5345,9 @@ def test_exact_materialization_rejects_foreign_plan_after_native_alias(
     output = tmp_path / "published"
     with monkeypatch.context() as patched:
         patched.setattr(exact_module, "ExactAuthoringPlan", dict)
-        with pytest.raises(ExactTreeError, match="requires an exact authoring plan"):
+        with pytest.raises(
+            ExactTreeError, match="requires an exact authoring plan"
+        ):
             foreign = cast("ExactAuthoringPlan", cast("object", {}))
             materialize_exact_plan(source, foreign, output)
     assert not output.exists()
@@ -5300,7 +5429,9 @@ def test_exact_snapshot_rejects_late_host_regular_classifier_change(
     source, _ = _synthetic_pair(tmp_path)
     with monkeypatch.context() as patched:
         patched.setattr(stat, "S_ISREG", lambda _mode: verdict)
-        with pytest.raises(ExactTreeError, match="filesystem path hooks changed"):
+        with pytest.raises(
+            ExactTreeError, match="filesystem path hooks changed"
+        ):
             _ = snapshot_tree(source)
 
 
@@ -5318,7 +5449,9 @@ def test_exact_publication_ignores_late_public_helper_alias(
         calls += 1
 
     with monkeypatch.context() as patched:
-        patched.setattr(exact_module, "publish_directory_no_replace", skip_publication)
+        patched.setattr(
+            exact_module, "publish_directory_no_replace", skip_publication
+        )
         materialize_exact_plan(source, plan, output)
     assert calls == 0
     assert snapshot_tree(output) == snapshot_tree(oracle)

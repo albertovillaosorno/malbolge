@@ -613,7 +613,9 @@ def test_generator_rejects_changed_native_host_parser_dependencies(
     """Even a valid recipe must fail before mutable host path dispatch."""
     recipe = _recipe(tmp_path, mode=TransformMode.EXACT_BASELINE)
     original = getattr(os.path, hook)
-    forged = "\\" if hook in {"sep", "altsep"} else lambda *args: original(*args)
+    forged = (
+        "\\" if hook in {"sep", "altsep"} else lambda *args: original(*args)
+    )
     with monkeypatch.context() as patched:
         patched.setattr(os.path, hook, forged)
         with pytest.raises(ValueError, match="host path hooks changed"):
@@ -832,6 +834,7 @@ def test_generator_rechecks_host_realpath_after_domain_preflight(
         emitted.append(True)
 
     with monkeypatch.context() as patched:
+
         def replace_realpath(_recipe: object) -> None:
             del _recipe
             patched.setattr(os.path, "realpath", forged_realpath)
@@ -897,13 +900,9 @@ def _spoof_recipe_snapshot_output(
         return cast("object", original_getattribute(snapshot, name))
 
     if getter == _SNAPSHOT_FIELD_GETTER:
-        patched.setattr(
-            snapshot_cls, _OUTPUT_ALGORITHM, property(forged_field)
-        )
+        patched.setattr(snapshot_cls, _OUTPUT_ALGORITHM, property(forged_field))
     else:
-        patched.setattr(
-            snapshot_cls, "__getattribute__", forged_getattribute
-        )
+        patched.setattr(snapshot_cls, "__getattribute__", forged_getattribute)
 
 
 @pytest.mark.parametrize("getter", ["field", "getattribute"])
@@ -999,12 +998,16 @@ def test_generator_rejects_late_host_path_conversion(
             patched.setattr(os, "fspath", forged_os_fspath)
         elif hook.endswith("fspath"):
             owner = (
-                type(recipe.output_algorithm) if hook.startswith("concrete") else Path
+                type(recipe.output_algorithm)
+                if hook.startswith("concrete")
+                else Path
             )
             patched.setattr(owner, "__fspath__", forged_path_fspath)
         else:
             owner = (
-                type(recipe.output_algorithm) if hook.startswith("concrete") else Path
+                type(recipe.output_algorithm)
+                if hook.startswith("concrete")
+                else Path
             )
             patched.setattr(owner, "__str__", forged_path_string)
         with pytest.raises(ValueError, match="could not be resolved safely"):
@@ -1166,6 +1169,7 @@ def test_generator_rejects_late_fspath_after_domain_preflight(
         emitted.append(True)
 
     with monkeypatch.context() as patched:
+
         def replace_fspath(_recipe: object) -> None:
             patched.setattr(os, "fspath", forged_fspath)
 
@@ -1192,7 +1196,7 @@ def test_generator_rejects_late_symlink_resolution_dependencies(
     alias = tmp_path / "source-alias"
     try:
         alias.symlink_to(recipe.source_root, target_is_directory=True)
-    except (OSError, NotImplementedError):
+    except OSError, NotImplementedError:
         pytest.skip("directory symlinks unavailable")
     recipe = replace(recipe, output_algorithm=alias / "generated.rs")
     external = tmp_path / "unrelated-directory"
@@ -1208,13 +1212,17 @@ def test_generator_rejects_late_symlink_resolution_dependencies(
             message = "mutable symlink resolver consulted"
             raise AssertionError(message)
 
-    def forged_readlink(path: str | os.PathLike[str], *args: object, **kwargs: object) -> str:
+    def forged_readlink(
+        path: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> str:
         if os.fspath(path) == str(alias):
             switched()
             return str(external)
         return native_readlink(path, *args, **kwargs)
 
-    def forged_lstat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> object:
+    def forged_lstat(
+        path: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> object:
         if os.fspath(path) == str(alias):
             switched()
             return SimpleNamespace(st_mode=stat.S_IFREG)
@@ -1535,13 +1543,14 @@ def test_domain_preflight_revalidates_native_source_pin_evidence(
         "observed = object.__new__(SourcePinEvidence)",
         (
             f'SourcePinEvidence.__dict__["file_count"].__set__'
-            f'(observed, {file_count!r})'
+            f"(observed, {file_count!r})"
         ),
     ]
     if missing is None:
         statements.append(
             'SourcePinEvidence.__dict__["snapshot_sha256"].__set__(observed, '
-            + snapshot_digest + ")"
+            + snapshot_digest
+            + ")"
         )
     statements.append("return observed")
     content = content.replace(valid, "\n    ".join(statements), 1)
@@ -1951,13 +1960,17 @@ def test_generator_preserves_native_exact_drift_error_after_alias(
                 passthrough_roots: tuple[str, ...] = (),
             ) -> ExactAuthoringPlan:
                 plan = original_build(
-                    source_root, oracle_root, passthrough_roots=passthrough_roots
+                    source_root,
+                    oracle_root,
+                    passthrough_roots=passthrough_roots,
                 )
                 _write(source_root, "injected.bin", b"unbound source")
                 patched.setattr(generate_module, "ExactTreeError", replacement)
                 return plan
 
-            patched.setattr(generate_module, "build_exact_plan", mutate_after_plan)
+            patched.setattr(
+                generate_module, "build_exact_plan", mutate_after_plan
+            )
         else:
             original_protect = protect_exact_plan
 
@@ -2167,7 +2180,8 @@ def test_recipe_passthrough_rejects_late_ntpath_dependencies(
     "invalid_roots", [("src\\unsafe",), ("assets", "assets/child")]
 )
 def test_generator_recipe_ignores_late_any_hook(
-    monkeypatch: pytest.MonkeyPatch, invalid_roots: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+    invalid_roots: tuple[str, ...],
 ) -> None:
     """Recipe preflight rejects unsafe/overlapping dynamic paths under hooks."""
     rejected = False
@@ -2184,7 +2198,8 @@ def test_generator_recipe_ignores_late_any_hook(
     "invalid_roots", [("zeta", "alpha"), ("assets", "assets")]
 )
 def test_generator_recipe_ignores_late_sort_and_set_hooks(
-    monkeypatch: pytest.MonkeyPatch, invalid_roots: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+    invalid_roots: tuple[str, ...],
 ) -> None:
     """Recipe preflight rejects duplicated and unordered root identities."""
     rejected = False
@@ -2395,6 +2410,7 @@ def test_generator_replay_rejects_late_len_hook(
             rejected = True
     assert rejected, "late len hook admitted incorrect source size"
 
+
 def test_generator_rejects_foreign_recipe_fields_before_output(
     tmp_path: Path,
 ) -> None:
@@ -2592,7 +2608,11 @@ def test_recipe_native_metadata_survives_late_type_aliases(
     ("field", "marker", "diagnostic"),
     [
         ("validate_source_provenance", "reject-source", "source pin rejected"),
-        ("validate_authoring_oracle", "reject-oracle", "oracle preflight rejected"),
+        (
+            "validate_authoring_oracle",
+            "reject-oracle",
+            "oracle preflight rejected",
+        ),
     ],
 )
 def test_domain_preflight_uses_stored_hooks_after_late_class_getter(
@@ -2812,7 +2832,9 @@ def test_recipe_constructor_rejects_late_class_setter_laundering(
     """Late class properties cannot sanitize malformed authoring inputs."""
     recipe = _recipe(tmp_path, mode=TransformMode.EXACT_BASELINE)
     valid = cast("object", getattr(recipe, field))
-    values = {name: getattr(recipe, name) for name in _RECIPE_CONSTRUCTOR_FIELDS}
+    values = {
+        name: getattr(recipe, name) for name in _RECIPE_CONSTRUCTOR_FIELDS
+    }
     values[field] = object()
     factory = cast("Callable[..., DiffRecipe]", DiffRecipe)
     slot = cast("MemberDescriptorType", DiffRecipe.__dict__[field])
@@ -2843,7 +2865,9 @@ def test_recipe_constructor_writes_original_slots_without_class_setters(
 ) -> None:
     """Valid recipe construction must not execute replaced class setters."""
     recipe = _recipe(tmp_path, mode=TransformMode.EXACT_BASELINE)
-    values = {name: getattr(recipe, name) for name in _RECIPE_CONSTRUCTOR_FIELDS}
+    values = {
+        name: getattr(recipe, name) for name in _RECIPE_CONSTRUCTOR_FIELDS
+    }
     factory = cast("Callable[..., DiffRecipe]", DiffRecipe)
     calls = 0
 
@@ -2878,14 +2902,19 @@ def test_generator_replay_reader_uses_stored_digest_after_late_hook(
         sha256=hashlib.sha256(original).hexdigest(),
         size=len(original),
     )
-    forged_digest = hashlib.sha256(modified if changed else b"other").hexdigest()
+    forged_digest = hashlib.sha256(
+        modified if changed else b"other"
+    ).hexdigest()
     with monkeypatch.context() as patched:
         patched.setattr(FileRecord, "sha256", property(lambda _: forged_digest))
         if changed:
             with pytest.raises(ExactTreeError, match="source identity changed"):
                 _ = generate_module._read_exact_identity_file(path, record)
         else:
-            assert generate_module._read_exact_identity_file(path, record) == original
+            assert (
+                generate_module._read_exact_identity_file(path, record)
+                == original
+            )
 
 
 @pytest.mark.parametrize("field", ["path", "files"])
@@ -2947,7 +2976,9 @@ def test_generator_post_protection_replay_ignores_late_model_equality(
         patched.setattr(
             generate_module, "protect_exact_plan", change_after_protection
         )
-        patched.setattr(generate_module, "write_rust_transform", capture_emission)
+        patched.setattr(
+            generate_module, "write_rust_transform", capture_emission
+        )
         with pytest.raises(ExactTreeError, match="source tree changed"):
             write_algorithm(recipe)
     assert not emitted, "a stale protected source reached the emitter"
@@ -2968,7 +2999,9 @@ def test_generator_domain_collision_ignores_late_path_equality(
     with monkeypatch.context() as patched:
         patched.setattr(Path, "__eq__", lambda _left, _right: not collision)
         if collision:
-            with pytest.raises(ValueError, match="output_algorithm.*domain_module"):
+            with pytest.raises(
+                ValueError, match="output_algorithm.*domain_module"
+            ):
                 generate_module._validate_recipe_paths(recipe)
         else:
             generate_module._validate_recipe_paths(recipe)
@@ -2984,7 +3017,11 @@ def test_generator_output_containment_ignores_late_ancestry_hooks(
 ) -> None:
     """Late path equality or parent chains cannot mask a nested output."""
     recipe = _recipe(tmp_path, mode=TransformMode.EXACT_BASELINE)
-    root = recipe.source_root if input_name == "source_root" else recipe.oracle_root
+    root = (
+        recipe.source_root
+        if input_name == "source_root"
+        else recipe.oracle_root
+    )
     recipe = replace(recipe, output_algorithm=root / "nested" / "main.rs")
     with monkeypatch.context() as patched:
         if hook == "equality":
@@ -3086,7 +3123,9 @@ def test_generator_source_replay_ignores_late_native_path_factory_hooks(
     assert attempts == 0, "late native path construction was consulted"
 
 
-@pytest.mark.parametrize("root_text", [".", "/", "//", "relative", "/tmp/existing"])
+@pytest.mark.parametrize(
+    "root_text", [".", "/", "//", "relative", "/tmp/existing"]
+)
 @pytest.mark.parametrize("relative", ["file.bin", "nested/file.bin"])
 def test_generator_native_source_child_matches_pathlib_normalization(
     root_text: str,
@@ -3125,9 +3164,10 @@ with TemporaryDirectory() as directory:
     assert generator._validate_recipe(recipe) == expected
 """
     env = os.environ.copy()
-    env["PYTHONPATH"] = os.pathsep.join(
-        [*sys.path, "tests/function/algorithms/domain/diff"]
-    )
+    env["PYTHONPATH"] = os.pathsep.join([
+        *sys.path,
+        "tests/function/algorithms/domain/diff",
+    ])
     result = subprocess.run(
         [sys.executable, "-B", "-c", script],
         env=env,
@@ -3224,7 +3264,9 @@ def test_generator_post_protection_replay_uses_stored_plan_snapshot(
         else:
             original_getter = ExactAuthoringPlan.__getattribute__
 
-            def forged_getattribute(plan: ExactAuthoringPlan, name: str) -> object:
+            def forged_getattribute(
+                plan: ExactAuthoringPlan, name: str
+            ) -> object:
                 if name == field:
                     return forged_getter(plan)
                 return cast("object", original_getter(plan, name))
@@ -3243,11 +3285,15 @@ def test_generator_post_protection_replay_uses_stored_plan_snapshot(
         patched.setattr(
             generate_module, "protect_exact_plan", change_after_protection
         )
-        patched.setattr(generate_module, "write_rust_transform", capture_emission)
+        patched.setattr(
+            generate_module, "write_rust_transform", capture_emission
+        )
         name = "source" if field == "source" else "oracle"
         with pytest.raises(ExactTreeError, match=f"{name} tree changed"):
             write_algorithm(recipe)
-    assert getter_calls == 0, "plan class getter replaced stored replay evidence"
+    assert getter_calls == 0, (
+        "plan class getter replaced stored replay evidence"
+    )
     assert not emitted, "source/oracle drift reached Rust emission"
 
 
@@ -3264,11 +3310,15 @@ def test_generator_identity_replay_ignores_late_plan_field_getter(
     emitted: list[str] = []
     getter_calls = 0
 
-    def build_and_replace(*args: object, **kwargs: object) -> ExactAuthoringPlan:
+    def build_and_replace(
+        *args: object, **kwargs: object
+    ) -> ExactAuthoringPlan:
         plan = build_exact_plan(
             cast("Path", args[0]),
             cast("Path", args[1]),
-            passthrough_roots=cast("tuple[str, ...]", kwargs["passthrough_roots"]),
+            passthrough_roots=cast(
+                "tuple[str, ...]", kwargs["passthrough_roots"]
+            ),
         )
 
         def forbidden_getter(_plan: ExactAuthoringPlan) -> TreeSnapshot:
@@ -3277,7 +3327,9 @@ def test_generator_identity_replay_ignores_late_plan_field_getter(
             raise AssertionError("late plan getter consulted")
 
         if hook == "slot":
-            patched.setattr(ExactAuthoringPlan, field, property(forbidden_getter))
+            patched.setattr(
+                ExactAuthoringPlan, field, property(forbidden_getter)
+            )
         else:
             original_getter = ExactAuthoringPlan.__getattribute__
 
@@ -3305,7 +3357,9 @@ def test_generator_identity_replay_ignores_late_plan_field_getter(
             "protect_exact_plan",
             lambda *_args, **_kwargs: cast("ProtectedExactPlan", object()),
         )
-        patched.setattr(generate_module, "write_rust_transform", capture_emission)
+        patched.setattr(
+            generate_module, "write_rust_transform", capture_emission
+        )
         write_algorithm(recipe)
     assert getter_calls == 0, "late plan getter gained source authority"
     assert emitted == ["admitted"], "valid stored plan did not reach emission"
@@ -3322,7 +3376,8 @@ _NATIVE_RECIPE_VALIDATE_PROFILE = cast(
     "Callable[[object], None]", vars(generate_module)["_validate_profile_text"]
 )
 _NATIVE_RECIPE_PASSTHROUGH_ROOT = cast(
-    "Callable[[str], bool]", vars(generate_module)["_canonical_passthrough_root"]
+    "Callable[[str], bool]",
+    vars(generate_module)["_canonical_passthrough_root"],
 )
 _NATIVE_RECIPE_VALIDATE_FRACTION = cast(
     "Callable[[str, object], None]", vars(generate_module)["_validate_fraction"]
@@ -3353,7 +3408,9 @@ def test_generator_resolution_retains_native_error_catch_after_alias_swap(
         raise failure
 
     with monkeypatch.context() as patched:
-        patched.setattr(generate_module, "_NATIVE_PATH_RESOLVE", blocked_resolve)
+        patched.setattr(
+            generate_module, "_NATIVE_PATH_RESOLVE", blocked_resolve
+        )
         patched.setattr(builtins, error_name, LookupError)
         try:
             _ = _NATIVE_RECIPE_RESOLVE(Path("source"), "source_root")
@@ -3469,7 +3526,9 @@ def test_generator_unavailable_rejection_retains_native_error_after_alias(
         return RuntimeError(f"consumer callback: {detail}")
 
     with monkeypatch.context() as patched:
-        patched.setattr(generate_module, "DiffGeneratorUnavailableError", foreign_error)
+        patched.setattr(
+            generate_module, "DiffGeneratorUnavailableError", foreign_error
+        )
         with pytest.raises(DiffGeneratorUnavailableError, match=message):
             if route == "preflight":
                 validator = cast(
@@ -3568,7 +3627,8 @@ def test_generator_accepts_native_domain_record_after_public_type_alias(
         domain_module=_domain_module(tmp_path),
     )
     preflight = cast(
-        "Callable[[DiffRecipe], None]", vars(generate_module)["_preflight_domain"]
+        "Callable[[DiffRecipe], None]",
+        vars(generate_module)["_preflight_domain"],
     )
     with monkeypatch.context() as patched:
         patched.setattr(generate_module, "DiffDomain", replacement)
@@ -3587,7 +3647,8 @@ def test_generator_native_recipe_types_survive_public_class_alias(
     with monkeypatch.context() as patched:
         patched.setattr(generate_module, field, dict)
         with pytest.raises(
-            DiffGeneratorUnavailableError, match="compatible generation requires"
+            DiffGeneratorUnavailableError,
+            match="compatible generation requires",
         ):
             write_algorithm(recipe)
     assert not recipe.output_algorithm.exists()

@@ -567,14 +567,20 @@ def test_protected_utf8_admission_preserves_native_unicode_error_catch(
                 )
             else:
                 _ = ProtectedInstruction(
-                    output_path=invalid if location == "output" else "target.bin",
+                    output_path=invalid
+                    if location == "output"
+                    else "target.bin",
                     kind=ProtectedInstructionKind.COPY_SOURCE,
                     expected_sha256="0" * 64,
-                    source_path=invalid if location == "source" else "source.bin",
+                    source_path=invalid
+                    if location == "source"
+                    else "source.bin",
                 )
         except ProtectedPlanError as error:
             caught = "UTF-8-encodable text" in str(error)
-    assert caught, "late UnicodeError alias leaked or bypassed protected path rejection"
+    assert caught, (
+        "late UnicodeError alias leaked or bypassed protected path rejection"
+    )
 
 
 @pytest.mark.parametrize(
@@ -1480,9 +1486,7 @@ def test_protected_instruction_constructor_ignores_late_path_getter(
         return cast("object", original_getattribute(value, name))
 
     with monkeypatch.context() as patched:
-        patched.setattr(
-            ProtectedInstruction, "__getattribute__", forged_path
-        )
+        patched.setattr(ProtectedInstruction, "__getattribute__", forged_path)
         with pytest.raises(ProtectedPlanError, match="canonical relative path"):
             _ = ProtectedInstruction(
                 output_path="../unsafe.bin",
@@ -1520,9 +1524,7 @@ def test_recovery_ignores_late_protected_instruction_getters(
         return cast("object", original_getattribute(value, name))
 
     with monkeypatch.context() as patched:
-        patched.setattr(
-            ProtectedInstruction, "__getattribute__", forged_field
-        )
+        patched.setattr(ProtectedInstruction, "__getattribute__", forged_field)
         recovered = recover_exact_plan(protected, _identity(source_files))
     assert recovered == expected
     assert calls == 0, "late instruction getter influenced AAD"
@@ -1947,7 +1949,10 @@ def test_protected_payload_builder_ignores_late_buffer_getter(
         observed = protected_module._payload_builder_bytes(  # pyright: ignore[reportPrivateUsage]
             builder
         )
-    assert (location.offset, location.length) == (0, len(b"authenticated literal"))
+    assert (location.offset, location.length) == (
+        0,
+        len(b"authenticated literal"),
+    )
     assert observed == b"authenticated literal"
     assert calls == 0
 
@@ -1961,7 +1966,9 @@ def test_protected_internal_authoring_pins_original_initializer(
     """Authenticated authoring cannot dispatch late record initializers."""
     _, _, source_files, exact, baseline = _protected(tmp_path)
     owners: dict[str, type[object]] = {
-        "builder": cast("type[object]", vars(protected_module)["_PayloadBuilder"]),
+        "builder": cast(
+            "type[object]", vars(protected_module)["_PayloadBuilder"]
+        ),
         "slice": PayloadSlice,
         "instruction": ProtectedInstruction,
         "metadata": ProtectedMetadata,
@@ -2114,8 +2121,12 @@ def test_protected_authoring_ignores_late_reference_identity_getters(
         observed = protect_exact_plan(
             exact, reference, binding_policy=_policy(), context=_CONTEXT
         )
-    assert observed == baseline, "late identity hook rewrote the derived payload key"
-    assert calls == 0, "late source identity getter participated in key derivation"
+    assert observed == baseline, (
+        "late identity hook rewrote the derived payload key"
+    )
+    assert calls == 0, (
+        "late source identity getter participated in key derivation"
+    )
 
 
 @pytest.mark.parametrize("hook", ["descriptor", "getattribute"])
@@ -2206,7 +2217,9 @@ def test_protected_metadata_rejects_late_target_digest_forgery(
 
     with monkeypatch.context() as patched:
         patched.setattr(owner, "sha256", property(forged_digest))
-        with pytest.raises(ProtectedPlanError, match="match the target snapshot"):
+        with pytest.raises(
+            ProtectedPlanError, match="match the target snapshot"
+        ):
             _ = ProtectedMetadata(plan.source, plan.target, mismatched)
     assert calls == 0, "late target digest getter promoted invalid instructions"
 
@@ -2225,13 +2238,20 @@ def _unvalidated_protected_record[
     forged = object.__new__(type(template))
     for field in fields(template):
         original = cast("object", getattr(template, field.name))
-        object.__setattr__(forged, field.name, changes.get(field.name, original))
+        object.__setattr__(
+            forged, field.name, changes.get(field.name, original)
+        )
     return forged
 
 
 @pytest.mark.parametrize(
     "corruption",
-    ["source-file-size", "mutable-snapshot", "instruction-digest", "payload-range"],
+    [
+        "source-file-size",
+        "mutable-snapshot",
+        "instruction-digest",
+        "payload-range",
+    ],
 )
 def test_protected_metadata_rejects_unvalidated_native_children(
     tmp_path: Path, corruption: str
@@ -2250,11 +2270,14 @@ def test_protected_metadata_rejects_unvalidated_native_children(
         source = _unvalidated_protected_record(source, files=list(source.files))
     elif corruption == "instruction-digest":
         # Keep target digest unchanged; only the nested source type is invalid.
-        invalid = _unvalidated_protected_record(instructions[0], source_path=True)
+        invalid = _unvalidated_protected_record(
+            instructions[0], source_path=True
+        )
         instructions = (invalid, *instructions[1:])
     else:
         index = next(
-            i for i, instruction in enumerate(instructions)
+            i
+            for i, instruction in enumerate(instructions)
             if instruction.payload_slice is not None
         )
         instruction = instructions[index]
@@ -2264,8 +2287,10 @@ def test_protected_metadata_rejects_unvalidated_native_children(
         )
         instructions = (
             *instructions[:index],
-            _unvalidated_protected_record(instruction, payload_slice=forged_range),
-            *instructions[index+1:],
+            _unvalidated_protected_record(
+                instruction, payload_slice=forged_range
+            ),
+            *instructions[index + 1 :],
         )
     with pytest.raises(ProtectedPlanError):
         _ = ProtectedMetadata(source, plan.target, instructions)
@@ -2345,8 +2370,10 @@ def test_protected_authoring_revalidates_native_exact_plan(
     )
     with pytest.raises(ProtectedPlanError):
         _ = protect_exact_plan(
-            forged, _identity(source_files),
-            binding_policy=_policy(), context=_CONTEXT,
+            forged,
+            _identity(source_files),
+            binding_policy=_policy(),
+            context=_CONTEXT,
         )
 
 
@@ -2434,16 +2461,28 @@ def test_protected_authoring_ignores_late_exact_plan_getters(
         else:
             patched.setattr(owner, "__getattribute__", forged_attribute)
         observed = protect_exact_plan(
-            exact, _identity(source_files),
-            binding_policy=_policy(), context=_CONTEXT,
+            exact,
+            _identity(source_files),
+            binding_policy=_policy(),
+            context=_CONTEXT,
         )
-    assert observed == baseline, "late exact-plan getter changed protected output"
+    assert observed == baseline, (
+        "late exact-plan getter changed protected output"
+    )
     assert calls == 0, "late exact-plan getter participated in authoring"
 
 
 @pytest.mark.parametrize("hook", ["descriptor", "getattribute"])
 @pytest.mark.parametrize(
-    "field", ["output_path", "kind", "expected_sha256", "source_path", "literal", "segments"]
+    "field",
+    [
+        "output_path",
+        "kind",
+        "expected_sha256",
+        "source_path",
+        "literal",
+        "segments",
+    ],
 )
 def test_protected_authoring_ignores_late_exact_instruction_getters(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook: str, field: str
@@ -2451,10 +2490,13 @@ def test_protected_authoring_ignores_late_exact_instruction_getters(
     """Protected instructions must be derived from validated stored values."""
     _, _, source_files, exact, baseline = _protected(tmp_path)
     record = next(
-        item for item in exact.instructions
-        if item.kind is (
+        item
+        for item in exact.instructions
+        if item.kind
+        is (
             ExactInstructionKind.LITERAL_ORACLE
-            if field == "literal" else ExactInstructionKind.PATCH_SOURCE
+            if field == "literal"
+            else ExactInstructionKind.PATCH_SOURCE
         )
     )
     replacements: dict[str, object] = {
@@ -2490,10 +2532,14 @@ def test_protected_authoring_ignores_late_exact_instruction_getters(
         else:
             patched.setattr(owner, "__getattribute__", forged_attribute)
         observed = protect_exact_plan(
-            exact, _identity(source_files),
-            binding_policy=_policy(), context=_CONTEXT,
+            exact,
+            _identity(source_files),
+            binding_policy=_policy(),
+            context=_CONTEXT,
         )
-    assert observed == baseline, "late instruction getter changed protected output"
+    assert observed == baseline, (
+        "late instruction getter changed protected output"
+    )
     assert calls == 0, "late instruction getter participated in authoring"
 
 
@@ -2534,8 +2580,10 @@ def test_protected_authoring_ignores_late_oracle_literal_getter(
         else:
             patched.setattr(owner, "__getattribute__", forged_attribute)
         observed = protect_exact_plan(
-            exact, _identity(source_files),
-            binding_policy=_policy(), context=_CONTEXT,
+            exact,
+            _identity(source_files),
+            binding_policy=_policy(),
+            context=_CONTEXT,
         )
     assert observed == baseline, "late literal getter changed protected payload"
     assert calls == 0, "late oracle literal getter participated in authoring"
@@ -2649,17 +2697,23 @@ def test_protected_native_receipts_reject_late_attribute_error_alias(
         try:
             if route == "segment":
                 _ = ProtectedInstruction(
-                    "out.bin", ProtectedInstructionKind.PATCH_SOURCE,
-                    "0" * 64, source_path="src.bin",
+                    "out.bin",
+                    ProtectedInstructionKind.PATCH_SOURCE,
+                    "0" * 64,
+                    source_path="src.bin",
                     segments=(object.__new__(SourceSlice),),
                 )
             elif route == "payload-slice":
                 _ = ProtectedInstruction(
-                    "out.bin", ProtectedInstructionKind.PAYLOAD,
-                    "0" * 64, payload_slice=object.__new__(PayloadSlice),
+                    "out.bin",
+                    ProtectedInstructionKind.PAYLOAD,
+                    "0" * 64,
+                    payload_slice=object.__new__(PayloadSlice),
                 )
             elif route == "metadata-child":
-                _ = ProtectedMetadata(object.__new__(TreeSnapshot), snapshot, ())
+                _ = ProtectedMetadata(
+                    object.__new__(TreeSnapshot), snapshot, ()
+                )
             elif route == "metadata-aad":
                 _ = protected_plan_aad(
                     object.__new__(ProtectedMetadata), context=_CONTEXT
@@ -2690,7 +2744,11 @@ def test_protected_native_receipts_reject_late_attribute_error_alias(
         ("segment", "TreeModelError", "invalid native segment"),
         ("metadata", "TreeModelError", "invalid or incomplete native evidence"),
         ("exact", "TreeModelError", "invalid native exact evidence"),
-        ("identity", "AdmissionPolicyError", "invalid native identity evidence"),
+        (
+            "identity",
+            "AdmissionPolicyError",
+            "invalid native identity evidence",
+        ),
         ("binding", "SourceBindingError", "binding is invalid"),
     ],
 )
@@ -2709,7 +2767,9 @@ def test_protected_native_policy_errors_ignore_late_module_alias(
         patch.setattr(protected_module, alias, LookupError)
         try:
             if route == "segment":
-                invalid = _unvalidated_protected_record(SourceSlice(0, 1), offset=-1)
+                invalid = _unvalidated_protected_record(
+                    SourceSlice(0, 1), offset=-1
+                )
                 _ = ProtectedInstruction(
                     "out.bin",
                     ProtectedInstructionKind.PATCH_SOURCE,
@@ -2724,14 +2784,18 @@ def test_protected_native_policy_errors_ignore_late_module_alias(
                 invalid = _unvalidated_protected_record(
                     ExactAuthoringPlan(snapshot, snapshot, ()), instructions=[]
                 )
-                protected_module._validate_protect_inputs(invalid, identity, _CONTEXT)
+                protected_module._validate_protect_inputs(
+                    invalid, identity, _CONTEXT
+                )
             elif route == "identity":
                 invalid = object.__new__(IdentityTree)
-                cast("MemberDescriptorType", IdentityTree.__dict__["files"]).__set__(
-                    invalid, []
-                )
+                cast(
+                    "MemberDescriptorType", IdentityTree.__dict__["files"]
+                ).__set__(invalid, [])
                 protected_module._validate_protect_inputs(
-                    ExactAuthoringPlan(snapshot, snapshot, ()), invalid, _CONTEXT
+                    ExactAuthoringPlan(snapshot, snapshot, ()),
+                    invalid,
+                    _CONTEXT,
                 )
             else:
                 _, _, _, _, protected = _protected(tmp_path)
@@ -2760,8 +2824,10 @@ _NATIVE_PROTECT_VALIDATOR = cast(
         (
             "instruction path",
             lambda: ProtectedInstruction(
-                "../unsafe", ProtectedInstructionKind.COPY_SOURCE,
-                "0" * 64, source_path="source",
+                "../unsafe",
+                ProtectedInstructionKind.COPY_SOURCE,
+                "0" * 64,
+                source_path="source",
             ),
             "canonical relative path",
         ),
@@ -2775,7 +2841,8 @@ _NATIVE_PROTECT_VALIDATOR = cast(
         (
             "metadata records",
             lambda: ProtectedMetadata(
-                TreeSnapshot(()), TreeSnapshot(()),
+                TreeSnapshot(()),
+                TreeSnapshot(()),
                 cast("tuple[ProtectedInstruction, ...]", cast("object", [])),
             ),
             "exact immutable records",
@@ -2806,7 +2873,8 @@ _NATIVE_PROTECT_VALIDATOR = cast(
             "context",
             lambda: _NATIVE_PROTECT_VALIDATOR(
                 ExactAuthoringPlan(TreeSnapshot(()), TreeSnapshot(()), ()),
-                identity_tree({}), b"",
+                identity_tree({}),
+                b"",
             ),
             "non-empty exact bytes",
         ),
@@ -2820,8 +2888,10 @@ _NATIVE_PROTECT_VALIDATOR = cast(
         (
             "unicode path",
             lambda: ProtectedInstruction(
-                "broken\ud800", ProtectedInstructionKind.COPY_SOURCE,
-                "0" * 64, source_path="source",
+                "broken\ud800",
+                ProtectedInstructionKind.COPY_SOURCE,
+                "0" * 64,
+                source_path="source",
             ),
             "UTF-8-encodable",
         ),
