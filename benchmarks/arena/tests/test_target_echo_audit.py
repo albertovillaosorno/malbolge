@@ -215,7 +215,7 @@ def test_target_study_reader_does_not_run_foreign_decode(
 ) -> None:
     """Decoding an untrusted bytes subclass can forge the audited study text."""
 
-    class ForgedBytes(bytes):  # ruff: ignore[subclass-builtin]
+    class ForgedBytes(bytes):
         def decode(self, *_args: object, **_kwargs: object) -> str:
             raise AssertionError("foreign target study decoder executed")
 
@@ -415,7 +415,7 @@ def test_direct_target_audit_rejects_foreign_tool_locator_before_access(
         )
 
 
-class _UntrustedSource(bytes):  # ruff: ignore[subclass-builtin]
+class _UntrustedSource(bytes):
     """A foreign source may replace even its byte count with arbitrary code."""
 
     def __len__(self) -> int:
@@ -423,7 +423,7 @@ class _UntrustedSource(bytes):  # ruff: ignore[subclass-builtin]
         raise AssertionError(message)
 
 
-class _UntrustedPairs(int):  # ruff: ignore[subclass-builtin]
+class _UntrustedPairs(int):
     """A foreign repetition count can intercept arithmetic."""
 
     def __add__(self, other: object) -> int:
@@ -484,7 +484,7 @@ def test_direct_forward_candidate_rejects_foreign_or_unbounded_inputs(
         )
 
 
-class _UntrustedReplayTuple(tuple):  # ruff: ignore[subclass-builtin]
+class _UntrustedReplayTuple(tuple):
     """Foreign parameter tuple can trap unpacking before read admission."""
 
     def __iter__(self) -> Any:
@@ -1771,7 +1771,7 @@ def test_forward_jump_and_walk_accept_every_possible_input_byte(
             assert result.stderr == expected_stderr
 
 
-class _FalseReplayBytes(bytes):  # ruff: ignore[subclass-builtin]
+class _FalseReplayBytes(bytes):
     """Pretend that unrelated binary output matches the expected oracle."""
 
     def __eq__(self, other: object) -> bool:
