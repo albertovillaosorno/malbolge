@@ -17,6 +17,11 @@ if [[ -L "$script" ]]; then
   exit 1
 fi
 script_dir="$(cd -P -- "$(dirname -- "$script")" && pwd)"
+repository_root="$(cd -- "$script_dir/../../../../.." && pwd)"
+pinned_python="$repository_root/.dependencies/python/3.14.7/bin/python3.14"
+if [[ -x "$pinned_python" ]]; then
+  exec "$pinned_python" -B "$script_dir/c2malbolge.py" "$@"
+fi
 if ! command -v python3.14 >/dev/null 2>&1; then
   echo 'c2malbolge: Python 3.14 is required to run the compiler driver' >&2
   exit 1

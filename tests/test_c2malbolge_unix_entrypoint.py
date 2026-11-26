@@ -32,22 +32,28 @@
 """Installed Unix compiler and VM shims preserve end-to-end execution."""
 
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from typing import final
+from typing import override
 import unittest
-from pathlib import Path
-from typing import final, override
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "src/interface/command-line/composition/scripts"
 INSTALL = SCRIPTS / "install-unix.sh"
 VM_SHIM = SCRIPTS / "malbolge"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 RUST_BIN = ROOT / ".cache/rust/target/debug"
+PINNED_PYTHON = ROOT / ".dependencies/python/3.14.7/bin/python3.14"
 EXAMPLE = ROOT / "src/interface/command-line/composition/examples/emit-aa.c"
-PLUS_EXAMPLE = ROOT / "src/interface/command-line/composition/examples/emit-plus.c"
+PLUS_EXAMPLE = (
+    ROOT / "src/interface/command-line/composition/examples/emit-plus.c"
+)
 
 
 @unittest.skipIf(os.name == "nt", "Unix symlink installation only")
@@ -75,13 +81,17 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
-    def test_installed_vm_link_executes_binary_next_to_original_script(self) -> None:
+    def test_installed_vm_link_executes_binary_next_to_original_script(
+        self,
+    ) -> None:
         script_dir = self.directory / "copied tool" / "scripts"
         executable = script_dir / "bin" / "malbolge"
         _ = executable.parent.mkdir(parents=True)
         script = script_dir / "malbolge"
         _ = shutil.copy2(VM_SHIM, script)
-        _ = executable.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="ascii")
+        _ = executable.write_text(
+            '#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="ascii"
+        )
         executable.chmod(0o700)
         self.install_dir.mkdir()
         link = self.install_dir / "malbolge"
@@ -94,7 +104,9 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
             timeout=10,
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(completed.stdout, b"program.malbolge\n--report-steps\n")
+        self.assertEqual(
+            completed.stdout, b"program.malbolge\n--report-steps\n"
+        )
 
     def test_repository_vm_refuses_missing_binary_without_release_fallback(
         self,
@@ -104,7 +116,9 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
         binary.parent.mkdir(parents=True)
         shim = script_dir / "malbolge"
         _ = shutil.copy2(VM_SHIM, shim)
-        _ = binary.write_text('#!/bin/sh\nprintf "fallback\n"\n', encoding="ascii")
+        _ = binary.write_text(
+            '#!/bin/sh\nprintf "fallback\n"\n', encoding="ascii"
+        )
         binary.chmod(0o700)
         completed = subprocess.run(
             [str(shim), "--repository-tools", "program.malbolge"],
@@ -135,6 +149,29 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn(b"--repository-tools", completed.stdout)
         self.assertIn(b"--output", completed.stdout)
+
+    def test_installed_compiler_prefers_pinned_python(self) -> None:
+        """An ambient interpreter cannot displace provisioned Python."""
+        if not PINNED_PYTHON.is_file():
+            self.skipTest("repository-pinned Python is not provisioned")
+        ambient = self.directory / "ambient"
+        ambient.mkdir()
+        python = ambient / "python3.14"
+        _ = python.write_text("#!/bin/sh\nexit 91\n", encoding="ascii")
+        python.chmod(0o700)
+        self.install()
+        environment = os.environ | {
+            "PATH": str(ambient) + os.pathsep + os.environ.get("PATH", ""),
+        }
+        completed = subprocess.run(
+            [str(self.install_dir / "c2malbolge"), "--help"],
+            capture_output=True,
+            check=False,
+            env=environment,
+            timeout=10,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn(b"--repository-tools", completed.stdout)
 
     def _assert_installed_guest_output(
         self,
@@ -194,7 +231,9 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
         self.assertEqual(executed.returncode, 0, executed.stderr)
         self.assertEqual(executed.stdout, expected_stdout)
         if expected_steps is None:
-            self.assertRegex(executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$")
+            self.assertRegex(
+                executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+            )
         else:
             self.assertEqual(executed.stderr, expected_steps)
 
@@ -205,7 +244,9 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
             b"malbolge-steps-v1:3\n",
         )
 
-    def test_installed_compiler_executes_checked_in_character_example(self) -> None:
+    def test_installed_compiler_executes_checked_in_character_example(
+        self,
+    ) -> None:
         # Compile the actual documented source file, not a synthetic frontend.
         self._assert_installed_guest_output(
             EXAMPLE,
@@ -239,7 +280,9 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
             b"malbolge-steps-v1:27\n",
         )
 
-    def test_installed_compiler_preserves_inert_interleaved_statements(self) -> None:
+    def test_installed_compiler_preserves_inert_interleaved_statements(
+        self,
+    ) -> None:
         # Actual installed compiler and guest VM must retain output order
         # when Clang represents direct inert statements between the calls.
         self._assert_installed_guest_output(
@@ -249,7 +292,9 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
             b"malbolge-steps-v1:27\n",
         )
 
-    def test_installed_compiler_emits_new_single_punctuation_literal(self) -> None:
+    def test_installed_compiler_emits_new_single_punctuation_literal(
+        self,
+    ) -> None:
         # The pinned native frontend must evaluate the C character literal,
         # while the current verified bridge must realize this new one-byte
         # witness in guest instructions rather than host-side substitution.
@@ -281,7 +326,9 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
             None,
         )
 
-    def test_installed_compiler_nested_blocks_keep_guest_output_order(self) -> None:
+    def test_installed_compiler_nested_blocks_keep_guest_output_order(
+        self,
+    ) -> None:
         # The actual pinned Clang frontend sees a nested compound with an
         # effectful call; the compiler must not flatten away its output.
         self._assert_installed_guest_output(
@@ -291,7 +338,9 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
             b"malbolge-steps-v1:27\n",
         )
 
-    def test_installed_compiler_emits_thirty_three_verified_guest_bytes(self) -> None:
+    def test_installed_compiler_emits_thirty_three_verified_guest_bytes(
+        self,
+    ) -> None:
         # One source-level output per verified guest instruction. The bridge
         # has an independent 33-output rotation witness for ASCII apostrophe.
         self._assert_installed_guest_output(
@@ -302,7 +351,9 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
             None,
         )
 
-    def test_installed_compiler_emits_thirty_three_nul_guest_bytes(self) -> None:
+    def test_installed_compiler_emits_thirty_three_nul_guest_bytes(
+        self,
+    ) -> None:
         # The zero-accumulator path has no rotation seed but must preserve
         # every source output, including the newly admitted 33rd effect.
         self._assert_installed_guest_output(
