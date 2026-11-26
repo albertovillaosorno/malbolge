@@ -35,6 +35,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 import json
 from math import isnan
@@ -42,6 +43,7 @@ import os
 from pathlib import Path
 from stat import S_ISREG
 import sys
+from typing import BinaryIO
 from typing import Never
 from typing import TextIO
 from typing import cast
@@ -60,6 +62,7 @@ LIBC_ID = "malbolge-libc-v1"
 SCHEMA_VERSION = 1
 MAX_DOCUMENT_BYTES = 1024 * 1024
 _NATIVE_JSON_DECODER = json.JSONDecoder
+_NATIVE_JSON_SCALAR_TYPES = (str, int, bool, float, type(None))
 
 COMPILER_HEADERS = (
     "float.h",
@@ -257,45 +260,52 @@ def _routine_names(
     return names
 
 
+def _same_native_mapping(actual: object, source: object) -> bool:
+    received = cast("dict[object, object]", actual)
+    original = cast("dict[object, object]", source)
+    # Check all key types before looking any key up: a str subclass with
+    # colliding hash/equality can otherwise run foreign comparison code.
+    if any(type(key) is not str for key in received):
+        _fail("C libc JSON decoder provider returned a non-native string key")
+    return len(received) == len(original) and all(
+        key in received and _same_native_json(received[key], value)
+        for key, value in original.items()
+    )
+
+
+def _same_native_sequence(actual: object, source: object) -> bool:
+    received = cast("list[object]", actual)
+    original = cast("list[object]", source)
+    return len(received) == len(original) and all(
+        map(_same_native_json, received, original, strict=True)
+    )
+
+
+def _same_native_value(actual: object, source: object) -> bool:
+    kind = type(source)
+    if kind is list:
+        return _same_native_sequence(actual, source)
+    if kind is float and isnan(cast("float", source)):
+        return isnan(cast("float", actual))
+    return kind in _NATIVE_JSON_SCALAR_TYPES and actual == source
+
+
 def _same_native_json(actual: object, source: object) -> bool:
-    """Compare parser receipts to source without calling foreign equality."""
+    """Compare parser receipts to source without calling foreign equality.
+
+    Returns:
+        Whether exact native values agree recursively.
+
+    """
     kind = type(source)
     if type(actual) is not kind:
         return False
     if kind is dict:
-        received = cast("dict[object, object]", actual)
-        original = cast("dict[object, object]", source)
-        # Check all key types before looking any key up: a str subclass with
-        # colliding hash/equality can otherwise run foreign comparison code.
-        if any(type(key) is not str for key in received):
-            _fail(
-                "C libc JSON decoder provider returned a non-native string key"
-            )
-        return len(received) == len(original) and all(
-            key in received and _same_native_json(received[key], value)
-            for key, value in original.items()
-        )
-    if kind is list:
-        received_items = cast("list[object]", actual)
-        original_items = cast("list[object]", source)
-        return len(received_items) == len(original_items) and all(
-            _same_native_json(received_value, source_value)
-            for received_value, source_value in zip(
-                received_items, original_items, strict=True
-            )
-        )
-    if kind is float and isnan(cast("float", source)):
-        return isnan(cast("float", actual))
-    return kind in (str, int, bool, float, type(None)) and actual == source
+        return _same_native_mapping(actual, source)
+    return _same_native_value(actual, source)
 
 
-def loads_document(text: str) -> JsonObject:
-    """Parse bounded guest libc JSON while rejecting duplicate object keys.
-
-    Returns:
-        Parsed top-level contract object.
-
-    """
+def _admit_json_text(text: str) -> None:
     if type(text) is not str:
         _fail("C libc JSON requires exact str text")
     if len(text) > MAX_DOCUMENT_BYTES:
@@ -307,6 +317,9 @@ def loads_document(text: str) -> JsonObject:
         raise CLibcValidationError(
             "C libc JSON requires strict UTF-8"
         ) from error
+
+
+def _decode_public_json(text: str) -> JsonObject:
     # Capture the provider before invocation: a substituted decoder may
     # restore the public JSON loader while returning a fabricated native tree.
     decoder = json.loads
@@ -319,7 +332,10 @@ def loads_document(text: str) -> JsonObject:
         raise
     except (ValueError, RecursionError) as error:
         raise CLibcValidationError("invalid C libc JSON") from error
-    document = _mapping(parsed, "C libc document")
+    return _mapping(parsed, "C libc document")
+
+
+def _decode_native_json(text: str, document: JsonObject) -> object:
     # An import-bound json.loads still resolves the public JSONDecoder class
     # at runtime. Independently parse every source through the import-bound
     # class, including when public providers jointly replace or restore it.
@@ -336,6 +352,19 @@ def loads_document(text: str) -> JsonObject:
         raise
     except (ValueError, RecursionError, TypeError, RuntimeError) as error:
         raise CLibcValidationError("invalid C libc JSON") from error
+    return source
+
+
+def loads_document(text: str) -> JsonObject:
+    """Parse bounded guest libc JSON while rejecting duplicate object keys.
+
+    Returns:
+        Parsed top-level contract object.
+
+    """
+    _admit_json_text(text)
+    document = _decode_public_json(text)
+    source = _decode_native_json(text, document)
     # Never expose an equivalent public adapter's mutable nested object graph.
     return _mapping(source, "C libc document")
 
@@ -353,8 +382,8 @@ def _regular_identity(status: object) -> tuple[int, int, int, int, int]:
 
 
 def _verify_regular_snapshot(
-    expected: os.stat_result,
-    observed: os.stat_result,
+    expected: object,
+    observed: object,
 ) -> None:
     if (
         type(expected) is not os.stat_result
@@ -387,13 +416,18 @@ def _check_parent_paths(path: Path) -> None:
 
 
 def _native_source_descriptor(value: object) -> int:
-    """Admit only an owned native fd before wrapper or status access."""
+    """Admit only an owned native fd before wrapper or status access.
+
+    Returns:
+        The admitted descriptor.
+
+    """
     if type(value) is not int or value < 0:
         _fail("C libc document requires native descriptor")
     return value
 
 
-def _read_regular_bytes(path: Path) -> bytes:
+def _admit_regular_path(path: Path) -> os.stat_result:
     # A Path subclass can redirect host filesystem methods or __fspath__.
     if type(path) is not type(Path()):
         _fail("C libc document requires an exact native Path")
@@ -408,6 +442,10 @@ def _read_regular_bytes(path: Path) -> bytes:
         _fail("C libc document must be a regular non-redirected file")
     if status.st_size > MAX_DOCUMENT_BYTES:
         _fail("C libc document exceeds byte limit")
+    return status
+
+
+def _open_regular_stream(path: Path) -> tuple[int, BinaryIO]:
     flags = (
         os.O_RDONLY
         | getattr(os, "O_NOFOLLOW", 0)
@@ -419,31 +457,47 @@ def _read_regular_bytes(path: Path) -> bytes:
         stream = os.fdopen(descriptor, "rb")
     except BaseException:
         # The raw descriptor belongs to this reader until fdopen succeeds.
-        try:
-            os.close(descriptor)
-        except OSError, ValueError, RuntimeError, TypeError, AttributeError:
-            pass
-        raise
-    with stream:
-        opened_descriptor = _native_source_descriptor(stream.fileno())
-        if opened_descriptor != descriptor:
-            _fail("C libc document stream descriptor mismatch before read")
-        opened = os.fstat(opened_descriptor)
-        _verify_regular_snapshot(status, opened)
-        data = stream.read(MAX_DOCUMENT_BYTES + 1)
-        after_descriptor = _native_source_descriptor(stream.fileno())
-        if after_descriptor != descriptor:
-            _fail("C libc document stream descriptor mismatch after read")
-        _verify_regular_snapshot(opened, os.fstat(after_descriptor))
-        _check_parent_paths(path)
-        _verify_regular_snapshot(opened, path.lstat())
-        if (
-            type(data) is not bytes
-            or len(data) != opened.st_size
-            or len(data) > MAX_DOCUMENT_BYTES
+        with suppress(
+            OSError, ValueError, RuntimeError, TypeError, AttributeError
         ):
-            _fail("C libc document changed during read or exceeds byte limit")
+            os.close(descriptor)
+        raise
+    return descriptor, stream
+
+
+def _read_admitted_stream(
+    path: Path,
+    status: os.stat_result,
+    descriptor: int,
+    *,
+    stream: BinaryIO,
+) -> bytes:
+    opened_descriptor = _native_source_descriptor(stream.fileno())
+    if opened_descriptor != descriptor:
+        _fail("C libc document stream descriptor mismatch before read")
+    opened = os.fstat(opened_descriptor)
+    _verify_regular_snapshot(status, opened)
+    data = stream.read(MAX_DOCUMENT_BYTES + 1)
+    after_descriptor = _native_source_descriptor(stream.fileno())
+    if after_descriptor != descriptor:
+        _fail("C libc document stream descriptor mismatch after read")
+    _verify_regular_snapshot(opened, os.fstat(after_descriptor))
+    _check_parent_paths(path)
+    _verify_regular_snapshot(opened, path.lstat())
+    if (
+        type(data) is not bytes
+        or len(data) != opened.st_size
+        or len(data) > MAX_DOCUMENT_BYTES
+    ):
+        _fail("C libc document changed during read or exceeds byte limit")
     return data
+
+
+def _read_regular_bytes(path: Path) -> bytes:
+    status = _admit_regular_path(path)
+    descriptor, stream = _open_regular_stream(path)
+    with stream:
+        return _read_admitted_stream(path, status, descriptor, stream=stream)
 
 
 def load_document(path: Path = DEFAULT_LIBC) -> JsonObject:
@@ -451,6 +505,9 @@ def load_document(path: Path = DEFAULT_LIBC) -> JsonObject:
 
     Returns:
         The parsed top-level contract object.
+
+    Raises:
+        CLibcValidationError: The file or UTF-8 source is not admitted.
 
     """
     try:
@@ -603,7 +660,12 @@ def canonical_projection(path: Path = DEFAULT_LIBC) -> CLibcProjection:
 
 
 def _write_cli_record(stream: TextIO, message: str) -> bool:
-    """Return whether exact native CLI text write and flush both completed."""
+    """Check whether exact native CLI text write and flush both completed.
+
+    Returns:
+        Whether both operations completed.
+
+    """
     try:
         written = stream.write(message)
         if type(written) is not int or written != len(message):
@@ -637,7 +699,8 @@ def main() -> int:
     except (c_abi.CAbiValidationError, CLibcValidationError) as error:
         detail = (
             str(error)
-            if type(error) in (c_abi.CAbiValidationError, CLibcValidationError)
+            if type(error) is c_abi.CAbiValidationError
+            or type(error) is CLibcValidationError
             else type(error).__name__
         )
         _ = _write_cli_record(sys.stderr, f"error: {detail}\n")
