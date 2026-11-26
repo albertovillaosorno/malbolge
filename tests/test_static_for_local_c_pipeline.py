@@ -27,13 +27,13 @@
 
 import copy
 import json
+from pathlib import Path
 import random
 import subprocess
 import sys
 import tempfile
-import unittest
-from pathlib import Path
 from typing import cast
+import unittest
 
 from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 

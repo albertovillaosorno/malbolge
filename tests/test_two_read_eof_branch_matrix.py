@@ -28,22 +28,21 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 import random
 import subprocess
 import sys
 import tempfile
+from typing import Final
+from typing import final
 import unittest
-from pathlib import Path
-from typing import Final, final
 
-from tests.test_two_read_eof_branch_publication import (
-    CLANG,
-    DRIVER,
-    SOURCE,
-    SOURCE_SHA,
-    VM,
-    environment,
-)
+from tests.test_two_read_eof_branch_publication import CLANG
+from tests.test_two_read_eof_branch_publication import DRIVER
+from tests.test_two_read_eof_branch_publication import SOURCE
+from tests.test_two_read_eof_branch_publication import SOURCE_SHA
+from tests.test_two_read_eof_branch_publication import VM
+from tests.test_two_read_eof_branch_publication import environment
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 BOUNDARIES: Final = (0x00, 0x01, 0x02, 0x7F, 0x80, 0xFE, 0xFF)
