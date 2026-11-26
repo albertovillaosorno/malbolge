@@ -32,11 +32,12 @@
 """Real pinned Clang signed source effects reach the normative Malbolge VM."""
 
 import os
+from pathlib import Path
 import subprocess
 import tempfile
+from typing import final
+from typing import override
 import unittest
-from pathlib import Path
-from typing import final, override
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"

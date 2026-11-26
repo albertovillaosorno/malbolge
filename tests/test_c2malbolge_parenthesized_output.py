@@ -33,12 +33,13 @@
 """Real C parentheses and signed/unsigned literals reach verified guest output."""
 
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import final
+from typing import override
 import unittest
-from pathlib import Path
-from typing import final, override
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"

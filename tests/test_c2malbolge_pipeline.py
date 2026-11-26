@@ -31,17 +31,19 @@
 
 """Subprocess composition tests; child stubs are not compiler implementations."""
 
+from collections.abc import Callable
 import hashlib
 import os
+from pathlib import Path
 import runpy
 import subprocess
 import sys
 import tempfile
 import textwrap
+from typing import cast
+from typing import final
+from typing import override
 import unittest
-from collections.abc import Callable
-from pathlib import Path
-from typing import cast, final, override
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"

@@ -32,12 +32,12 @@
 """Repository-pinned tools are an opt-in to real C-to-guest compilation."""
 
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import unittest
-from pathlib import Path
 from typing import final
+import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
