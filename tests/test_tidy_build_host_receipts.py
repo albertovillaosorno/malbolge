@@ -37,7 +37,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import stat
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from types import SimpleNamespace
 from typing import TextIO

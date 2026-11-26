@@ -35,7 +35,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 import tempfile
 from typing import Never

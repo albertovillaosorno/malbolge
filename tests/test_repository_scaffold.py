@@ -37,8 +37,8 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-# jig-ignore-next-line: indivisible reviewed identifier
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed Git argv, never a shell command.
+# Fixed Git argv, never a shell command.
+import subprocess
 import tomllib
 from typing import cast
 
@@ -210,8 +210,8 @@ def _manifest_dependency_violations(manifest: Path) -> tuple[str, ...]:
 
 def _is_git_ignored(path: Path) -> bool:
     relative = path.relative_to(ROOT).as_posix()
-    # jig-ignore-next-line: indivisible reviewed identifier
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed Git argv, no shell.
+    # Fixed Git argv, no shell.
+    completed = subprocess.run(
         [GIT, "check-ignore", "--quiet", "--no-index", relative],
         cwd=ROOT,
         check=False,

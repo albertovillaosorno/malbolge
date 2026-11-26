@@ -34,7 +34,8 @@
 
 from __future__ import annotations
 
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import] - mocked; no processes run.
+# Mocked; no processes run.
+import subprocess as sp
 import sys
 from typing import TYPE_CHECKING
 from typing import TextIO

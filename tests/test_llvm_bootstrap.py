@@ -46,7 +46,7 @@ import os
 from pathlib import Path
 import shutil
 from stat import S_ISREG
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 from typing import Self
 from typing import cast
 from typing import final

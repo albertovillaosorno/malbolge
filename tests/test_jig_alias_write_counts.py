@@ -222,7 +222,6 @@ def test_jig_alias_stage_host_fault_preserves_prior_alias(
     assert not list(target.parent.glob(".ruff.bin.*"))
 
 
-
 def test_jig_alias_failed_stage_cleanup_is_typed_and_preserves_prior_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
