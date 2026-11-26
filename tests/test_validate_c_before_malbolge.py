@@ -39,12 +39,15 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess as sp
 import sys
-from typing import Callable
+from typing import TYPE_CHECKING
 from typing import cast
 
 import pytest
 
 from scripts.validate import validate_c_before_malbolge as preflight
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = (
@@ -664,7 +667,8 @@ def test_preflight_help_delivers_complete_native_record(
     with pytest.raises(SystemExit) as caught:
         _ = preflight.main()
     assert caught.value.code == 0
-    assert outputs and "usage:" in outputs[0]
+    assert outputs
+    assert "usage:" in outputs[0]
     assert outputs[-1] == "flush"
 
 

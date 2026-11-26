@@ -716,7 +716,7 @@ def test_guest_libc_loader_rejects_same_byte_path_swap_during_read(
         inspected = original_fstat(descriptor)
         inspections += 1
         if inspections == 2:
-            os.replace(replacement, path)
+            Path(replacement).replace(path)
         return inspected
 
     monkeypatch.setattr(os, "fstat", replacing_fstat)
@@ -2849,5 +2849,6 @@ def test_libc_source_help_flushes_complete_output(
     with pytest.raises(SystemExit) as caught:
         _ = c_libc_source.main()
     assert caught.value.code == 0
-    assert records and "usage:" in records[0]
+    assert records
+    assert "usage:" in records[0]
     assert records[-1] == "flush"

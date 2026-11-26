@@ -264,7 +264,8 @@ def test_python_provision_rejects_builder_introduced_link_before_pip(
 
     class LinkedBuilder:
         def __init__(self, *, with_pip: bool, clear: bool) -> None:
-            assert not with_pip and not clear
+            assert not with_pip
+            assert not clear
 
         def create(self, environment: Path) -> None:
             assert environment == layout.environment
@@ -574,7 +575,8 @@ def test_python_provision_rejects_builder_missing_interpreter_before_pip(
 
     class IncompleteBuilder:
         def __init__(self, *, with_pip: bool, clear: bool) -> None:
-            assert not with_pip and not clear
+            assert not with_pip
+            assert not clear
 
         def create(self, environment: Path) -> None:
             created.append(environment)
@@ -594,7 +596,7 @@ def test_python_provision_rejects_builder_missing_interpreter_before_pip(
 def test_python_provision_rejects_linked_requirements_before_pip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link_kind: str
 ) -> None:
-    """uv pip sync must never consume externally linked requirements."""
+    """Uv pip sync must never consume externally linked requirements."""
     root = tmp_path / "checkout"
     root.mkdir()
     layout = python_validation.validation_layout(root)

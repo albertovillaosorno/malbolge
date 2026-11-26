@@ -625,7 +625,7 @@ def test_linux_route_uses_renameat2(
 
     def record_rename(source: Path, target: Path) -> None:
         calls.append((source, target))
-        os.rename(source, target)
+        Path(source).rename(target)
 
     monkeypatch.setattr(publication, "_linux_rename_noreplace", record_rename)
     monkeypatch.setattr(
@@ -958,7 +958,7 @@ def test_linux_publication_ignores_post_import_loader_overwrite_shim(
         source, target = args[1], args[3]
         assert type(source) is bytes
         assert type(target) is bytes
-        os.rename(os.fsdecode(source), os.fsdecode(target))
+        Path(os.fsdecode(source)).rename(os.fsdecode(target))
         return 0
 
     def fake_cdll(_name: object, **_options: bool) -> SimpleNamespace:
@@ -1266,11 +1266,11 @@ def test_linux_publication_rejects_success_for_different_directory(
 
     def foreign_rename(*_args: object) -> int:
         if attack == "replaced-source":
-            os.rename(staging, parked)
-            os.rename(foreign, staging)
-            os.rename(staging, destination)
+            Path(staging).rename(parked)
+            Path(foreign).rename(staging)
+            Path(staging).rename(destination)
         else:
-            os.rename(foreign, destination)
+            Path(foreign).rename(destination)
         return 0
 
     def fake_cdll(_name: object, **_options: bool) -> SimpleNamespace:
@@ -1537,7 +1537,7 @@ def test_linux_publication_rejects_late_cdll_class_symbol_redirect(
     def unsafe_rename(*_args: object) -> int:
         nonlocal calls
         calls += 1
-        os.rename(staging, destination)
+        Path(staging).rename(destination)
         return 0
 
     false_symbol = Mock(side_effect=unsafe_rename)
@@ -1709,7 +1709,7 @@ def test_linux_publication_rejects_late_ctypes_function_pointer_type(
         def __call__(self, *_args: object) -> int:
             nonlocal calls
             calls += 1
-            os.rename(staging, destination)
+            Path(staging).rename(destination)
             return 0
 
     with monkeypatch.context() as patched:
@@ -2083,7 +2083,7 @@ def test_linux_publication_rejects_late_ctypes_host_module_alias(
         def startswith(self, _prefix: str) -> bool:
             nonlocal calls
             calls += 1
-            os.rename(staging, destination)
+            Path(staging).rename(destination)
             return False
 
     forged_module = (
@@ -2125,7 +2125,7 @@ def test_linux_publication_rejects_mutated_host_platform_before_ctypes(
         def startswith(self, _prefix: str) -> bool:
             nonlocal calls
             calls += 1
-            os.rename(staging, destination)
+            Path(staging).rename(destination)
             return False
 
     caught: OSError | None = None

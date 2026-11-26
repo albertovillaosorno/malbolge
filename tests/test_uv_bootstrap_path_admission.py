@@ -2419,7 +2419,8 @@ def test_uv_rejects_writable_stage_close_failure(
     ) as raised:
         _ = python_validation.ensure_uv(root, platform_id=PLATFORM_ID)
     assert raised.value.__cause__ is fault
-    assert triggered and written_descriptor is not None
+    assert triggered
+    assert written_descriptor is not None
     with pytest.raises(OSError):
         _ = os.fstat(written_descriptor)
     assert not stage.exists()

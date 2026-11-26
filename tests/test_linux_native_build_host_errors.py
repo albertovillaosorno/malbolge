@@ -28,9 +28,9 @@
 from __future__ import annotations
 
 # These tests intentionally invoke private builder admission helpers.
-# ruff: file-ignore[private-member-access]
 # pyright: reportPrivateUsage=false
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import] - patched; no processes run.
+# Patched; no processes run.
+import subprocess as sp
 from typing import Never
 from typing import cast
 from typing import override

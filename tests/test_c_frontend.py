@@ -578,9 +578,11 @@ def test_parameters_and_redeclarations_share_canonical_value_identities(
         "input",
     ]
     anchors = [node.get("reference") for node in declarations]
-    assert isinstance(anchors[0], str) and anchors[0].startswith("shared@")
+    assert isinstance(anchors[0], str)
+    assert anchors[0].startswith("shared@")
     assert anchors[1] == anchors[0]
-    assert isinstance(anchors[2], str) and anchors[2].startswith("input@")
+    assert isinstance(anchors[2], str)
+    assert anchors[2].startswith("input@")
     assert anchors[2] != anchors[0]
     reads = [
         node.get("reference")

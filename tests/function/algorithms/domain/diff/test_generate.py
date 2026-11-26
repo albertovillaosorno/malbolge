@@ -35,35 +35,43 @@
 from __future__ import annotations
 
 import builtins
+from dataclasses import replace
 import hashlib
 import math
 import ntpath
 import os
+from pathlib import Path
+from pathlib import PurePath
 import stat
 import subprocess
 import sys
-from dataclasses import replace
-from pathlib import Path, PurePath
-from types import MemberDescriptorType, SimpleNamespace
-from typing import TYPE_CHECKING, cast, override
+from types import MemberDescriptorType
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
-import pytest
 from algorithms.diff import exact as exact_module
 from algorithms.diff import generate as generate_module
 from algorithms.diff.domain import DomainContractError
-from algorithms.diff.exact import ExactTreeError, build_exact_plan
-from algorithms.diff.generate import (
-    DiffGeneratorUnavailableError,
-    DiffRecipe,
-    TransformMode,
-    write_algorithm,
-)
-from algorithms.diff.model import ExactAuthoringPlan, FileRecord, TreeSnapshot
+from algorithms.diff.exact import ExactTreeError
+from algorithms.diff.exact import build_exact_plan
+from algorithms.diff.generate import DiffGeneratorUnavailableError
+from algorithms.diff.generate import DiffRecipe
+from algorithms.diff.generate import TransformMode
+from algorithms.diff.generate import write_algorithm
+from algorithms.diff.model import ExactAuthoringPlan
+from algorithms.diff.model import FileRecord
+from algorithms.diff.model import TreeSnapshot
 from algorithms.diff.protected import protect_exact_plan
 from algorithms.diff.provenance import SourcePinEvidence
+import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sized
+    from collections.abc import Callable
+    from collections.abc import Iterable
+    from collections.abc import Iterator
+    from collections.abc import Sized
 
     from algorithms.diff.admission import IdentityTree
     from algorithms.diff.domain import DiffDomain
