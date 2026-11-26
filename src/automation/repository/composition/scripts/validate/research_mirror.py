@@ -63,6 +63,9 @@ ROOT = repository_root(Path(__file__))
 DOCUMENT_ROOT = ROOT / "docs" / "research" / "algorithms"
 GIT = "git"
 NON_RESEARCH_ALGORITHM_IDS = frozenset({"diff", "doom"})
+PARENT_COMPONENT = ".."
+LAYOUT_PAIR_LENGTH = 2
+NATIVE_HOST_ERRORS = (OSError, ValueError, TypeError, RuntimeError)
 
 
 class ResearchMirrorError(ValueError):
@@ -89,13 +92,18 @@ def _host_error_detail(error: Exception) -> str:
         Built-in diagnostic text or an untrusted exception type label.
 
     """
-    if type(error) in (OSError, ValueError, TypeError, RuntimeError):
+    if type(error) in NATIVE_HOST_ERRORS:
         return str(error)
     return type(error).__name__
 
 
 def _native_status(receipt: object, context: str) -> os.stat_result:
-    """Accept exact native filesystem status before inspecting its fields."""
+    """Accept exact native filesystem status before inspecting its fields.
+
+    Returns:
+        The validated native filesystem status.
+
+    """
     if type(receipt) is not os.stat_result:
         _fail(f"{context} requires native stat receipt")
     if type(receipt.st_mode) is not int:
@@ -106,7 +114,12 @@ def _native_status(receipt: object, context: str) -> os.stat_result:
 def _redirected_status(
     path: Path, status: os.stat_result, context: str
 ) -> bool:
-    """Reject foreign junction truthiness even for a native path status."""
+    """Reject foreign junction truthiness even for a native path status.
+
+    Returns:
+        Whether the component redirects traversal.
+
+    """
     if S_ISLNK(status.st_mode):
         return True
     verdict = path.is_junction()
@@ -115,28 +128,43 @@ def _redirected_status(
     return verdict
 
 
-def _physical_status(path: Path, context: str) -> os.stat_result:
-    """Check every in-root path component without following a redirect."""
+def _relative_physical_path(path: Path, context: str) -> Path:
     try:
         relative = path.relative_to(ROOT)
     except ValueError:
         _fail(f"{context} must be under the repository root: {path}")
-    if ".." in relative.parts:
+    if PARENT_COMPONENT in relative.parts:
         _fail(f"{context} must not escape the repository root: {path}")
+    return relative
+
+
+def _inspect_component(path: Path, context: str) -> tuple[os.stat_result, bool]:
+    try:
+        status = _native_status(path.lstat(), context)
+        redirected = _redirected_status(path, status, context)
+    except ResearchMirrorError:
+        raise
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _host_error_detail(error)
+        raise ResearchMirrorError(
+            f"{context} status failed: {detail}"
+        ) from error
+    return status, redirected
+
+
+def _physical_status(path: Path, context: str) -> os.stat_result:
+    """Check every in-root path component without following a redirect.
+
+    Returns:
+        Native status for the final component.
+
+    """
+    relative = _relative_physical_path(path, context)
     current = ROOT
     status = None
     for index, component in enumerate(relative.parts):
-        current = current / component
-        try:
-            status = _native_status(current.lstat(), context)
-            redirected = _redirected_status(current, status, context)
-        except ResearchMirrorError:
-            raise
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            detail = _host_error_detail(error)
-            raise ResearchMirrorError(
-                f"{context} status failed: {detail}"
-            ) from error
+        current /= component
+        status, redirected = _inspect_component(current, context)
         if redirected:
             _fail(f"{context} must not redirect: {relative.as_posix()}")
         if index != len(relative.parts) - 1 and not S_ISDIR(status.st_mode):
@@ -148,40 +176,35 @@ def _physical_status(path: Path, context: str) -> os.stat_result:
     return status
 
 
-def _directory_ids(root: Path) -> frozenset[str]:
-    _require_directory(root, "research mirror root")
-    identifiers: set[str] = set()
-    seen_names: set[str] = set()
+def _directory_children(root: Path) -> tuple[Path, ...]:
     try:
-        children = tuple(root.iterdir())
+        return tuple(root.iterdir())
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         detail = _host_error_detail(error)
         raise ResearchMirrorError(
             f"research mirror scan failed: {detail}"
         ) from error
-    for path in children:
-        if type(path) is not type(root) or path.parent != root:
-            _fail(
-                "research mirror scan requires native immediate directory entry"
-            )
-        identifier = path.name
-        if identifier in seen_names:
-            _fail(
-                f"research mirror scan duplicate directory entry: {identifier}"
-            )
-        seen_names.add(identifier)
+
+
+def _directory_entry_name(root: Path, path: Path, seen_names: set[str]) -> str:
+    if type(path) is not type(root) or path.parent != root:
+        _fail("research mirror scan requires native immediate directory entry")
+    identifier = path.name
+    if identifier in seen_names:
+        _fail(f"research mirror scan duplicate directory entry: {identifier}")
+    seen_names.add(identifier)
+    return identifier
+
+
+def _directory_ids(root: Path) -> frozenset[str]:
+    _require_directory(root, "research mirror root")
+    identifiers: set[str] = set()
+    seen_names: set[str] = set()
+    for path in _directory_children(root):
+        identifier = _directory_entry_name(root, path, seen_names)
         if identifier.startswith("."):
             continue
-        try:
-            status = _native_status(path.lstat(), "research mirror ID")
-            redirected = _redirected_status(path, status, "research mirror ID")
-        except ResearchMirrorError:
-            raise
-        except (OSError, ValueError, TypeError, RuntimeError) as error:
-            detail = _host_error_detail(error)
-            raise ResearchMirrorError(
-                f"research mirror ID status failed: {detail}"
-            ) from error
+        status, redirected = _inspect_component(path, "research mirror ID")
         if redirected:
             _fail(f"research mirror ID must not redirect: {identifier}")
         if S_ISDIR(status.st_mode):
@@ -228,8 +251,13 @@ def validate_id_sets(
         _fail(message)
     if not document_ids:
         _fail("research mirror contains no algorithm IDs")
+    _validate_portable_ids(sorted(document_ids))
+    return tuple(sorted(document_ids))
+
+
+def _validate_portable_ids(identifiers: list[str]) -> None:
     casefolded: dict[str, str] = {}
-    for identifier in sorted(document_ids):
+    for identifier in identifiers:
         if not research_id_is_portable(identifier):
             _fail(f"research ID not portable across hosts: {identifier}")
         previous = casefolded.setdefault(
@@ -240,7 +268,6 @@ def validate_id_sets(
                 f"case-insensitive research mirror ID collision: {previous}"
             )
             _fail(f"{message} and {identifier}")
-    return tuple(sorted(document_ids))
 
 
 def executable_research_ids(executable_ids: frozenset[str]) -> frozenset[str]:
@@ -254,38 +281,42 @@ def executable_research_ids(executable_ids: frozenset[str]) -> frozenset[str]:
     return native_ids - NON_RESEARCH_ALGORITHM_IDS
 
 
-def _entries() -> tuple[MirrorEntry, ...]:
+def _layout_pair(pair: object) -> tuple[str, Path]:
+    if type(pair) is not tuple:
+        _fail("research mirror discovery requires native ID/path pair")
+    members = cast("tuple[object, ...]", pair)
+    if len(members) != LAYOUT_PAIR_LENGTH:
+        _fail("research mirror discovery requires native ID/path pair")
+    research_id, directory = members
+    if type(research_id) is not str or type(directory) is not type(ROOT):
+        _fail("research mirror discovery requires native ID/path members")
+    return research_id, directory
+
+
+def _expected_layout_path(research_id: str) -> Path:
+    if research_id == STATE_GRAPH_ID:
+        return ROOT / "src/research/algorithms/composition/state-graph"
+    return ROOT / "src/research/algorithms/domain/algorithms" / research_id
+
+
+def _index_layout(discovered: object) -> dict[str, Path]:
+    if type(discovered) is not tuple:
+        _fail("research mirror discovery requires native layout receipt")
+    executable_by_id: dict[str, Path] = {}
+    for pair in cast("tuple[object, ...]", discovered):
+        research_id, directory = _layout_pair(pair)
+        if directory != _expected_layout_path(research_id):
+            context = "research mirror discovery has noncanonical path"
+            _fail(f"{context}: {research_id}")
+        if research_id in executable_by_id:
+            _fail(f"research mirror discovery has duplicate ID: {research_id}")
+        executable_by_id[research_id] = directory
+    return executable_by_id
+
+
+def _discover_layout() -> dict[str, Path]:
     try:
-        discovered = research_algorithm_directories(ROOT)
-        if type(discovered) is not tuple:
-            _fail("research mirror discovery requires native layout receipt")
-        executable_by_id: dict[str, Path] = {}
-        for pair in discovered:
-            if type(pair) is not tuple or len(pair) != 2:
-                _fail("research mirror discovery requires native ID/path pair")
-            research_id, directory = pair
-            if type(research_id) is not str or type(directory) is not type(
-                ROOT
-            ):
-                _fail(
-                    "research mirror discovery requires native ID/path members"
-                )
-            expected = (
-                ROOT / "src/research/algorithms/composition/state-graph"
-                if research_id == STATE_GRAPH_ID
-                else ROOT
-                / "src/research/algorithms/domain/algorithms"
-                / research_id
-            )
-            if directory != expected:
-                _fail(
-                    f"research mirror discovery has noncanonical path: {research_id}"
-                )
-            if research_id in executable_by_id:
-                _fail(
-                    f"research mirror discovery has duplicate ID: {research_id}"
-                )
-            executable_by_id[research_id] = directory
+        return _index_layout(research_algorithm_directories(ROOT))
     except ResearchMirrorError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -293,6 +324,10 @@ def _entries() -> tuple[MirrorEntry, ...]:
         raise ResearchMirrorError(
             f"research mirror discovery failed: {detail}"
         ) from error
+
+
+def _entries() -> tuple[MirrorEntry, ...]:
+    executable_by_id = _discover_layout()
     research_ids = validate_id_sets(
         _directory_ids(DOCUMENT_ROOT),
         executable_research_ids(frozenset(executable_by_id)),
@@ -320,7 +355,12 @@ def _require_file(path: Path, context: str) -> None:
 
 
 def _out_directory(entry: MirrorEntry) -> str:
-    """Select the complete output directory, not a single probe filename."""
+    """Select the complete output directory, not a single probe filename.
+
+    Returns:
+        Repository-relative Git directory probe.
+
+    """
     return (entry.executable / "out").relative_to(ROOT).as_posix() + "/"
 
 
@@ -353,27 +393,31 @@ def _out_is_ignored(entry: MirrorEntry) -> bool:
         raise ResearchMirrorError(
             f"Git ignore probe failed: {detail}"
         ) from error
+    returncode = _git_ignore_returncode(completed, command)
+    if returncode not in {0, 1}:
+        message = (
+            "git check-ignore failed for research output probe: "
+            f"{entry.research_id} exit={returncode}"
+        )
+        _fail(message)
+    return returncode == 0
+
+
+def _git_ignore_returncode(completed: object, command: list[str]) -> int:
     if type(completed) is not subprocess.CompletedProcess:
         _fail("malformed Git ignore process receipt")
     native = cast("subprocess.CompletedProcess[object]", completed)
     argv = cast("object", native.args)
-    if type(argv) is not list:
+    if type(argv) is not list or type(native.returncode) is not int:
         _fail("malformed Git ignore process receipt")
     observed = cast("list[object]", argv)
     if (
-        type(native.returncode) is not int
-        or len(observed) != len(command)
+        len(observed) != len(command)
         or any(type(argument) is not str for argument in observed)
         or observed != command
     ):
         _fail("malformed Git ignore process receipt")
-    if native.returncode not in {0, 1}:
-        message = (
-            "git check-ignore failed for research output probe: "
-            f"{entry.research_id} exit={native.returncode}"
-        )
-        _fail(message)
-    return native.returncode == 0
+    return native.returncode
 
 
 def _validate_entry(
