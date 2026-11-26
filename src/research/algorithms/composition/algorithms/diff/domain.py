@@ -541,7 +541,10 @@ def _prepare_module(
         or importlib.machinery.SourceFileLoader.__new__
         is not _NATIVE_SOURCE_LOADER_NEW
     ):
-        message = "diff domain import preparation failed: native loader factories changed"
+        message = (
+            "diff domain import preparation failed: native loader "
+            "factories changed"
+        )
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message)
     if (
         importlib.machinery.SourceFileLoader.exec_module

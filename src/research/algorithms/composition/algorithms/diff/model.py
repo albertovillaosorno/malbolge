@@ -314,7 +314,10 @@ class SourceSlice:
             message = "source slice coordinates must use exact integers"
             raise _NATIVE_TREE_MODEL_ERROR(message)
         if offset < _ZERO or length <= _ZERO:
-            message = "source slices require a non-negative offset and positive length"
+            message = (
+                "source slices require a non-negative offset and "
+                "positive length"
+            )
             raise _NATIVE_TREE_MODEL_ERROR(message)
 
 

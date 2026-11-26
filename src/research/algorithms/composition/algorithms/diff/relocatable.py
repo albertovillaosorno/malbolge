@@ -719,7 +719,10 @@ _RELOCATABLE_INSTRUCTION_INIT = cast(
     RelocatableInstruction.__dict__["__init__"],
 )
 _RELOCATABLE_PLAN_INIT = cast(
-    "Callable[[RelocatableAuthoringPlan, tuple[RelocatableInstruction, ...]], None]",
+    (
+        "Callable[[RelocatableAuthoringPlan, "
+        "tuple[RelocatableInstruction, ...]], None]"
+    ),
     RelocatableAuthoringPlan.__dict__["__init__"],
 )
 

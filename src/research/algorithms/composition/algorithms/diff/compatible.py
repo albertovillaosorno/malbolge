@@ -687,19 +687,34 @@ _MATERIALIZE_CONTEXT_SLOTS = {
 # Internal authoring and materialization receipts must not dispatch through
 # mutable record-class constructors after a mapper or filesystem callback.
 _COMPATIBLE_INSTRUCTION_INIT = cast(
-    "Callable[[CompatibleInstruction, str, CompatibleFileKind, str | None, str | None, SemanticAuthoringPlan | None, ExactInstruction | None, bytes | None, tuple[str | None, ...]], None]",
+    (
+        "Callable[[CompatibleInstruction, str, CompatibleFileKind, str | "
+        "None, str | None, SemanticAuthoringPlan | None, "
+        "ExactInstruction | None, bytes | None, tuple[str | None, ...]], "
+        "None]"
+    ),
     CompatibleInstruction.__dict__["__init__"],
 )
 _COMPATIBLE_PLAN_INIT = cast(
-    "Callable[[CompatibleAuthoringPlan, TreeSnapshot, TreeSnapshot, IdentityTree, AdmissionPolicy, tuple[CompatibleInstruction, ...], bool], None]",
+    (
+        "Callable[[CompatibleAuthoringPlan, TreeSnapshot, TreeSnapshot, "
+        "IdentityTree, AdmissionPolicy, tuple[CompatibleInstruction, "
+        "...], bool], None]"
+    ),
     CompatibleAuthoringPlan.__dict__["__init__"],
 )
 _BUILD_CONTEXT_INIT = cast(
-    "Callable[[_BuildContext, CompatibleBuildRequest, ExactAuthoringPlan, dict[str, FileRecord]], None]",
+    (
+        "Callable[[_BuildContext, CompatibleBuildRequest, "
+        "ExactAuthoringPlan, dict[str, FileRecord]], None]"
+    ),
     _BuildContext.__dict__["__init__"],
 )
 _MATERIALIZE_CONTEXT_INIT = cast(
-    "Callable[[_MaterializeContext, Path, Mapper, frozenset[str], frozenset[str]], None]",
+    (
+        "Callable[[_MaterializeContext, Path, Mapper, frozenset[str], "
+        "frozenset[str]], None]"
+    ),
     _MaterializeContext.__dict__["__init__"],
 )
 _ROUTED_SEMANTIC_PLAN_INIT = cast(

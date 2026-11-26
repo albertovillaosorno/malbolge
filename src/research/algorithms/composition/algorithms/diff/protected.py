@@ -396,12 +396,18 @@ class ProtectedInstruction:
         )
         if payload_slice is not None:
             if _NATIVE_TYPE(payload_slice) is not PayloadSlice:
-                message = "protected instruction payload slice must use the exact record"
+                message = (
+                    "protected instruction payload slice must use the "
+                    "exact record"
+                )
                 raise _NATIVE_PROTECTED_PLAN_ERROR(message)
             try:
                 _PAYLOAD_SLICE_VALIDATOR(payload_slice)
             except _NATIVE_ATTRIBUTE_ERROR as error:
-                message = "protected instruction contains an incomplete native payload slice"
+                message = (
+                    "protected instruction contains an incomplete native "
+                    "payload slice"
+                )
                 raise _NATIVE_PROTECTED_PLAN_ERROR(message) from error
         _validate_protected_segments(segments)
 
@@ -560,13 +566,19 @@ class ProtectedMetadata:
             _NATIVE_TYPE(source) is not TreeSnapshot
             or _NATIVE_TYPE(target) is not TreeSnapshot
         ):
-            message = "protected metadata snapshots must use exact TreeSnapshot records"
+            message = (
+                "protected metadata snapshots must use exact "
+                "TreeSnapshot records"
+            )
             raise _NATIVE_PROTECTED_PLAN_ERROR(message)
         if _NATIVE_TYPE(instructions) is not _NATIVE_TUPLE or _NATIVE_ANY(
             _NATIVE_TYPE(item) is not ProtectedInstruction
             for item in instructions
         ):
-            message = "protected metadata instructions must be exact immutable records"
+            message = (
+                "protected metadata instructions must be exact immutable "
+                "records"
+            )
             raise _NATIVE_PROTECTED_PLAN_ERROR(message)
         try:
             for snapshot in (source, target):
@@ -574,7 +586,10 @@ class ProtectedMetadata:
             for instruction in instructions:
                 _PROTECTED_INSTRUCTION_VALIDATOR(instruction)
         except (_NATIVE_ATTRIBUTE_ERROR, _NATIVE_TREE_MODEL_ERROR) as error:
-            message = "protected metadata contains invalid or incomplete native evidence"
+            message = (
+                "protected metadata contains invalid or incomplete "
+                "native evidence"
+            )
             raise _NATIVE_PROTECTED_PLAN_ERROR(message) from error
         _require_unique_instruction_outputs(instructions)
         _require_instructions_match_target(instructions, target)
@@ -1177,7 +1192,10 @@ def _validate_protect_inputs(
     plan: object, reference_identity: object, context: object
 ) -> None:
     if _NATIVE_TYPE(plan) is not ExactAuthoringPlan:
-        message = "protected authoring plan must use the exact ExactAuthoringPlan type"
+        message = (
+            "protected authoring plan must use the exact "
+            "ExactAuthoringPlan type"
+        )
         raise _NATIVE_PROTECTED_PLAN_ERROR(message)
     try:
         _EXACT_AUTHORING_PLAN_VALIDATOR(plan)

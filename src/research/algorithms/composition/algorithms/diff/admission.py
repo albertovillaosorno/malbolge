@@ -1101,7 +1101,10 @@ _IDENTITY_TREE_INIT = cast(
     IdentityTree.__dict__["__init__"],
 )
 _FILE_ADMISSION_INIT = cast(
-    "Callable[[FileAdmissionEvidence, str, float, float | None, int, int], None]",
+    (
+        "Callable[[FileAdmissionEvidence, str, float, float | None, int, "
+        "int], None]"
+    ),
     FileAdmissionEvidence.__dict__["__init__"],
 )
 _TREE_ADMISSION_INIT = cast(

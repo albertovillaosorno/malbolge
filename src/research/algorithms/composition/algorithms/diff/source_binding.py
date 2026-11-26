@@ -220,7 +220,10 @@ class SourceBindingPolicy:
             message = "anchor_policy must use the exact AnchorPolicy type"
             raise _NATIVE_SOURCE_BINDING_POLICY_ERROR(message)
         if not _valid_anchor_policy_fields(anchor_policy):
-            message = "anchor_policy requires positive exact integer anchor dimensions"
+            message = (
+                "anchor_policy requires positive exact integer anchor "
+                "dimensions"
+            )
             raise _NATIVE_SOURCE_BINDING_POLICY_ERROR(message)
 
 
@@ -714,7 +717,10 @@ def hkdf_expand_sha256(
         or length < _ZERO
         or length > _HKDF_MAX_BLOCKS * _SHA256_BYTES
     ):
-        message = "HKDF-SHA-256 output length must be an integer within RFC 5869 limits"
+        message = (
+            "HKDF-SHA-256 output length must be an integer within RFC "
+            "5869 limits"
+        )
         raise _NATIVE_SOURCE_BINDING_POLICY_ERROR(message)
     output = _NATIVE_BYTEARRAY()
     previous = b""
