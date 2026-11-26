@@ -30,7 +30,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import subprocess  # ruff: ignore[suspicious-subprocess-import]
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -136,7 +136,7 @@ class GuestByteConditionalIdentityCPipelineTests(unittest.TestCase):
                 program = root / f"guard-{index}.c"
                 guest = root / f"guard-{index}.malbolge"
                 _ = program.write_text(_source(expression=expression), encoding="utf-8")
-                result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+                result = subprocess.run(
                     [
                         str(ADAPTER),
                         "--layout-backend",

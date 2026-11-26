@@ -65,6 +65,7 @@ EXPECTED = bytes(
 
 SOURCE = "".join(f"putchar({value}); " for value in EXPECTED)
 
+
 @final
 class ThirtyThreeDistinctGuestLiteralTests(unittest.TestCase):
     @override

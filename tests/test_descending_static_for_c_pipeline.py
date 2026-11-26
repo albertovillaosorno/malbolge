@@ -30,7 +30,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 import tempfile
 import unittest

@@ -37,7 +37,7 @@ import copy
 import hashlib
 import json
 import re
-import subprocess  # ruff: ignore[suspicious-subprocess-import]
+import subprocess
 import sys
 import tempfile
 import unittest
