@@ -43,6 +43,7 @@ from typing import Never
 from typing import TYPE_CHECKING
 
 MAX_STUDY_BYTES = 16 * 1024 * 1024
+_LINUX_PLATFORM = "linux"
 # Public reporting aliases cannot widen the original source-file read cap.
 _SOURCE_MAX_STUDY_BYTES = MAX_STUDY_BYTES
 MAX_NATIVE_DESCRIPTOR = 2**31 - 1
@@ -174,47 +175,63 @@ def _open_study(path: Path) -> BinaryIO:
     # symlinked parents remain valid, but transient redirection rejects.
     expected_path = (
         os.fspath(_native_resolved_path(path.resolve(strict=True)))
-        if sys.platform == "linux"
+        if sys.platform == _LINUX_PLATFORM
         else None
     )
     descriptor = _admit_descriptor(os.open(path, flags), source="raw")
     try:
-        if expected_path is not None:
-            opened_path = os.readlink(f"/proc/self/fd/{descriptor}")
-            if _SOURCE_TYPE(opened_path) is not str:
-                _fail("arena input returned invalid opened path")
-            if opened_path != expected_path:
-                _fail("arena input opened path changed")
-        stream = os.fdopen(descriptor, "rb")
-        # fdopen must transfer ownership of this exact raw descriptor to a
-        # native buffered FileIO. A substituted stream can report the correct
-        # fileno and inode while returning unrelated bytes from read().
-        if (
-            _SOURCE_TYPE(stream) is not _SOURCE_BUFFERED_READER
-            or _SOURCE_TYPE(stream.raw) is not _SOURCE_FILE_IO
-        ):
-            _fail("arena input stream is not a native buffered file")
-        if _admit_descriptor(stream.fileno(), source="stream") != descriptor:
-            _fail(
-                "arena input stream descriptor differs from opened descriptor"
-            )
-        return stream
+        stream = _open_admitted_stream(descriptor, expected_path)
     except Exception as error:
-        # fdopen has not taken ownership when path or stream admission fails.
-        # Cleanup cannot replace the original reason for rejecting this file.
-        try:
-            os.close(descriptor)
-        except Exception:
-            # Preserve the primary admission failure without invoking a
-            # foreign close exception's diagnostic formatter.
-            BaseException.add_note(
-                error, "arena input descriptor cleanup also failed"
-            )
+        _retire_rejected_descriptor(descriptor, error)
         if _source_error(error):
             raise error  # ruff: ignore[verbose-raise]
-        raise _SOURCE_STUDY_FILE_ERROR(
-            "arena input stream construction failed"
-        ) from error
+        message = "arena input stream construction failed"
+        raise _SOURCE_STUDY_FILE_ERROR(message) from error
+    else:
+        return stream
+
+
+def _retire_rejected_descriptor(descriptor: int, error: Exception) -> None:
+    # fdopen has not taken ownership when path or stream admission fails.
+    # Cleanup cannot replace the original reason for rejecting this file.
+    try:
+        os.close(descriptor)
+    except Exception:
+        # All ordinary cleanup failures are secondary to admission.
+        # Preserve the primary admission failure without invoking a
+        # foreign close exception's diagnostic formatter.
+        BaseException.add_note(
+            error, "arena input descriptor cleanup also failed"
+        )
+
+
+def _open_admitted_stream(
+    descriptor: int, expected_path: str | None
+) -> BinaryIO:
+    _require_opened_path(descriptor, expected_path)
+    stream = os.fdopen(descriptor, "rb")
+    # fdopen must transfer ownership of this exact raw descriptor to a
+    # native buffered FileIO. A substituted stream can report the correct
+    # fileno and inode while returning unrelated bytes from read().
+    if (
+        _SOURCE_TYPE(stream) is not _SOURCE_BUFFERED_READER
+        or _SOURCE_TYPE(stream.raw) is not _SOURCE_FILE_IO
+    ):
+        _fail("arena input stream is not a native buffered file")
+    if _admit_descriptor(stream.fileno(), source="stream") != descriptor:
+        _fail("arena input stream descriptor differs from opened descriptor")
+    return stream
+
+
+def _require_opened_path(descriptor: int, expected_path: str | None) -> None:
+    if expected_path is not None:
+        # Preserve raw link text and exact string-type receipt. Path.readlink
+        # would convert the host response before this admission check.
+        opened_path = os.readlink(f"/proc/self/fd/{descriptor}")
+        if _SOURCE_TYPE(opened_path) is not str:
+            _fail("arena input returned invalid opened path")
+        if opened_path != expected_path:
+            _fail("arena input opened path changed")
 
 
 def _read_complete(stream: BinaryIO, *, size: int) -> bytes:
@@ -223,8 +240,7 @@ def _read_complete(stream: BinaryIO, *, size: int) -> bytes:
     Returns:
         Exact bytes from the already-opened regular file.
 
-    Raises:
-        StudyFileError: A read fails or stops before the admitted file size.
+    A failed or incomplete read raises StudyFileError.
 
     """
     data = _SOURCE_BYTEARRAY()
@@ -249,35 +265,47 @@ def _read_complete(stream: BinaryIO, *, size: int) -> bytes:
 def _verify_descriptor_bytes(descriptor: int, data: bytes) -> None:
     """Require an independent native descriptor read to match admitted bytes.
 
-    Raises:
-        StudyFileError: The reader's bytes differ from the opened source.
+    A source-byte mismatch raises StudyFileError.
 
     """
     if _SOURCE_TYPE(data) is not _SOURCE_BYTES:
         _fail("arena input source bytes differ from opened descriptor")
     try:
-        if _NATIVE_PREAD is None:
-            # Windows lacks pread; no further buffered reads occur after this.
-            _NATIVE_LSEEK(descriptor, 0, os.SEEK_SET)
-        offset = 0
-        while offset < _SOURCE_LEN(data):
-            requested = _SOURCE_MIN(_SOURCE_LEN(data) - offset, 1024 * 1024)
-            if _NATIVE_PREAD is not None:
-                observed = _NATIVE_PREAD(descriptor, requested, offset)
-            else:
-                observed = _NATIVE_READ(descriptor, requested)
-            if (
-                _SOURCE_TYPE(observed) is not _SOURCE_BYTES
-                or not observed
-                or observed != data[offset : offset + _SOURCE_LEN(observed)]
-            ):
-                _fail("arena input source bytes differ from opened descriptor")
-            offset += _SOURCE_LEN(observed)
+        _compare_descriptor_bytes(descriptor, data)
     except _SOURCE_STUDY_FILE_ERROR:
         raise
     except Exception as error:
         message = "arena input source descriptor reread failed"
         raise _SOURCE_STUDY_FILE_ERROR(message) from error
+
+
+def _compare_descriptor_bytes(descriptor: int, data: bytes) -> None:
+    if _NATIVE_PREAD is None:
+        # Windows lacks pread; no further buffered reads occur after this.
+        _NATIVE_LSEEK(descriptor, 0, os.SEEK_SET)
+    offset = 0
+    while offset < _SOURCE_LEN(data):
+        requested = _SOURCE_MIN(_SOURCE_LEN(data) - offset, 1024 * 1024)
+        observed = _descriptor_chunk(
+            descriptor, data, offset, requested=requested
+        )
+        offset += _SOURCE_LEN(observed)
+
+
+def _descriptor_chunk(
+    descriptor: int, data: bytes, offset: int, *, requested: int
+) -> bytes:
+    if _NATIVE_PREAD is not None:
+        observed = _NATIVE_PREAD(descriptor, requested, offset)
+    else:
+        observed = _NATIVE_READ(descriptor, requested)
+    if (
+        _SOURCE_TYPE(observed) is not _SOURCE_BYTES
+        or not observed
+        or observed != data[offset : offset + _SOURCE_LEN(observed)]
+    ):
+        _fail("arena input source bytes differ from opened descriptor")
+    return observed
 
 
 def _read_descriptor(
@@ -290,47 +318,15 @@ def _read_descriptor(
     try:
         with _open_study(path) as stream:
             try:
-                opened_fd = _admit_descriptor(stream.fileno(), source="stream")
-                opened = _native_stat(os.fstat(opened_fd))
-                if not _SOURCE_ISREG(opened.st_mode) or (
-                    _identity(opened) != _identity(before)
-                ):
-                    _fail("arena input changed between path and open")
-                if opened.st_size > limit:
-                    _fail("arena input exceeds 16 MiB limit")
-                data = _read_complete(stream, size=opened.st_size)
-                completed_fd = _admit_descriptor(
-                    stream.fileno(), source="stream"
+                data, opened = _consume_study_stream(
+                    stream, before, limit=limit
                 )
-                if completed_fd != opened_fd:
-                    _fail("arena input stream descriptor changed during read")
-                completed = _native_stat(os.fstat(completed_fd))
-                if _identity(completed) != _identity(opened):
-                    _fail("arena input changed during read")
-                _verify_descriptor_bytes(completed_fd, data)
-                # The context manager can raise on close, but cannot expose a
-                # forged non-None close receipt. Close explicitly after the
-                # final descriptor check, while retaining its cleanup path.
-                try:
-                    close_receipt: object = stream.close()
-                except Exception as error:
-                    message = "arena input stream close failed"
-                    raise _SOURCE_STUDY_FILE_ERROR(message) from error
-                if close_receipt is not None:
-                    _fail(
-                        "arena input stream close completion was not native None"
-                    )
             except Exception as error:
                 primary = error
                 raise
     except Exception as error:
-        if primary is not None and error is not primary:
-            BaseException.add_note(
-                primary, "arena input stream cleanup also failed"
-            )
-            error = primary
+        error = _primary_study_error(error, primary)
         if _source_error(error):
-            # It can be the rejected read, not the active close error.
             raise error  # ruff: ignore[verbose-raise]
         message = "arena input stream access failed"
         raise _SOURCE_STUDY_FILE_ERROR(message) from error
@@ -339,11 +335,68 @@ def _read_descriptor(
     # inner catch retains that original failure even when the with block exits
     # without propagating it, so such a stream cannot certify source bytes.
     if primary is not None:
-        if _source_error(primary):
-            raise primary
-        message = "arena input stream access failed"
-        raise _SOURCE_STUDY_FILE_ERROR(message) from primary
+        _raise_suppressed_study_error(primary)
     return data, opened
+
+
+def _primary_study_error(
+    error: Exception, primary: Exception | None
+) -> Exception:
+    if primary is not None and error is not primary:
+        BaseException.add_note(
+            primary, "arena input stream cleanup also failed"
+        )
+        return primary
+    return error
+
+
+def _raise_suppressed_study_error(primary: Exception) -> Never:
+    if _source_error(primary):
+        raise primary
+    message = "arena input stream access failed"
+    raise _SOURCE_STUDY_FILE_ERROR(message) from primary
+
+
+def _consume_study_stream(
+    stream: BinaryIO, before: os.stat_result, *, limit: int
+) -> tuple[bytes, os.stat_result]:
+    opened_fd = _admit_descriptor(stream.fileno(), source="stream")
+    opened = _native_stat(os.fstat(opened_fd))
+    if not _SOURCE_ISREG(opened.st_mode) or (
+        _identity(opened) != _identity(before)
+    ):
+        _fail("arena input changed between path and open")
+    if opened.st_size > limit:
+        _fail("arena input exceeds 16 MiB limit")
+    data = _read_complete(stream, size=opened.st_size)
+    _verify_completed_study(stream, opened, data, opened_fd=opened_fd)
+    _close_study_stream(stream)
+    return data, opened
+
+
+def _verify_completed_study(
+    stream: BinaryIO, opened: os.stat_result, data: bytes, *, opened_fd: int
+) -> None:
+    completed_fd = _admit_descriptor(stream.fileno(), source="stream")
+    if completed_fd != opened_fd:
+        _fail("arena input stream descriptor changed during read")
+    completed = _native_stat(os.fstat(completed_fd))
+    if _identity(completed) != _identity(opened):
+        _fail("arena input changed during read")
+    _verify_descriptor_bytes(completed_fd, data)
+
+
+def _close_study_stream(stream: BinaryIO) -> None:
+    # The context manager can raise on close, but cannot expose a
+    # forged non-None close receipt. Close explicitly after the
+    # final descriptor check, while retaining its cleanup path.
+    try:
+        close_receipt: object = stream.close()
+    except Exception as error:
+        message = "arena input stream close failed"
+        raise _SOURCE_STUDY_FILE_ERROR(message) from error
+    if close_receipt is not None:
+        _fail("arena input stream close completion was not native None")
 
 
 def _admit_completion(
@@ -372,11 +425,18 @@ def _read_admitted_study(path: Path, *, limit: int) -> bytes:
     # The descriptor check in _open_study independently binds the open itself.
     original_target = (
         _native_resolved_path(path.resolve(strict=True))
-        if sys.platform == "linux"
+        if sys.platform == _LINUX_PLATFORM
         else None
     )
     data, opened = _read_descriptor(path, before, limit=limit)
     _admit_completion(path, opened, data, limit=limit)
+    _require_unchanged_target(path, original_target)
+    if _parent_identity(path) != original_parent:
+        _fail("arena input parent directory changed")
+    return data
+
+
+def _require_unchanged_target(path: Path, original_target: Path | None) -> None:
     if original_target is not None:
         try:
             current_target = _native_resolved_path(path.resolve(strict=True))
@@ -387,9 +447,6 @@ def _read_admitted_study(path: Path, *, limit: int) -> bytes:
             raise _SOURCE_STUDY_FILE_ERROR(message) from error
         if current_target != original_target:
             _fail("arena input parent path changed during read")
-    if _parent_identity(path) != original_parent:
-        _fail("arena input parent directory changed")
-    return data
 
 
 def read_study_bytes(path: Path, *, limit: int) -> bytes:
@@ -398,8 +455,7 @@ def read_study_bytes(path: Path, *, limit: int) -> bytes:
     Returns:
         Exact bytes from a regular descriptor that remained path-bound.
 
-    Raises:
-        StudyFileError: Invalid limit, path, stream, or observed drift.
+    Invalid limits, paths, streams or observed drift raise StudyFileError.
 
     """
     _admit_limit(limit)
