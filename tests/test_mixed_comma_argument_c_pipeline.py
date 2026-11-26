@@ -39,7 +39,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -62,7 +64,9 @@ class MixedCommaArgumentCPipelineTests(unittest.TestCase):
         return "#include <stdio.h>\nvoid stream(void) {\n" + body + "}\n"
 
     @staticmethod
-    def compile(source: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        source: Path, target: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -119,9 +123,13 @@ class MixedCommaArgumentCPipelineTests(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             rng = random.Random(0xC0AA_2026)
             data = [b"\x00\xff\x80\x01", b"ABCD"]
-            data += [bytes(rng.getrandbits(8) for _ in range(4)) for _ in range(10)]
+            data += [
+                bytes(rng.getrandbits(8) for _ in range(4)) for _ in range(10)
+            ]
             with ThreadPoolExecutor(max_workers=6) as executor:
-                results = executor.map(lambda sample: self.vm(target, sample), data)
+                results = executor.map(
+                    lambda sample: self.vm(target, sample), data
+                )
                 for sample, result in zip(data, results, strict=True):
                     oracle = bytes((sample[1], sample[1], sample[2], sample[3]))
                     self.assertEqual(result.returncode, 0, result.stderr)
@@ -133,7 +141,9 @@ class MixedCommaArgumentCPipelineTests(unittest.TestCase):
             source = Path(folder) / "oversized.c"
             target = Path(folder) / "oversized.malbolge"
             parts = ["getchar()"] * 16 + ["putchar(getchar())"]
-            source.write_text(self.source("    putchar((" + ", ".join(parts) + "));\n"))
+            source.write_text(
+                self.source("    putchar((" + ", ".join(parts) + "));\n")
+            )
             result = self.compile(source, target)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(target.exists())
@@ -203,7 +213,9 @@ class MixedCommaArgumentCPipelineTests(unittest.TestCase):
                             str(target),
                             "--capsule",
                         ],
-                        input=json.dumps(forged, separators=(",", ":")).encode(),
+                        input=json.dumps(
+                            forged, separators=(",", ":")
+                        ).encode(),
                         capture_output=True,
                         check=False,
                         timeout=30,

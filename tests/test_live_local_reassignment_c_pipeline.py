@@ -86,7 +86,8 @@ class LiveLocalReassignmentCPipelineTests(unittest.TestCase):
                     run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                     self.assertEqual(run.returncode, 0, run.stderr)
                     self.assertEqual(
-                        run.stdout, data[1:2] + data[3:4] + data[5:6] + data[7:9]
+                        run.stdout,
+                        data[1:2] + data[3:4] + data[5:6] + data[7:9],
                     )
                     self.assertEqual(run.stderr, b"malbolge-steps-v1:15\n")
 
@@ -95,7 +96,9 @@ class LiveLocalReassignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "zero-trip.c"
             guest = root / "zero-trip.malbolge"
-            path.write_text(source().replace("i < 3", "i < 0"), encoding="utf-8")
+            path.write_text(
+                source().replace("i < 3", "i < 0"), encoding="utf-8"
+            )
             result = helpers.StaticForBreakCPipelineTests.compile(path, guest)
             if not helpers.guest_or_explicit_eof_refusal(self, result, guest):
                 return
@@ -120,27 +123,29 @@ class LiveLocalReassignmentCPipelineTests(unittest.TestCase):
             data = bytes((0, 255, 128, 1, 42, 13, 254, 7, 9, 16, 200, 3))
             run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
             self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertEqual(run.stdout, bytes(data[i] for i in (1, 4, 7, 10, 11)))
+            self.assertEqual(
+                run.stdout, bytes(data[i] for i in (1, 4, 7, 10, 11))
+            )
             self.assertEqual(run.stderr, b"malbolge-steps-v1:18\n")
 
     def test_unsupported_assignment_sources_refuse(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, assignment in enumerate(
-                (
-                    "byte += getchar();",
-                    "byte = getchar() + 1;",
-                    "byte = (unsigned char)getchar();",
-                    "byte = (getchar(), getchar());",
-                    "byte = current;",
-                    "byte = 0;",
-                )
-            ):
+            for index, assignment in enumerate((
+                "byte += getchar();",
+                "byte = getchar() + 1;",
+                "byte = (unsigned char)getchar();",
+                "byte = (getchar(), getchar());",
+                "byte = current;",
+                "byte = 0;",
+            )):
                 with self.subTest(assignment=assignment):
                     path = root / f"source-{index}.c"
                     guest = root / f"source-{index}.malbolge"
                     path.write_text(source(assignment), encoding="utf-8")
-                    result = helpers.StaticForBreakCPipelineTests.compile(path, guest)
+                    result = helpers.StaticForBreakCPipelineTests.compile(
+                        path, guest
+                    )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(guest.exists())
 
@@ -154,30 +159,33 @@ class LiveLocalReassignmentCPipelineTests(unittest.TestCase):
             assignment = next(
                 n
                 for n in nodes
-                if n["kind"] == "binary-expression" and n.get("operation") == "="
+                if n["kind"] == "binary-expression"
+                and n.get("operation") == "="
             )
             node_id = cast("int", assignment["id"])
-            for index, (offset, field, value) in enumerate(
-                (
-                    (0, "operation", "+"),
-                    (0, "type", "u32"),
-                    (1, "reference", "other@47"),
-                    (1, "parent", 2),
-                    (2, "reference", "external:putchar"),
-                    (3, "operation", "lvalue-to-rvalue"),
-                    (4, "parent", 2),
-                    (0, "span", {"begin": {"byte": 1}}),
-                )
-            ):
+            for index, (offset, field, value) in enumerate((
+                (0, "operation", "+"),
+                (0, "type", "u32"),
+                (1, "reference", "other@47"),
+                (1, "parent", 2),
+                (2, "reference", "external:putchar"),
+                (3, "operation", "lvalue-to-rvalue"),
+                (4, "parent", 2),
+                (0, "span", {"begin": {"byte": 1}}),
+            )):
                 with self.subTest(index=index):
                     altered = copy.deepcopy(normalized)
-                    altered_nodes = cast("list[dict[str, object]]", altered["nodes"])
-                    next(n for n in altered_nodes if n["id"] == node_id + offset)[
-                        field
-                    ] = value
+                    altered_nodes = cast(
+                        "list[dict[str, object]]", altered["nodes"]
+                    )
+                    next(
+                        n for n in altered_nodes if n["id"] == node_id + offset
+                    )[field] = value
                     guest = root / f"forged-{index}.malbolge"
-                    result = alias_helpers.SourceLocalAliasCPipelineTests.adapter(
-                        altered, guest, path
+                    result = (
+                        alias_helpers.SourceLocalAliasCPipelineTests.adapter(
+                            altered, guest, path
+                        )
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(guest.exists())

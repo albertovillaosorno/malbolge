@@ -41,11 +41,17 @@ from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 RELEASE_VM = ROOT / ".cache/rust/target/release/malbolge"
-VM = RELEASE_VM if RELEASE_VM.is_file() else ROOT / ".cache/rust/target/debug/malbolge"
+VM = (
+    RELEASE_VM
+    if RELEASE_VM.is_file()
+    else ROOT / ".cache/rust/target/debug/malbolge"
+)
 INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 
@@ -135,8 +141,14 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
     def compile(path: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
-                sys.executable, "-B", str(DRIVER), "--repository-tools",
-                "--capsule", "--output", str(target), str(path),
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--capsule",
+                "--output",
+                str(target),
+                str(path),
             ],
             capture_output=True,
             check=False,
@@ -157,8 +169,13 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
     def normalized(path: Path) -> dict[str, object]:
         process = subprocess.run(
             [
-                str(FRONTEND), "--guest-include", str(INCLUDE),
-                "--resource-dir", str(RESOURCE), "--source-id", "induction",
+                str(FRONTEND),
+                "--guest-include",
+                str(INCLUDE),
+                "--resource-dir",
+                str(RESOURCE),
+                "--source-id",
+                "induction",
                 str(path),
             ],
             capture_output=True,
@@ -209,17 +226,24 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(operation=operation):
                     path = root / f"comparison-{index}.c"
                     target = root / f"comparison-{index}.malbolge"
-                    path.write_text(comparison_program(operation), encoding="utf-8")
+                    path.write_text(
+                        comparison_program(operation), encoding="utf-8"
+                    )
                     result = self.compile(path, target)
                     if not guest_or_explicit_eof_refusal(self, result, target):
                         continue
-                    for data in (bytes((0, 255, 128, 1, 42)),
-                                 bytes((99, 14, 239, 0, 155))):
-                        expected = bytes(
-                            byte
-                            for i, byte in enumerate(data[:4])
-                            for _ in range(2 if predicate(i) else 1)
-                        ) + data[4:]
+                    for data in (
+                        bytes((0, 255, 128, 1, 42)),
+                        bytes((99, 14, 239, 0, 155)),
+                    ):
+                        expected = (
+                            bytes(
+                                byte
+                                for i, byte in enumerate(data[:4])
+                                for _ in range(2 if predicate(i) else 1)
+                            )
+                            + data[4:]
+                        )
                         vm = self.vm(target, data)
                         self.assertEqual(vm.returncode, 0, vm.stderr)
                         self.assertEqual(vm.stdout, expected)
@@ -237,17 +261,23 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
             result = self.compile(path, target)
             if not guest_or_explicit_eof_refusal(self, result, target):
                 return
-            for data in (bytes((0, 255, 128, 1, 42, 11, 127, 233, 16)),
-                         bytes((16, 233, 127, 11, 42, 1, 128, 255, 0))):
+            for data in (
+                bytes((0, 255, 128, 1, 42, 11, 127, 233, 16)),
+                bytes((16, 233, 127, 11, 42, 1, 128, 255, 0)),
+            ):
                 vm = self.vm(target, data)
                 self.assertEqual(vm.returncode, 0, vm.stderr)
                 self.assertEqual(vm.stdout, data)
                 self.assertEqual(vm.stderr, b"malbolge-steps-v1:19\n")
 
-    def test_mixed_unit_steps_keep_nested_shadowed_counters_distinct(self) -> None:
-        source = nested_program().replace(
-            "++i)", "i += 1)", 1
-        ).replace("++i)", "i++)", 1)
+    def test_mixed_unit_steps_keep_nested_shadowed_counters_distinct(
+        self,
+    ) -> None:
+        source = (
+            nested_program()
+            .replace("++i)", "i += 1)", 1)
+            .replace("++i)", "i++)", 1)
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "mixed-nested.c"
@@ -265,15 +295,19 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                 self.assertEqual(vm.stdout, data)
                 self.assertEqual(vm.stderr, b"malbolge-steps-v1:19\n")
 
-    def test_postfix_induction_preserves_branch_exits_and_live_stdin(self) -> None:
+    def test_postfix_induction_preserves_branch_exits_and_live_stdin(
+        self,
+    ) -> None:
         rng = random.Random(0x50F17)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             for bound in (1, 2, 4, 5):
                 with self.subTest(bound=bound):
-                    source = exit_program(bound).replace(
-                        "++i)", "i++)"
-                    ).replace("i == 1", "i && !(i == 3)")
+                    source = (
+                        exit_program(bound)
+                        .replace("++i)", "i++)")
+                        .replace("i == 1", "i && !(i == 3)")
+                    )
                     path = root / f"postfix-{bound}.c"
                     target = root / f"postfix-{bound}.malbolge"
                     path.write_text(source, encoding="utf-8")
@@ -311,14 +345,16 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "postfix.c"
-            path.write_text(exit_program().replace("++i)", "i++)"),
-                            encoding="utf-8")
+            path.write_text(
+                exit_program().replace("++i)", "i++)"), encoding="utf-8"
+            )
             normalized = self.normalized(path)
             nodes = type_cast(list[dict[str, object]], normalized["nodes"])
             loop = next(n for n in nodes if n["kind"] == "for-statement")
             increment = next(
-                n for n in nodes if n["parent"] == loop["id"]
-                and n["kind"] == "unary-expression"
+                n
+                for n in nodes
+                if n["parent"] == loop["id"] and n["kind"] == "unary-expression"
             )
             variable = next(n for n in nodes if n["parent"] == increment["id"])
             mutations = (
@@ -336,18 +372,28 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(mutations):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    forged_nodes = type_cast(list[dict[str, object]], forged["nodes"])
+                    forged_nodes = type_cast(
+                        list[dict[str, object]], forged["nodes"]
+                    )
                     node = next(n for n in forged_nodes if n["id"] == node_id)
                     target_field = node
                     components = field.split(".")
                     for component in components[:-1]:
-                        target_field = type_cast(dict[str, object], target_field[component])
-                    type_cast(dict[str, object], target_field)[components[-1]] = value
+                        target_field = type_cast(
+                            dict[str, object], target_field[component]
+                        )
+                    type_cast(dict[str, object], target_field)[
+                        components[-1]
+                    ] = value
                     target = root / f"forged-postfix-{index}.malbolge"
                     result = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(target), "--capsule",
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(target),
+                            "--capsule",
                         ],
                         input=json.dumps(forged).encode(),
                         capture_output=True,
@@ -363,9 +409,11 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             for bound in (2, 4):
                 with self.subTest(bound=bound):
-                    source = exit_program(bound).replace(
-                        "++i)", "i += 1)"
-                    ).replace("i == 1", "i && !(i == 3)")
+                    source = (
+                        exit_program(bound)
+                        .replace("++i)", "i += 1)")
+                        .replace("i == 1", "i && !(i == 3)")
+                    )
                     path = root / f"compound-{bound}.c"
                     target = root / f"compound-{bound}.malbolge"
                     path.write_text(source, encoding="utf-8")
@@ -414,17 +462,22 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                     path = root / f"invalid-compound-{index}.c"
                     target = root / f"invalid-compound-{index}.malbolge"
                     path.write_text(variant, encoding="utf-8")
-                    self.assertNotEqual(self.compile(path, target).returncode, 0)
+                    self.assertNotEqual(
+                        self.compile(path, target).returncode, 0
+                    )
                     self.assertFalse(target.exists())
             path = root / "compound.c"
             path.write_text(original, encoding="utf-8")
             normalized = self.normalized(path)
             nodes = type_cast(list[dict[str, object]], normalized["nodes"])
             increment = next(
-                node for node in nodes
+                node
+                for node in nodes
                 if node["kind"] == "compound-assignment-expression"
             )
-            operands = [node for node in nodes if node["parent"] == increment["id"]]
+            operands = [
+                node for node in nodes if node["parent"] == increment["id"]
+            ]
             self.assertEqual(len(operands), 2)
             variable, literal = operands
             mutations = (
@@ -442,18 +495,28 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(mutations):
                 with self.subTest(forged=index):
                     forged = copy.deepcopy(normalized)
-                    forged_nodes = type_cast(list[dict[str, object]], forged["nodes"])
+                    forged_nodes = type_cast(
+                        list[dict[str, object]], forged["nodes"]
+                    )
                     node = next(n for n in forged_nodes if n["id"] == node_id)
                     target_field = node
                     components = field.split(".")
                     for component in components[:-1]:
-                        target_field = type_cast(dict[str, object], target_field[component])
-                    type_cast(dict[str, object], target_field)[components[-1]] = value
+                        target_field = type_cast(
+                            dict[str, object], target_field[component]
+                        )
+                    type_cast(dict[str, object], target_field)[
+                        components[-1]
+                    ] = value
                     target = root / f"forged-compound-{index}.malbolge"
                     result = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(target), "--capsule",
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(target),
+                            "--capsule",
                         ],
                         input=json.dumps(forged).encode(),
                         capture_output=True,
@@ -482,7 +545,9 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                     path = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
                     path.write_text(variant, encoding="utf-8")
-                    self.assertNotEqual(self.compile(path, target).returncode, 0)
+                    self.assertNotEqual(
+                        self.compile(path, target).returncode, 0
+                    )
                     self.assertFalse(target.exists())
 
     def test_forged_induction_reference_or_ast_span_refuses(self) -> None:
@@ -493,12 +558,14 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
             normalized = self.normalized(path)
             nodes = type_cast(list[dict[str, object]], normalized["nodes"])
             predicate = next(
-                node for node in nodes
+                node
+                for node in nodes
                 if node["kind"] == "binary-expression"
                 and node.get("operation") == "=="
             )
             cast = next(
-                node for node in nodes
+                node
+                for node in nodes
                 if node["parent"] == predicate["id"]
                 and node["kind"] == "cast-expression"
             )
@@ -518,18 +585,28 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(mutations):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    forged_nodes = type_cast(list[dict[str, object]], forged["nodes"])
+                    forged_nodes = type_cast(
+                        list[dict[str, object]], forged["nodes"]
+                    )
                     node = next(n for n in forged_nodes if n["id"] == node_id)
                     target_field = node
                     path_components = field.split(".")
                     for component in path_components[:-1]:
-                        target_field = type_cast(dict[str, object], target_field[component])
-                    type_cast(dict[str, object], target_field)[path_components[-1]] = value
+                        target_field = type_cast(
+                            dict[str, object], target_field[component]
+                        )
+                    type_cast(dict[str, object], target_field)[
+                        path_components[-1]
+                    ] = value
                     target = root / f"forged-{index}.malbolge"
                     result = subprocess.run(
                         [
-                            str(ADAPTER), "--layout-backend", str(LAYOUT),
-                            "--output", str(target), "--capsule",
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(target),
+                            "--capsule",
                         ],
                         input=json.dumps(forged).encode(),
                         capture_output=True,

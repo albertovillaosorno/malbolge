@@ -77,9 +77,15 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
                 bytes((0, 255, 128, 1, 42, 9, 27)),
                 bytes((92, 18, 45, 202, 213, 77, 19)),
             ):
-                expected = bytes(
-                    (data[0], data[0], data[1], data[2], data[3], data[3], data[5])
-                )
+                expected = bytes((
+                    data[0],
+                    data[0],
+                    data[1],
+                    data[2],
+                    data[3],
+                    data[3],
+                    data[5],
+                ))
                 guest = self.vm(target, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)
                 self.assertEqual(guest.stdout, expected)
@@ -95,7 +101,12 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
                 lambda i: i == 1 or (i >= 2 and i != 3),
             ),
             ("not-and", "!(i == 0) && (i < 3)", 5, lambda i: i != 0 and i < 3),
-            ("short", "!(i == 0 || (i < 2))", 2, lambda i: not (i == 0 or i < 2)),
+            (
+                "short",
+                "!(i == 0 || (i < 2))",
+                2,
+                lambda i: not (i == 0 or i < 2),
+            ),
         )
         rng = random.Random(0xB001E)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
@@ -104,7 +115,9 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
                 with self.subTest(label=label):
                     source = root / f"{label}.c"
                     target = root / f"{label}.malbolge"
-                    source.write_text(program(expression, bound), encoding="utf-8")
+                    source.write_text(
+                        program(expression, bound), encoding="utf-8"
+                    )
                     compiled = self.compile(source, target)
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     for data in (
@@ -153,7 +166,9 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
                     path = root / f"negative-{index}.c"
                     target = root / f"negative-{index}.malbolge"
                     path.write_text(variant, encoding="utf-8")
-                    self.assertNotEqual(self.compile(path, target).returncode, 0)
+                    self.assertNotEqual(
+                        self.compile(path, target).returncode, 0
+                    )
                     self.assertFalse(target.exists())
 
     def test_forged_grouping_and_negation_nodes_refuse(self) -> None:
@@ -178,7 +193,8 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
             comparison = next(
                 n
                 for n in nodes
-                if n["parent"] == logical["id"] and n["kind"] == "binary-expression"
+                if n["parent"] == logical["id"]
+                and n["kind"] == "binary-expression"
             )
             cast = next(n for n in nodes if n["parent"] == comparison["id"])
             variable = next(n for n in nodes if n["parent"] == cast["id"])
@@ -199,7 +215,9 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(mutations):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     leaf = node
                     parts = field.split(".")
                     for key in parts[:-1]:

@@ -41,7 +41,9 @@ SOURCE = (
     "local_unbraced_do_while_inner_fibonacci.c"
 )
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -90,7 +92,9 @@ class DoWhileInnerPipelineTests(unittest.TestCase):
             env={**os.environ, "TMPDIR": str(ROOT / ".temp")},
         )
 
-    def assert_real_guest(self, source: Path, batch_size: int, batches: int) -> None:
+    def assert_real_guest(
+        self, source: Path, batch_size: int, batches: int
+    ) -> None:
         expected = independent_oracle(batch_size, batches)
         self.assertEqual(expected, bytes.fromhex("02191f08170f020d03101303"))
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -117,7 +121,8 @@ class DoWhileInnerPipelineTests(unittest.TestCase):
         original = SOURCE.read_text()
         self.assertEqual(original.count("target += 2U;"), 1)
         modified = (
-            original.replace("unsigned target = 2U;", "unsigned target = 4U;")
+            original
+            .replace("unsigned target = 2U;", "unsigned target = 4U;")
             .replace("phase & 1U", "phase & 3U")
             .replace("target += 2U;", "target += 4U;")
             .replace("completed < 6U", "completed < 3U")
@@ -145,7 +150,9 @@ class DoWhileInnerPipelineTests(unittest.TestCase):
             "nonterminating-inner": original.replace(
                 "                break;", "                continue;"
             ),
-            "selected-zero-divisor": original.replace("next & 31U", "next / 0U"),
+            "selected-zero-divisor": original.replace(
+                "next & 31U", "next / 0U"
+            ),
             "effectful-do-predicate": original.replace(
                 "while (completed < 6U)", "while (++completed < 6U)"
             ),

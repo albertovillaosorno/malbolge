@@ -93,7 +93,9 @@ class GuestByteStrideLoopCPipelineTests(unittest.TestCase):
                 with self.subTest(stdin=stdin):
                     run = RUN(guest, stdin)
                     self.assertEqual(run.returncode, 0, run.stderr)
-                    self.assertEqual(run.stdout, bytes((stdin[0],) * 4 + (stdin[1],)))
+                    self.assertEqual(
+                        run.stdout, bytes((stdin[0],) * 4 + (stdin[1],))
+                    )
                     self.assertEqual(run.stderr, b"malbolge-steps-v1:8\n")
 
     def test_descending_nonunit_inequality_executes_in_guest(self) -> None:
@@ -108,7 +110,9 @@ class GuestByteStrideLoopCPipelineTests(unittest.TestCase):
             for stdin in (b"\0\xff", b"\xff\0"):
                 run = RUN(guest, stdin)
                 self.assertEqual(run.returncode, 0, run.stderr)
-                self.assertEqual(run.stdout, bytes((stdin[0],) * 4 + (stdin[1],)))
+                self.assertEqual(
+                    run.stdout, bytes((stdin[0],) * 4 + (stdin[1],))
+                )
 
     def test_ordered_strides_and_assignment_forms_reach_layout(self) -> None:
         """Strict/inclusive and zero-trip steps prove the exact C loop."""
@@ -124,7 +128,9 @@ class GuestByteStrideLoopCPipelineTests(unittest.TestCase):
                 with self.subTest(case=index):
                     source = Path(directory) / f"ordered-{index}.c"
                     guest = source.with_suffix(".malbolge")
-                    _ = source.write_text(program(start, comparator, bound, step))
+                    _ = source.write_text(
+                        program(start, comparator, bound, step)
+                    )
                     result = subprocess.run(
                         [
                             str(previous.ADAPTER),
@@ -166,7 +172,9 @@ class GuestByteStrideLoopCPipelineTests(unittest.TestCase):
                 with self.subTest(case=index):
                     source = Path(directory) / f"invalid-{index}.c"
                     guest = source.with_suffix(".malbolge")
-                    _ = source.write_text(program(start, comparator, bound, step))
+                    _ = source.write_text(
+                        program(start, comparator, bound, step)
+                    )
                     result = COMPILE(source, guest)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(guest.exists())

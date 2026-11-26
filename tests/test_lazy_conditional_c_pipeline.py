@@ -35,10 +35,15 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "tests/compiler/c-frontend/accepted/local_lazy_conditional_fibonacci.c"
+SOURCE = (
+    ROOT
+    / "tests/compiler/c-frontend/accepted/local_lazy_conditional_fibonacci.c"
+)
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
@@ -129,7 +134,9 @@ class LazyConditionalPipelineTests(unittest.TestCase):
                     source_path = Path(temporary) / f"{label}.c"
                     source_path.write_text(replacement)
                     guest = source_path.with_suffix(".malbolge")
-                    refused = self.compile(source_path, guest, f"tests/{label}-v1")
+                    refused = self.compile(
+                        source_path, guest, f"tests/{label}-v1"
+                    )
                     self.assertNotEqual(refused.returncode, 0)
                     self.assertFalse(guest.exists())
 
@@ -185,7 +192,9 @@ class LazyConditionalPipelineTests(unittest.TestCase):
         )
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
         parsed = json.loads(frontend.stdout)
-        divisions = [node for node in parsed["nodes"] if node.get("operation") == "/"]
+        divisions = [
+            node for node in parsed["nodes"] if node.get("operation") == "/"
+        ]
         self.assertEqual(len(divisions), 1)
         division = divisions[0]
         identifier = division["id"]

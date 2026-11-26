@@ -112,7 +112,9 @@ class GuestByteTotalIfCPipelineTests(unittest.TestCase):
                 bytes((255, 0)),
             )
             # jig-ignore-next-line: pinned Ruff uses 88-column formatting
-            seeded = (hashlib.shake_256(bytes((241, i))).digest(2) for i in range(12))
+            seeded = (
+                hashlib.shake_256(bytes((241, i))).digest(2) for i in range(12)
+            )
             for data in (*boundaries, *seeded):
                 with self.subTest(data=data):
                     vm = RUN(guest, data)
@@ -205,7 +207,9 @@ class GuestByteTotalIfCPipelineTests(unittest.TestCase):
                             self.assertEqual(
                                 vm.stdout, bytes((data[0],) * 4 + (data[1],))
                             )
-                            self.assertEqual(vm.stderr, b"malbolge-steps-v1:8\n")
+                            self.assertEqual(
+                                vm.stderr, b"malbolge-steps-v1:8\n"
+                            )
 
     def test_nested_compound_predicates_match_guest(self) -> None:
         """Precedence must follow pinned C syntax, not host byte guesses."""
@@ -235,7 +239,9 @@ class GuestByteTotalIfCPipelineTests(unittest.TestCase):
                     ):
                         vm = RUN(guest, data)
                         self.assertEqual(vm.returncode, 0, vm.stderr)
-                        self.assertEqual(vm.stdout, bytes((data[0],) * 4 + (data[1],)))
+                        self.assertEqual(
+                            vm.stdout, bytes((data[0],) * 4 + (data[1],))
+                        )
                         self.assertEqual(vm.stderr, b"malbolge-steps-v1:8\n")
 
     def test_false_compound_if_without_else_skips_input(self) -> None:
@@ -442,23 +448,31 @@ class GuestByteTotalIfCPipelineTests(unittest.TestCase):
                     forged = copy.deepcopy(normalized)
                     nodes = cast("list[dict[str, object]]", forged["nodes"])
                     if field == "operation":
-                        node = next(n for n in nodes if n.get("operation") == "&&")
+                        node = next(
+                            n for n in nodes if n.get("operation") == "&&"
+                        )
                         node[field] = "||"
                     else:
-                        node = next(n for n in nodes if n.get("literal") == "255")
+                        node = next(
+                            n for n in nodes if n.get("literal") == "255"
+                        )
                         if field == "parent":
                             node[field] = 0
                         elif field == "literal":
                             node[field] = "254"
                         else:
-                            extent = cast("dict[str, dict[str, int]]", node[field])
+                            extent = cast(
+                                "dict[str, dict[str, int]]", node[field]
+                            )
                             extent["begin"]["column"] += 1
                     guest = root / f"forged-compound-{field}.malbolge"
                     result = PROJECT(forged, guest, program)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(guest.exists())
             changed = root / "changed-compound.c"
-            _ = changed.write_text(original.replace(" && ", " || "), encoding="utf-8")
+            _ = changed.write_text(
+                original.replace(" && ", " || "), encoding="utf-8"
+            )
             forged = copy.deepcopy(normalized)
             record = cast("dict[str, object]", forged["source"])
             record["sha256"] = hashlib.sha256(changed.read_bytes()).hexdigest()
@@ -511,10 +525,14 @@ class GuestByteTotalIfCPipelineTests(unittest.TestCase):
                     nodes = cast("list[dict[str, object]]", forged["nodes"])
                     if field == "operation":
                         # jig-ignore-next-line: pinned Ruff uses 88 columns
-                        node = next(n for n in nodes if n.get("operation") == "<")
+                        node = next(
+                            n for n in nodes if n.get("operation") == "<"
+                        )
                     else:
                         # jig-ignore-next-line: pinned Ruff uses 88 columns
-                        node = next(n for n in nodes if n.get("literal") == "256")
+                        node = next(
+                            n for n in nodes if n.get("literal") == "256"
+                        )
                     node[field] = value
                     guest = root / f"forged-{field}.malbolge"
                     result = PROJECT(forged, guest, program)

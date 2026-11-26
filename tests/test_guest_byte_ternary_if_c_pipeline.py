@@ -98,10 +98,14 @@ class GuestByteTernaryIfCPipelineTests(unittest.TestCase):
                     with self.subTest(guard=guard, data=data):
                         actual = RUN(guest, data)
                         assert actual.returncode == 0, actual.stderr
-                        assert actual.stdout == bytes((data[0],) * 4 + (data[1],))
+                        assert actual.stdout == bytes(
+                            (data[0],) * 4 + (data[1],)
+                        )
                         assert actual.stderr == EIGHT_STEPS
 
-    def test_dependent_ternary_guard_preserves_identical_guest_effects(self) -> None:
+    def test_dependent_ternary_guard_preserves_identical_guest_effects(
+        self,
+    ) -> None:
         """Different selected truth values still yield one live-byte trace."""
         guard = "(current & 1) ? (current == 1) : (current == 0)"
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
@@ -118,7 +122,9 @@ class GuestByteTernaryIfCPipelineTests(unittest.TestCase):
                 assert actual.stdout == bytes((data[0], data[0], data[1]))
                 assert actual.stderr == SIX_STEPS
 
-    def test_source_proven_integer_arms_compose_with_live_byte_guards(self) -> None:
+    def test_source_proven_integer_arms_compose_with_live_byte_guards(
+        self,
+    ) -> None:
         """Static C integer truth in a ternary preserves live guest effects."""
         cases = (
             ("current ? 1 : (current == 0)", False),
@@ -129,7 +135,9 @@ class GuestByteTernaryIfCPipelineTests(unittest.TestCase):
             for index, (guard, reverse) in enumerate(cases):
                 program = root / f"integer-arm-{index}.c"
                 guest = root / f"integer-arm-{index}.malbolge"
-                _ = program.write_text(total.source(guard, reverse=reverse, bound=1))
+                _ = program.write_text(
+                    total.source(guard, reverse=reverse, bound=1)
+                )
                 compiled = COMPILE(program, guest)
                 if not guest_or_explicit_eof_refusal(self, compiled, guest):
                     continue
@@ -140,9 +148,13 @@ class GuestByteTernaryIfCPipelineTests(unittest.TestCase):
                     assert vm.stderr == SIX_STEPS
             dependent = root / "dependent-integer.c"
             dependent_guest = root / "dependent-integer.malbolge"
-            _ = dependent.write_text(previous.source("(current & 1) ? 1 : 0", bound=1))
+            _ = dependent.write_text(
+                previous.source("(current & 1) ? 1 : 0", bound=1)
+            )
             compiled = COMPILE(dependent, dependent_guest)
-            if not guest_or_explicit_eof_refusal(self, compiled, dependent_guest):
+            if not guest_or_explicit_eof_refusal(
+                self, compiled, dependent_guest
+            ):
                 return
             for data in (bytes((0, 255)), bytes((1, 254)), bytes((2, 253))):
                 vm = RUN(dependent_guest, data)
@@ -155,9 +167,15 @@ class GuestByteTernaryIfCPipelineTests(unittest.TestCase):
         """No conditional operand may hide an input or unequal side effect."""
         invalid = (
             total.source("(current & 1) ? (current == 1) : (current == 0)"),
-            previous.source("(getchar() & 1) ? (current >= 0) : (current <= 255)"),
-            previous.source("(current & 1) ? (getchar() >= 0) : (current <= 255)"),
-            previous.source("(current & 1) ? (current >= 0) : (putchar(65) >= 0)"),
+            previous.source(
+                "(getchar() & 1) ? (current >= 0) : (current <= 255)"
+            ),
+            previous.source(
+                "(current & 1) ? (getchar() >= 0) : (current <= 255)"
+            ),
+            previous.source(
+                "(current & 1) ? (current >= 0) : (putchar(65) >= 0)"
+            ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
@@ -177,11 +195,19 @@ class GuestByteTernaryIfCPipelineTests(unittest.TestCase):
             program = root / "literal-original.c"
             _ = program.write_text(total.source("current ? 1 : 0", bound=1))
             normalized = NORMALIZED(program)
-            for field in ("literal", "constant_integer", "parent", "span", "type"):
+            for field in (
+                "literal",
+                "constant_integer",
+                "parent",
+                "span",
+                "type",
+            ):
                 forged = copy.deepcopy(normalized)
                 nodes = cast("list[dict[str, object]]", forged["nodes"])
                 ternary = next(
-                    node for node in nodes if node["kind"] == "conditional-expression"
+                    node
+                    for node in nodes
+                    if node["kind"] == "conditional-expression"
                 )
                 integer = next(
                     node
@@ -211,14 +237,18 @@ class GuestByteTernaryIfCPipelineTests(unittest.TestCase):
             root = Path(directory)
             program = root / "original.c"
             _ = program.write_text(
-                total.source("(current & 1) ? (current >= 0) : (current <= 255)")
+                total.source(
+                    "(current & 1) ? (current >= 0) : (current <= 255)"
+                )
             )
             normalized = NORMALIZED(program)
             for field in ("operation", "parent", "span", "type", "kind"):
                 forged = copy.deepcopy(normalized)
                 nodes = cast("list[dict[str, object]]", forged["nodes"])
                 ternary = next(
-                    node for node in nodes if node["kind"] == "conditional-expression"
+                    node
+                    for node in nodes
+                    if node["kind"] == "conditional-expression"
                 )
                 if field == "operation":
                     ternary[field] = "||"

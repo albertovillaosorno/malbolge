@@ -92,7 +92,9 @@ class GuestByteWideRangeConditionalCPipelineTests(unittest.TestCase):
                 bytes((255, 0)),
             )
             # jig-ignore-next-line: pinned Ruff uses 88-column formatting
-            seeded = (hashlib.shake_256(bytes((211, i))).digest(2) for i in range(16))
+            seeded = (
+                hashlib.shake_256(bytes((211, i))).digest(2) for i in range(16)
+            )
             for data in (*boundaries, *seeded):
                 with self.subTest(data=data):
                     outcome = RUN(guest, data)
@@ -120,7 +122,10 @@ class GuestByteWideRangeConditionalCPipelineTests(unittest.TestCase):
             for data in (
                 *boundary,
                 # jig-ignore-next-line: pinned Ruff uses 88 columns
-                *(hashlib.shake_256(bytes((233, i))).digest(2) for i in range(12)),
+                *(
+                    hashlib.shake_256(bytes((233, i))).digest(2)
+                    for i in range(12)
+                ),
             ):
                 with self.subTest(data=data):
                     vm = RUN(guest, data)
@@ -243,7 +248,9 @@ class GuestByteWideRangeConditionalCPipelineTests(unittest.TestCase):
                 forged = copy.deepcopy(normalized)
                 nodes = cast("list[dict[str, object]]", forged["nodes"])
                 # jig-ignore-next-line: pinned Ruff uses 88 columns
-                match = next(node for node in nodes if node.get("literal") == "256")
+                match = next(
+                    node for node in nodes if node.get("literal") == "256"
+                )
                 match[field] = "255"
                 guest = root / f"forged-{field}.malbolge"
                 result = PROJECT(forged, guest, source)

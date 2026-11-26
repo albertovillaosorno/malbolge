@@ -100,7 +100,9 @@ class LiveAliasReassignmentCPipelineTests(unittest.TestCase):
                     self.assertEqual(run.stdout, data[:1] + data)
                     self.assertEqual(run.stderr, b"malbolge-steps-v1:12\n")
 
-    def test_original_name_after_copy_with_loop_emits_same_guest_value(self) -> None:
+    def test_original_name_after_copy_with_loop_emits_same_guest_value(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "original.c"
@@ -179,8 +181,12 @@ class LiveAliasReassignmentCPipelineTests(unittest.TestCase):
                 with self.subTest(assignment=assignment):
                     path = root / f"unsupported-{index}.c"
                     guest = root / f"unsupported-{index}.malbolge"
-                    path.write_text(rebinding_source(assignment), encoding="utf-8")
-                    built = helpers.StaticForBreakCPipelineTests.compile(path, guest)
+                    path.write_text(
+                        rebinding_source(assignment), encoding="utf-8"
+                    )
+                    built = helpers.StaticForBreakCPipelineTests.compile(
+                        path, guest
+                    )
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(guest.exists())
 
@@ -254,7 +260,9 @@ class LiveAliasReassignmentCPipelineTests(unittest.TestCase):
             source().replace("int copy = byte;", "int copy = byte + 1;"),
             source().replace("putchar(byte);", "putchar(byte + 1);"),
             source().replace("int saved = current;", "int saved = getchar();"),
-            source().replace("int saved = current;", "int saved = current + 0;"),
+            source().replace(
+                "int saved = current;", "int saved = current + 0;"
+            ),
             source().replace(
                 "    putchar(saved);", "    getchar();\n    putchar(saved);"
             ),
@@ -262,7 +270,8 @@ class LiveAliasReassignmentCPipelineTests(unittest.TestCase):
                 "int copy = byte;", "int copy = byte;\n        getchar();"
             ),
             source().replace(
-                "int copy = byte;", "int copy = byte;\n        byte = getchar();"
+                "int copy = byte;",
+                "int copy = byte;\n        byte = getchar();",
             ),
             source()
             .replace(
@@ -271,7 +280,8 @@ class LiveAliasReassignmentCPipelineTests(unittest.TestCase):
             )
             .replace("putchar(byte);", "putchar(copy);"),
             source().replace(
-                "int copy = byte;", "int copy = byte;\n        copy = getchar();"
+                "int copy = byte;",
+                "int copy = byte;\n        copy = getchar();",
             ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
@@ -281,7 +291,9 @@ class LiveAliasReassignmentCPipelineTests(unittest.TestCase):
                     path = root / f"invalid-{index}.c"
                     guest = root / f"invalid-{index}.malbolge"
                     path.write_text(candidate, encoding="utf-8")
-                    built = helpers.StaticForBreakCPipelineTests.compile(path, guest)
+                    built = helpers.StaticForBreakCPipelineTests.compile(
+                        path, guest
+                    )
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(guest.exists())
 
@@ -302,15 +314,13 @@ class LiveAliasReassignmentCPipelineTests(unittest.TestCase):
                 == 4
             )
             id_ = cast("int", declaration["id"])
-            for index, (offset, field, value) in enumerate(
-                (
-                    (0, "parent", 0),
-                    (1, "name", "other"),
-                    (2, "operation", "integral-cast"),
-                    (3, "reference", "stale@0"),
-                    (3, "type", "u8"),
-                )
-            ):
+            for index, (offset, field, value) in enumerate((
+                (0, "parent", 0),
+                (1, "name", "other"),
+                (2, "operation", "integral-cast"),
+                (3, "reference", "stale@0"),
+                (3, "type", "u8"),
+            )):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
                     node = next(

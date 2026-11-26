@@ -35,13 +35,18 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "tests/compiler/c-frontend/accepted/local_lazy_logical_fibonacci.c"
+SOURCE = (
+    ROOT / "tests/compiler/c-frontend/accepted/local_lazy_logical_fibonacci.c"
+)
 NESTED_SOURCE = (
-    ROOT / "tests/compiler/c-frontend/accepted/local_nested_lazy_logical_fibonacci.c"
+    ROOT
+    / "tests/compiler/c-frontend/accepted/local_nested_lazy_logical_fibonacci.c"
 )
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
@@ -162,15 +167,24 @@ class LazyLogicalPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for stdin in (b"", bytes((0, 255, 128))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=stdin,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
-                        self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
+                        self.assertEqual(
+                            executed.stderr, b"malbolge-steps-v1:47\n"
+                        )
 
     def test_nested_skipped_logical_tree_emits_real_guest_bytes(self) -> None:
         source_text = NESTED_SOURCE.read_text()
@@ -200,24 +214,37 @@ class LazyLogicalPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for stdin in (b"", bytes((255, 0, 129))):
                         executed = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=stdin,
                             capture_output=True,
                             check=False,
                             timeout=30,
                         )
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
-                        self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
+                        self.assertEqual(
+                            executed.stderr, b"malbolge-steps-v1:47\n"
+                        )
 
-    def test_nested_skipped_arithmetic_rejects_undefined_and_effects(self) -> None:
+    def test_nested_skipped_arithmetic_rejects_undefined_and_effects(
+        self,
+    ) -> None:
         original = NESTED_SOURCE.read_text()
         variants = {
             "nested-selected-zero": original.replace(
                 "((next & 1U) != 0U) &&",
                 "((next & 1U) == 0U) &&",
             ),
-            "nested-zero-divisor": original.replace("next / (next & 1U)", "next / 0U"),
+            "nested-zero-divisor": original.replace(
+                "next / (next & 1U)", "next / 0U"
+            ),
             "nested-skipped-input": original.replace(
                 "next / (next & 1U)", "next / (unsigned)getchar()"
             ),
@@ -273,12 +300,16 @@ class LazyLogicalPipelineTests(unittest.TestCase):
                 with self.subTest(label=label):
                     forged = json.loads(original)
                     forged["nodes"][node["id"] - 1][field] = replacement
-                    self.reject_ast(forged, Path(temporary) / f"{label}.malbolge")
+                    self.reject_ast(
+                        forged, Path(temporary) / f"{label}.malbolge"
+                    )
 
     def test_selected_undefined_and_hidden_effects_refuse(self) -> None:
         source_text = SOURCE.read_text()
         variants = {
-            "selected-zero": source_text.replace("(next / (next & 1U))", "(next / 0U)"),
+            "selected-zero": source_text.replace(
+                "(next / (next & 1U))", "(next / 0U)"
+            ),
             "wrong-guard": source_text.replace(
                 "((next & 1U) != 0U) &&",
                 "((next & 1U) == 0U) &&",
@@ -308,7 +339,9 @@ class LazyLogicalPipelineTests(unittest.TestCase):
                     source = Path(temporary) / f"{label}.c"
                     source.write_text(candidate)
                     guest = source.with_suffix(".malbolge")
-                    refused = self.compile(source, guest, f"tests/{label}-logical-v1")
+                    refused = self.compile(
+                        source, guest, f"tests/{label}-logical-v1"
+                    )
                     self.assertNotEqual(refused.returncode, 0)
                     self.assertFalse(guest.exists())
 
@@ -331,14 +364,23 @@ class LazyLogicalPipelineTests(unittest.TestCase):
             ("division-kind", division, "kind", "call-expression"),
             ("division-type", division, "type", "i32"),
             ("division-parent", division, "parent", 0),
-            ("division-hidden-effect", division, "reference", "external:getchar"),
+            (
+                "division-hidden-effect",
+                division,
+                "reference",
+                "external:getchar",
+            ),
             ("rhs-parent", rhs, "parent", 0),
         ):
             with self.subTest(label=label):
                 forged = json.loads(original)
                 forged["nodes"][node["id"] - 1][field] = replacement
-                with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
-                    self.reject_ast(forged, Path(temporary) / f"{label}.malbolge")
+                with tempfile.TemporaryDirectory(
+                    dir=ROOT / ".temp"
+                ) as temporary:
+                    self.reject_ast(
+                        forged, Path(temporary) / f"{label}.malbolge"
+                    )
 
 
 if __name__ == "__main__":

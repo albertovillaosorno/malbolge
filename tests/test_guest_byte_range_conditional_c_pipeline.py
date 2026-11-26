@@ -107,7 +107,9 @@ class GuestByteRangeConditionalCPipelineTests(unittest.TestCase):
                     outcome = RUN(guest, data)
                     self.assertEqual(outcome.returncode, 0, outcome.stderr)
                     # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
-                    self.assertEqual(outcome.stdout, bytes((data[0],) * 5 + (data[1],)))
+                    self.assertEqual(
+                        outcome.stdout, bytes((data[0],) * 5 + (data[1],))
+                    )
                     self.assertEqual(outcome.stderr, b"malbolge-steps-v1:9\n")
 
     def test_true_false_bounds_and_zero_trip_execute_in_guest(self) -> None:
@@ -121,12 +123,16 @@ class GuestByteRangeConditionalCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
-            for index, (expression, bound, repeats, steps) in enumerate(variants):
+            for index, (expression, bound, repeats, steps) in enumerate(
+                variants
+            ):
                 with self.subTest(expression=expression):
                     program = root / f"variant-{index}.c"
                     guest = root / f"variant-{index}.malbolge"
                     # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
-                    _ = program.write_text(_source(expression, bound), encoding="utf-8")
+                    _ = program.write_text(
+                        _source(expression, bound), encoding="utf-8"
+                    )
                     result = COMPILE(program, guest)
                     if not guest_or_explicit_eof_refusal(self, result, guest):
                         continue
@@ -162,7 +168,9 @@ class GuestByteRangeConditionalCPipelineTests(unittest.TestCase):
                     program = root / f"invalid-{index}.c"
                     guest = root / f"invalid-{index}.malbolge"
                     # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
-                    _ = program.write_text(_source(expression), encoding="utf-8")
+                    _ = program.write_text(
+                        _source(expression), encoding="utf-8"
+                    )
                     result = COMPILE(program, guest)
                     self.assertNotEqual(result.returncode, 0, expression)
                     self.assertFalse(guest.exists())
@@ -176,12 +184,16 @@ class GuestByteRangeConditionalCPipelineTests(unittest.TestCase):
             _ = program.write_text(original, encoding="utf-8")
             normalized = NORMALIZED(program)
             # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
-            original_nodes = cast("list[dict[str, object]]", normalized["nodes"])
+            original_nodes = cast(
+                "list[dict[str, object]]", normalized["nodes"]
+            )
             indices = [
                 index
                 for index, node in enumerate(original_nodes)
                 # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
-                if cast("dict[str, dict[str, int]]", node["span"])["begin"]["line"]
+                if cast("dict[str, dict[str, int]]", node["span"])["begin"][
+                    "line"
+                ]
                 == OUTPUT_LINE
             ]
             for index in indices:
@@ -193,39 +205,40 @@ class GuestByteRangeConditionalCPipelineTests(unittest.TestCase):
                             nodes[index]["parent"] = 1
                         else:
                             # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
-                            cast("dict[str, dict[str, int]]", nodes[index]["span"])[
-                                "begin"
-                            ]["column"] += 1
+                            cast(
+                                "dict[str, dict[str, int]]",
+                                nodes[index]["span"],
+                            )["begin"]["column"] += 1
                         guest = root / f"forged-{index}-{field}.malbolge"
                         result = PROJECT(forged, guest, program)
                         # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
-                        self.assertNotEqual(result.returncode, 0, (index, field))
+                        self.assertNotEqual(
+                            result.returncode, 0, (index, field)
+                        )
                         self.assertFalse(guest.exists())
             for field in ("literal", "constant_integer"):
                 forged = copy.deepcopy(normalized)
                 nodes = cast("list[dict[str, object]]", forged["nodes"])
                 # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
-                next(node for node in nodes if node.get("literal") == "255")[field] = (
-                    "254"
-                )
+                next(node for node in nodes if node.get("literal") == "255")[
+                    field
+                ] = "254"
                 guest = root / f"forged-literal-{field}.malbolge"
                 result = PROJECT(forged, guest, program)
                 self.assertNotEqual(result.returncode, 0, field)
                 self.assertFalse(guest.exists())
-            for index, changed in enumerate(
-                (
-                    original.replace("<= 255", "<= 254"),
-                    original.replace("& 255", "& 254"),
-                    original.replace(" : 0", " : 1"),
-                )
-            ):
+            for index, changed in enumerate((
+                original.replace("<= 255", "<= 254"),
+                original.replace("& 255", "& 254"),
+                original.replace(" : 0", " : 1"),
+            )):
                 source = root / f"changed-{index}.c"
                 _ = source.write_text(changed, encoding="utf-8")
                 forged = copy.deepcopy(normalized)
                 # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
-                cast("dict[str, object]", forged["source"])["sha256"] = hashlib.sha256(
-                    source.read_bytes()
-                ).hexdigest()
+                cast("dict[str, object]", forged["source"])["sha256"] = (
+                    hashlib.sha256(source.read_bytes()).hexdigest()
+                )
                 guest = root / f"changed-{index}.malbolge"
                 outcome = PROJECT(forged, guest, source)
                 self.assertNotEqual(outcome.returncode, 0)
@@ -251,7 +264,9 @@ class GuestByteRangeConditionalCPipelineTests(unittest.TestCase):
                     program = root / f"proof-{index}.c"
                     guest = root / f"proof-{index}.malbolge"
                     # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
-                    _ = program.write_text(_source(expression), encoding="utf-8")
+                    _ = program.write_text(
+                        _source(expression), encoding="utf-8"
+                    )
                     result = subprocess.run(
                         [
                             str(ADAPTER),

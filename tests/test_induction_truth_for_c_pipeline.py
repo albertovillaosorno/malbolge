@@ -62,7 +62,12 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
     def setUp(self) -> None:
         if not all(
             path.is_file()
-            for path in (helpers.FRONTEND, helpers.ADAPTER, helpers.LAYOUT, helpers.VM)
+            for path in (
+                helpers.FRONTEND,
+                helpers.ADAPTER,
+                helpers.LAYOUT,
+                helpers.VM,
+            )
         ):
             self.skipTest("pinned Clang, adapter, layout and VM are required")
 
@@ -79,7 +84,9 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
         return helpers.InductionStaticForCPipelineTests.normalized(path)
 
     def test_whole_induction_truth_program_runs_guest(self) -> None:
-        with tempfile.TemporaryDirectory(dir=helpers.ROOT / ".temp") as directory:
+        with tempfile.TemporaryDirectory(
+            dir=helpers.ROOT / ".temp"
+        ) as directory:
             root = Path(directory)
             source = root / "truth.c"
             target = root / "truth.malbolge"
@@ -106,13 +113,17 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
             ("combined", "i && i < 3", 4, lambda i: 0 < i < 3),
         )
         rng = random.Random(0xCA5C4DE)
-        with tempfile.TemporaryDirectory(dir=helpers.ROOT / ".temp") as directory:
+        with tempfile.TemporaryDirectory(
+            dir=helpers.ROOT / ".temp"
+        ) as directory:
             root = Path(directory)
             for label, expression, bound, predicate in cases:
                 with self.subTest(label=label):
                     source = root / f"{label}.c"
                     target = root / f"{label}.malbolge"
-                    source.write_text(program(expression, bound), encoding="utf-8")
+                    source.write_text(
+                        program(expression, bound), encoding="utf-8"
+                    )
                     compiled = self.compile(source, target)
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     for data in (
@@ -154,18 +165,24 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
             source.replace("++i)", "i += 2)"),
             program("i && !(i == 3)", bound=17),
         )
-        with tempfile.TemporaryDirectory(dir=helpers.ROOT / ".temp") as directory:
+        with tempfile.TemporaryDirectory(
+            dir=helpers.ROOT / ".temp"
+        ) as directory:
             root = Path(directory)
             for index, text in enumerate(invalid):
                 with self.subTest(index=index):
                     path = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
                     path.write_text(text, encoding="utf-8")
-                    self.assertNotEqual(self.compile(path, target).returncode, 0)
+                    self.assertNotEqual(
+                        self.compile(path, target).returncode, 0
+                    )
                     self.assertFalse(target.exists())
 
     def test_forged_scalar_read_metadata_refuses(self) -> None:
-        with tempfile.TemporaryDirectory(dir=helpers.ROOT / ".temp") as directory:
+        with tempfile.TemporaryDirectory(
+            dir=helpers.ROOT / ".temp"
+        ) as directory:
             root = Path(directory)
             source = root / "truth.c"
             source.write_text(program("i && !(i == 3)"), encoding="utf-8")
@@ -187,7 +204,9 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(mutations):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     target_field = node
                     parts = field.split(".")
                     for part in parts[:-1]:

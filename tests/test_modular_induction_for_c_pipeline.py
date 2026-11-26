@@ -97,11 +97,36 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
     def test_modulo_predicates_execute_real_guest_binary_streams(self) -> None:
         """Descending, unary, grouped and logical predicates preserve I/O."""
         cases: tuple[tuple[str, str, Pred, Pred], ...] = (
-            ("i % 2 == 0", "i % 3 == 0", lambda i: i % 2 == 0, lambda i: i % 3 == 0),
-            ("i % 2", "i % 3 == 0", lambda i: bool(i % 2), lambda i: i % 3 == 0),
-            ("!(i % 2)", "i % 3 != 2", lambda i: not i % 2, lambda i: i % 3 != 2),
-            ("i % 11 == 1", "i % 3 == 0", lambda i: i % 11 == 1, lambda i: i % 3 == 0),
-            ("i % 2 <= 0", "i % 3 == 0", lambda i: i % 2 <= 0, lambda i: i % 3 == 0),
+            (
+                "i % 2 == 0",
+                "i % 3 == 0",
+                lambda i: i % 2 == 0,
+                lambda i: i % 3 == 0,
+            ),
+            (
+                "i % 2",
+                "i % 3 == 0",
+                lambda i: bool(i % 2),
+                lambda i: i % 3 == 0,
+            ),
+            (
+                "!(i % 2)",
+                "i % 3 != 2",
+                lambda i: not i % 2,
+                lambda i: i % 3 != 2,
+            ),
+            (
+                "i % 11 == 1",
+                "i % 3 == 0",
+                lambda i: i % 11 == 1,
+                lambda i: i % 3 == 0,
+            ),
+            (
+                "i % 2 <= 0",
+                "i % 3 == 0",
+                lambda i: i % 2 <= 0,
+                lambda i: i % 3 == 0,
+            ),
             (
                 "(i % 2 == 0) || (i % 3 == 1)",
                 "i % 3 == 0",
@@ -115,17 +140,26 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, (first, second, first_oracle, second_oracle) in enumerate(cases):
+            for index, (
+                first,
+                second,
+                first_oracle,
+                second_oracle,
+            ) in enumerate(cases):
                 with self.subTest(case=index):
                     source = root / f"mod-{index}.c"
                     target = source.with_suffix(".malbolge")
                     source.write_text(program(first, second), encoding="utf-8")
-                    compiled = descending.DescendingStaticForCPipelineTests.compile(
-                        source, target
+                    compiled = (
+                        descending.DescendingStaticForCPipelineTests.compile(
+                            source, target
+                        )
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     for data in streams:
-                        expected, reads = oracle(first_oracle, second_oracle, data)
+                        expected, reads = oracle(
+                            first_oracle, second_oracle, data
+                        )
                         guest = descending.DescendingStaticForCPipelineTests.run_guest(
                             target, data
                         )
@@ -144,7 +178,9 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source = root / "zero-trip.c"
             target = source.with_suffix(".malbolge")
-            source.write_text(program().replace("i >= 8", "i > 12"), encoding="utf-8")
+            source.write_text(
+                program().replace("i >= 8", "i > 12"), encoding="utf-8"
+            )
             compiled = descending.DescendingStaticForCPipelineTests.compile(
                 source, target
             )
@@ -168,7 +204,9 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
             self.assertNotEqual(rejected.returncode, 0)
             self.assertFalse(invalid_target.exists())
 
-    def test_nested_shadowed_remainders_preserve_fresh_guest_reads(self) -> None:
+    def test_nested_shadowed_remainders_preserve_fresh_guest_reads(
+        self,
+    ) -> None:
         """The same `i` name in a nested loop binds the correct induction."""
         source_text = (
             "#include <stdio.h>\n"
@@ -206,7 +244,9 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
                 self.assertEqual(guest.stdout, data)
                 self.assertEqual(guest.stderr, b"malbolge-steps-v1:19\n")
 
-    def test_unsupported_guest_dependent_remainders_refuse_publication(self) -> None:
+    def test_unsupported_guest_dependent_remainders_refuse_publication(
+        self,
+    ) -> None:
         """Only pure protected counters with nonzero literal divisors fold."""
         sources = (
             program(first="current % 2 == 0"),
@@ -216,7 +256,9 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
             program(first="i / 2 == 0"),
             program(first="i % 2 + 1 == 0"),
             program(first="i % 2 == getchar()"),
-            program(first="i % 2 == 0").replace("i % 3 == 0", "current % 3 == 0"),
+            program(first="i % 2 == 0").replace(
+                "i % 3 == 0", "current % 3 == 0"
+            ),
             program(first="i % 00 == 0"),
             program(first="i % -2 == 0"),
             program(first="i % 2U == 0"),
@@ -227,8 +269,10 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
                     source = Path(directory) / f"invalid-{index}.c"
                     target = source.with_suffix(".malbolge")
                     source.write_text(text, encoding="utf-8")
-                    result = descending.DescendingStaticForCPipelineTests.compile(
-                        source, target
+                    result = (
+                        descending.DescendingStaticForCPipelineTests.compile(
+                            source, target
+                        )
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
@@ -239,21 +283,27 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source = root / "original.c"
             source.write_text(program(), encoding="utf-8")
-            original = descending.DescendingStaticForCPipelineTests.normalized(source)
+            original = descending.DescendingStaticForCPipelineTests.normalized(
+                source
+            )
             nodes = original["nodes"]
             remainder = next(n for n in nodes if n.get("operation") == "%")
-            comparison = next(n for n in nodes if n["id"] == remainder["parent"])
+            comparison = next(
+                n for n in nodes if n["id"] == remainder["parent"]
+            )
             cast = next(n for n in nodes if n["parent"] == remainder["id"])
             variable = next(n for n in nodes if n["parent"] == cast["id"])
             divisor = next(
                 n
                 for n in nodes
-                if n["parent"] == remainder["id"] and n["kind"] == "integer-literal"
+                if n["parent"] == remainder["id"]
+                and n["kind"] == "integer-literal"
             )
             expected = next(
                 n
                 for n in nodes
-                if n["parent"] == comparison["id"] and n["kind"] == "integer-literal"
+                if n["parent"] == comparison["id"]
+                and n["kind"] == "integer-literal"
             )
             changes = (
                 (remainder["id"], "operation", "/"),
@@ -271,7 +321,9 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     nested = node
                     parts = field.split(".")
                     for part in parts[:-1]:

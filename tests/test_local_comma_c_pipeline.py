@@ -39,7 +39,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -78,14 +80,18 @@ PURE_LOCAL_COMMA_BODY = (
 class LocalCommaCPipelineTests(unittest.TestCase):
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
-            self.skipTest("pinned frontend, adapter, layout and VM are required")
+            self.skipTest(
+                "pinned frontend, adapter, layout and VM are required"
+            )
 
     @staticmethod
     def source(body: str) -> str:
         return "#include <stdio.h>\nvoid stream(void) {\n" + body + "}\n"
 
     @staticmethod
-    def compile(source: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        source: Path, target: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -121,9 +127,13 @@ class LocalCommaCPipelineTests(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             rng = random.Random(0xC0_A1_2026)
             samples = [b"\x00\xff", b"\x80\x01", b"AB"]
-            samples += [bytes(rng.getrandbits(8) for _ in range(2)) for _ in range(12)]
+            samples += [
+                bytes(rng.getrandbits(8) for _ in range(2)) for _ in range(12)
+            ]
             with ThreadPoolExecutor(max_workers=4) as executor:
-                guests = executor.map(lambda data: self.vm(target, data), samples)
+                guests = executor.map(
+                    lambda data: self.vm(target, data), samples
+                )
                 for sample, guest in zip(samples, guests, strict=True):
                     with self.subTest(sample=sample):
                         self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -131,9 +141,13 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                             guest.stdout,
                             bytes((sample[0],)) * 5 + bytes((sample[1],)) * 4,
                         )
-                        self.assertEqual(guest.stderr, b"malbolge-steps-v1:12\n")
+                        self.assertEqual(
+                            guest.stderr, b"malbolge-steps-v1:12\n"
+                        )
 
-    def test_declaration_followed_directly_by_nested_comma_effects(self) -> None:
+    def test_declaration_followed_directly_by_nested_comma_effects(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "first-comma.c"
             target = Path(folder) / "first-comma.malbolge"
@@ -142,7 +156,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             rng = random.Random(0xFC_2026)
             samples = [b"\x00\xff", b"\xff\x00", b"AZ", b"\x80\x7f"]
-            samples += [bytes(rng.getrandbits(8) for _ in range(2)) for _ in range(12)]
+            samples += [
+                bytes(rng.getrandbits(8) for _ in range(2)) for _ in range(12)
+            ]
             with ThreadPoolExecutor(max_workers=4) as executor:
                 for sample, guest in zip(
                     samples,
@@ -155,14 +171,19 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                             guest.stdout,
                             bytes((sample[0],)) * 6 + bytes((sample[1],)) * 6,
                         )
-                        self.assertEqual(guest.stderr, b"malbolge-steps-v1:15\n")
+                        self.assertEqual(
+                            guest.stderr, b"malbolge-steps-v1:15\n"
+                        )
 
     def test_local_comma_can_precede_new_guest_input(self) -> None:
         variants = (
             ("putchar((putchar(first), putchar(getchar())));", (0, 1, 1)),
             ("putchar((putchar(first), getchar()));", (0, 1)),
             ("putchar(first), putchar(first);", (0, 0)),
-            ("putchar((putchar(putchar(first)), putchar(first)));", (0, 0, 0, 0)),
+            (
+                "putchar((putchar(putchar(first)), putchar(first)));",
+                (0, 0, 0, 0),
+            ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             for index, (statement, positions) in enumerate(variants):
@@ -181,7 +202,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                     sample = b"\xff\x00"
                     guest = self.vm(target, sample)
                     self.assertEqual(guest.returncode, 0, guest.stderr)
-                    expected = bytes((sample[0],)) + bytes(sample[i] for i in positions)
+                    expected = bytes((sample[0],)) + bytes(
+                        sample[i] for i in positions
+                    )
                     self.assertEqual(guest.stdout, expected)
                     reads = 2 if "getchar()" in statement else 1
                     self.assertEqual(
@@ -222,7 +245,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
             for index, expression in enumerate(expressions):
                 with self.subTest(expression=expression):
                     source = Path(folder) / f"unsupported-value-{index}.c"
-                    target = Path(folder) / f"unsupported-value-{index}.malbolge"
+                    target = (
+                        Path(folder) / f"unsupported-value-{index}.malbolge"
+                    )
                     source.write_text(
                         self.source(
                             "    int first = getchar();\n"
@@ -269,7 +294,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
             for index, (node_id, path, value) in enumerate(changes):
                 with self.subTest(node_id=node_id, path=path):
                     changed = copy.deepcopy(original)
-                    node = next(n for n in changed["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in changed["nodes"] if n["id"] == node_id
+                    )
                     field = node
                     for key in path[:-1]:
                         field = field[key]
@@ -284,7 +311,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                             str(target),
                             "--capsule",
                         ],
-                        input=json.dumps(changed, separators=(",", ":")).encode(),
+                        input=json.dumps(
+                            changed, separators=(",", ":")
+                        ).encode(),
                         capture_output=True,
                         check=False,
                         timeout=30,
@@ -326,9 +355,15 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                 index, (tail, _positions, _reads) = item
                 source = Path(folder) / f"first-{index}.c"
                 target = Path(folder) / f"first-{index}.malbolge"
-                source.write_text(self.source("    int first = getchar();\n" + tail))
+                source.write_text(
+                    self.source("    int first = getchar();\n" + tail)
+                )
                 compiled = self.compile(source, target)
-                guest = self.vm(target, sample) if compiled.returncode == 0 else None
+                guest = (
+                    self.vm(target, sample)
+                    if compiled.returncode == 0
+                    else None
+                )
                 return compiled, guest
 
             # Independent output paths make a bounded parallel matrix safe.
@@ -338,7 +373,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                     cases, results, strict=True
                 ):
                     with self.subTest(tail=tail):
-                        self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                        self.assertEqual(
+                            compiled.returncode, 0, compiled.stderr
+                        )
                         self.assertIsNotNone(guest)
                         assert guest is not None
                         self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -354,7 +391,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
         tails = (
             "    getchar();\n    putchar(first);\n",
             "    int second = getchar();\n    putchar(first);\n",
-            ("    putchar((putchar(first), getchar()));\n    putchar(first);\n"),
+            (
+                "    putchar((putchar(first), getchar()));\n    putchar(first);\n"
+            ),
             "    putchar(first + 1);\n",
             "    putchar((putchar(first), putchar(first + 1)));\n",
             "    putchar((putchar(first), (putchar(first))));\n",
@@ -411,7 +450,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
             for index, (node_id, path, value) in enumerate(changes):
                 with self.subTest(node_id=node_id, path=path):
                     changed = copy.deepcopy(original)
-                    node = next(n for n in changed["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in changed["nodes"] if n["id"] == node_id
+                    )
                     field = node
                     for key in path[:-1]:
                         field = field[key]
@@ -426,7 +467,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                             str(target),
                             "--capsule",
                         ],
-                        input=json.dumps(changed, separators=(",", ":")).encode(),
+                        input=json.dumps(
+                            changed, separators=(",", ":")
+                        ).encode(),
                         capture_output=True,
                         check=False,
                         timeout=30,
@@ -489,7 +532,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
             for index, (node_id, path, value) in enumerate(changes):
                 with self.subTest(node_id=node_id, path=path):
                     changed = copy.deepcopy(original)
-                    node = next(n for n in changed["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in changed["nodes"] if n["id"] == node_id
+                    )
                     field = node
                     for key in path[:-1]:
                         field = field[key]
@@ -504,7 +549,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                             str(target),
                             "--capsule",
                         ],
-                        input=json.dumps(changed, separators=(",", ":")).encode(),
+                        input=json.dumps(
+                            changed, separators=(",", ":")
+                        ).encode(),
                         capture_output=True,
                         check=False,
                         timeout=30,

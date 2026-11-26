@@ -39,7 +39,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -64,7 +66,9 @@ class MixedCommaCPipelineTests(unittest.TestCase):
         return "#include <stdio.h>\nvoid stream(void) {\n" + body + "}\n"
 
     @staticmethod
-    def compile(source: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        source: Path, target: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -103,7 +107,9 @@ class MixedCommaCPipelineTests(unittest.TestCase):
         return json.loads(result.stdout)
 
     @staticmethod
-    def run_guest(target: Path, stdin: bytes) -> subprocess.CompletedProcess[bytes]:
+    def run_guest(
+        target: Path, stdin: bytes
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [str(VM), str(target), "--input-stdin", "--report-steps"],
             input=stdin,
@@ -123,7 +129,9 @@ class MixedCommaCPipelineTests(unittest.TestCase):
 
             rng = random.Random(0xC0A5_2026)
             samples = [b"\x00\xff\x80\x01\x7f", b"ABCDE"]
-            samples += [bytes(rng.getrandbits(8) for _ in range(5)) for _ in range(10)]
+            samples += [
+                bytes(rng.getrandbits(8) for _ in range(5)) for _ in range(10)
+            ]
             with ThreadPoolExecutor(max_workers=6) as executor:
                 results = executor.map(
                     lambda data: self.run_guest(target, data), samples
@@ -145,7 +153,9 @@ class MixedCommaCPipelineTests(unittest.TestCase):
                         "putchar(getchar())" if i % 2 else "getchar()"
                         for i in range(count)
                     ]
-                    source.write_text(self.source("    " + ", ".join(parts) + ";\n"))
+                    source.write_text(
+                        self.source("    " + ", ".join(parts) + ";\n")
+                    )
                     result = self.compile(source, target)
                     if count == 17:
                         self.assertNotEqual(result.returncode, 0)
@@ -228,7 +238,9 @@ class MixedCommaCPipelineTests(unittest.TestCase):
                             str(target),
                             "--capsule",
                         ],
-                        input=json.dumps(forged, separators=(",", ":")).encode(),
+                        input=json.dumps(
+                            forged, separators=(",", ":")
+                        ).encode(),
                         capture_output=True,
                         check=False,
                         timeout=30,

@@ -84,7 +84,10 @@ class GuestByteWideStrideCPipelineTests(unittest.TestCase):
         """Twelve-step source induction keeps both guest reads at runtime."""
         inputs = (
             *(bytes((value, value ^ 255)) for value in (0, 1, 127, 128, 255)),
-            *(hashlib.shake_256(bytes((71, index))).digest(2) for index in range(8)),
+            *(
+                hashlib.shake_256(bytes((71, index))).digest(2)
+                for index in range(8)
+            ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "wide.c"
@@ -97,7 +100,9 @@ class GuestByteWideStrideCPipelineTests(unittest.TestCase):
                 with self.subTest(data=data):
                     vm = RUN(guest, data)
                     self.assertEqual(vm.returncode, 0, vm.stderr)
-                    self.assertEqual(vm.stdout, bytes((data[0],) * 4 + (data[1],)))
+                    self.assertEqual(
+                        vm.stdout, bytes((data[0],) * 4 + (data[1],))
+                    )
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:8\n")
 
     def test_reverse_two_digit_stride_runs_original_guest(self) -> None:
@@ -197,7 +202,9 @@ class GuestByteWideStrideCPipelineTests(unittest.TestCase):
                     elif field == "parent":
                         compound["parent"] = 0
                     else:
-                        _ = source.write_text(original.replace("+= 12", "+= 13"))
+                        _ = source.write_text(
+                            original.replace("+= 12", "+= 13")
+                        )
                     candidate = Path(directory) / f"forged-{field}.malbolge"
                     result = PROJECT(forged, candidate, source)
                     self.assertNotEqual(result.returncode, 0)

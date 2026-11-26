@@ -41,7 +41,9 @@ from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -136,7 +138,9 @@ class NestedStaticForCPipelineTests(unittest.TestCase):
                         continue
                     count = outer * (inner + 1)
                     samples = (
-                        bytes((0, 255, 128, 1, 64, 13, 237, 17) * count)[:count],
+                        bytes((0, 255, 128, 1, 64, 13, 237, 17) * count)[
+                            :count
+                        ],
                         bytes(rng.randrange(256) for _ in range(count)),
                     )
                     for data in samples:
@@ -187,7 +191,9 @@ class NestedStaticForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, replacement) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
+                    forged_nodes = cast(
+                        "list[dict[str, object]]", forged["nodes"]
+                    )
                     node = next(n for n in forged_nodes if n["id"] == node_id)
                     slot = node
                     parts = field.split(".")

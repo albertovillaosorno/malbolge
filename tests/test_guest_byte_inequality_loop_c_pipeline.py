@@ -65,7 +65,9 @@ def program(
     source = total.source(guard, bound=3)
     original = "for (int i = 0; i < 3; ++i)"
     assert original in source
-    return source.replace(original, f"for (int i = {initial}; i != {bound}; {step})")
+    return source.replace(
+        original, f"for (int i = {initial}; i != {bound}; {step})"
+    )
 
 
 class GuestByteInequalityLoopCPipelineTests(unittest.TestCase):
@@ -94,7 +96,9 @@ class GuestByteInequalityLoopCPipelineTests(unittest.TestCase):
                 with self.subTest(data=data):
                     vm = RUN(guest, data)
                     self.assertEqual(vm.returncode, 0, vm.stderr)
-                    self.assertEqual(vm.stdout, bytes((data[0],) * 4 + (data[1],)))
+                    self.assertEqual(
+                        vm.stdout, bytes((data[0],) * 4 + (data[1],))
+                    )
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:8\n")
 
     def test_both_directions_and_step_spellings_reach_layout(self) -> None:
@@ -132,7 +136,8 @@ class GuestByteInequalityLoopCPipelineTests(unittest.TestCase):
                     )
                     self.assertEqual(admitted.returncode, 1, admitted.stderr)
                     self.assertTrue(
-                        b"layout backend exited unsuccessfully" in admitted.stderr
+                        b"layout backend exited unsuccessfully"
+                        in admitted.stderr
                         or b"normalized frontend rejected: Unsupported"
                         in admitted.stderr,
                         admitted.stderr,
@@ -200,7 +205,9 @@ class GuestByteInequalityLoopCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(compiled.returncode, 0, source_text)
                     self.assertFalse(guest.exists(), source_text)
 
-    def test_forged_step_direction_cannot_make_infinite_loop_finite(self) -> None:
+    def test_forged_step_direction_cannot_make_infinite_loop_finite(
+        self,
+    ) -> None:
         """Changing an assigned `+` AST to `-` cannot rewrite C semantics."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "divergent.c"
@@ -212,7 +219,9 @@ class GuestByteInequalityLoopCPipelineTests(unittest.TestCase):
                 for node in nodes
                 if node.get("kind") == "binary-expression"
                 and node.get("operation") == "+"
-                and cast("dict[str, dict[str, int]]", node["span"])["begin"]["line"]
+                and cast("dict[str, dict[str, int]]", node["span"])["begin"][
+                    "line"
+                ]
                 == 4
             )
             step["operation"] = "-"
@@ -243,7 +252,9 @@ class GuestByteInequalityLoopCPipelineTests(unittest.TestCase):
                     elif field == "parent":
                         condition["parent"] = 0
                     elif field == "span":
-                        span = cast("dict[str, dict[str, int]]", condition["span"])
+                        span = cast(
+                            "dict[str, dict[str, int]]", condition["span"]
+                        )
                         span["begin"]["column"] += 1
                     else:
                         start = nodes.index(condition)

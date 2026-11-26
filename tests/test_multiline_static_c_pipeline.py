@@ -39,7 +39,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -73,7 +75,9 @@ class MultilineStaticCPipelineTests(unittest.TestCase):
         return "#include <stdio.h>\nvoid stream(void) {\n" + body + "}\n"
 
     @staticmethod
-    def compile(source: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        source: Path, target: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -129,8 +133,15 @@ class MultilineStaticCPipelineTests(unittest.TestCase):
             built = self.compile(source, target)
             self.assertEqual(built.returncode, 0, built.stderr)
             rng = random.Random(0x11_12_2026)
-            samples = [b"\x00\xff\x80", b"\xff\x00\x01", b"ABC", b"\x80\x00\xff"]
-            samples += [bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(4)]
+            samples = [
+                b"\x00\xff\x80",
+                b"\xff\x00\x01",
+                b"ABC",
+                b"\x80\x00\xff",
+            ]
+            samples += [
+                bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(4)
+            ]
             with ThreadPoolExecutor(max_workers=4) as executor:
                 for sample, guest in zip(
                     samples,
@@ -228,7 +239,9 @@ class MultilineStaticCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     target_field = node
                     for part in field.split(".")[:-1]:
                         target_field = target_field[part]
@@ -243,7 +256,9 @@ class MultilineStaticCPipelineTests(unittest.TestCase):
                             str(target),
                             "--capsule",
                         ],
-                        input=json.dumps(forged, separators=(",", ":")).encode(),
+                        input=json.dumps(
+                            forged, separators=(",", ":")
+                        ).encode(),
                         capture_output=True,
                         check=False,
                         timeout=30,

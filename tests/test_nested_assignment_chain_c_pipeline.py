@@ -67,15 +67,21 @@ def compound_source(
 class NestedAssignmentChainCPipelineTests(unittest.TestCase):
     def setUp(self) -> None:
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
-            self.skipTest("pinned C frontend and normative guest tools required")
+            self.skipTest(
+                "pinned C frontend and normative guest tools required"
+            )
 
-    def test_compound_branch_continue_loop_matches_binary_guest_oracle(self) -> None:
+    def test_compound_branch_continue_loop_matches_binary_guest_oracle(
+        self,
+    ) -> None:
         """The original full C source must execute real input and output."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path, target = root / "compound.c", root / "compound.malbolge"
             path.write_text(compound_source(), encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(path, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                path, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             for data in (
                 bytes((0, 255, 128, 1)),
@@ -91,19 +97,17 @@ class NestedAssignmentChainCPipelineTests(unittest.TestCase):
                 with self.subTest(data=data):
                     vm = helpers.StaticForBreakCPipelineTests.vm(target, data)
                     self.assertEqual(vm.returncode, 0, vm.stderr)
-                    expected = bytes(
-                        (
-                            data[0],
-                            data[1],
-                            data[1],
-                            data[1],
-                            data[2],
-                            data[2],
-                            data[2],
-                            data[2],
-                            data[3],
-                        )
-                    )
+                    expected = bytes((
+                        data[0],
+                        data[1],
+                        data[1],
+                        data[1],
+                        data[2],
+                        data[2],
+                        data[2],
+                        data[2],
+                        data[3],
+                    ))
                     self.assertEqual(vm.stdout, expected)
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:14\n")
 
@@ -125,7 +129,9 @@ class NestedAssignmentChainCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path, target = root / "top.c", root / "top.malbolge"
             path.write_text(program, encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(path, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                path, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             for data in (
                 bytes((0, 255, 128)),
@@ -157,7 +163,9 @@ class NestedAssignmentChainCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path, target = root / "branch.c", root / "branch.malbolge"
             path.write_text(program, encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(path, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                path, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             for data in (
                 bytes((255, 0, 128)),
@@ -260,7 +268,9 @@ class NestedAssignmentChainCPipelineTests(unittest.TestCase):
                 encoding="utf-8",
             )
             forged = copy.deepcopy(normalized)
-            forged["source"]["sha256"] = hashlib.sha256(edited.read_bytes()).hexdigest()
+            forged["source"]["sha256"] = hashlib.sha256(
+                edited.read_bytes()
+            ).hexdigest()
             result = aliases.SourceLocalAliasCPipelineTests.adapter(
                 forged, target, edited
             )

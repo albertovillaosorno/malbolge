@@ -41,7 +41,9 @@ SOURCE = (
 )
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
@@ -115,7 +117,12 @@ class NestedSkippedArithmeticPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for stdin in (b"", bytes((0, 255, 128))):
                         run = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=stdin,
                             capture_output=True,
                             check=False,
@@ -128,14 +135,26 @@ class NestedSkippedArithmeticPipelineTests(unittest.TestCase):
                             f"malbolge-steps-v1:{41 if reverse else 43}\n".encode(),
                         )
 
-    def test_selected_undefined_arithmetic_and_skipped_effects_refuse(self) -> None:
+    def test_selected_undefined_arithmetic_and_skipped_effects_refuse(
+        self,
+    ) -> None:
         text = SOURCE.read_text()
         variants = {
-            "selected-zero-divisor": text.replace("next / (next & 1U)", "next / 0U"),
-            "selected-zero-remainder": text.replace("next % (next & 1U)", "next % 0U"),
-            "hidden-read": text.replace("next % (next & 1U)", "(unsigned)getchar()"),
-            "hidden-write": text.replace("next / (next & 1U)", "(unsigned)putchar(65)"),
-            "hidden-comma": text.replace("(next & 1U)", "(putchar(65), (next & 1U))"),
+            "selected-zero-divisor": text.replace(
+                "next / (next & 1U)", "next / 0U"
+            ),
+            "selected-zero-remainder": text.replace(
+                "next % (next & 1U)", "next % 0U"
+            ),
+            "hidden-read": text.replace(
+                "next % (next & 1U)", "(unsigned)getchar()"
+            ),
+            "hidden-write": text.replace(
+                "next / (next & 1U)", "(unsigned)putchar(65)"
+            ),
+            "hidden-comma": text.replace(
+                "(next & 1U)", "(putchar(65), (next & 1U))"
+            ),
             "hidden-guard-read": text.replace(
                 PREDICATE, "((unsigned)getchar() & 2U) != 0U"
             ),
@@ -172,7 +191,9 @@ class NestedSkippedArithmeticPipelineTests(unittest.TestCase):
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
         artifact = json.loads(frontend.stdout)
         nodes = artifact["nodes"]
-        conditional = next(n for n in nodes if n["kind"] == "conditional-expression")
+        conditional = next(
+            n for n in nodes if n["kind"] == "conditional-expression"
+        )
         operations = [
             n
             for n in nodes
@@ -192,7 +213,9 @@ class NestedSkippedArithmeticPipelineTests(unittest.TestCase):
                     with self.subTest(node=node["id"], field=field):
                         forged = json.loads(frontend.stdout)
                         forged["nodes"][node["id"] - 1][field] = value
-                        output = Path(directory) / f"{node['id']}-{field}.malbolge"
+                        output = (
+                            Path(directory) / f"{node["id"]}-{field}.malbolge"
+                        )
                         refused = subprocess.run(
                             [
                                 str(ADAPTER),
@@ -207,7 +230,9 @@ class NestedSkippedArithmeticPipelineTests(unittest.TestCase):
                             check=False,
                             timeout=30,
                         )
-                        self.assertNotEqual(refused.returncode, 0, refused.stderr)
+                        self.assertNotEqual(
+                            refused.returncode, 0, refused.stderr
+                        )
                         self.assertFalse(output.exists())
 
 

@@ -73,37 +73,39 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source, target = root / "full.c", root / "full.malbolge"
             source.write_text(program(), encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(source, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                source, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             streams = (
                 bytes((0, 255, 128, 1)),
                 bytes((255, 0, 1, 128)),
                 *(
-                    hashlib.shake_256(b"nested-output-return-" + bytes((seed,))).digest(
-                        4
-                    )
+                    hashlib.shake_256(
+                        b"nested-output-return-" + bytes((seed,))
+                    ).digest(4)
                     for seed in range(12)
                 ),
             )
             for data in streams:
                 with self.subTest(data=data):
-                    guest = helpers.StaticForBreakCPipelineTests.vm(target, data)
+                    guest = helpers.StaticForBreakCPipelineTests.vm(
+                        target, data
+                    )
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(
                         guest.stdout,
-                        bytes(
-                            (
-                                data[0],
-                                data[1],
-                                data[1],
-                                data[1],
-                                data[1],
-                                data[2],
-                                data[2],
-                                data[2],
-                                data[3],
-                            )
-                        ),
+                        bytes((
+                            data[0],
+                            data[1],
+                            data[1],
+                            data[1],
+                            data[1],
+                            data[2],
+                            data[2],
+                            data[2],
+                            data[3],
+                        )),
                     )
                     self.assertEqual(guest.stderr, b"malbolge-steps-v1:14\n")
 
@@ -122,7 +124,9 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source, target = root / "triple.c", root / "triple.malbolge"
             source.write_text(code, encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(source, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                source, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             for data in (
                 bytes((255, 0, 128, 1)),
@@ -141,7 +145,9 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source, target = root / "zero.c", root / "zero.malbolge"
             source.write_text(program(limit=0), encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(source, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                source, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             for data in (
                 bytes((0, 255)),
@@ -171,9 +177,10 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, code in enumerate(
-                [*(program(item) for item in unsupported), stale]
-            ):
+            for index, code in enumerate([
+                *(program(item) for item in unsupported),
+                stale,
+            ]):
                 with self.subTest(index=index):
                     source = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"

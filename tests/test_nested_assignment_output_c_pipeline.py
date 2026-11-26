@@ -42,7 +42,9 @@ from tests.test_static_for_break_c_pipeline import ROOT
 from tests.test_static_for_break_c_pipeline import VM
 
 
-def source(*, output: str = "putchar(byte = getchar());", limit: int = 3) -> str:
+def source(
+    *, output: str = "putchar(byte = getchar());", limit: int = 3
+) -> str:
     """A complete C stream with source-state, selection and counted I/O."""
     return (
         "#include <stdio.h>\n"
@@ -85,21 +87,19 @@ class NestedAssignmentOutputCPipelineTests(unittest.TestCase):
             ):
                 guest_run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                 self.assertEqual(guest_run.returncode, 0, guest_run.stderr)
-                expected = bytes(
-                    (
-                        data[0],
-                        data[1],
-                        data[1],
-                        data[3],
-                        data[3],
-                        data[5],
-                        data[5],
-                        data[6],
-                        data[8],
-                        data[8],
-                        data[9],
-                    )
-                )
+                expected = bytes((
+                    data[0],
+                    data[1],
+                    data[1],
+                    data[3],
+                    data[3],
+                    data[5],
+                    data[5],
+                    data[6],
+                    data[8],
+                    data[8],
+                    data[9],
+                ))
                 self.assertEqual(guest_run.stdout, expected)
                 self.assertEqual(guest_run.stderr, b"malbolge-steps-v1:22\n")
 
@@ -128,7 +128,9 @@ class NestedAssignmentOutputCPipelineTests(unittest.TestCase):
             ):
                 actual = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                 self.assertEqual(actual.returncode, 0, actual.stderr)
-                self.assertEqual(actual.stdout, bytes((data[1], data[1], data[2])))
+                self.assertEqual(
+                    actual.stdout, bytes((data[1], data[1], data[2]))
+                )
                 self.assertEqual(actual.stderr, b"malbolge-steps-v1:7\n")
 
     def test_invalid_source_expressions_never_publish_guest(self) -> None:
@@ -148,7 +150,9 @@ class NestedAssignmentOutputCPipelineTests(unittest.TestCase):
                     path = root / f"invalid-{index}.c"
                     guest = root / f"invalid-{index}.malbolge"
                     path.write_text(code, encoding="utf-8")
-                    compiled = helpers.StaticForBreakCPipelineTests.compile(path, guest)
+                    compiled = helpers.StaticForBreakCPipelineTests.compile(
+                        path, guest
+                    )
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(guest.exists())
 
@@ -181,11 +185,20 @@ class NestedAssignmentOutputCPipelineTests(unittest.TestCase):
                 hashlib.shake_256(b"source-C-outer-loop-assign").digest(4),
             ):
                 with self.subTest(data=data):
-                    actual = helpers.StaticForBreakCPipelineTests.vm(guest, data)
+                    actual = helpers.StaticForBreakCPipelineTests.vm(
+                        guest, data
+                    )
                     self.assertEqual(actual.returncode, 0, actual.stderr)
                     self.assertEqual(
                         actual.stdout,
-                        bytes((data[0], data[1], data[1], data[2], data[2], data[3])),
+                        bytes((
+                            data[0],
+                            data[1],
+                            data[1],
+                            data[2],
+                            data[2],
+                            data[3],
+                        )),
                     )
                     self.assertEqual(actual.stderr, b"malbolge-steps-v1:11\n")
 
@@ -262,11 +275,15 @@ class NestedAssignmentOutputCPipelineTests(unittest.TestCase):
             forged = copy.deepcopy(normalized)
             forged["nodes"][position]["span"]["begin"]["column"] += 1
             guest = root / "position.malbolge"
-            result = aliases.SourceLocalAliasCPipelineTests.adapter(forged, guest, path)
+            result = aliases.SourceLocalAliasCPipelineTests.adapter(
+                forged, guest, path
+            )
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(guest.exists())
 
-    def test_missing_source_or_sha_adjusted_operator_forgery_refuses(self) -> None:
+    def test_missing_source_or_sha_adjusted_operator_forgery_refuses(
+        self,
+    ) -> None:
         """Typed shape alone cannot prove an equals sign in original C."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)

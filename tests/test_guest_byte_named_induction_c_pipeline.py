@@ -58,7 +58,9 @@ NORMALIZED = previous.NORMALIZED
 PROJECT = previous.PROJECT
 
 
-def program(name: str, *, initial: int = 0, bound: int = 6, step: str = "+= 2") -> str:
+def program(
+    name: str, *, initial: int = 0, bound: int = 6, step: str = "+= 2"
+) -> str:
     """Rename every bound counter reference in a full live-input C program."""
     original = previous.program(initial, "!=", bound, f"i {step}")
     return re.sub(r"\bi\b", name, original)
@@ -102,7 +104,9 @@ class GuestByteNamedInductionCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "reverse.c"
             guest = source.with_suffix(".malbolge")
-            _ = source.write_text(program("position", initial=6, bound=0, step="-= 2"))
+            _ = source.write_text(
+                program("position", initial=6, bound=0, step="-= 2")
+            )
             result = COMPILE(source, guest)
             if not guest_or_explicit_eof_refusal(self, result, guest):
                 return
@@ -125,7 +129,9 @@ class GuestByteNamedInductionCPipelineTests(unittest.TestCase):
             ("index", 0, "!=", 6, "i += 2", "index"),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
-            for index, (name, initial, op, bound, step, guard) in enumerate(shapes):
+            for index, (name, initial, op, bound, step, guard) in enumerate(
+                shapes
+            ):
                 with self.subTest(name=name, op=op, step=step, guard=guard):
                     source = Path(directory) / f"shape-{index}.c"
                     original = previous.program(initial, op, bound, step)

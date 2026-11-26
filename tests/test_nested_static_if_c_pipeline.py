@@ -39,7 +39,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -58,14 +60,18 @@ BODY = (
 class NestedStaticIfCPipelineTests(unittest.TestCase):
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
-            self.skipTest("pinned frontend, adapter, layout and guest VM required")
+            self.skipTest(
+                "pinned frontend, adapter, layout and guest VM required"
+            )
 
     @staticmethod
     def source(body: str) -> str:
         return "#include <stdio.h>\nvoid stream(void) {\n" + body + "}\n"
 
     @staticmethod
-    def compile(source: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        source: Path, target: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -122,9 +128,13 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
             self.assertEqual(built.returncode, 0, built.stderr)
             rng = random.Random(0x1F_11_2026)
             samples = [b"\x00\xff\x80", b"\xff\x00\x01", b"ABC"]
-            samples += [bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(9)]
+            samples += [
+                bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(9)
+            ]
             with ThreadPoolExecutor(max_workers=6) as executor:
-                guests = executor.map(lambda sample: self.vm(target, sample), samples)
+                guests = executor.map(
+                    lambda sample: self.vm(target, sample), samples
+                )
                 for sample, guest in zip(samples, guests, strict=True):
                     with self.subTest(sample=sample):
                         self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -153,7 +163,9 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
             self.assertEqual(built.returncode, 0, built.stderr)
             samples = (b"\x00\xff\x80", b"ABC", b"\xff\x00\x01")
             with ThreadPoolExecutor(max_workers=3) as executor:
-                guests = executor.map(lambda sample: self.vm(target, sample), samples)
+                guests = executor.map(
+                    lambda sample: self.vm(target, sample), samples
+                )
                 for sample, guest in zip(samples, guests, strict=True):
                     with self.subTest(sample=sample):
                         self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -173,7 +185,9 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
             self.assertEqual(built.returncode, 0, built.stderr)
             samples = (b"\x00\xff", b"\xff\x00", b"Q")
             with ThreadPoolExecutor(max_workers=3) as executor:
-                guests = executor.map(lambda sample: self.vm(target, sample), samples)
+                guests = executor.map(
+                    lambda sample: self.vm(target, sample), samples
+                )
                 for sample, guest in zip(samples, guests, strict=True):
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(guest.stdout, sample[:1])
@@ -194,7 +208,9 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
             self.assertEqual(built.returncode, 0, built.stderr)
             samples = (b"\x00\xff", b"\xff\x00", b"QR", b"\x80\x7f")
             with ThreadPoolExecutor(max_workers=4) as executor:
-                guests = executor.map(lambda sample: self.vm(target, sample), samples)
+                guests = executor.map(
+                    lambda sample: self.vm(target, sample), samples
+                )
                 for sample, guest in zip(samples, guests, strict=True):
                     with self.subTest(sample=sample):
                         self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -220,7 +236,9 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
                     self.assertEqual(guest.stdout, b"\xff")
                     self.assertEqual(guest.stderr, b"malbolge-steps-v1:3\n")
 
-    def test_nested_condition_metadata_forgeries_refuse_publication(self) -> None:
+    def test_nested_condition_metadata_forgeries_refuse_publication(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "nested.c"
             source.write_text(self.source(BODY))
@@ -264,7 +282,9 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(cases):
                 with self.subTest(node_id=node_id, field=field):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     if field.startswith("span."):
                         _, endpoint, coord = field.split(".")
                         node["span"][endpoint][coord] = value
