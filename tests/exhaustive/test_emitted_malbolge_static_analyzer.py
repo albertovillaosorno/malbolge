@@ -47,6 +47,7 @@ from typing import Protocol
 from typing import cast
 
 import pytest
+
 from scripts.validate import target_profile
 
 _ROOT = Path(__file__).resolve().parents[2]

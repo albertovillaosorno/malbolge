@@ -34,13 +34,18 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
-from hashlib import sha256
-from pathlib import Path
-from typing import TYPE_CHECKING, Never, Self, cast, final, override
+from typing import Never
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import final
+from typing import override
 
 import pytest
 

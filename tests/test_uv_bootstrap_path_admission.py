@@ -28,23 +28,26 @@
 
 from __future__ import annotations
 
+from compression import zstd
+from dataclasses import replace
 import http.client
 import io
 import json
 import lzma
 import os
+from pathlib import Path
 import stat
 import struct
 import tarfile
+from typing import BinaryIO
+from typing import Self
+from typing import TYPE_CHECKING
+from typing import cast
 import warnings
 import zipfile
 import zlib
-from dataclasses import replace
-from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO, Self, cast
 
 import pytest
-from compression import zstd
 from scripts.bootstrap import python_validation
 
 if TYPE_CHECKING:

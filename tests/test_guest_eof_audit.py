@@ -27,16 +27,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
 
 from tests.guest_eof_audit import frontend_layout_or_explicit_refusal
-from tests.test_static_for_break_c_pipeline import (
-    ROOT,
-    guest_or_explicit_eof_refusal,
-)
+from tests.test_static_for_break_c_pipeline import ROOT
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 
 class GuestEofAuditTests(unittest.TestCase):

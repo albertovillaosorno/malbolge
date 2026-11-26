@@ -27,9 +27,10 @@
 
 from __future__ import annotations
 
-import unittest
 from functools import lru_cache
-from typing import Final, final
+from typing import Final
+from typing import final
+import unittest
 
 TRITS: Final = 15
 MODULUS: Final = 3**TRITS

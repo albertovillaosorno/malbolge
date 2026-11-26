@@ -30,13 +30,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from pathlib import Path
 import random
 import subprocess
 import sys
 import tempfile
+from typing import TypedDict
+from typing import cast
+from typing import final
 import unittest
-from pathlib import Path
-from typing import TypedDict, cast, final
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "tests/compiler/c-frontend/accepted/unsigned_bitwise_truth_live_input.c"

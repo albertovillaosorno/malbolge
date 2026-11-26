@@ -33,21 +33,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-from tests.test_compound_c_pipeline import (
-    ADAPTER,
-    DRIVER,
-    FRONTEND,
-    LAYOUT,
-    ROOT,
-    SOURCE,
-    VM,
-)
+from tests.test_compound_c_pipeline import ADAPTER
+from tests.test_compound_c_pipeline import DRIVER
+from tests.test_compound_c_pipeline import FRONTEND
+from tests.test_compound_c_pipeline import LAYOUT
+from tests.test_compound_c_pipeline import ROOT
+from tests.test_compound_c_pipeline import SOURCE
+from tests.test_compound_c_pipeline import VM
 
 STEPS_PATTERN = rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
 

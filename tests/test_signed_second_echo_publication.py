@@ -29,12 +29,13 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import Final
+from typing import final
 import unittest
-from pathlib import Path
-from typing import Final, final
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"

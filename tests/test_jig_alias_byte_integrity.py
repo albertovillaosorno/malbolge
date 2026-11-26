@@ -30,7 +30,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import BinaryIO, Self, cast
+from typing import BinaryIO
+from typing import Self
+from typing import cast
 
 import pytest
 from scripts.bootstrap import python_validation

@@ -30,12 +30,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import Final
+from typing import final
 import unittest
-from pathlib import Path
-from typing import Final, final
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 SOURCE: Final = ROOT / "tests/compiler/c-frontend/accepted/guarded_third_read.c"

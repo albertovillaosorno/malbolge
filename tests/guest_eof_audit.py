@@ -27,9 +27,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import subprocess
 import unittest
-from pathlib import Path
 
 
 def frontend_layout_or_explicit_refusal(
