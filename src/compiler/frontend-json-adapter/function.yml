@@ -1,0 +1,145 @@
+schema: jig-function/v3
+identity:
+  id: frontend-json-adapter
+  node: function:frontend-json-adapter
+  path: src/compiler/frontend-json-adapter
+  role: governed-function
+contracts:
+  universal: graph-authority/v2
+  location: src-function/v1
+  domain: domain-compiler/v1
+  role: function/v3
+classification:
+  repository: malbolge
+  location: src
+  domain: compiler
+  lifecycle: implementation
+ownership:
+  primary: repository:malbolge
+  accountable: Alberto Villa Osorno
+lifecycle:
+  stage: implementation
+architecture:
+  route: src/<domain>/<function>/<kind>/<part>
+  kinds:
+    - adapter-inbound
+    - adapter-outbound
+    - application
+    - composition
+    - contract
+    - domain
+    - math
+    - port-inbound
+    - port-outbound
+  boundary:
+    owns: >-
+      bounded normalized frontend JSON admission and source-verified typed
+      lowering
+    must_not: >-
+      parse arbitrary C or publish a guest without independent backend
+      verification
+    split_when: >-
+      general C semantics require an independent source-to-typed lowering
+      capability
+    merge_when: >-
+      the complete frontend composition owns the same validated adapter boundary
+language_manifest: frontend-json-adapter.jig
+parts:
+  - id: part-0001
+    path: composition/lib.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Decode bounded normalized frontend JSON and admit typed projections.
+  - id: part-0002
+    path: composition/local_constant_flow.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Propagate source-proven constants across automatic local writes.
+  - id: part-0003
+    path: composition/local_initialized_output.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Lower bounded initialized-local writes to typed byte output.
+  - id: part-0004
+    path: composition/main.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Compose normalized JSON input with verified backend publication.
+  - id: part-0005
+    path: composition/nested_byte_echo.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Preserve nested source-proven putchar return effects.
+  - id: part-0006
+    path: composition/signed_input_literal.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Preserve a discarded signed input before literal output.
+  - id: part-0007
+    path: composition/source_byte_echo.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Lower authenticated straight-line input and output effects.
+  - id: part-0008
+    path: composition/source_dynamic_eof_checksum.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Lower the source-locked EOF checksum to typed control flow.
+  - id: part-0009
+    path: composition/source_mutable_input_literal.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Admit ordered constant-local updates with signed input.
+  - id: part-0010
+    path: composition/source_sha256.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Recompute exact source digests for normalized frontend evidence.
+  - id: part-0011
+    path: composition/source_signed_guarded_output.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Verify bounded reflexive signed-input branch semantics.
+  - id: part-0012
+    path: composition/source_two_read_eof_branch.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Preserve signed EOF branches and two actual input effects.
+projects: []
+tests: []
+graph:
+  node: function:frontend-json-adapter
+  labels:
+    - hub
+    - function
+    - repository-governance
+  hubs:
+    - hub:repository:malbolge
+    - hub:location:src
+    - hub:domain:compiler
+    - hub:role:governed-function
+    - hub:lifecycle:implementation
+    - hub:function:frontend-json-adapter
+provenance:
+  authority: .jig/taxonomy.json
+  origin: authored
+validation:
+  mode: active
+  language_set: declared-by-language-manifest
+  project_coverage: repository-workspace-projection
+  part_inventory: observed-files-only
+  test_inventory: repository-test-authority
+  project_sidecars: repository-owned
+  unknown_fields: fatal

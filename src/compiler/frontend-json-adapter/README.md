@@ -469,7 +469,8 @@ The source-/Clang-authenticated finite guest-byte truth proof permits
 `a | b` is zero exactly when both C integer operands are zero. This
 property does not extend to integer XOR/AND; the newer exact-value
 proof above handles those operators without Boolean substitution.
-Effect-equivalent branches may share the same verified output trace; different effects,
+Effect-equivalent branches may share the same verified output trace; different
+effects,
 unknown input and forged source/AST evidence still refuse publication.
 Three original counted C streams pass 15 independent binary VM inputs
 each, emitting five source-expected bytes in eight guest steps. The actual
@@ -1317,7 +1318,8 @@ A complete C byte stream with `for (int i = 1; i <= 4; i++)`, fresh
 normalized `for-statement` admission. Its source proof now checks a canonical
 zero- or one-based initial `int i`, either strict `<` or inclusive `<=`,
 the comparison's exact column and byte geometry, a unit-increasing step,
-and the correct C induction value on every source-time trip. The original proof admitted 1–16
+and the correct C induction value on every source-time trip. The original proof
+admitted 1–16
 nonempty trips; source-authenticated zero-trip loops are now also admitted.
 Guest input bytes remain runtime values.
 
@@ -1584,13 +1586,15 @@ implied by this proof.
 
 For the effect-free void family, the complete normalized artifact must contain
 exactly one no-argument external `fn()->void` definition with a compound
-body containing only standalone null statements (`;`), single-digit standalone zero expressions (`0;`),
+body containing only standalone null statements (`;`), single-digit standalone
+zero expressions (`0;`),
 exact casts of zero to void (`(void)0;`), nested compound scopes, and an
 optional final `return;` (including inside a nested scope). Thus
 `void noop(void) {}`, `void noop(void) {0; return;}`,
 `void noop(void) {(void)0; return;}`, and `void noop(void) {{;}}` compile to
 the same verified two-cell guest. An absent explicit return uses the original
-function body span to attribute its defined implicit return; no invented C return
+function body span to attribute its defined implicit return; no invented C
+return
 statement is inserted into the frontend artifact. The bounded semantic preorder
 must preserve node IDs, direct-parent ancestry and nonoverlapping source spans
 inside each scope. No statement after an explicit return, no nonzero or
@@ -1809,7 +1813,8 @@ the parity mask before `putchar`. Bounded replay authenticates the outer
 predicate's literal source geometry, the following newline/indentation and
 the exact nested-loop endpoint. Both parity arms execute; no selected local
 state or output is fabricated. The real guest VM emits twelve independently
-computed masked recurrence bytes in 47 steps with EOF and binary input. An idempotent two-trip inner-loop
+computed masked recurrence bytes in 47 steps with EOF and binary input. An
+idempotent two-trip inner-loop
 variant reaches the same guest oracle, proving repeated C body replay.
 Seven unbounded/effectful C variants and nine forged Clang nodes refuse.
 This is static source-state replay, not runtime guest C loop lowering or
@@ -2026,7 +2031,8 @@ its prior no-effect-only admission contract and callers.
 `canonical_void_typed_ir` returns no-effect MCTI bytes for
 `malbolge_layout --empty-void --typed-stdin` while
 `canonical_guest_typed_ir` additionally returns a mode for the supported
-bounded literal-byte output trace. This adapter does not invoke Clang, authenticate an
+bounded literal-byte output trace. This adapter does not invoke Clang,
+authenticate an
 independently supplied C source against its JSON SHA-256, implement a complete
 C command line, realize C process-return ABI or replace the independent guest
 VM preflight. Its tests run both accepted families through real guest code.
@@ -2434,7 +2440,8 @@ The `--distinct-literal-fourteen` C path admits only the exact fourteen
 source-ordered bytes `59 45 2c 48 53 17 4c 4f 3d 40 5b 31 19 34` (hex).
 One reached no-op and a data-pointer relocation precede twelve disjoint
 guest `CrazyData` writes and two `RotateData` writes (the sixth and thirteenth
-arithmetic positions), each followed by guest output. The normative current-profile VM
+arithmetic positions), each followed by guest output. The normative
+current-profile VM
 replays the fourteen binary bytes in 31 steps with no consumed input before
 raw or capsule publication. Any incomplete, reordered or forged effect trace
 rejects; this finite witness does not provide general C byte-stream lowering.
@@ -2676,8 +2683,10 @@ source-bound automatic `u32` locals initialized from byte constants or
 previously defined locals, with checked `+`, `-`, and XOR expressions and
 up to 16 ordered definitions/writes. Materialized locals must fit a byte;
 source-proven `u32` intermediate additions can temporarily exceed
-255 or wrap modulo 2^32 if an enclosing expression reduces them to a byte. Every read is resolved
-to the exact declared Clang symbol, with checked ancestry, types, source order, and spans; the final typed `u8` constant
+255 or wrap modulo 2^32 if an enclosing expression reduces them to a byte. Every
+read is resolved
+to the exact declared Clang symbol, with checked ancestry, types, source order,
+and spans; the final typed `u8` constant
 retains its last defining expression's provenance. Exactly one source-backed
 `putchar` reads a proven local or evaluates a fully checked argument.
 The tracked three-local program computes
@@ -2807,7 +2816,8 @@ inside the loop still require a verified general byte-stream backend.
 iterations with two unsigned locals, multiplication, masking, an odd/even
 conditional assignment, and a final expression-derived `putchar`.
 The closed expression walker now admits source-proven `u32` multiplication
-with C modulo-2^32 semantics. It retains a product larger than 255 through `& 255U`
+with C modulo-2^32 semantics. It retains a product larger than 255 through `&
+255U`
 and narrows only at a local store or output. The independent recurrence
 visits `15, 210, 22`, finishes with `a = 23`, and emits `23 ^ 86 = 65`.
 The normative VM outputs `0x41` in 31 steps, including with nonempty input.
@@ -3014,7 +3024,8 @@ initialized reads and pure unsigned operations: at most four effects per
 arm, with at most one terminal pure output and an explicit arm-local break.
 Every candidate arm starts from the same pre-switch locals; only the selected
 writes and its optional output survive. Unproved side effects, unbounded
-fallthrough, extra outputs, output-followed-by-write, and additional effects refuse.
+fallthrough, extra outputs, output-followed-by-write, and additional effects
+refuse.
 The original unmasked complete Fibonacci remains unsupported at guest layout;
 this finite C-state projection does not implement runtime C switching.
 The three full-source variants (un-grouped state transfer, grouped case/default
@@ -3039,7 +3050,8 @@ independent twelve-byte masked oracle on the normative current-profile VM:
 `02 19 1f 08 17 0f 02 0d 03 10 13 03` in 47 steps under EOF and
 binary stdin. Four unsupported C sources and six forged AST variants
 refuse before publication. Switch-local declarations, general
-fallthrough, dynamic guest switch execution and the original unmasked Fibonacci layout
+fallthrough, dynamic guest switch execution and the original unmasked Fibonacci
+layout
 remain unsupported.
 
 ### Source-checked `switch` without default
@@ -3080,7 +3092,8 @@ label and six forged nested Clang trees refuse without publication. The
 bound remains eight distinct case labels in total and a final `default`.
 This particular label-group proof admits only empty labels; the
 separate bounded nonempty case-to-case fallthrough rule is documented above.
-Dynamic guest switch execution remains unsupported. Unmasked Fibonacci remains unimplemented.
+Dynamic guest switch execution remains unsupported. Unmasked Fibonacci remains
+unimplemented.
 
 The source-backed `switch` selector also accepts more than one explicit
 case when each selected and unselected arm proves its own direct `putchar`
@@ -3091,7 +3104,8 @@ is emitted by the normative guest VM in 47 steps under empty/binary stdin;
 four unsupported source variants and nine forged middle-case AST variants
 refuse before guest publication. The proof is capped at eight unique,
 ordered `u32` case labels and exactly one final default; unbounded
-fallthrough, multiple effects per arm, case-local declarations, and arbitrary guest
+fallthrough, multiple effects per arm, case-local declarations, and arbitrary
+guest
 runtime branching remain unsupported. Original unmasked Fibonacci guest
 layout still fails closed.
 
