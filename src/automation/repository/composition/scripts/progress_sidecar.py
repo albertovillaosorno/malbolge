@@ -1023,7 +1023,7 @@ def _decode_portable_checkpoint_document(
         raise
     except (ValueError, RecursionError) as error:
         _fail(f"invalid checkpoint JSON: {_host_error_detail(error)}")
-    except Exception as error:  # noqa: BLE001 - contain hostile decoder faults
+    except Exception as error:  # ruff: ignore[blind-except] - contain hostile decoder faults
         _fail_with_source(
             f"invalid checkpoint JSON: {_host_error_detail(error)}", error
         )
