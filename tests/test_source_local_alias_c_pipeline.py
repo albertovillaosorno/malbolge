@@ -30,14 +30,18 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from pathlib import Path
 import subprocess
 import tempfile
-import unittest
-from pathlib import Path
 from typing import cast
+import unittest
 
 from tests import test_static_for_break_c_pipeline as helpers
-from tests.test_static_for_break_c_pipeline import ADAPTER, FRONTEND, LAYOUT, ROOT, VM
+from tests.test_static_for_break_c_pipeline import ADAPTER
+from tests.test_static_for_break_c_pipeline import FRONTEND
+from tests.test_static_for_break_c_pipeline import LAYOUT
+from tests.test_static_for_break_c_pipeline import ROOT
+from tests.test_static_for_break_c_pipeline import VM
 
 
 def source(

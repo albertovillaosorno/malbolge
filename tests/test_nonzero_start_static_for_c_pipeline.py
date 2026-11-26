@@ -28,20 +28,19 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
 
 from tests import test_descending_static_for_c_pipeline as descending
-from tests.test_assigned_step_static_for_c_pipeline import oracle, program
-from tests.test_induction_static_for_c_pipeline import (
-    ADAPTER,
-    FRONTEND,
-    LAYOUT,
-    ROOT,
-    VM,
-)
+from tests.test_assigned_step_static_for_c_pipeline import oracle
+from tests.test_assigned_step_static_for_c_pipeline import program
+from tests.test_induction_static_for_c_pipeline import ADAPTER
+from tests.test_induction_static_for_c_pipeline import FRONTEND
+from tests.test_induction_static_for_c_pipeline import LAYOUT
+from tests.test_induction_static_for_c_pipeline import ROOT
+from tests.test_induction_static_for_c_pipeline import VM
 
 
 class NonzeroStartStaticForCPipelineTests(unittest.TestCase):

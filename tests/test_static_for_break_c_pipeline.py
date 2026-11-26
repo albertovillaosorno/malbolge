@@ -30,13 +30,13 @@ from __future__ import annotations
 import copy
 import json
 import os
+from pathlib import Path
 import random
 import subprocess
 import sys
 import tempfile
-import unittest
-from pathlib import Path
 from typing import cast
+import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
