@@ -35,23 +35,22 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import final
+from typing import override
 import unittest
-from pathlib import Path
-from typing import final, override
 
-from tests.test_c2malbolge_output_whitespace import (
-    ADAPTER,
-    DRIVER,
-    FRONTEND,
-    GUEST_INCLUDE,
-    LAYOUT,
-    RESOURCE,
-    ROOT,
-    VM,
-)
+from tests.test_c2malbolge_output_whitespace import ADAPTER
+from tests.test_c2malbolge_output_whitespace import DRIVER
+from tests.test_c2malbolge_output_whitespace import FRONTEND
+from tests.test_c2malbolge_output_whitespace import GUEST_INCLUDE
+from tests.test_c2malbolge_output_whitespace import LAYOUT
+from tests.test_c2malbolge_output_whitespace import RESOURCE
+from tests.test_c2malbolge_output_whitespace import ROOT
+from tests.test_c2malbolge_output_whitespace import VM
 
 
 @final
