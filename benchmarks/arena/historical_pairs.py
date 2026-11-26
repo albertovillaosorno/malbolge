@@ -86,6 +86,9 @@ _SOURCE_JSON_C_FACTORY = getattr(json.encoder, _SOURCE_C_FACTORY_NAME, None)
 _SOURCE_JSON_PY_FACTORY = getattr(json.encoder, _SOURCE_PY_FACTORY_NAME)
 
 MAX_SOURCE_BYTES = 4 * 1024 * 1024
+_NATIVE_OS_ERRORS = (OSError, FileNotFoundError, PermissionError)
+_OS_ERROR_ARG_COUNT = 2
+_NATIVE_TOML_SCALARS = (str, int, float, bool, date, datetime, time)
 MAX_CSV_HEADER_CHARS = 512
 MAX_HISTORICAL_REPETITIONS = 4096
 ASCII_DIGITS = frozenset(string.digits)
@@ -181,23 +184,37 @@ def _fail(message: str) -> Never:
 
 
 def _native_error_detail(error: Exception, *trusted: type[Exception]) -> str:
-    """Render only exact native errors carrying literal safe arguments."""
+    """Render only exact native errors carrying literal safe arguments.
+
+    Returns:
+        The admitted diagnostic or the exception type name.
+
+    """
     if type(error) in trusted:
         arguments = error.args
         if len(arguments) == 1 and type(arguments[0]) is str:
-            if type(error) is KeyError:
-                return repr(arguments[0])
-            return arguments[0]
-        if (
-            type(error) in (OSError, FileNotFoundError, PermissionError)
-            and len(arguments) == 2
-            and type(arguments[0]) is int
-            and type(arguments[1]) is str
-        ):
             return (
-                f"{type(error).__name__}: [Errno {arguments[0]}] {arguments[1]}"
+                repr(arguments[0]) if type(error) is KeyError else arguments[0]
             )
+        detail = _native_errno_detail(error, arguments)
+        if detail is not None:
+            return detail
     return type(error).__name__
+
+
+def _native_errno_detail(
+    error: Exception, arguments: tuple[object, ...]
+) -> str | None:
+    if type(error) not in _NATIVE_OS_ERRORS:
+        return None
+    if (
+        len(arguments) == _OS_ERROR_ARG_COUNT
+        and type(arguments[0]) is int
+        and type(arguments[1]) is str
+    ):
+        number, detail = cast("tuple[int, str]", arguments)
+        return f"{type(error).__name__}: [Errno {number}] {detail}"
+    return None
 
 
 def _source(root: Path, relative: str) -> tuple[str, str]:
@@ -323,6 +340,16 @@ def _csv_rows(
     registered_fields: frozenset[str],
     expected_rows: int,
 ) -> list[dict[str, str]]:
+    _preflight_historical_csv(text, registered_fields)
+    fields, records = _parse_historical_csv(text, expected_rows)
+    _csv_shape(fields, records, registered_fields=registered_fields)
+    _require_source_csv_rows(text, fields, records, expected_rows=expected_rows)
+    return records
+
+
+def _preflight_historical_csv(
+    text: str, registered_fields: frozenset[str]
+) -> None:
     _admit_csv_text(text)
     if _SOURCE_NUL in text:
         _fail("historical raw CSV cannot contain NUL")
@@ -331,6 +358,12 @@ def _csv_rows(
     # Run the original bounded scanner before allocating DictReader rows.
     if not _SOURCE_CSV_COLUMN_PREFLIGHT(text, len(registered_fields)):
         _fail("historical raw CSV columns exceed registered count")
+    _require_public_column_preflight(text, registered_fields)
+
+
+def _require_public_column_preflight(
+    text: str, registered_fields: frozenset[str]
+) -> None:
     try:
         column_receipt = csv_admission.within_column_limit(
             text, len(registered_fields)
@@ -343,16 +376,13 @@ def _csv_rows(
         _fail("historical raw CSV column preflight returned nonnative verdict")
     if not column_receipt:
         _fail("historical raw CSV columns exceed registered count")
+
+
+def _parse_historical_csv(
+    text: str, expected_rows: int
+) -> tuple[list[str], list[dict[str, str]]]:
     try:
-        reader = csv.DictReader(StringIO(text, newline=""), strict=True)
-        fields = reader.fieldnames
-        if fields is None:
-            fields = []
-        if type(fields) is not list or any(
-            type(field) is not str for field in fields
-        ):
-            _fail("historical raw CSV parser returned non-native CSV header")
-        records = _bounded_csv_rows(reader, expected_rows)
+        return _read_historical_csv(text, expected_rows)
     except _SOURCE_HISTORICAL_EVIDENCE_ERROR:
         raise
     except csv.Error as error:
@@ -364,9 +394,21 @@ def _csv_rows(
         # The exception class is safe to report; its formatter is not.
         message = f"malformed historical raw CSV parser: {type(error).__name__}"
         raise _SOURCE_HISTORICAL_EVIDENCE_ERROR(message) from error
-    _csv_shape(fields, records, registered_fields=registered_fields)
-    _require_source_csv_rows(text, fields, records, expected_rows=expected_rows)
-    return records
+
+
+def _read_historical_csv(
+    text: str, expected_rows: int
+) -> tuple[list[str], list[dict[str, str]]]:
+    reader = csv.DictReader(StringIO(text, newline=""), strict=True)
+    fields = reader.fieldnames
+    if fields is None:
+        fields = []
+    if type(fields) is not list or any(
+        type(field) is not str for field in fields
+    ):
+        _fail("historical raw CSV parser returned non-native CSV header")
+    records = _bounded_csv_rows(reader, expected_rows)
+    return fields, records
 
 
 def _require_source_csv_rows(
@@ -382,30 +424,7 @@ def _require_source_csv_rows(
     only the original CSV source text may determine admitted rows and columns.
     """
     try:
-        reader = _SOURCE_CSV_READER(
-            _SOURCE_STRING_IO(text, newline=""),
-            delimiter=",",
-            quotechar='"',
-            strict=True,
-        )
-        source_fields = next(reader, None)
-        if type(source_fields) is not list or any(
-            type(field) is not str for field in source_fields
-        ):
-            _fail("historical source CSV header is not native")
-        source_rows: list[dict[str, str]] = []
-        for values in reader:
-            if type(values) is not list or any(
-                type(value) is not str for value in values
-            ):
-                _fail("historical source CSV row is not native")
-            if not values:
-                continue  # DictReader ignores completely empty physical lines.
-            if len(source_rows) >= expected_rows:
-                _fail("historical source CSV exceeds registered trial count")
-            if len(values) != len(source_fields):
-                _fail("historical source CSV has incomplete or excess columns")
-            source_rows.append(dict(zip(source_fields, values, strict=True)))
+        source_fields, source_rows = _read_source_csv(text, expected_rows)
     except _SOURCE_HISTORICAL_EVIDENCE_ERROR:
         raise
     except Exception as error:
@@ -413,6 +432,48 @@ def _require_source_csv_rows(
         raise _SOURCE_HISTORICAL_EVIDENCE_ERROR(message) from error
     if fields != source_fields or records != source_rows:
         _fail("historical raw CSV parser receipt differs from source")
+
+
+def _read_source_csv(
+    text: str, expected_rows: int
+) -> tuple[list[str], list[dict[str, str]]]:
+    reader = _SOURCE_CSV_READER(
+        _SOURCE_STRING_IO(text, newline=""),
+        delimiter=",",
+        quotechar='"',
+        strict=True,
+    )
+    source_fields = next(reader, None)
+    if type(source_fields) is not list or any(
+        type(field) is not str for field in source_fields
+    ):
+        _fail("historical source CSV header is not native")
+    return source_fields, _source_csv_records(
+        reader, source_fields, expected_rows
+    )
+
+
+def _source_csv_records(
+    reader: Iterator[list[str]], source_fields: list[str], expected_rows: int
+) -> list[dict[str, str]]:
+    source_rows: list[dict[str, str]] = []
+    for values in reader:
+        _require_native_source_values(values)
+        if not values:
+            continue  # DictReader ignores completely empty physical lines.
+        if len(source_rows) >= expected_rows:
+            _fail("historical source CSV exceeds registered trial count")
+        if len(values) != len(source_fields):
+            _fail("historical source CSV has incomplete or excess columns")
+        source_rows.append(dict(zip(source_fields, values, strict=True)))
+    return source_rows
+
+
+def _require_native_source_values(values: list[str]) -> None:
+    if type(values) is not list or any(
+        type(value) is not str for value in values
+    ):
+        _fail("historical source CSV row is not native")
 
 
 def _extension(
@@ -658,38 +719,52 @@ class _StudySources:
     source_commit: str
 
 
-def _same_native_toml(actual: object, expected: object) -> bool:
-    """Compare entire parsed TOML trees without foreign equality callbacks."""
-    kind = type(expected)
-    if type(actual) is not kind:
+def _same_toml_mapping(actual: object, expected: object) -> bool:
+    left = cast("dict[object, object]", actual)
+    right = cast("dict[object, object]", expected)
+    if len(left) != len(right) or any(type(key) is not str for key in left):
         return False
-    if kind is dict:
-        left = cast("dict[object, object]", actual)
-        right = cast("dict[object, object]", expected)
-        if len(left) != len(right) or any(type(key) is not str for key in left):
-            return False
-        return all(
-            type(key) is str
-            and key in left
-            and _same_native_toml(left[key], value)
-            for key, value in right.items()
-        )
+    return all(
+        type(key) is str and key in left and _same_native_toml(left[key], value)
+        for key, value in right.items()
+    )
+
+
+def _same_toml_value(actual: object, expected: object) -> bool:
+    kind = type(expected)
     if kind is list:
         left = cast("list[object]", actual)
         right = cast("list[object]", expected)
         return len(left) == len(right) and all(
-            _same_native_toml(a, b) for a, b in zip(left, right, strict=True)
+            map(_same_native_toml, left, right, strict=True)
         )
     if kind is float and isnan(cast("float", expected)):
         return isnan(cast("float", actual))
-    return (
-        kind in (str, int, float, bool, date, datetime, time)
-        and actual == expected
-    )
+    return kind in _NATIVE_TOML_SCALARS and actual == expected
+
+
+def _same_native_toml(actual: object, expected: object) -> bool:
+    """Compare entire parsed TOML trees without foreign equality callbacks.
+
+    Returns:
+        Whether the source and admitted native values agree.
+
+    """
+    kind = type(expected)
+    if type(actual) is not kind:
+        return False
+    if kind is dict:
+        return _same_toml_mapping(actual, expected)
+    return _same_toml_value(actual, expected)
 
 
 def _require_source_toml(document: object, text: str) -> dict[str, Any]:
-    """Corroborate TOML and return the independently decoded source tree."""
+    """Corroborate TOML against the original decoder.
+
+    Returns:
+        The independently decoded source tree.
+
+    """
     try:
         source = _SOURCE_TOML_LOADS(text)
         matches = _same_native_toml(document, source)
@@ -704,7 +779,12 @@ def _require_source_toml(document: object, text: str) -> dict[str, Any]:
 
 
 def _admit_benchmark_data(text: str) -> dict[str, Any]:
-    """Admit only native benchmark maps after independent protocol parsing."""
+    """Admit only native benchmark maps after independent protocol parsing.
+
+    Returns:
+        The source-corroborated benchmark document.
+
+    """
     document = tomllib.loads(text)
     if type(document) is not dict or any(
         type(key) is not str for key in document
@@ -875,8 +955,7 @@ def _admitted_report_json(document: dict[str, Any]) -> str:
     Returns:
         Exact, source-correlated JSON text.
 
-    Raises:
-        HistoricalEvidenceError: The encoder or writer cannot be corroborated.
+    Encoder or writer disagreement raises HistoricalEvidenceError.
 
     """
     # The same late-bound class methods and global iterator factories serve
@@ -944,16 +1023,13 @@ def build_report(root: Path, relative: str) -> dict[str, Any]:
     Returns:
         Arena report with source fingerprints and reported verifier caveats.
 
+    Source disagreement raises HistoricalEvidenceError.
+
     Raises:
-        HistoricalEvidenceError: An imported source disagrees with its plan.
+        OSError: A source file could not be read.
 
     """
-    if type(root) is not type(Path()):
-        _fail("historical paired root requires an exact native Path")
-    if type(relative) is not str:
-        _fail("historical paired source requires an exact string")
-    if not relative.startswith("benchmarks/research/evidence/"):
-        _fail("historical paired source must be under research evidence")
+    _admit_report_request(root, relative)
     try:
         return _build_report(root, relative)
     except OSError:
@@ -978,6 +1054,15 @@ def build_report(root: Path, relative: str) -> dict[str, Any]:
         diagnostic = _native_error_detail(error, *native_parser_errors)
         message = f"historical paired source inconsistent: {diagnostic}"
         raise _SOURCE_HISTORICAL_EVIDENCE_ERROR(message) from error
+
+
+def _admit_report_request(root: Path, relative: str) -> None:
+    if type(root) is not type(Path()):
+        _fail("historical paired root requires an exact native Path")
+    if type(relative) is not str:
+        _fail("historical paired source requires an exact string")
+    if not relative.startswith("benchmarks/research/evidence/"):
+        _fail("historical paired source must be under research evidence")
 
 
 def main() -> int:
