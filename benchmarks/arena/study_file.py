@@ -36,10 +36,11 @@ from __future__ import annotations
 
 import io
 import os
+from pathlib import Path
 import stat
 import sys
-from pathlib import Path
-from typing import TYPE_CHECKING, Never
+from typing import Never
+from typing import TYPE_CHECKING
 
 MAX_STUDY_BYTES = 16 * 1024 * 1024
 # Public reporting aliases cannot widen the original source-file read cap.

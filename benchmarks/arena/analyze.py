@@ -35,24 +35,23 @@
 from __future__ import annotations
 
 import argparse
-import json
-import ntpath
-import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from fractions import Fraction
+import json
 from math import comb
+import ntpath
 from pathlib import Path
-from typing import Any, Never
+import sys
+from typing import Any
+from typing import Never
 
-from benchmarks.arena import (
-    median_intervals,
-    multiplicity,
-    paired_exact_tests,
-    report_output,
-    study_file,
-    success_intervals,
-)
+from benchmarks.arena import median_intervals
+from benchmarks.arena import multiplicity
+from benchmarks.arena import paired_exact_tests
+from benchmarks.arena import report_output
+from benchmarks.arena import study_file
+from benchmarks.arena import success_intervals
 
 # Holm admission must not share rebindable ranking/arithmetic helpers with
 # the correction producer: both could otherwise agree on forged p-values.

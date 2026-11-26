@@ -36,25 +36,34 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
-import json
-import string
-import sys
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date
+from datetime import datetime
+from datetime import time
+import hashlib
 from hashlib import sha256
 from io import StringIO
+import json
 from math import isnan
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Never, cast
-
+import string
+import sys
 import tomllib
+from typing import Any
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator
+    from collections.abc import Sequence
 
-from benchmarks.arena import analyze, csv_admission, evidence, report_output
-from scripts.validate import benchmark_protocol, experiment_manifest
+from benchmarks.arena import analyze
+from benchmarks.arena import csv_admission
+from benchmarks.arena import evidence
+from benchmarks.arena import report_output
+from scripts.validate import benchmark_protocol
+from scripts.validate import experiment_manifest
 
 # Keep import-bound source providers across public alias changes.
 _NATIVE_SHA256 = sha256

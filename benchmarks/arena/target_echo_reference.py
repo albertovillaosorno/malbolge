@@ -36,31 +36,32 @@ from __future__ import annotations
 
 import argparse
 import csv
+from dataclasses import dataclass
+from dataclasses import replace
 import hashlib
+from hashlib import sha256
+from io import StringIO
 import json
 import os
+from pathlib import Path
 import platform
 import shutil
 import stat
+from struct import calcsize
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
 import tempfile
-from dataclasses import dataclass, replace
-from hashlib import sha256
-from io import StringIO
-from pathlib import Path
-from struct import calcsize
 from time import perf_counter_ns
-from typing import Any, Never
+from typing import Any
+from typing import Never
 
-from benchmarks.arena import (
-    analyze,
-    evidence,
-    raw_samples,
-    report_output,
-    target_process,
-)
-from scripts.validate import experiment_manifest, target_profile
+from benchmarks.arena import analyze
+from benchmarks.arena import evidence
+from benchmarks.arena import raw_samples
+from benchmarks.arena import report_output
+from benchmarks.arena import target_process
+from scripts.validate import experiment_manifest
+from scripts.validate import target_profile
 
 # Keep the native hash constructor independent of both public entrypoints.
 _NATIVE_SHA256 = sha256
@@ -859,9 +860,7 @@ def _timed_source_verifier(path: Path, pairs: int, algorithm: str) -> int:
         Observed wall nanoseconds spent opening and checking one source.
 
     """
-    from benchmarks.arena import (
-        target_echo_audit,
-    )
+    from benchmarks.arena import target_echo_audit
 
     started = perf_counter_ns()
     source = _read_source_bytes(
@@ -889,9 +888,7 @@ def _timed_replay_verifier(
         TargetProcessError: The measured verifier child omitted an RSS sample.
 
     """
-    from benchmarks.arena import (
-        target_echo_audit,
-    )
+    from benchmarks.arena import target_echo_audit
 
     started = perf_counter_ns()
     peak = target_echo_audit.check_forward_vm_replay(
@@ -922,9 +919,7 @@ def _optional_verifier_cost(
 ) -> tuple[tuple[str, int | None, int | None], int | None]:
     if attempt[0] != analyze.VERIFIED or not context.measure_verifier:
         return attempt, None
-    from benchmarks.arena import (
-        target_echo_audit,
-    )
+    from benchmarks.arena import target_echo_audit
 
     # The auditor retains the original exception types after its public API
     # aliases are rebound; only those source-native failures define outcomes.
@@ -1593,9 +1588,7 @@ def _audit_retained_study(path: Path) -> dict[str, Any]:
 
     """
     # The read-only auditor owns inverse decoding, not the emitting backend.
-    from benchmarks.arena import (
-        target_echo_audit,
-    )
+    from benchmarks.arena import target_echo_audit
 
     # Require the auditor's original error class even after public alias drift.
     relative = path.relative_to(_ROOT).as_posix()

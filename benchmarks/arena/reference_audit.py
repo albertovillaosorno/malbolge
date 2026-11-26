@@ -35,27 +35,27 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import hashlib
+from hashlib import sha256
+from itertools import starmap
 import json
 import math
 import os
+from pathlib import Path
 import shutil
 import stat
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
-from dataclasses import dataclass
-from hashlib import sha256
-from itertools import starmap
-from pathlib import Path
-from typing import Any, Never, cast
+from typing import Any
+from typing import Never
+from typing import cast
 
-from benchmarks.arena import (
-    analyze,
-    evidence,
-    host_c_oracle,
-    reference_study,
-    report_output,
-)
+from benchmarks.arena import analyze
+from benchmarks.arena import evidence
+from benchmarks.arena import host_c_oracle
+from benchmarks.arena import reference_study
+from benchmarks.arena import report_output
 from benchmarks.challenges import generate
 from scripts.validate import experiment_manifest
 

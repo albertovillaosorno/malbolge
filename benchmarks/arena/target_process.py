@@ -34,18 +34,20 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from dataclasses import dataclass
 import os
+from pathlib import Path
 import selectors
 import shutil
+from stat import S_ISDIR
+from stat import S_ISREG
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
 import tempfile
-from contextlib import contextmanager
-from dataclasses import dataclass
-from pathlib import Path
-from stat import S_ISDIR, S_ISREG
 from time import monotonic
-from typing import TYPE_CHECKING, Never
+from typing import Never
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

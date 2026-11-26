@@ -34,21 +34,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 import hashlib
+from hashlib import sha256
 import os
+from pathlib import Path
 import shutil
 import stat
+from struct import calcsize
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass
-from hashlib import sha256
-from pathlib import Path
-from struct import calcsize
-from typing import Any, Never
+from typing import Any
+from typing import Never
 
 from benchmarks.challenges import generate
 

@@ -34,17 +34,21 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import csv
 import hashlib
-from collections import Counter
 from hashlib import sha256
 from io import StringIO
-from typing import TYPE_CHECKING, Any, Final, Never
+from typing import Any
+from typing import Final
+from typing import Never
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-from benchmarks.arena import analyze, csv_admission
+from benchmarks.arena import analyze
+from benchmarks.arena import csv_admission
 
 # Retain the native source-digest provider across public alias substitutions.
 _NATIVE_SHA256 = sha256
