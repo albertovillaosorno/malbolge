@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 from datetime import datetime
@@ -53,16 +54,18 @@ from typing import Never
 from typing import TextIO
 from typing import cast
 
-# The standard-library decoder selected at import is part of source admission.
-_NATIVE_TOML_LOADS = tomllib.loads
-
 from scripts.repository_root import repository_root
 from scripts.validate import experiment_manifest
 
+# The standard-library decoder selected at import is part of source admission.
+_NATIVE_TOML_LOADS = tomllib.loads
 ROOT = repository_root(Path(__file__))
 EXAMPLES_ROOT = ROOT / "benchmarks" / "research" / "protocol" / "examples"
 SCHEMA_VERSION = 1
 PARENT_SEGMENT = ".."
+NUL = "\x00"
+BACKSLASH = "\\"
+NATIVE_TOML_SCALARS = (bool, int, float, str, date, time, datetime)
 MIN_REPETITIONS = 3
 MAX_PROTOCOL_BYTES = 1_048_576
 FILE_READ_CHUNK_BYTES = 65_536
@@ -154,6 +157,15 @@ def _fail(message: str) -> Never:
     raise BenchmarkProtocolError(message)
 
 
+NATIVE_HOST_ERRORS = (
+    BenchmarkProtocolError,
+    OSError,
+    ValueError,
+    TypeError,
+    RuntimeError,
+)
+
+
 def _host_error_detail(error: Exception) -> str:
     """Describe native host errors without invoking foreign formatters.
 
@@ -161,13 +173,7 @@ def _host_error_detail(error: Exception) -> str:
         A trusted built-in diagnostic or the foreign exception type name.
 
     """
-    if type(error) in (
-        BenchmarkProtocolError,
-        OSError,
-        ValueError,
-        TypeError,
-        RuntimeError,
-    ):
+    if type(error) in NATIVE_HOST_ERRORS:
         return str(error)
     return type(error).__name__
 
@@ -253,11 +259,20 @@ def _enum(value: str, allowed: frozenset[str], context: str) -> str:
 
 
 def _relative_path(value: str, context: str) -> str:
-    if "\x00" in value:
+    if NUL in value:
         _fail(f"{context} must not contain NUL")
     path = Path(value)
     if not path.parts:
         _fail(f"{context} must name a path below repository root")
+    _require_relative_path(path, value, context)
+    if BACKSLASH in value:
+        _fail(f"{context} must use forward slashes")
+    if ntpath.isreserved(value):
+        _fail(f"{context} contains a Windows-reserved path component")
+    return path.as_posix()
+
+
+def _require_relative_path(path: Path, value: str, context: str) -> None:
     windows_path = PureWindowsPath(value)
     native_relative = (
         not path.is_absolute() and PARENT_SEGMENT not in path.parts
@@ -269,11 +284,6 @@ def _relative_path(value: str, context: str) -> str:
     )
     if not native_relative or not windows_relative:
         _fail(f"{context} must be repository-relative: {value}")
-    if "\\" in value:
-        _fail(f"{context} must use forward slashes")
-    if ntpath.isreserved(value):
-        _fail(f"{context} contains a Windows-reserved path component")
-    return path.as_posix()
 
 
 def _admit_source_text(text: str, *, byte_limit: int) -> None:
@@ -296,39 +306,59 @@ def _admit_source_text(text: str, *, byte_limit: int) -> None:
         _fail("TOML source exceeds byte limit")
 
 
+def _same_native_mapping(
+    actual: dict[object, object], expected: dict[object, object]
+) -> bool:
+    if len(actual) != len(expected):
+        return False
+    # Verify all keys before lookup to avoid foreign equality hooks.
+    if any(type(key) is not str for key in actual):
+        return False
+    return all(
+        type(key) is str
+        and key in actual
+        and _same_native_toml(actual[key], item)
+        for key, item in expected.items()
+    )
+
+
+def _same_native_list(actual: list[object], expected: list[object]) -> bool:
+    return len(actual) == len(expected) and all(
+        map(_same_native_toml, actual, expected, strict=True)
+    )
+
+
+def _same_native_scalar(actual: object, expected: object) -> bool:
+    kind = type(expected)
+    if kind is float and isnan(cast("float", expected)):
+        return isnan(cast("float", actual))
+    return kind in NATIVE_TOML_SCALARS and actual == expected
+
+
 def _same_native_toml(actual: object, expected: object) -> bool:
-    """Compare complete TOML records without evaluating foreign equality hooks."""
+    """Compare complete TOML records without foreign equality hooks.
+
+    Returns:
+        Whether the native values have identical admitted content.
+
+    """
     kind = type(expected)
     if type(actual) is not kind:
         return False
     if kind is dict:
-        native_actual = cast("dict[object, object]", actual)
-        native_expected = cast("dict[object, object]", expected)
-        if len(native_actual) != len(native_expected):
-            return False
-        # Check every key before membership: a colliding foreign key could
-        # otherwise execute arbitrary equality code inside dict lookup.
-        if any(type(key) is not str for key in native_actual):
-            return False
-        return all(
-            type(key) is str
-            and key in native_actual
-            and _same_native_toml(native_actual[key], item)
-            for key, item in native_expected.items()
+        return _same_native_mapping(
+            cast("dict[object, object]", actual),
+            cast("dict[object, object]", expected),
         )
-    if kind is list:
-        native_actual = cast("list[object]", actual)
-        native_expected = cast("list[object]", expected)
-        return len(native_actual) == len(native_expected) and all(
-            _same_native_toml(left, right)
-            for left, right in zip(native_actual, native_expected, strict=True)
+    return _same_native_nonmapping(actual, expected)
+
+
+def _same_native_nonmapping(actual: object, expected: object) -> bool:
+    if type(expected) is list:
+        return _same_native_list(
+            cast("list[object]", actual), cast("list[object]", expected)
         )
-    if kind is float and isnan(cast("float", expected)):
-        return isnan(cast("float", actual))
-    return (
-        kind in (bool, int, float, str, date, time, datetime)
-        and actual == expected
-    )
+    return _same_native_scalar(actual, expected)
 
 
 def _parse_document(text: str) -> dict[str, object]:
@@ -349,32 +379,35 @@ def _parse_document(text: str) -> dict[str, object]:
     except (TypeError, RuntimeError) as error:
         message = "invalid TOML host parser failure"
         raise BenchmarkProtocolError(message) from error
+    document = _admit_protocol_document(parsed)
+    if decoder is not _NATIVE_TOML_LOADS:
+        return _verify_decoder_document(document, text)
+    return document
+
+
+def _admit_protocol_document(parsed: object) -> dict[str, object]:
     document = _mapping(parsed, "benchmark")
     version = document.get("schema_version")
     if type(version) is not int or version != SCHEMA_VERSION:
         _fail(f"unsupported benchmark protocol schema: {version}")
     for table_name in REQUIRED_TABLES:
         _ = _table(document, table_name)
-    # If the public decoder has been substituted, independently reparse the
-    # original source and compare all admitted values using only native types.
-    # Equivalent providers remain usable; altered receipts cannot mint evidence.
-    if decoder is not _NATIVE_TOML_LOADS:
-        try:
-            source = cast("object", _NATIVE_TOML_LOADS(text))
-            equivalent = _same_native_toml(document, source)
-        except (ValueError, TypeError, RecursionError) as error:
-            message = (
-                "benchmark protocol TOML decoder provider differs from source"
-            )
-            raise BenchmarkProtocolError(message) from error
-        if not equivalent:
-            _fail(
-                "benchmark protocol TOML decoder provider differs from source"
-            )
-        # Substituted providers may retain mutable references to their results.
-        # Keep only the independently parsed source-owned mapping.
-        document = _mapping(source, "benchmark")
     return document
+
+
+def _verify_decoder_document(
+    document: dict[str, object], text: str
+) -> dict[str, object]:
+    # Reparse independently and retain only the source-owned mapping.
+    try:
+        source = cast("object", _NATIVE_TOML_LOADS(text))
+        equivalent = _same_native_toml(document, source)
+    except (ValueError, TypeError, RecursionError) as error:
+        message = "benchmark protocol TOML decoder provider differs from source"
+        raise BenchmarkProtocolError(message) from error
+    if not equivalent:
+        _fail("benchmark protocol TOML decoder provider differs from source")
+    return _mapping(source, "benchmark")
 
 
 def _study(document: dict[str, object]) -> _Study:
@@ -619,7 +652,12 @@ def _matching_regular_status(
 
 
 def _check_physical_parents(path: Path, context: str) -> None:
-    """Reject redirected or non-directory source ancestors."""
+    """Reject redirected or non-directory source ancestors.
+
+    Raises:
+        BenchmarkProtocolError: An ancestor status could not be admitted.
+
+    """
     for parent in path.parents:
         try:
             status = _native_stat(parent.lstat(), f"{context} parent status")
@@ -652,16 +690,7 @@ def _read_verified_bytes(
     """
     if not _matching_regular_status(admitted, os.fstat(descriptor)):
         _fail(f"{context} changed after file admission")
-    remaining = admitted.st_size
-    parts: list[bytes] = []
-    while remaining:
-        chunk = os.read(descriptor, min(FILE_READ_CHUNK_BYTES, remaining))
-        if type(chunk) is not bytes:
-            _fail(f"{context} requires native read bytes")
-        if not chunk or len(chunk) > remaining:
-            _fail(f"{context} changed during file read")
-        parts.append(chunk)
-        remaining -= len(chunk)
+    parts = _read_complete_chunks(descriptor, admitted.st_size, context)
     if (
         not _matching_regular_status(admitted, os.fstat(descriptor))
         or not _matching_regular_status(admitted, path.lstat())
@@ -672,11 +701,30 @@ def _read_verified_bytes(
     return b"".join(parts)
 
 
+def _read_complete_chunks(
+    descriptor: int, size: int, context: str
+) -> list[bytes]:
+    remaining = size
+    parts: list[bytes] = []
+    while remaining:
+        chunk = os.read(descriptor, min(FILE_READ_CHUNK_BYTES, remaining))
+        if type(chunk) is not bytes:
+            _fail(f"{context} requires native read bytes")
+        if not chunk or len(chunk) > remaining:
+            _fail(f"{context} changed during file read")
+        parts.append(chunk)
+        remaining -= len(chunk)
+    return parts
+
+
 def _read_utf8(path: Path, context: str, admitted: os.stat_result) -> str:
     """Read one bounded regular input without redirected path components.
 
     Returns:
         Exact unchanged UTF-8 source text.
+
+    Raises:
+        BenchmarkProtocolError: The admitted source cannot be read.
 
     """
     _check_physical_parents(path, context)
@@ -690,51 +738,9 @@ def _read_utf8(path: Path, context: str, admitted: os.stat_result) -> str:
         | getattr(os, "O_NONBLOCK", 0)
     )
     try:
-        descriptor = os.open(path, flags)
-        if (
-            type(descriptor) is not int
-            or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR
-        ):
-            _fail(f"{context} open requires native descriptor")
-        try:
-            stream = os.fdopen(descriptor, "rb")
-        except BaseException:
-            # The descriptor remains ours if stream construction fails.
-            try:
-                os.close(descriptor)
-            except OSError:
-                pass
-            raise
-        # A foreign context manager can claim the opened descriptor while
-        # executing its own hooks. Accept only the native reader and raw file
-        # object backed by the descriptor that this function owns.
-        if type(stream) is not io.BufferedReader:
-            try:
-                os.close(descriptor)
-            except OSError:
-                pass
-            _fail(f"{context} requires native stream receipt")
-        raw_stream = stream.raw
-        if (
-            type(raw_stream) is not io.FileIO
-            or type(raw_stream.name) is not int
-            or raw_stream.name != descriptor
-            or raw_stream.fileno() != descriptor
-            or stream.fileno() != descriptor
-        ):
-            try:
-                os.close(descriptor)
-            except OSError:
-                pass
-            _fail(f"{context} requires native stream receipt")
-        with stream:
-            opened = stream.fileno()
-            if type(opened) is not int or opened != descriptor:
-                _fail(f"{context} stream descriptor does not match opened file")
-            raw = _read_verified_bytes(opened, path, context, admitted=admitted)
-            after = stream.fileno()
-            if type(after) is not int or after != descriptor:
-                _fail(f"{context} stream descriptor changed after read")
+        raw = _read_opened_protocol(
+            path, context, admitted=admitted, flags=flags
+        )
     except BenchmarkProtocolError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -742,6 +748,10 @@ def _read_utf8(path: Path, context: str, admitted: os.stat_result) -> str:
         raise BenchmarkProtocolError(
             f"{context} read failed: {detail}"
         ) from error
+    return _decode_protocol_utf8(raw, context)
+
+
+def _decode_protocol_utf8(raw: bytes, context: str) -> str:
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError as error:
@@ -755,6 +765,59 @@ def _read_utf8(path: Path, context: str, admitted: os.stat_result) -> str:
         ) from error
 
 
+def _open_protocol_stream(descriptor: int, context: str) -> io.BufferedReader:
+    try:
+        stream = os.fdopen(descriptor, "rb")
+    except BaseException:
+        # The descriptor remains ours if stream construction fails.
+        with suppress(OSError):
+            os.close(descriptor)
+        raise
+    if type(stream) is not io.BufferedReader:
+        _reject_protocol_stream(descriptor, context)
+    if not _protocol_stream_owns_descriptor(stream, descriptor):
+        _reject_protocol_stream(descriptor, context)
+    return stream
+
+
+def _reject_protocol_stream(descriptor: int, context: str) -> Never:
+    with suppress(OSError):
+        os.close(descriptor)
+    _fail(f"{context} requires native stream receipt")
+
+
+def _protocol_stream_owns_descriptor(
+    stream: io.BufferedReader, descriptor: int
+) -> bool:
+    raw = stream.raw
+    if type(raw) is not io.FileIO:
+        return False
+    if type(raw.name) is not int or raw.name != descriptor:
+        return False
+    return raw.fileno() == descriptor and stream.fileno() == descriptor
+
+
+def _read_opened_protocol(
+    path: Path, context: str, *, admitted: os.stat_result, flags: int
+) -> bytes:
+    descriptor = os.open(path, flags)
+    if (
+        type(descriptor) is not int
+        or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR
+    ):
+        _fail(f"{context} open requires native descriptor")
+    stream = _open_protocol_stream(descriptor, context)
+    with stream:
+        opened = stream.fileno()
+        if type(opened) is not int or opened != descriptor:
+            _fail(f"{context} stream descriptor does not match opened file")
+        raw = _read_verified_bytes(opened, path, context, admitted=admitted)
+        after = stream.fileno()
+        if type(after) is not int or after != descriptor:
+            _fail(f"{context} stream descriptor changed after read")
+    return raw
+
+
 def _regular_file_status(path: Path, context: str) -> os.stat_result | None:
     _check_physical_parents(path, context)
     try:
@@ -766,6 +829,15 @@ def _regular_file_status(path: Path, context: str) -> os.stat_result | None:
         raise BenchmarkProtocolError(
             f"{context} status failed: {detail}"
         ) from error
+    status = _require_unredirected_status(path, status, context)
+    if not S_ISREG(status.st_mode):
+        return None
+    return status
+
+
+def _require_unredirected_status(
+    path: Path, status: os.stat_result, context: str
+) -> os.stat_result:
     status = _native_stat(status, f"{context} status")
     try:
         redirected = S_ISLNK(status.st_mode) or _native_junction_status(
@@ -778,8 +850,6 @@ def _regular_file_status(path: Path, context: str) -> os.stat_result | None:
         ) from error
     if redirected:
         _fail(f"{context} must not redirect")
-    if not S_ISREG(status.st_mode):
-        return None
     return status
 
 
@@ -839,24 +909,32 @@ def validate_repository_examples() -> tuple[BenchmarkProtocolRecord, ...]:
         Protocol examples in stable path order.
 
     """
+    example_paths = _discover_example_paths()
+    examples = tuple(validate_example(path) for path in example_paths)
+    if not examples:
+        _fail("repository contains no benchmark protocol examples")
+    return examples
+
+
+def _require_example_path(path: Path) -> None:
+    if type(path) is not type(Path()):
+        _fail("benchmark example discovery requires native paths")
+    if path.parent != EXAMPLES_ROOT:
+        _fail("benchmark example discovery escaped its root")
+
+
+def _discover_example_paths() -> tuple[Path, ...]:
     candidate_paths: list[Path] = []
     names: set[str] = set()
     for path in EXAMPLES_ROOT.iterdir():
-        if type(path) is not type(Path()):
-            _fail("benchmark example discovery requires native paths")
-        if path.parent != EXAMPLES_ROOT:
-            _fail("benchmark example discovery escaped its root")
+        _require_example_path(path)
         if not path.name.endswith(".benchmark.toml"):
             continue
         if path.name in names:
             _fail("benchmark example discovery contains duplicate entries")
         names.add(path.name)
         candidate_paths.append(path)
-    example_paths = tuple(sorted(candidate_paths))
-    examples = tuple(validate_example(path) for path in example_paths)
-    if not examples:
-        _fail("repository contains no benchmark protocol examples")
-    return examples
+    return tuple(sorted(candidate_paths))
 
 
 def _write_cli_record(stream: TextIO, message: str) -> bool:
