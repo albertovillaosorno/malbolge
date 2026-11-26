@@ -32,8 +32,16 @@
 //! Closed dynamic-byte input provenance from normalized source C to typed IR.
 
 #[cfg(test)]
+#[path = "../../../../tests/compiler/comma_value_flow.rs"]
+mod comma_value_flow_tests;
+
+#[cfg(test)]
 #[path = "../../../../tests/compiler/discarded_getchar.rs"]
 mod discarded_getchar_tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/compiler/guarded_byte_fixture.rs"]
+mod guarded_byte_fixture;
 
 #[cfg(test)]
 #[path = "../../../../tests/compiler/guarded_byte_output.rs"]
@@ -68,6 +76,10 @@ mod switch_guarded_byte_output_tests;
 mod unsigned_input_loop_tests;
 
 #[cfg(test)]
+#[path = "../../../../tests/compiler/predicate_fixture.rs"]
+mod predicate_fixture;
+
+#[cfg(test)]
 #[path = "../../../../tests/compiler/lazy_byte_predicate.rs"]
 mod lazy_byte_predicate_tests;
 
@@ -76,6 +88,8 @@ mod lazy_byte_predicate_tests;
 mod induction_lazy_predicate_tests;
 
 use std::collections::{HashMap, HashSet};
+use std::iter::{once, successors};
+use std::mem::take;
 
 use super::typed::{
     BasicBlock, BasicBlockSpec, FrontendArtifact, FrontendArtifactSpec,
@@ -85,7 +99,8 @@ use super::typed::{
 };
 use super::{
     Artifact, FrontendGuestMode, FrontendJsonError, Node, canonical_bytes,
-    canonical_module, lower_frontend_artifact, source_digest, span, typed_span,
+    canonical_module, lower_frontend_artifact, source_digest,
+    source_integer_token_value, span, typed_span,
 };
 
 const MAX_ECHO_CALLS: usize = 128;
@@ -109,21 +124,314 @@ struct LocalDeclaration<'node> {
     variable_reference: String,
 }
 
-// A comma operand selects the latest live input or consumes a fresh one.
-// Source extent differs from the input when a local value is read without I/O.
-struct CommaEffect<'node> {
-    input: &'node Node,
-    extent: &'node Node,
-    // Outer-to-inner preorder, emitted in inner-to-outer C evaluation order.
-    outputs: Vec<&'node Node>,
-    // Only source-proven local reads may reuse the resident guest SSA byte.
-    reads_local: bool,
-    // A fresh input assigned inside a comma keeps this C local resident.
-    assigns_local: bool,
+// Fresh input and resident reuse have different guest effects. A resident
+// use must never carry a spurious read site, even for a local assignment.
+enum CommaValue<'node> {
+    Read(&'node Node),
+    ReadAndRebind(&'node Node),
+    Resident,
+    ResidentAndRebind,
 }
 
-type OutputCallProof<'node> = (usize, Vec<&'node Node>);
-type PureTernaryArmProof = (usize, String, String);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StaticLoopExit {
+    Break,
+    Continue,
+    Return,
+}
+
+// The source extent is distinct from the input when an operand reuses a
+// live guest byte. Outputs are in outer-to-inner Clang preorder.
+struct CommaEffect<'node> {
+    extent: &'node Node,
+    outputs: Vec<&'node Node>,
+    value: CommaValue<'node>,
+}
+
+struct CommaEmission {
+    read_new_input: bool,
+    retains_local: bool,
+    selected: ValueId,
+}
+
+// All coordinates are relative to the same authenticated comma subtree.
+struct CommaOperand<'node, 'scope> {
+    body: &'scope Node,
+    expected_id: u32,
+    last: bool,
+    local: Option<&'scope LocalDeclaration<'node>>,
+    local_is_live: bool,
+    nodes: &'node [Node],
+    parent: u32,
+    previous: u32,
+    source: Option<&'scope [u8]>,
+}
+
+// A constant arm can contain several ordered, independently authenticated
+// byte effects. A successful read invalidates any preceding guest-local alias.
+#[derive(Clone, Copy)]
+struct StaticCounter<'name> {
+    name: &'name str,
+    reference: &'name str,
+    unsigned: bool,
+    value: i32,
+}
+
+#[derive(Clone, Copy)]
+struct StaticInduction<'name> {
+    name: &'name str,
+    // Source-proven enclosing scopes, nearest first, never guest stdin.
+    outer: Option<StaticCounter<'name>>,
+    outermost: Option<StaticCounter<'name>>,
+    reference: &'name str,
+    source: Option<&'name [u8]>,
+    unsigned: bool,
+    value: i32,
+}
+
+#[derive(Clone)]
+struct StaticIfEffect<'node> {
+    // A proven assignment targets this source C local. A call or a scoped
+    // declaration has no outer-scope identity after the enclosing branch.
+    assigned_local: Option<String>,
+    input: Option<&'node Node>,
+    // Return propagates to the function; break/continue stop at the inner
+    // loop.
+    loop_exit: Option<StaticLoopExit>,
+    // Outer-to-inner Clang preorder; reverse to emit successful call returns.
+    outputs: Vec<&'node Node>,
+}
+
+struct StaticEffectEmission<'state, 'node> {
+    equivalent_locals: &'state mut Vec<LocalDeclaration<'node>>,
+    inputs: &'state mut usize,
+    instructions: &'state mut Vec<LocatedInstruction>,
+    latest_local: &'state mut Option<(LocalDeclaration<'node>, ValueId)>,
+    outputs: &'state mut usize,
+    requires_latest: &'state mut bool,
+    terminated: &'state mut bool,
+}
+
+struct StaticIfArm<'node> {
+    begin: u32,
+    begin_column: u32,
+    begin_line: u32,
+    braced: bool,
+    effects: Vec<StaticIfEffect<'node>>,
+    end: u32,
+    end_column: u32,
+    end_line: u32,
+    width: usize,
+}
+
+// Progress belongs to one authenticated compound arm. Source aliases
+// share only the resident byte; a new guest input invalidates old aliases.
+struct StaticArmProgress<'node> {
+    cursor: usize,
+    declared_local: Option<LocalDeclaration<'node>>,
+    effect_end: u32,
+    effects: Vec<StaticIfEffect<'node>>,
+    equivalent_locals: Vec<LocalDeclaration<'node>>,
+    expected_line: u32,
+    local_is_live: bool,
+    outer_aliases_live: bool,
+    previous_includes_terminator: bool,
+    statement_count: usize,
+}
+
+// The induction value is statically proven for a canonical finite C loop.
+// Only the loop body effects are repeated: guest input and output still run
+// at execution time, with no host-side byte computation or replay.
+struct StaticForProof<'node> {
+    effects: Vec<StaticIfEffect<'node>>,
+    end: u32,
+    width: usize,
+}
+
+// Exact Clang preorder, before the optional stride children and body.
+struct StaticForNodes<'node> {
+    bound: &'node Node,
+    condition: &'node Node,
+    declaration: &'node Node,
+    increment: &'node Node,
+    increment_variable: &'node Node,
+    initial: &'node Node,
+    loop_node: &'node Node,
+    read_cast: &'node Node,
+    read_variable: &'node Node,
+    rest: &'node [Node],
+    variable: &'node Node,
+}
+
+struct StaticForCounter<'node> {
+    condition_column: u32,
+    condition_start: u32,
+    counter_type: &'static str,
+    declaration_end: u32,
+    declaration_start: u32,
+    initial_start: u32,
+    name: &'node str,
+    name_width: u32,
+    reference: String,
+    unsigned: bool,
+    variable_end: u32,
+}
+
+struct StaticForComparison {
+    ascending: bool,
+    bound_start: u32,
+    inclusive: bool,
+    inequality: bool,
+    operator_width: u32,
+}
+
+struct StaticForStep<'node> {
+    arm_start: u32,
+    assigned: bool,
+    compound: bool,
+    end: u32,
+    leaf: Option<&'node Node>,
+    length: u32,
+    start: u32,
+}
+
+struct StaticForHeader<'node> {
+    arm_id_offset: u32,
+    arm_nodes: &'node [Node],
+    comparison: StaticForComparison,
+    counter: StaticForCounter<'node>,
+    initial_value: i32,
+    iterations: usize,
+    nodes: StaticForNodes<'node>,
+    step: StaticForStep<'node>,
+    stride: i32,
+}
+
+struct StaticIfProof<'node> {
+    effects: Vec<StaticIfEffect<'node>>,
+    end: u32,
+    selected: bool,
+    width: usize,
+}
+
+struct SwitchCaseHeader<'node> {
+    call_index: usize,
+    label: &'node Node,
+    literal: &'node Node,
+    scope: &'node Node,
+    token: String,
+    value: i32,
+}
+
+struct SwitchArm<'node> {
+    call: &'node Node,
+    jump: &'node Node,
+    label: &'node Node,
+    next_index: usize,
+}
+
+#[derive(Clone, Copy)]
+struct SwitchArmLocation<'node> {
+    call_index: usize,
+    label: &'node Node,
+    scope: &'node Node,
+    switch: &'node Node,
+}
+
+#[derive(Clone, Copy)]
+struct SwitchArmOffsets {
+    call: usize,
+    jump: usize,
+    label: usize,
+}
+
+// The statement root must agree with all four physical/Clang coordinates.
+#[derive(Clone, Copy)]
+struct StatementLocation<'scope> {
+    body: &'scope Node,
+    expected_id: u32,
+    parent: u32,
+    previous: u32,
+}
+
+// Only source-authenticated resident aliases and induction scopes may
+// cross a nested statement boundary.
+#[derive(Clone, Copy)]
+struct StaticBindings<'scope, 'node> {
+    induction: Option<&'scope StaticInduction<'scope>>,
+    local: Option<&'scope LocalDeclaration<'node>>,
+    outer_aliases: &'scope [LocalDeclaration<'node>],
+    source: Option<&'scope [u8]>,
+}
+
+#[derive(Clone, Copy)]
+struct StatementTraversal {
+    allow_new_local: bool,
+    depth: usize,
+    for_depth: usize,
+}
+
+#[derive(Clone, Copy)]
+struct StaticIfSelection<'scope> {
+    active_domain: Option<&'scope [bool; 256]>,
+    traversal: StatementTraversal,
+}
+
+#[derive(Clone, Copy)]
+struct StaticArmSelection<'scope> {
+    active_domain: Option<&'scope [bool; 256]>,
+    allow_unreachable_pure: bool,
+    conditional_column: u32,
+    traversal: StatementTraversal,
+}
+
+// A recursive C predicate is bound to both its Clang ancestry and exact
+// source coordinates. No interpreter reads source bytes or guest input.
+#[derive(Clone, Copy)]
+struct StaticValueLocation {
+    column: u32,
+    depth: usize,
+    id: u32,
+    line: u32,
+    parent: u32,
+    start: u32,
+}
+
+#[derive(Clone, Copy)]
+struct EchoStatement<'scope, 'node> {
+    body: &'node Node,
+    first: &'node Node,
+    rest: &'node [Node],
+    source: Option<&'scope [u8]>,
+}
+
+// A new input invalidates all C names sharing the former accumulator.
+struct EchoState<'node> {
+    consumed: usize,
+    declared_locals: Vec<LocalDeclaration<'node>>,
+    equivalent_locals: Vec<LocalDeclaration<'node>>,
+    inputs: usize,
+    instructions: Vec<LocatedInstruction>,
+    latest_local: Option<(LocalDeclaration<'node>, ValueId)>,
+    local_names: HashSet<&'node str>,
+    next_id: u32,
+    outputs: usize,
+    previous: u32,
+    requires_latest: bool,
+    terminated: bool,
+}
+
+#[derive(Clone, Copy)]
+struct IfBranchContext<'scope> {
+    alignment_column: u32,
+    condition_true: Option<bool>,
+    conditional: &'scope Node,
+    else_domain: Option<&'scope ByteTruthDomain>,
+    location: StatementLocation<'scope>,
+    traversal: StatementTraversal,
+    width: usize,
+}
+
 // Exact signed C values for every successful resident guest byte, 0..=255.
 // Keeping values rather than truthiness is essential for integer XOR/AND:
 // distinct nonzero masks may cancel or have no bits in common.
@@ -131,9 +439,1463 @@ type PureTernaryArmProof = (usize, String, String);
 // may discard it, but an observed None always refuses final admission.
 // Heap storage keeps recursive source proofs below the bounded C compiler's
 // stack-frame budget, even when nested conditional subtrees overlap.
-type BytePredicateValues = Box<[Option<i32>; 256]>;
-type TotalByteGuardProof = (usize, String, BytePredicateValues);
+type BytePredicateArray = [Option<i32>; 256];
+type ByteTruthDomain = [bool; 256];
+type BytePredicateValues = Box<BytePredicateArray>;
+type ByteDomainPartition = (ByteTruthDomain, ByteTruthDomain);
+type ByteIdentityProof<'node> =
+    (usize, String, Option<&'node Node>, Vec<&'node Node>);
+type IdentityOutputProof<'node> =
+    (usize, &'node Node, Option<&'node Node>, Vec<&'node Node>);
+type IfPredicateProof = (usize, Option<bool>, Option<BytePredicateValues>);
+type TotalByteIfProof = (usize, Option<bool>, BytePredicateValues);
+type CommaEffectsProof<'node> = (usize, Vec<CommaEffect<'node>>, u32);
+type CommaOutputProof<'node> = (usize, Vec<CommaEffect<'node>>, &'node Node);
+type InductionComparison = fn(i64, i64) -> bool;
+type InductionArithmeticProof = (usize, i64, u32);
+type InductionArithmeticShape = (usize, Option<i64>, u32);
 type InductionArmProof = (usize, Option<bool>, u32);
+type InductionPredicateProof = (usize, bool, u32);
+type NodeIndex<'node> = HashMap<u32, &'node Node>;
+type NestedAssignmentExtent = ((u32, u32, u32), u32);
+type FollowingOutputNodes<'node> = ([&'node Node; 2], (u32, u32, u32));
+type OutputCallProof<'node> = (usize, Vec<&'node Node>);
+type PureTernaryArmProof = (usize, String, String);
+type ForCounterPrefix = (bool, &'static str, &'static [u8]);
+type ForStepLeaf<'node> = (Option<&'node Node>, u32);
+type ForStrideProof<'node> = (&'node [Node], u32, i32);
+type ForStrideContext<'source> = (u32, bool, Option<&'source [u8]>);
+type ForSourceContext<'source> = (u32, Option<&'source [u8]>);
+type ForStepSourceContext<'source> = (bool, i32, Option<&'source [u8]>);
+type StaticBinaryRhsProof = (usize, usize, i32);
+type StaticExpressionProof = (usize, i32, u32);
+type SignedBindings<'node> = HashSet<(u32, &'node str)>;
+type LocalOutputProof<'node> =
+    (LocalDeclaration<'node>, usize, Vec<&'node Node>);
+type LocalCommaProof<'node> =
+    (LocalDeclaration<'node>, usize, Vec<CommaEffect<'node>>);
+type WrappedInputProof<'node> = (
+    LocalDeclaration<'node>,
+    usize,
+    &'node Node,
+    Vec<&'node Node>,
+);
+type InputOutputProof<'node> = (usize, &'node Node, Vec<&'node Node>);
+type ByteZeroGuardProof = (usize, String, bool);
+type StaticAliasSet<'scope, 'node> = (
+    Option<&'scope LocalDeclaration<'node>>,
+    &'scope [LocalDeclaration<'node>],
+);
+type StaticEffectValue<'node> = (Option<&'node Node>, Vec<&'node Node>);
+type StaticEffectsProof<'node> = (usize, Vec<StaticIfEffect<'node>>, u32);
+type TotalByteGuardProof = (usize, String, BytePredicateValues);
+
+struct TotalByteScope<'proof, 'node> {
+    body: &'proof Node,
+    local: Option<&'proof LocalDeclaration<'node>>,
+    previous: u32,
+    source: &'proof [u8],
+}
+
+#[derive(Clone, Copy)]
+struct GuardPosition {
+    depth: usize,
+    expected_id: u32,
+    parent: u32,
+}
+
+impl<'node> EchoState<'node> {
+    fn adjacent_echo(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+        id: ValueId,
+    ) -> Result<(), FrontendJsonError> {
+        let EchoStatement { body, rest, .. } = context;
+        let nodes = rest
+            .get(self.consumed..)
+            .ok_or(FrontendJsonError::Unsupported)?;
+        let (width, input_call, output_calls) = if let Some((read, write)) =
+            nodes.get(..CALL_NODE_COUNT).and_then(|slice| {
+                prove_call(slice, body, self.previous, body.id)
+            }) {
+            (CALL_NODE_COUNT, read, vec![write])
+        } else {
+            super::nested_byte_echo::nested_call(
+                nodes,
+                body,
+                self.previous,
+                self.next_id,
+            )
+            .ok_or(FrontendJsonError::Unsupported)?
+        };
+        // A newer input destroys the previous live accumulator value.
+        self.latest_local = None;
+        self.equivalent_locals.clear();
+        if self
+            .outputs
+            .checked_add(output_calls.len())
+            .is_none_or(|total| total > MAX_SOURCE_OUTPUTS)
+        {
+            return Err(FrontendJsonError::Unsupported);
+        }
+        self.emit_input(id, input_call);
+        for call in output_calls.iter().rev() {
+            self.instructions.push(LocatedInstruction::new(
+                Instruction::ByteOutput { value: id },
+                typed_span(&call.span),
+            ));
+        }
+        self.requires_latest |= output_calls.len() > 1;
+        self.previous = output_calls
+            .first()
+            .ok_or(FrontendJsonError::Unsupported)?
+            .span
+            .end
+            .byte;
+        self.consumed = self.consumed.saturating_add(width);
+        self.next_id = self
+            .next_id
+            .checked_add(
+                u32::try_from(width)
+                    .map_err(|_error| FrontendJsonError::Unsupported)?,
+            )
+            .ok_or(FrontendJsonError::Unsupported)?;
+        self.inputs = self.inputs.saturating_add(1);
+        self.count_outputs(output_calls.len())?;
+        Ok(())
+    }
+
+    fn advance(&mut self, width: usize) -> Result<(), FrontendJsonError> {
+        self.consumed = self
+            .consumed
+            .checked_add(width)
+            .ok_or(FrontendJsonError::Unsupported)?;
+        self.next_id = self
+            .next_id
+            .checked_add(
+                u32::try_from(width)
+                    .map_err(|_error| FrontendJsonError::Unsupported)?,
+            )
+            .ok_or(FrontendJsonError::Unsupported)?;
+        Ok(())
+    }
+
+    fn apply_comma_residency(
+        &mut self,
+        read_new_input: bool,
+        retains_local: bool,
+        selected: ValueId,
+    ) {
+        if read_new_input {
+            self.latest_local = if retains_local {
+                self.latest_local.take().map(|(local, _)| (local, selected))
+            } else {
+                None
+            };
+            self.equivalent_locals.clear();
+        }
+    }
+
+    fn assignment(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        Ok(self.comma_reassignment(context)?
+            || self.output_reassignment(context)?
+            || self.local_copy(context)?
+            || self.input_reassignment(context)?
+            || self.discarded_comma(context)?)
+    }
+
+    fn comma_assigned_output(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "call-expression"
+            && first.reference.as_deref() == Some("external:putchar")
+            && let Some((destination, read, output)) =
+                source.and_then(|witness| {
+                    self.declared_locals.iter().find_map(|candidate| {
+                        let (read, output) = prove_comma_assigned_output(
+                            rest.get(self.consumed..)?,
+                            (body, self.previous, body.id),
+                            candidate,
+                            witness,
+                        )?;
+                        Some((candidate.clone(), read, output))
+                    })
+                })
+        {
+            if self.inputs == MAX_ECHO_CALLS
+                || self.outputs == MAX_SOURCE_OUTPUTS
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            let value = self.input_id()?;
+            self.emit_input(value, read);
+            self.instructions.push(LocatedInstruction::new(
+                Instruction::ByteOutput { value },
+                typed_span(&output.span),
+            ));
+            self.latest_local = Some((destination, value));
+            self.equivalent_locals.clear();
+            self.count_input()?;
+            self.count_outputs(1)?;
+            self.previous = output.span.end.byte;
+            self.advance(12)?;
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn comma_declaration(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "declaration-statement"
+            && let Some((local, width, effects)) = source.and_then(|witness| {
+                prove_comma_local_declaration(
+                    rest.get(self.consumed..)?,
+                    (body, self.previous, body.id),
+                    witness,
+                )
+            })
+        {
+            let new_reads = effects.len();
+            let new_writes = effects
+                .iter()
+                .map(|effect| effect.outputs.len())
+                .sum::<usize>();
+            if self
+                .inputs
+                .checked_add(new_reads)
+                .is_none_or(|total| total > MAX_ECHO_CALLS)
+                || self
+                    .outputs
+                    .checked_add(new_writes)
+                    .is_none_or(|total| total > MAX_SOURCE_OUTPUTS)
+                || self.declared_locals.len() >= MAX_SOURCE_OUTPUTS
+                || !self.local_names.insert(local.name)
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            let CommaEmission {
+                selected: value,
+                read_new_input,
+                ..
+            } = emit_comma_effects(
+                &effects,
+                None,
+                (&mut self.inputs, &mut self.outputs),
+                &mut self.instructions,
+            )
+            .ok_or(FrontendJsonError::Unsupported)?;
+            if !read_new_input {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            self.previous = local.declaration_end;
+            self.declared_locals.push(local.clone());
+            self.latest_local = Some((local, value));
+            self.equivalent_locals.clear();
+            self.advance(width)?;
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn comma_output(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "call-expression"
+            && first.reference.as_deref() == Some("external:putchar")
+            && let Some((width, effects, output)) = prove_comma_output_effects(
+                rest.get(self.consumed..)
+                    .ok_or(FrontendJsonError::Unsupported)?,
+                (body, self.previous, self.next_id, body.id),
+                self.latest_local.as_ref().map(|(local, _value)| local),
+                source,
+            )
+        {
+            let inner_outputs = effects
+                .iter()
+                .map(|effect| effect.outputs.len())
+                .sum::<usize>();
+            if self
+                .inputs
+                .checked_add(effects.len())
+                .is_none_or(|count| count > MAX_ECHO_CALLS)
+                || self
+                    .outputs
+                    .checked_add(inner_outputs)
+                    .and_then(|count| count.checked_add(1))
+                    .is_none_or(|count| count > MAX_SOURCE_OUTPUTS)
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            let CommaEmission {
+                selected,
+                read_new_input,
+                retains_local,
+            } = emit_comma_effects(
+                &effects,
+                self.latest_local.as_ref(),
+                (&mut self.inputs, &mut self.outputs),
+                &mut self.instructions,
+            )
+            .ok_or(FrontendJsonError::Unsupported)?;
+            self.instructions.push(LocatedInstruction::new(
+                Instruction::ByteOutput { value: selected },
+                typed_span(&output.span),
+            ));
+            self.apply_comma_residency(read_new_input, retains_local, selected);
+            self.previous = output.span.end.byte;
+            self.advance(width)?;
+            self.count_outputs(1)?;
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn comma_reassignment(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "binary-expression"
+            && first.operation.as_deref() == Some("=")
+            && let Some((destination, width, effects, end)) =
+                source.and_then(|witness| {
+                    let nodes = rest.get(self.consumed..)?;
+                    self.declared_locals.iter().find_map(|candidate| {
+                        let (width, effects, end) =
+                            prove_comma_local_reassignment(
+                                nodes,
+                                (body, self.previous, body.id),
+                                candidate,
+                                witness,
+                            )?;
+                        Some((candidate.clone(), width, effects, end))
+                    })
+                })
+        {
+            let CommaEmission {
+                selected: value,
+                read_new_input,
+                ..
+            } = emit_comma_effects(
+                &effects,
+                None,
+                (&mut self.inputs, &mut self.outputs),
+                &mut self.instructions,
+            )
+            .ok_or(FrontendJsonError::Unsupported)?;
+            if !read_new_input {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            self.latest_local = Some((destination, value));
+            self.equivalent_locals.clear();
+            self.previous = end;
+            self.advance(width)?;
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn control(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        Ok(self.terminated(context)?
+            || self.for_statement(context)?
+            || self.if_statement(context)?)
+    }
+
+    fn count_input(&mut self) -> Result<(), FrontendJsonError> {
+        self.inputs = self
+            .inputs
+            .checked_add(1)
+            .ok_or(FrontendJsonError::Unsupported)?;
+        Ok(())
+    }
+
+    fn count_outputs(&mut self, count: usize) -> Result<(), FrontendJsonError> {
+        self.outputs = self
+            .outputs
+            .checked_add(count)
+            .ok_or(FrontendJsonError::Unsupported)?;
+        Ok(())
+    }
+
+    fn declaration(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        Ok(self.local_alias(context)?
+            || self.comma_declaration(context)?
+            || self.output_declaration(context)?)
+    }
+
+    fn discarded_comma(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "binary-expression"
+            && let Some((width, effects, end)) = prove_discarded_comma_effects(
+                rest.get(self.consumed..)
+                    .ok_or(FrontendJsonError::Unsupported)?,
+                (body, self.previous, self.next_id, body.id),
+                self.latest_local.as_ref().map(|(local, _value)| local),
+                source,
+            )
+        {
+            if self
+                .inputs
+                .checked_add(effects.len())
+                .is_none_or(|count| count > MAX_ECHO_CALLS)
+                || self
+                    .outputs
+                    .checked_add(
+                        effects
+                            .iter()
+                            .map(|effect| effect.outputs.len())
+                            .sum::<usize>(),
+                    )
+                    .is_none_or(|count| count > MAX_SOURCE_OUTPUTS)
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            let CommaEmission {
+                selected,
+                read_new_input,
+                retains_local,
+            } = emit_comma_effects(
+                &effects,
+                self.latest_local.as_ref(),
+                (&mut self.inputs, &mut self.outputs),
+                &mut self.instructions,
+            )
+            .ok_or(FrontendJsonError::Unsupported)?;
+            // Only a fresh input clobbers the live accumulator-local value.
+            self.apply_comma_residency(read_new_input, retains_local, selected);
+            self.previous = end;
+            self.advance(width)?;
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn discarded_read(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+        id: ValueId,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement { body, first, rest, .. } = context;
+        if first.kind == "call-expression"
+            && first.reference.as_deref() == Some("external:getchar")
+            && let Some(read) = rest
+                .get(self.consumed..self.consumed.saturating_add(3))
+                .and_then(|nodes| {
+                    prove_input_call(
+                        nodes,
+                        body,
+                        self.previous,
+                        (self.next_id, body.id),
+                    )
+                })
+        {
+            self.emit_input(id, read);
+            // This input overwrites the accumulator, so any preceding
+            // local can no longer be materialized by the guest.
+            self.latest_local = None;
+            self.equivalent_locals.clear();
+            self.previous = read.span.end.byte;
+            self.advance(3)?;
+            self.count_input()?;
+            // Adjacent echo cannot represent an input without output.
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    // A declaration is an input effect; keep its byte until a newer read.
+
+    fn emit_input(&mut self, value: ValueId, node: &Node) {
+        self.instructions.push(LocatedInstruction::new(
+            Instruction::ByteInput {
+                result: value,
+                type_id: TypeId::new(0),
+            },
+            typed_span(&node.span),
+        ));
+    }
+
+    fn emit_static(
+        &mut self,
+        effects: &[StaticIfEffect<'node>],
+    ) -> Result<(), FrontendJsonError> {
+        StaticEffectEmission {
+            equivalent_locals: &mut self.equivalent_locals,
+            inputs: &mut self.inputs,
+            instructions: &mut self.instructions,
+            latest_local: &mut self.latest_local,
+            outputs: &mut self.outputs,
+            requires_latest: &mut self.requires_latest,
+            terminated: &mut self.terminated,
+        }
+        .emit(effects, &self.declared_locals)
+    }
+
+    fn for_statement(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "for-statement" {
+            let remaining = rest
+                .get(self.consumed..)
+                .ok_or(FrontendJsonError::Unsupported)?;
+            let proof = prove_static_for(
+                remaining,
+                StatementLocation {
+                    body,
+                    expected_id: self.next_id,
+                    parent: body.id,
+                    previous: self.previous,
+                },
+                StaticBindings {
+                    induction: None,
+                    local: None,
+                    outer_aliases: &[],
+                    source,
+                },
+                1,
+            )
+            .or_else(|| self.prove_outer_loop(remaining, body, source))
+            .ok_or(FrontendJsonError::Unsupported)?;
+            // Unrolled trips emit runtime guest effects, never host bytes.
+            self.emit_static(&proof.effects)?;
+            self.previous = proof.end;
+            self.advance(proof.width)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn identity_output(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "call-expression"
+            && first.reference.as_deref() == Some("external:putchar")
+            && let Some((width, outer, Some(read), inner)) =
+                source.and_then(|witness| {
+                    prove_identity_byte_output(
+                        rest.get(self.consumed..)?,
+                        body,
+                        None,
+                        self.next_id,
+                        self.previous,
+                        body.id,
+                        witness,
+                        None,
+                    )
+                })
+        {
+            if self.inputs == MAX_ECHO_CALLS
+                || self
+                    .outputs
+                    .checked_add(inner.len())
+                    .and_then(|count| count.checked_add(1))
+                    .is_none_or(|count| count > MAX_SOURCE_OUTPUTS)
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            let value = self.input_id()?;
+            self.emit_input(value, read);
+            for call in inner.iter().rev().chain(once(&outer)) {
+                self.instructions.push(LocatedInstruction::new(
+                    Instruction::ByteOutput { value },
+                    typed_span(&call.span),
+                ));
+            }
+            // The new read invalidates every preceding source-C local.
+            self.latest_local = None;
+            self.equivalent_locals.clear();
+            self.previous = outer.span.end.byte;
+            self.advance(width)?;
+            self.count_input()?;
+            self.count_outputs(
+                inner
+                    .len()
+                    .checked_add(1)
+                    .ok_or(FrontendJsonError::Unsupported)?,
+            )?;
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn if_statement(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "if-statement" {
+            let proof = prove_static_if(
+                rest.get(self.consumed..)
+                    .ok_or(FrontendJsonError::Unsupported)?,
+                StatementLocation {
+                    body,
+                    expected_id: self.next_id,
+                    parent: body.id,
+                    previous: self.previous,
+                },
+                StaticBindings {
+                    induction: None,
+                    local: self.latest_local.as_ref().map(|(local, _)| local),
+                    outer_aliases: &self.equivalent_locals,
+                    source,
+                },
+                StaticIfSelection {
+                    active_domain: None,
+                    traversal: StatementTraversal {
+                        // Block-local identity aliases cannot leave this C arm.
+                        // Each declaration is still bound to source-proven live
+                        // SSA.
+                        allow_new_local: true,
+                        depth: 0,
+                        for_depth: 0,
+                    },
+                },
+            )
+            .ok_or(FrontendJsonError::Unsupported)?;
+            if proof.selected {
+                // The selected arm retains the same runtime effect order.
+                self.emit_static(&proof.effects)?;
+            }
+            self.previous = proof.end;
+            self.advance(proof.width)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn input_declaration(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+        id: ValueId,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement { body, first, rest, .. } = context;
+        if first.kind == "declaration-statement" {
+            let declaration_nodes = rest
+                .get(self.consumed..self.consumed.saturating_add(5))
+                .ok_or(FrontendJsonError::Unsupported)?;
+            let local = prove_local_declaration(
+                declaration_nodes,
+                body,
+                self.previous,
+                body.id,
+            )
+            .ok_or(FrontendJsonError::Unsupported)?;
+            if self.declared_locals.len() >= MAX_SOURCE_OUTPUTS
+                || !self.local_names.insert(local.name)
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            self.emit_input(id, local.input);
+            self.previous = local.declaration_end;
+            self.declared_locals.push(local.clone());
+            self.equivalent_locals.clear();
+            self.latest_local = Some((local, id));
+            self.advance(5)?;
+            self.count_input()?;
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn input_id(&self) -> Result<ValueId, FrontendJsonError> {
+        Ok(ValueId::new(
+            u32::try_from(self.inputs)
+                .map_err(|_error| FrontendJsonError::Unsupported)?,
+        ))
+    }
+
+    fn input_reassignment(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "binary-expression"
+            && first.operation.as_deref() == Some("=")
+            && let Some((destination, read)) = source.and_then(|witness| {
+                let nodes =
+                    rest.get(self.consumed..self.consumed.saturating_add(5))?;
+                self.declared_locals.iter().find_map(|candidate| {
+                    prove_local_input_reassignment(
+                        nodes,
+                        (body, self.previous, body.id),
+                        candidate,
+                        (witness, b';'),
+                    )
+                    .map(|read| (candidate.clone(), read))
+                })
+            })
+        {
+            if self.inputs == MAX_ECHO_CALLS {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            let id = self.input_id()?;
+            self.emit_input(id, read);
+            // This fresh read makes its verified destination resident even
+            // when it previously held a stale byte. All other C names keep
+            // their old values, which this accumulator backend cannot recall.
+            self.latest_local = Some((destination, id));
+            self.equivalent_locals.clear();
+            self.count_input()?;
+            self.previous = first.span.end.byte;
+            self.advance(5)?;
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn local_alias(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "declaration-statement"
+            && let Some((live, value)) = self.latest_local.as_ref()
+            && let Some(alias) = source.and_then(|witness| {
+                let nodes =
+                    rest.get(self.consumed..self.consumed.saturating_add(4))?;
+                once(live).chain(self.equivalent_locals.iter()).find_map(
+                    |candidate| {
+                        prove_local_alias(
+                            nodes,
+                            (body, self.previous, body.id),
+                            candidate,
+                            witness,
+                        )
+                    },
+                )
+            })
+        {
+            if self.declared_locals.len() >= MAX_SOURCE_OUTPUTS
+                || !self.local_names.insert(alias.name)
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            self.previous = alias.declaration_end;
+            self.declared_locals.push(alias.clone());
+            self.equivalent_locals.push(live.clone());
+            self.latest_local = Some((alias, *value));
+            self.advance(4)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn local_copy(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement { first, source, .. } = context;
+        if first.kind == "binary-expression"
+            && first.operation.as_deref() == Some("=")
+            && let Some((live, value)) = self.latest_local.as_ref()
+            && let Some(destination) = source.and_then(|witness| {
+                self.prove_local_copy_destination(context, live, witness)
+            })
+        {
+            let copied_destination = destination.clone();
+            let resident_value = *value;
+            let previous_latest = live.clone();
+            self.equivalent_locals.retain(|candidate| {
+                candidate.variable_reference
+                    != copied_destination.variable_reference
+            });
+            if previous_latest.variable_reference
+                != copied_destination.variable_reference
+                && !self.equivalent_locals.iter().any(|candidate| {
+                    candidate.variable_reference
+                        == previous_latest.variable_reference
+                })
+            {
+                self.equivalent_locals.push(previous_latest);
+            }
+            self.latest_local = Some((copied_destination, resident_value));
+            self.previous = first.span.end.byte;
+            self.advance(4)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn local_output(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "call-expression"
+            && let Some((local, value)) = self.latest_local.as_ref()
+            && let Some((width, calls)) = once(local)
+                .chain(self.equivalent_locals.iter())
+                .find_map(|candidate| {
+                    prove_local_output_chain(
+                        rest.get(self.consumed..)?,
+                        (body, self.previous, self.next_id, body.id),
+                        candidate,
+                        source,
+                    )
+                })
+        {
+            if self
+                .outputs
+                .checked_add(calls.len())
+                .is_none_or(|total| total > MAX_SOURCE_OUTPUTS)
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            // Reuse the same live input SSA, with no new guest read.
+            for call in calls.iter().rev() {
+                self.instructions.push(LocatedInstruction::new(
+                    Instruction::ByteOutput { value: *value },
+                    typed_span(&call.span),
+                ));
+            }
+            self.requires_latest = true;
+            self.count_outputs(calls.len())?;
+            self.previous = calls
+                .first()
+                .ok_or(FrontendJsonError::Unsupported)?
+                .span
+                .end
+                .byte;
+            self.advance(width)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn new(body: &Node) -> Self {
+        Self {
+            consumed: 0,
+            declared_locals: Vec::new(),
+            equivalent_locals: Vec::new(),
+            inputs: 0,
+            instructions: Vec::new(),
+            latest_local: None,
+            local_names: HashSet::new(),
+            next_id: 3,
+            outputs: 0,
+            previous: body.span.begin.byte,
+            requires_latest: false,
+            terminated: false,
+        }
+    }
+
+    fn output(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        Ok(self.wrapped_reassignment(context)?
+            || self.comma_assigned_output(context)?
+            || self.identity_output(context)?
+            || self.local_output(context)?
+            || self.comma_output(context)?)
+    }
+
+    fn output_declaration(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "declaration-statement"
+            && let Some((local, width, calls)) = source.and_then(|witness| {
+                prove_output_return_declaration(
+                    rest.get(self.consumed..)?,
+                    (body, self.previous, body.id),
+                    witness,
+                )
+            })
+        {
+            if self.inputs == MAX_ECHO_CALLS
+                || self.declared_locals.len() >= MAX_SOURCE_OUTPUTS
+                || self
+                    .outputs
+                    .checked_add(calls.len())
+                    .is_none_or(|total| total > MAX_SOURCE_OUTPUTS)
+                || !self.local_names.insert(local.name)
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            let value = self.input_id()?;
+            self.emit_input(value, local.input);
+            for call in calls.iter().rev() {
+                self.instructions.push(LocatedInstruction::new(
+                    Instruction::ByteOutput { value },
+                    typed_span(&call.span),
+                ));
+            }
+            self.previous = local.declaration_end;
+            self.declared_locals.push(local.clone());
+            self.latest_local = Some((local, value));
+            self.equivalent_locals.clear();
+            self.advance(width)?;
+            self.count_input()?;
+            self.count_outputs(calls.len())?;
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn output_reassignment(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "binary-expression"
+            && first.operation.as_deref() == Some("=")
+            && let Some((destination, width, read, calls)) =
+                source.and_then(|witness| {
+                    let nodes = rest.get(self.consumed..)?;
+                    self.declared_locals.iter().find_map(|candidate| {
+                        let (width, read, calls) =
+                            prove_output_return_reassignment(
+                                nodes,
+                                (body, self.previous, body.id),
+                                candidate,
+                                (witness, b';'),
+                            )?;
+                        Some((candidate.clone(), width, read, calls))
+                    })
+                })
+        {
+            if self.inputs == MAX_ECHO_CALLS
+                || self
+                    .outputs
+                    .checked_add(calls.len())
+                    .is_none_or(|count| count > MAX_SOURCE_OUTPUTS)
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            let value = self.input_id()?;
+            self.emit_input(value, read);
+            for call in calls.iter().rev() {
+                self.instructions.push(LocatedInstruction::new(
+                    Instruction::ByteOutput { value },
+                    typed_span(&call.span),
+                ));
+            }
+            self.latest_local = Some((destination, value));
+            self.equivalent_locals.clear();
+            self.count_input()?;
+            self.count_outputs(calls.len())?;
+            self.previous = first.span.end.byte;
+            self.advance(width)?;
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn prove_local_copy_destination(
+        &self,
+        context: EchoStatement<'_, 'node>,
+        live: &LocalDeclaration<'node>,
+        witness: &[u8],
+    ) -> Option<&LocalDeclaration<'node>> {
+        let EchoStatement { body, rest, .. } = context;
+        let nodes = rest.get(self.consumed..self.consumed.saturating_add(4))?;
+        self.declared_locals.iter().find(|destination| {
+            once(live)
+                .chain(self.equivalent_locals.iter())
+                .any(|candidate| {
+                    prove_local_copy_assignment(
+                        nodes,
+                        (body, self.previous, body.id),
+                        (destination, candidate),
+                        witness,
+                    )
+                    .is_some()
+                })
+        })
+    }
+
+    fn prove_outer_loop(
+        &self,
+        remaining: &'node [Node],
+        body: &Node,
+        source: Option<&[u8]>,
+    ) -> Option<StaticForProof<'node>> {
+        // The selected trace may discard inputs, but the outer local must be
+        // rebound before its next observed use.
+        let (live, _) = self.latest_local.as_ref()?;
+        let witness = source?;
+        once(live)
+            .chain(self.equivalent_locals.iter())
+            .find_map(|candidate| {
+                self.prove_outer_loop_candidate(
+                    remaining,
+                    body,
+                    (candidate, witness),
+                )
+            })
+    }
+
+    fn prove_outer_loop_candidate(
+        &self,
+        remaining: &'node [Node],
+        body: &Node,
+        (candidate, witness): (&LocalDeclaration<'node>, &[u8]),
+    ) -> Option<StaticForProof<'node>> {
+        let proof = prove_static_for(
+            remaining,
+            StatementLocation {
+                body,
+                expected_id: self.next_id,
+                parent: body.id,
+                previous: self.previous,
+            },
+            StaticBindings {
+                induction: None,
+                local: Some(candidate),
+                outer_aliases: &self.equivalent_locals,
+                source: Some(witness),
+            },
+            1,
+        )?;
+        (outer_loop_byte_after_effects(
+            &proof.effects,
+            &candidate.variable_reference,
+            true,
+        )
+        .is_some()
+            && source_identifiers_match(remaining.get(..proof.width)?, witness))
+        .then_some(proof)
+    }
+
+    fn prove_wrapped_candidate(
+        &self,
+        nodes: &'node [Node],
+        body: &Node,
+        (candidate, witness): (&LocalDeclaration<'node>, &[u8]),
+    ) -> Option<WrappedInputProof<'node>> {
+        let proof = prove_wrapped_output_return_reassignment(
+            nodes,
+            (body, self.previous, body.id),
+            candidate,
+            witness,
+        )
+        .or_else(|| {
+            prove_nested_output_input_assignment(
+                nodes,
+                (body, self.previous, body.id),
+                candidate,
+                witness,
+            )
+        })
+        .or_else(|| {
+            prove_output_input_assignment(
+                nodes.get(..8)?,
+                (body, self.previous, body.id),
+                candidate,
+                (witness, b';'),
+            )
+            .map(|(read, output)| (8, read, vec![output]))
+        })?;
+        Some((candidate.clone(), proof.0, proof.1, proof.2))
+    }
+
+    fn statement(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<(), FrontendJsonError> {
+        if self.outputs == MAX_SOURCE_OUTPUTS
+            || context.first.id != self.next_id
+        {
+            return Err(FrontendJsonError::Unsupported);
+        }
+        if self.control(context)?
+            || self.output(context)?
+            || self.assignment(context)?
+            || self.declaration(context)?
+        {
+            return Ok(());
+        }
+        if self.inputs == MAX_ECHO_CALLS {
+            return Err(FrontendJsonError::Unsupported);
+        }
+        let id = self.input_id()?;
+        if self.discarded_read(context, id)?
+            || self.input_declaration(context, id)?
+        {
+            return Ok(());
+        }
+        self.adjacent_echo(context, id)
+    }
+
+    fn terminated(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if self.terminated || first.kind == "return-statement" {
+            // Still authenticate every dead suffix node. Do not publish its
+            // guest effects or treat an unverified effect as harmless.
+            let (width, effects, end) = prove_static_if_statement(
+                rest.get(self.consumed..)
+                    .ok_or(FrontendJsonError::Unsupported)?,
+                StatementLocation {
+                    body,
+                    expected_id: self.next_id,
+                    parent: body.id,
+                    previous: self.previous,
+                },
+                StaticBindings {
+                    induction: None,
+                    local: None,
+                    outer_aliases: &[],
+                    source,
+                },
+                StatementTraversal {
+                    allow_new_local: false,
+                    depth: 0,
+                    for_depth: 0,
+                },
+            )
+            .ok_or(FrontendJsonError::Unsupported)?;
+            if !self.terminated
+                && !matches!(effects.as_slice(), [effect]
+                    if effect.loop_exit == Some(StaticLoopExit::Return))
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            self.terminated = true;
+            self.previous = end;
+            self.advance(width)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn wrapped_reassignment(
+        &mut self,
+        context: EchoStatement<'_, 'node>,
+    ) -> Result<bool, FrontendJsonError> {
+        let EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        } = context;
+        if first.kind == "call-expression"
+            && first.reference.as_deref() == Some("external:putchar")
+            && let Some((destination, width, read, calls)) =
+                source.and_then(|witness| {
+                    let nodes = rest.get(self.consumed..)?;
+                    self.declared_locals.iter().find_map(|candidate| {
+                        self.prove_wrapped_candidate(
+                            nodes,
+                            body,
+                            (candidate, witness),
+                        )
+                    })
+                })
+        {
+            if self.inputs == MAX_ECHO_CALLS
+                || self
+                    .outputs
+                    .checked_add(calls.len())
+                    .is_none_or(|count| count > MAX_SOURCE_OUTPUTS)
+            {
+                return Err(FrontendJsonError::Unsupported);
+            }
+            let value = self.input_id()?;
+            self.emit_input(value, read);
+            for output in calls.iter().rev() {
+                self.instructions.push(LocatedInstruction::new(
+                    Instruction::ByteOutput { value },
+                    typed_span(&output.span),
+                ));
+            }
+            self.latest_local = Some((destination, value));
+            self.equivalent_locals.clear();
+            self.count_input()?;
+            self.count_outputs(calls.len())?;
+            self.previous = calls
+                .first()
+                .ok_or(FrontendJsonError::Unsupported)?
+                .span
+                .end
+                .byte;
+            self.advance(width)?;
+            self.requires_latest = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+}
+
+impl<'node> StaticEffectEmission<'_, 'node> {
+    fn emit(
+        &mut self,
+        effects: &[StaticIfEffect<'node>],
+        declared_locals: &[LocalDeclaration<'node>],
+    ) -> Result<(), FrontendJsonError> {
+        let mut resident = self.latest_local.as_ref().map(|(_, value)| *value);
+        for effect in effects {
+            match effect.loop_exit {
+                Some(StaticLoopExit::Return) => {
+                    *self.terminated = true;
+                    break;
+                },
+                Some(_) => return Err(FrontendJsonError::Unsupported),
+                None => (),
+            }
+            let next_inputs = self
+                .inputs
+                .checked_add(usize::from(effect.input.is_some()))
+                .filter(|count| *count <= MAX_ECHO_CALLS)
+                .ok_or(FrontendJsonError::Unsupported)?;
+            let next_outputs = self
+                .outputs
+                .checked_add(effect.outputs.len())
+                .filter(|count| *count <= MAX_SOURCE_OUTPUTS)
+                .ok_or(FrontendJsonError::Unsupported)?;
+            if let Some(input) = effect.input {
+                resident = Some(self.read(
+                    input,
+                    effect.assigned_local.as_ref(),
+                    declared_locals,
+                )?);
+            }
+            let value = resident.ok_or(FrontendJsonError::Unsupported)?;
+            for output in effect.outputs.iter().rev() {
+                self.instructions.push(LocatedInstruction::new(
+                    Instruction::ByteOutput { value },
+                    typed_span(&output.span),
+                ));
+            }
+            *self.inputs = next_inputs;
+            *self.outputs = next_outputs;
+            *self.requires_latest = true;
+        }
+        Ok(())
+    }
+
+    fn read(
+        &mut self,
+        input: &Node,
+        assigned_local: Option<&String>,
+        declared_locals: &[LocalDeclaration<'node>],
+    ) -> Result<ValueId, FrontendJsonError> {
+        let value = ValueId::new(
+            u32::try_from(*self.inputs)
+                .map_err(|_error| FrontendJsonError::Unsupported)?,
+        );
+        self.instructions.push(LocatedInstruction::new(
+            Instruction::ByteInput {
+                result: value,
+                type_id: TypeId::new(0),
+            },
+            typed_span(&input.span),
+        ));
+        // A new read invalidates all old identities. Only a proven
+        // assignment to an enclosing declaration can export the byte.
+        *self.latest_local = assigned_local.and_then(|reference| {
+            declared_locals
+                .iter()
+                .find(|local| &local.variable_reference == reference)
+                .cloned()
+                .map(|local| (local, value))
+        });
+        self.equivalent_locals.clear();
+        Ok(value)
+    }
+}
+
+impl GuardPosition {
+    fn child(self, root: &Node, offset: usize) -> Option<Self> {
+        Some(Self {
+            depth: self.depth.checked_add(1)?,
+            expected_id: root.id.checked_add(u32::try_from(offset).ok()?)?,
+            parent: root.id,
+        })
+    }
+
+    fn prove_child(
+        self,
+        nodes: &[Node],
+        scope: &TotalByteScope<'_, '_>,
+        (root, offset): (&Node, usize),
+    ) -> Option<TotalByteGuardProof> {
+        prove_total_byte_guard(
+            nodes.get(offset..)?,
+            scope,
+            self.child(root, offset)?,
+        )
+    }
+
+    const fn root(parent: u32, expected_id: u32) -> Self {
+        Self {
+            depth: 0,
+            expected_id,
+            parent,
+        }
+    }
+}
+
+impl<'node> CommaValue<'node> {
+    const fn assigns_local(&self) -> bool {
+        matches!(self, Self::ReadAndRebind(_) | Self::ResidentAndRebind)
+    }
+
+    const fn input(&self) -> Option<&'node Node> {
+        match self {
+            Self::Read(input) | Self::ReadAndRebind(input) => Some(input),
+            Self::Resident | Self::ResidentAndRebind => None,
+        }
+    }
+}
+
+impl StaticValueLocation {
+    fn child(self, id: u32, start: u32, column: u32) -> Option<Self> {
+        Some(Self {
+            column,
+            depth: self.depth.checked_add(1)?,
+            id,
+            parent: self.id,
+            start,
+            ..self
+        })
+    }
+
+    fn child_at(self, index: usize, start: u32) -> Option<Self> {
+        let column = self.column.checked_add(start.checked_sub(self.start)?)?;
+        self.child_index(index, start, column)
+    }
+
+    fn child_index(
+        self,
+        index: usize,
+        start: u32,
+        column: u32,
+    ) -> Option<Self> {
+        self.child(
+            self.id.checked_add(u32::try_from(index).ok()?)?,
+            start,
+            column,
+        )
+    }
+
+    fn literal_after(self, index: usize, end: u32, gap: u32) -> Option<Self> {
+        Some(Self {
+            column: self
+                .column
+                .checked_add(end.checked_sub(self.start)?)?
+                .checked_add(gap)?,
+            depth: 0,
+            id: self.id.checked_add(u32::try_from(index).ok()?)?,
+            line: self.line,
+            parent: self.id,
+            start: end.checked_add(gap)?,
+        })
+    }
+
+    const fn valid_extent(self, node: &Node, width: usize, end: u32) -> bool {
+        width <= MAX_STATIC_PREDICATE_NODES
+            && source_word(node, self.start, end, self.line, self.column)
+    }
+}
 
 // The nested successful-byte return is not recomputed: every write uses the
 // same already-read guest SSA identity, in innermost-first C evaluation order.
@@ -156,17 +1918,15 @@ fn emit_comma_outputs(
 fn emit_comma_effects(
     effects: &[CommaEffect<'_>],
     local: Option<&(LocalDeclaration<'_>, ValueId)>,
-    inputs: &mut usize,
-    outputs: &mut usize,
+    counts: (&mut usize, &mut usize),
     instructions: &mut Vec<LocatedInstruction>,
-) -> Option<(ValueId, bool, bool)> {
+) -> Option<CommaEmission> {
+    let (inputs, outputs) = counts;
     let mut selected = None;
     let mut resident = local.map(|(_, value)| *value);
     let mut read_new_input = false;
     for effect in effects {
-        let value = if effect.reads_local {
-            resident?
-        } else {
+        let value = if let Some(input) = effect.value.input() {
             if *inputs == MAX_ECHO_CALLS {
                 return None;
             }
@@ -176,14 +1936,16 @@ fn emit_comma_effects(
                     result: value,
                     type_id: TypeId::new(0),
                 },
-                typed_span(&effect.input.span),
+                typed_span(&input.span),
             ));
             *inputs = inputs.checked_add(1)?;
             read_new_input = true;
             // A fresh read clobbers the accumulator's old byte. Only an
             // authenticated assignment makes that new byte a C local value.
-            resident = effect.assigns_local.then_some(value);
+            resident = effect.value.assigns_local().then_some(value);
             value
+        } else {
+            resident?
         };
         *outputs = outputs.checked_add(effect.outputs.len())?;
         if *outputs > MAX_SOURCE_OUTPUTS {
@@ -192,7 +1954,11 @@ fn emit_comma_effects(
         emit_comma_outputs(effect, value, instructions);
         selected = Some(value);
     }
-    Some((selected?, read_new_input, resident.is_some()))
+    Some(CommaEmission {
+        read_new_input,
+        retains_local: resident.is_some(),
+        selected: selected?,
+    })
 }
 
 const fn metadata_except_integer_constant_empty(node: &Node) -> bool {
@@ -370,7 +2136,7 @@ fn unchecked_direct_signed_output_width(
         return None;
     }
     let mut descendants = HashSet::from([output.id]);
-    let mut width = 1;
+    let mut width = 1usize;
     let mut signed_input = false;
     for child in nodes.iter().skip(1) {
         if !descendants.contains(&child.parent) {
@@ -386,15 +2152,12 @@ fn unchecked_direct_signed_output_width(
         if !descendants.insert(child.id) {
             return None;
         }
-        width += 1;
+        width = width.checked_add(1)?;
     }
     signed_input.then_some(width)
 }
 
-pub(super) fn is_unchecked_direct_eof_echo(bytes: &[u8]) -> bool {
-    let Ok(artifact) = serde_json::from_slice::<Artifact>(bytes) else {
-        return false;
-    };
+fn is_unchecked_direct_eof_echo(artifact: &Artifact) -> bool {
     let [function, body, nodes @ ..] = artifact.nodes.as_slice() else {
         return false;
     };
@@ -406,8 +2169,8 @@ pub(super) fn is_unchecked_direct_eof_echo(bytes: &[u8]) -> bool {
     }
     let mut remaining = nodes;
     let mut previous = body.span.begin.byte;
-    let mut discarded_reads = 0;
-    let mut signed_outputs = 0;
+    let mut discarded_reads = 0usize;
+    let mut signed_outputs = 0usize;
     // Every independent signed getchar-to-putchar output observes C's EOF
     // conversion. A finite series of such calls is no safer than one call:
     // after input exhaustion every additional output must be 0xff, not the
@@ -417,9 +2180,15 @@ pub(super) fn is_unchecked_direct_eof_echo(bytes: &[u8]) -> bool {
             && let Some(width) =
                 unchecked_direct_signed_output_width(remaining, body, previous)
         {
-            previous = remaining[0].span.end.byte;
-            remaining = &remaining[width..];
-            signed_outputs += 1;
+            let Some((prefix, rest)) = remaining.split_at_checked(width) else {
+                return false;
+            };
+            let Some(output) = prefix.first() else {
+                return false;
+            };
+            previous = output.span.end.byte;
+            remaining = rest;
+            signed_outputs = signed_outputs.saturating_add(1);
             continue;
         }
         // A trailing `return;` changes neither the signed getchar result
@@ -448,152 +2217,151 @@ pub(super) fn is_unchecked_direct_eof_echo(bytes: &[u8]) -> bool {
         }
         previous = input.span.end.byte;
         remaining = tail;
-        discarded_reads += 1;
+        discarded_reads = discarded_reads.saturating_add(1);
     }
     signed_outputs > 0
 }
 
-// Unrolling any bounded for/while/do loop cannot remove the observable EOF
-// result of putchar(getchar()). Even though every successful read is a guest
-// byte, exhausted C23 stdin makes getchar return -1 and putchar write 0xff.
-// Reject signed input nested inside output directly in any loop body before
-// the successful-u8 projection can publish a false executable.
-// This is a conservative refusal only: it cannot authorize a C lowering.
-pub(super) fn is_unchecked_direct_loop_eof_echo(bytes: &[u8]) -> bool {
-    let Ok(artifact) = serde_json::from_slice::<Artifact>(bytes) else {
-        return false;
-    };
-    let nodes = &artifact.nodes;
-    let by_id: HashMap<u32, &Node> =
-        nodes.iter().map(|node| (node.id, node)).collect();
-    nodes.iter().any(|output| {
-        if output.kind != "call-expression"
-            || output.reference.as_deref() != Some("external:putchar")
-        {
-            return false;
-        }
-        // An if/switch or a nested brace does not guard a freshly read
-        // getchar inside putchar: the input has not occurred until output
-        // evaluation. Walk the original Clang parent identities to include
-        // braced, unbraced and conditionally selected loop outputs.
-        let mut parent = output.parent;
-        let enclosed_by_loop = (0..MAX_NESTED_LOCAL_DEPTH).any(|_| {
-            let Some(ancestor) = by_id.get(&parent) else {
-                return false;
-            };
-            parent = ancestor.parent;
-            matches!(
-                ancestor.kind.as_str(),
-                "for-statement" | "while-statement" | "do-statement"
-            )
-        });
-        if !enclosed_by_loop {
-            return false;
-        }
-        nodes.iter().any(|input| {
-            if input.kind != "call-expression"
-                || input.reference.as_deref() != Some("external:getchar")
-                || input.type_name.as_deref() != Some("i32")
-                || input.span.begin.byte < output.span.begin.byte
-                || input.span.end.byte > output.span.end.byte
-            {
-                return false;
-            }
-            let mut parent = input.parent;
-            for _ in 0..MAX_BYTE_IDENTITY_DEPTH {
-                if parent == output.id {
-                    return true;
-                }
-                let Some(ancestor) = by_id.get(&parent) else {
-                    break;
-                };
-                if ancestor.span.begin.byte < output.span.begin.byte
-                    || ancestor.span.end.byte > output.span.end.byte
-                {
-                    break;
-                }
-                parent = ancestor.parent;
-            }
-            false
-        })
-    })
+// Keep the existing depth bounds even for malformed cycles or missing
+// parents. These walks are only used to refuse unsupported EOF behavior.
+fn parent_ids(
+    index: &NodeIndex<'_>,
+    start: u32,
+    limit: usize,
+) -> impl Iterator<Item = u32> {
+    successors(Some(start), move |id| index.get(id).map(|node| node.parent))
+        .take(limit)
 }
 
-// A source-C alias initializer can carry the signed -1 result through one
-// or more locals before any putchar references it. A lexical output check
-// against the original getchar binding alone therefore misses the alias.
-// This bounded propagation only *adds refusals*: the independent frontend
-// projection remains responsible for proving any otherwise accepted source.
+fn is_signed_input(node: &Node) -> bool {
+    node.kind == "call-expression"
+        && node.reference.as_deref() == Some("external:getchar")
+        && node.type_name.as_deref() == Some("i32")
+}
+
+fn is_output_call(node: &Node) -> bool {
+    node.kind == "call-expression"
+        && node.reference.as_deref() == Some("external:putchar")
+}
+
+const fn within_span(node: &Node, container: &Node) -> bool {
+    node.span.begin.byte >= container.span.begin.byte
+        && node.span.end.byte <= container.span.end.byte
+}
+
+fn is_loop(node: &Node) -> bool {
+    matches!(
+        node.kind.as_str(),
+        "for-statement" | "while-statement" | "do-statement"
+    )
+}
+
+fn input_inside_output(
+    index: &NodeIndex<'_>,
+    input: &Node,
+    output: &Node,
+) -> bool {
+    if !is_signed_input(input) || !within_span(input, output) {
+        return false;
+    }
+    for id in parent_ids(index, input.parent, MAX_BYTE_IDENTITY_DEPTH) {
+        if id == output.id {
+            return true;
+        }
+        if !index.get(&id).is_some_and(|node| within_span(node, output)) {
+            return false;
+        }
+    }
+    false
+}
+
+// Unrolling any bounded for/while/do loop cannot remove the observable EOF
+// result of putchar(getchar()). A surrounding branch does not guard a fresh
+// read performed while evaluating the output. This is refusal only.
+fn is_unchecked_direct_loop_eof_echo(
+    nodes: &[Node],
+    index: &NodeIndex<'_>,
+) -> bool {
+    nodes
+        .iter()
+        .filter(|node| is_output_call(node))
+        .any(|output| {
+            let enclosed_by_loop =
+                parent_ids(index, output.parent, MAX_NESTED_LOCAL_DEPTH)
+                    .filter_map(|id| index.get(&id).copied())
+                    .any(is_loop);
+            enclosed_by_loop
+                && nodes
+                    .iter()
+                    .any(|input| input_inside_output(index, input, output))
+        })
+}
+
+fn signed_local_scope<'node>(
+    index: &NodeIndex<'node>,
+    local: &Node,
+) -> Option<&'node Node> {
+    let declaration = index.get(&local.parent)?;
+    let scope = index.get(&declaration.parent).copied()?;
+    (local.kind == "variable-declaration"
+        && local.type_name.as_deref() == Some("i32")
+        && declaration.kind == "declaration-statement"
+        && scope.kind == "compound-statement")
+        .then_some(scope)
+}
+
+fn is_signed_local_read(node: &Node) -> bool {
+    node.kind == "declaration-reference-expression"
+        && node.type_name.as_deref() == Some("i32")
+}
+
+fn alias_reads_signed_binding(
+    read: &Node,
+    local: &Node,
+    scope: &Node,
+    evidence: (&NodeIndex<'_>, &SignedBindings<'_>),
+) -> bool {
+    let (index, signed_inputs) = evidence;
+    if !is_signed_local_read(read) || !within_span(read, local) {
+        return false;
+    }
+    let Some(reference) = read.reference.as_deref() else {
+        return false;
+    };
+    parent_ids(index, read.parent, MAX_NESTED_LOCAL_DEPTH)
+        .any(|id| id == local.id)
+        && parent_ids(index, scope.id, MAX_NESTED_LOCAL_DEPTH)
+            .any(|id| signed_inputs.contains(&(id, reference)))
+}
+
+// A signed -1 result can pass through aliases and nested expressions.
+// Follow Clang parent identities and spans, not adjacent node order. The
+// bounded propagation only adds refusals; it never authorizes lowering.
 fn propagate_signed_getchar_aliases<'node>(
     nodes: &'node [Node],
-    by_id: &HashMap<u32, &'node Node>,
-    signed_inputs: &mut HashSet<(u32, &'node str)>,
+    index: &NodeIndex<'node>,
+    signed_inputs: &mut SignedBindings<'node>,
 ) {
     for _ in 0..MAX_NESTED_LOCAL_DEPTH {
         let mut changed = false;
-        for local in nodes.iter().filter(|node| {
-            node.kind == "variable-declaration"
-                && node.type_name.as_deref() == Some("i32")
-        }) {
+        for local in nodes {
             let Some(reference) = local.reference.as_deref() else {
                 continue;
             };
-            let Some(declaration) = by_id.get(&local.parent) else {
+            let Some(scope) = signed_local_scope(index, local) else {
                 continue;
             };
-            let Some(scope) = by_id.get(&declaration.parent) else {
-                continue;
-            };
-            if declaration.kind != "declaration-statement"
-                || scope.kind != "compound-statement"
-                || signed_inputs.contains(&(scope.id, reference))
-            {
+            if signed_inputs.contains(&(scope.id, reference)) {
                 continue;
             }
-            // The original Clang initializer must contain a reference to
-            // an already-tainted i32 local. Follow actual parent edges and
-            // source extents, not spelling or adjacent node order. Nested
-            // casts/expressions remain tainted rather than assuming that
-            // successful-byte arithmetic also preserves signed EOF.
-            let carries_signed_eof = nodes.iter().any(|read| {
-                if read.kind != "declaration-reference-expression"
-                    || read.type_name.as_deref() != Some("i32")
-                    || read.span.begin.byte < local.span.begin.byte
-                    || read.span.end.byte > local.span.end.byte
-                {
-                    return false;
-                }
-                let Some(input_reference) = read.reference.as_deref() else {
-                    return false;
-                };
-                let mut parent = read.parent;
-                let mut in_initializer = false;
-                for _ in 0..MAX_NESTED_LOCAL_DEPTH {
-                    if parent == local.id {
-                        in_initializer = true;
-                        break;
-                    }
-                    let Some(ancestor) = by_id.get(&parent) else {
-                        break;
-                    };
-                    parent = ancestor.parent;
-                }
-                if !in_initializer {
-                    return false;
-                }
-                let mut ancestor_id = scope.id;
-                for _ in 0..MAX_NESTED_LOCAL_DEPTH {
-                    if signed_inputs.contains(&(ancestor_id, input_reference)) {
-                        return true;
-                    }
-                    let Some(ancestor) = by_id.get(&ancestor_id) else {
-                        break;
-                    };
-                    ancestor_id = ancestor.parent;
-                }
-                false
-            });
-            if carries_signed_eof {
+            if nodes.iter().any(|read| {
+                alias_reads_signed_binding(
+                    read,
+                    local,
+                    scope,
+                    (index, signed_inputs),
+                )
+            }) {
                 changed |= signed_inputs.insert((scope.id, reference));
             }
         }
@@ -603,112 +2371,62 @@ fn propagate_signed_getchar_aliases<'node>(
     }
 }
 
-// No induction step or bounded static unrolling proves signed getchar EOF.
-// A statically unrolled loop does not prove its signed getchar values are
-// successful bytes. Even a single counter-selected output of an unguarded
-// signed local writes 0xff at EOF in C, but the current
-// byte-only guest writes the profile's low EOF residue. This is a refusal
-// proof, never permission to lower an unauthenticated source. Keep parent
-// identities explicit so forged descendant calls cannot imply C behavior.
-pub(super) fn is_unchecked_counter_loop_signed_eof_output(
-    bytes: &[u8],
+fn input_local_binding<'node>(
+    input: &Node,
+    index: &NodeIndex<'node>,
+) -> Option<(u32, &'node str)> {
+    let local = index.get(&input.parent)?;
+    let scope = signed_local_scope(index, local)?;
+    let enclosed_by_control =
+        parent_ids(index, scope.parent, MAX_NESTED_LOCAL_DEPTH)
+            .filter_map(|id| index.get(&id).copied())
+            .any(|ancestor| {
+                is_loop(ancestor) || ancestor.kind == "function-declaration"
+            });
+    enclosed_by_control.then_some((scope.id, local.reference.as_deref()?))
+}
+
+fn output_reads_signed_binding(
+    read: &Node,
+    index: &NodeIndex<'_>,
+    signed_inputs: &SignedBindings<'_>,
 ) -> bool {
-    let Ok(artifact) = serde_json::from_slice::<Artifact>(bytes) else {
+    let Some(reference) = read.reference.as_deref() else {
         return false;
     };
-    let nodes = &artifact.nodes;
-    let by_id: HashMap<u32, &Node> =
-        nodes.iter().map(|node| (node.id, node)).collect();
-    let mut signed_inputs = HashSet::new();
-    for input in nodes.iter().filter(|node| {
-        node.kind == "call-expression"
-            && node.reference.as_deref() == Some("external:getchar")
-            && node.type_name.as_deref() == Some("i32")
-    }) {
-        let Some(local) = by_id.get(&input.parent) else {
-            continue;
-        };
-        let Some(declaration) = by_id.get(&local.parent) else {
-            continue;
-        };
-        let Some(loop_body) = by_id.get(&declaration.parent) else {
-            continue;
-        };
-        // A signed local can be declared in an if/switch or another brace
-        // nested inside the loop rather than in its immediate body. Follow
-        // actual Clang parents to the enclosing control/function boundary;
-        // a direct-parent check would miss this observable EOF output.
-        let mut ancestor_id = loop_body.parent;
-        let enclosed_by_control = (0..MAX_NESTED_LOCAL_DEPTH).any(|_| {
-            let Some(ancestor) = by_id.get(&ancestor_id) else {
-                return false;
-            };
-            ancestor_id = ancestor.parent;
-            matches!(
-                ancestor.kind.as_str(),
-                "for-statement"
-                    | "while-statement"
-                    | "do-statement"
-                    | "function-declaration"
-            )
-        });
-        if local.kind == "variable-declaration"
-            && local.type_name.as_deref() == Some("i32")
-            && declaration.kind == "declaration-statement"
-            && loop_body.kind == "compound-statement"
-            && enclosed_by_control
-            && let Some(reference) = local.reference.as_deref()
-        {
-            let _ = signed_inputs.insert((loop_body.id, reference));
-        }
-    }
-    propagate_signed_getchar_aliases(nodes, &by_id, &mut signed_inputs);
-    for read in nodes.iter().filter(|node| {
-        node.kind == "declaration-reference-expression"
-            && node.type_name.as_deref() == Some("i32")
-    }) {
-        let Some(reference) = read.reference.as_deref() else {
-            continue;
-        };
-        // A signed C local read used by any descendant putchar is unsafe
-        // at EOF unless the output expression has been independently proved
-        // on the signed -1 domain. Branches, nested calls, casts, and modular
-        // arithmetic cannot turn a successful-byte proof into that evidence.
-        // Follow exact Clang parents and spans through the output to the
-        // specific loop body that owns this local declaration. This proof
-        // refuses a publication; it never authorizes a lowering.
-        let mut ancestor_id = read.parent;
-        let mut output = None;
-        for _ in 0..MAX_NESTED_LOCAL_DEPTH {
-            let Some(ancestor) = by_id.get(&ancestor_id) else {
-                break;
-            };
-            if ancestor.kind == "call-expression"
-                && ancestor.reference.as_deref() == Some("external:putchar")
-                && ancestor.span.begin.byte <= read.span.begin.byte
-                && read.span.end.byte <= ancestor.span.end.byte
-            {
-                output = Some(*ancestor);
-                break;
-            }
-            ancestor_id = ancestor.parent;
-        }
-        if let Some(output) = output {
-            let mut ancestor_id = output.parent;
-            for _ in 0..MAX_NESTED_LOCAL_DEPTH {
-                let Some(ancestor) = by_id.get(&ancestor_id) else {
-                    break;
-                };
-                if ancestor.kind == "compound-statement"
-                    && signed_inputs.contains(&(ancestor.id, reference))
-                {
-                    return true;
-                }
-                ancestor_id = ancestor.parent;
-            }
-        }
-    }
-    false
+    let enclosing_output =
+        parent_ids(index, read.parent, MAX_NESTED_LOCAL_DEPTH)
+            .filter_map(|id| index.get(&id).copied())
+            .find(|ancestor| {
+                is_output_call(ancestor) && within_span(read, ancestor)
+            });
+    let Some(output) = enclosing_output else {
+        return false;
+    };
+    parent_ids(index, output.parent, MAX_NESTED_LOCAL_DEPTH)
+        .filter_map(|id| index.get(&id).copied())
+        .any(|ancestor| {
+            ancestor.kind == "compound-statement"
+                && signed_inputs.contains(&(ancestor.id, reference))
+        })
+}
+
+// A bounded static unrolling does not prove signed getchar success. The
+// output of a tainted local is unsafe until the full -1 domain is proved.
+fn is_unchecked_counter_loop_signed_eof_output(
+    nodes: &[Node],
+    index: &NodeIndex<'_>,
+) -> bool {
+    let mut signed_inputs = nodes
+        .iter()
+        .filter(|node| is_signed_input(node))
+        .filter_map(|input| input_local_binding(input, index))
+        .collect();
+    propagate_signed_getchar_aliases(nodes, index, &mut signed_inputs);
+    nodes
+        .iter()
+        .filter(|node| is_signed_local_read(node))
+        .any(|read| output_reads_signed_binding(read, index, &signed_inputs))
 }
 
 // A straight-line signed int local is just as EOF-sensitive as a direct
@@ -717,13 +2435,10 @@ pub(super) fn is_unchecked_counter_loop_signed_eof_output(
 // Require pinned declaration/output ancestry; a copied alias is admitted
 // only with exact original source bytes. This is a rejection proof, never a
 // reason to accept a source or replace a genuine EOF guard.
-pub(super) fn is_unchecked_local_eof_echo(
-    bytes: &[u8],
+fn is_unchecked_local_eof_echo(
+    artifact: &Artifact,
     source: Option<&[u8]>,
 ) -> bool {
-    let Ok(artifact) = serde_json::from_slice::<Artifact>(bytes) else {
-        return false;
-    };
     let [function, body, nodes @ ..] = artifact.nodes.as_slice() else {
         return false;
     };
@@ -737,120 +2452,136 @@ pub(super) fn is_unchecked_local_eof_echo(
     // Those real guest reads do not make the later signed EOF observable
     // through the successful-u8 projection. Authenticate each complete
     // three-node Clang call before locating the declaration.
-    let mut remaining = nodes;
-    let mut previous = body.span.begin.byte;
-    let mut discarded = 0usize;
-    while discarded < MAX_ECHO_CALLS {
-        let Some((head, tail)) = remaining.split_first_chunk::<3>() else {
-            break;
-        };
-        let Some(call) =
-            prove_input_call(head, body, previous, (head[0].id, body.id))
-        else {
-            break;
-        };
-        previous = call.span.end.byte;
-        remaining = tail;
-        discarded += 1;
-    }
-    let Some(mut local) = remaining.get(..5).and_then(|declaration| {
-        prove_local_declaration(declaration, body, previous, body.id)
-    }) else {
+    let (local_prefix, previous) = skip_discarded_eof_prefix(nodes, body);
+    let Some((declaration, remaining)) = local_prefix.split_first_chunk::<5>()
+    else {
         return false;
     };
-    let mut expected_id = remaining[4].id.saturating_add(1);
-    remaining = &remaining[5..];
-    previous = local.declaration_end;
-    let mut outputs = 0usize;
+    let Some(local) =
+        prove_local_declaration(declaration, body, previous, body.id)
+    else {
+        return false;
+    };
+    let [.., callee] = declaration;
+    unchecked_local_output_prefix(
+        body,
+        source,
+        local,
+        (remaining, callee.id.saturating_add(1)),
+    )
+}
+
+fn unchecked_local_output_prefix<'node>(
+    body: &Node,
+    source: Option<&[u8]>,
+    mut local: LocalDeclaration<'node>,
+    (mut remaining, mut expected_id): (&'node [Node], u32),
+) -> bool {
+    let mut previous = local.declaration_end;
     while let Some(first) = remaining.first() {
-        // A fresh, unguarded putchar(getchar()) after local reads still
-        // observes signed EOF. The independent direct-output ancestry
-        // proof must reject it before the successful-byte projection.
         if unchecked_direct_signed_output_width(remaining, body, previous)
             .is_some()
         {
             return true;
         }
-        // A later statement cannot undo an already emitted wrong EOF byte.
-        if outputs > 0 {
+        // Once a proven signed output is encountered, no later statement
+        // can undo the already-observed wrong EOF byte. Stop at that proof.
+        if prove_local_output_chain(
+            remaining,
+            (body, previous, expected_id, body.id),
+            &local,
+            source,
+        )
+        .is_some_and(|(width, calls)| {
+            !calls.is_empty()
+                && calls.len() <= MAX_ECHO_CALLS
+                && remaining.get(width..).is_some()
+        }) {
             return true;
         }
-        if outputs < MAX_ECHO_CALLS
-            && let Some((width, calls)) = prove_local_output_chain(
-                remaining,
-                body,
+        let Some(witness) = source else {
+            return false;
+        };
+        if let Some((assignment, rest)) = remaining.split_first_chunk::<5>()
+            && prove_local_input_reassignment(
+                assignment,
+                (body, previous, body.id),
                 &local,
-                expected_id,
-                previous,
-                body.id,
-                source,
+                (witness, b';'),
             )
-            && outputs
-                .checked_add(calls.len())
-                .is_some_and(|total| total <= MAX_ECHO_CALLS)
+            .is_some()
         {
-            outputs += calls.len();
-            previous = calls[0].span.end.byte;
-            remaining = &remaining[width..];
-            let Ok(width_id) = u32::try_from(width) else {
-                return false;
-            };
-            expected_id = expected_id.saturating_add(width_id);
-            continue;
-        }
-        // Reassigning the signed local from another getchar does not make
-        // its next observed value an unsigned byte at EOF. Each reassignment
-        // must have exact Clang ancestry and source spelling; it can occur
-        // only before any output in this bounded refusal proof.
-        if outputs == 0
-            && let Some(witness) = source
-            && remaining
-                .get(..5)
-                .and_then(|assignment| {
-                    prove_local_input_reassignment(
-                        assignment,
-                        (body, previous, body.id),
-                        &local,
-                        witness,
-                        b';',
-                    )
-                })
-                .is_some()
-        {
-            previous = remaining[0].span.end.byte;
-            remaining = &remaining[5..];
+            previous = first.span.end.byte;
+            remaining = rest;
             expected_id = expected_id.saturating_add(5);
             continue;
         }
-        if outputs == 0
-            && let Some(witness) = source
-            && let Some(alias) = remaining.get(..4).and_then(|declaration| {
-                prove_local_alias(
-                    declaration,
-                    (body, previous, body.id),
-                    &local,
-                    witness,
-                )
-            })
+        if let Some((declaration, rest)) = remaining.split_first_chunk::<4>()
+            && let Some(alias) = prove_local_alias(
+                declaration,
+                (body, previous, body.id),
+                &local,
+                witness,
+            )
         {
             previous = alias.declaration_end;
             local = alias;
-            remaining = &remaining[4..];
+            remaining = rest;
             expected_id = expected_id.saturating_add(4);
             continue;
         }
-        if outputs > 0
-            && remaining.len() == 1
-            && first.kind == "return-statement"
-            && first.parent == body.id
-            && first.id == expected_id
-            && first.span.begin.byte > previous
-        {
-            return true;
-        }
         return false;
     }
-    outputs > 0
+    false
+}
+
+// Only the signed-effect specializations may bypass this conservative gate.
+// The four checks share one parsed artifact; neither structural refusal
+// authorizes any guest publication when all four return false.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "private sibling gate; public visibility violates unreachable_pub"
+)]
+pub(super) fn refuses_unchecked_signed_eof(
+    bytes: &[u8],
+    source: Option<&[u8]>,
+) -> bool {
+    let Ok(artifact) = serde_json::from_slice::<Artifact>(bytes) else {
+        return false;
+    };
+    if is_unchecked_direct_eof_echo(&artifact)
+        || is_unchecked_local_eof_echo(&artifact, source)
+    {
+        return true;
+    }
+    let nodes = &artifact.nodes;
+    let index: NodeIndex<'_> =
+        nodes.iter().map(|node| (node.id, node)).collect();
+    is_unchecked_direct_loop_eof_echo(nodes, &index)
+        || is_unchecked_counter_loop_signed_eof_output(nodes, &index)
+}
+
+// Discarded reads are real guest effects; they do not make a later signed
+// local's EOF result into an unsigned byte. Authenticate each call first.
+fn skip_discarded_eof_prefix<'node>(
+    mut remaining: &'node [Node],
+    body: &Node,
+) -> (&'node [Node], u32) {
+    let mut previous = body.span.begin.byte;
+    for _ in 0..MAX_ECHO_CALLS {
+        let Some((head, tail)) = remaining.split_first_chunk::<3>() else {
+            break;
+        };
+        let [input, ..] = head;
+        let Some(call) =
+            prove_input_call(head, body, previous, (input.id, body.id))
+        else {
+            break;
+        };
+        previous = call.span.end.byte;
+        remaining = tail;
+    }
+    (remaining, previous)
 }
 
 // A source-proven getchar() is a guest effect even when its result
@@ -901,75 +2632,144 @@ fn prove_input_call<'node>(
     source_ok.then_some(call)
 }
 
-// The value of an entire comma expression is its rightmost successful
-// input or putchar return. Every earlier operand is evaluated in the guest,
-// and the enclosing putchar writes the last live byte one more time.
-#[expect(
-    clippy::too_many_lines,
-    reason = "authenticate the complete comma-argument source and ancestry"
-)]
-fn prove_comma_output_effects<'node>(
-    nodes: &'node [Node],
-    body: &Node,
-    previous: u32,
-    expected_id: u32,
+// Verify the pinned Clang call prefix independently of the argument grammar.
+fn prove_output_call_metadata(nodes: [&Node; 3], parent: u32) -> Option<()> {
+    let [call, cast, callee] = nodes;
+    (call.parent == parent
+        && call.kind == "call-expression"
+        && call.type_name.as_deref() == Some("i32")
+        && call.reference.as_deref() == Some("external:putchar")
+        && call.operation.is_none()
+        && metadata_empty(call)
+        && cast.id == call.id.checked_add(1)?
+        && cast.parent == call.id
+        && cast.kind == "cast-expression"
+        && cast.type_name.as_deref() == Some("ptr(fn(i32)->i32)")
+        && cast.operation.as_deref() == Some("function-to-pointer")
+        && cast.reference.is_none()
+        && metadata_empty(cast)
+        && callee.id == cast.id.checked_add(1)?
+        && callee.parent == cast.id
+        && callee.kind == "declaration-reference-expression"
+        && callee.type_name.as_deref() == Some("fn(i32)->i32")
+        && callee.reference.as_deref() == Some("external:putchar")
+        && callee.operation.is_none()
+        && metadata_empty(callee))
+    .then_some(())
+}
+
+fn prove_output_call_prefix(
+    nodes: [&Node; 3],
     parent: u32,
-    local: Option<&LocalDeclaration<'node>>,
-    source: Option<&[u8]>,
-) -> Option<(usize, Vec<CommaEffect<'node>>, &'node Node)> {
+    position: (u32, u32, u32),
+) -> Option<()> {
+    prove_output_call_metadata(nodes, parent)?;
+    let [_, cast, callee] = nodes;
+    let (start, line, column) = position;
+    let callee_end = start.checked_add(7)?;
+    (source_word(cast, start, callee_end, line, column)
+        && source_word(callee, start, callee_end, line, column))
+    .then_some(())
+}
+
+fn prove_nested_output_prefix(
+    nodes: &[Node],
+    ancestry: (u32, u32),
+    position: (u32, u32, u32),
+    depth: usize,
+) -> Option<Vec<&Node>> {
+    let (expected_id, mut parent) = ancestry;
+    let (start, line, column) = position;
+    let mut calls = Vec::with_capacity(depth);
+    for level in 0..depth {
+        let offset = level.checked_mul(3)?;
+        let [call, cast, callee] = nodes.get(offset..offset.checked_add(3)?)?
+        else {
+            return None;
+        };
+        let advance = u32::try_from(level).ok()?.checked_mul(8)?;
+        if call.id != expected_id.checked_add(u32::try_from(offset).ok()?)? {
+            return None;
+        }
+        prove_output_call_prefix(
+            [call, cast, callee],
+            parent,
+            (
+                start.checked_add(advance)?,
+                line,
+                column.checked_add(advance)?,
+            ),
+        )?;
+        calls.push(call);
+        parent = call.id;
+    }
+    Some(calls)
+}
+
+fn prove_nested_output_extents(
+    calls: &[&Node],
+    position: (u32, u32, u32),
+    end: u32,
+) -> Option<()> {
+    let (start, line, column) = position;
+    for (level, call) in calls.iter().enumerate() {
+        let ordinal = u32::try_from(level).ok()?;
+        let advance = ordinal.checked_mul(8)?;
+        if !source_word(
+            call,
+            start.checked_add(advance)?,
+            end.checked_sub(ordinal)?,
+            line,
+            column.checked_add(advance)?,
+        ) {
+            return None;
+        }
+    }
+    Some(())
+}
+
+fn valid_parenthesized_child(paren: &Node, parent: u32) -> Option<bool> {
+    Some(
+        paren.id == parent.checked_add(1)?
+            && paren.parent == parent
+            && paren.kind == "parenthesized-expression"
+            && paren.type_name.as_deref() == Some("i32")
+            && paren.reference.is_none()
+            && paren.operation.is_none()
+            && metadata_empty(paren),
+    )
+}
+
+fn valid_comma_expression(comma: &Node, parent: u32) -> bool {
+    comma.parent == parent
+        && comma.kind == "binary-expression"
+        && comma.type_name.as_deref() == Some("i32")
+        && comma.operation.as_deref() == Some(",")
+        && comma.reference.is_none()
+        && metadata_empty(comma)
+}
+
+fn prove_comma_output_prefix(nodes: &[Node], parent: u32) -> Option<()> {
     let [output, cast, callee, paren, comma, ..] = nodes else {
         return None;
     };
-    let start = output.span.begin.byte;
-    let line = output.span.begin.line;
-    let column = output.span.begin.column;
-    if start <= previous
-        || start <= body.span.begin.byte
-        || line == 0
-        || column == 0
-        || output.id != expected_id
-        || output.parent != parent
-        || output.kind != "call-expression"
-        || output.type_name.as_deref() != Some("i32")
-        || output.reference.as_deref() != Some("external:putchar")
-        || output.operation.is_some()
-        || !metadata_empty(output)
-        || cast.id != output.id.checked_add(1)?
-        || cast.parent != output.id
-        || cast.kind != "cast-expression"
-        || cast.type_name.as_deref() != Some("ptr(fn(i32)->i32)")
-        || cast.operation.as_deref() != Some("function-to-pointer")
-        || cast.reference.is_some()
-        || !metadata_empty(cast)
-        || callee.id != cast.id.checked_add(1)?
-        || callee.parent != cast.id
-        || callee.kind != "declaration-reference-expression"
-        || callee.type_name.as_deref() != Some("fn(i32)->i32")
-        || callee.reference.as_deref() != Some("external:putchar")
-        || callee.operation.is_some()
-        || !metadata_empty(callee)
-        || paren.id != callee.id.checked_add(1)?
-        || paren.parent != output.id
-        || paren.kind != "parenthesized-expression"
-        || paren.type_name.as_deref() != Some("i32")
-        || paren.reference.is_some()
-        || paren.operation.is_some()
-        || !metadata_empty(paren)
-        || comma.id != paren.id.checked_add(1)?
-    {
-        return None;
-    }
-    let (comma_width, effects, last_end) = prove_discarded_comma_effects(
-        nodes.get(4..)?,
-        body,
-        previous,
-        comma.id,
-        paren.id,
-        local,
-        source,
-    )?;
-    let end = last_end.checked_add(2)?;
-    let width = 4usize.checked_add(comma_width)?;
+    prove_output_call_metadata([output, cast, callee], parent)?;
+    (paren.id == callee.id.checked_add(1)?
+        && paren.parent == output.id
+        && paren.kind == "parenthesized-expression"
+        && paren.type_name.as_deref() == Some("i32")
+        && paren.reference.is_none()
+        && paren.operation.is_none()
+        && metadata_empty(paren)
+        && comma.id == paren.id.checked_add(1)?)
+    .then_some(())
+}
+
+fn prove_comma_output_spelling(
+    source: Option<&[u8]>,
+    start: u32,
+    end: u32,
+) -> Option<()> {
     if let Some(witness) = source {
         let begin = usize::try_from(start).ok()?;
         let close = usize::try_from(end).ok()?;
@@ -979,6 +2779,43 @@ fn prove_comma_output_effects<'node>(
             return None;
         }
     }
+    Some(())
+}
+
+// The value of an entire comma expression is its rightmost successful
+// input or putchar return. Every earlier operand is evaluated in the guest,
+// and the enclosing putchar writes the last live byte one more time.
+fn prove_comma_output_effects<'node>(
+    nodes: &'node [Node],
+    scope: (&Node, u32, u32, u32),
+    local: Option<&LocalDeclaration<'node>>,
+    source: Option<&[u8]>,
+) -> Option<CommaOutputProof<'node>> {
+    let (body, previous, expected_id, parent) = scope;
+    let [output, cast, callee, paren, comma, ..] = nodes else {
+        return None;
+    };
+    prove_comma_output_prefix(nodes, parent)?;
+    let start = output.span.begin.byte;
+    let line = output.span.begin.line;
+    let column = output.span.begin.column;
+    if start <= previous
+        || start <= body.span.begin.byte
+        || line == 0
+        || column == 0
+        || output.id != expected_id
+    {
+        return None;
+    }
+    let (comma_width, effects, last_end) = prove_discarded_comma_effects(
+        nodes.get(4..)?,
+        (body, previous, comma.id, paren.id),
+        local,
+        source,
+    )?;
+    let end = last_end.checked_add(2)?;
+    let width = 4usize.checked_add(comma_width)?;
+    prove_comma_output_spelling(source, start, end)?;
     if end >= body.span.end.byte
         || !source_word(output, start, end, line, column)
         || !source_word(cast, start, start.checked_add(7)?, line, column)
@@ -995,6 +2832,39 @@ fn prove_comma_output_effects<'node>(
         return None;
     }
     Some((width, effects, output))
+}
+
+fn prove_comma_rebind_ids(
+    [comma, assignment, input_callee, local_cast]: [&Node; 4],
+) -> Option<()> {
+    (assignment.id == comma.id.checked_add(1)?
+        && input_callee.id == assignment.id.checked_add(4)?
+        && local_cast.id == input_callee.id.checked_add(1)?)
+    .then_some(())
+}
+
+fn prove_comma_assigned_extent(
+    [output, paren, comma]: [&Node; 3],
+    (start, end, line, column): (u32, u32, u32, u32),
+    (assign_start, read_end): (u32, u32),
+) -> Option<()> {
+    (source_word(output, start, end, line, column)
+        && source_word(
+            paren,
+            start.checked_add(8)?,
+            end.checked_sub(1)?,
+            line,
+            column.checked_add(8)?,
+        )
+        && valid_comma_expression(comma, paren.id)
+        && source_word(
+            comma,
+            assign_start,
+            read_end,
+            line,
+            column.checked_add(9)?,
+        ))
+    .then_some(())
 }
 
 // C evaluates the left operand of this comma before reading the right.
@@ -1030,6 +2900,7 @@ fn prove_comma_assigned_output<'node>(
     else {
         return None;
     };
+    prove_comma_output_prefix(nodes, parent)?;
     let start = output.span.begin.byte;
     let line = output.span.begin.line;
     let column = output.span.begin.column;
@@ -1041,127 +2912,54 @@ fn prove_comma_assigned_output<'node>(
     let end = read_end.checked_add(2)?;
     let spelling =
         format!("putchar(({} = getchar(), {}));", local.name, local.name);
-    if source.get(
-        usize::try_from(start).ok()?
-            ..usize::try_from(end.checked_add(1)?).ok()?,
-    ) != Some(spelling.as_bytes())
-        || start <= previous
-        || start <= local.declaration_end
-        || end >= body.span.end.byte
-        || line <= local.line
-        || column == 0
-        || output.parent != parent
-        || output.kind != "call-expression"
-        || output.type_name.as_deref() != Some("i32")
-        || output.reference.as_deref() != Some("external:putchar")
-        || output.operation.is_some()
-        || !metadata_empty(output)
-        || !source_word(output, start, end, line, column)
-        || output_cast.id != output.id.checked_add(1)?
-        || output_cast.parent != output.id
-        || output_cast.kind != "cast-expression"
-        || output_cast.type_name.as_deref() != Some("ptr(fn(i32)->i32)")
-        || output_cast.operation.as_deref() != Some("function-to-pointer")
-        || output_cast.reference.is_some()
-        || !metadata_empty(output_cast)
-        || !source_word(output_cast, start, start.checked_add(7)?, line, column)
-        || output_callee.id != output_cast.id.checked_add(1)?
-        || output_callee.parent != output_cast.id
-        || output_callee.kind != "declaration-reference-expression"
-        || output_callee.type_name.as_deref() != Some("fn(i32)->i32")
-        || output_callee.reference.as_deref() != Some("external:putchar")
-        || output_callee.operation.is_some()
-        || !metadata_empty(output_callee)
-        || !source_word(
-            output_callee,
-            start,
-            start.checked_add(7)?,
-            line,
-            column,
-        )
-        || paren.id != output_callee.id.checked_add(1)?
-        || paren.parent != output.id
-        || paren.kind != "parenthesized-expression"
-        || paren.type_name.as_deref() != Some("i32")
-        || paren.reference.is_some()
-        || paren.operation.is_some()
-        || !metadata_empty(paren)
-        || !source_word(
-            paren,
-            start.checked_add(8)?,
-            end.checked_sub(1)?,
-            line,
-            column.checked_add(8)?,
-        )
-        || comma.id != paren.id.checked_add(1)?
-        || comma.parent != paren.id
-        || comma.kind != "binary-expression"
-        || comma.type_name.as_deref() != Some("i32")
-        || comma.operation.as_deref() != Some(",")
-        || comma.reference.is_some()
-        || !metadata_empty(comma)
-        || !source_word(
-            comma,
-            assign_start,
-            read_end,
-            line,
-            column.checked_add(9)?,
-        )
-        || assignment.id != comma.id.checked_add(1)?
-        || input_callee.id != assignment.id.checked_add(4)?
-        || local_cast.id != input_callee.id.checked_add(1)?
-    {
-        return None;
-    }
+    prove_delimited_spelling(source, start, end, &spelling)?;
+    prove_output_call_prefix(
+        [output, output_cast, output_callee],
+        parent,
+        (start, line, column),
+    )?;
+    follows_local_declaration(
+        local,
+        (body, previous),
+        (start, end, line, column),
+    )
+    .then_some(())?;
+    prove_comma_assigned_extent(
+        [output, paren, comma],
+        (start, end, line, column),
+        (assign_start, read_end),
+    )?;
+    prove_comma_rebind_ids([comma, assignment, input_callee, local_cast])?;
     let read = prove_local_input_reassignment(
         nodes.get(5..10)?,
         (body, previous, comma.id),
         local,
-        source,
-        b',',
+        (source, b','),
     )?;
-    if assignment.span.begin.byte != assign_start
-        || assignment.span.end.byte != assign_end
-        || prove_comma_local_value(
-            nodes.get(10..12)?,
-            body,
-            local,
-            assign_end,
-            local_cast.id,
-            comma.id,
-        )?
-        .span
-        .end
-        .byte
-            != read_end
-    {
-        return None;
-    }
-    Some((read, output))
+    let value = prove_comma_local_value(
+        nodes.get(10..12)?,
+        (body, assign_end, local_cast.id, comma.id),
+        local,
+    )?;
+    (assignment.span.begin.byte == assign_start
+        && assignment.span.end.byte == assign_end
+        && value.span.end.byte == read_end)
+        .then_some((read, output))
 }
 
-// Pure local operands have no new guest input or output effect. Both Clang
-// nodes must denote the current source-proven local and the same C extent.
-fn prove_comma_local_value<'node>(
-    nodes: &'node [Node],
-    body: &Node,
+// A resident read is exactly one lvalue-to-rvalue conversion and its
+// source-bound reference. Its containing expression proves the coordinates
+// and preorder position independently.
+fn prove_bound_local_read(
+    nodes: [&Node; 2],
+    ancestry: (u32, u32),
     local: &LocalDeclaration<'_>,
-    previous: u32,
-    expected_id: u32,
-    parent: u32,
-) -> Option<&'node Node> {
-    let [cast, reference] = nodes else {
-        return None;
-    };
-    let start = cast.span.begin.byte;
-    let end = start.checked_add(u32::try_from(local.name.len()).ok()?)?;
-    let line = cast.span.begin.line;
-    let column = cast.span.begin.column;
-    (start > previous
-        && start > local.declaration_end
-        && end < body.span.end.byte
-        && line > local.line
-        && cast.id == expected_id
+    extent: (u32, u32, u32, u32),
+) -> Option<()> {
+    let [cast, reference] = nodes;
+    let (expected_id, parent) = ancestry;
+    let (start, end, line, column) = extent;
+    (cast.id == expected_id
         && cast.parent == parent
         && cast.kind == "cast-expression"
         && cast.type_name.as_deref() == Some("i32")
@@ -1178,25 +2976,209 @@ fn prove_comma_local_value<'node>(
         && reference.operation.is_none()
         && metadata_empty(reference)
         && source_word(reference, start, end, line, column))
-    .then_some(cast)
+    .then_some(())
 }
 
-// A left-associative C comma chain executes every operand, including
-// discarded putchar(getchar()) results. The bounded grammar checks every
-// call, source byte and Clang ancestor before admitting its guest effects.
-#[expect(
-    clippy::too_many_lines,
-    reason = "verify each comma operand and Clang source coordinate"
-)]
-fn prove_discarded_comma_effects<'node>(
+// Pure local operands have no new guest input or output effect. Both Clang
+// nodes must denote the current source-proven local and the same C extent.
+fn prove_comma_local_value<'node>(
     nodes: &'node [Node],
-    body: &Node,
-    previous: u32,
-    expected_id: u32,
-    first_parent: u32,
-    local: Option<&LocalDeclaration<'node>>,
-    source: Option<&[u8]>,
-) -> Option<(usize, Vec<CommaEffect<'node>>, u32)> {
+    scope: (&Node, u32, u32, u32),
+    local: &LocalDeclaration<'_>,
+) -> Option<&'node Node> {
+    let (body, previous, expected_id, parent) = scope;
+    let [cast, reference] = nodes else {
+        return None;
+    };
+    let start = cast.span.begin.byte;
+    let end = start.checked_add(u32::try_from(local.name.len()).ok()?)?;
+    let line = cast.span.begin.line;
+    let column = cast.span.begin.column;
+    prove_bound_local_read(
+        [cast, reference],
+        (expected_id, parent),
+        local,
+        (start, end, line, column),
+    )?;
+    (start > previous
+        && start > local.declaration_end
+        && end < body.span.end.byte
+        && line > local.line)
+        .then_some(cast)
+}
+
+// The terminal delimiter depends on the enclosing statement, not on the
+// AST's advertised assignment kind. Keep that source check independent.
+fn comma_assignment_terminator(
+    operand: &CommaOperand<'_, '_>,
+    leaf: &Node,
+) -> Option<u8> {
+    if !operand.last {
+        return Some(b',');
+    }
+    match operand
+        .source?
+        .get(usize::try_from(leaf.span.end.byte).ok()?)?
+    {
+        b')' => Some(b')'),
+        b';' => Some(b';'),
+        _ => None,
+    }
+}
+
+fn prove_comma_assignment<'node>(
+    operand: &CommaOperand<'node, '_>,
+    leaf: &'node Node,
+) -> Option<(usize, CommaEffect<'node>)> {
+    let local = operand.local?;
+    let witness = operand.source?;
+    let terminator = comma_assignment_terminator(operand, leaf)?;
+    let scope = (operand.body, operand.previous, operand.parent);
+    let (width, value, outputs) = if let Some(read) =
+        prove_local_input_reassignment(
+            operand.nodes.get(..5)?,
+            scope,
+            local,
+            (witness, terminator),
+        ) {
+        (5, CommaValue::ReadAndRebind(read), Vec::new())
+    } else if let Some((width, read, outputs)) =
+        prove_output_return_reassignment(
+            operand.nodes,
+            scope,
+            local,
+            (witness, terminator),
+        )
+    {
+        (width, CommaValue::ReadAndRebind(read), outputs)
+    } else {
+        // A stale C local cannot be recovered by reassigning its output.
+        operand.local_is_live.then_some(())?;
+        let (width, outputs) = prove_resident_output_return_reassignment(
+            operand.nodes,
+            scope,
+            local,
+            (witness, terminator),
+        )?;
+        (width, CommaValue::ResidentAndRebind, outputs)
+    };
+    Some((width, CommaEffect {
+        extent: leaf,
+        outputs,
+        value,
+    }))
+}
+
+fn prove_comma_output_operand<'node>(
+    operand: &CommaOperand<'node, '_>,
+) -> Option<(usize, CommaEffect<'node>)> {
+    if let Some(local) = operand.local
+        && let Some(witness) = operand.source
+        && let Some(slice) = operand.nodes.get(..8)
+        && let Some((read, output)) = prove_output_input_assignment(
+            slice,
+            (operand.body, operand.previous, operand.parent),
+            local,
+            (
+                witness,
+                if operand.last {
+                    b')'
+                } else {
+                    b','
+                },
+            ),
+        )
+    {
+        return Some((8, CommaEffect {
+            extent: output,
+            outputs: vec![output],
+            value: CommaValue::ReadAndRebind(read),
+        }));
+    }
+    if operand.local_is_live
+        && let Some(local) = operand.local
+        && let Some((width, calls)) = prove_local_output_chain(
+            operand.nodes,
+            (
+                operand.body,
+                operand.previous,
+                operand.expected_id,
+                operand.parent,
+            ),
+            local,
+            operand.source,
+        )
+    {
+        return Some((width, CommaEffect {
+            extent: *calls.first()?,
+            outputs: calls,
+            value: CommaValue::Resident,
+        }));
+    }
+    let (width, input, calls) = super::nested_byte_echo::nested_call_in_parent(
+        operand.nodes,
+        operand.body,
+        operand.previous,
+        operand.expected_id,
+        operand.parent,
+    )?;
+    Some((width, CommaEffect {
+        extent: *calls.first()?,
+        outputs: calls,
+        value: CommaValue::Read(input),
+    }))
+}
+
+fn prove_comma_operand<'node>(
+    operand: &CommaOperand<'node, '_>,
+) -> Option<(usize, CommaEffect<'node>)> {
+    let leaf = operand.nodes.first()?;
+    if leaf.kind == "binary-expression"
+        && leaf.operation.as_deref() == Some("=")
+    {
+        return prove_comma_assignment(operand, leaf);
+    }
+    if leaf.reference.as_deref() == Some("external:putchar") {
+        return prove_comma_output_operand(operand);
+    }
+    if leaf.kind == "cast-expression" {
+        let local = operand.local.filter(|_| operand.local_is_live)?;
+        let extent = prove_comma_local_value(
+            operand.nodes.get(..2)?,
+            (
+                operand.body,
+                operand.previous,
+                operand.expected_id,
+                operand.parent,
+            ),
+            local,
+        )?;
+        return Some((2, CommaEffect {
+            extent,
+            outputs: Vec::new(),
+            value: CommaValue::Resident,
+        }));
+    }
+    let input = prove_input_call(
+        operand.nodes.get(..3)?,
+        operand.body,
+        operand.previous,
+        (operand.expected_id, operand.parent),
+    )?;
+    Some((3, CommaEffect {
+        extent: input,
+        outputs: Vec::new(),
+        value: CommaValue::Read(input),
+    }))
+}
+
+// Every binary node is the left child of the previous comma, except the
+// outermost root. This is distinct from the source extent of each operand.
+fn prove_comma_spine<'node>(
+    nodes: &'node [Node],
+    scope: (&Node, u32, u32, u32),
+) -> Option<&'node [Node]> {
+    let (body, previous, expected_id, first_parent) = scope;
     let binary_count = nodes
         .iter()
         .take(16)
@@ -1208,25 +3190,17 @@ fn prove_discarded_comma_effects<'node>(
     if binary_count == 0 || binary_count >= 16 {
         return None;
     }
-    let operand_count = binary_count.checked_add(1)?;
     let binary_nodes = nodes.get(..binary_count)?;
     let first = binary_nodes.first()?;
-    let start = first.span.begin.byte;
-    let line = first.span.begin.line;
-    let column = first.span.begin.column;
-    if start <= previous
-        || start <= body.span.begin.byte
-        || line == 0
-        || column == 0
+    if first.span.begin.byte <= previous
+        || first.span.begin.byte <= body.span.begin.byte
+        || first.span.begin.line == 0
+        || first.span.begin.column == 0
     {
         return None;
     }
+    let mut parent = first_parent;
     for (index, node) in binary_nodes.iter().enumerate() {
-        let parent = if index == 0 {
-            first_parent
-        } else {
-            binary_nodes.get(index.checked_sub(1)?)?.id
-        };
         if node.id != expected_id.checked_add(u32::try_from(index).ok()?)?
             || node.parent != parent
             || node.kind != "binary-expression"
@@ -1237,197 +3211,138 @@ fn prove_discarded_comma_effects<'node>(
         {
             return None;
         }
+        parent = node.id;
     }
+    Some(binary_nodes)
+}
+
+fn prove_comma_extent(
+    extent: &Node,
+    operand: &CommaOperand<'_, '_>,
+    first: &Node,
+    index: usize,
+) -> Option<()> {
+    if index > 0
+        && let Some(witness) = operand.source
+    {
+        let begin = usize::try_from(operand.previous).ok()?;
+        let end = usize::try_from(extent.span.begin.byte).ok()?;
+        if !matches!(witness.get(begin..end), Some(b"," | b", ")) {
+            return None;
+        }
+    }
+    let start = first.span.begin.byte;
+    let line = first.span.begin.line;
+    let column = first.span.begin.column;
+    (extent.id == operand.expected_id
+        && extent.span.begin.line == line
+        && extent.span.end.line == line
+        && extent.span.begin.column
+            == column
+                .checked_add(extent.span.begin.byte.checked_sub(start)?)?
+        && (index == 0
+            || matches!(
+                extent.span.begin.byte.checked_sub(operand.previous)?,
+                1 | 2
+            )))
+    .then_some(())
+}
+
+fn prove_comma_spine_extents(
+    binary_nodes: &[Node],
+    effects: &[CommaEffect<'_>],
+) -> Option<()> {
+    let first = binary_nodes.first()?;
+    for (index, binary) in binary_nodes.iter().enumerate() {
+        let right = effects.get(binary_nodes.len().checked_sub(index)?)?;
+        if !source_word(
+            binary,
+            first.span.begin.byte,
+            right.extent.span.end.byte,
+            first.span.begin.line,
+            first.span.begin.column,
+        ) {
+            return None;
+        }
+    }
+    Some(())
+}
+
+fn comma_operand_parent(binary_nodes: &[Node], index: usize) -> Option<u32> {
+    let parent = if index < 2 {
+        binary_nodes.last()?
+    } else {
+        binary_nodes.get(binary_nodes.len().checked_sub(index)?)?
+    };
+    Some(parent.id)
+}
+
+// A left-associative C comma chain executes every operand, including
+// discarded putchar(getchar()) results. The bounded grammar checks every
+// call, source byte and Clang ancestor before admitting its guest effects.
+fn prove_discarded_comma_effects<'node>(
+    nodes: &'node [Node],
+    scope: (&Node, u32, u32, u32),
+    local: Option<&LocalDeclaration<'node>>,
+    source: Option<&[u8]>,
+) -> Option<CommaEffectsProof<'node>> {
+    let (body, previous, expected_id, _) = scope;
+    let binary_nodes = prove_comma_spine(nodes, scope)?;
+    let binary_count = binary_nodes.len();
+    let first = binary_nodes.first()?;
+    let operand_count = binary_count.checked_add(1)?;
     let mut effects = Vec::with_capacity(operand_count);
     let mut cursor = binary_count;
     let mut last_end = previous;
     let mut local_is_live = local.is_some();
     for index in 0..operand_count {
-        let parent = if index < 2 {
-            binary_nodes.last()?.id
-        } else {
-            binary_nodes.get(binary_count.checked_sub(index)?)?.id
+        let parent = comma_operand_parent(binary_nodes, index)?;
+        let operand = CommaOperand {
+            body,
+            expected_id: expected_id
+                .checked_add(u32::try_from(cursor).ok()?)?,
+            last: index.checked_add(1)? == operand_count,
+            local,
+            local_is_live,
+            nodes: nodes.get(cursor..)?,
+            parent,
+            previous: last_end,
+            source,
         };
-        let expected_leaf_id =
-            expected_id.checked_add(u32::try_from(cursor).ok()?)?;
-        let leaf = nodes.get(cursor)?;
-        let (width, input, outputs, extent, reads_local, assigns_local) =
-            if leaf.kind == "binary-expression"
-                && leaf.operation.as_deref() == Some("=")
-            {
-                let current_local = local?;
-                let witness = source?;
-                // The final comma assignment is followed by the surrounding
-                // parenthesis or statement semicolon, not another comma.
-                // Authenticate the exact separator and pinned Clang tree.
-                let terminator = if index.checked_add(1)? == operand_count {
-                    match witness
-                        .get(usize::try_from(leaf.span.end.byte).ok()?)?
-                    {
-                        b')' => b')',
-                        b';' => b';',
-                        _ => return None,
-                    }
-                } else {
-                    b','
-                };
-                // A fresh input may bind directly or through successful
-                // outputs; a resident output-return is a separate no-read
-                // proof.
-                let (width, input, outputs, reads_local) = if let Some(read) =
-                    prove_local_input_reassignment(
-                        nodes.get(cursor..cursor.checked_add(5)?)?,
-                        (body, last_end, parent),
-                        current_local,
-                        witness,
-                        terminator,
-                    ) {
-                    (5, read, Vec::new(), false)
-                } else if let Some((width, read, outputs)) =
-                    prove_output_return_reassignment(
-                        nodes.get(cursor..)?,
-                        (body, last_end, parent),
-                        current_local,
-                        witness,
-                        terminator,
-                    )
-                {
-                    (width, read, outputs, false)
-                } else {
-                    // putchar(LIVE) returns the current guest byte. A stale
-                    // C local cannot be recovered by reassigning its output.
-                    local_is_live.then_some(())?;
-                    let (width, outputs) =
-                        prove_resident_output_return_reassignment(
-                            nodes.get(cursor..)?,
-                            (body, last_end, parent),
-                            current_local,
-                            (witness, terminator),
-                        )?;
-                    (width, current_local.input, outputs, true)
-                };
-                local_is_live = true;
-                (width, input, outputs, leaf, reads_local, true)
-            } else if leaf.reference.as_deref() == Some("external:putchar") {
-                if let Some(current_local) = local
-                    && let Some(witness) = source
-                    && let Some(slice) =
-                        nodes.get(cursor..cursor.checked_add(8)?)
-                    && let Some((read, output)) = prove_output_input_assignment(
-                        slice,
-                        (body, last_end, parent),
-                        current_local,
-                        witness,
-                        if index.checked_add(1)? == operand_count {
-                            b')'
-                        } else {
-                            b','
-                        },
-                    )
-                {
-                    // This putchar consumes a fresh byte via assignment,
-                    // writes it, and rebinds the C local for later operands.
-                    local_is_live = true;
-                    (8, read, vec![output], output, false, true)
-                } else if local_is_live
-                    && let Some(current_local) = local
-                    && let Some((width, calls)) = prove_local_output_chain(
-                        nodes.get(cursor..)?,
-                        body,
-                        current_local,
-                        expected_leaf_id,
-                        last_end,
-                        parent,
-                        source,
-                    )
-                {
-                    let extent = *calls.first()?;
-                    (width, current_local.input, calls, extent, true, false)
-                } else {
-                    let (width, input, calls) =
-                        super::nested_byte_echo::nested_call_in_parent(
-                            nodes.get(cursor..)?,
-                            body,
-                            last_end,
-                            expected_leaf_id,
-                            parent,
-                        )?;
-                    local_is_live = false;
-                    let extent = *calls.first()?;
-                    (width, input, calls, extent, false, false)
-                }
-            } else if leaf.kind == "cast-expression" {
-                let current_local = local.filter(|_| local_is_live)?;
-                let extent = prove_comma_local_value(
-                    nodes.get(cursor..cursor.checked_add(2)?)?,
-                    body,
-                    current_local,
-                    last_end,
-                    expected_leaf_id,
-                    parent,
-                )?;
-                (2, current_local.input, Vec::new(), extent, true, false)
-            } else {
-                let input = prove_input_call(
-                    nodes.get(cursor..cursor.checked_add(3)?)?,
-                    body,
-                    last_end,
-                    (expected_leaf_id, parent),
-                )?;
-                local_is_live = false;
-                (3, input, Vec::new(), input, false, false)
-            };
-        // A valid Clang comma subtree and SHA-matching bytes alone do not
-        // prove the source operator; reject a changed `,` to `+` or `-`.
-        if index > 0
-            && let Some(witness) = source
-        {
-            let begin = usize::try_from(last_end).ok()?;
-            let end = usize::try_from(extent.span.begin.byte).ok()?;
-            if !matches!(witness.get(begin..end), Some(b",") | Some(b", ")) {
-                return None;
-            }
-        }
-        if extent.id != expected_leaf_id
-            || extent.span.begin.line != line
-            || extent.span.end.line != line
-            || extent.span.begin.column
-                != column
-                    .checked_add(extent.span.begin.byte.checked_sub(start)?)?
-            || (index > 0
-                && !matches!(
-                    extent.span.begin.byte.checked_sub(last_end)?,
-                    1 | 2
-                ))
-        {
-            return None;
-        }
+        let (width, effect) = prove_comma_operand(&operand)?;
+        prove_comma_extent(effect.extent, &operand, first, index)?;
         cursor = cursor.checked_add(width)?;
-        last_end = extent.span.end.byte;
-        effects.push(CommaEffect {
-            input,
-            extent,
-            outputs,
-            reads_local,
-            assigns_local,
-        });
+        last_end = effect.extent.span.end.byte;
+        local_is_live = effect.value.assigns_local()
+            || (effect.value.input().is_none() && local_is_live);
+        effects.push(effect);
     }
-    for (index, binary) in binary_nodes.iter().enumerate() {
-        let right = effects.get(binary_count.checked_sub(index)?)?;
-        let right_span = right.extent;
-        if !source_word(binary, start, right_span.span.end.byte, line, column) {
-            return None;
-        }
-    }
-    // Clang node positions and the source hash alone cannot prove that
-    // a borrowed C name still appears at its advertised byte position.
-    // Compare every admitted function/local reference with the real source.
+    prove_comma_spine_extents(binary_nodes, &effects)?;
     if let Some(witness) = source
         && !source_identifiers_match(nodes.get(..cursor)?, witness)
     {
         return None;
     }
     Some((cursor, effects, last_end))
+}
+
+fn valid_statement_node(node: &Node, id: u32, parent: u32, kind: &str) -> bool {
+    node.id == id
+        && node.parent == parent
+        && node.kind == kind
+        && node.type_name.is_none()
+        && node.reference.is_none()
+        && node.operation.is_none()
+        && metadata_empty(node)
+}
+
+fn valid_declaration_statement(node: &Node, parent: u32) -> bool {
+    node.parent == parent
+        && node.kind == "declaration-statement"
+        && node.type_name.is_none()
+        && node.reference.is_none()
+        && node.operation.is_none()
+        && metadata_empty(node)
 }
 
 fn valid_local_variable(
@@ -1484,10 +3399,11 @@ fn source_identifiers_match(nodes: &[Node], source: &[u8]) -> bool {
             let Some(reference) = node.reference.as_deref() else {
                 return false;
             };
-            let name = reference.strip_prefix("external:").or_else(|| {
-                reference.split_once('@').map(|(name, _offset)| name)
-            });
-            let Some(name) = name else {
+            let resolved_name =
+                reference.strip_prefix("external:").or_else(|| {
+                    reference.split_once('@').map(|(name, _offset)| name)
+                });
+            let Some(name) = resolved_name else {
                 return false;
             };
             let (Ok(start), Ok(end)) = (
@@ -1609,11 +3525,10 @@ fn prove_local_declaration<'node>(
 )]
 fn prove_output_return_declaration<'node>(
     nodes: &'node [Node],
-    body: &Node,
-    previous: u32,
-    parent: u32,
+    scope: (&Node, u32, u32),
     source: &[u8],
-) -> Option<(LocalDeclaration<'node>, usize, Vec<&'node Node>)> {
+) -> Option<LocalOutputProof<'node>> {
+    let (body, previous, _parent) = scope;
     let [declaration, variable, output, ..] = nodes else {
         return None;
     };
@@ -1646,29 +3561,21 @@ fn prove_output_return_declaration<'node>(
         "putchar(".repeat(calls.len()),
         ")".repeat(calls.len())
     );
-    if source.get(
-        usize::try_from(start).ok()?
-            ..usize::try_from(end.checked_add(1)?).ok()?,
-    ) != Some(spelling.as_bytes())
-        || start <= previous
-        || start <= body.span.begin.byte
+    prove_delimited_spelling(source, start, end, &spelling)?;
+    if !valid_local_declaration_start(declaration, scope)
         || end >= body.span.end.byte
-        || line == 0
-        || column == 0
-        || declaration.parent != parent
-        || declaration.kind != "declaration-statement"
-        || declaration.type_name.is_some()
-        || declaration.reference.is_some()
-        || declaration.operation.is_some()
-        || !metadata_empty(declaration)
         || !source_word(declaration, start, end.checked_add(1)?, line, column)
         || !valid_local_variable(variable, declaration, &local_reference, end)
         || output.id != variable.id.checked_add(1)?
-        || output.span.begin.byte != output_start
         || output.span.end.byte != end
-        || output.span.begin.line != line
-        || output.span.begin.column
-            != column.checked_add(output_start.checked_sub(start)?)?
+        || !node_starts_at(
+            output,
+            (
+                output_start,
+                line,
+                column.checked_add(output_start.checked_sub(start)?)?,
+            ),
+        )
     {
         return None;
     }
@@ -1687,20 +3594,69 @@ fn prove_output_return_declaration<'node>(
 
 // A comma initializer is a C sequence: each left operand has its own guest
 // effects and only the rightmost result initializes the new source local.
+fn valid_comma_initializer_extent(
+    [paren, comma]: [&Node; 2],
+    (start, end, line, column): (u32, u32, u32, u32),
+) -> Option<bool> {
+    Some(
+        source_word(paren, start, end, line, column)
+            && comma.span.begin.byte == start.checked_add(1)?
+            && comma.span.end.byte == end.checked_sub(1)?,
+    )
+}
+
+// The verified source hash alone does not bind a normalized call to the
+// corresponding C token. Require every comma operand and separator to have
+// the exact effectful C spelling asserted by the Clang subtree.
+fn prove_comma_initializer_spelling(
+    effects: &[CommaEffect<'_>],
+    name: &str,
+    source: &[u8],
+    (start, end): (u32, u32),
+) -> Option<()> {
+    let operands = effects
+        .iter()
+        .map(|effect| {
+            format!(
+                "{}getchar(){}",
+                "putchar(".repeat(effect.outputs.len()),
+                ")".repeat(effect.outputs.len())
+            )
+        })
+        .collect::<Vec<_>>();
+    let spelling = format!("int {name} = ({});", operands.join(", "));
+    prove_delimited_spelling(source, start, end, &spelling)
+}
+
+fn prove_comma_declaration_extent(
+    [declaration, variable, paren, comma]: [&Node; 4],
+    (start, end, line, column): (u32, u32, u32, u32),
+    (body, expression_start, reference): (&Node, u32, &str),
+) -> Option<()> {
+    (end < body.span.end.byte
+        && source_word(declaration, start, end.checked_add(1)?, line, column)
+        && valid_local_variable(variable, declaration, reference, end)
+        && valid_comma_initializer_extent(
+            [paren, comma],
+            (
+                expression_start,
+                end,
+                line,
+                column.checked_add(expression_start.checked_sub(start)?)?,
+            ),
+        )?)
+    .then_some(())
+}
+
 // This grammar deliberately accepts only fresh getchar() inputs, optionally
 // wrapped in successful putchar() calls. Reading a stale C local would require
 // storage this accumulator-only backend cannot provide.
-#[expect(
-    clippy::too_many_lines,
-    reason = "authenticate full Clang comma ancestry and original C spelling"
-)]
 fn prove_comma_local_declaration<'node>(
     nodes: &'node [Node],
-    body: &Node,
-    previous: u32,
-    parent: u32,
+    scope: (&Node, u32, u32),
     source: &[u8],
-) -> Option<(LocalDeclaration<'node>, usize, Vec<CommaEffect<'node>>)> {
+) -> Option<LocalCommaProof<'node>> {
+    let (body, previous, _parent) = scope;
     let [declaration, variable, paren, comma, ..] = nodes else {
         return None;
     };
@@ -1716,74 +3672,26 @@ fn prove_comma_local_declaration<'node>(
         .checked_add(u32::try_from(name.len()).ok()?)?
         .checked_add(3)?;
     let local_reference = format!("{name}@{name_start}");
-    if start <= previous
-        || start <= body.span.begin.byte
-        || line == 0
-        || column == 0
-        || declaration.parent != parent
-        || declaration.kind != "declaration-statement"
-        || declaration.type_name.is_some()
-        || declaration.reference.is_some()
-        || declaration.operation.is_some()
-        || !metadata_empty(declaration)
-        || paren.id != variable.id.checked_add(1)?
-        || paren.parent != variable.id
-        || paren.kind != "parenthesized-expression"
-        || paren.type_name.as_deref() != Some("i32")
-        || paren.reference.is_some()
-        || paren.operation.is_some()
-        || !metadata_empty(paren)
+    if !valid_local_declaration_start(declaration, scope)
+        || !valid_parenthesized_child(paren, variable.id)?
         || comma.id != paren.id.checked_add(1)?
     {
         return None;
     }
     let (comma_width, effects, last_end) = prove_discarded_comma_effects(
         nodes.get(3..)?,
-        body,
-        previous,
-        comma.id,
-        paren.id,
+        (body, previous, comma.id, paren.id),
         None,
         Some(source),
     )?;
     let end = last_end.checked_add(1)?;
-    if end >= body.span.end.byte
-        || !source_word(declaration, start, end.checked_add(1)?, line, column)
-        || !valid_local_variable(variable, declaration, &local_reference, end)
-        || !source_word(
-            paren,
-            expression_start,
-            end,
-            line,
-            column.checked_add(expression_start.checked_sub(start)?)?,
-        )
-        || comma.span.begin.byte != expression_start.checked_add(1)?
-        || comma.span.end.byte != last_end
-    {
-        return None;
-    }
-    // The verified source hash alone does not bind a normalized call to the
-    // corresponding C token. Require every comma operand and separator to
-    // have the exact effectful C spelling asserted by the Clang subtree.
-    let operands = effects
-        .iter()
-        .map(|effect| {
-            format!(
-                "{}getchar(){}",
-                "putchar(".repeat(effect.outputs.len()),
-                ")".repeat(effect.outputs.len())
-            )
-        })
-        .collect::<Vec<_>>();
-    let spelling = format!("int {name} = ({});", operands.join(", "));
-    if source.get(
-        usize::try_from(start).ok()?
-            ..usize::try_from(end.checked_add(1)?).ok()?,
-    ) != Some(spelling.as_bytes())
-    {
-        return None;
-    }
-    let input = effects.last()?.input;
+    prove_comma_declaration_extent(
+        [declaration, variable, paren, comma],
+        (start, end, line, column),
+        (body, expression_start, &local_reference),
+    )?;
+    prove_comma_initializer_spelling(&effects, name, source, (start, end))?;
+    let input = effects.last()?.value.input()?;
     Some((
         LocalDeclaration {
             declaration_end: declaration.span.end.byte,
@@ -1811,7 +3719,7 @@ fn prove_comma_local_reassignment<'node>(
     scope: (&Node, u32, u32),
     local: &LocalDeclaration<'_>,
     source: &[u8],
-) -> Option<(usize, Vec<CommaEffect<'node>>, u32)> {
+) -> Option<CommaEffectsProof<'node>> {
     let (body, previous, parent) = scope;
     let [assignment, destination, paren, comma, ..] = nodes else {
         return None;
@@ -1854,10 +3762,7 @@ fn prove_comma_local_reassignment<'node>(
     }
     let (comma_width, effects, last_end) = prove_discarded_comma_effects(
         nodes.get(3..)?,
-        body,
-        previous,
-        comma.id,
-        paren.id,
+        (body, previous, comma.id, paren.id),
         None,
         Some(source),
     )?;
@@ -1988,6 +3893,96 @@ fn prove_local_alias<'node>(
     })
 }
 
+// The destination of a source-local assignment must bind the precise
+// declaration, independently of the expression whose value is assigned.
+fn prove_local_assignment_prefix(
+    nodes: [&Node; 2],
+    parent: u32,
+    local: &LocalDeclaration<'_>,
+    extent: (u32, u32, u32, u32),
+) -> Option<()> {
+    let [assignment, destination] = nodes;
+    let (start, end, line, column) = extent;
+    let name_end = start.checked_add(u32::try_from(local.name.len()).ok()?)?;
+    (assignment.parent == parent
+        && assignment.kind == "binary-expression"
+        && assignment.type_name.as_deref() == Some("i32")
+        && assignment.operation.as_deref() == Some("=")
+        && assignment.reference.is_none()
+        && metadata_empty(assignment)
+        && source_word(assignment, start, end, line, column)
+        && destination.id == assignment.id.checked_add(1)?
+        && destination.parent == assignment.id
+        && destination.kind == "declaration-reference-expression"
+        && destination.type_name.as_deref() == Some("i32")
+        && destination.reference.as_deref()
+            == Some(local.variable_reference.as_str())
+        && destination.operation.is_none()
+        && metadata_empty(destination)
+        && source_word(destination, start, name_end, line, column))
+    .then_some(())
+}
+
+fn valid_local_declaration_start(
+    declaration: &Node,
+    scope: (&Node, u32, u32),
+) -> bool {
+    let (body, previous, parent) = scope;
+    let start = &declaration.span.begin;
+    start.byte > previous
+        && start.byte > body.span.begin.byte
+        && start.line != 0
+        && start.column != 0
+        && valid_declaration_statement(declaration, parent)
+}
+
+const fn follows_local_declaration(
+    local: &LocalDeclaration<'_>,
+    scope: (&Node, u32),
+    extent: (u32, u32, u32, u32),
+) -> bool {
+    let (body, previous) = scope;
+    let (start, end, line, column) = extent;
+    start > previous
+        && start > local.declaration_end
+        && end < body.span.end.byte
+        && line > local.line
+        && column > 0
+}
+
+const fn node_starts_at(node: &Node, position: (u32, u32, u32)) -> bool {
+    let (start, line, column) = position;
+    node.span.begin.byte == start
+        && node.span.begin.line == line
+        && node.span.begin.column == column
+}
+
+fn nested_putchar_depth(nodes: &[Node]) -> usize {
+    (0..MAX_NESTED_LOCAL_DEPTH)
+        .take_while(|level| {
+            nodes.get(level.saturating_mul(3)).is_some_and(|node| {
+                node.kind == "call-expression"
+                    && node.reference.as_deref() == Some("external:putchar")
+            })
+        })
+        .count()
+}
+
+// The end coordinate excludes the trailing delimiter; the source slice
+// must include it to bind the exact accepted C expression.
+fn prove_delimited_spelling(
+    source: &[u8],
+    start: u32,
+    end: u32,
+    spelling: &str,
+) -> Option<()> {
+    (source.get(
+        usize::try_from(start).ok()?
+            ..usize::try_from(end.checked_add(1)?).ok()?,
+    ) == Some(spelling.as_bytes()))
+    .then_some(())
+}
+
 // A source-local `name = getchar();` overwrites the live byte with a fresh
 // *guest* input. The destination can have a stale previous value because
 // reading a new byte never needs that old value. This is not general storage:
@@ -1996,9 +3991,9 @@ fn prove_local_input_reassignment<'node>(
     nodes: &'node [Node],
     scope: (&Node, u32, u32),
     local: &LocalDeclaration<'_>,
-    source: &[u8],
-    terminator: u8,
+    witness: (&[u8], u8),
 ) -> Option<&'node Node> {
+    let (source, terminator) = witness;
     if !matches!(terminator, b';' | b',' | b')') {
         return None;
     }
@@ -2016,37 +4011,18 @@ fn prove_local_input_reassignment<'node>(
     let spelling =
         format!("{} = getchar(){}", local.name, char::from(terminator));
     // A later byte offset is sufficient even on the initializer's line.
-    if source.get(
-        usize::try_from(start).ok()?
-            ..usize::try_from(end.checked_add(1)?).ok()?,
-    ) != Some(spelling.as_bytes())
-        || start <= previous
+    prove_delimited_spelling(source, start, end, &spelling)?;
+    prove_local_assignment_prefix(
+        [assignment, destination],
+        parent,
+        local,
+        (start, end, line, column),
+    )?;
+    if start <= previous
         || start <= local.declaration_end
         || end >= body.span.end.byte
         || line < local.line
         || column == 0
-        || assignment.parent != parent
-        || assignment.kind != "binary-expression"
-        || assignment.type_name.as_deref() != Some("i32")
-        || assignment.operation.as_deref() != Some("=")
-        || assignment.reference.is_some()
-        || !metadata_empty(assignment)
-        || !source_word(assignment, start, end, line, column)
-        || destination.id != assignment.id.checked_add(1)?
-        || destination.parent != assignment.id
-        || destination.kind != "declaration-reference-expression"
-        || destination.type_name.as_deref() != Some("i32")
-        || destination.reference.as_deref()
-            != Some(local.variable_reference.as_str())
-        || destination.operation.is_some()
-        || !metadata_empty(destination)
-        || !source_word(
-            destination,
-            start,
-            input_start.checked_sub(3)?,
-            line,
-            column,
-        )
         || input.id != destination.id.checked_add(1)?
         || prove_input_call(
             nodes.get(2..5)?,
@@ -2065,45 +4041,13 @@ fn prove_local_input_reassignment<'node>(
     Some(input)
 }
 
-// The return of each successful nested putchar is the same guest byte.
-// Assigning that result rebinds only the authenticated C destination.
-// Each call must have canonical Clang ancestry and original source spelling.
-#[expect(
-    clippy::too_many_lines,
-    reason = "nested output-return assignment is one closed source proof"
-)]
-fn prove_output_return_reassignment<'node>(
-    nodes: &'node [Node],
-    scope: (&Node, u32, u32),
+fn prove_nested_assignment_spelling(
     local: &LocalDeclaration<'_>,
-    source: &[u8],
-    terminator: u8,
-) -> Option<(usize, &'node Node, Vec<&'node Node>)> {
-    if !matches!(terminator, b';' | b')' | b',') {
-        return None;
-    }
-    let (body, previous, parent) = scope;
-    let [assignment, destination, output, ..] = nodes else {
-        return None;
-    };
-    let start = assignment.span.begin.byte;
-    let line = assignment.span.begin.line;
-    let column = assignment.span.begin.column;
-    let name_end = start.checked_add(u32::try_from(local.name.len()).ok()?)?;
-    let output_start = name_end.checked_add(3)?;
-    let depth = (0..MAX_NESTED_LOCAL_DEPTH)
-        .take_while(|level| {
-            nodes
-                .get(2usize.saturating_add(level.saturating_mul(3)))
-                .is_some_and(|node| {
-                    node.kind == "call-expression"
-                        && node.reference.as_deref() == Some("external:putchar")
-                })
-        })
-        .count();
+    (source, terminator): (&[u8], u8),
+    (start, output_start): (u32, u32),
+    depth: usize,
+) -> Option<u32> {
     let prefix_depth = depth.checked_sub(1)?;
-    let inner_offset = prefix_depth.checked_mul(3)?.checked_add(2)?;
-    let width = inner_offset.checked_add(6)?;
     let end = output_start
         .checked_add(18)?
         .checked_add(u32::try_from(prefix_depth.checked_mul(9)?).ok()?)?;
@@ -2114,119 +4058,123 @@ fn prove_output_return_reassignment<'node>(
         ")".repeat(depth),
         char::from(terminator)
     );
-    if source.get(
-        usize::try_from(start).ok()?
-            ..usize::try_from(end.checked_add(1)?).ok()?,
-    ) != Some(spelling.as_bytes())
-        || start <= previous
-        || start <= local.declaration_end
-        || end >= body.span.end.byte
-        || line <= local.line
-        || column == 0
-        || assignment.parent != parent
-        || assignment.kind != "binary-expression"
-        || assignment.type_name.as_deref() != Some("i32")
-        || assignment.operation.as_deref() != Some("=")
-        || assignment.reference.is_some()
-        || !metadata_empty(assignment)
-        || !source_word(assignment, start, end, line, column)
-        || destination.id != assignment.id.checked_add(1)?
-        || destination.parent != assignment.id
-        || destination.kind != "declaration-reference-expression"
-        || destination.type_name.as_deref() != Some("i32")
-        || destination.reference.as_deref()
-            != Some(local.variable_reference.as_str())
-        || destination.operation.is_some()
-        || !metadata_empty(destination)
-        || !source_word(destination, start, name_end, line, column)
-        || output.id != destination.id.checked_add(1)?
-        || output.span.begin.byte != output_start
-        || output.span.begin.line != line
-        || output.span.begin.column
-            != column.checked_add(output_start.checked_sub(start)?)?
-    {
-        return None;
+    prove_delimited_spelling(source, start, end, &spelling)?;
+    Some(end)
+}
+
+fn prove_following_output(
+    local: &LocalDeclaration<'_>,
+    scope: (&Node, u32),
+    extent: (u32, u32, u32, u32),
+    ([destination, output], position): FollowingOutputNodes<'_>,
+) -> Option<()> {
+    (follows_local_declaration(local, scope, extent)
+        && output.id == destination.id.checked_add(1)?
+        && node_starts_at(output, position))
+    .then_some(())
+}
+
+const fn valid_assignment_terminator(terminator: u8) -> Option<()> {
+    match terminator {
+        b';' | b')' | b',' => Some(()),
+        _ => None,
     }
-    let mut call_parent = assignment.id;
-    let mut calls = Vec::with_capacity(depth);
-    for level in 0..prefix_depth {
-        let offset = level.checked_mul(3)?.checked_add(2)?;
-        let [call, cast, callee] = nodes.get(offset..offset.checked_add(3)?)?
-        else {
-            return None;
-        };
-        let level_u32 = u32::try_from(level).ok()?;
-        let call_start = output_start.checked_add(level_u32.checked_mul(8)?)?;
-        let call_column = column.checked_add(call_start.checked_sub(start)?)?;
-        if call.id != assignment.id.checked_add(u32::try_from(offset).ok()?)?
-            || call.parent != call_parent
-            || call.kind != "call-expression"
-            || call.type_name.as_deref() != Some("i32")
-            || call.reference.as_deref() != Some("external:putchar")
-            || call.operation.is_some()
-            || !metadata_empty(call)
-            || !source_word(
-                call,
-                call_start,
-                end.checked_sub(level_u32)?,
-                line,
-                call_column,
-            )
-            || cast.id != call.id.checked_add(1)?
-            || cast.parent != call.id
-            || cast.kind != "cast-expression"
-            || cast.type_name.as_deref() != Some("ptr(fn(i32)->i32)")
-            || cast.operation.as_deref() != Some("function-to-pointer")
-            || cast.reference.is_some()
-            || !metadata_empty(cast)
-            || !source_word(
-                cast,
-                call_start,
-                call_start.checked_add(7)?,
-                line,
-                call_column,
-            )
-            || callee.id != cast.id.checked_add(1)?
-            || callee.parent != cast.id
-            || callee.kind != "declaration-reference-expression"
-            || callee.type_name.as_deref() != Some("fn(i32)->i32")
-            || callee.reference.as_deref() != Some("external:putchar")
-            || callee.operation.is_some()
-            || !metadata_empty(callee)
-            || !source_word(
-                callee,
-                call_start,
-                call_start.checked_add(7)?,
-                line,
-                call_column,
-            )
-        {
-            return None;
-        }
-        calls.push(call);
-        call_parent = call.id;
-    }
-    let inner = nodes.get(inner_offset..width)?;
-    if inner.first()?.id
-        != assignment
-            .id
-            .checked_add(u32::try_from(inner_offset).ok()?)?
-    {
-        return None;
-    }
+}
+
+fn prove_nested_terminal_nodes(
+    nodes: &[Node],
+    assignment: u32,
+    (offset, width): (usize, usize),
+) -> Option<&[Node]> {
+    let inner = nodes.get(offset..width)?;
+    (inner.first()?.id
+        == assignment.checked_add(u32::try_from(offset).ok()?)?)
+    .then_some(inner)
+}
+
+fn prove_nested_assignment_calls<'node>(
+    nodes: &'node [Node],
+    (body, assignment, destination): (&Node, &Node, &Node),
+    (position, end): NestedAssignmentExtent,
+    (prefix_depth, inner_offset, width): (usize, usize, usize),
+) -> Option<InputOutputProof<'node>> {
+    let mut calls = prove_nested_output_prefix(
+        nodes.get(2..)?,
+        (assignment.id.checked_add(2)?, assignment.id),
+        position,
+        prefix_depth,
+    )?;
+    let call_parent = calls.last().map_or(assignment.id, |call| call.id);
+    let inner = prove_nested_terminal_nodes(
+        nodes,
+        assignment.id,
+        (inner_offset, width),
+    )?;
     let (read, innermost) =
         prove_call(inner, body, destination.span.end.byte, call_parent)?;
     calls.push(innermost);
+    prove_nested_output_extents(&calls, position, end)?;
     Some((width, read, calls))
+}
+
+// The return of each successful nested putchar is the same guest byte.
+// Assigning that result rebinds only the authenticated C destination.
+// Each call must have canonical Clang ancestry and original source spelling.
+fn prove_output_return_reassignment<'node>(
+    nodes: &'node [Node],
+    scope: (&Node, u32, u32),
+    local: &LocalDeclaration<'_>,
+    witness: (&[u8], u8),
+) -> Option<InputOutputProof<'node>> {
+    let (source, terminator) = witness;
+    valid_assignment_terminator(terminator)?;
+    let (body, previous, parent) = scope;
+    let [assignment, destination, output, ..] = nodes else {
+        return None;
+    };
+    let start = assignment.span.begin.byte;
+    let line = assignment.span.begin.line;
+    let column = assignment.span.begin.column;
+    let name_end = start.checked_add(u32::try_from(local.name.len()).ok()?)?;
+    let output_start = name_end.checked_add(3)?;
+    let depth = nested_putchar_depth(nodes.get(2..)?);
+    let prefix_depth = depth.checked_sub(1)?;
+    let inner_offset = prefix_depth.checked_mul(3)?.checked_add(2)?;
+    let width = inner_offset.checked_add(6)?;
+    let end = prove_nested_assignment_spelling(
+        local,
+        (source, terminator),
+        (start, output_start),
+        depth,
+    )?;
+    prove_local_assignment_prefix(
+        [assignment, destination],
+        parent,
+        local,
+        (start, end, line, column),
+    )?;
+    let position = (
+        output_start,
+        line,
+        column.checked_add(output_start.checked_sub(start)?)?,
+    );
+    prove_following_output(
+        local,
+        (body, previous),
+        (start, end, line, column),
+        ([destination, output], position),
+    )?;
+    prove_nested_assignment_calls(
+        nodes,
+        (body, assignment, destination),
+        (position, end),
+        (prefix_depth, inner_offset, width),
+    )
 }
 
 // Assigning the successful return of putchar(LIVE) does not consume a second
 // guest byte. Authenticate the C destination, all nested output calls, and
 // the exact source tokens before reusing the accumulator's resident value.
-#[expect(
-    clippy::too_many_lines,
-    reason = "source and nested Clang ancestry are one closed assignment proof"
-)]
 fn prove_resident_output_return_reassignment<'node>(
     nodes: &'node [Node],
     scope: (&Node, u32, u32),
@@ -2234,9 +4182,7 @@ fn prove_resident_output_return_reassignment<'node>(
     witness: (&[u8], u8),
 ) -> Option<OutputCallProof<'node>> {
     let (source, terminator) = witness;
-    if !matches!(terminator, b';' | b')' | b',') {
-        return None;
-    }
+    valid_assignment_terminator(terminator)?;
     let (body, previous, parent) = scope;
     let [assignment, destination, call, ..] = nodes else {
         return None;
@@ -2248,11 +4194,8 @@ fn prove_resident_output_return_reassignment<'node>(
     let call_start = name_end.checked_add(3)?;
     let (call_width, calls) = prove_local_output_chain(
         nodes.get(2..)?,
-        body,
+        (body, name_end, assignment.id.checked_add(2)?, assignment.id),
         local,
-        assignment.id.checked_add(2)?,
-        name_end,
-        assignment.id,
         Some(source),
     )?;
     let end = calls.first()?.span.end.byte;
@@ -2265,166 +4208,88 @@ fn prove_resident_output_return_reassignment<'node>(
         ")".repeat(depth),
         char::from(terminator),
     );
-    if source.get(
-        usize::try_from(start).ok()?
-            ..usize::try_from(end.checked_add(1)?).ok()?,
-    ) != Some(spelling.as_bytes())
-        || start <= previous
-        || start <= local.declaration_end
-        || end >= body.span.end.byte
-        || line <= local.line
-        || column == 0
-        || assignment.parent != parent
-        || assignment.kind != "binary-expression"
-        || assignment.type_name.as_deref() != Some("i32")
-        || assignment.operation.as_deref() != Some("=")
-        || assignment.reference.is_some()
-        || !metadata_empty(assignment)
-        || !source_word(assignment, start, end, line, column)
-        || destination.id != assignment.id.checked_add(1)?
-        || destination.parent != assignment.id
-        || destination.kind != "declaration-reference-expression"
-        || destination.type_name.as_deref() != Some("i32")
-        || destination.reference.as_deref()
-            != Some(local.variable_reference.as_str())
-        || destination.operation.is_some()
-        || !metadata_empty(destination)
-        || !source_word(destination, start, name_end, line, column)
-        || call.id != destination.id.checked_add(1)?
-        || call.span.begin.byte != call_start
-        || call.span.begin.line != line
-        || call.span.begin.column
-            != column.checked_add(call_start.checked_sub(start)?)?
-    {
-        return None;
-    }
+    prove_delimited_spelling(source, start, end, &spelling)?;
+    prove_local_assignment_prefix(
+        [assignment, destination],
+        parent,
+        local,
+        (start, end, line, column),
+    )?;
+    let call_position = (
+        call_start,
+        line,
+        column.checked_add(call_start.checked_sub(start)?)?,
+    );
+    prove_following_output(
+        local,
+        (body, previous),
+        (start, end, line, column),
+        ([destination, call], call_position),
+    )?;
     Some((call_width.checked_add(2)?, calls))
+}
+
+const fn valid_wrapped_output_start(
+    local: &LocalDeclaration<'_>,
+    previous: u32,
+    (start, line, column): (u32, u32, u32),
+) -> bool {
+    start > previous
+        && start > local.declaration_end
+        && line > local.line
+        && column != 0
 }
 
 // Output calls may surround an assignment whose value is itself a
 // successful inner output return. Authenticate both call chains, the Clang
 // ancestry and the original C spelling before binding the guest byte.
-#[expect(
-    clippy::too_many_lines,
-    reason = "both output-call ancestries are one closed source proof"
-)]
 fn prove_wrapped_output_return_reassignment<'node>(
     nodes: &'node [Node],
     scope: (&Node, u32, u32),
     local: &LocalDeclaration<'_>,
     source: &[u8],
-) -> Option<(usize, &'node Node, Vec<&'node Node>)> {
+) -> Option<InputOutputProof<'node>> {
     let (body, previous, first_parent) = scope;
     let outer = nodes.first()?;
     let start = outer.span.begin.byte;
     let line = outer.span.begin.line;
     let column = outer.span.begin.column;
-    let depth = (0..MAX_NESTED_LOCAL_DEPTH)
-        .take_while(|level| {
-            nodes.get(level.saturating_mul(3)).is_some_and(|node| {
-                node.kind == "call-expression"
-                    && node.reference.as_deref() == Some("external:putchar")
-            })
-        })
-        .count();
+    let depth = nested_putchar_depth(nodes);
     if depth == 0
-        || start <= previous
-        || start <= local.declaration_end
-        || line <= local.line
-        || column == 0
+        || !valid_wrapped_output_start(local, previous, (start, line, column))
     {
         return None;
     }
     let offset = depth.checked_mul(3)?;
-    let mut parent = first_parent;
-    let mut outer_calls = Vec::with_capacity(depth);
-    for level in 0..depth {
-        let index = level.checked_mul(3)?;
-        let [call, cast, reference] =
-            nodes.get(index..index.checked_add(3)?)?
-        else {
-            return None;
-        };
-        let level_u32 = u32::try_from(level).ok()?;
-        let call_start = start.checked_add(level_u32.checked_mul(8)?)?;
-        let call_column = column.checked_add(level_u32.checked_mul(8)?)?;
-        if call.id != outer.id.checked_add(u32::try_from(index).ok()?)?
-            || call.parent != parent
-            || call.kind != "call-expression"
-            || call.type_name.as_deref() != Some("i32")
-            || call.reference.as_deref() != Some("external:putchar")
-            || call.operation.is_some()
-            || !metadata_empty(call)
-            || cast.id != call.id.checked_add(1)?
-            || cast.parent != call.id
-            || cast.kind != "cast-expression"
-            || cast.type_name.as_deref() != Some("ptr(fn(i32)->i32)")
-            || cast.operation.as_deref() != Some("function-to-pointer")
-            || cast.reference.is_some()
-            || !metadata_empty(cast)
-            || !source_word(
-                cast,
-                call_start,
-                call_start.checked_add(7)?,
-                line,
-                call_column,
-            )
-            || reference.id != cast.id.checked_add(1)?
-            || reference.parent != cast.id
-            || reference.kind != "declaration-reference-expression"
-            || reference.type_name.as_deref() != Some("fn(i32)->i32")
-            || reference.reference.as_deref() != Some("external:putchar")
-            || reference.operation.is_some()
-            || !metadata_empty(reference)
-            || !source_word(
-                reference,
-                call_start,
-                call_start.checked_add(7)?,
-                line,
-                call_column,
-            )
-        {
-            return None;
-        }
-        outer_calls.push(call);
-        parent = call.id;
-    }
+    let position = (start, line, column);
+    let mut outer_calls = prove_nested_output_prefix(
+        nodes,
+        (outer.id, first_parent),
+        position,
+        depth,
+    )?;
+    let parent = outer_calls.last()?.id;
     let inner = nodes.get(offset..)?;
     let (inner_width, read, mut inner_calls) =
         prove_output_return_reassignment(
             inner,
             (body, previous, parent),
             local,
-            source,
-            b')',
+            (source, b')'),
         )?;
     if inner_calls.len().checked_add(depth)? > MAX_NESTED_LOCAL_DEPTH {
         return None;
     }
     let assignment = inner.first()?;
-    if assignment.id != outer.id.checked_add(u32::try_from(offset).ok()?)? {
-        return None;
-    }
     let end = assignment
         .span
         .end
         .byte
         .checked_add(u32::try_from(depth).ok()?)?;
-    if end >= body.span.end.byte {
-        return None;
-    }
-    for (level, call) in outer_calls.iter().enumerate() {
-        let level_u32 = u32::try_from(level).ok()?;
-        if !source_word(
-            call,
-            start.checked_add(level_u32.checked_mul(8)?)?,
-            end.checked_sub(level_u32)?,
-            line,
-            column.checked_add(level_u32.checked_mul(8)?)?,
-        ) {
-            return None;
-        }
-    }
+    (assignment.id == outer.id.checked_add(u32::try_from(offset).ok()?)?
+        && end < body.span.end.byte)
+        .then_some(())?;
+    prove_nested_output_extents(&outer_calls, position, end)?;
     let spelling = format!(
         "{}{} = {}getchar(){}{};",
         "putchar(".repeat(depth),
@@ -2433,36 +4298,64 @@ fn prove_wrapped_output_return_reassignment<'node>(
         ")".repeat(inner_calls.len()),
         ")".repeat(depth),
     );
-    if source.get(
-        usize::try_from(start).ok()?
-            ..usize::try_from(end.checked_add(1)?).ok()?,
-    ) != Some(spelling.as_bytes())
-    {
-        return None;
-    }
+    prove_delimited_spelling(source, start, end, &spelling)?;
     outer_calls.append(&mut inner_calls);
     Some((offset.checked_add(inner_width)?, read, outer_calls))
+}
+
+fn prove_output_input_spelling(
+    local: &LocalDeclaration<'_>,
+    (source, terminator): (&[u8], u8),
+    (start, end): (u32, u32),
+) -> Option<()> {
+    let spelling = format!(
+        "putchar({} = getchar()){}",
+        local.name,
+        char::from(terminator)
+    );
+    prove_delimited_spelling(source, start, end, &spelling)
+}
+
+const fn input_matches_extent(
+    input: &Node,
+    (start, end, line, column): (u32, u32, u32, u32),
+) -> bool {
+    input.span.end.byte == end && node_starts_at(input, (start, line, column))
+}
+
+fn prove_output_assignment_input_extent(
+    [output, callee, assignment, destination, input]: [&Node; 5],
+    (start, end, line, column): (u32, u32, u32, u32),
+    (input_start, input_end): (u32, u32),
+) -> Option<()> {
+    (source_word(output, start, end, line, column)
+        && assignment.id == callee.id.checked_add(1)?
+        && input.id == destination.id.checked_add(1)?
+        && input_matches_extent(
+            input,
+            (
+                input_start,
+                input_end,
+                line,
+                column.checked_add(input_start.checked_sub(start)?)?,
+            ),
+        ))
+    .then_some(())
 }
 
 // `putchar(name = getchar());` returns and writes the fresh guest byte,
 // *and* rebinds the source-C destination for subsequent source reads. The
 // assignment is an expression inside the output call, not an independent
 // statement: authenticate all eight pinned nodes and the actual source token.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the nested output/assignment/input ancestry is one proof"
-)]
 fn prove_output_input_assignment<'node>(
     nodes: &'node [Node],
     scope: (&Node, u32, u32),
     local: &LocalDeclaration<'_>,
-    source: &[u8],
-    terminator: u8,
+    witness: (&[u8], u8),
 ) -> Option<(&'node Node, &'node Node)> {
+    let (source, terminator) = witness;
     let (body, previous, parent) = scope;
-    if !matches!(terminator, b';' | b')' | b',') {
-        return None;
-    }
+    valid_assignment_terminator(terminator)?;
     let [
         output,
         output_cast,
@@ -2470,8 +4363,8 @@ fn prove_output_input_assignment<'node>(
         assignment,
         destination,
         input,
-        input_cast,
-        input_callee,
+        _,
+        _,
     ] = nodes
     else {
         return None;
@@ -2485,225 +4378,93 @@ fn prove_output_input_assignment<'node>(
     let input_start = destination_end.checked_add(3)?;
     let input_end = input_start.checked_add(9)?;
     let end = input_end.checked_add(1)?;
-    let spelling = format!(
-        "putchar({} = getchar()){}",
-        local.name,
-        char::from(terminator)
-    );
-    if source.get(
-        usize::try_from(start).ok()?
-            ..usize::try_from(end.checked_add(1)?).ok()?,
-    ) != Some(spelling.as_bytes())
-    {
-        return None;
-    }
-    let verified = start > previous
-        && start > local.declaration_end
-        && end < body.span.end.byte
-        && line > local.line
-        && column > 0
-        && output.parent == parent
-        && output.kind == "call-expression"
-        && output.type_name.as_deref() == Some("i32")
-        && output.reference.as_deref() == Some("external:putchar")
-        && output.operation.is_none()
-        && metadata_empty(output)
-        && source_word(output, start, end, line, column)
-        && output_cast.id == output.id.checked_add(1)?
-        && output_cast.parent == output.id
-        && output_cast.kind == "cast-expression"
-        && output_cast.type_name.as_deref() == Some("ptr(fn(i32)->i32)")
-        && output_cast.operation.as_deref() == Some("function-to-pointer")
-        && output_cast.reference.is_none()
-        && metadata_empty(output_cast)
-        && source_word(output_cast, start, start.checked_add(7)?, line, column)
-        && output_callee.id == output_cast.id.checked_add(1)?
-        && output_callee.parent == output_cast.id
-        && output_callee.kind == "declaration-reference-expression"
-        && output_callee.type_name.as_deref() == Some("fn(i32)->i32")
-        && output_callee.reference.as_deref() == Some("external:putchar")
-        && output_callee.operation.is_none()
-        && metadata_empty(output_callee)
-        && source_word(
-            output_callee,
-            start,
-            start.checked_add(7)?,
-            line,
-            column,
-        )
-        && assignment.id == output_callee.id.checked_add(1)?
-        && assignment.parent == output.id
-        && assignment.kind == "binary-expression"
-        && assignment.type_name.as_deref() == Some("i32")
-        && assignment.operation.as_deref() == Some("=")
-        && assignment.reference.is_none()
-        && metadata_empty(assignment)
-        && source_word(
-            assignment,
-            destination_start,
-            input_end,
-            line,
-            column.checked_add(8)?,
-        )
-        && destination.id == assignment.id.checked_add(1)?
-        && destination.parent == assignment.id
-        && destination.kind == "declaration-reference-expression"
-        && destination.type_name.as_deref() == Some("i32")
-        && destination.reference.as_deref()
-            == Some(local.variable_reference.as_str())
-        && destination.operation.is_none()
-        && metadata_empty(destination)
-        && source_word(
-            destination,
-            destination_start,
-            destination_end,
-            line,
-            column.checked_add(8)?,
-        )
-        && input.id == destination.id.checked_add(1)?
-        && input_cast.id == input.id.checked_add(1)?
-        && input_callee.id == input_cast.id.checked_add(1)?
-        && prove_input_call(
-            nodes.get(5..8)?,
-            body,
-            destination_end,
-            (input.id, assignment.id),
-        )
-        .is_some()
-        && input.span.begin.byte == input_start
-        && input.span.end.byte == input_end
-        && input.span.begin.line == line
-        && input.span.begin.column
-            == column.checked_add(input_start.checked_sub(start)?)?;
-    verified.then_some((input, output))
+    prove_output_input_spelling(local, (source, terminator), (start, end))?;
+    prove_output_call_prefix(
+        [output, output_cast, output_callee],
+        parent,
+        (start, line, column),
+    )?;
+    prove_local_assignment_prefix(
+        [assignment, destination],
+        output.id,
+        local,
+        (destination_start, input_end, line, column.checked_add(8)?),
+    )?;
+    follows_local_declaration(
+        local,
+        (body, previous),
+        (start, end, line, column),
+    )
+    .then_some(())?;
+    prove_output_assignment_input_extent(
+        [output, output_callee, assignment, destination, input],
+        (start, end, line, column),
+        (input_start, input_end),
+    )?;
+    let proven_input = prove_input_call(
+        nodes.get(5..8)?,
+        body,
+        destination_end,
+        (input.id, assignment.id),
+    )?;
+    Some((proven_input, output))
 }
 
 // A nested successful putchar returns the same byte through each enclosing
 // call. The inner assignment is authenticated against the original C, and
 // every outer call independently proves its precise Clang parent and span.
 // Only the final source-proven destination remains bound after the read.
-#[expect(
-    clippy::too_many_lines,
-    reason = "prove nested call ancestry and the inner assignment together"
-)]
 fn prove_nested_output_input_assignment<'node>(
     nodes: &'node [Node],
     scope: (&Node, u32, u32),
     local: &LocalDeclaration<'_>,
     source: &[u8],
-) -> Option<(usize, &'node Node, Vec<&'node Node>)> {
+) -> Option<InputOutputProof<'node>> {
     let (body, previous, first_parent) = scope;
     let outer = nodes.first()?;
     let start = outer.span.begin.byte;
     let line = outer.span.begin.line;
     let column = outer.span.begin.column;
-    let depth = (0..MAX_NESTED_LOCAL_DEPTH)
-        .take_while(|level| {
-            nodes.get(level.saturating_mul(3)).is_some_and(|node| {
-                node.kind == "call-expression"
-                    && node.reference.as_deref() == Some("external:putchar")
-            })
-        })
-        .count();
+    let depth = nested_putchar_depth(nodes);
     if depth < 2 || start <= previous || start <= local.declaration_end {
         return None;
     }
     let prefix_depth = depth.checked_sub(1)?;
     let inner_offset = prefix_depth.checked_mul(3)?;
-    let mut parent = first_parent;
-    let mut calls = Vec::with_capacity(depth);
-    for level in 0..prefix_depth {
-        let offset = level.checked_mul(3)?;
-        let [call, cast, reference] =
-            nodes.get(offset..offset.checked_add(3)?)?
-        else {
-            return None;
-        };
-        let level_u32 = u32::try_from(level).ok()?;
-        let call_start = start.checked_add(level_u32.checked_mul(8)?)?;
-        let call_column = column.checked_add(level_u32.checked_mul(8)?)?;
-        if call.id != outer.id.checked_add(u32::try_from(offset).ok()?)?
-            || call.parent != parent
-            || call.kind != "call-expression"
-            || call.type_name.as_deref() != Some("i32")
-            || call.reference.as_deref() != Some("external:putchar")
-            || call.operation.is_some()
-            || !metadata_empty(call)
-            || cast.id != call.id.checked_add(1)?
-            || cast.parent != call.id
-            || cast.kind != "cast-expression"
-            || cast.type_name.as_deref() != Some("ptr(fn(i32)->i32)")
-            || cast.operation.as_deref() != Some("function-to-pointer")
-            || cast.reference.is_some()
-            || !metadata_empty(cast)
-            || !source_word(
-                cast,
-                call_start,
-                call_start.checked_add(7)?,
-                line,
-                call_column,
-            )
-            || reference.id != cast.id.checked_add(1)?
-            || reference.parent != cast.id
-            || reference.kind != "declaration-reference-expression"
-            || reference.type_name.as_deref() != Some("fn(i32)->i32")
-            || reference.reference.as_deref() != Some("external:putchar")
-            || reference.operation.is_some()
-            || !metadata_empty(reference)
-            || !source_word(
-                reference,
-                call_start,
-                call_start.checked_add(7)?,
-                line,
-                call_column,
-            )
-        {
-            return None;
-        }
-        calls.push(call);
-        parent = call.id;
-    }
+    let position = (start, line, column);
+    let mut calls = prove_nested_output_prefix(
+        nodes,
+        (outer.id, first_parent),
+        position,
+        prefix_depth,
+    )?;
+    let parent = calls.last()?.id;
     let (read, inner) = prove_output_input_assignment(
         nodes.get(inner_offset..inner_offset.checked_add(8)?)?,
         (body, previous, parent),
         local,
-        source,
-        b')',
+        (source, b')'),
     )?;
-    calls.push(inner);
     let expected_end = inner
         .span
         .end
         .byte
         .checked_add(u32::try_from(prefix_depth).ok()?)?;
-    if expected_end >= body.span.end.byte {
+    if expected_end >= body.span.end.byte
+        || inner.id
+            != outer.id.checked_add(u32::try_from(inner_offset).ok()?)?
+    {
         return None;
     }
-    for (level, call) in calls.iter().take(prefix_depth).enumerate() {
-        let level_u32 = u32::try_from(level).ok()?;
-        if !source_word(
-            call,
-            start.checked_add(level_u32.checked_mul(8)?)?,
-            expected_end.checked_sub(level_u32)?,
-            line,
-            column.checked_add(level_u32.checked_mul(8)?)?,
-        ) {
-            return None;
-        }
-    }
+    calls.push(inner);
+    prove_nested_output_extents(&calls, position, expected_end)?;
     let spelling = format!(
         "{}putchar({} = getchar()){};",
         "putchar(".repeat(prefix_depth),
         local.name,
         ")".repeat(prefix_depth)
     );
-    if source.get(
-        usize::try_from(start).ok()?
-            ..usize::try_from(expected_end.checked_add(1)?).ok()?,
-    ) != Some(spelling.as_bytes())
-    {
-        return None;
-    }
+    prove_delimited_spelling(source, start, expected_end, &spelling)?;
     Some((inner_offset.checked_add(8)?, read, calls))
 }
 
@@ -2712,17 +4473,13 @@ fn prove_nested_output_input_assignment<'node>(
 // rebinds that C name without reading input or materializing another value.
 // Both sides must come from independently authenticated declarations and
 // exactly match the caller-verified original source bytes.
-#[expect(
-    clippy::too_many_lines,
-    reason = "authenticate both C assignment bindings and their original bytes"
-)]
 fn prove_local_copy_assignment(
     nodes: &[Node],
     scope: (&Node, u32, u32),
-    destination: &LocalDeclaration<'_>,
-    source_local: &LocalDeclaration<'_>,
+    locals: (&LocalDeclaration<'_>, &LocalDeclaration<'_>),
     source: &[u8],
 ) -> Option<()> {
+    let (destination, source_local) = locals;
     let (body, previous, parent) = scope;
     let [assignment, destination_ref, read, source_ref] = nodes else {
         return None;
@@ -2736,81 +4493,41 @@ fn prove_local_copy_assignment(
     let end = source_start
         .checked_add(u32::try_from(source_local.name.len()).ok()?)?;
     let spelling = format!("{} = {};", destination.name, source_local.name);
-    if source.get(
-        usize::try_from(start).ok()?
-            ..usize::try_from(end.checked_add(1)?).ok()?,
-    ) != Some(spelling.as_bytes())
-    {
-        return None;
-    }
+    prove_delimited_spelling(source, start, end, &spelling)?;
+    prove_local_assignment_prefix(
+        [assignment, destination_ref],
+        parent,
+        destination,
+        (start, end, line, column),
+    )?;
+    prove_bound_local_read(
+        [read, source_ref],
+        (destination_ref.id.checked_add(1)?, assignment.id),
+        source_local,
+        (
+            source_start,
+            end,
+            line,
+            column.checked_add(source_start.checked_sub(start)?)?,
+        ),
+    )?;
     let verified = start > previous
         && start > destination.declaration_end
         && start > source_local.declaration_end
         && end < body.span.end.byte
         && line > destination.line
         && line > source_local.line
-        && column > 0
-        && assignment.parent == parent
-        && assignment.kind == "binary-expression"
-        && assignment.type_name.as_deref() == Some("i32")
-        && assignment.operation.as_deref() == Some("=")
-        && assignment.reference.is_none()
-        && metadata_empty(assignment)
-        && source_word(assignment, start, end, line, column)
-        && destination_ref.id == assignment.id.checked_add(1)?
-        && destination_ref.parent == assignment.id
-        && destination_ref.kind == "declaration-reference-expression"
-        && destination_ref.type_name.as_deref() == Some("i32")
-        && destination_ref.reference.as_deref()
-            == Some(destination.variable_reference.as_str())
-        && destination_ref.operation.is_none()
-        && metadata_empty(destination_ref)
-        && source_word(destination_ref, start, destination_end, line, column)
-        && read.id == destination_ref.id.checked_add(1)?
-        && read.parent == assignment.id
-        && read.kind == "cast-expression"
-        && read.type_name.as_deref() == Some("i32")
-        && read.operation.as_deref() == Some("lvalue-to-rvalue")
-        && read.reference.is_none()
-        && metadata_empty(read)
-        && source_word(
-            read,
-            source_start,
-            end,
-            line,
-            column.checked_add(source_start.checked_sub(start)?)?,
-        )
-        && source_ref.id == read.id.checked_add(1)?
-        && source_ref.parent == read.id
-        && source_ref.kind == "declaration-reference-expression"
-        && source_ref.type_name.as_deref() == Some("i32")
-        && source_ref.reference.as_deref()
-            == Some(source_local.variable_reference.as_str())
-        && source_ref.operation.is_none()
-        && metadata_empty(source_ref)
-        && source_word(
-            source_ref,
-            source_start,
-            end,
-            line,
-            column.checked_add(source_start.checked_sub(start)?)?,
-        );
+        && column > 0;
     verified.then_some(())
 }
 
 /// The exact read of the source-local value in the following output call.
-#[expect(
-    clippy::too_many_lines,
-    reason = "check all five pinned Clang output nodes atomically"
-)]
 fn prove_local_output<'node>(
     nodes: &'node [Node],
-    body: &Node,
+    scope: (&Node, u32, u32, u32),
     local: &LocalDeclaration<'_>,
-    expected_id: u32,
-    previous: u32,
-    parent: u32,
 ) -> Option<&'node Node> {
+    let (body, previous, expected_id, parent) = scope;
     let [
         output,
         output_cast,
@@ -2829,14 +4546,19 @@ fn prove_local_output<'node>(
     let arg_start = output_start.checked_add(8)?;
     let arg_end = arg_start.checked_add(name_len)?;
     let argument_column = output_column.checked_add(8)?;
-    let source_ok = output_end < body.span.end.byte
+    prove_output_call_prefix(
+        [output, output_cast, output_callee],
+        parent,
+        (output_start, output_line, output_column),
+    )?;
+    prove_bound_local_read(
+        [value_cast, value_reference],
+        (output_callee.id.checked_add(1)?, output.id),
+        local,
+        (arg_start, arg_end, output_line, argument_column),
+    )?;
+    (output_end < body.span.end.byte
         && output.id == expected_id
-        && output.parent == parent
-        && output.kind == "call-expression"
-        && output.type_name.as_deref() == Some("i32")
-        && output.reference.as_deref() == Some("external:putchar")
-        && output.operation.is_none()
-        && metadata_empty(output)
         && output_start > local.declaration_end
         && output_start > previous
         && output_line > local.line
@@ -2846,65 +4568,8 @@ fn prove_local_output<'node>(
             output_end,
             output_line,
             output_column,
-        )
-        && output_cast.id == output.id.checked_add(1)?
-        && output_cast.parent == output.id
-        && output_cast.kind == "cast-expression"
-        && output_cast.type_name.as_deref() == Some("ptr(fn(i32)->i32)")
-        && output_cast.operation.as_deref() == Some("function-to-pointer")
-        && output_cast.reference.is_none()
-        && metadata_empty(output_cast)
-        && source_word(
-            output_cast,
-            output_start,
-            output_start.checked_add(7)?,
-            output_line,
-            output_column,
-        )
-        && output_callee.id == output_cast.id.checked_add(1)?
-        && output_callee.parent == output_cast.id
-        && output_callee.kind == "declaration-reference-expression"
-        && output_callee.type_name.as_deref() == Some("fn(i32)->i32")
-        && output_callee.reference.as_deref() == Some("external:putchar")
-        && output_callee.operation.is_none()
-        && metadata_empty(output_callee)
-        && source_word(
-            output_callee,
-            output_start,
-            output_start.checked_add(7)?,
-            output_line,
-            output_column,
-        )
-        && value_cast.id == output_callee.id.checked_add(1)?
-        && value_cast.parent == output.id
-        && value_cast.kind == "cast-expression"
-        && value_cast.type_name.as_deref() == Some("i32")
-        && value_cast.operation.as_deref() == Some("lvalue-to-rvalue")
-        && value_cast.reference.is_none()
-        && metadata_empty(value_cast)
-        && source_word(
-            value_cast,
-            arg_start,
-            arg_end,
-            output_line,
-            argument_column,
-        )
-        && value_reference.id == value_cast.id.checked_add(1)?
-        && value_reference.parent == value_cast.id
-        && value_reference.kind == "declaration-reference-expression"
-        && value_reference.type_name.as_deref() == Some("i32")
-        && value_reference.reference.as_deref()
-            == Some(local.variable_reference.as_str())
-        && value_reference.operation.is_none()
-        && metadata_empty(value_reference)
-        && source_word(
-            value_reference,
-            arg_start,
-            arg_end,
-            output_line,
-            argument_column,
-        );
-    source_ok.then_some(output)
+        ))
+    .then_some(output)
 }
 
 // A successful getchar() returns a byte in [0, 255]. C's explicit
@@ -2918,12 +4583,10 @@ fn prove_local_output<'node>(
 )]
 fn prove_unsigned_cast_local_output<'node>(
     nodes: &'node [Node],
-    body: &Node,
+    scope: (&Node, u32, u32, u32),
     local: &LocalDeclaration<'_>,
-    expected_id: u32,
-    previous: u32,
-    parent: u32,
 ) -> Option<&'node Node> {
+    let (body, previous, expected_id, parent) = scope;
     let [
         output,
         output_cast,
@@ -2944,40 +4607,23 @@ fn prove_unsigned_cast_local_output<'node>(
     let value_start = argument_start.checked_add(15)?;
     let argument_end = value_start.checked_add(name_len)?;
     let end = argument_end.checked_add(1)?;
+    prove_output_call_prefix(
+        [output, output_cast, output_callee],
+        parent,
+        (start, line, column),
+    )?;
+    prove_bound_local_read(
+        [value_cast, value_reference],
+        (narrowed.id.checked_add(1)?, narrowed.id),
+        local,
+        (value_start, argument_end, line, column.checked_add(23)?),
+    )?;
     if start <= previous
         || start <= local.declaration_end
         || line <= local.line
         || end >= body.span.end.byte
         || output.id != expected_id
-        || output.parent != parent
-        || output.kind != "call-expression"
-        || output.type_name.as_deref() != Some("i32")
-        || output.reference.as_deref() != Some("external:putchar")
-        || output.operation.is_some()
-        || !metadata_empty(output)
         || !source_word(output, start, end, line, column)
-        || output_cast.id != output.id.checked_add(1)?
-        || output_cast.parent != output.id
-        || output_cast.kind != "cast-expression"
-        || output_cast.type_name.as_deref() != Some("ptr(fn(i32)->i32)")
-        || output_cast.operation.as_deref() != Some("function-to-pointer")
-        || output_cast.reference.is_some()
-        || !metadata_empty(output_cast)
-        || !source_word(output_cast, start, start.checked_add(7)?, line, column)
-        || output_callee.id != output_cast.id.checked_add(1)?
-        || output_callee.parent != output_cast.id
-        || output_callee.kind != "declaration-reference-expression"
-        || output_callee.type_name.as_deref() != Some("fn(i32)->i32")
-        || output_callee.reference.as_deref() != Some("external:putchar")
-        || output_callee.operation.is_some()
-        || !metadata_empty(output_callee)
-        || !source_word(
-            output_callee,
-            start,
-            start.checked_add(7)?,
-            line,
-            column,
-        )
         || promoted.id != output_callee.id.checked_add(1)?
         || promoted.parent != output.id
         || promoted.kind != "cast-expression"
@@ -3005,35 +4651,6 @@ fn prove_unsigned_cast_local_output<'node>(
             argument_end,
             line,
             column.checked_add(8)?,
-        )
-        || value_cast.id != narrowed.id.checked_add(1)?
-        || value_cast.parent != narrowed.id
-        || value_cast.kind != "cast-expression"
-        || value_cast.type_name.as_deref() != Some("i32")
-        || value_cast.operation.as_deref() != Some("lvalue-to-rvalue")
-        || value_cast.reference.is_some()
-        || !metadata_empty(value_cast)
-        || !source_word(
-            value_cast,
-            value_start,
-            argument_end,
-            line,
-            column.checked_add(23)?,
-        )
-        || value_reference.id != value_cast.id.checked_add(1)?
-        || value_reference.parent != value_cast.id
-        || value_reference.kind != "declaration-reference-expression"
-        || value_reference.type_name.as_deref() != Some("i32")
-        || value_reference.reference.as_deref()
-            != Some(local.variable_reference.as_str())
-        || value_reference.operation.is_some()
-        || !metadata_empty(value_reference)
-        || !source_word(
-            value_reference,
-            value_start,
-            argument_end,
-            line,
-            column.checked_add(23)?,
         )
     {
         return None;
@@ -3096,12 +4713,37 @@ fn prove_byte_zero_literal(
     .then_some(())
 }
 
+fn valid_guard_root(root: &Node, expected_id: u32, parent: u32) -> bool {
+    root.id == expected_id
+        && root.parent == parent
+        && root.type_name.as_deref() == Some("i32")
+        && root.reference.is_none()
+        && metadata_empty(root)
+}
+
+fn exact_zero_guard_source(
+    root: &Node,
+    spelling: &str,
+    source: &[u8],
+) -> Option<()> {
+    let start = root.span.begin.byte;
+    let end = start.checked_add(u32::try_from(spelling.len()).ok()?)?;
+    (source_word(
+        root,
+        start,
+        end,
+        root.span.begin.line,
+        root.span.begin.column,
+    ) && source.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
+        == Some(spelling.as_bytes()))
+    .then_some(())
+}
+
 // Authenticate a pure C test equivalent to (b != 0) or (b == 0) for the
 // one proven, successful resident byte. Strict source spelling rules out
 // changing the tested byte, hiding guest I/O, or forging Clang parentage.
 #[expect(
     clippy::too_many_arguments,
-    clippy::too_many_lines,
     reason = "a zero test combines a source proof and Clang preorder proof"
 )]
 fn prove_byte_zero_guard(
@@ -3113,20 +4755,15 @@ fn prove_byte_zero_guard(
     expected_id: u32,
     depth: usize,
     source: &[u8],
-) -> Option<(usize, String, bool)> {
+) -> Option<ByteZeroGuardProof> {
     let root = nodes.first()?;
-    if root.id != expected_id
-        || root.parent != parent
-        || root.type_name.as_deref() != Some("i32")
-        || root.reference.is_some()
-        || !metadata_empty(root)
-    {
-        return None;
-    }
-    let (width, spelling, nonzero) = if root.kind == "unary-expression"
-        && root.operation.as_deref() == Some("!")
-    {
-        let (width, operand, read, calls) = prove_byte_identity_expression(
+    valid_guard_root(root, expected_id, parent).then_some(())?;
+    let operation = root.operation.as_deref();
+    let negation = root.kind == "unary-expression" && operation == Some("!");
+    let comparison = root.kind == "binary-expression"
+        && matches!(operation, Some("==" | "!="));
+    let (width, spelling, nonzero) = if negation || comparison {
+        let (width, operand) = pure_identity_arm(
             nodes.get(1..)?,
             local,
             body,
@@ -3136,51 +4773,13 @@ fn prove_byte_zero_guard(
             depth.checked_add(1)?,
             source,
         )?;
-        if read.is_some() || !calls.is_empty() {
-            return None;
+        if negation {
+            (width.checked_add(1)?, format!("!{operand}"), false)
+        } else {
+            prove_zero_comparison(nodes, root, width, &operand)?
         }
-        (width.checked_add(1)?, format!("!{operand}"), false)
-    } else if root.kind == "binary-expression"
-        && matches!(root.operation.as_deref(), Some("==" | "!="))
-    {
-        let (width, operand, read, calls) = prove_byte_identity_expression(
-            nodes.get(1..)?,
-            local,
-            body,
-            previous,
-            root.id,
-            root.id.checked_add(1)?,
-            depth.checked_add(1)?,
-            source,
-        )?;
-        if read.is_some() || !calls.is_empty() {
-            return None;
-        }
-        let literal_index = width.checked_add(1)?;
-        let literal = nodes.get(literal_index)?;
-        let start =
-            root.span.begin.byte.checked_add(
-                u32::try_from(operand.len().checked_add(4)?).ok()?,
-            )?;
-        prove_byte_zero_literal(
-            literal,
-            root.id.checked_add(u32::try_from(literal_index).ok()?)?,
-            root.id,
-            start,
-            root.span.begin.line,
-            root.span
-                .begin
-                .column
-                .checked_add(start.checked_sub(root.span.begin.byte)?)?,
-        )?;
-        let operator = root.operation.as_deref()?;
-        (
-            literal_index.checked_add(1)?,
-            format!("{operand} {operator} 0"),
-            operator == "!=",
-        )
     } else {
-        let (width, operand, read, calls) = prove_byte_identity_expression(
+        let (width, operand) = pure_identity_arm(
             nodes,
             local,
             body,
@@ -3190,22 +4789,43 @@ fn prove_byte_zero_guard(
             depth,
             source,
         )?;
-        if read.is_some() || !calls.is_empty() {
-            return None;
-        }
         (width, operand, true)
     };
-    let start = root.span.begin.byte;
-    let end = start.checked_add(u32::try_from(spelling.len()).ok()?)?;
-    (source_word(
-        root,
+    exact_zero_guard_source(root, &spelling, source)?;
+    Some((width, spelling, nonzero))
+}
+
+// The comparison's right operand is exactly the source-spelled zero.
+fn prove_zero_comparison(
+    nodes: &[Node],
+    root: &Node,
+    width: usize,
+    operand: &str,
+) -> Option<ByteZeroGuardProof> {
+    let literal_index = width.checked_add(1)?;
+    let literal = nodes.get(literal_index)?;
+    let start = root
+        .span
+        .begin
+        .byte
+        .checked_add(u32::try_from(operand.len().checked_add(4)?).ok()?)?;
+    prove_byte_zero_literal(
+        literal,
+        root.id.checked_add(u32::try_from(literal_index).ok()?)?,
+        root.id,
         start,
-        end,
         root.span.begin.line,
-        root.span.begin.column,
-    ) && source.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
-        == Some(spelling.as_bytes()))
-    .then_some((width, spelling, nonzero))
+        root.span
+            .begin
+            .column
+            .checked_add(start.checked_sub(root.span.begin.byte)?)?,
+    )?;
+    let operator = root.operation.as_deref()?;
+    Some((
+        literal_index.checked_add(1)?,
+        format!("{operand} {operator} 0"),
+        operator == "!=",
+    ))
 }
 
 // Shared exact root contract for pure C integer expressions in the pinned
@@ -3495,14 +5115,18 @@ fn proven_positive_byte_range_truth(
         .parse::<i32>()
         .ok()?;
     match (root.operation.as_deref()?, value) {
-        ("<", 0 | 1) | ("<=", 0) | (">", 255..) => Some(false),
-        ("<", 256..) | ("<=", 255..) | (">", 0) => Some(true),
-        (">=", 0 | 1) => Some(true),
-        (">=", 256..) => Some(false),
-        ("==", 0 | 256..) => Some(false),
-        ("!=", 0 | 256..) => Some(true),
-        ("&", value) if value & 255 == 0 => Some(false),
-        ("&", value) if value & 255 == 255 => Some(true),
+        ("<", 0 | 1)
+        | ("<=", 0)
+        | (">", 255..)
+        | (">=", 256..)
+        | ("==", 0 | 256..) => Some(false),
+        ("<", 256..)
+        | ("<=", 255..)
+        | (">", 0)
+        | (">=", 0 | 1)
+        | ("!=", 0 | 256..) => Some(true),
+        ("&", mask) if mask.trailing_zeros() >= 8 => Some(false),
+        ("&", mask) if mask & 255 == 255 => Some(true),
         _ => None,
     }
 }
@@ -3681,7 +5305,7 @@ fn prove_byte_identity_expression<'node>(
     expected_id: u32,
     depth: usize,
     source: &[u8],
-) -> Option<(usize, String, Option<&'node Node>, Vec<&'node Node>)> {
+) -> Option<ByteIdentityProof<'node>> {
     let root = nodes.first()?;
     if depth > MAX_BYTE_IDENTITY_DEPTH
         || root.id != expected_id
@@ -3696,21 +5320,21 @@ fn prove_byte_identity_expression<'node>(
             if root.operation.as_deref() == Some("lvalue-to-rvalue")
                 && root.reference.is_none() =>
         {
-            let local = local?;
+            let bound = local?;
             let reference = nodes.get(1)?;
             if reference.id != root.id.checked_add(1)?
                 || reference.parent != root.id
                 || reference.kind != "declaration-reference-expression"
                 || reference.type_name.as_deref() != Some("i32")
                 || reference.reference.as_deref()
-                    != Some(local.variable_reference.as_str())
+                    != Some(bound.variable_reference.as_str())
                 || reference.operation.is_some()
                 || !metadata_empty(reference)
                 || reference.span != root.span
             {
                 return None;
             }
-            (2, local.name.to_owned(), None, Vec::new())
+            (2, bound.name.to_owned(), None, Vec::new())
         },
         "parenthesized-expression"
             if root.operation.is_none() && root.reference.is_none() =>
@@ -3795,7 +5419,7 @@ fn prove_byte_identity_expression<'node>(
             ) {
                 return Some((width, spelling, None, Vec::new()));
             }
-            let _ = local?;
+            let _: &LocalDeclaration<'_> = local?;
             let (condition_width, condition, nonzero) = prove_byte_zero_guard(
                 nodes.get(1..)?,
                 local,
@@ -3981,7 +5605,7 @@ fn prove_identity_byte_output<'node>(
     parent: u32,
     source: &[u8],
     active_domain: Option<&[bool; 256]>,
-) -> Option<(usize, &'node Node, Option<&'node Node>, Vec<&'node Node>)> {
+) -> Option<IdentityOutputProof<'node>> {
     let [output, callee_cast, callee, rest @ ..] = nodes else {
         return None;
     };
@@ -3997,37 +5621,17 @@ fn prove_identity_byte_output<'node>(
             source,
         )
         .or_else(|| {
-            // A standalone putchar converts its int argument to an unsigned
-            // char. Authenticate the entire pure C expression and preserve
-            // the resident byte only if every successful stdin value emits
-            // that same byte after the conversion. Do not use this for
-            // nested calls, assignments or EOF-dependent control flow.
-            let bound = local?;
-            let (width, argument, values) = prove_total_byte_guard(
+            prove_total_identity_byte_argument(
                 rest,
-                body,
-                previous,
-                output.id,
-                output.id.checked_add(3)?,
-                Some(bound),
-                0,
-                source,
-            )?;
-            values
-                .iter()
-                .enumerate()
-                .all(|(byte, value)| {
-                    // Require defined C arithmetic on all 256 successful
-                    // guest bytes, and byte identity on the active branch.
-                    let same_byte = value.is_some_and(|actual| {
-                        i32::try_from(byte).ok() == Some(actual.rem_euclid(256))
-                    });
-                    value.is_some()
-                        && active_domain.map_or(same_byte, |active| {
-                            !active[byte] || same_byte
-                        })
-                })
-                .then_some((width, argument, None, Vec::new()))
+                &TotalByteScope {
+                    body,
+                    local: Some(local?),
+                    previous,
+                    source,
+                },
+                GuardPosition::root(output.id, output.id.checked_add(3)?),
+                active_domain,
+            )
         })?;
     let start = output.span.begin.byte;
     let line = output.span.begin.line;
@@ -4036,58 +5640,63 @@ fn prove_identity_byte_output<'node>(
         .checked_add(u32::try_from(argument.len()).ok()?)?
         .checked_add(9)?;
     let spelling = format!("putchar({argument})");
+    prove_output_call_prefix(
+        [output, callee_cast, callee],
+        parent,
+        (start, line, column),
+    )?;
     if start <= previous
-        || local.is_some_and(|local| {
-            start <= local.declaration_end || line <= local.line
+        || local.is_some_and(|bound| {
+            start <= bound.declaration_end || line <= bound.line
         })
         || end >= body.span.end.byte
         || source.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
             != Some(spelling.as_bytes())
         || output.id != expected_id
-        || output.parent != parent
-        || output.kind != "call-expression"
-        || output.type_name.as_deref() != Some("i32")
-        || output.reference.as_deref() != Some("external:putchar")
-        || output.operation.is_some()
-        || !metadata_empty(output)
         || !source_word(output, start, end, line, column)
-        || callee_cast.id != output.id.checked_add(1)?
-        || callee_cast.parent != output.id
-        || callee_cast.kind != "cast-expression"
-        || callee_cast.type_name.as_deref() != Some("ptr(fn(i32)->i32)")
-        || callee_cast.operation.as_deref() != Some("function-to-pointer")
-        || callee_cast.reference.is_some()
-        || !metadata_empty(callee_cast)
-        || !source_word(callee_cast, start, start.checked_add(7)?, line, column)
-        || callee.id != callee_cast.id.checked_add(1)?
-        || callee.parent != callee_cast.id
-        || callee.kind != "declaration-reference-expression"
-        || callee.type_name.as_deref() != Some("fn(i32)->i32")
-        || callee.reference.as_deref() != Some("external:putchar")
-        || callee.operation.is_some()
-        || !metadata_empty(callee)
-        || !source_word(callee, start, start.checked_add(7)?, line, column)
     {
         return None;
     }
     Some((expression_width.checked_add(3)?, output, input, outputs))
 }
 
+// A standalone putchar converts its int argument to an unsigned char.
+// Every successful stdin value must have defined C arithmetic, and the
+// output must preserve the resident byte throughout the active domain.
+fn prove_total_identity_byte_argument<'node>(
+    nodes: &'node [Node],
+    scope: &TotalByteScope<'_, '_>,
+    position: GuardPosition,
+    active_domain: Option<&[bool; 256]>,
+) -> Option<ByteIdentityProof<'node>> {
+    let (width, argument, values) =
+        prove_total_byte_guard(nodes, scope, position)?;
+    values
+        .iter()
+        .enumerate()
+        .all(|(byte, value)| {
+            let same_byte = value.is_some_and(|actual| {
+                i32::try_from(byte).ok() == Some(actual.rem_euclid(256))
+            });
+            value.is_some()
+                && active_domain.map_or(same_byte, |active| {
+                    active
+                        .get(byte)
+                        .is_some_and(|enabled| !enabled || same_byte)
+                })
+        })
+        .then_some((width, argument, None, Vec::new()))
+}
+
 // The local-only output path may borrow the existing guest accumulator but
 // must never silently discard fresh input or nested output effects.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "source proof requires independent Clang and call coordinates"
-)]
 fn prove_identity_binary_local_output<'node>(
     nodes: &'node [Node],
-    body: &Node,
+    scope: (&Node, u32, u32, u32),
     local: &LocalDeclaration<'_>,
-    expected_id: u32,
-    previous: u32,
-    parent: u32,
     source: &[u8],
 ) -> Option<(usize, &'node Node)> {
+    let (body, previous, expected_id, parent) = scope;
     let (width, call, input, outputs) = prove_identity_byte_output(
         nodes,
         body,
@@ -4101,18 +5710,12 @@ fn prove_identity_binary_local_output<'node>(
     (input.is_none() && outputs.is_empty()).then_some((width, call))
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "check nested source coordinates and ancestry together"
-)]
 fn prove_nested_local_output<'node>(
     nodes: &'node [Node],
-    body: &Node,
+    scope: (&Node, u32, u32, u32),
     local: &LocalDeclaration<'_>,
-    expected_id: u32,
-    previous: u32,
-    first_parent: u32,
 ) -> Option<OutputCallProof<'node>> {
+    let (body, previous, expected_id, first_parent) = scope;
     let outer = nodes.first()?;
     let start = outer.span.begin.byte;
     let line = outer.span.begin.line;
@@ -4126,14 +5729,7 @@ fn prove_nested_local_output<'node>(
     {
         return None;
     }
-    let depth = (0..MAX_NESTED_LOCAL_DEPTH)
-        .take_while(|level| {
-            nodes.get(level.saturating_mul(3)).is_some_and(|node| {
-                node.kind == "call-expression"
-                    && node.reference.as_deref() == Some("external:putchar")
-            })
-        })
-        .count();
+    let depth = nested_putchar_depth(nodes);
     if depth < 2 {
         return None;
     }
@@ -4145,204 +5741,73 @@ fn prove_nested_local_output<'node>(
     if output_end >= body.span.end.byte {
         return None;
     }
-    let mut calls = Vec::with_capacity(depth);
-    let mut parent = first_parent;
-    for level in 0..depth {
-        let offset = level.checked_mul(3)?;
-        let [call, cast, reference] =
-            nodes.get(offset..offset.checked_add(3)?)?
-        else {
-            return None;
-        };
-        let level_u32 = u32::try_from(level).ok()?;
-        let call_start = start.checked_add(level_u32.checked_mul(8)?)?;
-        let call_end = output_end.checked_sub(level_u32)?;
-        let call_column = column.checked_add(level_u32.checked_mul(8)?)?;
-        if call.id != expected_id.checked_add(u32::try_from(offset).ok()?)?
-            || call.parent != parent
-            || call.kind != "call-expression"
-            || call.type_name.as_deref() != Some("i32")
-            || call.reference.as_deref() != Some("external:putchar")
-            || call.operation.is_some()
-            || !metadata_empty(call)
-            || !source_word(call, call_start, call_end, line, call_column)
-            || cast.id != call.id.checked_add(1)?
-            || cast.parent != call.id
-            || cast.kind != "cast-expression"
-            || cast.type_name.as_deref() != Some("ptr(fn(i32)->i32)")
-            || cast.operation.as_deref() != Some("function-to-pointer")
-            || cast.reference.is_some()
-            || !metadata_empty(cast)
-            || !source_word(
-                cast,
-                call_start,
-                call_start.checked_add(7)?,
-                line,
-                call_column,
-            )
-            || reference.id != cast.id.checked_add(1)?
-            || reference.parent != cast.id
-            || reference.kind != "declaration-reference-expression"
-            || reference.type_name.as_deref() != Some("fn(i32)->i32")
-            || reference.reference.as_deref() != Some("external:putchar")
-            || reference.operation.is_some()
-            || !metadata_empty(reference)
-            || !source_word(
-                reference,
-                call_start,
-                call_start.checked_add(7)?,
-                line,
-                call_column,
-            )
-        {
-            return None;
-        }
-        calls.push(call);
-        parent = call.id;
-    }
+    let position = (start, line, column);
+    let calls = prove_nested_output_prefix(
+        nodes,
+        (expected_id, first_parent),
+        position,
+        depth,
+    )?;
+    prove_nested_output_extents(&calls, position, output_end)?;
+    let offset = prove_nested_local_argument(
+        nodes,
+        local,
+        (depth, expected_id, calls.last()?.id),
+        (argument_start, argument_end, line, column),
+    )?;
+    Some((offset.checked_add(2)?, calls))
+}
+
+fn prove_nested_local_argument(
+    nodes: &[Node],
+    local: &LocalDeclaration<'_>,
+    (depth, expected_id, parent): (usize, u32, u32),
+    (argument_start, argument_end, line, column): (u32, u32, u32, u32),
+) -> Option<usize> {
     let offset = depth.checked_mul(3)?;
     let [value_cast, value_reference] =
         nodes.get(offset..offset.checked_add(2)?)?
     else {
         return None;
     };
-    let argument_column = column.checked_add(depth_u32.checked_mul(8)?)?;
-    if value_cast.id != expected_id.checked_add(u32::try_from(offset).ok()?)?
-        || value_cast.parent != parent
-        || value_cast.kind != "cast-expression"
-        || value_cast.type_name.as_deref() != Some("i32")
-        || value_cast.operation.as_deref() != Some("lvalue-to-rvalue")
-        || value_cast.reference.is_some()
-        || !metadata_empty(value_cast)
-        || !source_word(
-            value_cast,
-            argument_start,
-            argument_end,
-            line,
-            argument_column,
-        )
-        || value_reference.id != value_cast.id.checked_add(1)?
-        || value_reference.parent != value_cast.id
-        || value_reference.kind != "declaration-reference-expression"
-        || value_reference.type_name.as_deref() != Some("i32")
-        || value_reference.reference.as_deref()
-            != Some(local.variable_reference.as_str())
-        || value_reference.operation.is_some()
-        || !metadata_empty(value_reference)
-        || !source_word(
-            value_reference,
-            argument_start,
-            argument_end,
-            line,
-            argument_column,
-        )
-    {
-        return None;
-    }
-    Some((offset.checked_add(2)?, calls))
+    let argument_column =
+        column.checked_add(u32::try_from(depth).ok()?.checked_mul(8)?)?;
+    prove_bound_local_read(
+        [value_cast, value_reference],
+        (
+            expected_id.checked_add(u32::try_from(offset).ok()?)?,
+            parent,
+        ),
+        local,
+        (argument_start, argument_end, line, argument_column),
+    )?;
+    Some(offset)
 }
 
 fn prove_local_output_chain<'node>(
     nodes: &'node [Node],
-    body: &Node,
+    scope: (&Node, u32, u32, u32),
     local: &LocalDeclaration<'_>,
-    expected_id: u32,
-    previous: u32,
-    parent: u32,
     source: Option<&[u8]>,
 ) -> Option<OutputCallProof<'node>> {
     if let Some(first) = nodes.get(..5)
-        && let Some(call) = prove_local_output(
-            first,
-            body,
-            local,
-            expected_id,
-            previous,
-            parent,
-        )
+        && let Some(call) = prove_local_output(first, scope, local)
     {
         return Some((5, vec![call]));
     }
     if let Some(first) = nodes.get(..7)
-        && let Some(call) = prove_unsigned_cast_local_output(
-            first,
-            body,
-            local,
-            expected_id,
-            previous,
-            parent,
-        )
+        && let Some(call) =
+            prove_unsigned_cast_local_output(first, scope, local)
     {
         return Some((7, vec![call]));
     }
-    if let Some(source) = source
-        && let Some((width, call)) = prove_identity_binary_local_output(
-            nodes,
-            body,
-            local,
-            expected_id,
-            previous,
-            parent,
-            source,
-        )
+    if let Some(witness) = source
+        && let Some((width, call)) =
+            prove_identity_binary_local_output(nodes, scope, local, witness)
     {
         return Some((width, vec![call]));
     }
-    prove_nested_local_output(nodes, body, local, expected_id, previous, parent)
-}
-
-// A constant arm can contain several ordered, independently authenticated
-// byte effects. A successful read invalidates any preceding guest-local alias.
-#[derive(Clone, Copy)]
-struct StaticCounter<'name> {
-    reference: &'name str,
-    name: &'name str,
-    unsigned: bool,
-    value: i32,
-}
-
-#[derive(Clone, Copy)]
-struct StaticInduction<'name> {
-    reference: &'name str,
-    name: &'name str,
-    source: Option<&'name [u8]>,
-    unsigned: bool,
-    value: i32,
-    // Source-proven enclosing scopes, nearest first, never guest stdin.
-    outer: Option<StaticCounter<'name>>,
-    outermost: Option<StaticCounter<'name>>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum StaticLoopExit {
-    Break,
-    Continue,
-    Return,
-}
-
-#[derive(Clone)]
-struct StaticIfEffect<'node> {
-    input: Option<&'node Node>,
-    // A proven assignment targets this source C local. A call or a scoped
-    // declaration has no outer-scope identity after the enclosing branch.
-    assigned_local: Option<String>,
-    // Outer-to-inner Clang preorder; reverse to emit successful call returns.
-    outputs: Vec<&'node Node>,
-    // Return propagates to the function; break/continue stop at the inner
-    // loop.
-    loop_exit: Option<StaticLoopExit>,
-}
-
-struct StaticIfArm<'node> {
-    width: usize,
-    effects: Vec<StaticIfEffect<'node>>,
-    begin: u32,
-    begin_line: u32,
-    begin_column: u32,
-    end: u32,
-    end_line: u32,
-    end_column: u32,
-    braced: bool,
+    prove_nested_local_output(nodes, scope, local)
 }
 
 // Both discarded comma statements and comma-argument calls use the same
@@ -4358,9 +5823,9 @@ fn static_comma_effects<'node>(
             .into_iter()
             .enumerate()
             .map(|(index, effect)| {
-                let input = (!effect.reads_local).then_some(effect.input);
+                let input = effect.value.input();
                 let assigned_local = local
-                    .filter(|_| effect.assigns_local)
+                    .filter(|_| effect.value.assigns_local())
                     .map(|declaration| declaration.variable_reference.clone());
                 let mut outputs = effect.outputs;
                 if index == last
@@ -4369,10 +5834,10 @@ fn static_comma_effects<'node>(
                     outputs.insert(0, output);
                 }
                 StaticIfEffect {
-                    input,
                     assigned_local,
-                    outputs,
+                    input,
                     loop_exit: None,
+                    outputs,
                 }
             })
             .collect(),
@@ -4398,664 +5863,793 @@ fn outer_loop_byte_after_effects(
     Some(available)
 }
 
-// A switch over the resident byte needs no guest branch if both source
-// arms write that byte on their own reachable case domains. This narrow
-// grammar requires exactly one integer case and a default, each with one
-// source-proven putchar and an explicit break. No switch fallthrough, extra
-// effects, or sampled guest values can disappear from the accepted trace.
-#[expect(
-    clippy::too_many_lines,
-    reason = "authenticate the complete case/default AST and original source"
-)]
-fn prove_guarded_byte_switch<'node>(
+fn prove_switch_case_header<'node>(
     nodes: &'node [Node],
-    body: &Node,
-    previous: u32,
-    expected_id: u32,
-    parent: u32,
-    local: Option<&LocalDeclaration<'node>>,
-    source: Option<&[u8]>,
-) -> Option<(usize, Vec<StaticIfEffect<'node>>, u32)> {
-    let source = source?;
-    let local = local?;
-    let switch = nodes.first()?;
-    let start = switch.span.begin.byte;
-    let line = switch.span.begin.line;
-    let column = switch.span.begin.column;
-    if start <= previous
-        || start <= body.span.begin.byte
-        || switch.span.end.byte >= body.span.end.byte
-        || switch.id != expected_id
-        || switch.parent != parent
-        || switch.kind != "switch-statement"
-        || switch.type_name.is_some()
-        || switch.operation.is_some()
-        || switch.reference.is_some()
-        || !metadata_empty(switch)
-        || line == 0
-        || column == 0
-    {
+    switch: &'node Node,
+    scope_index: usize,
+    source: &[u8],
+) -> Option<SwitchCaseHeader<'node>> {
+    let [scope, case, constant, literal, ..] = nodes.get(scope_index..)? else {
         return None;
-    }
-    let (condition_width, condition, values) = prove_total_byte_guard(
-        nodes.get(1..)?,
-        body,
-        previous,
-        switch.id,
-        switch.id.checked_add(1)?,
-        Some(local),
-        0,
-        source,
-    )?;
-    if values.iter().any(Option::is_none) {
-        return None;
-    }
-    let scope_index = condition_width.checked_add(1)?;
-    let scope = nodes.get(scope_index)?;
-    let case = nodes.get(scope_index.checked_add(1)?)?;
-    let constant = nodes.get(scope_index.checked_add(2)?)?;
-    let literal = nodes.get(scope_index.checked_add(3)?)?;
-    let (case_value, case_token) = source_proven_byte_guard_literal(
+    };
+    let (value, token) = source_proven_byte_guard_literal(
         literal,
         constant.id.checked_add(1)?,
         constant.id,
         source,
     )?;
-    // The accepted case must be a real single C integer label; a forged
-    // Clang ConstantExpr cannot redirect guest effects.
-    if case_value > 255
-        || scope.id
-            != switch.id.checked_add(u32::try_from(scope_index).ok()?)?
-        || scope.parent != switch.id
-        || scope.kind != "compound-statement"
-        || scope.type_name.is_some()
-        || scope.operation.is_some()
-        || scope.reference.is_some()
-        || !metadata_empty(scope)
+    if value > 255i32
+        || !valid_statement_node(
+            scope,
+            switch.id.checked_add(u32::try_from(scope_index).ok()?)?,
+            switch.id,
+            "compound-statement",
+        )
         || scope.span.end != switch.span.end
-        || case.id != scope.id.checked_add(1)?
-        || case.parent != scope.id
-        || case.kind != "case-statement"
-        || case.type_name.is_some()
-        || case.operation.is_some()
-        || case.reference.is_some()
-        || !metadata_empty(case)
-        || constant.id != case.id.checked_add(1)?
-        || constant.parent != case.id
-        || constant.kind != "constant-expression"
-        || constant.type_name.as_deref() != Some("i32")
-        || constant.operation.is_some()
-        || constant.reference.is_some()
-        || !metadata_except_integer_constant_empty(constant)
-        || constant.constant_integer.as_deref()
-            != Some(case_value.to_string().as_str())
-        || constant.span != literal.span
+        || !valid_statement_node(
+            case,
+            scope.id.checked_add(1)?,
+            scope.id,
+            "case-statement",
+        )
+        || !valid_switch_case_constant(constant, case, literal, value)?
     {
         return None;
     }
+    Some(SwitchCaseHeader {
+        call_index: scope_index.checked_add(4)?,
+        label: case,
+        literal,
+        scope,
+        token,
+        value,
+    })
+}
+
+// The accepted case must be a real single C integer label; a forged
+// Clang ConstantExpr cannot redirect guest effects.
+fn valid_switch_case_constant(
+    constant: &Node,
+    case: &Node,
+    literal: &Node,
+    value: i32,
+) -> Option<bool> {
+    Some(
+        constant.id == case.id.checked_add(1)?
+            && constant.parent == case.id
+            && constant.kind == "constant-expression"
+            && constant.type_name.as_deref() == Some("i32")
+            && constant.operation.is_none()
+            && constant.reference.is_none()
+            && metadata_except_integer_constant_empty(constant)
+            && constant.constant_integer.as_deref()
+                == Some(value.to_string().as_str())
+            && constant.span == literal.span,
+    )
+}
+
+fn switch_domains(
+    values: &BytePredicateArray,
+    case: i32,
+) -> Option<ByteDomainPartition> {
     let mut case_domain = [false; 256];
     let mut default_domain = [false; 256];
-    for (byte, result) in values.iter().enumerate() {
-        let selected = *result == Some(case_value);
-        case_domain[byte] = selected;
-        default_domain[byte] = !selected;
+    for ((case_byte, default_byte), result) in case_domain
+        .iter_mut()
+        .zip(default_domain.iter_mut())
+        .zip(values.iter())
+    {
+        let selected = (*result)? == case;
+        *case_byte = selected;
+        *default_byte = !selected;
     }
-    let call_index = scope_index.checked_add(4)?;
-    let (case_width, case_call, None, case_nested) =
-        prove_identity_byte_output(
-            nodes.get(call_index..)?,
-            body,
-            Some(local),
-            switch.id.checked_add(u32::try_from(call_index).ok()?)?,
-            case.span.begin.byte,
-            case.id,
-            source,
-            Some(&case_domain),
-        )?
+    Some((case_domain, default_domain))
+}
+
+fn prove_switch_arm<'node>(
+    nodes: &'node [Node],
+    binding: &TotalByteScope<'_, 'node>,
+    location: SwitchArmLocation<'node>,
+    domain: &ByteTruthDomain,
+) -> Option<SwitchArm<'node>> {
+    let SwitchArmLocation {
+        call_index,
+        label,
+        scope,
+        switch,
+    } = location;
+    let (width, call, None, nested) = prove_identity_byte_output(
+        nodes.get(call_index..)?,
+        binding.body,
+        binding.local,
+        switch.id.checked_add(u32::try_from(call_index).ok()?)?,
+        label.span.begin.byte,
+        label.id,
+        binding.source,
+        Some(domain),
+    )?
     else {
         return None;
     };
-    if !case_nested.is_empty() || case.span.end != case_call.span.end {
-        return None;
-    }
-    let case_break_index = call_index.checked_add(case_width)?;
-    let case_break = nodes.get(case_break_index)?;
-    let default_index = case_break_index.checked_add(1)?;
-    let default = nodes.get(default_index)?;
-    let default_call_index = default_index.checked_add(1)?;
-    let (default_width, default_call, None, default_nested) =
-        prove_identity_byte_output(
-            nodes.get(default_call_index..)?,
-            body,
-            Some(local),
-            switch
-                .id
-                .checked_add(u32::try_from(default_call_index).ok()?)?,
-            default.span.begin.byte,
-            default.id,
-            source,
-            Some(&default_domain),
-        )?
-    else {
-        return None;
-    };
-    let default_break_index = default_call_index.checked_add(default_width)?;
-    let default_break = nodes.get(default_break_index)?;
-    let end_index = default_break_index.checked_add(1)?;
-    if !default_nested.is_empty()
-        || default.span.end != default_call.span.end
-        || default.id
-            != switch.id.checked_add(u32::try_from(default_index).ok()?)?
-        || default.parent != scope.id
-        || default.kind != "default-statement"
-        || default.type_name.is_some()
-        || default.operation.is_some()
-        || default.reference.is_some()
-        || !metadata_empty(default)
+    let break_index = call_index.checked_add(width)?;
+    let jump = nodes.get(break_index)?;
+    if !nested.is_empty()
+        || label.span.end != call.span.end
+        || !valid_statement_node(
+            jump,
+            switch.id.checked_add(u32::try_from(break_index).ok()?)?,
+            scope.id,
+            "break-statement",
+        )
+        || jump.span.end.byte != jump.span.begin.byte.checked_add(5)?
     {
         return None;
     }
-    for (index, jump) in [
-        (case_break_index, case_break),
-        (default_break_index, default_break),
-    ] {
-        if jump.id != switch.id.checked_add(u32::try_from(index).ok()?)?
-            || jump.parent != scope.id
-            || jump.kind != "break-statement"
-            || jump.type_name.is_some()
-            || jump.operation.is_some()
-            || jump.reference.is_some()
-            || !metadata_empty(jump)
-            || jump.span.end.byte != jump.span.begin.byte.checked_add(5)?
-        {
-            return None;
-        }
-    }
+    Some(SwitchArm {
+        call,
+        jump,
+        label,
+        next_index: break_index.checked_add(1)?,
+    })
+}
 
-    // Verify every byte between the switch keyword and its closing brace.
-    // The original source must have exactly these labels, calls and breaks.
-    // This also verifies Clang's node positions and prohibits hidden code.
+fn prove_switch_default<'node>(
+    nodes: &'node [Node],
+    binding: &TotalByteScope<'_, 'node>,
+    (switch, scope, index): (&'node Node, &'node Node, usize),
+    domain: &ByteTruthDomain,
+) -> Option<SwitchArm<'node>> {
+    let label = nodes.get(index)?;
+    if !valid_statement_node(
+        label,
+        switch.id.checked_add(u32::try_from(index).ok()?)?,
+        scope.id,
+        "default-statement",
+    ) {
+        return None;
+    }
+    prove_switch_arm(
+        nodes,
+        binding,
+        SwitchArmLocation {
+            call_index: index.checked_add(1)?,
+            label,
+            scope,
+            switch,
+        },
+        domain,
+    )
+}
+
+fn switch_call_text<'source>(
+    source: &'source [u8],
+    node: &Node,
+) -> Option<&'source str> {
+    str::from_utf8(source.get(
+        usize::try_from(node.span.begin.byte).ok()?
+            ..usize::try_from(node.span.end.byte).ok()?,
+    )?)
+    .ok()
+}
+
+fn switch_source_spelling(
+    switch: &Node,
+    header: &SwitchCaseHeader<'_>,
+    (case, default): (&SwitchArm<'_>, &SwitchArm<'_>),
+    (condition, source): (&str, &[u8]),
+) -> Option<String> {
+    let line = switch.span.begin.line;
+    let column = switch.span.begin.column;
     let indent = usize::try_from(column.checked_sub(1)?).ok()?;
     if indent > 128
-        || switch.span.begin.line != case.span.begin.line.checked_sub(1)?
-        || switch.span.begin.line != scope.span.begin.line
-        || scope.span.begin.column
+        || line != case.label.span.begin.line.checked_sub(1)?
+        || line != header.scope.span.begin.line
+        || header.scope.span.begin.column
             != column.checked_add(
-                u32::try_from("switch (".len() + condition.len() + ") ".len())
-                    .ok()?,
+                u32::try_from(
+                    "switch ("
+                        .len()
+                        .checked_add(condition.len())?
+                        .checked_add(") ".len())?,
+                )
+                .ok()?,
             )?
     {
         return None;
     }
-    let extract_call = |node: &Node| -> Option<&str> {
-        str::from_utf8(source.get(
-            usize::try_from(node.span.begin.byte).ok()?
-                ..usize::try_from(node.span.end.byte).ok()?,
-        )?)
-        .ok()
-    };
-    let case_text = extract_call(case_call)?;
-    let default_text = extract_call(default_call)?;
+    let case_text = switch_call_text(source, case.call)?;
+    let default_text = switch_call_text(source, default.call)?;
+    let case_token = &header.token;
     let label_indent = " ".repeat(indent);
     let statement_indent = " ".repeat(indent.checked_add(4)?);
-    let expected = format!(
+    Some(format!(
         "switch ({condition}) {{\n{label_indent}case {case_token}:\n\
          {statement_indent}{case_text};\n{statement_indent}break;\n\
          {label_indent}default:\n{statement_indent}{default_text};\n\
          {statement_indent}break;\n{label_indent}}}"
-    );
-    let end = switch.span.end.byte;
-    // A forged preorder can keep the bytes unchanged but move a case label
-    // or a break's source location. Authenticate those positions too.
-    let relative = |needle: &str| expected.find(needle);
-    let source_position =
-        |offset: usize| start.checked_add(u32::try_from(offset).ok()?);
-    let case_at = source_position(relative("case ")?)?;
-    let default_at = source_position(relative("default:")?)?;
-    let scope_at = source_position(relative("{")?)?;
-    let first_call_at = source_position(
-        relative("case ")?.checked_add(
-            expected
-                .get(relative("case ")?..relative("default:")?)?
-                .find(case_text)?,
-        )?,
+    ))
+}
+
+fn switch_arm_offsets(
+    expected: &str,
+    source: &[u8],
+    (case, default): (&SwitchArm<'_>, &SwitchArm<'_>),
+) -> Option<(SwitchArmOffsets, SwitchArmOffsets)> {
+    let case_at = expected.find("case ")?;
+    let default_at = expected.find("default:")?;
+    let case_call = case_at.checked_add(
+        expected
+            .get(case_at..default_at)?
+            .find(switch_call_text(source, case.call)?)?,
     )?;
-    let second_call_at = source_position(relative("default:")?.checked_add(
-        expected.get(relative("default:")?..)?.find(default_text)?,
-    )?)?;
+    let default_call = default_at.checked_add(
+        expected
+            .get(default_at..)?
+            .find(switch_call_text(source, default.call)?)?,
+    )?;
     let mut breaks = expected.match_indices("break;").map(|(at, _)| at);
-    let first_break_at = source_position(breaks.next()?)?;
-    let second_break_at = source_position(breaks.next()?)?;
-    if breaks.next().is_some()
-        || scope.span.begin.byte != scope_at
-        || case.span.begin.byte != case_at
-        || default.span.begin.byte != default_at
-        || case_call.span.begin.byte != first_call_at
-        || default_call.span.begin.byte != second_call_at
-        || literal.span.begin.byte != case_at.checked_add(5)?
-        || literal.span.begin.line != line.checked_add(1)?
-        || literal.span.begin.column != column.checked_add(5)?
-        || !source_word(
-            case_break,
-            first_break_at,
-            first_break_at.checked_add(5)?,
-            line.checked_add(3)?,
+    let first = SwitchArmOffsets {
+        call: case_call,
+        jump: breaks.next()?,
+        label: case_at,
+    };
+    let second = SwitchArmOffsets {
+        call: default_call,
+        jump: breaks.next()?,
+        label: default_at,
+    };
+    breaks.next().is_none().then_some((first, second))
+}
+
+fn switch_source_position(start: u32, offset: usize) -> Option<u32> {
+    start.checked_add(u32::try_from(offset).ok()?)
+}
+
+fn prove_switch_arm_positions(
+    arm: &SwitchArm<'_>,
+    offsets: SwitchArmOffsets,
+    (start, line, column): (u32, u32, u32),
+    source: &[u8],
+) -> Option<()> {
+    let jump_at = switch_source_position(start, offsets.jump)?;
+    (arm.label.span.begin.byte == switch_source_position(start, offsets.label)?
+        && arm.call.span.begin.byte
+            == switch_source_position(start, offsets.call)?
+        && arm.label.span.begin.line == line
+        && arm.label.span.begin.column == column
+        && arm.call.span.begin.line == line.checked_add(1)?
+        && arm.call.span.begin.column == column.checked_add(4)?
+        && source_word(
+            arm.jump,
+            jump_at,
+            jump_at.checked_add(5)?,
+            line.checked_add(2)?,
             column.checked_add(4)?,
         )
-        || !source_word(
-            default_break,
-            second_break_at,
-            second_break_at.checked_add(5)?,
-            line.checked_add(6)?,
-            column.checked_add(4)?,
+        && source.get(usize::try_from(arm.jump.span.end.byte).ok()?)
+            == Some(&b';'))
+    .then_some(())
+}
+
+// Verify every original source byte and all label, call, and break positions.
+// A forged preorder that preserves the source hash must still fail.
+fn prove_switch_source(
+    switch: &Node,
+    header: &SwitchCaseHeader<'_>,
+    (case, default): (&SwitchArm<'_>, &SwitchArm<'_>),
+    (condition, source): (&str, &[u8]),
+) -> Option<()> {
+    let start = switch.span.begin.byte;
+    let line = switch.span.begin.line;
+    let column = switch.span.begin.column;
+    let expected = switch_source_spelling(
+        switch,
+        header,
+        (case, default),
+        (condition, source),
+    )?;
+    let (case_offsets, default_offsets) =
+        switch_arm_offsets(&expected, source, (case, default))?;
+    prove_switch_arm_positions(
+        case,
+        case_offsets,
+        (start, line.checked_add(1)?, column),
+        source,
+    )?;
+    prove_switch_arm_positions(
+        default,
+        default_offsets,
+        (start, line.checked_add(4)?, column),
+        source,
+    )?;
+    let end = switch.span.end.byte;
+    let case_at = switch_source_position(start, case_offsets.label)?;
+    (header.scope.span.begin.byte
+        == switch_source_position(start, expected.find('{')?)?
+        && header.literal.span.begin.byte == case_at.checked_add(5)?
+        && header.literal.span.begin.line == line.checked_add(1)?
+        && header.literal.span.begin.column == column.checked_add(5)?
+        && source.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
+            == Some(expected.as_bytes())
+        && switch.span.end.line == default.jump.span.end.line.checked_add(1)?
+        && switch.span.end.column == column.checked_add(1)?)
+    .then_some(())
+}
+
+fn valid_switch_root(switch: &Node, location: StatementLocation<'_>) -> bool {
+    let start = switch.span.begin.byte;
+    start > location.previous
+        && start > location.body.span.begin.byte
+        && switch.span.end.byte < location.body.span.end.byte
+        && valid_statement_node(
+            switch,
+            location.expected_id,
+            location.parent,
+            "switch-statement",
         )
-        || default.span.begin.line != line.checked_add(4)?
-        || case_call.span.begin.line != line.checked_add(2)?
-        || default_call.span.begin.line != line.checked_add(5)?
-        || source.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
-            != Some(expected.as_bytes())
-        || source.get(usize::try_from(case_break.span.end.byte).ok()?)
-            != Some(&b';')
-        || source.get(usize::try_from(default_break.span.end.byte).ok()?)
-            != Some(&b';')
-        || switch.span.end.line != default_break.span.end.line.checked_add(1)?
-        || switch.span.end.column != column.checked_add(1)?
-        || case.span.begin.column != column
-        || default.span.begin.column != column
-        || case_call.span.begin.column != column.checked_add(4)?
-        || default_call.span.begin.column != column.checked_add(4)?
-    {
-        return None;
-    }
+        && switch.span.begin.line != 0
+        && switch.span.begin.column != 0
+}
+
+// A switch over the resident byte needs no guest branch if both source
+// arms write that byte on their own reachable case domains. This narrow
+// grammar requires exactly one integer case and a default, each with one
+// source-proven putchar and an explicit break. No switch fallthrough, extra
+// effects, or sampled guest values can disappear from the accepted trace.
+fn prove_guarded_byte_switch<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    local_binding: Option<&LocalDeclaration<'node>>,
+    source_witness: Option<&[u8]>,
+) -> Option<StaticEffectsProof<'node>> {
+    let source = source_witness?;
+    let local = local_binding?;
+    let switch = nodes.first()?;
+    valid_switch_root(switch, location).then_some(())?;
+    let binding = TotalByteScope {
+        body: location.body,
+        local: Some(local),
+        previous: location.previous,
+        source,
+    };
+    let (condition_width, condition, values) = prove_total_byte_guard(
+        nodes.get(1..)?,
+        &binding,
+        GuardPosition::root(switch.id, switch.id.checked_add(1)?),
+    )?;
+    let header = prove_switch_case_header(
+        nodes,
+        switch,
+        condition_width.checked_add(1)?,
+        source,
+    )?;
+    let (case_domain, default_domain) = switch_domains(&values, header.value)?;
+    let arm_location = SwitchArmLocation {
+        call_index: header.call_index,
+        label: header.label,
+        scope: header.scope,
+        switch,
+    };
+    let case = prove_switch_arm(nodes, &binding, arm_location, &case_domain)?;
+    let default = prove_switch_default(
+        nodes,
+        &binding,
+        (switch, header.scope, case.next_index),
+        &default_domain,
+    )?;
+    prove_switch_source(
+        switch,
+        &header,
+        (&case, &default),
+        (&condition, source),
+    )?;
     Some((
-        end_index,
+        default.next_index,
         vec![StaticIfEffect {
-            input: None,
             assigned_local: None,
-            outputs: vec![case_call],
+            input: None,
             loop_exit: None,
+            outputs: vec![case.call],
         }],
-        end,
+        switch.span.end.byte,
     ))
 }
 
 fn prove_static_if_statement<'node>(
     nodes: &'node [Node],
-    body: &Node,
-    previous: u32,
-    expected_id: u32,
-    parent: u32,
-    local: Option<&LocalDeclaration<'node>>,
-    outer_aliases: &[LocalDeclaration<'node>],
-    depth: usize,
-    allow_new_local: bool,
-    for_depth: usize,
-    induction: Option<StaticInduction<'_>>,
-    source: Option<&[u8]>,
-) -> Option<(usize, Vec<StaticIfEffect<'node>>, u32)> {
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    traversal: StatementTraversal,
+) -> Option<StaticEffectsProof<'node>> {
     let child = nodes.first()?;
-    if child.kind == "for-statement" {
-        if for_depth >= MAX_STATIC_FOR_DEPTH {
-            return None;
-        }
+    match child.kind.as_str() {
+        "for-statement" => prove_nested_for_statement(
+            nodes,
+            location,
+            bindings,
+            traversal.for_depth,
+        ),
+        "break-statement" | "continue-statement" | "return-statement" => {
+            prove_static_exit(
+                child,
+                location,
+                traversal.for_depth,
+                bindings.source,
+            )
+        },
+        "switch-statement" => prove_guarded_byte_switch(
+            nodes,
+            location,
+            bindings.local,
+            bindings.source,
+        ),
+        "if-statement" => {
+            prove_nested_if_statement(nodes, location, bindings, traversal)
+        },
+        "binary-expression" if child.operation.as_deref() == Some("=") => {
+            prove_static_assignment(
+                nodes,
+                location,
+                bindings.local?,
+                bindings.source?,
+            )
+        },
+        "binary-expression" => {
+            prove_static_comma_statement(nodes, location, bindings)
+        },
+        "call-expression"
+            if child.reference.as_deref() == Some("external:putchar") =>
+        {
+            prove_static_putchar_statement(
+                nodes,
+                location,
+                bindings.local,
+                bindings.source,
+            )
+        },
+        _ => prove_static_input_statement(nodes, location),
+    }
+}
+
+fn prove_static_input_statement<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+) -> Option<StaticEffectsProof<'node>> {
+    let child = nodes.first()?;
+    let read = prove_input_call(
+        nodes.get(..3)?,
+        location.body,
+        location.previous,
+        (location.expected_id, location.parent),
+    )?;
+    (child.id == location.expected_id).then_some(static_single_effect(
+        3,
+        (Some(read), Vec::new()),
+        None,
+        read.span.end.byte,
+    ))
+}
+
+fn selected_static_effects(proof: StaticIfProof<'_>) -> StaticEffectsProof<'_> {
+    (
+        proof.width,
+        if proof.selected {
+            proof.effects
+        } else {
+            Vec::new()
+        },
+        proof.end,
+    )
+}
+
+fn prove_nested_if_statement<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    traversal: StatementTraversal,
+) -> Option<StaticEffectsProof<'node>> {
+    let proof =
+        prove_static_if(nodes, location, bindings, StaticIfSelection {
+            active_domain: None,
+            traversal: StatementTraversal {
+                depth: traversal.depth.checked_add(1)?,
+                ..traversal
+            },
+        })?;
+    Some(selected_static_effects(proof))
+}
+
+fn prove_static_comma_statement<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+) -> Option<StaticEffectsProof<'node>> {
+    let (width, comma_effects, end) = prove_discarded_comma_effects(
+        nodes,
+        (
+            location.body,
+            location.previous,
+            location.expected_id,
+            location.parent,
+        ),
+        bindings.local,
+        bindings.source,
+    )?;
+    Some((
+        width,
+        static_comma_effects(comma_effects, None, bindings.local)?,
+        end,
+    ))
+}
+
+fn prove_nested_for_statement<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    for_depth: usize,
+) -> Option<StaticEffectsProof<'node>> {
+    let StaticBindings { local, source, .. } = bindings;
+    if for_depth >= MAX_STATIC_FOR_DEPTH {
+        return None;
+    }
+    let proof = prove_static_for(
+        nodes,
+        location,
+        StaticBindings {
+            local: None,
+            outer_aliases: &[],
+            ..bindings
+        },
+        for_depth.checked_add(1)?,
+    )
+    .or_else(|| {
+        // Only an input-free loop can safely reuse a byte bound before
+        // the loop. A fresh read in one trip would make it stale in the
+        // next trip; do not project that lost C storage into the guest.
+        let live = local?;
+        let witness = source?;
         let proof = prove_static_for(
             nodes,
-            body,
-            previous,
-            expected_id,
-            parent,
-            None,
-            &[],
+            location,
+            bindings,
             for_depth.checked_add(1)?,
-            induction,
-            source,
-        )
-        .or_else(|| {
-            // Only an input-free loop can safely reuse a byte bound before
-            // the loop. A fresh read in one trip would make it stale in the
-            // next trip; do not project that lost C storage into the guest.
-            let live = local?;
-            let witness = source?;
-            let proof = prove_static_for(
-                nodes,
-                body,
-                previous,
-                expected_id,
-                parent,
-                Some(live),
-                outer_aliases,
-                for_depth.checked_add(1)?,
-                induction,
-                source,
-            )?;
-            (outer_loop_byte_after_effects(
-                &proof.effects,
-                &live.variable_reference,
-                true,
-            )
-            .is_some()
-                && source_identifiers_match(nodes.get(..proof.width)?, witness))
-            .then_some(proof)
-        })?;
-        if proof.effects.len() > 16 {
-            return None;
-        }
-        return Some((proof.width, proof.effects, proof.end));
-    }
-    if matches!(
-        child.kind.as_str(),
-        "break-statement" | "continue-statement" | "return-statement"
-    ) {
-        // The semicolon lies outside the Clang keyword extent. Only a
-        // void `return;` can terminate the containing function from any depth.
-        let (keyword, exit) = match child.kind.as_str() {
-            "break-statement" => ("break", StaticLoopExit::Break),
-            "continue-statement" => ("continue", StaticLoopExit::Continue),
-            "return-statement" => ("return", StaticLoopExit::Return),
-            _ => return None,
-        };
-        let start = child.span.begin.byte;
-        let end = start.checked_add(u32::try_from(keyword.len()).ok()?)?;
-        // A same-width C statement may be effect-free even if an untrusted
-        // Clang JSON node claims it is a control-flow exit. With a source
-        // witness, authenticate the actual keyword before selecting an exit.
-        let source_keyword_matches = source.is_none_or(|witness| {
-            usize::try_from(start).ok().and_then(|begin| {
-                witness.get(begin..begin.checked_add(keyword.len())?)
-            }) == Some(keyword.as_bytes())
-        });
-        if !source_keyword_matches
-            || (for_depth == 0 && exit != StaticLoopExit::Return)
-            || start <= previous
-            || end >= body.span.end.byte
-            || child.id != expected_id
-            || child.parent != parent
-            || child.type_name.is_some()
-            || child.reference.is_some()
-            || child.operation.is_some()
-            || !metadata_empty(child)
-            || !source_word(
-                child,
-                start,
-                end,
-                child.span.begin.line,
-                child.span.begin.column,
-            )
-        {
-            return None;
-        }
-        return Some((
-            1,
-            vec![StaticIfEffect {
-                input: None,
-                assigned_local: None,
-                outputs: Vec::new(),
-                loop_exit: Some(exit),
-            }],
-            end,
-        ));
-    }
-    if child.kind == "switch-statement" {
-        return prove_guarded_byte_switch(
-            nodes,
-            body,
-            previous,
-            expected_id,
-            parent,
-            local,
-            source,
-        );
-    }
-    if child.kind == "if-statement" {
-        let proof = prove_static_if(
-            nodes,
-            body,
-            previous,
-            expected_id,
-            parent,
-            local,
-            outer_aliases,
-            depth.checked_add(1)?,
-            allow_new_local,
-            for_depth,
-            induction,
-            None,
-            source,
         )?;
-        return Some((
-            proof.width,
-            if proof.selected {
-                proof.effects
-            } else {
-                Vec::new()
-            },
-            proof.end,
-        ));
+        (outer_loop_byte_after_effects(
+            &proof.effects,
+            &live.variable_reference,
+            true,
+        )
+        .is_some()
+            && source_identifiers_match(nodes.get(..proof.width)?, witness))
+        .then_some(proof)
+    })?;
+    if proof.effects.len() > 16 {
+        return None;
     }
-    // A normal five-node putchar(local) can be the final statement in an
-    // arm. Missing assignment nodes must fall through to its own proof.
-    if child.kind == "call-expression"
-        && child.reference.as_deref() == Some("external:putchar")
-        && let Some(local) = local
-        && let Some(candidate) = nodes.get(..8)
-        && let Some(witness) = source
-        && let Some((read, output)) = prove_output_input_assignment(
-            candidate,
-            (body, previous, parent),
-            local,
-            witness,
-            b';',
+    Some((proof.width, proof.effects, proof.end))
+}
+
+fn prove_static_exit<'node>(
+    child: &Node,
+    location: StatementLocation<'_>,
+    for_depth: usize,
+    source: Option<&[u8]>,
+) -> Option<StaticEffectsProof<'node>> {
+    let StatementLocation {
+        body,
+        previous,
+        expected_id,
+        parent,
+    } = location;
+    // The semicolon lies outside the Clang keyword extent. Only a
+    // void `return;` can terminate the containing function from any depth.
+    let (keyword, exit) = match child.kind.as_str() {
+        "break-statement" => ("break", StaticLoopExit::Break),
+        "continue-statement" => ("continue", StaticLoopExit::Continue),
+        "return-statement" => ("return", StaticLoopExit::Return),
+        _ => return None,
+    };
+    let start = child.span.begin.byte;
+    let end = start.checked_add(u32::try_from(keyword.len()).ok()?)?;
+    // A same-width C statement may be effect-free even if an untrusted
+    // Clang JSON node claims it is a control-flow exit. With a source
+    // witness, authenticate the actual keyword before selecting an exit.
+    let source_keyword_matches = source.is_none_or(|witness| {
+        usize::try_from(start).ok().and_then(|begin| {
+            witness.get(begin..begin.checked_add(keyword.len())?)
+        }) == Some(keyword.as_bytes())
+    });
+    if !source_keyword_matches
+        || (for_depth == 0 && exit != StaticLoopExit::Return)
+        || start <= previous
+        || end >= body.span.end.byte
+        || child.id != expected_id
+        || child.parent != parent
+        || child.type_name.is_some()
+        || child.reference.is_some()
+        || child.operation.is_some()
+        || !metadata_empty(child)
+        || !source_word(
+            child,
+            start,
+            end,
+            child.span.begin.line,
+            child.span.begin.column,
         )
     {
-        return (child.id == expected_id).then_some((
+        return None;
+    }
+    Some((
+        1,
+        vec![StaticIfEffect {
+            assigned_local: None,
+            input: None,
+            loop_exit: Some(exit),
+            outputs: Vec::new(),
+        }],
+        end,
+    ))
+}
+
+fn static_single_effect(
+    width: usize,
+    (input, outputs): StaticEffectValue<'_>,
+    assigned_local: Option<String>,
+    end: u32,
+) -> StaticEffectsProof<'_> {
+    (
+        width,
+        vec![StaticIfEffect {
+            assigned_local,
+            input,
+            loop_exit: None,
+            outputs,
+        }],
+        end,
+    )
+}
+
+// A successful putchar argument may perform a fresh input and rebind the
+// resident local. Keep the three distinct source grammars in their original
+// precedence, and do not infer a rebind from an ordinary nested call.
+fn prove_static_putchar_rebind<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    local: &LocalDeclaration<'node>,
+    source: &[u8],
+) -> Option<StaticEffectsProof<'node>> {
+    let scope = (location.body, location.previous, location.parent);
+    if let Some(candidate) = nodes.get(..8)
+        && let Some((read, output)) = prove_output_input_assignment(
+            candidate,
+            scope,
+            local,
+            (source, b';'),
+        )
+    {
+        return Some(static_single_effect(
             8,
-            vec![StaticIfEffect {
-                input: Some(read),
-                assigned_local: Some(local.variable_reference.clone()),
-                outputs: vec![output],
-                loop_exit: None,
-            }],
+            (Some(read), vec![output]),
+            Some(local.variable_reference.clone()),
             output.span.end.byte,
         ));
     }
-    if child.kind == "call-expression"
-        && child.reference.as_deref() == Some("external:putchar")
-        && let Some(local) = local
-        && let Some(witness) = source
-        && let Some((width, read, outputs)) =
-            prove_wrapped_output_return_reassignment(
-                nodes,
-                (body, previous, parent),
-                local,
-                witness,
-            )
+    if let Some((width, read, outputs)) =
+        prove_wrapped_output_return_reassignment(nodes, scope, local, source)
             .or_else(|| {
                 prove_nested_output_input_assignment(
-                    nodes,
-                    (body, previous, parent),
-                    local,
-                    witness,
+                    nodes, scope, local, source,
                 )
             })
     {
         let end = outputs.first()?.span.end.byte;
-        return (child.id == expected_id).then_some((
+        return Some(static_single_effect(
             width,
-            vec![StaticIfEffect {
-                input: Some(read),
-                assigned_local: Some(local.variable_reference.clone()),
-                outputs,
-                loop_exit: None,
-            }],
+            (Some(read), outputs),
+            Some(local.variable_reference.clone()),
             end,
         ));
     }
-    if child.kind == "call-expression"
-        && child.reference.as_deref() == Some("external:putchar")
-        && let Some(bound) = local
-        && let Some(witness) = source
-        && let Some((read, output)) = prove_comma_assigned_output(
-            nodes,
-            (body, previous, parent),
-            bound,
-            witness,
-        )
-    {
-        return (child.id == expected_id).then_some((
-            12,
-            vec![StaticIfEffect {
-                input: Some(read),
-                assigned_local: Some(bound.variable_reference.clone()),
-                outputs: vec![output],
-                loop_exit: None,
-            }],
-            output.span.end.byte,
-        ));
+    let (read, output) =
+        prove_comma_assigned_output(nodes, scope, local, source)?;
+    Some(static_single_effect(
+        12,
+        (Some(read), vec![output]),
+        Some(local.variable_reference.clone()),
+        output.span.end.byte,
+    ))
+}
+
+fn prove_static_putchar_statement<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    local: Option<&LocalDeclaration<'node>>,
+    source: Option<&[u8]>,
+) -> Option<StaticEffectsProof<'node>> {
+    let StatementLocation {
+        body,
+        previous,
+        expected_id,
+        parent,
+    } = location;
+    let child = nodes.first()?;
+    if let Some(proof) = local.zip(source).and_then(|(bound, witness)| {
+        prove_static_putchar_rebind(nodes, location, bound, witness)
+    }) {
+        return (child.id == expected_id).then_some(proof);
     }
-    // Authenticate a complete comma argument in the same branch parent as
-    // ordinary calls; materialize each operand in C evaluation order.
-    let comma_proof = if child.kind == "call-expression"
-        && child.reference.as_deref() == Some("external:putchar")
+    let scope = (body, previous, expected_id, parent);
+    if let Some((width, comma_effects, output)) =
+        prove_comma_output_effects(nodes, scope, local, source)
     {
-        prove_comma_output_effects(
-            nodes,
-            body,
-            previous,
-            expected_id,
-            parent,
-            local,
-            source,
-        )
-    } else {
-        None
-    };
-    if let Some((width, comma_effects, output)) = comma_proof {
         let effects = static_comma_effects(comma_effects, Some(output), local)?;
         return Some((width, effects, output.span.end.byte));
     }
-    // The final read of a proven comma assignment rebinds this C local.
-    // Earlier comma reads/writes still occur, but cannot export an old alias.
-    if child.kind == "binary-expression"
-        && child.operation.as_deref() == Some("=")
-        && let Some(bound) = local
-        && let Some(witness) = source
-        && let Some((width, effects, end)) = prove_comma_local_reassignment(
-            nodes,
-            (body, previous, parent),
-            bound,
-            witness,
-        )
+    let (width, input, outputs) = if let Some(bound) = local
+        && let Some((width, calls)) =
+            prove_local_output_chain(nodes, scope, bound, source)
     {
-        let mut ordered = static_comma_effects(effects, None, None)?;
-        ordered.last_mut()?.assigned_local =
-            Some(bound.variable_reference.clone());
-        return (child.id == expected_id).then_some((width, ordered, end));
-    }
-    if child.kind == "binary-expression"
-        && child.operation.as_deref() == Some("=")
-        && let Some(bound) = local
-        && let Some(witness) = source
-        && let Some((width, read, outputs)) = prove_output_return_reassignment(
-            nodes,
-            (body, previous, parent),
-            bound,
-            witness,
-            b';',
-        )
-    {
-        return (child.id == expected_id).then_some((
-            width,
-            vec![StaticIfEffect {
-                input: Some(read),
-                assigned_local: Some(bound.variable_reference.clone()),
-                outputs,
-                loop_exit: None,
-            }],
-            child.span.end.byte,
-        ));
-    }
-    if child.kind == "binary-expression"
-        && child.operation.as_deref() == Some("=")
-    {
-        let read = prove_local_input_reassignment(
-            nodes.get(..5)?,
-            (body, previous, parent),
-            local?,
-            source?,
-            b';',
-        )?;
-        return (child.id == expected_id).then_some((
-            5,
-            vec![StaticIfEffect {
-                input: Some(read),
-                assigned_local: Some(local?.variable_reference.clone()),
-                outputs: Vec::new(),
-                loop_exit: None,
-            }],
-            child.span.end.byte,
-        ));
-    }
-    if child.kind == "binary-expression" {
-        let (width, comma_effects, end) = prove_discarded_comma_effects(
-            nodes,
-            body,
-            previous,
-            expected_id,
-            parent,
-            local,
-            source,
-        )?;
-        return Some((
-            width,
-            static_comma_effects(comma_effects, None, local)?,
-            end,
-        ));
-    }
-    let (width, input, outputs) = if child.kind == "call-expression"
-        && child.reference.as_deref() == Some("external:putchar")
-    {
-        if let Some(local) = local
-            && let Some((width, calls)) = prove_local_output_chain(
+        (width, None, calls)
+    } else {
+        let (width, input, calls) =
+            super::nested_byte_echo::nested_call_in_parent(
                 nodes,
                 body,
-                local,
-                expected_id,
                 previous,
+                expected_id,
                 parent,
-                source,
-            )
-        {
-            (width, None, calls)
-        } else {
-            let (width, input, calls) =
-                super::nested_byte_echo::nested_call_in_parent(
-                    nodes,
-                    body,
-                    previous,
-                    expected_id,
-                    parent,
-                )?;
-            (width, Some(input), calls)
-        }
-    } else {
-        let read = prove_input_call(
-            nodes.get(..3)?,
-            body,
-            previous,
-            (expected_id, parent),
-        )?;
-        (3, Some(read), Vec::new())
+            )?;
+        (width, Some(input), calls)
     };
     let end = outputs.first().copied().or(input)?.span.end.byte;
-    (child.id == expected_id).then_some((
+    (child.id == expected_id).then_some(static_single_effect(
         width,
-        vec![StaticIfEffect {
-            input,
-            assigned_local: None,
-            outputs,
-            loop_exit: None,
-        }],
+        (input, outputs),
+        None,
         end,
+    ))
+}
+
+fn prove_static_assignment<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    local: &LocalDeclaration<'node>,
+    source: &[u8],
+) -> Option<StaticEffectsProof<'node>> {
+    let child = nodes.first()?;
+    let scope = (location.body, location.previous, location.parent);
+    let assigned = Some(local.variable_reference.clone());
+    if let Some((width, effects, end)) =
+        prove_comma_local_reassignment(nodes, scope, local, source)
+    {
+        let mut ordered = static_comma_effects(effects, None, None)?;
+        ordered.last_mut()?.assigned_local = assigned;
+        return (child.id == location.expected_id)
+            .then_some((width, ordered, end));
+    }
+    if let Some((width, read, outputs)) =
+        prove_output_return_reassignment(nodes, scope, local, (source, b';'))
+    {
+        return (child.id == location.expected_id).then_some(
+            static_single_effect(
+                width,
+                (Some(read), outputs),
+                assigned,
+                child.span.end.byte,
+            ),
+        );
+    }
+    let read = prove_local_input_reassignment(
+        nodes.get(..5)?,
+        scope,
+        local,
+        (source, b';'),
+    )?;
+    (child.id == location.expected_id).then_some(static_single_effect(
+        5,
+        (Some(read), Vec::new()),
+        assigned,
+        child.span.end.byte,
     ))
 }
 
@@ -5066,13 +6660,16 @@ fn prove_static_if_statement<'node>(
 // arithmetic is evaluated or substituted for a reachable output.
 fn prove_unreachable_pure_output(
     nodes: &[Node],
-    body: &Node,
-    previous: u32,
-    expected_id: u32,
-    parent: u32,
+    location: StatementLocation<'_>,
     local: Option<&LocalDeclaration<'_>>,
     source: &[u8],
 ) -> Option<(usize, u32)> {
+    let StatementLocation {
+        body,
+        previous,
+        expected_id,
+        parent,
+    } = location;
     let [call, cast, callee, argument, ..] = nodes else {
         return None;
     };
@@ -5081,13 +6678,13 @@ fn prove_unreachable_pure_output(
     let column = call.span.begin.column;
     let (argument_width, expression, values) = prove_total_byte_guard(
         nodes.get(3..)?,
-        body,
-        previous,
-        call.id,
-        expected_id.checked_add(3)?,
-        local,
-        0,
-        source,
+        &TotalByteScope {
+            body,
+            local,
+            previous,
+            source,
+        },
+        GuardPosition::root(call.id, expected_id.checked_add(3)?),
     )?;
     values.iter().all(Option::is_some).then_some(())?;
     let spelling = format!("putchar({expression});");
@@ -5095,37 +6692,20 @@ fn prove_unreachable_pure_output(
         .checked_add(u32::try_from(spelling.len().checked_sub(1)?).ok()?)?;
     let from = usize::try_from(start).ok()?;
     let to = from.checked_add(spelling.len())?;
+    prove_output_call_prefix(
+        [call, cast, callee],
+        parent,
+        (start, line, column),
+    )?;
     (start > previous
         && start > body.span.begin.byte
         && end < body.span.end.byte
         && source.get(from..to) == Some(spelling.as_bytes())
         && call.id == expected_id
-        && call.parent == parent
-        && call.kind == "call-expression"
-        && call.type_name.as_deref() == Some("i32")
-        && call.reference.as_deref() == Some("external:putchar")
-        && call.operation.is_none()
-        && metadata_empty(call)
         && source_word(call, start, end, line, column)
-        && cast.id == expected_id.checked_add(1)?
-        && cast.parent == call.id
-        && cast.kind == "cast-expression"
-        && cast.type_name.as_deref() == Some("ptr(fn(i32)->i32)")
-        && cast.operation.as_deref() == Some("function-to-pointer")
-        && cast.reference.is_none()
-        && metadata_empty(cast)
-        && source_word(cast, start, start.checked_add(7)?, line, column)
-        && callee.id == expected_id.checked_add(2)?
-        && callee.parent == cast.id
-        && callee.kind == "declaration-reference-expression"
-        && callee.type_name.as_deref() == Some("fn(i32)->i32")
-        && callee.reference.as_deref() == Some("external:putchar")
-        && callee.operation.is_none()
-        && metadata_empty(callee)
         && argument.id == expected_id.checked_add(3)?
         && argument.parent == call.id
         && argument.type_name.as_deref() == Some("i32")
-        && source_word(callee, start, start.checked_add(7)?, line, column)
         && source_word(
             argument,
             start.checked_add(8)?,
@@ -5139,148 +6719,157 @@ fn prove_unreachable_pure_output(
 // Source-authenticate both one-line and canonical one-statement-per-line
 // compound arms, including the unselected branch. Each effect must have an
 // exact byte gap, line, column, ID and parent; no other C statement is erased.
-fn prove_static_if_arm<'node>(
+fn prove_direct_static_if_arm<'node>(
     nodes: &'node [Node],
-    body: &Node,
-    previous: u32,
-    expected_id: u32,
-    parent: u32,
-    local: Option<&LocalDeclaration<'node>>,
-    outer_aliases: &[LocalDeclaration<'node>],
-    depth: usize,
-    conditional_column: u32,
-    allow_new_local: bool,
-    for_depth: usize,
-    induction: Option<StaticInduction<'_>>,
-    allow_unreachable_pure: bool,
-    active_domain: Option<&[bool; 256]>,
-    source: Option<&[u8]>,
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    selection: StaticArmSelection<'_>,
 ) -> Option<StaticIfArm<'node>> {
     let child = nodes.first()?;
+    let StaticArmSelection {
+        traversal,
+        allow_unreachable_pure,
+        active_domain,
+        ..
+    } = selection;
     if child.kind == "if-statement" {
-        let proof = prove_static_if(
-            nodes,
-            body,
-            previous,
-            expected_id,
-            parent,
-            local,
-            outer_aliases,
-            depth.checked_add(1)?,
-            allow_new_local,
-            for_depth,
-            induction,
-            active_domain,
-            source,
-        )?;
-        return Some(StaticIfArm {
-            width: proof.width,
-            effects: if proof.selected {
-                proof.effects
-            } else {
-                Vec::new()
-            },
-            begin: child.span.begin.byte,
-            begin_line: child.span.begin.line,
-            begin_column: child.span.begin.column,
-            end: proof.end,
-            end_line: child.span.end.line,
-            end_column: child.span.end.column,
-            braced: false,
-        });
+        let proof =
+            prove_static_if(nodes, location, bindings, StaticIfSelection {
+                active_domain,
+                traversal: StatementTraversal {
+                    depth: traversal.depth.checked_add(1)?,
+                    ..traversal
+                },
+            })?;
+        return Some(direct_static_arm(child, selected_static_effects(proof)));
     }
-    if child.kind != "compound-statement" {
-        // A C if arm need not contain braces. Prove the exact call and its
-        // signed arithmetic under this source-authenticated byte domain;
-        // neither the predicate nor the output may sample stdin at compile
-        // time. Other direct statement forms retain their existing proofs.
-        if child.kind == "call-expression"
-            && let Some(domain) = active_domain
-            && let Some(bound) = local
-            && let Some(witness) = source
-            && let Some((width, call, None, nested)) =
-                prove_identity_byte_output(
-                    nodes,
-                    body,
-                    Some(bound),
-                    expected_id,
-                    previous,
-                    parent,
-                    witness,
-                    Some(domain),
-                )
-            && nested.is_empty()
-            && witness.get(usize::try_from(call.span.end.byte).ok()?)
-                == Some(&b';')
-        {
-            return Some(StaticIfArm {
-                width,
-                effects: vec![StaticIfEffect {
-                    input: None,
-                    assigned_local: None,
-                    outputs: vec![call],
-                    loop_exit: None,
-                }],
-                begin: child.span.begin.byte,
-                begin_line: child.span.begin.line,
-                begin_column: child.span.begin.column,
-                end: call.span.end.byte,
-                end_line: child.span.end.line,
-                end_column: child.span.end.column,
-                braced: false,
-            });
-        }
-        if allow_unreachable_pure
-            && let Some((width, end)) = source.and_then(|witness| {
-                prove_unreachable_pure_output(
-                    nodes,
-                    body,
-                    previous,
-                    expected_id,
-                    parent,
-                    local,
-                    witness,
-                )
-            })
-        {
-            return Some(StaticIfArm {
-                width,
-                effects: Vec::new(),
-                begin: child.span.begin.byte,
-                begin_line: child.span.begin.line,
-                begin_column: child.span.begin.column,
-                end,
-                end_line: child.span.end.line,
-                end_column: child.span.end.column,
-                braced: false,
-            });
-        }
-        let (width, effects, end) = prove_static_if_statement(
+    // Authenticate an unbraced output on its reachable byte domain.
+    if child.kind == "call-expression"
+        && let Some(domain) = active_domain
+        && let Some(bound) = bindings.local
+        && let Some(witness) = bindings.source
+        && let Some((width, call, None, nested)) = prove_identity_byte_output(
             nodes,
-            body,
-            previous,
-            expected_id,
-            parent,
-            local,
-            outer_aliases,
-            depth,
-            allow_new_local,
-            for_depth,
-            induction,
-            source,
-        )?;
-        return Some(StaticIfArm {
-            width,
-            effects,
-            begin: child.span.begin.byte,
-            begin_line: child.span.begin.line,
-            begin_column: child.span.begin.column,
-            end,
-            end_line: child.span.end.line,
-            end_column: child.span.end.column,
-            braced: false,
-        });
+            location.body,
+            Some(bound),
+            location.expected_id,
+            location.previous,
+            location.parent,
+            witness,
+            Some(domain),
+        )
+        && nested.is_empty()
+        && witness.get(usize::try_from(call.span.end.byte).ok()?) == Some(&b';')
+    {
+        return Some(direct_static_arm(
+            child,
+            static_single_effect(
+                width,
+                (None, vec![call]),
+                None,
+                call.span.end.byte,
+            ),
+        ));
     }
+    if allow_unreachable_pure
+        && let Some((width, end)) = bindings.source.and_then(|witness| {
+            prove_unreachable_pure_output(
+                nodes,
+                location,
+                bindings.local,
+                witness,
+            )
+        })
+    {
+        return Some(direct_static_arm(child, (width, Vec::new(), end)));
+    }
+    let proof =
+        prove_static_if_statement(nodes, location, bindings, traversal)?;
+    Some(direct_static_arm(child, proof))
+}
+
+fn direct_static_arm<'node>(
+    child: &Node,
+    (width, effects, end): StaticEffectsProof<'node>,
+) -> StaticIfArm<'node> {
+    StaticIfArm {
+        begin: child.span.begin.byte,
+        begin_column: child.span.begin.column,
+        begin_line: child.span.begin.line,
+        braced: false,
+        effects,
+        end,
+        end_column: child.span.end.column,
+        end_line: child.span.end.line,
+        width,
+    }
+}
+
+// The declaration is source-authenticated before a fresh read invalidates
+// aliases.
+fn prove_static_input_declaration<'node>(
+    nodes: &'node [Node],
+    scope: (&Node, u32, u32),
+    witness: &[u8],
+) -> Option<LocalOutputProof<'node>> {
+    if let Some(proof) = prove_output_return_declaration(nodes, scope, witness)
+    {
+        return Some(proof);
+    }
+    let statement = nodes.first()?;
+    let (body, previous, parent) = scope;
+    let declaration =
+        prove_local_declaration(nodes.get(..5)?, body, previous, parent)?;
+    let initializer_begin = usize::try_from(statement.span.begin.byte).ok()?;
+    let initializer_end = usize::try_from(declaration.declaration_end).ok()?;
+    let spelling = format!("int {} = getchar();", declaration.name);
+    if witness.get(initializer_begin..initializer_end)
+        != Some(spelling.as_bytes())
+        || declaration.input.id != statement.id.checked_add(2)?
+    {
+        return None;
+    }
+    Some((declaration, 5, Vec::new()))
+}
+
+fn prove_static_local_alias<'node>(
+    nodes: &'node [Node],
+    scope: (&Node, u32, u32),
+    (active, equivalent): StaticAliasSet<'_, 'node>,
+    source: Option<&[u8]>,
+) -> Option<LocalDeclaration<'node>> {
+    let live = active?;
+    let witness = source?;
+    let alias_nodes = nodes.get(..4)?;
+    once(live).chain(equivalent.iter()).find_map(|candidate| {
+        prove_local_alias(alias_nodes, scope, candidate, witness)
+    })
+}
+
+fn static_statement_includes_terminator(
+    statement: &Node,
+    statement_end: u32,
+    source: Option<&[u8]>,
+) -> bool {
+    statement.kind == "declaration-statement"
+        || (matches!(
+            statement.kind.as_str(),
+            "if-statement" | "for-statement" | "switch-statement"
+        ) && statement.span.end.line > statement.span.begin.line
+            && source.is_none_or(|witness| {
+                usize::try_from(statement_end)
+                    .ok()
+                    .and_then(|after| after.checked_sub(1))
+                    .and_then(|at| witness.get(at))
+                    == Some(&b'}')
+            }))
+}
+
+fn prove_compound_arm_bounds(
+    child: &Node,
+    location: StatementLocation<'_>,
+    conditional_column: u32,
+) -> Option<bool> {
     let begin = child.span.begin.byte;
     let end = child.span.end.byte;
     let line = child.span.begin.line;
@@ -5291,375 +6880,430 @@ fn prove_static_if_arm<'node>(
     } else {
         source_word(child, begin, end, line, column)
     };
-    if begin <= previous
-        || end >= body.span.end.byte
-        || line == 0
-        || column == 0
-        || child.id != expected_id
-        || child.parent != parent
-        || child.type_name.is_some()
-        || child.reference.is_some()
-        || child.operation.is_some()
-        || !metadata_empty(child)
-        || !span_is_canonical
+    (begin > location.previous
+        && end < location.body.span.end.byte
+        && line != 0
+        && column != 0
+        && valid_statement_node(
+            child,
+            location.expected_id,
+            location.parent,
+            "compound-statement",
+        )
+        && span_is_canonical)
+        .then_some(multiline)
+}
+
+fn prove_arm_statement_gap(
+    statement: &Node,
+    progress: &StaticArmProgress<'_>,
+    (multiline, column): (bool, u32),
+) -> Option<()> {
+    let gap = if multiline {
+        column
+            .checked_add(5)?
+            .checked_sub(u32::from(progress.previous_includes_terminator))?
+    } else {
+        2
+    };
+    (statement.span.begin.byte == progress.effect_end.checked_add(gap)?
+        && (!multiline
+            || (statement.span.begin.line == progress.expected_line
+                && statement.span.begin.column == column.checked_add(4)?)))
+    .then_some(())
+}
+
+fn prove_arm_declaration<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    progress: &mut StaticArmProgress<'node>,
+) -> Option<StaticEffectsProof<'node>> {
+    let scope = (location.body, location.previous, location.parent);
+    let live = progress.declared_local.as_ref().or(bindings.local);
+    if progress.local_is_live
+        && let Some(alias) = prove_static_local_alias(
+            nodes,
+            scope,
+            (live, &progress.equivalent_locals),
+            bindings.source,
+        )
+    {
+        let end = alias.declaration_end;
+        if let Some(binding) = live {
+            progress.equivalent_locals.push(binding.clone());
+        }
+        progress.declared_local = Some(alias);
+        return Some((4, Vec::new(), end));
+    }
+    // Every fresh declaration must authenticate the original C initializer.
+    // Only its last guest input remains resident in this lexical block.
+    let witness = bindings.source?;
+    let (declaration, width, effects) =
+        if let Some((declaration, width, comma_effects)) =
+            prove_comma_local_declaration(nodes, scope, witness)
+        {
+            (
+                declaration,
+                width,
+                static_comma_effects(comma_effects, None, None)?,
+            )
+        } else {
+            let (declaration, width, calls) =
+                prove_static_input_declaration(nodes, scope, witness)?;
+            let read = declaration.input;
+            (declaration, width, vec![StaticIfEffect {
+                assigned_local: None,
+                input: Some(read),
+                loop_exit: None,
+                outputs: calls,
+            }])
+        };
+    let end = declaration.declaration_end;
+    progress.equivalent_locals.clear();
+    progress.declared_local = Some(declaration);
+    progress.local_is_live = true;
+    Some((width, effects, end))
+}
+
+fn arm_prior_outputs_preserve_byte(progress: &StaticArmProgress<'_>) -> bool {
+    progress.statement_count == 0
+        || (progress.statement_count == progress.effects.len()
+            && progress.effects.iter().all(|effect| {
+                effect.input.is_none()
+                    && effect.assigned_local.is_none()
+                    && effect.loop_exit.is_none()
+                    && !effect.outputs.is_empty()
+            }))
+}
+
+fn prove_arm_guarded_output<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    (active_domain, progress): (
+        Option<&ByteTruthDomain>,
+        &StaticArmProgress<'node>,
+    ),
+) -> Option<StaticEffectsProof<'node>> {
+    // Multiple pure writes are valid only while the source-proven resident
+    // byte remains unchanged on the complete inherited domain.
+    if !arm_prior_outputs_preserve_byte(progress)
+        || nodes.first()?.kind != "call-expression"
+        || !progress.local_is_live
     {
         return None;
     }
-    let mut cursor = 1usize;
-    let mut effect_end = begin;
-    let mut effects = Vec::new();
-    let mut statement_count = 0usize;
-    let mut expected_line = line.checked_add(1)?;
-    let mut previous_includes_terminator = false;
-    let mut local_is_live = local.is_some();
-    let mut declared_local: Option<LocalDeclaration<'node>> = None;
-    // Within this exact C block, identity copies keep all their prior
-    // source names until a fresh guest input replaces the resident byte.
-    let mut equivalent_locals: Vec<LocalDeclaration<'node>> = Vec::new();
-    // Outer identity aliases are valid only while the entry byte is resident.
-    let mut outer_aliases_live = true;
-    loop {
-        if statement_count >= 16 || effects.len() >= 16 {
-            return None;
-        }
-        let statement = nodes.get(cursor)?;
-        let gap = if multiline {
-            conditional_column
-                .checked_add(5)?
-                .checked_sub(u32::from(previous_includes_terminator))?
+    let domain = active_domain?;
+    let bound = progress.declared_local.as_ref().or(bindings.local)?;
+    let witness = bindings.source?;
+    let (width, call, None, nested) = prove_identity_byte_output(
+        nodes,
+        location.body,
+        Some(bound),
+        location.expected_id,
+        location.previous,
+        location.parent,
+        witness,
+        Some(domain),
+    )?
+    else {
+        return None;
+    };
+    if !nested.is_empty()
+        || witness.get(usize::try_from(call.span.end.byte).ok()?) != Some(&b';')
+    {
+        return None;
+    }
+    Some((
+        width,
+        vec![StaticIfEffect {
+            assigned_local: None,
+            input: None,
+            loop_exit: None,
+            outputs: vec![call],
+        }],
+        call.span.end.byte,
+    ))
+}
+
+fn prove_arm_nested_if<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    selection: StaticArmSelection<'_>,
+) -> Option<StaticEffectsProof<'node>> {
+    if nodes.first()?.kind != "if-statement" {
+        return None;
+    }
+    let domain = selection.active_domain?;
+    let proof =
+        prove_static_if(nodes, location, bindings, StaticIfSelection {
+            active_domain: Some(domain),
+            traversal: StatementTraversal {
+                depth: selection.traversal.depth.checked_add(1)?,
+                ..selection.traversal
+            },
+        })?;
+    Some((
+        proof.width,
+        if proof.selected {
+            proof.effects
         } else {
-            2
-        };
-        if statement.span.begin.byte != effect_end.checked_add(gap)?
-            || (multiline
-                && (statement.span.begin.line != expected_line
-                    || statement.span.begin.column
-                        != conditional_column.checked_add(4)?))
-        {
-            return None;
-        }
-        let declares_local =
-            allow_new_local && statement.kind == "declaration-statement";
-        let alias = if declares_local && local_is_live {
-            declared_local.as_ref().or(local).and_then(|live| {
-                let witness = source?;
-                let nodes = nodes.get(cursor..cursor.checked_add(4)?)?;
-                std::iter::once(live)
-                    .chain(equivalent_locals.iter())
-                    .find_map(|candidate| {
-                        prove_local_alias(
-                            nodes,
-                            (body, effect_end, child.id),
-                            candidate,
-                            witness,
-                        )
-                    })
-            })
-        } else {
-            None
-        };
-        let unreachable_pure =
-            allow_unreachable_pure.then_some(()).and_then(|()| {
-                prove_unreachable_pure_output(
-                    nodes.get(cursor..)?,
-                    body,
-                    effect_end,
-                    expected_id.checked_add(u32::try_from(cursor).ok()?)?,
-                    child.id,
-                    declared_local.as_ref().or(local),
-                    source?,
-                )
-            });
-        // Never remove dynamic guest control based on sampled input:
-        // each original output expression must preserve its resident byte
-        // on the active source/Clang guard domain. Multiple ordered writes
-        // are safe only when every preceding statement is another pure
-        // write of the same byte: any read, assignment or exit invalidates
-        // the argument's proven resident-byte identity.
-        let prior_outputs_preserve_byte = statement_count == 0
-            || (statement_count == effects.len()
-                && effects.iter().all(|effect: &StaticIfEffect<'_>| {
-                    effect.input.is_none()
-                        && effect.assigned_local.is_none()
-                        && effect.loop_exit.is_none()
-                        && !effect.outputs.is_empty()
-                }));
-        let guarded_output = if prior_outputs_preserve_byte
-            && statement.kind == "call-expression"
-            && let Some(domain) = active_domain
-            && let Some(bound) = declared_local.as_ref().or(local)
-            && local_is_live
-            && let Some(witness) = source
-            && let Some((width, call, None, nested)) =
-                prove_identity_byte_output(
-                    nodes.get(cursor..)?,
-                    body,
-                    Some(bound),
-                    expected_id.checked_add(u32::try_from(cursor).ok()?)?,
-                    effect_end,
-                    child.id,
-                    witness,
-                    Some(domain),
-                )
-            && nested.is_empty()
-        {
-            // Every C call ends before its semicolon. The enclosing
-            // statement loop separately checks each source/Clang gap and
-            // the eventual closing brace; do not require this particular
-            // write to be the last statement in the compound block.
-            witness
-                .get(usize::try_from(call.span.end.byte).ok()?)
-                .filter(|byte| **byte == b';')
-                .map(|_| (width, call))
-        } else {
-            None
-        };
-        let nested_if = if statement.kind == "if-statement"
-            && let Some(domain) = active_domain
-        {
-            prove_static_if(
-                nodes.get(cursor..)?,
-                body,
-                effect_end,
-                expected_id.checked_add(u32::try_from(cursor).ok()?)?,
-                child.id,
-                declared_local.as_ref().or(local),
-                outer_aliases,
-                depth.checked_add(1)?,
-                allow_new_local,
-                for_depth,
-                induction,
-                Some(domain),
-                source,
-            )
-        } else {
-            None
-        };
-        let (width, statement_effects, statement_end) = if let Some(proof) =
-            nested_if
-        {
-            (
-                proof.width,
-                if proof.selected {
-                    proof.effects
-                } else {
-                    Vec::new()
-                },
-                proof.end,
-            )
-        } else if let Some(alias) = alias {
-            let end = alias.declaration_end;
-            if let Some(live) = declared_local.as_ref().or(local) {
-                equivalent_locals.push(live.clone());
-            }
-            declared_local = Some(alias);
-            (4, Vec::new(), end)
-        } else if declares_local
-            && let Some((declaration, width, comma_effects)) =
-                source.and_then(|witness| {
-                    prove_comma_local_declaration(
-                        nodes.get(cursor..)?,
-                        body,
-                        effect_end,
-                        child.id,
-                        witness,
-                    )
-                })
-        {
-            // A comma declaration can consume several independently ordered
-            // guest inputs before exporting only its last value in this scope.
-            let end = declaration.declaration_end;
-            equivalent_locals.clear();
-            declared_local = Some(declaration);
-            local_is_live = true;
-            (width, static_comma_effects(comma_effects, None, None)?, end)
-        } else if declares_local {
-            // Each source-proven declaration reads a fresh guest byte.
-            // Several sequential locals may share this lexical block, but
-            // only the latest byte remains resident in the accumulator.
-            // Never recover an older, overwritten C value from a stale name.
-            // Clang-shaped nodes cannot manufacture a guest read or output
-            // from a different C initializer. Both declaration forms require
-            // the exact original source spelling, including every call.
-            let witness = source?;
-            let (declaration, width, calls) = if let Some(proof) =
-                prove_output_return_declaration(
-                    nodes.get(cursor..)?,
-                    body,
-                    effect_end,
-                    child.id,
-                    witness,
-                ) {
-                proof
-            } else {
-                let declaration = prove_local_declaration(
-                    nodes.get(cursor..cursor.checked_add(5)?)?,
-                    body,
-                    effect_end,
-                    child.id,
-                )?;
-                let begin = usize::try_from(statement.span.begin.byte).ok()?;
-                let end = usize::try_from(declaration.declaration_end).ok()?;
-                let spelling = format!("int {} = getchar();", declaration.name);
-                if witness.get(begin..end) != Some(spelling.as_bytes())
-                    || declaration.input.id != statement.id.checked_add(2)?
-                {
-                    return None;
-                }
-                (declaration, 5, Vec::new())
-            };
-            let end = declaration.declaration_end;
-            let read = declaration.input;
-            equivalent_locals.clear();
-            declared_local = Some(declaration);
-            local_is_live = true;
-            (
-                width,
-                vec![StaticIfEffect {
-                    input: Some(read),
-                    assigned_local: None,
-                    outputs: calls,
-                    loop_exit: None,
-                }],
-                end,
-            )
-        } else if let Some((width, end)) = unreachable_pure {
-            (width, Vec::new(), end)
-        } else if let Some((width, call)) = guarded_output {
-            (
-                width,
-                vec![StaticIfEffect {
-                    input: None,
-                    assigned_local: None,
-                    outputs: vec![call],
-                    loop_exit: None,
-                }],
-                call.span.end.byte,
-            )
-        } else {
-            // Every candidate is tied to this same live guest SSA
-            // byte. Try the most recent C binding, then earlier exact
-            // aliases; no input may have intervened.
-            let active =
-                declared_local.as_ref().or(local).filter(|_| local_is_live);
-            active
-                .into_iter()
-                .chain(equivalent_locals.iter().filter(|_| {
-                    local_is_live && statement.kind == "call-expression"
-                }))
-                .chain(outer_aliases.iter().filter(|_| {
-                    outer_aliases_live
-                        && local_is_live
-                        && statement.kind == "call-expression"
-                }))
-                .find_map(|candidate| {
-                    prove_static_if_statement(
-                        nodes.get(cursor..)?,
-                        body,
-                        effect_end,
-                        expected_id.checked_add(u32::try_from(cursor).ok()?)?,
-                        child.id,
-                        Some(candidate),
-                        outer_aliases,
-                        depth,
-                        allow_new_local,
-                        for_depth,
-                        induction,
-                        source,
-                    )
-                })
-                .or_else(|| {
-                    (!local_is_live).then(|| {
-                        prove_static_if_statement(
-                            nodes.get(cursor..)?,
-                            body,
-                            effect_end,
-                            expected_id
-                                .checked_add(u32::try_from(cursor).ok()?)?,
-                            child.id,
-                            None,
-                            &[],
-                            depth,
-                            allow_new_local,
-                            for_depth,
-                            induction,
-                            source,
-                        )
-                    })?
-                })?
-        };
-        if statement_end >= end {
-            return None;
-        }
-        // Declarations include their trailing `;` in the Clang extent;
-        // braced nested ifs end at `}`. Both leave one less separator byte
-        // than an expression whose terminating `;` is outside its span.
-        previous_includes_terminator = statement.kind
-            == "declaration-statement"
-            || (matches!(
-                statement.kind.as_str(),
-                "if-statement" | "for-statement" | "switch-statement"
-            ) && statement.span.end.line > statement.span.begin.line
-                && source.is_none_or(|witness| {
-                    usize::try_from(statement_end)
-                        .ok()
-                        .and_then(|end| end.checked_sub(1))
-                        .and_then(|at| witness.get(at))
-                        == Some(&b'}')
-                }));
-        expected_line = statement.span.end.line.checked_add(1)?;
-        if statement_effects
-            .iter()
-            .any(|effect| effect.input.is_some())
-        {
-            outer_aliases_live = false;
-        }
-        if !declares_local {
-            if statement_effects
+            Vec::new()
+        },
+        proof.end,
+    ))
+}
+
+fn prove_arm_bound_statement<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    (traversal, progress): (StatementTraversal, &StaticArmProgress<'node>),
+) -> Option<StaticEffectsProof<'node>> {
+    if !progress.local_is_live {
+        return prove_static_if_statement(
+            nodes,
+            location,
+            StaticBindings {
+                local: None,
+                outer_aliases: &[],
+                ..bindings
+            },
+            traversal,
+        );
+    }
+    let is_call = nodes.first()?.kind == "call-expression";
+    progress
+        .declared_local
+        .as_ref()
+        .or(bindings.local)
+        .into_iter()
+        .chain(progress.equivalent_locals.iter().filter(|_| is_call))
+        .chain(
+            bindings
+                .outer_aliases
                 .iter()
-                .any(|effect| effect.input.is_some())
-            {
-                equivalent_locals.clear();
-            }
-            if let Some(bound) = declared_local.as_ref().or(local) {
-                local_is_live = outer_loop_byte_after_effects(
-                    &statement_effects,
-                    &bound.variable_reference,
-                    local_is_live,
-                )?;
-            }
+                .filter(|_| progress.outer_aliases_live && is_call),
+        )
+        .find_map(|candidate| {
+            prove_static_if_statement(
+                nodes,
+                location,
+                StaticBindings {
+                    local: Some(candidate),
+                    ..bindings
+                },
+                traversal,
+            )
+        })
+}
+
+fn prove_compound_arm_statement<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    (selection, progress): (
+        StaticArmSelection<'_>,
+        &mut StaticArmProgress<'node>,
+    ),
+) -> Option<StaticEffectsProof<'node>> {
+    let statement = nodes.first()?;
+    if selection.traversal.allow_new_local
+        && statement.kind == "declaration-statement"
+    {
+        return prove_arm_declaration(nodes, location, bindings, progress);
+    }
+    let active = StaticBindings {
+        local: progress.declared_local.as_ref().or(bindings.local),
+        ..bindings
+    };
+    if let Some(proof) = prove_arm_nested_if(nodes, location, active, selection)
+    {
+        return Some(proof);
+    }
+    if selection.allow_unreachable_pure
+        && let Some((width, end)) = bindings.source.and_then(|witness| {
+            prove_unreachable_pure_output(
+                nodes,
+                location,
+                active.local,
+                witness,
+            )
+        })
+    {
+        return Some((width, Vec::new(), end));
+    }
+    prove_arm_guarded_output(
+        nodes,
+        location,
+        bindings,
+        (selection.active_domain, progress),
+    )
+    .or_else(|| {
+        prove_arm_bound_statement(
+            nodes,
+            location,
+            bindings,
+            (selection.traversal, progress),
+        )
+    })
+}
+
+fn record_arm_effects<'node>(
+    progress: &mut StaticArmProgress<'node>,
+    (width, statement_effects, statement_end): StaticEffectsProof<'node>,
+    statement: &Node,
+    (bindings, is_declaration): (StaticBindings<'_, 'node>, bool),
+) -> Option<()> {
+    progress.previous_includes_terminator =
+        static_statement_includes_terminator(
+            statement,
+            statement_end,
+            bindings.source,
+        );
+    progress.expected_line = statement.span.end.line.checked_add(1)?;
+    let has_input = statement_effects
+        .iter()
+        .any(|effect| effect.input.is_some());
+    if has_input {
+        progress.outer_aliases_live = false;
+    }
+    if !is_declaration {
+        if has_input {
+            progress.equivalent_locals.clear();
         }
-        effects.extend(statement_effects);
-        statement_count = statement_count.checked_add(1)?;
-        if effects.len() > 16 {
-            return None;
-        }
-        cursor = cursor.checked_add(width)?;
-        effect_end = statement_end;
-        let end_gap = if multiline {
-            conditional_column
-                .checked_add(2)?
-                .checked_sub(u32::from(previous_includes_terminator))?
-        } else {
-            3
-        };
-        if effect_end.checked_add(end_gap)? == end {
-            if multiline && child.span.end.line != expected_line {
-                return None;
-            }
-            break;
+        if let Some(bound) = progress.declared_local.as_ref().or(bindings.local)
+        {
+            progress.local_is_live = outer_loop_byte_after_effects(
+                &statement_effects,
+                &bound.variable_reference,
+                progress.local_is_live,
+            )?;
         }
     }
+    progress.effects.extend(statement_effects);
+    progress.statement_count = progress.statement_count.checked_add(1)?;
+    if progress.effects.len() > 16 {
+        return None;
+    }
+    progress.cursor = progress.cursor.checked_add(width)?;
+    progress.effect_end = statement_end;
+    Some(())
+}
+
+fn arm_at_close(
+    child: &Node,
+    progress: &StaticArmProgress<'_>,
+    (multiline, column): (bool, u32),
+) -> Option<bool> {
+    let end_gap = if multiline {
+        column
+            .checked_add(2)?
+            .checked_sub(u32::from(progress.previous_includes_terminator))?
+    } else {
+        3
+    };
+    let closed =
+        progress.effect_end.checked_add(end_gap)? == child.span.end.byte;
+    if closed && multiline && child.span.end.line != progress.expected_line {
+        return None;
+    }
+    Some(closed)
+}
+
+fn prove_compound_arm_body<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    (selection, multiline): (StaticArmSelection<'_>, bool),
+) -> Option<StaticArmProgress<'node>> {
+    let child = nodes.first()?;
+    let mut progress = StaticArmProgress {
+        cursor: 1,
+        declared_local: None,
+        effect_end: child.span.begin.byte,
+        effects: Vec::new(),
+        equivalent_locals: Vec::new(),
+        expected_line: child.span.begin.line.checked_add(1)?,
+        local_is_live: bindings.local.is_some(),
+        outer_aliases_live: true,
+        previous_includes_terminator: false,
+        statement_count: 0,
+    };
+    let spacing = (multiline, selection.conditional_column);
+    loop {
+        if progress.statement_count >= 16 || progress.effects.len() >= 16 {
+            return None;
+        }
+        let rest = nodes.get(progress.cursor..)?;
+        let statement = rest.first()?;
+        prove_arm_statement_gap(statement, &progress, spacing)?;
+        let statement_location = StatementLocation {
+            expected_id: location
+                .expected_id
+                .checked_add(u32::try_from(progress.cursor).ok()?)?,
+            parent: child.id,
+            previous: progress.effect_end,
+            ..location
+        };
+        let proof = prove_compound_arm_statement(
+            rest,
+            statement_location,
+            bindings,
+            (selection, &mut progress),
+        )?;
+        if proof.2 >= child.span.end.byte {
+            return None;
+        }
+        let is_declaration = selection.traversal.allow_new_local
+            && statement.kind == "declaration-statement";
+        record_arm_effects(
+            &mut progress,
+            proof,
+            statement,
+            (bindings, is_declaration),
+        )?;
+        if arm_at_close(child, &progress, spacing)? {
+            return Some(progress);
+        }
+    }
+}
+
+fn prove_static_if_arm<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    selection: StaticArmSelection<'_>,
+) -> Option<StaticIfArm<'node>> {
+    let child = nodes.first()?;
+    if child.kind != "compound-statement" {
+        return prove_direct_static_if_arm(
+            nodes, location, bindings, selection,
+        );
+    }
+    let multiline = prove_compound_arm_bounds(
+        child,
+        location,
+        selection.conditional_column,
+    )?;
+    let progress = prove_compound_arm_body(
+        nodes,
+        location,
+        bindings,
+        (selection, multiline),
+    )?;
     Some(StaticIfArm {
-        width: cursor,
-        effects,
-        begin,
-        begin_line: line,
-        begin_column: column,
-        end,
-        end_line: child.span.end.line,
-        end_column: child.span.end.column,
+        begin: child.span.begin.byte,
+        begin_column: child.span.begin.column,
+        begin_line: child.span.begin.line,
         braced: true,
+        effects: progress.effects,
+        end: child.span.end.byte,
+        end_column: child.span.end.column,
+        end_line: child.span.end.line,
+        width: progress.cursor,
     })
 }
 
@@ -5675,51 +7319,15 @@ fn source_counter_identifier(
         |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
     Some(
         source.get(begin..end)? == name.as_bytes()
-            && (begin == 0
-                || !source.get(begin - 1).is_some_and(identifier_byte))
+            && !begin
+                .checked_sub(1)
+                .and_then(|previous| source.get(previous))
+                .is_some_and(identifier_byte)
             && !source.get(end).is_some_and(identifier_byte),
     )
 }
 
-// The induction value is statically proven for a canonical finite C loop.
-// Only the loop body effects are repeated: guest input and output still run
-// at execution time, with no host-side byte computation or replay.
-struct StaticForProof<'node> {
-    width: usize,
-    effects: Vec<StaticIfEffect<'node>>,
-    end: u32,
-}
-
-// A closed, finite one- or two-digit-step for loop with a verified i32 counter:
-//     for (int i = 0; i < N; ++i) {
-//     for (int i = 1; i <= N; i++) {
-//     for (int i = 4; i >= 1; i--) {
-//     for (int i = 4; i > 0; --i) {
-//     for (int i = 4; i >= 1; i -= 1) {
-//         <source-proven byte-effect statements>
-//     }
-// Ascending starts may be 0–99; descending starts remain 1–99.
-// Both directions admit 0–16 finite trips.
-// Source-spelled `!=` is safe only when the exact step reaches the bound
-// before signed overflow; the original source must authenticate its operator.
-// Both the induction arithmetic and all body statements are authenticated
-// against the pinned Clang preorder before any target instructions exist.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the complete Clang induction and body ancestry is one proof"
-)]
-fn prove_static_for<'node>(
-    nodes: &'node [Node],
-    body: &Node,
-    previous: u32,
-    expected_id: u32,
-    parent: u32,
-    outer_local: Option<&LocalDeclaration<'node>>,
-    outer_aliases: &[LocalDeclaration<'node>],
-    for_depth: usize,
-    outer_induction: Option<StaticInduction<'_>>,
-    source: Option<&[u8]>,
-) -> Option<StaticForProof<'node>> {
+const fn static_for_nodes(nodes: &[Node]) -> Option<StaticForNodes<'_>> {
     let [
         loop_node,
         declaration,
@@ -5736,51 +7344,95 @@ fn prove_static_for<'node>(
     else {
         return None;
     };
-    let start = loop_node.span.begin.byte;
-    let line = loop_node.span.begin.line;
-    let column = loop_node.span.begin.column;
-    let declaration_start = start.checked_add(5)?;
-    let unsigned = variable.type_name.as_deref() == Some("u32");
-    let counter_type = if unsigned {
-        "u32"
-    } else {
-        "i32"
-    };
-    let prefix = if unsigned {
-        b"unsigned ".as_slice()
-    } else {
-        b"int ".as_slice()
-    };
-    let prefix_width = u32::try_from(prefix.len()).ok()?;
-    let counter_start = declaration_start.checked_add(prefix_width)?;
+    Some(StaticForNodes {
+        bound,
+        condition,
+        declaration,
+        increment,
+        increment_variable,
+        initial,
+        loop_node,
+        read_cast,
+        read_variable,
+        rest,
+        variable,
+    })
+}
+
+fn valid_for_counter_name(name: &str, source: Option<&[u8]>) -> Option<()> {
+    let name_bytes = name.as_bytes();
+    let (first, tail) = name_bytes.split_first()?;
+    (name_bytes.len() <= 32
+        && (first.is_ascii_alphabetic() || *first == b'_')
+        && tail
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        && (source.is_some() || name == "i"))
+        .then_some(())
+}
+
+fn prove_for_declaration_prefix(
+    unsigned: bool,
+    source: Option<&[u8]>,
+    declaration_start: u32,
+    prefix: &[u8],
+) -> Option<()> {
     if unsigned {
         let witness = source?;
         let begin = usize::try_from(declaration_start).ok()?;
-        if witness.get(begin..begin.checked_add(prefix.len())?) != Some(prefix)
-        {
-            return None;
-        }
+        (witness.get(begin..begin.checked_add(prefix.len())?) == Some(prefix))
+            .then_some(())?;
     }
-    // Authenticate the C identifier against the original source and Clang
-    // declaration binding instead of assuming the spelling `i`.
-    let name = variable.name.as_deref()?;
-    let name_bytes = name.as_bytes();
-    let (first, tail) = name_bytes.split_first()?;
-    if name_bytes.len() > 32
-        || (!first.is_ascii_alphabetic() && *first != b'_')
-        || !tail
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
-        || (source.is_none() && name != "i")
+    Some(())
+}
+
+fn prove_for_counter_identifiers(
+    source: Option<&[u8]>,
+    (counter_start, condition_start): (u32, u32),
+    name: &str,
+) -> Option<()> {
+    // Authenticate both source identifier tokens, not a compatible AST name.
+    if let Some(witness) = source
+        && (!source_counter_identifier(witness, counter_start, name)?
+            || !source_counter_identifier(witness, condition_start, name)?)
     {
         return None;
     }
-    let name_width = u32::try_from(name_bytes.len()).ok()?;
+    Some(())
+}
+
+fn for_initial_width(initial: &Node) -> Option<u32> {
     let initial_width =
         initial.span.end.byte.checked_sub(initial.span.begin.byte)?;
-    if !(1..=9).contains(&initial_width) {
-        return None;
-    }
+    (1..=9).contains(&initial_width).then_some(())?;
+    Some(initial_width)
+}
+
+fn for_counter_prefix(variable: &Node) -> ForCounterPrefix {
+    let unsigned = variable.type_name.as_deref() == Some("u32");
+    let (counter_type, prefix) = if unsigned {
+        ("u32", b"unsigned ".as_slice())
+    } else {
+        ("i32", b"int ".as_slice())
+    };
+    (unsigned, counter_type, prefix)
+}
+
+fn for_counter_geometry<'node>(
+    nodes: &StaticForNodes<'node>,
+    source: Option<&[u8]>,
+) -> Option<StaticForCounter<'node>> {
+    let start = nodes.loop_node.span.begin.byte;
+    let column = nodes.loop_node.span.begin.column;
+    let declaration_start = start.checked_add(5)?;
+    let (unsigned, counter_type, prefix) = for_counter_prefix(nodes.variable);
+    let prefix_width = u32::try_from(prefix.len()).ok()?;
+    let counter_start = declaration_start.checked_add(prefix_width)?;
+    prove_for_declaration_prefix(unsigned, source, declaration_start, prefix)?;
+    let name = nodes.variable.name.as_deref()?;
+    valid_for_counter_name(name, source)?;
+    let name_width = u32::try_from(name.len()).ok()?;
+    let initial_width = for_initial_width(nodes.initial)?;
     let initial_start = start
         .checked_add(8)?
         .checked_add(prefix_width)?
@@ -5791,606 +7443,902 @@ fn prove_static_for<'node>(
     let condition_start = declaration_end.checked_add(1)?;
     let condition_column =
         column.checked_add(condition_start.checked_sub(start)?)?;
-    let condition_operator = condition.operation.as_deref()?;
-    let (ascending, inclusive, operator_width, inequality) =
-        match condition_operator {
-            "<" => (true, false, 1u32, false),
-            "<=" => (true, true, 2u32, false),
-            ">" => (false, false, 1u32, false),
-            ">=" => (false, true, 2u32, false),
-            "!=" => {
-                // For equality termination, direction comes from the
-                // independently authenticated step, not the comparator.
-                let step = if increment.operation.as_deref() == Some("=") {
-                    nodes.get(10)?.operation.as_deref()?
-                } else {
-                    increment.operation.as_deref()?
-                };
-                let ascending = match step {
-                    "++" | "+=" | "+" => true,
-                    "--" | "-=" | "-" => false,
-                    _ => return None,
-                };
-                (ascending, false, 2u32, true)
-            },
-            _ => return None,
-        };
-    // Even a same-width forged `<=` AST must not reinterpret source `!=`.
-    // Require original C bytes for the inequality case; also check any
-    // supplied source for other comparison operators.
+    prove_for_counter_identifiers(
+        source,
+        (counter_start, condition_start),
+        name,
+    )?;
+    Some(StaticForCounter {
+        condition_column,
+        condition_start,
+        counter_type,
+        declaration_end,
+        declaration_start,
+        initial_start,
+        name,
+        name_width,
+        reference: format!("{name}@{counter_start}"),
+        unsigned,
+        variable_end,
+    })
+}
+
+fn for_step_ascending(nodes: &StaticForNodes<'_>) -> Option<bool> {
+    // Inequality termination takes its direction from the independent
+    // step, not from the comparator.
+    let step = if nodes.increment.operation.as_deref() == Some("=") {
+        nodes.rest.first()?.operation.as_deref()?
+    } else {
+        nodes.increment.operation.as_deref()?
+    };
+    match step {
+        "++" | "+=" | "+" => Some(true),
+        "--" | "-=" | "-" => Some(false),
+        _ => None,
+    }
+}
+
+fn for_comparison_geometry(
+    nodes: &StaticForNodes<'_>,
+    counter: &StaticForCounter<'_>,
+    source: Option<&[u8]>,
+) -> Option<StaticForComparison> {
+    let operator = nodes.condition.operation.as_deref()?;
+    let (ascending, inclusive, operator_width, inequality) = match operator {
+        "<" => (true, false, 1u32, false),
+        "<=" => (true, true, 2u32, false),
+        ">" => (false, false, 1u32, false),
+        ">=" => (false, true, 2u32, false),
+        "!=" => (for_step_ascending(nodes)?, false, 2u32, true),
+        _ => return None,
+    };
+    // A same-width forged <= must not reinterpret the original C !=.
     let operator_start = usize::try_from(
-        condition_start.checked_add(name_width)?.checked_add(1)?,
+        counter
+            .condition_start
+            .checked_add(counter.name_width)?
+            .checked_add(1)?,
     )
     .ok()?;
-    let operator_end = operator_start.checked_add(condition_operator.len())?;
+    let operator_end = operator_start.checked_add(operator.len())?;
     if inequality && source.is_none()
         || source.is_some_and(|witness| {
             witness.get(operator_start..operator_end)
-                != Some(condition_operator.as_bytes())
+                != Some(operator.as_bytes())
         })
     {
         return None;
     }
-    let bound_start = condition_start
-        .checked_add(name_width)?
-        .checked_add(2 + operator_width)?;
-    let increment_start = bound.span.end.byte.checked_add(2)?;
-    let compound_increment = increment.kind == "compound-assignment-expression";
-    let assigned_increment = increment.kind == "binary-expression";
-    // Admit unsigned compound or assignment strides only through the exact
-    // same source-backed counter identity and verified integer suffix.
-    // The pinned Clang preorder supplies the increment literal at a fixed
-    // child offset. Its source width extends the exact header geometry; the
-    // later leaf proof binds every digit to the original C and its parent.
-    let stride_leaf = if assigned_increment {
-        Some(rest.get(3)?)
-    } else if compound_increment {
-        Some(rest.first()?)
+    let bound_start = counter
+        .condition_start
+        .checked_add(counter.name_width)?
+        .checked_add(2u32.checked_add(operator_width)?)?;
+    Some(StaticForComparison {
+        ascending,
+        bound_start,
+        inclusive,
+        inequality,
+        operator_width,
+    })
+}
+
+fn for_step_leaf<'node>(
+    nodes: &StaticForNodes<'node>,
+    assigned: bool,
+    compound: bool,
+) -> Option<ForStepLeaf<'node>> {
+    // The literal child determines the header width; its independent
+    // source proof below authenticates its exact value and parent.
+    let leaf = if assigned {
+        Some(nodes.rest.get(3)?)
+    } else if compound {
+        Some(nodes.rest.first()?)
     } else {
         None
     };
-    let stride_width = if let Some(leaf) = stride_leaf {
-        leaf.span.end.byte.checked_sub(leaf.span.begin.byte)?
+    let stride_width = if let Some(literal) = leaf {
+        literal.span.end.byte.checked_sub(literal.span.begin.byte)?
     } else {
         1
     };
-    if !(1..=9).contains(&stride_width) {
-        return None;
-    }
-    let increment_length = (if assigned_increment {
+    (1..=9).contains(&stride_width).then_some(())?;
+    Some((leaf, stride_width))
+}
+
+fn for_step_geometry<'node>(
+    nodes: &StaticForNodes<'node>,
+    name_width: u32,
+) -> Option<StaticForStep<'node>> {
+    let start = nodes.bound.span.end.byte.checked_add(2)?;
+    let compound = nodes.increment.kind == "compound-assignment-expression";
+    let assigned = nodes.increment.kind == "binary-expression";
+    let (leaf, stride_width) = for_step_leaf(nodes, assigned, compound)?;
+    let length = (if assigned {
         name_width.checked_mul(2)?.checked_add(7)?
-    } else if compound_increment {
+    } else if compound {
         name_width.checked_add(5)?
     } else {
         name_width.checked_add(2)?
     })
     .checked_add(stride_width.checked_sub(1)?)?;
-    let increment_end = increment_start.checked_add(increment_length)?;
-    let arm_start = increment_end.checked_add(2)?;
-    let variable_reference = format!("{name}@{counter_start}");
-    if let Some(witness) = source {
-        if !source_counter_identifier(witness, counter_start, name)?
-            || !source_counter_identifier(witness, condition_start, name)?
-        {
-            return None;
-        }
-    }
-    let initial_value = prove_for_literal_operand(
-        initial,
-        expected_id.checked_add(3)?,
-        variable.id,
-        initial_start,
-        line,
-        column.checked_add(initial_start.checked_sub(start)?)?,
-        unsigned,
-        source,
-    )?;
-    // Only source-authenticated steps in the comparison's direction are
-    // admitted: unary unit steps or 1–99 compound/assigned strides.
-    if start <= previous
-        || start <= body.span.begin.byte
-        || line == 0
-        || column == 0
-        || loop_node.id != expected_id
-        || loop_node.parent != parent
-        || for_depth == 0
-        || for_depth > MAX_STATIC_FOR_DEPTH
-        || loop_node.kind != "for-statement"
-        || loop_node.type_name.is_some()
-        || loop_node.reference.is_some()
-        || loop_node.operation.is_some()
-        || !metadata_empty(loop_node)
-        || declaration.id != expected_id.checked_add(1)?
-        || declaration.parent != loop_node.id
-        || declaration.kind != "declaration-statement"
-        || declaration.type_name.is_some()
-        || declaration.reference.is_some()
-        || declaration.operation.is_some()
-        || !metadata_empty(declaration)
-        || !source_word(
-            declaration,
-            declaration_start,
-            declaration_end,
-            line,
-            column.checked_add(5)?,
+    let end = start.checked_add(length)?;
+    Some(StaticForStep {
+        arm_start: end.checked_add(2)?,
+        assigned,
+        compound,
+        end,
+        leaf,
+        length,
+        start,
+    })
+}
+
+fn valid_for_root(
+    node: &Node,
+    location: StatementLocation<'_>,
+    for_depth: usize,
+) -> bool {
+    node.span.begin.byte > location.previous
+        && node.span.begin.byte > location.body.span.begin.byte
+        && node.span.begin.line != 0
+        && node.span.begin.column != 0
+        && (1..=MAX_STATIC_FOR_DEPTH).contains(&for_depth)
+        && valid_statement_node(
+            node,
+            location.expected_id,
+            location.parent,
+            "for-statement",
         )
-        || variable.id != expected_id.checked_add(2)?
-        || variable.parent != declaration.id
-        || variable.kind != "variable-declaration"
-        || variable.name.as_deref() != Some(name)
-        || variable.type_name.as_deref() != Some(counter_type)
-        || variable.reference.as_deref() != Some(variable_reference.as_str())
-        || variable.definition.as_deref() != Some("definition")
-        || variable.linkage.as_deref() != Some("none")
-        || variable.storage_class.as_deref() != Some("none")
-        || !matches!(
+}
+
+fn prove_for_variable(
+    nodes: &StaticForNodes<'_>,
+    counter: &StaticForCounter<'_>,
+    expected_id: u32,
+) -> Option<()> {
+    let variable = nodes.variable;
+    let line = nodes.loop_node.span.begin.line;
+    let column = nodes.loop_node.span.begin.column;
+    (variable.id == expected_id.checked_add(2)?
+        && variable.parent == nodes.declaration.id
+        && variable.kind == "variable-declaration"
+        && variable.name.as_deref() == Some(counter.name)
+        && variable.type_name.as_deref() == Some(counter.counter_type)
+        && variable.reference.as_deref() == Some(counter.reference.as_str())
+        && variable.definition.as_deref() == Some("definition")
+        && variable.linkage.as_deref() == Some("none")
+        && variable.storage_class.as_deref() == Some("none")
+        && matches!(
             variable.storage_duration,
             Some(super::StorageDuration::Automatic)
         )
-        || variable.operation.is_some()
-        || variable.literal.is_some()
-        || variable.constant_integer.is_some()
-        || variable.inline_specified.is_some()
-        || !source_word(
+        && variable.operation.is_none()
+        && variable.literal.is_none()
+        && variable.constant_integer.is_none()
+        && variable.inline_specified.is_none()
+        && source_word(
             variable,
-            declaration_start,
-            variable_end,
+            counter.declaration_start,
+            counter.variable_end,
             line,
             column.checked_add(5)?,
-        )
-        || if ascending {
-            !(0..=99).contains(&initial_value)
-        } else {
-            !(1..=99).contains(&initial_value)
-        }
-        || condition.id != expected_id.checked_add(4)?
-        || condition.parent != loop_node.id
-        || condition.kind != "binary-expression"
-        || condition.type_name.as_deref() != Some("i32")
-        || !metadata_empty(condition)
-        || !source_word(
-            condition,
-            condition_start,
-            bound.span.end.byte,
-            line,
-            condition_column,
-        )
-        || read_cast.id != expected_id.checked_add(5)?
-        || read_cast.parent != condition.id
-        || read_cast.kind != "cast-expression"
-        || read_cast.type_name.as_deref() != Some(counter_type)
-        || read_cast.operation.as_deref() != Some("lvalue-to-rvalue")
-        || !metadata_empty(read_cast)
-        || !source_word(
-            read_cast,
-            condition_start,
-            condition_start.checked_add(name_width)?,
-            line,
-            condition_column,
-        )
-        || read_variable.id != expected_id.checked_add(6)?
-        || read_variable.parent != read_cast.id
-        || read_variable.kind != "declaration-reference-expression"
-        || read_variable.type_name.as_deref() != Some(counter_type)
-        || read_variable.reference.as_deref()
-            != Some(variable_reference.as_str())
-        || read_variable.operation.is_some()
-        || !metadata_empty(read_variable)
-        || read_variable.span != read_cast.span
-        || bound.span.begin.byte != bound_start
-        || bound.span.begin.column
-            != condition_column
-                .checked_add(name_width)?
-                .checked_add(2 + operator_width)?
-        || increment.id != expected_id.checked_add(8)?
-        || increment.parent != loop_node.id
-        || increment.kind
-            != if assigned_increment {
-                "binary-expression"
-            } else if compound_increment {
-                "compound-assignment-expression"
-            } else {
-                "unary-expression"
-            }
-        || increment.type_name.as_deref() != Some(counter_type)
-        || increment.operation.as_deref()
-            != Some(if assigned_increment {
-                "="
-            } else {
-                match (ascending, compound_increment) {
-                    (true, true) => "+=",
-                    (true, false) => "++",
-                    (false, true) => "-=",
-                    (false, false) => "--",
-                }
-            })
-        || !metadata_empty(increment)
-        || !source_word(
-            increment,
-            increment_start,
-            increment_end,
-            line,
-            bound.span.end.column.checked_add(2)?,
-        )
-        || increment_variable.id != expected_id.checked_add(9)?
-        || increment_variable.parent != increment.id
-        || increment_variable.kind != "declaration-reference-expression"
-        || increment_variable.type_name.as_deref() != Some(counter_type)
-        || increment_variable.reference.as_deref()
-            != Some(variable_reference.as_str())
-        || increment_variable.operation.is_some()
-        || !metadata_empty(increment_variable)
-        || !(source_word(
-            increment_variable,
-            increment_start,
-            increment_start.checked_add(name_width)?,
-            line,
-            bound.span.end.column.checked_add(2)?,
-        ) || (!compound_increment
-            && source_word(
-                increment_variable,
-                increment_start.checked_add(2)?,
-                increment_start.checked_add(2)?.checked_add(name_width)?,
-                line,
-                bound.span.end.column.checked_add(4)?,
-            )))
-    {
-        return None;
-    }
-    // For `i = i + 1`, authenticate every child of the assignment and
-    // arithmetic subtree: neither an unrelated local nor a hidden effect
-    // can supply the right-hand side. Guest values remain runtime bytes.
-    let (rest, arm_id_offset, stride) = if assigned_increment {
-        let [arithmetic, read, variable, one, tail @ ..] = rest else {
-            return None;
-        };
-        let rhs_start =
-            increment_start.checked_add(name_width)?.checked_add(3)?;
-        let rhs_column = bound
-            .span
-            .end
-            .column
-            .checked_add(name_width)?
-            .checked_add(5)?;
-        if arithmetic.id != expected_id.checked_add(10)?
-            || arithmetic.parent != increment.id
-            || arithmetic.kind != "binary-expression"
-            || arithmetic.type_name.as_deref() != Some(counter_type)
-            || arithmetic.operation.as_deref()
-                != Some(if ascending {
-                    "+"
-                } else {
-                    "-"
-                })
-            || arithmetic.reference.is_some()
-            || !metadata_empty(arithmetic)
-            || !source_word(
-                arithmetic,
-                rhs_start,
-                increment_end,
-                line,
-                rhs_column,
-            )
-            || read.id != expected_id.checked_add(11)?
-            || read.parent != arithmetic.id
-            || read.kind != "cast-expression"
-            || read.type_name.as_deref() != Some(counter_type)
-            || read.operation.as_deref() != Some("lvalue-to-rvalue")
-            || read.reference.is_some()
-            || !metadata_empty(read)
-            || !source_word(
-                read,
-                rhs_start,
-                rhs_start.checked_add(name_width)?,
-                line,
-                rhs_column,
-            )
-            || variable.id != expected_id.checked_add(12)?
-            || variable.parent != read.id
-            || variable.kind != "declaration-reference-expression"
-            || variable.type_name.as_deref() != Some(counter_type)
-            || variable.reference.as_deref()
-                != Some(variable_reference.as_str())
-            || variable.operation.is_some()
-            || !metadata_empty(variable)
-            || variable.span != read.span
-        {
-            return None;
-        }
-        let stride = prove_for_literal_operand(
-            one,
-            expected_id.checked_add(13)?,
-            arithmetic.id,
-            increment_start
-                .checked_add(name_width.checked_mul(2)?)?
-                .checked_add(6)?,
-            line,
-            bound
-                .span
-                .end
-                .column
-                .checked_add(name_width.checked_mul(2)?)?
-                .checked_add(8)?,
-            unsigned,
-            source,
-        )?;
-        (tail, 14, stride)
-    } else if compound_increment {
-        // The additional compound-assignment child must be exactly one.
-        let (one, tail) = rest.split_first()?;
-        let stride = prove_for_literal_operand(
-            one,
-            expected_id.checked_add(10)?,
-            increment.id,
-            increment_start.checked_add(name_width)?.checked_add(4)?,
-            line,
-            bound
-                .span
-                .end
-                .column
-                .checked_add(name_width)?
-                .checked_add(6)?,
-            unsigned,
-            source,
-        )?;
-        (tail, 11, stride)
-    } else {
-        (rest, 10, 1)
-    };
-    // Reject noncanonical or out-of-range steps before calculating trips.
-    // Never trust an unverified Clang numeric annotation for a non-unit step.
-    if !(1..=99).contains(&stride) || (stride != 1 && source.is_none()) {
-        return None;
-    }
-    let bound_value = prove_for_literal_operand(
-        bound,
-        expected_id.checked_add(7)?,
-        condition.id,
-        bound_start,
+        ))
+    .then_some(())
+}
+
+fn prove_for_initial(
+    nodes: &StaticForNodes<'_>,
+    counter: &StaticForCounter<'_>,
+    (expected_id, ascending): (u32, bool),
+    source: Option<&[u8]>,
+) -> Option<i32> {
+    let start = nodes.loop_node.span.begin.byte;
+    let line = nodes.loop_node.span.begin.line;
+    let column = nodes.loop_node.span.begin.column;
+    let declaration = nodes.declaration;
+    (valid_statement_node(
+        declaration,
+        expected_id.checked_add(1)?,
+        nodes.loop_node.id,
+        "declaration-statement",
+    ) && source_word(
+        declaration,
+        counter.declaration_start,
+        counter.declaration_end,
         line,
-        condition_column
-            .checked_add(name_width)?
-            .checked_add(2 + operator_width)?,
-        unsigned,
+        column.checked_add(5)?,
+    ))
+    .then_some(())?;
+    prove_for_variable(nodes, counter, expected_id)?;
+    let initial_value = prove_for_literal_operand(
+        nodes.initial,
+        StaticValueLocation {
+            column: column
+                .checked_add(counter.initial_start.checked_sub(start)?)?,
+            depth: 0,
+            id: expected_id.checked_add(3)?,
+            line,
+            parent: nodes.variable.id,
+            start: counter.initial_start,
+        },
+        counter.unsigned,
         source,
     )?;
-    // Same-width numeric forgeries can otherwise turn a terminating loop
-    // into a different number of guest effects. Compare both Clang decimal
-    // leaves with their original source, not only each node's own metadata.
-    if !unsigned && let Some(witness) = source {
-        for literal in [initial, bound] {
-            let begin = usize::try_from(literal.span.begin.byte).ok()?;
-            let text = literal.literal.as_deref()?;
-            if witness.get(begin..begin.checked_add(text.len())?)
-                != Some(text.as_bytes())
-            {
-                return None;
-            }
-        }
-    }
-    // An inequality condition does not become false merely because the
-    // iteration moves past its bound. Refuse the divergent direction, even
-    // if a source break might happen to terminate earlier.
-    if inequality
-        && (ascending && bound_value < initial_value
-            || !ascending && bound_value > initial_value)
-    {
-        return None;
-    }
-    // Authentication of the `!=` branch requires the original C step too:
-    // forged plus/minus arithmetic nodes could otherwise reverse an actual
-    // divergent loop. Re-check the same fixed-shape source step for every
-    // loop whose original bytes are available.
-    if let Some(witness) = source {
-        // The leaf proof has already authenticated this exact spelling and
-        // value. Preserve the source token in the surrounding step grammar
-        // rather than silently replacing `0x2U` with decimal `2U`.
-        let stride_spelling = if unsigned && let Some(leaf) = stride_leaf {
-            let begin = usize::try_from(leaf.span.begin.byte).ok()?;
-            let end = usize::try_from(leaf.span.end.byte).ok()?;
-            std::str::from_utf8(witness.get(begin..end)?)
-                .ok()?
-                .to_owned()
-        } else {
-            format!(
-                "{stride}{}",
-                if unsigned {
-                    "U"
-                } else {
-                    ""
-                }
-            )
-        };
-        let spelling = if assigned_increment {
-            format!(
-                "{name} = {name} {} {stride_spelling}",
-                if ascending {
-                    "+"
-                } else {
-                    "-"
-                }
-            )
-        } else if compound_increment {
-            format!(
-                "{name} {}= {stride_spelling}",
-                if ascending {
-                    "+"
-                } else {
-                    "-"
-                }
-            )
-        } else if increment_variable.span.begin.byte == increment_start {
+    let range = if ascending {
+        0i32..=99i32
+    } else {
+        1i32..=99i32
+    };
+    range.contains(&initial_value).then_some(initial_value)
+}
+
+fn for_bound_column(
+    counter: &StaticForCounter<'_>,
+    comparison: &StaticForComparison,
+) -> Option<u32> {
+    counter
+        .condition_column
+        .checked_add(counter.name_width)?
+        .checked_add(2u32.checked_add(comparison.operator_width)?)
+}
+
+fn prove_for_condition_nodes(
+    nodes: &StaticForNodes<'_>,
+    counter: &StaticForCounter<'_>,
+    comparison: &StaticForComparison,
+    expected_id: u32,
+) -> Option<()> {
+    let line = nodes.loop_node.span.begin.line;
+    let condition = nodes.condition;
+    let read_cast = nodes.read_cast;
+    let read_variable = nodes.read_variable;
+    (condition.id == expected_id.checked_add(4)?
+        && condition.parent == nodes.loop_node.id
+        && condition.kind == "binary-expression"
+        && condition.type_name.as_deref() == Some("i32")
+        && metadata_empty(condition)
+        && source_word(
+            condition,
+            counter.condition_start,
+            nodes.bound.span.end.byte,
+            line,
+            counter.condition_column,
+        )
+        && read_cast.id == expected_id.checked_add(5)?
+        && read_cast.parent == condition.id
+        && read_cast.kind == "cast-expression"
+        && read_cast.type_name.as_deref() == Some(counter.counter_type)
+        && read_cast.operation.as_deref() == Some("lvalue-to-rvalue")
+        && metadata_empty(read_cast)
+        && source_word(
+            read_cast,
+            counter.condition_start,
+            counter.condition_start.checked_add(counter.name_width)?,
+            line,
+            counter.condition_column,
+        )
+        && read_variable.id == expected_id.checked_add(6)?
+        && read_variable.parent == read_cast.id
+        && read_variable.kind == "declaration-reference-expression"
+        && read_variable.type_name.as_deref() == Some(counter.counter_type)
+        && read_variable.reference.as_deref()
+            == Some(counter.reference.as_str())
+        && read_variable.operation.is_none()
+        && metadata_empty(read_variable)
+        && read_variable.span == read_cast.span
+        && nodes.bound.span.begin.byte == comparison.bound_start
+        && nodes.bound.span.begin.column
+            == for_bound_column(counter, comparison)?)
+    .then_some(())
+}
+
+fn prove_for_bound(
+    nodes: &StaticForNodes<'_>,
+    counter: &StaticForCounter<'_>,
+    comparison: &StaticForComparison,
+    (expected_id, source): ForSourceContext<'_>,
+) -> Option<i32> {
+    prove_for_condition_nodes(nodes, counter, comparison, expected_id)?;
+    prove_for_literal_operand(
+        nodes.bound,
+        StaticValueLocation {
+            column: for_bound_column(counter, comparison)?,
+            depth: 0,
+            id: expected_id.checked_add(7)?,
+            line: nodes.loop_node.span.begin.line,
+            parent: nodes.condition.id,
+            start: comparison.bound_start,
+        },
+        counter.unsigned,
+        source,
+    )
+}
+
+const fn for_increment_operator(
+    step: &StaticForStep<'_>,
+    ascending: bool,
+) -> (&'static str, &'static str) {
+    if step.assigned {
+        ("binary-expression", "=")
+    } else if step.compound {
+        (
+            "compound-assignment-expression",
             if ascending {
-                format!("{name}++")
+                "+="
             } else {
-                format!("{name}--")
-            }
-        } else if ascending {
-            format!("++{name}")
-        } else {
-            format!("--{name}")
-        };
-        let begin = usize::try_from(increment_start).ok()?;
-        if witness.get(begin..begin.checked_add(spelling.len())?)
-            != Some(spelling.as_bytes())
-        {
-            return None;
-        }
+                "-="
+            },
+        )
+    } else {
+        (
+            "unary-expression",
+            if ascending {
+                "++"
+            } else {
+                "--"
+            },
+        )
     }
-    // `i >= 0U` alone is unbounded, but a selected break/return at zero
-    // may make it finite. The loop below must prove that the final step is
-    // skipped; otherwise the per-trip unsigned wrap check still rejects.
-    // Include the bound on either signed direction only for <= or >=.
-    // A false initial condition is a real, finite zero-trip loop.
-    let distance = if ascending {
-        bound_value.checked_sub(initial_value)?
-    } else {
-        initial_value.checked_sub(bound_value)?
-    };
-    let trip_count = if inequality {
-        // Crossing the endpoint is not equivalent to reaching it in C.
-        if distance < 0 || distance % stride != 0 {
-            return None;
-        }
-        distance / stride
-    } else if inclusive {
-        if distance < 0 {
-            0
-        } else {
-            distance / stride + 1
-        }
-    } else if distance <= 0 {
-        0
-    } else {
-        (distance - 1) / stride + 1
-    };
-    // The final unsigned update may wrap even when a signed distance
-    // calculation predicts termination. Verify it only after selecting the
-    // source-proven body exit: a break/return skips that update entirely.
-    let iterations = usize::try_from(trip_count).ok()?;
-    if iterations > 16 {
+}
+
+fn prove_for_increment_variable(
+    nodes: &StaticForNodes<'_>,
+    counter: &StaticForCounter<'_>,
+    step: &StaticForStep<'_>,
+    expected_id: u32,
+) -> Option<()> {
+    let variable = nodes.increment_variable;
+    let line = nodes.loop_node.span.begin.line;
+    let column = nodes.bound.span.end.column;
+    (variable.id == expected_id.checked_add(9)?
+        && variable.parent == nodes.increment.id
+        && variable.kind == "declaration-reference-expression"
+        && variable.type_name.as_deref() == Some(counter.counter_type)
+        && variable.reference.as_deref() == Some(counter.reference.as_str())
+        && variable.operation.is_none()
+        && metadata_empty(variable)
+        && (source_word(
+            variable,
+            step.start,
+            step.start.checked_add(counter.name_width)?,
+            line,
+            column.checked_add(2)?,
+        ) || (!step.compound
+            && source_word(
+                variable,
+                step.start.checked_add(2)?,
+                step.start.checked_add(2)?.checked_add(counter.name_width)?,
+                line,
+                column.checked_add(4)?,
+            ))))
+    .then_some(())
+}
+
+fn prove_for_increment_nodes(
+    nodes: &StaticForNodes<'_>,
+    counter: &StaticForCounter<'_>,
+    step: &StaticForStep<'_>,
+    (expected_id, ascending): (u32, bool),
+) -> Option<()> {
+    let increment = nodes.increment;
+    let (kind, operator) = for_increment_operator(step, ascending);
+    (increment.id == expected_id.checked_add(8)?
+        && increment.parent == nodes.loop_node.id
+        && increment.kind == kind
+        && increment.type_name.as_deref() == Some(counter.counter_type)
+        && increment.operation.as_deref() == Some(operator)
+        && metadata_empty(increment)
+        && source_word(
+            increment,
+            step.start,
+            step.end,
+            nodes.loop_node.span.begin.line,
+            nodes.bound.span.end.column.checked_add(2)?,
+        ))
+    .then_some(())?;
+    prove_for_increment_variable(nodes, counter, step, expected_id)
+}
+
+// For i = i + 1, authenticate each arithmetic and reference child. The
+// reference metadata belongs to the RHS node, never to the declaration.
+fn prove_for_assigned_rhs(
+    nodes: &StaticForNodes<'_>,
+    counter: &StaticForCounter<'_>,
+    step: &StaticForStep<'_>,
+    (expected_id, ascending): (u32, bool),
+) -> Option<()> {
+    let [arithmetic, read, rhs_variable, ..] = nodes.rest else {
         return None;
+    };
+    let line = nodes.loop_node.span.begin.line;
+    let rhs_start =
+        step.start.checked_add(counter.name_width)?.checked_add(3)?;
+    let rhs_column = nodes
+        .bound
+        .span
+        .end
+        .column
+        .checked_add(counter.name_width)?
+        .checked_add(5)?;
+    (arithmetic.id == expected_id.checked_add(10)?
+        && arithmetic.parent == nodes.increment.id
+        && arithmetic.kind == "binary-expression"
+        && arithmetic.type_name.as_deref() == Some(counter.counter_type)
+        && arithmetic.operation.as_deref()
+            == Some(if ascending {
+                "+"
+            } else {
+                "-"
+            })
+        && arithmetic.reference.is_none()
+        && metadata_empty(arithmetic)
+        && source_word(arithmetic, rhs_start, step.end, line, rhs_column)
+        && read.id == expected_id.checked_add(11)?
+        && read.parent == arithmetic.id
+        && read.kind == "cast-expression"
+        && read.type_name.as_deref() == Some(counter.counter_type)
+        && read.operation.as_deref() == Some("lvalue-to-rvalue")
+        && read.reference.is_none()
+        && metadata_empty(read)
+        && source_word(
+            read,
+            rhs_start,
+            rhs_start.checked_add(counter.name_width)?,
+            line,
+            rhs_column,
+        )
+        && rhs_variable.id == expected_id.checked_add(12)?
+        && rhs_variable.parent == read.id
+        && rhs_variable.kind == "declaration-reference-expression"
+        && rhs_variable.type_name.as_deref() == Some(counter.counter_type)
+        && rhs_variable.reference.as_deref()
+            == Some(counter.reference.as_str())
+        && rhs_variable.operation.is_none()
+        && metadata_empty(rhs_variable)
+        && rhs_variable.span == read.span)
+        .then_some(())
+}
+
+fn prove_for_assigned_stride<'node>(
+    nodes: &StaticForNodes<'node>,
+    counter: &StaticForCounter<'_>,
+    step: &StaticForStep<'_>,
+    (expected_id, ascending, source): ForStrideContext<'_>,
+) -> Option<ForStrideProof<'node>> {
+    let [arithmetic, _, _, one, remaining @ ..] = nodes.rest else {
+        return None;
+    };
+    prove_for_assigned_rhs(nodes, counter, step, (expected_id, ascending))?;
+    let width = counter.name_width.checked_mul(2)?;
+    let stride = prove_for_literal_operand(
+        one,
+        StaticValueLocation {
+            column: nodes
+                .bound
+                .span
+                .end
+                .column
+                .checked_add(width)?
+                .checked_add(8)?,
+            depth: 0,
+            id: expected_id.checked_add(13)?,
+            line: nodes.loop_node.span.begin.line,
+            parent: arithmetic.id,
+            start: step.start.checked_add(width)?.checked_add(6)?,
+        },
+        counter.unsigned,
+        source,
+    )?;
+    Some((remaining, 14, stride))
+}
+
+fn prove_for_compound_stride<'node>(
+    nodes: &StaticForNodes<'node>,
+    counter: &StaticForCounter<'_>,
+    step: &StaticForStep<'_>,
+    (expected_id, source): ForSourceContext<'_>,
+) -> Option<ForStrideProof<'node>> {
+    let (one, remaining) = nodes.rest.split_first()?;
+    let stride = prove_for_literal_operand(
+        one,
+        StaticValueLocation {
+            column: nodes
+                .bound
+                .span
+                .end
+                .column
+                .checked_add(counter.name_width)?
+                .checked_add(6)?,
+            depth: 0,
+            id: expected_id.checked_add(10)?,
+            line: nodes.loop_node.span.begin.line,
+            parent: nodes.increment.id,
+            start: step
+                .start
+                .checked_add(counter.name_width)?
+                .checked_add(4)?,
+        },
+        counter.unsigned,
+        source,
+    )?;
+    Some((remaining, 11, stride))
+}
+
+fn for_stride_spelling(
+    step: &StaticForStep<'_>,
+    unsigned: bool,
+    stride: i32,
+    source: &[u8],
+) -> Option<String> {
+    // Preserve a verified unsigned token (e.g. 0x2U) rather than replacing
+    // it with its normalized decimal Clang value.
+    if unsigned && let Some(leaf) = step.leaf {
+        let begin = usize::try_from(leaf.span.begin.byte).ok()?;
+        let end = usize::try_from(leaf.span.end.byte).ok()?;
+        return Some(str::from_utf8(source.get(begin..end)?).ok()?.to_owned());
     }
-    // Authenticate the whole body even when the source condition is false
-    // initially. Its Clang nodes cannot be skipped as an untrusted island;
-    // only zero guest effects may be emitted for that validation pass.
+    Some(format!(
+        "{stride}{}",
+        if unsigned {
+            "U"
+        } else {
+            ""
+        }
+    ))
+}
+
+fn for_step_spelling(
+    nodes: &StaticForNodes<'_>,
+    counter: &StaticForCounter<'_>,
+    step: &StaticForStep<'_>,
+    (ascending, stride_spelling): (bool, &str),
+) -> String {
+    let name = counter.name;
+    let operator = if ascending {
+        "+"
+    } else {
+        "-"
+    };
+    if step.assigned {
+        format!("{name} = {name} {operator} {stride_spelling}")
+    } else if step.compound {
+        format!("{name} {operator}= {stride_spelling}")
+    } else {
+        let unary = if ascending {
+            "++"
+        } else {
+            "--"
+        };
+        if nodes.increment_variable.span.begin.byte == step.start {
+            format!("{name}{unary}")
+        } else {
+            format!("{unary}{name}")
+        }
+    }
+}
+
+fn prove_for_step_source(
+    nodes: &StaticForNodes<'_>,
+    counter: &StaticForCounter<'_>,
+    step: &StaticForStep<'_>,
+    (ascending, stride, source): ForStepSourceContext<'_>,
+) -> Option<()> {
+    // A forged step cannot reverse a source-spelled inequality loop.
+    if let Some(witness) = source {
+        let stride_spelling =
+            for_stride_spelling(step, counter.unsigned, stride, witness)?;
+        let spelling = for_step_spelling(
+            nodes,
+            counter,
+            step,
+            (ascending, &stride_spelling),
+        );
+        let begin = usize::try_from(step.start).ok()?;
+        (witness.get(begin..begin.checked_add(spelling.len())?)
+            == Some(spelling.as_bytes()))
+        .then_some(())?;
+    }
+    Some(())
+}
+
+fn prove_for_stride<'node>(
+    nodes: &StaticForNodes<'node>,
+    counter: &StaticForCounter<'_>,
+    step: &StaticForStep<'_>,
+    (expected_id, ascending, source): ForStrideContext<'_>,
+) -> Option<ForStrideProof<'node>> {
+    prove_for_increment_nodes(nodes, counter, step, (expected_id, ascending))?;
+    let result = if step.assigned {
+        prove_for_assigned_stride(
+            nodes,
+            counter,
+            step,
+            (expected_id, ascending, source),
+        )?
+    } else if step.compound {
+        prove_for_compound_stride(nodes, counter, step, (expected_id, source))?
+    } else {
+        (nodes.rest, 10, 1i32)
+    };
+    let stride = result.2;
+    ((1i32..=99i32).contains(&stride) && (stride == 1i32 || source.is_some()))
+        .then_some(())?;
+    prove_for_step_source(nodes, counter, step, (ascending, stride, source))?;
+    Some(result)
+}
+
+// A false initial condition is a finite zero-trip loop. Inequality needs
+// exact endpoint divisibility, not merely a step crossing that endpoint.
+fn for_trip_count_from_distance(
+    comparison: &StaticForComparison,
+    distance: i32,
+    stride: i32,
+) -> Option<i32> {
+    let trip_count = if comparison.inequality {
+        if distance < 0i32 || distance.checked_rem(stride)? != 0i32 {
+            return None;
+        }
+        distance.checked_div(stride)?
+    } else if comparison.inclusive {
+        if distance < 0i32 {
+            0i32
+        } else {
+            distance.checked_div(stride)?.checked_add(1)?
+        }
+    } else if distance <= 0i32 {
+        0i32
+    } else {
+        distance
+            .checked_sub(1)?
+            .checked_div(stride)?
+            .checked_add(1)?
+    };
+    Some(trip_count)
+}
+
+fn for_trip_count(
+    comparison: &StaticForComparison,
+    (initial, bound, stride): (i32, i32, i32),
+) -> Option<usize> {
+    let distance = if comparison.ascending {
+        bound.checked_sub(initial)?
+    } else {
+        initial.checked_sub(bound)?
+    };
+    let trip_count =
+        for_trip_count_from_distance(comparison, distance, stride)?;
+    let iterations = usize::try_from(trip_count).ok()?;
+    (iterations <= 16).then_some(iterations)
+}
+
+fn prove_static_for_header<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    source: Option<&[u8]>,
+    for_depth: usize,
+) -> Option<StaticForHeader<'node>> {
+    let header_nodes = static_for_nodes(nodes)?;
+    valid_for_root(header_nodes.loop_node, location, for_depth).then_some(())?;
+    let counter = for_counter_geometry(&header_nodes, source)?;
+    let comparison = for_comparison_geometry(&header_nodes, &counter, source)?;
+    let step = for_step_geometry(&header_nodes, counter.name_width)?;
+    let initial_value = prove_for_initial(
+        &header_nodes,
+        &counter,
+        (location.expected_id, comparison.ascending),
+        source,
+    )?;
+    let bound_value = prove_for_bound(
+        &header_nodes,
+        &counter,
+        &comparison,
+        (location.expected_id, source),
+    )?;
+    let (arm_nodes, arm_id_offset, stride) = prove_for_stride(
+        &header_nodes,
+        &counter,
+        &step,
+        (location.expected_id, comparison.ascending, source),
+    )?;
+    let iterations =
+        for_trip_count(&comparison, (initial_value, bound_value, stride))?;
+    Some(StaticForHeader {
+        arm_id_offset,
+        arm_nodes,
+        comparison,
+        counter,
+        initial_value,
+        iterations,
+        nodes: header_nodes,
+        step,
+        stride,
+    })
+}
+
+fn for_counter_value(
+    header: &StaticForHeader<'_>,
+    iteration: usize,
+) -> Option<i32> {
+    let delta = header.stride.checked_mul(i32::try_from(iteration).ok()?)?;
+    if header.comparison.ascending {
+        header.initial_value.checked_add(delta)
+    } else {
+        header.initial_value.checked_sub(delta)
+    }
+}
+
+fn prove_for_arm_extent(
+    header: &StaticForHeader<'_>,
+    arm: &StaticIfArm<'_>,
+    body: &Node,
+) -> Option<()> {
+    let loop_node = header.nodes.loop_node;
+    (arm.braced
+        && arm.begin == header.step.arm_start
+        && arm.begin_line == loop_node.span.begin.line
+        && arm.begin_column
+            == header
+                .nodes
+                .bound
+                .span
+                .end
+                .column
+                .checked_add(header.step.length)?
+                .checked_add(4)?
+        && loop_node.span.end.byte == arm.end
+        && loop_node.span.end.line == arm.end_line
+        && loop_node.span.end.column == arm.end_column
+        && arm.end < body.span.end.byte)
+        .then_some(())
+}
+
+fn prove_for_iteration<'node>(
+    header: &StaticForHeader<'node>,
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    (counter_value, for_depth): (i32, usize),
+) -> Option<StaticIfArm<'node>> {
+    let loop_node = header.nodes.loop_node;
+    let enclosing = bindings.induction;
+    let induction = StaticInduction {
+        name: header.counter.name,
+        outer: enclosing.map(|outer| StaticCounter {
+            name: outer.name,
+            reference: outer.reference,
+            unsigned: outer.unsigned,
+            value: outer.value,
+        }),
+        outermost: enclosing.and_then(|outer| outer.outer),
+        reference: &header.counter.reference,
+        source: bindings.source,
+        unsigned: header.counter.unsigned,
+        value: counter_value,
+    };
+    let arm = prove_static_if_arm(
+        header.arm_nodes,
+        StatementLocation {
+            expected_id: location
+                .expected_id
+                .checked_add(header.arm_id_offset)?,
+            parent: loop_node.id,
+            previous: header.step.end,
+            ..location
+        },
+        StaticBindings {
+            induction: Some(&induction),
+            ..bindings
+        },
+        StaticArmSelection {
+            active_domain: None,
+            allow_unreachable_pure: false,
+            conditional_column: loop_node.span.begin.column,
+            traversal: StatementTraversal {
+                allow_new_local: true,
+                depth: 0,
+                for_depth,
+            },
+        },
+    )?;
+    prove_for_arm_extent(header, &arm, location.body)?;
+    Some(arm)
+}
+
+// Break and continue are consumed at this loop level. A selected return
+// must survive nested loops to terminate the entire source function.
+fn select_for_trip(
+    trip: &mut Vec<StaticIfEffect<'_>>,
+) -> Option<StaticLoopExit> {
+    let index = trip.iter().position(|effect| effect.loop_exit.is_some())?;
+    let selected = trip.get(index)?.clone();
+    let kind = selected.loop_exit;
+    trip.truncate(index);
+    if kind == Some(StaticLoopExit::Return) {
+        trip.push(selected);
+    }
+    kind
+}
+
+fn prove_static_for_body<'node>(
+    header: &StaticForHeader<'node>,
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    for_depth: usize,
+) -> Option<StaticForProof<'node>> {
     let mut effects = Vec::new();
     let mut arm_width = None;
     let mut arm_end = None;
-    for iteration in 0..iterations.max(1) {
-        let counter_value = if ascending {
-            initial_value.checked_add(
-                stride.checked_mul(i32::try_from(iteration).ok()?)?,
-            )?
-        } else {
-            initial_value.checked_sub(
-                stride.checked_mul(i32::try_from(iteration).ok()?)?,
-            )?
-        };
-        let arm = prove_static_if_arm(
-            rest,
-            body,
-            increment_end,
-            expected_id.checked_add(arm_id_offset)?,
-            loop_node.id,
-            outer_local,
-            outer_aliases,
-            0,
-            column,
-            true,
-            for_depth,
-            Some(StaticInduction {
-                reference: &variable_reference,
-                name,
-                source,
-                unsigned,
-                value: counter_value,
-                outer: outer_induction.map(|enclosing| StaticCounter {
-                    reference: enclosing.reference,
-                    name: enclosing.name,
-                    unsigned: enclosing.unsigned,
-                    value: enclosing.value,
-                }),
-                outermost: outer_induction
-                    .and_then(|enclosing| enclosing.outer),
-            }),
-            false,
-            None,
-            source,
+    // Authenticate even a zero-trip body; only selected trips emit effects.
+    for iteration in 0..header.iterations.max(1) {
+        let counter_value = for_counter_value(header, iteration)?;
+        let arm = prove_for_iteration(
+            header,
+            location,
+            bindings,
+            (counter_value, for_depth),
         )?;
-        if !arm.braced
-            || arm.begin != arm_start
-            || arm.begin_line != line
-            || arm.begin_column
-                != bound.span.end.column.checked_add(increment_length + 4)?
-            || loop_node.span.end.byte != arm.end
-            || loop_node.span.end.line != arm.end_line
-            || loop_node.span.end.column != arm.end_column
-            || arm.end >= body.span.end.byte
-        {
-            return None;
-        }
         arm_width = Some(arm.width);
         arm_end = Some(arm.end);
-        if iterations == 0 {
+        if header.iterations == 0 {
             continue;
         }
-        // The nearest selected exit decides this trip. A continue skips
-        // only this trip's suffix; a break stops all later trips.
         let mut trip = arm.effects;
-        let exit = trip.iter().position(|effect| effect.loop_exit.is_some());
-        let exit_kind = if let Some(index) = exit {
-            let exit = trip[index].clone();
-            let kind = exit.loop_exit;
-            trip.truncate(index);
-            // A selected return must survive inner loops to stop the entire
-            // function. Break and continue are consumed at this loop level.
-            if exit.loop_exit == Some(StaticLoopExit::Return) {
-                trip.push(exit);
-            }
-            kind
-        } else {
-            None
-        };
+        let exit = select_for_trip(&mut trip);
         effects.extend(trip);
         if effects.len() > MAX_SOURCE_OUTPUTS {
             return None;
         }
-        if matches!(
-            exit_kind,
-            Some(StaticLoopExit::Break | StaticLoopExit::Return)
-        ) {
+        if matches!(exit, Some(StaticLoopExit::Break | StaticLoopExit::Return))
+        {
             break;
         }
-        // C executes the increment after a normal trip and after continue,
-        // including the final trip whose following guard would be false.
-        // A selected break/return above skips the increment. Never admit
-        // unsigned wrap as if the mathematical negative counter terminated.
-        if unsigned && !ascending && counter_value.checked_sub(stride)? < 0 {
+        // A normal trip or continue still executes its increment, including
+        // the final trip. Break/return skip it. Do not interpret unsigned
+        // wrap as a terminating mathematical negative counter.
+        if header.counter.unsigned
+            && !header.comparison.ascending
+            && counter_value.checked_sub(header.stride)? < 0i32
+        {
             return None;
         }
     }
-    // A prior source-local alias cannot survive an accumulator-clobbering
-    // input in any selected trip. Do not infer generic guest C storage.
-    if !outer_aliases.is_empty()
+    // An old outer alias cannot survive a selected accumulator-clobbering read.
+    if !bindings.outer_aliases.is_empty()
         && effects.iter().any(|effect| effect.input.is_some())
     {
         return None;
     }
     Some(StaticForProof {
-        width: usize::try_from(arm_id_offset)
-            .ok()?
-            .checked_add(arm_width?)?,
         effects,
         end: arm_end?,
+        width: usize::try_from(header.arm_id_offset)
+            .ok()?
+            .checked_add(arm_width?)?,
     })
 }
 
-struct StaticIfProof<'node> {
-    width: usize,
-    selected: bool,
-    effects: Vec<StaticIfEffect<'node>>,
-    end: u32,
+// A closed, finite one- or two-digit-step for loop with a verified i32 counter:
+//     for (int i = 0; i < N; ++i) {
+//     for (int i = 1; i <= N; i++) {
+//     for (int i = 4; i >= 1; i--) {
+//     for (int i = 4; i > 0; --i) {
+//     for (int i = 4; i >= 1; i -= 1) {
+//         <source-proven byte-effect statements>
+//     }
+// Ascending starts may be 0–99; descending starts remain 1–99.
+// Both directions admit 0–16 finite trips.
+// Source-spelled `!=` is safe only when the exact step reaches the bound
+// before signed overflow; the original source must authenticate its operator.
+// Both the induction arithmetic and all body statements are authenticated
+// against the pinned Clang preorder before any target instructions exist.
+fn prove_static_for<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    for_depth: usize,
+) -> Option<StaticForProof<'node>> {
+    let header =
+        prove_static_for_header(nodes, location, bindings.source, for_depth)?;
+    prove_static_for_body(&header, location, bindings, for_depth)
 }
 
 // Signed induction retains the existing decimal AST-only witness. Unsigned
@@ -6399,77 +8347,59 @@ struct StaticIfProof<'node> {
 // shared lexer rather than inventing a second integer spelling authority.
 fn prove_for_literal_operand(
     node: &Node,
-    expected_id: u32,
-    parent: u32,
-    start: u32,
-    line: u32,
-    column: u32,
+    at: StaticValueLocation,
     unsigned: bool,
     source: Option<&[u8]>,
 ) -> Option<i32> {
     if !unsigned {
-        return prove_decimal_condition_operand(
-            node,
-            expected_id,
-            parent,
-            start,
-            line,
-            column,
-        );
+        return prove_signed_for_literal_operand(node, at, source);
     }
-    let digits = node.literal.as_deref()?;
-    let value = digits.parse::<i32>().ok()?;
+    let value = prove_integer_operand_metadata(node, at, "u32")?;
     let end = node.span.end.byte;
-    let width = end.checked_sub(start)?;
+    let width = end.checked_sub(at.start)?;
     if !(2..=9).contains(&width) {
         return None;
     }
-    let witness = source?;
-    let begin = usize::try_from(start).ok()?;
+    let begin = usize::try_from(at.start).ok()?;
     let source_end = usize::try_from(end).ok()?;
-    let token = witness.get(begin..source_end)?;
+    let token = source?.get(begin..source_end)?;
     let (suffix, _) = token.split_last()?;
-    let spelled_value = super::source_integer_token_value(token)?;
-    (value >= 0
-        && value.to_string() == digits
-        && matches!(*suffix, b'U' | b'u')
-        && spelled_value == u64::try_from(value).ok()?
-        && node.id == expected_id
-        && node.parent == parent
-        && node.kind == "integer-literal"
-        && node.type_name.as_deref() == Some("u32")
-        && node.operation.is_none()
-        && node.reference.is_none()
-        && node.name.is_none()
-        && node.definition.is_none()
-        && node.inline_specified.is_none()
-        && node.linkage.is_none()
-        && node.storage_class.is_none()
-        && node.storage_duration.is_none()
-        && node.constant_integer.as_deref() == Some(digits)
-        && source_word(node, start, end, line, column))
+    let spelled_value = source_integer_token_value(token)?;
+    (matches!(*suffix, b'U' | b'u')
+        && spelled_value == u64::try_from(value).ok()?)
     .then_some(value)
 }
 
-// Match a source-spelled nonnegative decimal i32 operand, rather than
-// accepting an evaluated constant divorced from its source coordinates.
-fn prove_decimal_condition_operand(
+fn prove_signed_for_literal_operand(
     node: &Node,
-    expected_id: u32,
-    parent: u32,
-    start: u32,
-    line: u32,
-    column: u32,
+    at: StaticValueLocation,
+    source: Option<&[u8]>,
+) -> Option<i32> {
+    let value = prove_decimal_condition_operand(node, at)?;
+    // Bind the physical token even on a pure, unexecuted arithmetic arm.
+    if let Some(witness) = source {
+        let begin = usize::try_from(at.start).ok()?;
+        let end = usize::try_from(node.span.end.byte).ok()?;
+        (witness.get(begin..end)? == node.literal.as_deref()?.as_bytes())
+            .then_some(())?;
+    }
+    Some(value)
+}
+
+// Both integer operand grammars authenticate exact normalized metadata.
+fn prove_integer_operand_metadata(
+    node: &Node,
+    at: StaticValueLocation,
+    type_name: &str,
 ) -> Option<i32> {
     let spelling = node.literal.as_deref()?;
     let value = spelling.parse::<i32>().ok()?;
-    let end = start.checked_add(u32::try_from(spelling.len()).ok()?)?;
     (value >= 0
         && value.to_string() == spelling
-        && node.id == expected_id
-        && node.parent == parent
+        && node.id == at.id
+        && node.parent == at.parent
         && node.kind == "integer-literal"
-        && node.type_name.as_deref() == Some("i32")
+        && node.type_name.as_deref() == Some(type_name)
         && node.operation.is_none()
         && node.reference.is_none()
         && node.name.is_none()
@@ -6479,40 +8409,27 @@ fn prove_decimal_condition_operand(
         && node.storage_class.is_none()
         && node.storage_duration.is_none()
         && node.constant_integer.as_deref() == Some(spelling)
-        && source_word(node, start, end, line, column))
+        && source_word(node, at.start, node.span.end.byte, at.line, at.column))
     .then_some(value)
 }
 
-// A recursive C predicate is bound to both its Clang ancestry and exact
-// source coordinates. No interpreter reads source bytes or guest input.
-#[derive(Clone, Copy)]
-struct StaticValueLocation {
-    id: u32,
-    parent: u32,
-    start: u32,
-    line: u32,
-    column: u32,
-    depth: usize,
-}
-
-impl StaticValueLocation {
-    fn child(self, id: u32, start: u32, column: u32) -> Option<Self> {
-        Some(Self {
-            id,
-            parent: self.id,
-            start,
-            column,
-            depth: self.depth.checked_add(1)?,
-            ..self
-        })
-    }
+// Match a source-spelled nonnegative decimal i32 operand, rather than
+// accepting an evaluated constant divorced from its source coordinates.
+fn prove_decimal_condition_operand(
+    node: &Node,
+    at: StaticValueLocation,
+) -> Option<i32> {
+    let value = prove_integer_operand_metadata(node, at, "i32")?;
+    let spelling = node.literal.as_deref()?;
+    let end = at.start.checked_add(u32::try_from(spelling.len()).ok()?)?;
+    (node.span.end.byte == end).then_some(value)
 }
 
 // The source extent of a parenthesized value differs from its final leaf.
 fn prove_static_prefix(
     nodes: &[Node],
     at: StaticValueLocation,
-) -> Option<(usize, i32, u32)> {
+) -> Option<StaticExpressionProof> {
     let node = nodes.first()?;
     let parenthesized = node.kind == "parenthesized-expression";
     if !parenthesized
@@ -6553,7 +8470,7 @@ fn prove_static_prefix(
 fn prove_static_binary(
     nodes: &[Node],
     at: StaticValueLocation,
-) -> Option<(usize, i32, u32)> {
+) -> Option<StaticExpressionProof> {
     let node = nodes.first()?;
     if node.kind != "binary-expression" {
         return None;
@@ -6565,19 +8482,43 @@ fn prove_static_binary(
     ) {
         return None;
     }
-    let left_at = at.child(at.id.checked_add(1)?, at.start, at.column)?;
+    let left_at = at.child_index(1, at.start, at.column)?;
     let (left_width, left) = prove_static_value(nodes.get(1..)?, left_at)?;
+    let (right_index, right_width, right) =
+        prove_static_binary_rhs(nodes, at, operator, left_width)?;
+    let value = evaluate_static_binary(operator, left, right)?;
+    Some((
+        right_index.checked_add(right_width)?,
+        i32::from(value),
+        nodes.get(right_index)?.span.end.byte,
+    ))
+}
+
+fn prove_static_binary_rhs(
+    nodes: &[Node],
+    at: StaticValueLocation,
+    operator: &str,
+    left_width: usize,
+) -> Option<StaticBinaryRhsProof> {
     let right_index = left_width.checked_add(1)?;
     let left_root = nodes.get(1)?;
     let gap = u32::try_from(operator.len()).ok()?.checked_add(2)?;
-    let right_at = at.child(
-        at.id.checked_add(u32::try_from(right_index).ok()?)?,
+    let right_at = at.child_index(
+        right_index,
         left_root.span.end.byte.checked_add(gap)?,
         left_root.span.end.column.checked_add(gap)?,
     )?;
     let (right_width, right) =
         prove_static_value(nodes.get(right_index..)?, right_at)?;
-    let value = match operator {
+    Some((right_index, right_width, right))
+}
+
+fn evaluate_static_binary(
+    operator: &str,
+    left: i32,
+    right: i32,
+) -> Option<bool> {
+    Some(match operator {
         "==" => left == right,
         "!=" => left != right,
         "<" => left < right,
@@ -6587,12 +8528,7 @@ fn prove_static_binary(
         "&&" => left != 0i32 && right != 0i32,
         "||" => left != 0i32 || right != 0i32,
         _ => return None,
-    };
-    Some((
-        right_index.checked_add(right_width)?,
-        i32::from(value),
-        nodes.get(right_index)?.span.end.byte,
-    ))
+    })
 }
 
 // Only bound, pure, pinned Clang expressions can select guest branch effects.
@@ -6605,10 +8541,8 @@ fn prove_static_value(
     }
     let node = nodes.first()?;
     if node.kind == "integer-literal" {
-        return prove_decimal_condition_operand(
-            node, at.id, at.parent, at.start, at.line, at.column,
-        )
-        .map(|value| (1, value));
+        return prove_decimal_condition_operand(node, at)
+            .map(|value| (1, value));
     }
     if node.id != at.id
         || node.parent != at.parent
@@ -6638,7 +8572,7 @@ fn prove_static_value(
 // Normalized declaration references alone cannot authenticate the original
 // source token. Require the bound name at each proven induction use.
 fn induction_identifier_end(
-    induction: StaticInduction<'_>,
+    induction: &StaticInduction<'_>,
     at: StaticValueLocation,
 ) -> Option<u32> {
     let end = at
@@ -6666,17 +8600,17 @@ fn checked_induction_arithmetic(
         // A finite u32 loop counter is known before guest execution, but C
         // arithmetic on it still wraps modulo 2^32. Retain the full unsigned
         // result for a later comparison rather than using signed overflow.
-        let counter = u32::try_from(counter).ok()?;
-        let operand = u32::try_from(operand).ok()?;
+        let unsigned_counter = u32::try_from(counter).ok()?;
+        let unsigned_operand = u32::try_from(operand).ok()?;
         let value = match operator {
-            "%" => counter.checked_rem(operand)?,
-            "/" => counter.checked_div(operand)?,
-            "+" => counter.wrapping_add(operand),
-            "-" => counter.wrapping_sub(operand),
-            "*" => counter.wrapping_mul(operand),
-            "&" => counter & operand,
-            "^" => counter ^ operand,
-            "|" => counter | operand,
+            "%" => unsigned_counter.checked_rem(unsigned_operand)?,
+            "/" => unsigned_counter.checked_div(unsigned_operand)?,
+            "+" => unsigned_counter.wrapping_add(unsigned_operand),
+            "-" => unsigned_counter.wrapping_sub(unsigned_operand),
+            "*" => unsigned_counter.wrapping_mul(unsigned_operand),
+            "&" => unsigned_counter & unsigned_operand,
+            "^" => unsigned_counter ^ unsigned_operand,
+            "|" => unsigned_counter | unsigned_operand,
             _ => return None,
         };
         return Some(i64::from(value));
@@ -6692,18 +8626,74 @@ fn checked_induction_arithmetic(
     Some(i64::from(value))
 }
 
+// A counter read must bind the exact declared C scalar and both Clang
+// nodes. All consumers share this proof before using a source-time value.
+fn prove_induction_counter_read(
+    cast: &Node,
+    variable: &Node,
+    at: StaticValueLocation,
+    induction: &StaticInduction<'_>,
+) -> Option<u32> {
+    let end = induction_identifier_end(induction, at)?;
+    let counter_type = if induction.unsigned {
+        "u32"
+    } else {
+        "i32"
+    };
+    (cast.id == at.id
+        && cast.parent == at.parent
+        && cast.kind == "cast-expression"
+        && cast.type_name.as_deref() == Some(counter_type)
+        && cast.operation.as_deref() == Some("lvalue-to-rvalue")
+        && cast.reference.is_none()
+        && metadata_empty(cast)
+        && source_word(cast, at.start, end, at.line, at.column)
+        && variable.id == cast.id.checked_add(1)?
+        && variable.parent == cast.id
+        && variable.kind == "declaration-reference-expression"
+        && variable.type_name.as_deref() == Some(counter_type)
+        && variable.reference.as_deref() == Some(induction.reference)
+        && variable.operation.is_none()
+        && metadata_empty(variable)
+        && variable.span == cast.span)
+        .then_some(end)
+}
+
+fn induction_expression_root(
+    node: &Node,
+    at: StaticValueLocation,
+    type_name: &str,
+) -> bool {
+    node.id == at.id
+        && node.parent == at.parent
+        && node.type_name.as_deref() == Some(type_name)
+        && node.reference.is_none()
+        && metadata_empty(node)
+}
+
+fn induction_binary_root(
+    node: &Node,
+    at: StaticValueLocation,
+    type_name: &str,
+) -> bool {
+    node.kind == "binary-expression"
+        && induction_expression_root(node, at, type_name)
+}
+
 // Pure arithmetic on a protected induction counter is a source-time value.
 // Authenticate the complete `name op N` Clang subtree, source operator and
 // canonical decimal operand; a live guest byte never enters this proof.
 fn prove_induction_arithmetic_shape(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
-) -> Option<(usize, Option<i64>, u32)> {
+    induction: &StaticInduction<'_>,
+) -> Option<InductionArithmeticShape> {
     let [remainder, cast, variable, divisor, ..] = nodes else {
         return None;
     };
-    let name_end = induction_identifier_end(induction, at)?;
+    let read_at = at.child_index(1, at.start, at.column)?;
+    let name_end =
+        prove_induction_counter_read(cast, variable, read_at, induction)?;
     let rhs_start = name_end.checked_add(3)?;
     let rhs_column = at.column.checked_add(rhs_start.checked_sub(at.start)?)?;
     let operator = remainder.operation.as_deref()?;
@@ -6712,47 +8702,24 @@ fn prove_induction_arithmetic_shape(
     } else {
         "i32"
     };
-    let operator_start = usize::try_from(name_end.checked_add(1)?).ok()?;
-    let operator_end = operator_start.checked_add(operator.len())?;
     if !matches!(operator, "%" | "/" | "+" | "-" | "*" | "&" | "^" | "|")
         || (matches!(operator, "&" | "^" | "|") && !induction.unsigned)
         || (induction.source.is_none() && operator != "%")
-        || induction.source.is_some_and(|witness| {
-            witness.get(operator_start..operator_end)
-                != Some(operator.as_bytes())
-        })
-        || remainder.id != at.id
-        || remainder.parent != at.parent
-        || remainder.kind != "binary-expression"
-        || remainder.type_name.as_deref() != Some(counter_type)
-        || remainder.reference.is_some()
-        || !metadata_empty(remainder)
-        || cast.id != remainder.id.checked_add(1)?
-        || cast.parent != remainder.id
-        || cast.kind != "cast-expression"
-        || cast.type_name.as_deref() != Some(counter_type)
-        || cast.operation.as_deref() != Some("lvalue-to-rvalue")
-        || cast.reference.is_some()
-        || !metadata_empty(cast)
-        || !source_word(cast, at.start, name_end, at.line, at.column)
-        || variable.id != cast.id.checked_add(1)?
-        || variable.parent != cast.id
-        || variable.kind != "declaration-reference-expression"
-        || variable.type_name.as_deref() != Some(counter_type)
-        || variable.reference.as_deref() != Some(induction.reference)
-        || variable.operation.is_some()
-        || !metadata_empty(variable)
-        || variable.span != cast.span
+        || !induction_binary_root(remainder, at, counter_type)
     {
         return None;
     }
+    source_induction_operator(induction, name_end, operator)?;
     let divisor_value = prove_for_literal_operand(
         divisor,
-        variable.id.checked_add(1)?,
-        remainder.id,
-        rhs_start,
-        at.line,
-        rhs_column,
+        StaticValueLocation {
+            column: rhs_column,
+            depth: 0,
+            id: variable.id.checked_add(1)?,
+            line: at.line,
+            parent: remainder.id,
+            start: rhs_start,
+        },
         induction.unsigned,
         induction.source,
     )?;
@@ -6775,8 +8742,8 @@ fn prove_induction_arithmetic_shape(
 fn prove_induction_arithmetic(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
-) -> Option<(usize, i64, u32)> {
+    induction: &StaticInduction<'_>,
+) -> Option<InductionArithmeticProof> {
     let (width, value, end) =
         prove_induction_arithmetic_shape(nodes, at, induction)?;
     Some((width, value?, end))
@@ -6788,21 +8755,15 @@ fn prove_induction_arithmetic(
 fn prove_induction_arithmetic_comparison_shape(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
-) -> Option<(usize, Option<bool>, u32)> {
+    induction: &StaticInduction<'_>,
+) -> Option<InductionArmProof> {
     let comparison = nodes.first()?;
     let operator = comparison.operation.as_deref()?;
-    if !matches!(operator, "==" | "!=" | "<" | "<=" | ">" | ">=")
-        || comparison.id != at.id
-        || comparison.parent != at.parent
-        || comparison.kind != "binary-expression"
-        || comparison.type_name.as_deref() != Some("i32")
-        || comparison.reference.is_some()
-        || !metadata_empty(comparison)
-    {
+    let compare = induction_comparison_operator(operator)?;
+    if !induction_binary_root(comparison, at, "i32") {
         return None;
     }
-    let remainder_at = at.child(at.id.checked_add(1)?, at.start, at.column)?;
+    let remainder_at = at.child_index(1, at.start, at.column)?;
     let (left_width, value, left_end) = prove_induction_arithmetic_shape(
         nodes.get(1..)?,
         remainder_at,
@@ -6813,23 +8774,12 @@ fn prove_induction_arithmetic_comparison_shape(
     let right_offset = u32::try_from(operator.len()).ok()?.checked_add(2)?;
     let rhs = i64::from(prove_for_literal_operand(
         right,
-        at.id.checked_add(u32::try_from(right_index).ok()?)?,
-        comparison.id,
-        left_end.checked_add(right_offset)?,
-        at.line,
-        at.column
-            .checked_add(left_end.checked_sub(at.start)?)?
-            .checked_add(right_offset)?,
+        at.literal_after(right_index, left_end, right_offset)?,
         induction.unsigned,
         induction.source,
     )?);
-    let comparison_operator = usize::try_from(left_end.checked_add(1)?).ok()?;
-    let comparison_operator_end =
-        comparison_operator.checked_add(operator.len())?;
-    if induction.source.is_some_and(|witness| {
-        witness.get(comparison_operator..comparison_operator_end)
-            != Some(operator.as_bytes())
-    }) || !source_word(
+    source_induction_operator(induction, left_end, operator)?;
+    if !source_word(
         comparison,
         at.start,
         right.span.end.byte,
@@ -6838,16 +8788,22 @@ fn prove_induction_arithmetic_comparison_shape(
     ) {
         return None;
     }
-    let selected = match operator {
-        "==" => value.map(|actual| actual == rhs),
-        "!=" => value.map(|actual| actual != rhs),
-        "<" => value.map(|actual| actual < rhs),
-        "<=" => value.map(|actual| actual <= rhs),
-        ">" => value.map(|actual| actual > rhs),
-        ">=" => value.map(|actual| actual >= rhs),
-        _ => return None,
-    };
+    let selected = value.map(|actual| compare(actual, rhs));
     Some((right_index.checked_add(1)?, selected, right.span.end.byte))
+}
+
+fn induction_comparison_operator(
+    operator: &str,
+) -> Option<InductionComparison> {
+    Some(match operator {
+        "==" => |left, right| left == right,
+        "!=" => |left, right| left != right,
+        "<" => |left, right| left < right,
+        "<=" => |left, right| left <= right,
+        ">" => |left, right| left > right,
+        ">=" => |left, right| left >= right,
+        _ => return None,
+    })
 }
 
 // An evaluated C comparison must have a defined arithmetic operand. Unselected
@@ -6855,8 +8811,8 @@ fn prove_induction_arithmetic_comparison_shape(
 fn prove_induction_arithmetic_comparison(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
-) -> Option<(usize, bool, u32)> {
+    induction: &StaticInduction<'_>,
+) -> Option<InductionPredicateProof> {
     let (width, selected, end) =
         prove_induction_arithmetic_comparison_shape(nodes, at, induction)?;
     Some((width, selected?, end))
@@ -6868,8 +8824,8 @@ fn prove_induction_arithmetic_comparison(
 fn prove_induction_comparison(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
-) -> Option<(usize, bool, u32)> {
+    induction: &StaticInduction<'_>,
+) -> Option<InductionPredicateProof> {
     let [comparison, cast, variable, bound, ..] = nodes else {
         return None;
     };
@@ -6877,57 +8833,33 @@ fn prove_induction_comparison(
     if !matches!(operator, "==" | "!=" | "<" | "<=" | ">" | ">=") {
         return None;
     }
-    let name_end = induction_identifier_end(induction, at)?;
-    let counter_type = if induction.unsigned {
-        "u32"
-    } else {
-        "i32"
-    };
-    let right_offset = u32::try_from(induction.name.len())
-        .ok()?
-        .checked_add(2 + u32::try_from(operator.len()).ok()?)?;
-    let right_start = at.start.checked_add(right_offset)?;
-    let right_column = at.column.checked_add(right_offset)?;
-    if comparison.id != at.id
-        || comparison.parent != at.parent
-        || comparison.kind != "binary-expression"
-        || comparison.type_name.as_deref() != Some("i32")
-        || comparison.reference.is_some()
-        || !metadata_empty(comparison)
-        || cast.id != comparison.id.checked_add(1)?
-        || cast.parent != comparison.id
-        || cast.kind != "cast-expression"
-        || cast.type_name.as_deref() != Some(counter_type)
-        || cast.operation.as_deref() != Some("lvalue-to-rvalue")
-        || cast.reference.is_some()
-        || !metadata_empty(cast)
-        || !source_word(cast, at.start, name_end, at.line, at.column)
-        || variable.id != cast.id.checked_add(1)?
-        || variable.parent != cast.id
-        || variable.kind != "declaration-reference-expression"
-        || variable.type_name.as_deref() != Some(counter_type)
-        || variable.operation.is_some()
-        || variable.reference.as_deref() != Some(induction.reference)
-        || !metadata_empty(variable)
-        || variable.span != cast.span
-    {
+    if !induction_binary_root(comparison, at, "i32") {
         return None;
     }
+    let read_at = at.child_index(1, at.start, at.column)?;
+    let name_end =
+        prove_induction_counter_read(cast, variable, read_at, induction)?;
+    let right_offset = name_end
+        .checked_sub(at.start)?
+        .checked_add(2)?
+        .checked_add(u32::try_from(operator.len()).ok()?)?;
+    let right_start = at.start.checked_add(right_offset)?;
+    let right_column = at.column.checked_add(right_offset)?;
     let rhs = prove_for_literal_operand(
         bound,
-        variable.id.checked_add(1)?,
-        comparison.id,
-        right_start,
-        at.line,
-        right_column,
+        StaticValueLocation {
+            column: right_column,
+            depth: 0,
+            id: variable.id.checked_add(1)?,
+            line: at.line,
+            parent: comparison.id,
+            start: right_start,
+        },
         induction.unsigned,
         induction.source,
     )?;
-    let operator_start = usize::try_from(name_end.checked_add(1)?).ok()?;
-    let operator_end = operator_start.checked_add(operator.len())?;
-    if induction.source.is_some_and(|witness| {
-        witness.get(operator_start..operator_end) != Some(operator.as_bytes())
-    }) || !source_word(
+    source_induction_operator(induction, name_end, operator)?;
+    if !source_word(
         comparison,
         at.start,
         bound.span.end.byte,
@@ -6954,38 +8886,12 @@ fn prove_induction_comparison(
 fn prove_induction_truth(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
-) -> Option<(usize, bool, u32)> {
+    induction: &StaticInduction<'_>,
+) -> Option<InductionPredicateProof> {
     let [read, variable, ..] = nodes else {
         return None;
     };
-    let end = induction_identifier_end(induction, at)?;
-    // C lvalue-to-rvalue reads retain the protected declaration's scalar
-    // type; truth conversion itself does not change that Clang annotation.
-    let counter_type = if induction.unsigned {
-        "u32"
-    } else {
-        "i32"
-    };
-    if read.id != at.id
-        || read.parent != at.parent
-        || read.kind != "cast-expression"
-        || read.type_name.as_deref() != Some(counter_type)
-        || read.operation.as_deref() != Some("lvalue-to-rvalue")
-        || read.reference.is_some()
-        || !metadata_empty(read)
-        || !source_word(read, at.start, end, at.line, at.column)
-        || variable.id != read.id.checked_add(1)?
-        || variable.parent != read.id
-        || variable.kind != "declaration-reference-expression"
-        || variable.type_name.as_deref() != Some(counter_type)
-        || variable.reference.as_deref() != Some(induction.reference)
-        || variable.operation.is_some()
-        || !metadata_empty(variable)
-        || !source_word(variable, at.start, end, at.line, at.column)
-    {
-        return None;
-    }
+    let end = prove_induction_counter_read(read, variable, at, induction)?;
     Some((2, induction.value != 0, end))
 }
 
@@ -6995,29 +8901,51 @@ fn prove_induction_truth(
 fn prove_induction_prefix(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
-) -> Option<(usize, bool, u32)> {
+    induction: &StaticInduction<'_>,
+) -> Option<InductionPredicateProof> {
     let node = nodes.first()?;
-    let parenthesized = node.kind == "parenthesized-expression";
-    if !parenthesized
-        && (node.kind != "unary-expression"
-            || node.operation.as_deref() != Some("!"))
-    {
-        return None;
-    }
+    let (grouped, child_at) = induction_prefix_location(node, at, induction)?;
+    let (inner_width, inner_value, inner_end) =
+        prove_induction_value(nodes.get(1..)?, child_at, induction)?;
+    let (width, end) = finish_induction_prefix(
+        node,
+        at,
+        induction,
+        (grouped, inner_width, inner_end),
+    )?;
+    Some((
+        width,
+        if grouped {
+            inner_value
+        } else {
+            !inner_value
+        },
+        end,
+    ))
+}
+
+fn induction_prefix_location(
+    node: &Node,
+    at: StaticValueLocation,
+    induction: &StaticInduction<'_>,
+) -> Option<(bool, StaticValueLocation)> {
+    let grouped = match (node.kind.as_str(), node.operation.as_deref()) {
+        ("parenthesized-expression", None) => true,
+        ("unary-expression", Some("!")) => false,
+        _ => return None,
+    };
     if node.id != at.id
         || node.parent != at.parent
         || node.type_name.as_deref() != Some("i32")
         || node.reference.is_some()
         || !metadata_empty(node)
-        || (parenthesized && node.operation.is_some())
     {
         return None;
     }
     source_induction_bytes(
         induction,
         at.start,
-        if parenthesized {
+        if grouped {
             "("
         } else {
             "!"
@@ -7028,40 +8956,37 @@ fn prove_induction_prefix(
         at.start.checked_add(1)?,
         at.column.checked_add(1)?,
     )?;
-    let (inner_width, inner_value, inner_end) =
-        prove_induction_value(nodes.get(1..)?, child_at, induction)?;
-    if parenthesized {
+    Some((grouped, child_at))
+}
+
+fn finish_induction_prefix(
+    node: &Node,
+    at: StaticValueLocation,
+    induction: &StaticInduction<'_>,
+    (grouped, inner_width, inner_end): (bool, usize, u32),
+) -> Option<(usize, u32)> {
+    let end = if grouped {
         source_induction_bytes(induction, inner_end, ")")?;
-    }
-    let width = inner_width.checked_add(1)?;
-    let end = if parenthesized {
         inner_end.checked_add(1)?
     } else {
         inner_end
     };
+    let width = inner_width.checked_add(1)?;
     (width <= MAX_STATIC_PREDICATE_NODES
         && source_word(node, at.start, end, at.line, at.column))
-    .then_some((
-        width,
-        if parenthesized {
-            inner_value
-        } else {
-            !inner_value
-        },
-        end,
-    ))
+    .then_some((width, end))
 }
 
 // The original C spelling must bind every induction predicate operator and
 // grouping delimiter. Span length cannot distinguish && from || or ! from +.
 fn source_induction_bytes(
-    induction: StaticInduction<'_>,
+    induction: &StaticInduction<'_>,
     start: u32,
     spelling: &str,
 ) -> Option<()> {
     if let Some(source) = induction.source {
-        let start = usize::try_from(start).ok()?;
-        (source.get(start..start.checked_add(spelling.len())?)
+        let offset = usize::try_from(start).ok()?;
+        (source.get(offset..offset.checked_add(spelling.len())?)
             == Some(spelling.as_bytes()))
         .then_some(())?;
     }
@@ -7069,7 +8994,7 @@ fn source_induction_bytes(
 }
 
 fn source_induction_operator(
-    induction: StaticInduction<'_>,
+    induction: &StaticInduction<'_>,
     preceding_end: u32,
     spelling: &str,
 ) -> Option<()> {
@@ -7083,53 +9008,18 @@ fn source_induction_operator(
 fn prove_skipped_induction_prefix_shape(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
+    induction: &StaticInduction<'_>,
 ) -> Option<(usize, u32)> {
     let node = nodes.first()?;
-    let grouped = node.kind == "parenthesized-expression";
-    if !grouped
-        && (node.kind != "unary-expression"
-            || node.operation.as_deref() != Some("!"))
-    {
-        return None;
-    }
-    if node.id != at.id
-        || node.parent != at.parent
-        || node.type_name.as_deref() != Some("i32")
-        || node.reference.is_some()
-        || !metadata_empty(node)
-        || (grouped && node.operation.is_some())
-    {
-        return None;
-    }
-    source_induction_bytes(
-        induction,
-        at.start,
-        if grouped {
-            "("
-        } else {
-            "!"
-        },
-    )?;
-    let inner_at = at.child(
-        at.id.checked_add(1)?,
-        at.start.checked_add(1)?,
-        at.column.checked_add(1)?,
-    )?;
+    let (grouped, child_at) = induction_prefix_location(node, at, induction)?;
     let (inner_width, inner_end) =
-        prove_skipped_induction_shape(nodes.get(1..)?, inner_at, induction)?;
-    if grouped {
-        source_induction_bytes(induction, inner_end, ")")?;
-    }
-    let end = if grouped {
-        inner_end.checked_add(1)?
-    } else {
-        inner_end
-    };
-    let width = inner_width.checked_add(1)?;
-    (width <= MAX_STATIC_PREDICATE_NODES
-        && source_word(node, at.start, end, at.line, at.column))
-    .then_some((width, end))
+        prove_skipped_induction_shape(nodes.get(1..)?, child_at, induction)?;
+    finish_induction_prefix(
+        node,
+        at,
+        induction,
+        (grouped, inner_width, inner_end),
+    )
 }
 
 // Every skipped C expression must retain pure source/Clang ancestry. Basic
@@ -7140,7 +9030,7 @@ fn prove_skipped_induction_prefix_shape(
 fn prove_skipped_induction_shape(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
+    induction: &StaticInduction<'_>,
 ) -> Option<(usize, u32)> {
     (at.depth < MAX_STATIC_PREDICATE_DEPTH && induction.source.is_some())
         .then_some(())?;
@@ -7164,8 +9054,11 @@ fn prove_skipped_induction_shape(
         return Some((width, end));
     }
     [0i32, 1i32, -1i32].into_iter().find_map(|value| {
-        prove_induction_value(nodes, at, StaticInduction { value, ..induction })
-            .map(|(width, _, end)| (width, end))
+        prove_induction_value(nodes, at, &StaticInduction {
+            value,
+            ..*induction
+        })
+        .map(|(width, _, end)| (width, end))
     })
 }
 
@@ -7174,7 +9067,7 @@ fn prove_skipped_induction_shape(
 fn authenticate_induction_static_prefix(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
+    induction: &StaticInduction<'_>,
     width: usize,
 ) -> Option<()> {
     let grouped = nodes.first()?.kind == "parenthesized-expression";
@@ -7217,10 +9110,10 @@ fn induction_static_binary_right_location(
 fn authenticate_induction_static_binary(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
+    induction: &StaticInduction<'_>,
     width: usize,
 ) -> Option<()> {
-    let left_at = at.child(at.id.checked_add(1)?, at.start, at.column)?;
+    let left_at = at.child_index(1, at.start, at.column)?;
     let (left_width, _) =
         prove_induction_static_value(nodes.get(1..)?, left_at, induction)?;
     let left = nodes.get(1)?;
@@ -7248,7 +9141,7 @@ fn authenticate_induction_static_binary(
 fn prove_induction_static_value(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
+    induction: &StaticInduction<'_>,
 ) -> Option<(usize, i32)> {
     let (width, value) = prove_static_value(nodes, at)?;
     if induction.source.is_none() {
@@ -7280,7 +9173,7 @@ fn prove_induction_static_value(
 fn prove_induction_arm(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
+    induction: &StaticInduction<'_>,
     selected: bool,
 ) -> Option<InductionArmProof> {
     match prove_induction_value(nodes, at, induction) {
@@ -7295,6 +9188,23 @@ fn prove_induction_arm(
     }
 }
 
+fn prove_induction_operand_after(
+    nodes: &[Node],
+    at: StaticValueLocation,
+    induction: &StaticInduction<'_>,
+    (index, previous_end, operator, selected): (usize, u32, &str, bool),
+) -> Option<InductionArmProof> {
+    source_induction_operator(induction, previous_end, operator)?;
+    let gap = if matches!(operator, "?" | ":") {
+        3
+    } else {
+        4
+    };
+    let start = previous_end.checked_add(gap)?;
+    let child = at.child_at(index, start)?;
+    prove_induction_arm(nodes.get(index..)?, child, induction, selected)
+}
+
 // Clang's conditional-expression has three direct subtrees in preorder.
 // Every arm must be independently source-proven even if that arm is never
 // selected by the finite induction value. ` ? ` and ` : ` are exact token
@@ -7302,54 +9212,34 @@ fn prove_induction_arm(
 fn prove_induction_ternary(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
-) -> Option<(usize, bool, u32)> {
+    induction: &StaticInduction<'_>,
+) -> Option<InductionPredicateProof> {
     let ternary = nodes.first()?;
-    if ternary.id != at.id
-        || ternary.parent != at.parent
+    if !induction_expression_root(ternary, at, "i32")
         || ternary.kind != "conditional-expression"
-        || ternary.type_name.as_deref() != Some("i32")
         || ternary.operation.is_some()
-        || ternary.reference.is_some()
-        || !metadata_empty(ternary)
     {
         return None;
     }
-    let condition_at = at.child(at.id.checked_add(1)?, at.start, at.column)?;
+    let condition_at = at.child_index(1, at.start, at.column)?;
     let (condition_width, condition, condition_end) =
         prove_induction_value(nodes.get(1..)?, condition_at, induction)?;
-    source_induction_operator(induction, condition_end, "?")?;
     let true_index = condition_width.checked_add(1)?;
-    let true_start = condition_end.checked_add(3)?;
-    let true_at = at.child(
-        at.id.checked_add(u32::try_from(true_index).ok()?)?,
-        true_start,
-        at.column.checked_add(true_start.checked_sub(at.start)?)?,
-    )?;
-    let (true_width, true_value, true_end) = prove_induction_arm(
-        nodes.get(true_index..)?,
-        true_at,
+    let (true_width, true_value, true_end) = prove_induction_operand_after(
+        nodes,
+        at,
         induction,
-        condition,
+        (true_index, condition_end, "?", condition),
     )?;
-    source_induction_operator(induction, true_end, ":")?;
     let false_index = true_index.checked_add(true_width)?;
-    let false_start = true_end.checked_add(3)?;
-    let false_at = at.child(
-        at.id.checked_add(u32::try_from(false_index).ok()?)?,
-        false_start,
-        at.column.checked_add(false_start.checked_sub(at.start)?)?,
-    )?;
-    let (false_width, false_value, false_end) = prove_induction_arm(
-        nodes.get(false_index..)?,
-        false_at,
+    let (false_width, false_value, false_end) = prove_induction_operand_after(
+        nodes,
+        at,
         induction,
-        !condition,
+        (false_index, true_end, ":", !condition),
     )?;
     let width = false_index.checked_add(false_width)?;
-    (width <= MAX_STATIC_PREDICATE_NODES
-        && source_word(ternary, at.start, false_end, at.line, at.column))
-    .then_some((
+    at.valid_extent(ternary, width, false_end).then_some((
         width,
         if condition {
             true_value?
@@ -7365,46 +9255,30 @@ fn prove_induction_ternary(
 fn prove_induction_logical(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
-) -> Option<(usize, bool, u32)> {
+    induction: &StaticInduction<'_>,
+) -> Option<InductionPredicateProof> {
     let node = nodes.first()?;
-    if node.id != at.id
-        || node.parent != at.parent
-        || node.type_name.as_deref() != Some("i32")
-        || node.reference.is_some()
-        || !metadata_empty(node)
-    {
+    if !induction_expression_root(node, at, "i32") {
         return None;
     }
     let operator = node.operation.as_deref()?;
-    let left_at = at.child(at.id.checked_add(1)?, at.start, at.column)?;
+    let left_at = at.child_index(1, at.start, at.column)?;
     let (left_width, left, left_end) =
         prove_induction_value(nodes.get(1..)?, left_at, induction)?;
     let right_index = left_width.checked_add(1)?;
-    source_induction_operator(induction, left_end, operator)?;
-    let right_start = left_end.checked_add(4)?;
-    let right_at = at.child(
-        at.id.checked_add(u32::try_from(right_index).ok()?)?,
-        right_start,
-        at.column
-            .checked_add(left_end.checked_sub(at.start)?)?
-            .checked_add(4)?,
-    )?;
     let short_circuited = if operator == "&&" {
         !left
     } else {
         left
     };
-    let (right_width, right, right_end) = prove_induction_arm(
-        nodes.get(right_index..)?,
-        right_at,
+    let (right_width, right, right_end) = prove_induction_operand_after(
+        nodes,
+        at,
         induction,
-        !short_circuited,
+        (right_index, left_end, operator, !short_circuited),
     )?;
     let width = right_index.checked_add(right_width)?;
-    if width > MAX_STATIC_PREDICATE_NODES
-        || !source_word(node, at.start, right_end, at.line, at.column)
-    {
+    if !at.valid_extent(node, width, right_end) {
         return None;
     }
     let selected = if short_circuited {
@@ -7417,25 +9291,25 @@ fn prove_induction_logical(
 
 // Each selected enclosing counter retains its source token, Clang declaration
 // binding and value, including when the intermediate loop has a different name.
-fn enclosing_induction(
-    induction: StaticInduction<'_>,
-) -> Option<StaticInduction<'_>> {
+fn enclosing_induction<'name>(
+    induction: &StaticInduction<'name>,
+) -> Option<StaticInduction<'name>> {
     let counter = induction.outer?;
     Some(StaticInduction {
-        reference: counter.reference,
         name: counter.name,
+        outer: induction.outermost,
+        outermost: None,
+        reference: counter.reference,
         source: induction.source,
         unsigned: counter.unsigned,
         value: counter.value,
-        outer: induction.outermost,
-        outermost: None,
     })
 }
 
 fn induction_scopes<'name>(
-    induction: StaticInduction<'name>,
-) -> impl Iterator<Item = StaticInduction<'name>> {
-    std::iter::successors(Some(induction), |scope| enclosing_induction(*scope))
+    induction: &StaticInduction<'name>,
+) -> impl Iterator<Item = StaticInduction<'name>> + use<'name> {
+    successors(Some(*induction), enclosing_induction)
 }
 
 // Admit only fully proven, pure logical combinations of exact induction
@@ -7444,8 +9318,8 @@ fn induction_scopes<'name>(
 fn prove_induction_value(
     nodes: &[Node],
     at: StaticValueLocation,
-    induction: StaticInduction<'_>,
-) -> Option<(usize, bool, u32)> {
+    induction: &StaticInduction<'_>,
+) -> Option<InductionPredicateProof> {
     if at.depth >= MAX_STATIC_PREDICATE_DEPTH {
         return None;
     }
@@ -7460,7 +9334,7 @@ fn prove_induction_value(
     }
     if node.kind == "cast-expression" {
         return induction_scopes(induction)
-            .find_map(|counter| prove_induction_truth(nodes, at, counter));
+            .find_map(|counter| prove_induction_truth(nodes, at, &counter));
     }
     if node.kind == "binary-expression"
         && matches!(
@@ -7470,7 +9344,7 @@ fn prove_induction_value(
     {
         let (width, value, end) =
             induction_scopes(induction).find_map(|counter| {
-                prove_induction_arithmetic(nodes, at, counter)
+                prove_induction_arithmetic(nodes, at, &counter)
             })?;
         return Some((width, value != 0, end));
     }
@@ -7486,26 +9360,26 @@ fn prove_induction_value(
         return prove_induction_prefix(nodes, at, induction);
     }
     induction_scopes(induction).find_map(|counter| {
-        prove_induction_arithmetic_comparison(nodes, at, counter)
-            .or_else(|| prove_induction_comparison(nodes, at, counter))
+        prove_induction_arithmetic_comparison(nodes, at, &counter)
+            .or_else(|| prove_induction_comparison(nodes, at, &counter))
     })
 }
 
 fn prove_induction_predicate(
     nodes: &[Node],
     conditional: &Node,
-    induction: StaticInduction<'_>,
+    induction: &StaticInduction<'_>,
 ) -> Option<(usize, bool)> {
     let begin = &conditional.span.begin;
     let (width, selected, _) = prove_induction_value(
         nodes,
         StaticValueLocation {
-            id: conditional.id.checked_add(1)?,
-            parent: conditional.id,
-            start: begin.byte.checked_add(4)?,
-            line: begin.line,
             column: begin.column.checked_add(4)?,
             depth: 0,
+            id: conditional.id.checked_add(1)?,
+            line: begin.line,
+            parent: conditional.id,
+            start: begin.byte.checked_add(4)?,
         },
         induction,
     )?;
@@ -7517,14 +9391,14 @@ fn prove_induction_predicate(
 fn prove_static_predicate(
     nodes: &[Node],
     conditional: &Node,
-    induction: Option<StaticInduction<'_>>,
+    induction: Option<&StaticInduction<'_>>,
 ) -> Option<(usize, bool)> {
     if let Some(static_induction) = induction {
         // An entire branch can use only an enclosing counter. Retain every
         // complete source/Clang proof instead of guessing a counter value.
         if let Some(result) =
             induction_scopes(static_induction).find_map(|counter| {
-                prove_induction_predicate(nodes, conditional, counter)
+                prove_induction_predicate(nodes, conditional, &counter)
             })
         {
             return Some(result);
@@ -7537,12 +9411,12 @@ fn prove_static_predicate(
             let (width, value) = prove_induction_static_value(
                 nodes,
                 StaticValueLocation {
-                    id: conditional.id.checked_add(1)?,
-                    parent: conditional.id,
-                    start: begin.byte.checked_add(4)?,
-                    line: begin.line,
                     column: begin.column.checked_add(4)?,
                     depth: 0,
+                    id: conditional.id.checked_add(1)?,
+                    line: begin.line,
+                    parent: conditional.id,
+                    start: begin.byte.checked_add(4)?,
                 },
                 static_induction,
             )?;
@@ -7551,12 +9425,12 @@ fn prove_static_predicate(
     }
     let begin = &conditional.span.begin;
     let (width, value) = prove_static_value(nodes, StaticValueLocation {
-        id: conditional.id.checked_add(1)?,
-        parent: conditional.id,
-        start: begin.byte.checked_add(4)?,
-        line: begin.line,
         column: begin.column.checked_add(4)?,
         depth: 0,
+        id: conditional.id.checked_add(1)?,
+        line: begin.line,
+        parent: conditional.id,
+        start: begin.byte.checked_add(4)?,
     })?;
     Some((width, value != 0))
 }
@@ -7566,25 +9440,20 @@ fn prove_static_predicate(
 // nodes must cover the *same* original `(unsigned char)` source expression;
 // no source-independent AST cast annotation is sufficient. The nested
 // expression may perform checked signed arithmetic, but never guest I/O.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "authenticate both Clang casts and the nested C byte expression"
-)]
 fn prove_total_byte_narrowing(
     nodes: &[Node],
-    body: &Node,
-    previous: u32,
-    parent: u32,
-    expected_id: u32,
-    local: Option<&LocalDeclaration<'_>>,
-    depth: usize,
-    source: &[u8],
+    scope: &TotalByteScope<'_, '_>,
+    position: GuardPosition,
 ) -> Option<TotalByteGuardProof> {
     let [promoted, narrowed, rest @ ..] = nodes else {
         return None;
     };
-    if !pure_integer_root(promoted, "cast-expression", parent, expected_id)
-        || promoted.operation.as_deref() != Some("integral-cast")
+    if !pure_integer_root(
+        promoted,
+        "cast-expression",
+        position.parent,
+        position.expected_id,
+    ) || promoted.operation.as_deref() != Some("integral-cast")
         || narrowed.id != promoted.id.checked_add(1)?
         || narrowed.parent != promoted.id
         || narrowed.kind != "cast-expression"
@@ -7596,19 +9465,11 @@ fn prove_total_byte_narrowing(
     {
         return None;
     }
-    let (child_width, child, values) = prove_total_byte_guard(
-        rest,
-        body,
-        previous,
-        narrowed.id,
-        narrowed.id.checked_add(1)?,
-        local,
-        depth.checked_add(1)?,
-        source,
-    )?;
+    let (child_width, child, values) =
+        prove_total_byte_guard(rest, scope, position.child(narrowed, 1)?)?;
     let spelling = format!("(unsigned char){child}");
-    pure_expression_source(promoted, &spelling, source)?;
-    pure_expression_source(narrowed, &spelling, source)?;
+    pure_expression_source(promoted, &spelling, scope.source)?;
+    pure_expression_source(narrowed, &spelling, scope.source)?;
     let mut narrowed_values = Box::new([None; 256]);
     for (result, value) in narrowed_values.iter_mut().zip(values.iter()) {
         *result = value.map(|signed| signed.rem_euclid(256));
@@ -7627,111 +9488,26 @@ fn prove_total_byte_narrowing(
 // individually depend on the guest input. Neither the byte's actual value
 // nor a guest conditional is predicted at compile time. Every operand must
 // be pure and source-authenticated; only executed operands must be defined.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "verify each Clang parent and source-backed byte-range predicate"
-)]
 fn prove_total_byte_guard(
     nodes: &[Node],
-    body: &Node,
-    previous: u32,
-    parent: u32,
-    expected_id: u32,
-    local: Option<&LocalDeclaration<'_>>,
-    depth: usize,
-    source: &[u8],
+    scope: &TotalByteScope<'_, '_>,
+    position: GuardPosition,
 ) -> Option<TotalByteGuardProof> {
-    (depth < MAX_STATIC_PREDICATE_DEPTH).then_some(())?;
+    (position.depth < MAX_STATIC_PREDICATE_DEPTH).then_some(())?;
     let root = nodes.first()?;
-    // Grouping preserves an exact i32 value. Signed unary +, -, bitwise ~
-    // and logical ! must also preserve the C integer result, not merely
-    // truthiness. Checked negation rejects INT_MIN at any possible byte.
-    // Neither effects nor source/Clang evidence can be skipped.
     if root.kind == "parenthesized-expression"
         || (root.kind == "unary-expression"
             && matches!(root.operation.as_deref(), Some("!" | "+" | "-" | "~")))
     {
-        if !pure_integer_root(root, &root.kind, parent, expected_id)
-            || (root.kind == "parenthesized-expression"
-                && root.operation.is_some())
-        {
-            return None;
-        }
-        let (child_width, child, child_values) = prove_total_byte_guard(
-            nodes.get(1..)?,
-            body,
-            previous,
-            root.id,
-            root.id.checked_add(1)?,
-            local,
-            depth.checked_add(1)?,
-            source,
-        )?;
-        let operator = root.operation.as_deref();
-        let spelling = if root.kind == "parenthesized-expression" {
-            format!("({child})")
-        } else {
-            format!("{}{child}", operator?)
-        };
-        pure_expression_source(root, &spelling, source)?;
-        let values = if root.kind == "parenthesized-expression" {
-            child_values
-        } else {
-            let mut results = Box::new([None; 256]);
-            for (result, possible_operand) in
-                results.iter_mut().zip(child_values.iter().copied())
-            {
-                *result =
-                    possible_operand.and_then(|operand| match operator? {
-                        "!" => Some(i32::from(operand == 0i32)),
-                        "+" => Some(operand),
-                        "-" => operand.checked_neg(),
-                        "~" => Some(!operand),
-                        _ => None,
-                    });
-            }
-            results
-        };
-        // Clang folds a literal unary expression such as `-1` into an
-        // annotated constant. Treat the annotation as another checkable
-        // claim, never as authority to replace actual guest-byte values.
-        if let Some(annotation) = root.constant_integer.as_deref() {
-            let constant = annotation.parse::<i32>().ok()?;
-            (constant.to_string() == annotation
-                && values.iter().all(|value| {
-                    value.is_none_or(|actual| actual == constant)
-                }))
-            .then_some(())?;
-        }
-        let width = child_width.checked_add(1)?;
-        return (width <= MAX_STATIC_PREDICATE_NODES)
-            .then_some((width, spelling, values));
+        return prove_total_byte_unary(nodes, scope, position);
     }
     if root.kind == "cast-expression"
         && root.operation.as_deref() == Some("integral-cast")
     {
-        return prove_total_byte_narrowing(
-            nodes,
-            body,
-            previous,
-            parent,
-            expected_id,
-            local,
-            depth,
-            source,
-        );
+        return prove_total_byte_narrowing(nodes, scope, position);
     }
     if root.kind == "conditional-expression" {
-        return prove_total_byte_ternary(
-            nodes,
-            body,
-            previous,
-            parent,
-            expected_id,
-            local,
-            depth,
-            source,
-        );
+        return prove_total_byte_ternary(nodes, scope, position);
     }
     if root.kind == "binary-expression"
         && matches!(
@@ -7757,16 +9533,7 @@ fn prove_total_byte_guard(
             )
         )
     {
-        let compound = prove_total_byte_binary(
-            nodes,
-            body,
-            previous,
-            parent,
-            expected_id,
-            local,
-            depth,
-            source,
-        );
+        let compound = prove_total_byte_binary(nodes, scope, position);
         if compound.is_some() {
             return compound;
         }
@@ -7774,62 +9541,91 @@ fn prove_total_byte_guard(
         // arithmetic remains closed if its complete proof cannot be made.
     }
     if matches!(root.operation.as_deref(), Some("==" | "!="))
-        && let Some(proof) = prove_total_byte_zero_comparison(
-            nodes,
-            body,
-            previous,
-            parent,
-            expected_id,
-            local,
-            depth,
-            source,
-        )
+        && let Some(proof) =
+            prove_total_byte_zero_comparison(nodes, scope, position)
     {
         return Some(proof);
     }
-    prove_total_byte_leaf(
-        nodes,
-        body,
-        previous,
-        parent,
-        expected_id,
-        local,
-        depth,
-        source,
-    )
+    prove_total_byte_leaf(nodes, scope, position)
+}
+
+// Grouping and unary operations preserve exact signed C integer semantics.
+fn prove_total_byte_unary(
+    nodes: &[Node],
+    scope: &TotalByteScope<'_, '_>,
+    position: GuardPosition,
+) -> Option<TotalByteGuardProof> {
+    let root = nodes.first()?;
+    if !pure_integer_root(
+        root,
+        &root.kind,
+        position.parent,
+        position.expected_id,
+    ) || (root.kind == "parenthesized-expression"
+        && root.operation.is_some())
+    {
+        return None;
+    }
+    let (child_width, child, child_values) =
+        position.prove_child(nodes, scope, (root, 1))?;
+    let operator = root.operation.as_deref();
+    let spelling = if root.kind == "parenthesized-expression" {
+        format!("({child})")
+    } else {
+        format!("{}{child}", operator?)
+    };
+    pure_expression_source(root, &spelling, scope.source)?;
+    let values = if root.kind == "parenthesized-expression" {
+        child_values
+    } else {
+        let mut results = Box::new([None; 256]);
+        for (result, possible_operand) in
+            results.iter_mut().zip(child_values.iter().copied())
+        {
+            *result = possible_operand.and_then(|operand| match operator? {
+                "!" => Some(i32::from(operand == 0i32)),
+                "+" => Some(operand),
+                "-" => operand.checked_neg(),
+                "~" => Some(!operand),
+                _ => None,
+            });
+        }
+        results
+    };
+    // Clang folds a literal unary expression such as `-1` into an
+    // annotated constant. Treat the annotation as another checkable
+    // claim, never as authority to replace actual guest-byte values.
+    if let Some(annotation) = root.constant_integer.as_deref() {
+        let constant = annotation.parse::<i32>().ok()?;
+        (constant.to_string() == annotation
+            && values
+                .iter()
+                .all(|value| value.is_none_or(|actual| actual == constant)))
+        .then_some(())?;
+    }
+    let width = child_width.checked_add(1)?;
+    (width <= MAX_STATIC_PREDICATE_NODES).then_some((width, spelling, values))
 }
 
 // Source-checked comparison with zero converts any proven pure integer
 // predicate into an exact 0/1 C result. The proof does not require the
 // underlying mask's value to be Boolean (e.g. `current & 2`).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "preserve source and Clang ancestry for the zero comparison"
-)]
 fn prove_total_byte_zero_comparison(
     nodes: &[Node],
-    body: &Node,
-    previous: u32,
-    parent: u32,
-    expected_id: u32,
-    local: Option<&LocalDeclaration<'_>>,
-    depth: usize,
-    source: &[u8],
+    scope: &TotalByteScope<'_, '_>,
+    position: GuardPosition,
 ) -> Option<TotalByteGuardProof> {
     let root = nodes.first()?;
     let operator = root.operation.as_deref()?;
-    pure_integer_root(root, "binary-expression", parent, expected_id)
-        .then_some(())?;
-    let (left_width, left, left_values) = prove_total_byte_guard(
-        nodes.get(1..)?,
-        body,
-        previous,
-        root.id,
-        root.id.checked_add(1)?,
-        local,
-        depth.checked_add(1)?,
-        source,
-    )?;
+    pure_integer_root(
+        root,
+        "binary-expression",
+        position.parent,
+        position.expected_id,
+    )
+    .then_some(())?;
+    let (left_width, left, left_values) =
+        position.prove_child(nodes, scope, (root, 1))?;
     let index = left_width.checked_add(1)?;
     let digits = pure_guard_decimal_literal(
         nodes.get(index)?,
@@ -7839,7 +9635,7 @@ fn prove_total_byte_zero_comparison(
     )?;
     (digits == "0").then_some(())?;
     let spelling = format!("{left} {operator} 0");
-    pure_expression_source(root, &spelling, source)?;
+    pure_expression_source(root, &spelling, scope.source)?;
     let values = match operator {
         "==" => Box::new(
             (*left_values)
@@ -7901,49 +9697,29 @@ fn checked_c_byte_guard_binary(
 
 // Reconstruct both pure operands in Clang preorder, then verify the exact
 // original C spelling and i32 parent before selecting either statement arm.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "retain both operand contexts and exact parent/source evidence"
-)]
 fn prove_total_byte_binary(
     nodes: &[Node],
-    body: &Node,
-    previous: u32,
-    parent: u32,
-    expected_id: u32,
-    local: Option<&LocalDeclaration<'_>>,
-    depth: usize,
-    source: &[u8],
+    scope: &TotalByteScope<'_, '_>,
+    position: GuardPosition,
 ) -> Option<TotalByteGuardProof> {
     let root = nodes.first()?;
     let operator = root.operation.as_deref()?;
-    pure_integer_root(root, "binary-expression", parent, expected_id)
-        .then_some(())?;
-    let (left_width, left, left_values) = prove_total_byte_guard(
-        nodes.get(1..)?,
-        body,
-        previous,
-        root.id,
-        root.id.checked_add(1)?,
-        local,
-        depth.checked_add(1)?,
-        source,
-    )?;
+    pure_integer_root(
+        root,
+        "binary-expression",
+        position.parent,
+        position.expected_id,
+    )
+    .then_some(())?;
+    let (left_width, left, left_values) =
+        position.prove_child(nodes, scope, (root, 1))?;
     let right_index = left_width.checked_add(1)?;
-    let (right_width, right, right_values) = prove_total_byte_guard(
-        nodes.get(right_index..)?,
-        body,
-        previous,
-        root.id,
-        root.id.checked_add(u32::try_from(right_index).ok()?)?,
-        local,
-        depth.checked_add(1)?,
-        source,
-    )?;
+    let (right_width, right, right_values) =
+        position.prove_child(nodes, scope, (root, right_index))?;
     let width = right_index.checked_add(right_width)?;
     (width <= MAX_STATIC_PREDICATE_NODES).then_some(())?;
     let spelling = format!("{left} {operator} {right}");
-    pure_expression_source(root, &spelling, source)?;
+    pure_expression_source(root, &spelling, scope.source)?;
     let mut values = Box::new([None; 256]);
     for ((result, left_operand), right_operand) in values
         .iter_mut()
@@ -7966,61 +9742,31 @@ fn prove_total_byte_binary(
 // for every successful guest byte. Each subtree must be pure and independently
 // source-proven, including the arm that a particular byte would not execute.
 // The compiler only folds the finite predicate truth set, never a guest value.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "verify each conditional subtree against its source and parent"
-)]
 fn prove_total_byte_ternary(
     nodes: &[Node],
-    body: &Node,
-    previous: u32,
-    parent: u32,
-    expected_id: u32,
-    local: Option<&LocalDeclaration<'_>>,
-    depth: usize,
-    source: &[u8],
+    scope: &TotalByteScope<'_, '_>,
+    position: GuardPosition,
 ) -> Option<TotalByteGuardProof> {
     let root = nodes.first()?;
-    (pure_integer_root(root, "conditional-expression", parent, expected_id)
-        && root.operation.is_none())
+    (pure_integer_root(
+        root,
+        "conditional-expression",
+        position.parent,
+        position.expected_id,
+    ) && root.operation.is_none())
     .then_some(())?;
     let (condition_width, condition, condition_values) =
-        prove_total_byte_guard(
-            nodes.get(1..)?,
-            body,
-            previous,
-            root.id,
-            root.id.checked_add(1)?,
-            local,
-            depth.checked_add(1)?,
-            source,
-        )?;
+        position.prove_child(nodes, scope, (root, 1))?;
     let true_index = condition_width.checked_add(1)?;
-    let (true_width, when_true, true_values) = prove_total_byte_guard(
-        nodes.get(true_index..)?,
-        body,
-        previous,
-        root.id,
-        root.id.checked_add(u32::try_from(true_index).ok()?)?,
-        local,
-        depth.checked_add(1)?,
-        source,
-    )?;
+    let (true_width, when_true, true_values) =
+        position.prove_child(nodes, scope, (root, true_index))?;
     let false_index = true_index.checked_add(true_width)?;
-    let (false_width, when_false, false_values) = prove_total_byte_guard(
-        nodes.get(false_index..)?,
-        body,
-        previous,
-        root.id,
-        root.id.checked_add(u32::try_from(false_index).ok()?)?,
-        local,
-        depth.checked_add(1)?,
-        source,
-    )?;
+    let (false_width, when_false, false_values) =
+        position.prove_child(nodes, scope, (root, false_index))?;
     let width = false_index.checked_add(false_width)?;
     (width <= MAX_STATIC_PREDICATE_NODES).then_some(())?;
     let spelling = format!("{condition} ? {when_true} : {when_false}");
-    pure_expression_source(root, &spelling, source)?;
+    pure_expression_source(root, &spelling, scope.source)?;
     let mut values = Box::new([None; 256]);
     for (((result, condition_value), true_value), false_value) in values
         .iter_mut()
@@ -8052,10 +9798,9 @@ fn source_proven_byte_guard_literal(
     let end = node.span.end.byte;
     let token =
         source.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)?;
-    if !(value >= 0
+    if !(value >= 0i32
         && canonical == value.to_string()
-        && super::source_integer_token_value(token)?
-            == u64::try_from(value).ok()?
+        && source_integer_token_value(token)? == u64::try_from(value).ok()?
         && node.id == expected_id
         && node.parent == parent
         && node.kind == "integer-literal"
@@ -8086,19 +9831,10 @@ fn source_proven_byte_guard_literal(
 // byte. Enumerate the entire 256-value successful-input domain, rather than
 // approximating with independently constant leaves. A bitmap keeps logical
 // composition exact even when each leaf changes truth over that domain.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "bind the leaf's source, operand and Clang parent provenance"
-)]
 fn prove_total_byte_leaf(
     nodes: &[Node],
-    body: &Node,
-    previous: u32,
-    parent: u32,
-    expected_id: u32,
-    local: Option<&LocalDeclaration<'_>>,
-    depth: usize,
-    source: &[u8],
+    scope: &TotalByteScope<'_, '_>,
+    position: GuardPosition,
 ) -> Option<TotalByteGuardProof> {
     // A canonical C integer literal has one truth value for every successful
     // guest byte. Recover its exact original spelling and pinned Clang node,
@@ -8107,50 +9843,64 @@ fn prove_total_byte_leaf(
     if root.kind == "integer-literal" {
         let (value, spelling) = source_proven_byte_guard_literal(
             root,
-            expected_id,
-            parent,
-            source,
+            position.expected_id,
+            position.parent,
+            scope.source,
         )?;
-        pure_expression_source(root, &spelling, source)?;
+        pure_expression_source(root, &spelling, scope.source)?;
         return Some((1, spelling, Box::new([Some(value); 256])));
     }
-    // A source-authenticated identity is true for precisely the nonzero
-    // successful bytes. Its proven zero test has the complementary set.
-    // This admits `current || !current` without inventing guest control.
+    // A source-proven identity retains the byte; its zero test produces
+    // the complementary Boolean domain. No runtime branch is invented.
     if let Some((width, spelling, nonzero)) = prove_byte_zero_guard(
         nodes,
-        local,
-        body,
-        previous,
-        parent,
-        expected_id,
-        depth.checked_add(1)?,
-        source,
+        scope.local,
+        scope.body,
+        scope.previous,
+        position.parent,
+        position.expected_id,
+        position.depth.checked_add(1)?,
+        scope.source,
     ) {
-        let mut values = Box::new([None; 256]);
-        for (byte, value) in values.iter_mut().enumerate() {
-            let signed_byte = i32::try_from(byte).ok()?;
-            *value = Some(if root.operation.as_deref() == Some("!=") {
-                i32::from(signed_byte != 0)
-            } else if nonzero {
-                signed_byte
-            } else {
-                i32::from(signed_byte == 0)
-            });
-        }
+        let values = total_byte_zero_values(root.operation.as_deref(), nonzero);
         return (width <= MAX_STATIC_PREDICATE_NODES)
             .then_some((width, spelling, values));
     }
+    prove_total_byte_mask_leaf(nodes, scope, position)
+}
+
+fn total_byte_zero_values(
+    operator: Option<&str>,
+    nonzero: bool,
+) -> BytePredicateValues {
+    let mut values = Box::new([None; 256]);
+    for (signed_byte, result) in (0i32..=255i32).zip(values.iter_mut()) {
+        *result = Some(if operator == Some("!=") {
+            i32::from(signed_byte != 0i32)
+        } else if nonzero {
+            signed_byte
+        } else {
+            i32::from(signed_byte == 0i32)
+        });
+    }
+    values
+}
+
+fn prove_total_byte_mask_leaf(
+    nodes: &[Node],
+    scope: &TotalByteScope<'_, '_>,
+    position: GuardPosition,
+) -> Option<TotalByteGuardProof> {
     let root = nodes.first()?;
     let (width, spelling) = prove_pure_byte_guard(
         nodes,
-        local,
-        body,
-        previous,
-        parent,
-        expected_id,
-        depth.checked_add(1)?,
-        source,
+        scope.local,
+        scope.body,
+        scope.previous,
+        position.parent,
+        position.expected_id,
+        position.depth.checked_add(1)?,
+        scope.source,
     )?;
     let literal = nodes
         .get(width.checked_sub(1)?)?
@@ -8160,7 +9910,7 @@ fn prove_total_byte_leaf(
         .ok()?;
     let operation = root.operation.as_deref()?;
     let mut values = Box::new([None; 256]);
-    for byte in 0i32..=255 {
+    for (byte, result) in (0i32..=255i32).zip(values.iter_mut()) {
         let value = match operation {
             "<" => i32::from(byte < literal),
             "<=" => i32::from(byte <= literal),
@@ -8171,7 +9921,7 @@ fn prove_total_byte_leaf(
             "&" => byte & literal,
             _ => return None,
         };
-        values[usize::try_from(byte).ok()?] = Some(value);
+        *result = Some(value);
     }
     (width <= MAX_STATIC_PREDICATE_NODES).then_some((width, spelling, values))
 }
@@ -8187,16 +9937,16 @@ fn prove_total_byte_if_predicate(
     conditional: &Node,
     local: Option<&LocalDeclaration<'_>>,
     source: Option<&[u8]>,
-) -> Option<(usize, Option<bool>, Box<[Option<i32>; 256]>)> {
+) -> Option<TotalByteIfProof> {
     let (width, _, values) = prove_total_byte_guard(
         nodes,
-        body,
-        previous,
-        conditional.id,
-        conditional.id.checked_add(1)?,
-        local,
-        0,
-        source?,
+        &TotalByteScope {
+            body,
+            local,
+            previous,
+            source: source?,
+        },
+        GuardPosition::root(conditional.id, conditional.id.checked_add(1)?),
     )?;
     // No successful guest byte may execute an undefined integer operation.
     // Undefined values in unselected &&, || and ?: arms are harmless only
@@ -8206,10 +9956,10 @@ fn prove_total_byte_if_predicate(
     }
     let selected = if values
         .iter()
-        .all(|value| value.is_some_and(|actual| actual != 0_i32))
+        .all(|value| value.is_some_and(|actual| actual != 0i32))
     {
         Some(true)
-    } else if values.iter().all(|value| *value == Some(0_i32)) {
+    } else if values.iter().all(|value| *value == Some(0i32)) {
         Some(false)
     } else {
         None
@@ -8256,118 +10006,45 @@ fn select_byte_if_effects<'node>(
     }
 }
 
+// Partition only reachable bytes. Both arrays share the same finite domain;
+// an undefined reachable value refuses rather than selecting either arm.
+fn partition_byte_domains(
+    active: Option<&ByteTruthDomain>,
+    values: Option<&BytePredicateArray>,
+    condition: Option<bool>,
+) -> Option<ByteDomainPartition> {
+    let mut then_domain = [false; 256];
+    let mut else_domain = [false; 256];
+    let all_bytes = [true; 256];
+    for (byte, ((then_byte, else_byte), enabled)) in then_domain
+        .iter_mut()
+        .zip(else_domain.iter_mut())
+        .zip(active.unwrap_or(&all_bytes))
+        .enumerate()
+    {
+        if !enabled {
+            continue;
+        }
+        let truth = match values {
+            Some(operands) => (*operands.get(byte)?)? != 0i32,
+            None => condition?,
+        };
+        *then_byte = truth;
+        *else_byte = !truth;
+    }
+    Some((then_domain, else_domain))
+}
+
 // Exact folded source-C predicates. Each bounded C call in both arms
 // is authenticated before selecting guest effects. Invariant predicates
 // over a successful guest byte also select an entire statement arm.
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "prove literal condition, both branch children and source spans"
-)]
-fn prove_static_if<'node>(
-    nodes: &'node [Node],
-    body: &Node,
-    previous: u32,
-    expected_id: u32,
-    parent: u32,
-    local: Option<&LocalDeclaration<'node>>,
-    outer_aliases: &[LocalDeclaration<'node>],
-    depth: usize,
-    allow_new_local: bool,
-    for_depth: usize,
-    induction: Option<StaticInduction<'_>>,
-    active_domain: Option<&[bool; 256]>,
+fn prove_then_arm_spacing(
+    then_arm: &StaticIfArm<'_>,
+    predicate_root: &Node,
+    (line, alignment_column): (u32, u32),
     source: Option<&[u8]>,
-) -> Option<StaticIfProof<'node>> {
-    let [conditional, ..] = nodes else {
-        return None;
-    };
-    let start = conditional.span.begin.byte;
-    let line = conditional.span.begin.line;
-    let column = conditional.span.begin.column;
-    if depth >= MAX_STATIC_IF_DEPTH
-        || start <= previous
-        || start <= body.span.begin.byte
-        || line == 0
-        || column == 0
-        || conditional.id != expected_id
-        || conditional.parent != parent
-        || conditional.kind != "if-statement"
-        || conditional.type_name.is_some()
-        || conditional.reference.is_some()
-        || conditional.operation.is_some()
-        || !metadata_empty(conditional)
-    {
-        return None;
-    }
-    // Clang locates an `else if` at its `if`, five columns after the
-    // source's `else `. The nested unbraced calls and final `else` align
-    // with the outer `else`, not with that inner `if` token. Accept the
-    // deduction only from the original source bytes and exact coordinates.
-    let alignment_column = if source.is_some_and(|witness| {
-        let Ok(at) = usize::try_from(start) else {
-            return false;
-        };
-        at.checked_sub(5).and_then(|begin| witness.get(begin..at))
-            == Some(b"else ")
-    }) {
-        column.checked_sub(5)?
-    } else {
-        column
-    };
-    let (predicate_width, condition_true, domain) =
-        prove_static_predicate(nodes.get(1..)?, conditional, induction)
-            .map(|(width, selected)| (width, Some(selected), None))
-            .or_else(|| {
-                prove_total_byte_if_predicate(
-                    nodes.get(1..)?,
-                    body,
-                    previous,
-                    conditional,
-                    local,
-                    source,
-                )
-                .map(|(width, selected, values)| {
-                    (width, selected, Some(values))
-                })
-            })?;
-    // Each C arm inherits its enclosing byte constraints. Evaluating the
-    // authenticated predicate for all 256 successful inputs prevents an
-    // inactive nested arm from proving arithmetic on a reachable byte.
-    let mut then_domain = [false; 256];
-    let mut else_domain = [false; 256];
-    for byte in 0..256 {
-        if active_domain.is_none_or(|active| active[byte]) {
-            let truth = match &domain {
-                Some(values) => values[byte].is_some_and(|value| value != 0),
-                None => condition_true?,
-            };
-            then_domain[byte] = truth;
-            else_domain[byte] = !truth;
-        }
-    }
-    let restricted = active_domain.is_some() || domain.is_some();
-    let predicate_root = nodes.get(1)?;
-    let predicate_last = nodes.get(predicate_width)?;
-    let arm_offset = 1usize.checked_add(predicate_width)?;
-    let rest = nodes.get(arm_offset..)?;
-    let then_arm = prove_static_if_arm(
-        rest,
-        body,
-        previous,
-        predicate_last.id.checked_add(1)?,
-        conditional.id,
-        local,
-        outer_aliases,
-        depth,
-        column,
-        allow_new_local,
-        for_depth,
-        induction,
-        condition_true == Some(false),
-        restricted.then_some(&then_domain),
-        source,
-    )?;
+) -> Option<()> {
     let then_inline = then_arm.begin
         == predicate_root.span.end.byte.checked_add(2)?
         && then_arm.begin_line == line
@@ -8398,98 +10075,225 @@ fn prove_static_if<'node>(
                 _ => false,
             }
         });
-    if !then_inline && !then_multiline {
+    (then_inline || then_multiline).then_some(())
+}
+
+fn prove_else_arm_spacing(
+    then_arm: &StaticIfArm<'_>,
+    else_arm: &StaticIfArm<'_>,
+    (else_root, alignment_column): (&Node, u32),
+    source: Option<&[u8]>,
+) -> Option<()> {
+    let else_gap = if then_arm.braced {
+        6
+    } else {
+        7
+    };
+    let else_inline = else_arm.begin == then_arm.end.checked_add(else_gap)?;
+    // The canonical unbraced multi-line spelling includes the first
+    // call's semicolon, a same-indent `else`, and the indented call.
+    // No unexamined C statement or token may hide between these spans.
+    let else_if_multiline = !then_arm.braced
+        && else_root.kind == "if-statement"
+        && else_arm.begin_line == then_arm.end_line.checked_add(1)?
+        && else_arm.begin_column == alignment_column.checked_add(5)?
+        && source.is_some_and(|witness| {
+            let Some(indent) = alignment_column
+                .checked_sub(1)
+                .and_then(|indent_column| usize::try_from(indent_column).ok())
+                .filter(|amount| *amount <= 256)
+            else {
+                return false;
+            };
+            let expected = format!(";\n{}else ", " ".repeat(indent));
+            match (
+                usize::try_from(then_arm.end),
+                usize::try_from(else_arm.begin),
+            ) {
+                (Ok(from), Ok(to)) => {
+                    witness.get(from..to) == Some(expected.as_bytes())
+                },
+                _ => false,
+            }
+        });
+    let else_multiline = !then_arm.braced
+        && else_arm.begin_line == then_arm.end_line.checked_add(2)?
+        && else_arm.begin_column == alignment_column.checked_add(4)?
+        && source.is_some_and(|witness| {
+            let Some(indent) = alignment_column
+                .checked_sub(1)
+                .and_then(|indent_column| usize::try_from(indent_column).ok())
+                .filter(|amount| *amount <= 256)
+            else {
+                return false;
+            };
+            let Some(call_indent) = indent.checked_add(4) else {
+                return false;
+            };
+            let expected = format!(
+                ";\n{}else\n{}",
+                " ".repeat(indent),
+                " ".repeat(call_indent),
+            );
+            match (
+                usize::try_from(then_arm.end),
+                usize::try_from(else_arm.begin),
+            ) {
+                (Ok(from), Ok(to)) => {
+                    witness.get(from..to) == Some(expected.as_bytes())
+                },
+                _ => false,
+            }
+        });
+    (else_inline || else_if_multiline || else_multiline).then_some(())
+}
+
+fn valid_if_root(
+    conditional: &Node,
+    location: StatementLocation<'_>,
+    depth: usize,
+) -> bool {
+    let StatementLocation {
+        body,
+        previous,
+        expected_id,
+        parent,
+    } = location;
+    let start = conditional.span.begin.byte;
+    let line = conditional.span.begin.line;
+    let column = conditional.span.begin.column;
+    if depth >= MAX_STATIC_IF_DEPTH
+        || start <= previous
+        || start <= body.span.begin.byte
+        || line == 0
+        || column == 0
+        || !valid_statement_node(
+            conditional,
+            expected_id,
+            parent,
+            "if-statement",
+        )
+    {
+        return false;
+    }
+    true
+}
+
+fn if_alignment_column(
+    source: Option<&[u8]>,
+    start: u32,
+    column: u32,
+) -> Option<u32> {
+    // Clang locates an `else if` at its `if`, five columns after the
+    // source's `else `. The nested unbraced calls and final `else` align
+    // with the outer `else`, not with that inner `if` token. Accept the
+    // deduction only from the original source bytes and exact coordinates.
+    let alignment_column = if source.is_some_and(|witness| {
+        let Ok(at) = usize::try_from(start) else {
+            return false;
+        };
+        at.checked_sub(5).and_then(|begin| witness.get(begin..at))
+            == Some(b"else ")
+    }) {
+        column.checked_sub(5)?
+    } else {
+        column
+    };
+    Some(alignment_column)
+}
+
+const fn prove_if_extent(
+    conditional: &Node,
+    body: &Node,
+    (end, end_line, end_column): (u32, u32, u32),
+) -> Option<()> {
+    let start = conditional.span.begin.byte;
+    let line = conditional.span.begin.line;
+    let column = conditional.span.begin.column;
+    let span_is_canonical = if end_line == line {
+        source_word(conditional, start, end, line, column)
+    } else {
+        conditional.span.end.byte == end
+            && conditional.span.end.line == end_line
+            && conditional.span.end.column == end_column
+    };
+    if end >= body.span.end.byte || !span_is_canonical {
         return None;
     }
-    let mut width = arm_offset.checked_add(then_arm.width)?;
+    Some(())
+}
+
+fn prove_if_predicate<'node>(
+    nodes: &'node [Node],
+    conditional: &Node,
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+) -> Option<IfPredicateProof> {
+    let StatementLocation { body, previous, .. } = location;
+    let StaticBindings {
+        local, induction, source, ..
+    } = bindings;
+    prove_static_predicate(nodes.get(1..)?, conditional, induction)
+        .map(|(width, selected)| (width, Some(selected), None))
+        .or_else(|| {
+            prove_total_byte_if_predicate(
+                nodes.get(1..)?,
+                body,
+                previous,
+                conditional,
+                local,
+                source,
+            )
+            .map(|(width, selected, values)| (width, selected, Some(values)))
+        })
+}
+
+fn prove_if_branches<'node>(
+    nodes: &'node [Node],
+    bindings: StaticBindings<'_, 'node>,
+    mut then_arm: StaticIfArm<'node>,
+    branch: IfBranchContext<'_>,
+) -> Option<StaticIfProof<'node>> {
+    let IfBranchContext {
+        alignment_column,
+        condition_true,
+        conditional,
+        else_domain,
+        location,
+        traversal,
+        mut width,
+    } = branch;
+    let StatementLocation { body, expected_id, .. } = location;
+    let source = bindings.source;
     let mut end = then_arm.end;
     let mut end_line = then_arm.end_line;
     let mut end_column = then_arm.end_column;
     let mut selected = condition_true.unwrap_or(false);
-    let mut effects = then_arm.effects;
+    let mut effects = take(&mut then_arm.effects);
     if conditional.span.end.byte != then_arm.end {
         let else_arm = prove_static_if_arm(
             nodes.get(width..)?,
-            body,
-            then_arm.end,
-            expected_id.checked_add(u32::try_from(width).ok()?)?,
-            conditional.id,
-            local,
-            outer_aliases,
-            depth,
-            column,
-            allow_new_local,
-            for_depth,
-            induction,
-            condition_true == Some(true),
-            restricted.then_some(&else_domain),
+            StatementLocation {
+                body,
+                expected_id: expected_id
+                    .checked_add(u32::try_from(width).ok()?)?,
+                parent: conditional.id,
+                previous: then_arm.end,
+            },
+            bindings,
+            StaticArmSelection {
+                active_domain: else_domain,
+                allow_unreachable_pure: condition_true == Some(true),
+                conditional_column: conditional.span.begin.column,
+                traversal,
+            },
+        )?;
+        prove_else_arm_spacing(
+            &then_arm,
+            &else_arm,
+            (nodes.get(width)?, alignment_column),
             source,
         )?;
-        let else_gap = if then_arm.braced {
-            6
-        } else {
-            7
-        };
-        let else_inline =
-            else_arm.begin == then_arm.end.checked_add(else_gap)?;
-        // The canonical unbraced multi-line spelling includes the first
-        // call's semicolon, a same-indent `else`, and the indented call.
-        // No unexamined C statement or token may hide between these spans.
-        let else_if_multiline = !then_arm.braced
-            && nodes.get(width)?.kind == "if-statement"
-            && else_arm.begin_line == then_arm.end_line.checked_add(1)?
-            && else_arm.begin_column == alignment_column.checked_add(5)?
-            && source.is_some_and(|witness| {
-                let Some(indent) = alignment_column
-                    .checked_sub(1)
-                    .and_then(|column| usize::try_from(column).ok())
-                    .filter(|amount| *amount <= 256)
-                else {
-                    return false;
-                };
-                let expected = format!(";\n{}else ", " ".repeat(indent));
-                match (
-                    usize::try_from(then_arm.end),
-                    usize::try_from(else_arm.begin),
-                ) {
-                    (Ok(from), Ok(to)) => {
-                        witness.get(from..to) == Some(expected.as_bytes())
-                    },
-                    _ => false,
-                }
-            });
-        let else_multiline = !then_arm.braced
-            && else_arm.begin_line == then_arm.end_line.checked_add(2)?
-            && else_arm.begin_column == alignment_column.checked_add(4)?
-            && source.is_some_and(|witness| {
-                let Some(indent) = alignment_column
-                    .checked_sub(1)
-                    .and_then(|column| usize::try_from(column).ok())
-                    .filter(|amount| *amount <= 256)
-                else {
-                    return false;
-                };
-                let Some(call_indent) = indent.checked_add(4) else {
-                    return false;
-                };
-                let expected = format!(
-                    ";\n{}else\n{}",
-                    " ".repeat(indent),
-                    " ".repeat(call_indent),
-                );
-                match (
-                    usize::try_from(then_arm.end),
-                    usize::try_from(else_arm.begin),
-                ) {
-                    (Ok(from), Ok(to)) => {
-                        witness.get(from..to) == Some(expected.as_bytes())
-                    },
-                    _ => false,
-                }
-            });
-        if !else_inline && !else_if_multiline && !else_multiline {
-            return None;
-        }
         width = width.checked_add(else_arm.width)?;
         end = else_arm.end;
         end_line = else_arm.end_line;
@@ -8501,22 +10305,81 @@ fn prove_static_if<'node>(
         // A non-total guard without an else would skip these effects.
         return None;
     }
-    let span_is_canonical = if end_line == line {
-        source_word(conditional, start, end, line, column)
-    } else {
-        conditional.span.end.byte == end
-            && conditional.span.end.line == end_line
-            && conditional.span.end.column == end_column
-    };
-    if end >= body.span.end.byte || !span_is_canonical {
-        return None;
-    }
+    prove_if_extent(conditional, body, (end, end_line, end_column))?;
     Some(StaticIfProof {
-        width,
-        selected,
         effects,
         end,
+        selected,
+        width,
     })
+}
+
+fn prove_static_if<'node>(
+    nodes: &'node [Node],
+    location: StatementLocation<'_>,
+    bindings: StaticBindings<'_, 'node>,
+    selection: StaticIfSelection<'_>,
+) -> Option<StaticIfProof<'node>> {
+    let StatementLocation { body, previous, .. } = location;
+    let source = bindings.source;
+    let StaticIfSelection { traversal, active_domain } = selection;
+
+    let [conditional, ..] = nodes else {
+        return None;
+    };
+    let start = conditional.span.begin.byte;
+    let line = conditional.span.begin.line;
+    let column = conditional.span.begin.column;
+    valid_if_root(conditional, location, traversal.depth).then_some(())?;
+    let alignment_column = if_alignment_column(source, start, column)?;
+    let (predicate_width, condition_true, domain) =
+        prove_if_predicate(nodes, conditional, location, bindings)?;
+    // Each C arm inherits its enclosing byte constraints. Evaluating the
+    // authenticated predicate for all 256 successful inputs prevents an
+    // inactive nested arm from proving arithmetic on a reachable byte.
+    let (then_domain, else_domain) = partition_byte_domains(
+        active_domain,
+        domain.as_deref(),
+        condition_true,
+    )?;
+    let restricted = active_domain.is_some() || domain.is_some();
+    let predicate_root = nodes.get(1)?;
+    let predicate_last = nodes.get(predicate_width)?;
+    let arm_offset = 1usize.checked_add(predicate_width)?;
+    let rest = nodes.get(arm_offset..)?;
+    let then_arm = prove_static_if_arm(
+        rest,
+        StatementLocation {
+            body,
+            expected_id: predicate_last.id.checked_add(1)?,
+            parent: conditional.id,
+            previous,
+        },
+        bindings,
+        StaticArmSelection {
+            active_domain: restricted.then_some(&then_domain),
+            allow_unreachable_pure: condition_true == Some(false),
+            conditional_column: column,
+            traversal,
+        },
+    )?;
+    prove_then_arm_spacing(
+        &then_arm,
+        predicate_root,
+        (line, alignment_column),
+        source,
+    )?;
+    let width = arm_offset.checked_add(then_arm.width)?;
+    let branch = IfBranchContext {
+        alignment_column,
+        condition_true,
+        conditional,
+        else_domain: restricted.then_some(&else_domain),
+        location,
+        traversal,
+        width,
+    };
+    prove_if_branches(nodes, bindings, then_arm, branch)
 }
 
 fn valid_envelope(input: &Artifact, function: &Node, body: &Node) -> bool {
@@ -8600,1109 +10463,38 @@ pub(super) fn canonical_source_byte_echo(
     });
     for cast in casts {
         let start = usize::try_from(cast.span.begin.byte)
-            .map_err(|_| FrontendJsonError::Unsupported)?;
+            .map_err(|_error| FrontendJsonError::Unsupported)?;
         let end = start
             .checked_add(15)
             .ok_or(FrontendJsonError::Unsupported)?;
-        if source.and_then(|bytes| bytes.get(start..end))
+        if source.and_then(|witness| witness.get(start..end))
             != Some(b"(unsigned char)")
         {
             return Err(FrontendJsonError::Unsupported);
         }
     }
-    let mut previous = body.span.begin.byte;
-    let mut next_id = 3u32;
-    let mut consumed = 0usize;
-    let mut inputs = 0usize;
-    let mut outputs = 0usize;
-    let mut requires_latest = false;
-    let mut local_names = HashSet::new();
-    let mut declared_locals: Vec<LocalDeclaration<'_>> = Vec::new();
-    let mut latest_local: Option<(LocalDeclaration<'_>, ValueId)> = None;
-    // Identity copies keep their old C names while sharing the current
-    // accumulator byte. A new guest read invalidates all of these names.
-    let mut equivalent_locals: Vec<LocalDeclaration<'_>> = Vec::new();
-    let mut instructions = Vec::new();
-    let mut terminated = false;
-    while consumed < rest.len() {
-        let first = rest.get(consumed).ok_or(FrontendJsonError::Unsupported)?;
-        if outputs == MAX_SOURCE_OUTPUTS || first.id != next_id {
-            return Err(FrontendJsonError::Unsupported);
-        }
-        if terminated || first.kind == "return-statement" {
-            // Still authenticate every dead suffix node. Do not publish its
-            // guest effects or treat an unverified effect as harmless.
-            let (width, effects, end) = prove_static_if_statement(
-                rest.get(consumed..).ok_or(FrontendJsonError::Unsupported)?,
-                body,
-                previous,
-                next_id,
-                body.id,
-                None,
-                &[],
-                0,
-                false,
-                0,
-                None,
-                source,
-            )
+    let mut state = EchoState::new(body);
+    while state.consumed < rest.len() {
+        let first = rest
+            .get(state.consumed)
             .ok_or(FrontendJsonError::Unsupported)?;
-            if !terminated
-                && (effects.len() != 1
-                    || effects[0].loop_exit != Some(StaticLoopExit::Return))
-            {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            terminated = true;
-            previous = end;
-            consumed = consumed
-                .checked_add(width)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(width)
-                        .map_err(|_| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            continue;
-        }
-        if first.kind == "for-statement" {
-            let remaining =
-                rest.get(consumed..).ok_or(FrontendJsonError::Unsupported)?;
-            let proof = prove_static_for(
-                remaining,
-                body,
-                previous,
-                next_id,
-                body.id,
-                None,
-                &[],
-                1,
-                None,
-                source,
-            )
-            .or_else(|| {
-                // The selected trace may have discarded inputs, but the outer
-                // C local must be rebound before its next observed use.
-                let (live, _) = latest_local.as_ref()?;
-                let witness = source?;
-                std::iter::once(live)
-                    .chain(equivalent_locals.iter())
-                    .find_map(|candidate| {
-                        let proof = prove_static_for(
-                            remaining,
-                            body,
-                            previous,
-                            next_id,
-                            body.id,
-                            Some(candidate),
-                            &equivalent_locals,
-                            1,
-                            None,
-                            source,
-                        )?;
-                        (outer_loop_byte_after_effects(
-                            &proof.effects,
-                            &candidate.variable_reference,
-                            true,
-                        )
-                        .is_some()
-                            && source_identifiers_match(
-                                remaining.get(..proof.width)?,
-                                witness,
-                            ))
-                        .then_some(proof)
-                    })
-            })
-            .ok_or(FrontendJsonError::Unsupported)?;
-            // Each static trip has already been source-proven with its
-            // induction value; the ordered trace still reads from the guest.
-            let mut iteration_byte =
-                latest_local.as_ref().map(|(_, value)| *value);
-            for effect in &proof.effects {
-                if let Some(exit) = effect.loop_exit {
-                    if exit != StaticLoopExit::Return {
-                        return Err(FrontendJsonError::Unsupported);
-                    }
-                    terminated = true;
-                    break;
-                }
-                if inputs
-                    .checked_add(usize::from(effect.input.is_some()))
-                    .is_none_or(|count| count > MAX_ECHO_CALLS)
-                    || outputs
-                        .checked_add(effect.outputs.len())
-                        .is_none_or(|total| total > MAX_SOURCE_OUTPUTS)
-                {
-                    return Err(FrontendJsonError::Unsupported);
-                }
-                let value = if let Some(input) = effect.input {
-                    let value = ValueId::new(
-                        u32::try_from(inputs)
-                            .map_err(|_| FrontendJsonError::Unsupported)?,
-                    );
-                    instructions.push(LocatedInstruction::new(
-                        Instruction::ByteInput {
-                            result: value,
-                            type_id: TypeId::new(0),
-                        },
-                        typed_span(&input.span),
-                    ));
-                    inputs += 1;
-                    iteration_byte = Some(value);
-                    // Fresh guest input invalidates earlier C identities.
-                    // A source-proven assignment to an enclosing C local
-                    // can replace it; a loop-local declaration cannot escape.
-                    latest_local =
-                        effect.assigned_local.as_ref().and_then(|reference| {
-                            declared_locals
-                                .iter()
-                                .find(|local| {
-                                    &local.variable_reference == reference
-                                })
-                                .cloned()
-                                .map(|local| (local, value))
-                        });
-                    equivalent_locals.clear();
-                    value
-                } else {
-                    iteration_byte.ok_or(FrontendJsonError::Unsupported)?
-                };
-                for output in effect.outputs.iter().rev() {
-                    instructions.push(LocatedInstruction::new(
-                        Instruction::ByteOutput { value },
-                        typed_span(&output.span),
-                    ));
-                }
-                outputs += effect.outputs.len();
-                requires_latest = true;
-            }
-            previous = proof.end;
-            consumed = consumed
-                .checked_add(proof.width)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(proof.width)
-                        .map_err(|_| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            continue;
-        }
-        if first.kind == "if-statement" {
-            let proof = prove_static_if(
-                rest.get(consumed..).ok_or(FrontendJsonError::Unsupported)?,
-                body,
-                previous,
-                next_id,
-                body.id,
-                latest_local.as_ref().map(|(local, _)| local),
-                &equivalent_locals,
-                0,
-                // Block-local identity aliases cannot leave this C arm.
-                // Each declaration is still bound to source-proven live SSA.
-                true,
-                0,
-                None,
-                None,
-                source,
-            )
-            .ok_or(FrontendJsonError::Unsupported)?;
-            if proof.selected {
-                // A selected branch may contain a counted loop whose local
-                // initializer reads a fresh byte on *each* unrolled pass.
-                // Keep the latest guest SSA value inside this effect trace;
-                // an outer-scope local is not its identity.
-                let mut branch_byte =
-                    latest_local.as_ref().map(|(_, value)| *value);
-                for effect in &proof.effects {
-                    if let Some(exit) = effect.loop_exit {
-                        if exit != StaticLoopExit::Return {
-                            return Err(FrontendJsonError::Unsupported);
-                        }
-                        terminated = true;
-                        break;
-                    }
-                    if inputs + usize::from(effect.input.is_some())
-                        > MAX_ECHO_CALLS
-                        || outputs + effect.outputs.len() > MAX_SOURCE_OUTPUTS
-                    {
-                        return Err(FrontendJsonError::Unsupported);
-                    }
-                    let value = if let Some(input) = effect.input {
-                        let value = ValueId::new(
-                            u32::try_from(inputs)
-                                .map_err(|_| FrontendJsonError::Unsupported)?,
-                        );
-                        instructions.push(LocatedInstruction::new(
-                            Instruction::ByteInput {
-                                result: value,
-                                type_id: TypeId::new(0),
-                            },
-                            typed_span(&input.span),
-                        ));
-                        inputs += 1;
-                        // A source-authenticated assignment to an existing
-                        // C local remains live after a statically selected
-                        // branch. An ordinary read or scoped declaration
-                        // cannot export that identity to the outer scope.
-                        latest_local = effect.assigned_local.as_ref().and_then(
-                            |reference| {
-                                declared_locals
-                                    .iter()
-                                    .find(|local| {
-                                        &local.variable_reference == reference
-                                    })
-                                    .cloned()
-                                    .map(|local| (local, value))
-                            },
-                        );
-                        equivalent_locals.clear();
-                        branch_byte = Some(value);
-                        value
-                    } else {
-                        branch_byte.ok_or(FrontendJsonError::Unsupported)?
-                    };
-                    for output in effect.outputs.iter().rev() {
-                        instructions.push(LocatedInstruction::new(
-                            Instruction::ByteOutput { value },
-                            typed_span(&output.span),
-                        ));
-                    }
-                    outputs += effect.outputs.len();
-                    requires_latest = true;
-                }
-            }
-            previous = proof.end;
-            consumed = consumed
-                .checked_add(proof.width)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(proof.width)
-                        .map_err(|_| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            continue;
-        }
-        if first.kind == "call-expression"
-            && first.reference.as_deref() == Some("external:putchar")
-            && let Some((destination, width, read, calls)) =
-                source.and_then(|witness| {
-                    let nodes = rest.get(consumed..)?;
-                    declared_locals.iter().find_map(|candidate| {
-                        let proof = prove_wrapped_output_return_reassignment(
-                            nodes,
-                            (body, previous, body.id),
-                            candidate,
-                            witness,
-                        )
-                        .or_else(|| {
-                            prove_nested_output_input_assignment(
-                                nodes,
-                                (body, previous, body.id),
-                                candidate,
-                                witness,
-                            )
-                        })
-                        .or_else(|| {
-                            prove_output_input_assignment(
-                                nodes.get(..8)?,
-                                (body, previous, body.id),
-                                candidate,
-                                witness,
-                                b';',
-                            )
-                            .map(|(read, output)| (8, read, vec![output]))
-                        })?;
-                        Some((candidate.clone(), proof.0, proof.1, proof.2))
-                    })
-                })
-        {
-            if inputs == MAX_ECHO_CALLS
-                || outputs
-                    .checked_add(calls.len())
-                    .is_none_or(|count| count > MAX_SOURCE_OUTPUTS)
-            {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            let value = ValueId::new(
-                u32::try_from(inputs)
-                    .map_err(|_| FrontendJsonError::Unsupported)?,
-            );
-            instructions.push(LocatedInstruction::new(
-                Instruction::ByteInput {
-                    result: value,
-                    type_id: TypeId::new(0),
-                },
-                typed_span(&read.span),
-            ));
-            for output in calls.iter().rev() {
-                instructions.push(LocatedInstruction::new(
-                    Instruction::ByteOutput { value },
-                    typed_span(&output.span),
-                ));
-            }
-            latest_local = Some((destination, value));
-            equivalent_locals.clear();
-            inputs += 1;
-            outputs += calls.len();
-            previous = calls
-                .first()
-                .ok_or(FrontendJsonError::Unsupported)?
-                .span
-                .end
-                .byte;
-            consumed += width;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(width)
-                        .map_err(|_| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            requires_latest = true;
-            continue;
-        }
-        if first.kind == "call-expression"
-            && first.reference.as_deref() == Some("external:putchar")
-            && let Some((destination, read, output)) =
-                source.and_then(|witness| {
-                    declared_locals.iter().find_map(|candidate| {
-                        let (read, output) = prove_comma_assigned_output(
-                            rest.get(consumed..)?,
-                            (body, previous, body.id),
-                            candidate,
-                            witness,
-                        )?;
-                        Some((candidate.clone(), read, output))
-                    })
-                })
-        {
-            if inputs == MAX_ECHO_CALLS || outputs == MAX_SOURCE_OUTPUTS {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            let value = ValueId::new(
-                u32::try_from(inputs)
-                    .map_err(|_| FrontendJsonError::Unsupported)?,
-            );
-            instructions.push(LocatedInstruction::new(
-                Instruction::ByteInput {
-                    result: value,
-                    type_id: TypeId::new(0),
-                },
-                typed_span(&read.span),
-            ));
-            instructions.push(LocatedInstruction::new(
-                Instruction::ByteOutput { value },
-                typed_span(&output.span),
-            ));
-            latest_local = Some((destination, value));
-            equivalent_locals.clear();
-            inputs += 1;
-            outputs += 1;
-            previous = output.span.end.byte;
-            consumed += 12;
-            next_id = next_id
-                .checked_add(12)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            requires_latest = true;
-            continue;
-        }
-        if first.kind == "call-expression"
-            && first.reference.as_deref() == Some("external:putchar")
-            && let Some((width, outer, Some(read), inner)) =
-                source.and_then(|witness| {
-                    prove_identity_byte_output(
-                        rest.get(consumed..)?,
-                        body,
-                        None,
-                        next_id,
-                        previous,
-                        body.id,
-                        witness,
-                        None,
-                    )
-                })
-        {
-            if inputs == MAX_ECHO_CALLS
-                || outputs
-                    .checked_add(inner.len())
-                    .and_then(|count| count.checked_add(1))
-                    .is_none_or(|count| count > MAX_SOURCE_OUTPUTS)
-            {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            let value = ValueId::new(
-                u32::try_from(inputs)
-                    .map_err(|_| FrontendJsonError::Unsupported)?,
-            );
-            instructions.push(LocatedInstruction::new(
-                Instruction::ByteInput {
-                    result: value,
-                    type_id: TypeId::new(0),
-                },
-                typed_span(&read.span),
-            ));
-            for call in inner.iter().rev().chain(std::iter::once(&outer)) {
-                instructions.push(LocatedInstruction::new(
-                    Instruction::ByteOutput { value },
-                    typed_span(&call.span),
-                ));
-            }
-            // The new read invalidates every preceding source-C local.
-            latest_local = None;
-            equivalent_locals.clear();
-            previous = outer.span.end.byte;
-            consumed = consumed
-                .checked_add(width)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(width)
-                        .map_err(|_| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            inputs += 1;
-            outputs += inner.len() + 1;
-            requires_latest = true;
-            continue;
-        }
-        if first.kind == "call-expression"
-            && let Some((local, value)) = latest_local.as_ref()
-            && let Some((width, calls)) = std::iter::once(local)
-                .chain(equivalent_locals.iter())
-                .find_map(|candidate| {
-                    prove_local_output_chain(
-                        rest.get(consumed..)?,
-                        body,
-                        candidate,
-                        next_id,
-                        previous,
-                        body.id,
-                        source,
-                    )
-                })
-        {
-            if outputs
-                .checked_add(calls.len())
-                .is_none_or(|total| total > MAX_SOURCE_OUTPUTS)
-            {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            // Reuse the same live input SSA, with no new guest read.
-            for call in calls.iter().rev() {
-                instructions.push(LocatedInstruction::new(
-                    Instruction::ByteOutput { value: *value },
-                    typed_span(&call.span),
-                ));
-            }
-            requires_latest = true;
-            outputs = outputs
-                .checked_add(calls.len())
-                .ok_or(FrontendJsonError::Unsupported)?;
-            previous = calls
-                .first()
-                .ok_or(FrontendJsonError::Unsupported)?
-                .span
-                .end
-                .byte;
-            consumed = consumed
-                .checked_add(width)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(width)
-                        .map_err(|_error| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            continue;
-        }
-        if first.kind == "call-expression"
-            && first.reference.as_deref() == Some("external:putchar")
-            && let Some((width, effects, output)) = prove_comma_output_effects(
-                rest.get(consumed..).ok_or(FrontendJsonError::Unsupported)?,
-                body,
-                previous,
-                next_id,
-                body.id,
-                latest_local.as_ref().map(|(local, _value)| local),
-                source,
-            )
-        {
-            let inner_outputs =
-                effects.iter().map(|e| e.outputs.len()).sum::<usize>();
-            if inputs
-                .checked_add(effects.len())
-                .is_none_or(|count| count > MAX_ECHO_CALLS)
-                || outputs
-                    .checked_add(inner_outputs)
-                    .and_then(|count| count.checked_add(1))
-                    .is_none_or(|count| count > MAX_SOURCE_OUTPUTS)
-            {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            let (selected, read_new_input, retains_local) = emit_comma_effects(
-                &effects,
-                latest_local.as_ref(),
-                &mut inputs,
-                &mut outputs,
-                &mut instructions,
-            )
-            .ok_or(FrontendJsonError::Unsupported)?;
-            instructions.push(LocatedInstruction::new(
-                Instruction::ByteOutput { value: selected },
-                typed_span(&output.span),
-            ));
-            if read_new_input {
-                latest_local = if retains_local {
-                    latest_local.map(|(local, _)| (local, selected))
-                } else {
-                    None
-                };
-                equivalent_locals.clear();
-            }
-            previous = output.span.end.byte;
-            consumed = consumed
-                .checked_add(width)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(width)
-                        .map_err(|_error| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            outputs = outputs
-                .checked_add(1)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            requires_latest = true;
-            continue;
-        }
-        if first.kind == "binary-expression"
-            && first.operation.as_deref() == Some("=")
-            && let Some((destination, width, effects, end)) =
-                source.and_then(|witness| {
-                    let nodes = rest.get(consumed..)?;
-                    declared_locals.iter().find_map(|candidate| {
-                        let (width, effects, end) =
-                            prove_comma_local_reassignment(
-                                nodes,
-                                (body, previous, body.id),
-                                candidate,
-                                witness,
-                            )?;
-                        Some((candidate.clone(), width, effects, end))
-                    })
-                })
-        {
-            let (value, read_new_input, _retains_local) = emit_comma_effects(
-                &effects,
-                None,
-                &mut inputs,
-                &mut outputs,
-                &mut instructions,
-            )
-            .ok_or(FrontendJsonError::Unsupported)?;
-            if !read_new_input {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            latest_local = Some((destination, value));
-            equivalent_locals.clear();
-            previous = end;
-            consumed = consumed
-                .checked_add(width)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(width)
-                        .map_err(|_| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            requires_latest = true;
-            continue;
-        }
-        if first.kind == "binary-expression"
-            && first.operation.as_deref() == Some("=")
-            && let Some((destination, width, read, calls)) =
-                source.and_then(|witness| {
-                    let nodes = rest.get(consumed..)?;
-                    declared_locals.iter().find_map(|candidate| {
-                        let (width, read, calls) =
-                            prove_output_return_reassignment(
-                                nodes,
-                                (body, previous, body.id),
-                                candidate,
-                                witness,
-                                b';',
-                            )?;
-                        Some((candidate.clone(), width, read, calls))
-                    })
-                })
-        {
-            if inputs == MAX_ECHO_CALLS
-                || outputs
-                    .checked_add(calls.len())
-                    .is_none_or(|count| count > MAX_SOURCE_OUTPUTS)
-            {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            let value = ValueId::new(
-                u32::try_from(inputs)
-                    .map_err(|_error| FrontendJsonError::Unsupported)?,
-            );
-            instructions.push(LocatedInstruction::new(
-                Instruction::ByteInput {
-                    result: value,
-                    type_id: TypeId::new(0),
-                },
-                typed_span(&read.span),
-            ));
-            for call in calls.iter().rev() {
-                instructions.push(LocatedInstruction::new(
-                    Instruction::ByteOutput { value },
-                    typed_span(&call.span),
-                ));
-            }
-            latest_local = Some((destination, value));
-            equivalent_locals.clear();
-            inputs = inputs
-                .checked_add(1)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            outputs = outputs
-                .checked_add(calls.len())
-                .ok_or(FrontendJsonError::Unsupported)?;
-            previous = first.span.end.byte;
-            consumed = consumed
-                .checked_add(width)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(width)
-                        .map_err(|_| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            requires_latest = true;
-            continue;
-        }
-        if first.kind == "binary-expression"
-            && first.operation.as_deref() == Some("=")
-            && let Some((live, value)) = latest_local.as_ref()
-            && let Some(destination) = source.and_then(|witness| {
-                let nodes = rest.get(consumed..consumed.saturating_add(4))?;
-                declared_locals.iter().find(|destination| {
-                    std::iter::once(live).chain(equivalent_locals.iter()).any(
-                        |candidate| {
-                            prove_local_copy_assignment(
-                                nodes,
-                                (body, previous, body.id),
-                                destination,
-                                candidate,
-                                witness,
-                            )
-                            .is_some()
-                        },
-                    )
-                })
-            })
-        {
-            let destination = destination.clone();
-            let value = *value;
-            let previous_latest = live.clone();
-            equivalent_locals.retain(|candidate| {
-                candidate.variable_reference != destination.variable_reference
-            });
-            if previous_latest.variable_reference
-                != destination.variable_reference
-                && !equivalent_locals.iter().any(|candidate| {
-                    candidate.variable_reference
-                        == previous_latest.variable_reference
-                })
-            {
-                equivalent_locals.push(previous_latest);
-            }
-            latest_local = Some((destination, value));
-            previous = first.span.end.byte;
-            consumed += 4;
-            next_id = next_id
-                .checked_add(4)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            continue;
-        }
-        if first.kind == "binary-expression"
-            && first.operation.as_deref() == Some("=")
-            && let Some((destination, read)) = source.and_then(|witness| {
-                let nodes = rest.get(consumed..consumed.saturating_add(5))?;
-                declared_locals.iter().find_map(|candidate| {
-                    prove_local_input_reassignment(
-                        nodes,
-                        (body, previous, body.id),
-                        candidate,
-                        witness,
-                        b';',
-                    )
-                    .map(|read| (candidate.clone(), read))
-                })
-            })
-        {
-            if inputs == MAX_ECHO_CALLS {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            let id = ValueId::new(
-                u32::try_from(inputs)
-                    .map_err(|_| FrontendJsonError::Unsupported)?,
-            );
-            instructions.push(LocatedInstruction::new(
-                Instruction::ByteInput {
-                    result: id,
-                    type_id: TypeId::new(0),
-                },
-                typed_span(&read.span),
-            ));
-            // This fresh read makes its verified destination resident even
-            // when it previously held a stale byte. All other C names keep
-            // their old values, which this accumulator backend cannot recall.
-            latest_local = Some((destination, id));
-            equivalent_locals.clear();
-            inputs += 1;
-            previous = first.span.end.byte;
-            consumed += 5;
-            next_id = next_id
-                .checked_add(5)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            requires_latest = true;
-            continue;
-        }
-        if first.kind == "binary-expression"
-            && let Some((width, effects, end)) = prove_discarded_comma_effects(
-                rest.get(consumed..).ok_or(FrontendJsonError::Unsupported)?,
-                body,
-                previous,
-                next_id,
-                body.id,
-                latest_local.as_ref().map(|(local, _value)| local),
-                source,
-            )
-        {
-            if inputs
-                .checked_add(effects.len())
-                .is_none_or(|count| count > MAX_ECHO_CALLS)
-                || outputs
-                    .checked_add(
-                        effects.iter().map(|e| e.outputs.len()).sum::<usize>(),
-                    )
-                    .is_none_or(|count| count > MAX_SOURCE_OUTPUTS)
-            {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            let (selected, read_new_input, retains_local) = emit_comma_effects(
-                &effects,
-                latest_local.as_ref(),
-                &mut inputs,
-                &mut outputs,
-                &mut instructions,
-            )
-            .ok_or(FrontendJsonError::Unsupported)?;
-            // Only a fresh input clobbers the live accumulator-local value.
-            if read_new_input {
-                latest_local = if retains_local {
-                    latest_local.map(|(local, _)| (local, selected))
-                } else {
-                    None
-                };
-                equivalent_locals.clear();
-            }
-            previous = end;
-            consumed = consumed
-                .checked_add(width)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(width)
-                        .map_err(|_error| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            requires_latest = true;
-            continue;
-        }
-        if first.kind == "declaration-statement"
-            && let Some((live, value)) = latest_local.as_ref()
-            && let Some(alias) = source.and_then(|witness| {
-                let nodes = rest.get(consumed..consumed.saturating_add(4))?;
-                std::iter::once(live)
-                    .chain(equivalent_locals.iter())
-                    .find_map(|candidate| {
-                        prove_local_alias(
-                            nodes,
-                            (body, previous, body.id),
-                            candidate,
-                            witness,
-                        )
-                    })
-            })
-        {
-            if declared_locals.len() >= MAX_SOURCE_OUTPUTS
-                || !local_names.insert(alias.name)
-            {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            previous = alias.declaration_end;
-            declared_locals.push(alias.clone());
-            equivalent_locals.push(live.clone());
-            latest_local = Some((alias, *value));
-            consumed = consumed
-                .checked_add(4)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(4)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            continue;
-        }
-        if first.kind == "declaration-statement"
-            && let Some((local, width, effects)) = source.and_then(|witness| {
-                prove_comma_local_declaration(
-                    rest.get(consumed..)?,
-                    body,
-                    previous,
-                    body.id,
-                    witness,
-                )
-            })
-        {
-            let new_reads = effects.len();
-            let new_writes = effects
-                .iter()
-                .map(|effect| effect.outputs.len())
-                .sum::<usize>();
-            if inputs
-                .checked_add(new_reads)
-                .is_none_or(|total| total > MAX_ECHO_CALLS)
-                || outputs
-                    .checked_add(new_writes)
-                    .is_none_or(|total| total > MAX_SOURCE_OUTPUTS)
-                || declared_locals.len() >= MAX_SOURCE_OUTPUTS
-                || !local_names.insert(local.name)
-            {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            let (value, read_new_input, _retains_local) = emit_comma_effects(
-                &effects,
-                None,
-                &mut inputs,
-                &mut outputs,
-                &mut instructions,
-            )
-            .ok_or(FrontendJsonError::Unsupported)?;
-            if !read_new_input {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            previous = local.declaration_end;
-            declared_locals.push(local.clone());
-            latest_local = Some((local, value));
-            equivalent_locals.clear();
-            consumed = consumed
-                .checked_add(width)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(width)
-                        .map_err(|_| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            requires_latest = true;
-            continue;
-        }
-        if first.kind == "declaration-statement"
-            && let Some((local, width, calls)) = source.and_then(|witness| {
-                prove_output_return_declaration(
-                    rest.get(consumed..)?,
-                    body,
-                    previous,
-                    body.id,
-                    witness,
-                )
-            })
-        {
-            if inputs == MAX_ECHO_CALLS
-                || declared_locals.len() >= MAX_SOURCE_OUTPUTS
-                || outputs
-                    .checked_add(calls.len())
-                    .is_none_or(|total| total > MAX_SOURCE_OUTPUTS)
-                || !local_names.insert(local.name)
-            {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            let value = ValueId::new(
-                u32::try_from(inputs)
-                    .map_err(|_| FrontendJsonError::Unsupported)?,
-            );
-            instructions.push(LocatedInstruction::new(
-                Instruction::ByteInput {
-                    result: value,
-                    type_id: TypeId::new(0),
-                },
-                typed_span(&local.input.span),
-            ));
-            for call in calls.iter().rev() {
-                instructions.push(LocatedInstruction::new(
-                    Instruction::ByteOutput { value },
-                    typed_span(&call.span),
-                ));
-            }
-            previous = local.declaration_end;
-            declared_locals.push(local.clone());
-            latest_local = Some((local, value));
-            equivalent_locals.clear();
-            consumed = consumed
-                .checked_add(width)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(
-                    u32::try_from(width)
-                        .map_err(|_| FrontendJsonError::Unsupported)?,
-                )
-                .ok_or(FrontendJsonError::Unsupported)?;
-            inputs += 1;
-            outputs += calls.len();
-            requires_latest = true;
-            continue;
-        }
-        if inputs == MAX_ECHO_CALLS {
-            return Err(FrontendJsonError::Unsupported);
-        }
-        let id = ValueId::new(
-            u32::try_from(inputs)
-                .map_err(|_error| FrontendJsonError::Unsupported)?,
-        );
-        if first.kind == "call-expression"
-            && first.reference.as_deref() == Some("external:getchar")
-            && let Some(read) = rest
-                .get(consumed..consumed.saturating_add(3))
-                .and_then(|nodes| {
-                    prove_input_call(nodes, body, previous, (next_id, body.id))
-                })
-        {
-            instructions.push(LocatedInstruction::new(
-                Instruction::ByteInput {
-                    result: id,
-                    type_id: TypeId::new(0),
-                },
-                typed_span(&read.span),
-            ));
-            // This input overwrites the accumulator, so any preceding
-            // local can no longer be materialized by the guest.
-            latest_local = None;
-            equivalent_locals.clear();
-            previous = read.span.end.byte;
-            consumed = consumed
-                .checked_add(3)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(3)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            inputs = inputs
-                .checked_add(1)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            // Adjacent echo cannot represent an input without output.
-            requires_latest = true;
-            continue;
-        }
-        // A declaration is an input effect, not a declaration/output pair.
-        // Keep its live byte until a genuinely newer input overwrites A;
-        // the next source statement can be any separately proven consumer.
-        if first.kind == "declaration-statement" {
-            let declaration_nodes = rest
-                .get(consumed..consumed.saturating_add(5))
-                .ok_or(FrontendJsonError::Unsupported)?;
-            let local = prove_local_declaration(
-                declaration_nodes,
-                body,
-                previous,
-                body.id,
-            )
-            .ok_or(FrontendJsonError::Unsupported)?;
-            if declared_locals.len() >= MAX_SOURCE_OUTPUTS
-                || !local_names.insert(local.name)
-            {
-                return Err(FrontendJsonError::Unsupported);
-            }
-            instructions.push(LocatedInstruction::new(
-                Instruction::ByteInput {
-                    result: id,
-                    type_id: TypeId::new(0),
-                },
-                typed_span(&local.input.span),
-            ));
-            previous = local.declaration_end;
-            declared_locals.push(local.clone());
-            equivalent_locals.clear();
-            latest_local = Some((local, id));
-            consumed = consumed
-                .checked_add(5)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            next_id = next_id
-                .checked_add(5)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            inputs = inputs
-                .checked_add(1)
-                .ok_or(FrontendJsonError::Unsupported)?;
-            requires_latest = true;
-            continue;
-        }
-        let nodes =
-            rest.get(consumed..).ok_or(FrontendJsonError::Unsupported)?;
-        let (width, input_call, output_calls) = if let Some((read, write)) =
-            nodes
-                .get(..CALL_NODE_COUNT)
-                .and_then(|slice| prove_call(slice, body, previous, body.id))
-        {
-            (CALL_NODE_COUNT, read, vec![write])
-        } else {
-            super::nested_byte_echo::nested_call(nodes, body, previous, next_id)
-                .ok_or(FrontendJsonError::Unsupported)?
-        };
-        // A newer input destroys the previous live accumulator value.
-        latest_local = None;
-        equivalent_locals.clear();
-        if outputs
-            .checked_add(output_calls.len())
-            .is_none_or(|total| total > MAX_SOURCE_OUTPUTS)
-        {
-            return Err(FrontendJsonError::Unsupported);
-        }
-        instructions.push(LocatedInstruction::new(
-            Instruction::ByteInput {
-                result: id,
-                type_id: TypeId::new(0),
-            },
-            typed_span(&input_call.span),
-        ));
-        for call in output_calls.iter().rev() {
-            instructions.push(LocatedInstruction::new(
-                Instruction::ByteOutput { value: id },
-                typed_span(&call.span),
-            ));
-        }
-        requires_latest |= output_calls.len() > 1;
-        previous = output_calls
-            .first()
-            .ok_or(FrontendJsonError::Unsupported)?
-            .span
-            .end
-            .byte;
-        consumed = consumed.saturating_add(width);
-        next_id = next_id
-            .checked_add(
-                u32::try_from(width)
-                    .map_err(|_error| FrontendJsonError::Unsupported)?,
-            )
-            .ok_or(FrontendJsonError::Unsupported)?;
-        inputs = inputs.saturating_add(1);
-        outputs = outputs
-            .checked_add(output_calls.len())
-            .ok_or(FrontendJsonError::Unsupported)?;
+        state.statement(EchoStatement {
+            body,
+            first,
+            rest,
+            source,
+        })?;
     }
-    if previous >= body.span.end.byte {
+    if state.previous >= body.span.end.byte {
         return Err(FrontendJsonError::Unsupported);
     }
+    let EchoState {
+        inputs,
+        outputs,
+        requires_latest,
+        mut instructions,
+        ..
+    } = state;
     let void_function = FrontendReturnVoidFunction::new_fallthrough(
         FrontendFallthroughVoidFunctionSpec {
             body_span: span(&body.span),
@@ -9758,21 +10550,22 @@ pub(super) fn canonical_source_byte_echo(
                 let Instruction::ByteInput { result, type_id } =
                     entry.instruction()
                 else {
-                    unreachable!("discarded read mode preflighted")
+                    return Err(FrontendJsonError::InvalidTypedIr);
                 };
-                LocatedInstruction::new(
+                Ok(LocatedInstruction::new(
                     Instruction::Getchar {
                         result: *result,
                         type_id: *type_id,
                     },
                     entry.span(),
-                )
+                ))
             })
-            .collect();
+            .collect::<Result<Vec<_>, _>>()?;
     }
     let mut types = base.types().to_vec();
     if discarded_getchar {
-        types[0] = TypeEntry::new(TypeId::new(0), TypeDef::I32);
+        *types.first_mut().ok_or(FrontendJsonError::InvalidTypedIr)? =
+            TypeEntry::new(TypeId::new(0), TypeDef::I32);
     }
     let compiled = Function::new(FunctionSpec {
         blocks: vec![BasicBlock::new(BasicBlockSpec {

@@ -575,7 +575,7 @@ pub(super) fn emit_verified_local_bytes(
         && outputs
             .iter()
             .skip(1)
-            .any(|item| item.call.span != outputs[0].call.span);
+            .any(|item| item.call.span != first.call.span);
     let share_ssa = repeated && !distinct_equal_effects;
     let mode = if share_ssa {
         if outputs.len() > 33 {

@@ -29,12 +29,13 @@ use super::signed_input_literal::{
     emit_signed_input_literal, node_is, source_slice,
 };
 use super::source_mutable_input_literal::local_name;
+use super::source_provenance::source_positions_match;
 use super::{Artifact, CanonicalGuestProjection, FrontendJsonError, Node};
 
 // Structural statements carry no expression, declaration, or storage
 // metadata. Source byte equality is not enough when the normalized Clang
 // artifact is supplied through an untrusted serialized boundary.
-fn plain_statement(node: &Node) -> bool {
+const fn plain_statement(node: &Node) -> bool {
     node.name.is_none()
         && node.type_name.is_none()
         && node.reference.is_none()
@@ -51,7 +52,7 @@ fn plain_statement(node: &Node) -> bool {
 fn decimal_byte(node: &Node, source: &[u8]) -> Option<u8> {
     let digits = source_slice(source, node)?;
     if digits.is_empty()
-        || (digits.len() > 1 && digits[0] == b'0')
+        || (digits.len() > 1 && digits.first() == Some(&b'0'))
         || !digits.iter().all(u8::is_ascii_digit)
     {
         return None;
@@ -63,15 +64,15 @@ fn decimal_byte(node: &Node, source: &[u8]) -> Option<u8> {
     .then_some(byte)
 }
 
-fn output_arm(
-    source: &[u8],
-    nodes: [&Node; 5],
+fn output_call_matches(
+    nodes: [&Node; 4],
     body_id: u32,
     write_id: u32,
-) -> Option<u8> {
-    let [body, write, decay, callee, literal] = nodes;
-    let byte = decimal_byte(literal, source)?;
-    let decimal = byte.to_string();
+) -> Option<()> {
+    let [write, decay, callee, literal] = nodes;
+    let decay_id = write_id.checked_add(1)?;
+    let callee_id = write_id.checked_add(2)?;
+    let literal_id = write_id.checked_add(3)?;
     (node_is(
         write,
         write_id,
@@ -82,7 +83,7 @@ fn output_arm(
         None,
     ) && node_is(
         decay,
-        write_id + 1,
+        decay_id,
         write_id,
         "cast-expression",
         Some("ptr(fn(i32)->i32)"),
@@ -90,48 +91,55 @@ fn output_arm(
         Some("function-to-pointer"),
     ) && node_is(
         callee,
-        write_id + 2,
-        write_id + 1,
+        callee_id,
+        decay_id,
         "declaration-reference-expression",
         Some("fn(i32)->i32"),
         Some("external:putchar"),
         None,
     ) && node_is(
         literal,
-        write_id + 3,
+        literal_id,
         write_id,
         "integer-literal",
         Some("i32"),
         None,
         None,
     ))
+    .then_some(())
+}
+
+fn output_arm(
+    source: &[u8],
+    nodes: [&Node; 5],
+    body_id: u32,
+    write_id: u32,
+) -> Option<u8> {
+    let [body, write, decay, callee, literal] = nodes;
+    output_call_matches([write, decay, callee, literal], body_id, write_id)?;
+    let byte = decimal_byte(literal, source)?;
+    let decimal = byte.to_string();
+    (body.id == body_id
+        && body.parent == 8
+        && body.kind == "compound-statement"
+        && plain_statement(body)
+        && body.span.begin.byte < write.span.begin.byte
+        && write.span.end.byte < body.span.end.byte
+        && write.span.begin == decay.span.begin
+        && decay.span == callee.span
+        && source_slice(source, decay) == Some(b"putchar")
+        && source_slice(source, literal) == Some(decimal.as_bytes())
+        && source_slice(source, write)
+            == Some(format!("putchar({decimal})").as_bytes())
+        && source_slice(source, body)
+            == Some(
+                format!("{{\n        putchar({decimal});\n    }}").as_bytes(),
+            ))
     .then_some(byte)
-    .filter(|_| {
-        body.id == body_id
-            && body.parent == 8
-            && body.kind == "compound-statement"
-            && plain_statement(body)
-            && body.name.is_none()
-            && body.type_name.is_none()
-            && body.reference.is_none()
-            && body.operation.is_none()
-            && body.definition.is_none()
-            && body.literal.is_none()
-            && body.constant_integer.is_none()
-            && body.span.begin.byte < write.span.begin.byte
-            && write.span.end.byte < body.span.end.byte
-            && write.span.begin == decay.span.begin
-            && decay.span == callee.span
-            && source_slice(source, decay) == Some(b"putchar")
-            && source_slice(source, literal) == Some(decimal.as_bytes())
-            && source_slice(source, write)
-                == Some(format!("putchar({decimal})").as_bytes())
-            && source_slice(source, body)
-                == Some(
-                    format!("{{\n        putchar({decimal});\n    }}")
-                        .as_bytes(),
-                )
-    })
+}
+
+const fn strictly_precedes(first: &Node, second: &Node) -> bool {
+    first.span.end.byte < second.span.begin.byte
 }
 
 /// Recognize a complete source and normalized C23 AST with a live signed
@@ -148,6 +156,10 @@ fn output_arm(
 #[expect(
     clippy::too_many_lines,
     reason = "closed full-source and AST admission"
+)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "private projection; public visibility violates unreachable_pub"
 )]
 pub(super) fn canonical_signed_guarded_output(
     bytes: &[u8],
@@ -200,6 +212,8 @@ pub(super) fn canonical_signed_guarded_output(
     else {
         return Err(FrontendJsonError::Unsupported);
     };
+    source_positions_match(source, &input.nodes)
+        .ok_or(FrontendJsonError::Unsupported)?;
     let name = local_name(current, "i32", "int ")
         .ok_or(FrontendJsonError::Unsupported)?;
     let symbol = current.reference.as_deref();
@@ -413,9 +427,9 @@ pub(super) fn canonical_signed_guarded_output(
             == Some(
                 format!("({name} {operator} {name}) {comparison} 0").as_bytes(),
             )
-        && declaration.span.end.byte < guard.span.begin.byte
+        && strictly_precedes(declaration, guard)
         && guard.span.begin.byte < true_body.span.begin.byte
-        && true_body.span.end.byte < false_body.span.begin.byte
+        && strictly_precedes(true_body, false_body)
         && false_body.span.end == guard.span.end;
     if !good {
         return Err(FrontendJsonError::Unsupported);

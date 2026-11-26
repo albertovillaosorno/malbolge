@@ -117,6 +117,24 @@ parts:
     language: rust
     responsibility: >-
       Preserve signed EOF branches and two actual input effects.
+  - id: part-0013
+    path: composition/literal_output_recipe.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Admit ordered source-authenticated bytes against closed legacy recipes.
+  - id: part-0014
+    path: composition/source_expression_precedence.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Validate C23 precedence and associativity in source-bound AST nodes.
+  - id: part-0015
+    path: composition/source_provenance.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Authenticate source tokens, coordinates and translation-unit coverage.
 projects: []
 tests: []
 graph:

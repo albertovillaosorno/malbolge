@@ -32,9 +32,15 @@
 
 //! Re-admit pinned Clang local initialization and ordered assignment ASTs.
 
+#[path = "../../../../tests/compiler/frontend-json-adapter/fixture.rs"]
+/// Checked normalized fixtures for this integration-test executable.
+pub mod normalized_fixture;
+
 use malbolge as _;
-use malbolge_c_frontend_json_adapter::{
-    FrontendGuestMode, FrontendJsonError, canonical_guest_typed_ir, typed,
+use malbolge_c_frontend_json_adapter::FrontendGuestMode;
+use normalized_fixture::{
+    Lines, check_single, nodes_mut, parse, project, refuse, serialize,
+    set_field,
 };
 use serde as _;
 use serde_json::{Value, json};
@@ -48,138 +54,103 @@ const REASSIGNED: &[u8] = include_bytes!(
 const ARITHMETIC: &[u8] = include_bytes!(
     "../../../../tests/compiler/c-frontend/golden/local_arithmetic_output.json"
 );
+const MULTI_LOCAL: &[u8] = include_bytes!(
+    "../../../../tests/compiler/c-frontend/golden/local_multi_output.json"
+);
+const CONDITIONAL: &[u8] = include_bytes!(
+    "../../../../tests/compiler/c-frontend/golden/local_conditional_output.json"
+);
+const CONDITIONAL_ELSE: &[u8] = include_bytes!(concat!(
+    "../../../../tests/compiler/c-frontend/golden/",
+    "local_conditional_else_output.json"
+));
+const EXPRESSION_OUTPUT: &[u8] = include_bytes!(
+    "../../../../tests/compiler/c-frontend/golden/local_expression_output.json"
+);
+const MASKED_SUM: &[u8] = include_bytes!(
+    "../../../../tests/compiler/c-frontend/golden/local_masked_sum_output.json"
+);
 
-#[expect(clippy::expect_used, reason = "fixed Clang JSON fixture")]
-fn source() -> Value {
-    serde_json::from_slice(PINNED).expect("pinned frontend JSON")
-}
-
-#[expect(clippy::expect_used, reason = "test-only JSON serialization")]
-fn serialize(value: &Value) -> Vec<u8> {
-    serde_json::to_vec(value).expect("synthetic Clang JSON")
-}
-
-#[test]
-#[expect(clippy::panic_in_result_fn, reason = "exact source SSA test")]
-fn automatic_local_is_source_bound_and_typed() -> Result<(), String> {
-    let (wire, mode) = canonical_guest_typed_ir(PINNED)
-        .map_err(|error| format!("local lowering: {error:?}"))?;
-    assert_eq!(mode, FrontendGuestMode::SeededByteLiteral);
-    let module = typed::canonical_module(&wire)
-        .map_err(|error| format!("typed admission: {error:?}"))?;
-    assert_eq!(module.source_id(), "tests/local-initialized-output-v1");
-    assert_eq!(module.functions().len(), 1);
-    let instructions = module.functions()[0].blocks()[0].instructions();
-    let [initialized, output] = instructions else {
-        return Err(String::from("expected local definition and byte output"));
-    };
-    assert!(matches!(
-        initialized.instruction(),
-        typed::Instruction::ConstantInteger {
-            constant,
-            result,
-            type_id,
-        } if constant.bit_width() == 8
-            && constant.little_endian() == [65]
-            && result.value() == 0
-            && type_id.value() == 0
-    ));
-    assert!(matches!(
-        output.instruction(),
-        typed::Instruction::ByteOutput { value } if value.value() == 0
-    ));
-    assert_eq!(initialized.span().begin().line(), 35);
-    assert_eq!(output.span().begin().line(), 36);
-    assert!(matches!(
-        module.functions()[0].blocks()[0].terminator(),
-        typed::Terminator::Return { value: None }
-    ));
-    assert_eq!(typed::canonical_bytes(&module), Ok(wire));
+fn refuse_mutations(
+    original: &Value,
+    mutations: impl IntoIterator<Item = (usize, &'static str, Value)>,
+) -> Result<(), String> {
+    for (index, key, replacement) in mutations {
+        let mut changed = original.clone();
+        set_field(&mut changed, index, key, replacement)?;
+        refuse(&changed)
+            .map_err(|error| format!("node {index} field {key}: {error}"))?;
+    }
     Ok(())
 }
 
+fn check_local(
+    json: &[u8],
+    (mode, source_id): (FrontendGuestMode, &str),
+    byte: u8,
+    lines: Lines,
+) -> Result<(), String> {
+    let module = project(json, (mode, source_id))?;
+    check_single(&module, byte, lines)
+}
+
+fn set_literal(
+    value: &mut Value,
+    index: usize,
+    spelling: &str,
+) -> Result<(), String> {
+    set_field(value, index, "constant_integer", json!(spelling))?;
+    set_field(value, index, "literal", json!(spelling))
+}
+
 #[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "source-bound assignment proof"
-)]
+fn automatic_local_is_typed() -> Result<(), String> {
+    check_local(
+        PINNED,
+        (
+            FrontendGuestMode::SeededByteLiteral,
+            "tests/local-initialized-output-v1",
+        ),
+        65,
+        (Some(35), Some(36)),
+    )
+}
+
+#[test]
 fn ordered_dead_stores_leave_the_last_clang_definition() -> Result<(), String> {
-    let (wire, mode) = canonical_guest_typed_ir(REASSIGNED)
-        .map_err(|error| format!("assignment lowering: {error:?}"))?;
-    assert_eq!(mode, FrontendGuestMode::SeededByteLiteral);
-    let module = typed::canonical_module(&wire)
-        .map_err(|error| format!("typed admission: {error:?}"))?;
-    assert_eq!(module.source_id(), "tests/local-reassigned-output-v1");
-    let [constant, output] = module.functions()[0].blocks()[0].instructions()
-    else {
-        return Err(String::from("expected live SSA value and guest output"));
-    };
-    assert!(matches!(
-        constant.instruction(),
-        typed::Instruction::ConstantInteger {
-            constant,
-            result,
-            type_id,
-        } if constant.bit_width() == 8
-            && constant.little_endian() == [65]
-            && result.value() == 0
-            && type_id.value() == 0
-    ));
-    assert!(matches!(
-        output.instruction(),
-        typed::Instruction::ByteOutput { value } if value.value() == 0
-    ));
-    assert_eq!(constant.span().begin().line(), 37);
-    assert_eq!(output.span().begin().line(), 38);
-    assert_eq!(typed::canonical_bytes(&module), Ok(wire));
-    Ok(())
+    check_local(
+        REASSIGNED,
+        (
+            FrontendGuestMode::SeededByteLiteral,
+            "tests/local-reassigned-output-v1",
+        ),
+        65,
+        (Some(37), Some(38)),
+    )
 }
 
 #[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "source-bound arithmetic proof"
-)]
 fn prior_local_value_drives_checked_arithmetic() -> Result<(), String> {
-    let (wire, mode) = canonical_guest_typed_ir(ARITHMETIC)
-        .map_err(|error| format!("arithmetic lowering: {error:?}"))?;
-    assert_eq!(mode, FrontendGuestMode::SeededByteLiteral);
-    let module = typed::canonical_module(&wire)
-        .map_err(|error| format!("typed admission: {error:?}"))?;
-    assert_eq!(module.source_id(), "tests/local-arithmetic-output-v1");
-    let [constant, output] = module.functions()[0].blocks()[0].instructions()
-    else {
-        return Err(String::from(
-            "expected source-derived SSA byte and output",
-        ));
-    };
-    assert!(matches!(
-        constant.instruction(),
-        typed::Instruction::ConstantInteger { constant, .. }
-            if constant.bit_width() == 8 && constant.little_endian() == [65]
-    ));
-    assert!(matches!(
-        output.instruction(),
-        typed::Instruction::ByteOutput { value } if value.value() == 0
-    ));
-    assert_eq!(constant.span().begin().line(), 38);
-    assert_eq!(output.span().begin().line(), 39);
-    assert_eq!(typed::canonical_bytes(&module), Ok(wire));
-    Ok(())
+    check_local(
+        ARITHMETIC,
+        (
+            FrontendGuestMode::SeededByteLiteral,
+            "tests/local-arithmetic-output-v1",
+        ),
+        65,
+        (Some(38), Some(39)),
+    )
 }
 
 #[test]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "pinned arithmetic AST indices"
-)]
-fn arithmetic_mutations_reject_foreign_reads_and_unsupported_effects() {
-    let original: Value = serde_json::from_slice(ARITHMETIC).unwrap();
-    for (index, key, value) in [
+fn arithmetic_mutations_reject_foreign_reads_and_unsupported_effects()
+-> Result<(), String> {
+    let original = parse(ARITHMETIC)?;
+    refuse_mutations(&original, [
         (7, "operation", json!("*")),
         (7, "type", json!("i32")),
         (8, "operation", json!("integral-cast")),
-        (8, "parent", json!(6)),
+        (8, "parent", json!(6u32)),
         (9, "reference", json!("other@1175")),
         (9, "type", json!("i32")),
         (10, "constant_integer", json!("256")),
@@ -189,56 +160,37 @@ fn arithmetic_mutations_reject_foreign_reads_and_unsupported_effects() {
         (19, "operation", json!("*")),
         (21, "reference", json!("other@1175")),
         (22, "constant_integer", json!("-6")),
-    ] {
-        let mut changed = original.clone();
-        changed["nodes"][index][key] = value;
-        assert_eq!(
-            canonical_guest_typed_ir(&serialize(&changed)),
-            Err(FrontendJsonError::Unsupported),
-            "arithmetic node {index} / {key} must not be silently ignored"
-        );
-    }
-    // The admitted machine-byte domain excludes C arithmetic that grows
-    // beyond 255 or would wrap an unsigned subtraction.
+    ])?;
+    // The admitted byte domain excludes C arithmetic above 255 or wrapping
+    // unsigned subtraction.
     let mut overflow = original.clone();
-    overflow["nodes"][4]["constant_integer"] = json!("250");
-    overflow["nodes"][4]["literal"] = json!("250");
-    assert_eq!(
-        canonical_guest_typed_ir(&serialize(&overflow)),
-        Err(FrontendJsonError::Unsupported)
-    );
+    set_literal(&mut overflow, 4, "250")?;
+    refuse(&overflow)?;
     let mut underflow = original.clone();
-    underflow["nodes"][22]["constant_integer"] = json!("72");
-    underflow["nodes"][22]["literal"] = json!("72");
-    assert_eq!(
-        canonical_guest_typed_ir(&serialize(&underflow)),
-        Err(FrontendJsonError::Unsupported)
-    );
-    // A valid arithmetic operand changes the computed SSA value.
+    set_literal(&mut underflow, 22, "72")?;
+    refuse(&underflow)?;
+    // A valid operand changes the computed SSA value.
     let mut changed = original;
-    changed["nodes"][10]["constant_integer"] = json!("9");
-    changed["nodes"][10]["literal"] = json!("9");
-    let (wire, _) = canonical_guest_typed_ir(&serialize(&changed)).unwrap();
-    let module = typed::canonical_module(&wire).unwrap();
-    assert!(matches!(
-        module.functions()[0].blocks()[0].instructions()[0].instruction(),
-        typed::Instruction::ConstantInteger { constant, .. }
-            if constant.little_endian() == [64]
-    ));
+    set_literal(&mut changed, 10, "9")?;
+    check_local(
+        &serialize(&changed)?,
+        (
+            FrontendGuestMode::SeededByteLiteral,
+            "tests/local-arithmetic-output-v1",
+        ),
+        64,
+        (None, None),
+    )
 }
 
 #[test]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "exact source-backed node identities"
-)]
-fn reassignment_mutations_are_not_discarded_or_forged() {
-    let original: Value = serde_json::from_slice(REASSIGNED).unwrap();
-    for (index, key, value) in [
+fn reassignment_mutations_are_not_discarded_or_forged() -> Result<(), String> {
+    let original = parse(REASSIGNED)?;
+    refuse_mutations(&original, [
         (5, "operation", json!("+=")),
         (5, "type", json!("i32")),
         (5, "reference", json!("value@1184")),
-        (5, "parent", json!(4)),
+        (5, "parent", json!(4u32)),
         (6, "reference", json!("other@1152")),
         (6, "type", json!("i32")),
         (7, "constant_integer", json!("256")),
@@ -248,66 +200,51 @@ fn reassignment_mutations_are_not_discarded_or_forged() {
         (10, "constant_integer", json!("-1")),
         (10, "name", json!("unexpected")),
         (16, "reference", json!("wrong@1152")),
-    ] {
-        let mut changed = original.clone();
-        changed["nodes"][index][key] = value;
-        assert_eq!(
-            canonical_guest_typed_ir(&serialize(&changed)),
-            Err(FrontendJsonError::Unsupported),
-            "assignment node {index} / {key} silently lost its effect"
-        );
-    }
+    ])?;
     let mut extra = original.clone();
-    extra["nodes"].as_array_mut().unwrap().push(json!({
-        "id":18,"parent":2,"kind":"if-statement",
-        "span":original["nodes"][11]["span"]
-    }));
-    assert_eq!(
-        canonical_guest_typed_ir(&serialize(&extra)),
-        Err(FrontendJsonError::Unsupported)
+    let nodes = nodes_mut(&mut extra)?;
+    let span = nodes
+        .get(11)
+        .and_then(|node| node.get("span"))
+        .ok_or("missing assignment span")?
+        .clone();
+    nodes.push(
+        json!({"id":18u32,"parent":2u32,"kind":"if-statement","span":span}),
     );
+    refuse(&extra)?;
     // Replacing the final write changes the live value, not the initializer.
     let mut changed = original;
-    changed["nodes"][10]["constant_integer"] = json!("0");
-    changed["nodes"][10]["literal"] = json!("0");
-    let (wire, mode) = canonical_guest_typed_ir(&serialize(&changed)).unwrap();
-    assert_eq!(mode, FrontendGuestMode::InitialZeroOutput);
-    let module = typed::canonical_module(&wire).unwrap();
-    assert!(matches!(
-        module.functions()[0].blocks()[0].instructions()[0].instruction(),
-        typed::Instruction::ConstantInteger { constant, .. }
-            if constant.little_endian() == [0]
-    ));
+    set_literal(&mut changed, 10, "0")?;
+    check_local(
+        &serialize(&changed)?,
+        (
+            FrontendGuestMode::InitialZeroOutput,
+            "tests/local-reassigned-output-v1",
+        ),
+        0,
+        (None, None),
+    )
 }
 
 #[test]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "fixed closed Clang nodes"
-)]
-fn zero_initializer_remains_a_guest_zero_output() {
-    let mut input = source();
-    input["nodes"][4]["constant_integer"] = json!("0");
-    input["nodes"][4]["literal"] = json!("0");
-    let (wire, mode) = canonical_guest_typed_ir(&serialize(&input)).unwrap();
-    assert_eq!(mode, FrontendGuestMode::InitialZeroOutput);
-    let module = typed::canonical_module(&wire).unwrap();
-    assert!(matches!(
-        module.functions()[0].blocks()[0].instructions()[0].instruction(),
-        typed::Instruction::ConstantInteger { constant, .. }
-            if constant.little_endian() == [0]
-    ));
+fn zero_initializer_remains_a_guest_zero_output() -> Result<(), String> {
+    let mut input = parse(PINNED)?;
+    set_literal(&mut input, 4, "0")?;
+    check_local(
+        &serialize(&input)?,
+        (
+            FrontendGuestMode::InitialZeroOutput,
+            "tests/local-initialized-output-v1",
+        ),
+        0,
+        (None, None),
+    )
 }
 
 #[test]
-#[expect(
-    clippy::indexing_slicing,
-    clippy::too_many_lines,
-    reason = "source-backed unsupported C and metadata mutation matrix"
-)]
-fn changed_local_or_undeclared_effects_fail_closed() {
-    let original = source();
-    for (index, key, value) in [
+fn changed_local_or_undeclared_effects_fail_closed() -> Result<(), String> {
+    let original = parse(PINNED)?;
+    refuse_mutations(&original, [
         (3, "storage_duration", json!("static")),
         (3, "storage_duration", json!("thread")),
         (3, "type", json!("i32")),
@@ -325,67 +262,45 @@ fn changed_local_or_undeclared_effects_fail_closed() {
         (10, "reference", json!("other@1152")),
         (10, "reference", json!("value@999")),
         (10, "type", json!("i32")),
-    ] {
-        let mut altered = original.clone();
-        altered["nodes"][index][key] = value;
-        assert_eq!(
-            canonical_guest_typed_ir(&serialize(&altered)),
-            Err(FrontendJsonError::Unsupported),
-            "changed node {index} / {key} was silently lowered",
-        );
-    }
+    ])?;
     for kind in ["binary-expression", "for-statement", "if-statement"] {
         let mut changed = original.clone();
-        changed["nodes"][2]["kind"] = json!(kind);
-        assert_eq!(
-            canonical_guest_typed_ir(&serialize(&changed)),
-            Err(FrontendJsonError::Unsupported),
-            "unexpectedly admitted {kind}",
-        );
+        set_field(&mut changed, 2, "kind", json!(kind))?;
+        refuse(&changed)?;
     }
-    let mut extra = original.clone();
-    extra["nodes"].as_array_mut().unwrap().push(json!({
-        "id":12,"parent":2,"kind":"binary-expression",
-        "span":original["nodes"][5]["span"],
-        "operation":"="
-    }));
-    assert_eq!(
-        canonical_guest_typed_ir(&serialize(&extra)),
-        Err(FrontendJsonError::Unsupported)
-    );
-}
-
-const MULTI_LOCAL: &[u8] = include_bytes!(
-    "../../../../tests/compiler/c-frontend/golden/local_multi_output.json"
-);
-
-#[test]
-fn multiple_local_definitions_drive_guest_byte() {
-    let (wire, mode) = canonical_guest_typed_ir(MULTI_LOCAL).unwrap();
-    assert_eq!(mode, FrontendGuestMode::SeededByteLiteral);
-    let module = typed::canonical_module(&wire).unwrap();
-    assert_eq!(module.source_id(), "tests/local-multi-output-v1");
-    let [constant, output] = module.functions()[0].blocks()[0].instructions()
-    else {
-        panic!("expected one folded byte and guest output");
-    };
-    assert!(matches!(
-        constant.instruction(),
-        typed::Instruction::ConstantInteger { constant, .. }
-            if constant.bit_width() == 8 && constant.little_endian() == [65]
-    ));
-    assert!(matches!(
-        output.instruction(),
-        typed::Instruction::ByteOutput { value } if value.value() == 0
-    ));
-    assert_eq!(constant.span().begin().line(), 39);
-    assert_eq!(typed::canonical_bytes(&module), Ok(wire));
+    let mut extra = original;
+    let nodes = nodes_mut(&mut extra)?;
+    let span = nodes
+        .get(5)
+        .and_then(|node| node.get("span"))
+        .ok_or("missing declaration span")?
+        .clone();
+    let additional = json!({
+        "id": 12u32, "parent": 2u32, "kind": "binary-expression",
+        "span": span, "operation": "="
+    });
+    nodes.push(additional);
+    refuse(&extra)
 }
 
 #[test]
-fn multi_local_foreign_symbols_and_extra_effects_fail_closed() {
-    let original: Value = serde_json::from_slice(MULTI_LOCAL).unwrap();
-    for (index, key, value) in [
+fn multiple_local_definitions_drive_guest_byte() -> Result<(), String> {
+    check_local(
+        MULTI_LOCAL,
+        (
+            FrontendGuestMode::SeededByteLiteral,
+            "tests/local-multi-output-v1",
+        ),
+        65,
+        (Some(39), None),
+    )
+}
+
+#[test]
+fn multi_local_foreign_symbols_and_extra_effects_fail_closed()
+-> Result<(), String> {
+    let mut original = parse(MULTI_LOCAL)?;
+    refuse_mutations(&original, [
         (12, "reference", json!("b@999")),
         (14, "reference", json!("a@999")),
         (13, "operation", json!("integral-cast")),
@@ -393,68 +308,37 @@ fn multi_local_foreign_symbols_and_extra_effects_fail_closed() {
         (9, "storage_duration", json!("static")),
         (22, "reference", json!("a@999")),
         (27, "reference", json!("external:puts")),
-    ] {
-        let mut changed = original.clone();
-        changed["nodes"][index][key] = value;
-        assert_eq!(
-            canonical_guest_typed_ir(&serialize(&changed)),
-            Err(FrontendJsonError::Unsupported),
-            "admitted mutation of node {index} field {key}",
-        );
-    }
-    let mut changed = original;
-    changed["nodes"][15]["kind"] = json!("if-statement");
-    assert_eq!(
-        canonical_guest_typed_ir(&serialize(&changed)),
-        Err(FrontendJsonError::Unsupported),
-    );
+    ])?;
+    set_field(&mut original, 15, "kind", json!("if-statement"))?;
+    refuse(&original)
 }
 
-const CONDITIONAL: &[u8] = include_bytes!(
-    "../../../../tests/compiler/c-frontend/golden/local_conditional_output.json"
-);
-const CONDITIONAL_ELSE: &[u8] = include_bytes!(concat!(
-    "../../../../tests/compiler/c-frontend/golden/",
-    "local_conditional_else_output.json"
-));
-
 #[test]
-fn exact_conditional_branches_select_source_bound_ssa_values() {
+fn exact_conditional_branches_select_normalized_ssa_values()
+-> Result<(), String> {
     for (source, id, definition_line) in [
-        (CONDITIONAL, "tests/local-conditional-output-v1", 39),
+        (CONDITIONAL, "tests/local-conditional-output-v1", 39u32),
         (
             CONDITIONAL_ELSE,
             "tests/local-conditional-else-output-v1",
             41,
         ),
     ] {
-        let (wire, mode) = canonical_guest_typed_ir(source).unwrap();
-        assert_eq!(mode, FrontendGuestMode::SeededByteLiteral);
-        let module = typed::canonical_module(&wire).unwrap();
-        assert_eq!(module.source_id(), id);
-        let [constant, output] =
-            module.functions()[0].blocks()[0].instructions()
-        else {
-            panic!("expected one selected byte and its output");
-        };
-        assert!(matches!(
-            constant.instruction(),
-            typed::Instruction::ConstantInteger { constant, .. }
-                if constant.bit_width() == 8 && constant.little_endian() == [65]
-        ));
-        assert!(matches!(
-            output.instruction(),
-            typed::Instruction::ByteOutput { value } if value.value() == 0
-        ));
-        assert_eq!(constant.span().begin().line(), definition_line);
-        assert_eq!(typed::canonical_bytes(&module), Ok(wire));
+        check_local(
+            source,
+            (FrontendGuestMode::SeededByteLiteral, id),
+            65,
+            (Some(definition_line), None),
+        )?;
     }
+    Ok(())
 }
 
 #[test]
-fn conditional_foreign_reads_metadata_and_unproven_branches_reject() {
-    let original: Value = serde_json::from_slice(CONDITIONAL).unwrap();
-    for (index, key, value) in [
+fn conditional_foreign_reads_metadata_and_unproven_branches_reject()
+-> Result<(), String> {
+    let mut original = parse(CONDITIONAL)?;
+    refuse_mutations(&original, [
         (15, "kind", json!("for-statement")),
         (16, "operation", json!("&&")),
         (17, "type", json!("i32")),
@@ -462,61 +346,39 @@ fn conditional_foreign_reads_metadata_and_unproven_branches_reject() {
         (20, "reference", json!("a@999")),
         (22, "type", json!("i32")),
         (23, "reference", json!("result@1194")),
-        (24, "parent", json!(2)),
+        (24, "parent", json!(2u32)),
         (26, "operation", json!("&&")),
         (30, "kind", json!("call-expression")),
         (33, "operation", json!("&&")),
         (36, "reference", json!("result@999")),
-    ] {
-        let mut altered = original.clone();
-        altered["nodes"][index][key] = value;
-        assert_eq!(
-            canonical_guest_typed_ir(&serialize(&altered)),
-            Err(FrontendJsonError::Unsupported),
-            "admitted condition mutation at node {index} / {key}",
-        );
+    ])?;
+    let nodes = nodes_mut(&mut original)?;
+    if nodes.get(30).is_none() {
+        return Err("missing conditional branch node".to_owned());
     }
-    let mut changed = original;
-    let _removed = changed["nodes"].as_array_mut().unwrap().remove(30);
-    assert_eq!(
-        canonical_guest_typed_ir(&serialize(&changed)),
-        Err(FrontendJsonError::Unsupported)
-    );
-}
-
-const EXPRESSION_OUTPUT: &[u8] = include_bytes!(
-    "../../../../tests/compiler/c-frontend/golden/local_expression_output.json"
-);
-
-#[test]
-fn conditional_expression_argument_preserves_live_source_and_byte() {
-    let (wire, mode) = canonical_guest_typed_ir(EXPRESSION_OUTPUT).unwrap();
-    assert_eq!(mode, FrontendGuestMode::SeededByteLiteral);
-    let module = typed::canonical_module(&wire).unwrap();
-    assert_eq!(module.source_id(), "tests/local-expression-output-v1");
-    let [constant, output] = module.functions()[0].blocks()[0].instructions()
-    else {
-        panic!("expected one expression result and guest output");
-    };
-    assert!(matches!(
-        constant.instruction(),
-        typed::Instruction::ConstantInteger { constant, .. }
-            if constant.bit_width() == 8 && constant.little_endian() == [65]
-    ));
-    assert_eq!(constant.span().begin().line(), 43);
-    assert!(matches!(
-        output.instruction(),
-        typed::Instruction::ByteOutput { value } if value.value() == 0
-    ));
-    assert_eq!(typed::canonical_bytes(&module), Ok(wire));
+    let _removed = nodes.remove(30);
+    refuse(&original)
 }
 
 #[test]
-fn expression_argument_mutations_fail_closed() {
-    let original: Value = serde_json::from_slice(EXPRESSION_OUTPUT).unwrap();
-    for (index, key, value) in [
+fn conditional_expression_argument_preserves_byte() -> Result<(), String> {
+    check_local(
+        EXPRESSION_OUTPUT,
+        (
+            FrontendGuestMode::SeededByteLiteral,
+            "tests/local-expression-output-v1",
+        ),
+        65,
+        (Some(43), None),
+    )
+}
+
+#[test]
+fn expression_argument_mutations_fail_closed() -> Result<(), String> {
+    let mut original = parse(EXPRESSION_OUTPUT)?;
+    refuse_mutations(&original, [
         (40, "operation", json!("lvalue-to-rvalue")),
-        (41, "parent", json!(38)),
+        (41, "parent", json!(38u32)),
         (41, "type", json!("i32")),
         (42, "operation", json!("+=")),
         (42, "type", json!("i32")),
@@ -524,74 +386,43 @@ fn expression_argument_mutations_fail_closed() {
         (44, "reference", json!("other@1208")),
         (45, "constant_integer", json!("256")),
         (45, "literal", json!("77")),
-    ] {
-        let mut changed = original.clone();
-        changed["nodes"][index][key] = value;
-        assert_eq!(
-            canonical_guest_typed_ir(&serialize(&changed)),
-            Err(FrontendJsonError::Unsupported),
-            "expression argument node {index} / {key} was unchecked"
-        );
-    }
-    let mut extra = original;
-    let call_span = extra["nodes"][37]["span"].clone();
-    extra["nodes"].as_array_mut().unwrap().push(json!({
-        "id":47,"parent":2,"kind":"call-expression",
-        "span":call_span,
-        "reference":"external:putchar","type":"i32"
-    }));
-    assert_eq!(
-        canonical_guest_typed_ir(&serialize(&extra)),
-        Err(FrontendJsonError::Unsupported)
+    ])?;
+    let nodes = nodes_mut(&mut original)?;
+    let span = nodes
+        .get(37)
+        .and_then(|node| node.get("span"))
+        .ok_or("missing expression call span")?
+        .clone();
+    nodes.push(
+        json!({"id":47u32,"parent":2u32,"kind":"call-expression","span":span,
+        "reference":"external:putchar","type":"i32"}),
     );
-}
-
-const MASKED_SUM: &[u8] = include_bytes!(
-    "../../../../tests/compiler/c-frontend/golden/local_masked_sum_output.json"
-);
-
-#[test]
-fn masked_wide_unsigned_sum_preserves_source_and_guest_byte() {
-    let (wire, mode) = canonical_guest_typed_ir(MASKED_SUM).unwrap();
-    assert_eq!(mode, FrontendGuestMode::SeededByteLiteral);
-    let module = typed::canonical_module(&wire).unwrap();
-    assert_eq!(module.source_id(), "tests/local-masked-sum-output-v1");
-    let [constant, output] = module.functions()[0].blocks()[0].instructions()
-    else {
-        panic!("expected masked sum result and guest output");
-    };
-    assert!(matches!(
-        constant.instruction(),
-        typed::Instruction::ConstantInteger { constant, .. }
-            if constant.bit_width() == 8 && constant.little_endian() == [65]
-    ));
-    assert_eq!(constant.span().begin().line(), 41);
-    assert!(matches!(
-        output.instruction(),
-        typed::Instruction::ByteOutput { value } if value.value() == 0
-    ));
-    assert_eq!(typed::canonical_bytes(&module), Ok(wire));
+    refuse(&original)
 }
 
 #[test]
-fn masked_sum_operator_and_parenthesis_mutations_reject() {
-    let original: Value = serde_json::from_slice(MASKED_SUM).unwrap();
-    for (index, key, value) in [
+fn masked_wide_unsigned_sum_preserves_guest_byte() -> Result<(), String> {
+    check_local(
+        MASKED_SUM,
+        (
+            FrontendGuestMode::SeededByteLiteral,
+            "tests/local-masked-sum-output-v1",
+        ),
+        65,
+        (Some(41), None),
+    )
+}
+
+#[test]
+fn masked_sum_operator_and_parenthesis_mutations_reject() -> Result<(), String>
+{
+    refuse_mutations(&parse(MASKED_SUM)?, [
         (10, "operation", json!("+")),
-        (11, "parent", json!(10)),
+        (11, "parent", json!(10u32)),
         (11, "type", json!("i32")),
         (12, "operation", json!(">>")),
-        (12, "parent", json!(10)),
+        (12, "parent", json!(10u32)),
         (17, "constant_integer", json!("256")),
         (19, "operation", json!("&&")),
-    ] {
-        let mut changed = original.clone();
-        changed["nodes"][index][key] = value;
-        assert_eq!(
-            canonical_guest_typed_ir(&serialize(&changed)),
-            Err(FrontendJsonError::Unsupported),
-            "changed node {} field {key}",
-            index + 1,
-        );
-    }
+    ])
 }

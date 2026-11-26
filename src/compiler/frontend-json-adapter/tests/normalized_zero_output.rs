@@ -9,7 +9,8 @@
 //
 // Boundary-Contract:
 // - Owns:
-//   - Exact native-shape C putchar-zero semantic projection through actual guest VM.
+//   - Exact native-shape C putchar-zero semantic projection through actual
+//     guest VM.
 // - Must-Not:
 //   - Infer unverified C calls, argument values, or general libc semantics.
 // - Allows:
@@ -25,7 +26,8 @@
 // - Description:
 //   - Neither a mock VM nor a fabricated target may substitute for codegen.
 // - Usage:
-//   - cargo test -p malbolge-c-frontend-json-adapter --test normalized_zero_output
+//   - cargo test -p malbolge-c-frontend-json-adapter --test
+//     normalized_zero_output
 // - Defaults:
 //   - The native source parser is separately exercised by the Python suite.
 
@@ -33,6 +35,8 @@
 
 #[path = "../../typed-echo-adapter/composition/lib.rs"]
 pub mod adapter;
+
+use std::fmt::Debug;
 
 use adapter::compile_canonical_typed_initial_zero_outputs;
 use malbolge::{ProfileMachine, RunOutcome, target_profile};
@@ -42,9 +46,13 @@ use malbolge_c_frontend_json_adapter::{
 use serde as _;
 use serde_json::{Value, json};
 
+type LiteralSsa = (Vec<(u32, u8)>, Vec<u32>);
+
 fn span(begin: u32, end: u32, line: u32, line_begin: u32) -> Value {
-    json!({"begin":{"byte":begin,"line":line,"column":begin.saturating_sub(line_begin).saturating_add(1)},
-           "end":{"byte":end,"line":line,"column":end.saturating_sub(line_begin).saturating_add(1)}})
+    json!({"begin":{"byte":begin,"line":line,
+            "column":begin.saturating_sub(line_begin).saturating_add(1)},
+           "end":{"byte":end,"line":line,
+            "column":end.saturating_sub(line_begin).saturating_add(1)}})
 }
 
 fn input() -> Value {
@@ -54,24 +62,35 @@ fn input() -> Value {
     json!({
         "schema_version": 1,
         "artifact_id": "malbolge-c-frontend-v1",
-        "clang": {"version":"22.1.8", "target":"wasm32-unknown-unknown", "language":"c23"},
-        "profile": {"abi_id":"malbolge-c32-v1", "target_profile":"malbolge-2026"},
+        "clang": {"version":"22.1.8", "target":"wasm32-unknown-unknown",
+                  "language":"c23"},
+        "profile": {"abi_id":"malbolge-c32-v1",
+                    "target_profile":"malbolge-2026"},
         "source": {"id":"fixtures/output.c", "sha256":
             "a89c18405bc20022ede681f378721e9ba71298fd250b2841417bfe1a01a43009"},
         "nodes": [
-            {"id":1,"parent":0,"kind":"function-declaration","span":source_span(19,58),
+            {"id":1,"parent":0,"kind":"function-declaration",
+             "span":source_span(19,58),
              "name":"emit","type":"fn()->void","definition":"definition",
-             "inline_specified":false,"linkage":"external","storage_class":"none"},
-            {"id":2,"parent":1,"kind":"compound-statement","span":source_span(35,58)},
-            {"id":3,"parent":2,"kind":"call-expression","span":source_span(37,47),
-             "type":"i32","reference":"external:putchar"},
-            {"id":4,"parent":3,"kind":"cast-expression","span":source_span(37,44),
+             "inline_specified":false,"linkage":"external",
+             "storage_class":"none"},
+            {"id":2,"parent":1,"kind":"compound-statement",
+             "span":source_span(35,58)},
+            {"id":3,"parent":2,"kind":"call-expression",
+             "span":source_span(37,47),
+             "type":"i32",
+             "reference":"external:putchar"},
+            {"id":4,"parent":3,"kind":"cast-expression",
+             "span":source_span(37,44),
              "type":"ptr(fn(i32)->i32)","operation":"function-to-pointer"},
             {"id":5,"parent":4,"kind":"declaration-reference-expression",
-             "span":source_span(37,44),"type":"fn(i32)->i32","reference":"external:putchar"},
-            {"id":6,"parent":3,"kind":"integer-literal","span":source_span(45,46),
+             "span":source_span(37,44),"type":"fn(i32)->i32",
+             "reference":"external:putchar"},
+            {"id":6,"parent":3,"kind":"integer-literal",
+             "span":source_span(45,46),
              "type":"i32","constant_integer":"0","literal":"0"},
-            {"id":7,"parent":2,"kind":"return-statement","span":source_span(49,55)}
+            {"id":7,"parent":2,"kind":"return-statement",
+             "span":source_span(49,55)}
         ]
     })
 }
@@ -94,7 +113,12 @@ fn repeated_character_input(byte: u8, outputs: u32, width: u32) -> Value {
     clippy::default_numeric_fallback,
     reason = "closed synthetic Clang fixture spans for at most 34 bounded calls"
 )]
-fn repeated_output_input(byte: u8, outputs: u32, kind: &str, width: u32) -> Value {
+fn repeated_output_input(
+    byte: u8,
+    outputs: u32,
+    kind: &str,
+    width: u32,
+) -> Value {
     let mut source = input();
     let literal = byte.to_string();
     let call_width = 9 + width;
@@ -104,14 +128,16 @@ fn repeated_output_input(byte: u8, outputs: u32, kind: &str, width: u32) -> Valu
     source["nodes"][0]["span"] = span(19, end, 2, 19);
     source["nodes"][1]["span"] = span(35, end, 2, 19);
     let source_span = |begin, end| span(begin, end, 2, 19);
-    let mut nodes = vec![source["nodes"][0].clone(), source["nodes"][1].clone()];
+    let mut nodes =
+        vec![source["nodes"][0].clone(), source["nodes"][1].clone()];
     for index in 0..outputs {
         let begin = 37 + index * (call_width + 2);
         let id = 3 + index * 4;
         nodes.push(json!({
             "id":id,"parent":2,"kind":"call-expression",
             "span":source_span(begin,begin+call_width),
-            "type":"i32","reference":"external:putchar"
+            "type":"i32",
+             "reference":"external:putchar"
         }));
         nodes.push(json!({
             "id":id+1,"parent":id,"kind":"cast-expression",
@@ -120,7 +146,8 @@ fn repeated_output_input(byte: u8, outputs: u32, kind: &str, width: u32) -> Valu
         }));
         nodes.push(json!({
             "id":id+2,"parent":id+1,"kind":"declaration-reference-expression",
-            "span":source_span(begin,begin+7),"type":"fn(i32)->i32","reference":"external:putchar"
+            "span":source_span(begin,begin+7),"type":"fn(i32)->i32",
+             "reference":"external:putchar"
         }));
         nodes.push(json!({
             "id":id+3,"parent":id,"kind":kind,
@@ -140,6 +167,54 @@ fn repeated_input(outputs: u32) -> Value {
     repeated_literal_input(0, outputs)
 }
 
+fn collect_literal_ssa(
+    instructions: &[typed::LocatedInstruction],
+) -> Result<LiteralSsa, String> {
+    let mut observed_definitions = Vec::new();
+    let mut observed_uses = Vec::new();
+    for instruction in instructions {
+        let effect = instruction.instruction();
+        if let typed::Instruction::ConstantInteger {
+            constant, result, ..
+        } = effect
+        {
+            let value = constant
+                .little_endian()
+                .first()
+                .copied()
+                .ok_or("missing byte constant")?;
+            check_eq(&constant.bit_width(), &8, "literal byte width")?;
+            observed_definitions.push((result.value(), value));
+        } else if let typed::Instruction::ByteOutput { value } = effect {
+            observed_uses.push(value.value());
+        } else {
+            return Err(format!("unexpected source effect: {effect:?}"));
+        }
+    }
+    Ok((observed_definitions, observed_uses))
+}
+
+fn check_eq<T>(observed: &T, expected: &T, label: &str) -> Result<(), String>
+where
+    T: Debug + PartialEq,
+{
+    if observed == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "{label}: actual {observed:?}, expected {expected:?}"
+        ))
+    }
+}
+
+fn require(condition: bool, label: &str) -> Result<(), String> {
+    if condition {
+        Ok(())
+    } else {
+        Err(label.to_owned())
+    }
+}
+
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
@@ -147,15 +222,17 @@ fn repeated_input(outputs: u32) -> Value {
     reason = "bounded 1-to-33 caller traces with exact VM output counts"
 )]
 fn repeated_zero_calls_preserve_source_and_emit_order() -> Result<(), String> {
-    let profile = target_profile("malbolge-2026").ok_or("missing current profile")?;
+    let profile =
+        target_profile("malbolge-2026").ok_or("missing current profile")?;
     for outputs in [2u32, 3, 32, 33] {
         let source = repeated_input(outputs);
-        let output_count = usize::try_from(outputs).map_err(|error| error.to_string())?;
+        let output_count =
+            usize::try_from(outputs).map_err(|error| error.to_string())?;
         let (wire, mode) = canonical_guest_typed_ir(&bytes(&source))
             .map_err(|error| format!("{outputs} C outputs: {error:?}"))?;
         assert_eq!(mode, FrontendGuestMode::InitialZeroOutput);
-        let module =
-            typed::canonical_module(&wire).map_err(|error| format!("decode MCTI: {error:?}"))?;
+        let module = typed::canonical_module(&wire)
+            .map_err(|error| format!("decode MCTI: {error:?}"))?;
         let effects = module
             .functions()
             .first()
@@ -167,19 +244,23 @@ fn repeated_zero_calls_preserve_source_and_emit_order() -> Result<(), String> {
             effects.first().map(typed::LocatedInstruction::instruction),
             Some(typed::Instruction::ConstantInteger { .. })
         ));
-        assert!(
-            effects.iter().skip(1).all(|effect| matches!(
-                effect.instruction(),
-                typed::Instruction::ByteOutput { .. }
-            ))
-        );
-        let compiled = compile_canonical_typed_initial_zero_outputs(&wire, profile)
-            .map_err(|error| format!("compile guest: {error:?}"))?;
-        let mut vm = ProfileMachine::from_source(profile, compiled.layout().source(), Vec::new())
-            .map_err(|error| format!("load guest: {error:?}"))?;
+        assert!(effects.iter().skip(1).all(|effect| matches!(
+            effect.instruction(),
+            typed::Instruction::ByteOutput { .. }
+        )));
+        let compiled =
+            compile_canonical_typed_initial_zero_outputs(&wire, profile)
+                .map_err(|error| format!("compile guest: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            compiled.layout().source(),
+            Vec::new(),
+        )
+        .map_err(|error| format!("load guest: {error:?}"))?;
         assert!(matches!(
             vm.run(output_count + 1),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == output_count + 1
+            Ok(RunOutcome::Terminated { steps, .. })
+                if steps == output_count + 1
         ));
         assert_eq!(vm.output(), vec![0; output_count]);
     }
@@ -224,7 +305,7 @@ fn source_ordered_literal_ssa_preserves_repeated_and_changed_bytes()
         let (wire, observed_mode) =
             canonical_guest_typed_ir(&bytes(&source))
                 .map_err(|error| format!("{expected:?}: {error:?}"))?;
-        assert_eq!(observed_mode, mode);
+        check_eq(&observed_mode, &mode, "literal guest mode")?;
         let module = typed::canonical_module(&wire)
             .map_err(|error| format!("canonical typed IR: {error:?}"))?;
         let instructions = module
@@ -233,33 +314,14 @@ fn source_ordered_literal_ssa_preserves_repeated_and_changed_bytes()
             .and_then(|function| function.blocks().first())
             .ok_or("missing source-proven function")?
             .instructions();
-        let mut observed_definitions = Vec::new();
-        let mut observed_uses = Vec::new();
-        for instruction in instructions {
-            match instruction.instruction() {
-                typed::Instruction::ConstantInteger {
-                    constant,
-                    result,
-                    ..
-                } => {
-                    let value = constant
-                        .little_endian()
-                        .first()
-                        .copied()
-                        .ok_or("missing byte constant")?;
-                    assert_eq!(constant.bit_width(), 8);
-                    observed_definitions.push((result.value(), value));
-                },
-                typed::Instruction::ByteOutput { value } => {
-                    observed_uses.push(value.value());
-                },
-                other => {
-                    return Err(format!("unexpected source effect: {other:?}"));
-                },
-            }
-        }
-        assert_eq!(observed_definitions, definitions);
-        assert_eq!(observed_uses, uses);
+        let (observed_definitions, observed_uses) =
+            collect_literal_ssa(instructions)?;
+        check_eq(
+            &observed_definitions,
+            &definitions,
+            "source ordered definitions",
+        )?;
+        check_eq(&observed_uses, &uses, "source ordered uses")?;
     }
     Ok(())
 }
@@ -267,10 +329,12 @@ fn source_ordered_literal_ssa_preserves_repeated_and_changed_bytes()
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
-    reason = "real VM witness failure must identify the offending source literal"
+    reason = "real VM witness identifies the source literal"
 )]
-fn witnessed_nonzero_literals_reach_real_guest_byte_output() -> Result<(), String> {
-    let profile = target_profile("malbolge-2026").ok_or("missing current profile")?;
+fn witnessed_nonzero_literals_reach_real_guest_byte_output()
+-> Result<(), String> {
+    let profile =
+        target_profile("malbolge-2026").ok_or("missing current profile")?;
     for (byte, outputs) in [(23, 1u32), (65, 1), (65, 2), (146, 3), (40, 33)] {
         let source = repeated_literal_input(byte, outputs);
         let (wire, mode) = canonical_guest_typed_ir(&bytes(&source))
@@ -291,20 +355,28 @@ fn witnessed_nonzero_literals_reach_real_guest_byte_output() -> Result<(), Strin
         assert!(matches!(
             instructions.first().map(typed::LocatedInstruction::instruction),
             Some(typed::Instruction::ConstantInteger { constant, .. })
-                if constant.bit_width() == 8 && constant.little_endian() == [byte]
+                if constant.bit_width() == 8
+                    && constant.little_endian() == [byte]
         ));
-        let compiled = adapter::compile_canonical_typed_rotated_byte_literal(&wire, profile)
-            .map_err(|error| format!("compile guest {byte}: {error:?}"))?;
-        let mut vm = ProfileMachine::from_source(profile, compiled.layout().source(), Vec::new())
-            .map_err(|error| format!("load seeded guest {byte}: {error:?}"))?;
+        let compiled = adapter::compile_canonical_typed_rotated_byte_literal(
+            &wire, profile,
+        )
+        .map_err(|error| format!("compile guest {byte}: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            compiled.layout().source(),
+            Vec::new(),
+        )
+        .map_err(|error| format!("load seeded guest {byte}: {error:?}"))?;
         assert!(matches!(
             vm.run(compiled.layout().executed_code_positions().len()),
             Ok(RunOutcome::Terminated { .. })
         ));
-        assert_eq!(
-            vm.output(),
-            vec![byte; usize::try_from(outputs).unwrap_or_default()]
-        );
+        assert_eq!(vm.output(), vec![
+            byte;
+            usize::try_from(outputs)
+                .unwrap_or_default()
+        ]);
     }
     Ok(())
 }
@@ -312,10 +384,12 @@ fn witnessed_nonzero_literals_reach_real_guest_byte_output() -> Result<(), Strin
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
-    reason = "independent guest execution proves real character-literal byte effects"
+    reason = "guest execution proves character-literal byte effects"
 )]
-fn pinned_clang_character_literals_emit_real_guest_bytes() -> Result<(), String> {
-    let profile = target_profile("malbolge-2026").ok_or("missing current profile")?;
+fn pinned_clang_character_literals_emit_real_guest_bytes() -> Result<(), String>
+{
+    let profile =
+        target_profile("malbolge-2026").ok_or("missing current profile")?;
     // Clang's normalized i32 value is decimal even for a source character
     // token. ASCII 'A' is three bytes, \0 four, and \x41 six.
     for (byte, outputs, width) in [(65u8, 2u32, 3u32), (0, 1, 4), (65, 2, 6)] {
@@ -333,17 +407,24 @@ fn pinned_clang_character_literals_emit_real_guest_bytes() -> Result<(), String>
         let compiled = if byte == 0 {
             compile_canonical_typed_initial_zero_outputs(&wire, profile)
         } else {
-            adapter::compile_canonical_typed_rotated_byte_literal(&wire, profile)
+            adapter::compile_canonical_typed_rotated_byte_literal(
+                &wire, profile,
+            )
         }
         .map_err(|error| format!("compile character guest: {error:?}"))?;
-        let mut vm = ProfileMachine::from_source(profile, compiled.layout().source(), Vec::new())
-            .map_err(|error| format!("load character guest: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            compiled.layout().source(),
+            Vec::new(),
+        )
+        .map_err(|error| format!("load character guest: {error:?}"))?;
         let steps = compiled.layout().executed_code_positions().len();
         assert!(matches!(vm.run(steps), Ok(RunOutcome::Terminated { .. })));
-        assert_eq!(
-            vm.output(),
-            vec![byte; usize::try_from(outputs).unwrap_or_default()]
-        );
+        assert_eq!(vm.output(), vec![
+            byte;
+            usize::try_from(outputs)
+                .unwrap_or_default()
+        ]);
     }
     Ok(())
 }
@@ -353,12 +434,17 @@ fn pinned_clang_character_literals_emit_real_guest_bytes() -> Result<(), String>
     clippy::panic_in_result_fn,
     reason = "independent guest execution proves evaluated C radix literals"
 )]
-fn pinned_clang_radix_integer_literals_emit_real_guest_bytes() -> Result<(), String> {
-    let profile = target_profile("malbolge-2026").ok_or("missing current profile")?;
+fn pinned_clang_radix_integer_literals_emit_real_guest_bytes()
+-> Result<(), String> {
+    let profile =
+        target_profile("malbolge-2026").ok_or("missing current profile")?;
     // Each source span is the exact width of a real pinned Clang C23 token:
     // 0x41, 0101, 0b01000001, 0x0 and 000. All retain the evaluated i32 value.
-    for (byte, outputs, width) in [(65u8, 2u32, 4u32), (65, 2, 10), (0, 1, 3), (0, 2, 3)] {
-        let source = repeated_output_input(byte, outputs, "integer-literal", width);
+    for (byte, outputs, width) in
+        [(65u8, 2u32, 4u32), (65, 2, 10), (0, 1, 3), (0, 2, 3)]
+    {
+        let source =
+            repeated_output_input(byte, outputs, "integer-literal", width);
         let (wire, mode) = canonical_guest_typed_ir(&bytes(&source))
             .map_err(|error| format!("C radix literal {byte}: {error:?}"))?;
         assert_eq!(
@@ -372,17 +458,24 @@ fn pinned_clang_radix_integer_literals_emit_real_guest_bytes() -> Result<(), Str
         let compiled = if byte == 0 {
             compile_canonical_typed_initial_zero_outputs(&wire, profile)
         } else {
-            adapter::compile_canonical_typed_rotated_byte_literal(&wire, profile)
+            adapter::compile_canonical_typed_rotated_byte_literal(
+                &wire, profile,
+            )
         }
         .map_err(|error| format!("compile radix guest: {error:?}"))?;
-        let mut vm = ProfileMachine::from_source(profile, compiled.layout().source(), Vec::new())
-            .map_err(|error| format!("load radix guest: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            compiled.layout().source(),
+            Vec::new(),
+        )
+        .map_err(|error| format!("load radix guest: {error:?}"))?;
         let steps = compiled.layout().executed_code_positions().len();
         assert!(matches!(vm.run(steps), Ok(RunOutcome::Terminated { .. })));
-        assert_eq!(
-            vm.output(),
-            vec![byte; usize::try_from(outputs).unwrap_or_default()]
-        );
+        assert_eq!(vm.output(), vec![
+            byte;
+            usize::try_from(outputs)
+                .unwrap_or_default()
+        ]);
     }
     Ok(())
 }
@@ -399,16 +492,16 @@ fn forged_radix_literal_metadata_fails_closed() {
     let mut changed = base.clone();
     changed["nodes"][5]["span"]["end"]["column"] = json!(32);
     mutations.push(changed);
-    let mut changed = base.clone();
+    changed = base.clone();
     changed["nodes"][5]["literal"] = json!("0x41");
     mutations.push(changed);
-    let mut changed = base.clone();
+    changed = base.clone();
     changed["nodes"][5]["constant_integer"] = json!("64");
     mutations.push(changed);
-    let mut changed = base;
+    changed = base;
     changed["nodes"][5]["span"]["end"]["line"] = json!(3);
     mutations.push(changed);
-    let mut changed = repeated_output_input(65, 2, "integer-literal", 33);
+    changed = repeated_output_input(65, 2, "integer-literal", 33);
     mutations.push(changed.clone());
     changed["nodes"][5]["span"]["end"]["byte"] = json!(40);
     mutations.push(changed);
@@ -421,7 +514,8 @@ fn forged_radix_literal_metadata_fails_closed() {
 }
 
 // Reconstruct the exact pinned Clang preorder for putchar((0)) or putchar(0U).
-// The extra AST node is a source-bracketing paren or an implicit u32-to-i32 cast.
+// The extra AST node is a source-bracketing paren or an implicit u32-to-i32
+// cast.
 #[expect(
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
@@ -430,7 +524,11 @@ fn forged_radix_literal_metadata_fails_closed() {
 )]
 fn wrapped_zero_input(parenthesized: bool) -> Value {
     let mut source = input();
-    let extra = if parenthesized { 2u32 } else { 1 };
+    let extra = if parenthesized {
+        2u32
+    } else {
+        1
+    };
     let wrapper_end = 46 + extra;
     source["nodes"][0]["span"] = span(19, 58 + extra, 2, 19);
     source["nodes"][1]["span"] = span(35, 58 + extra, 2, 19);
@@ -468,19 +566,28 @@ fn wrapped_zero_input(parenthesized: bool) -> Value {
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
-    reason = "normalized C argument wrappers must preserve verified guest output"
+    reason = "C argument wrappers preserve verified guest output"
 )]
-fn pinned_clang_single_argument_wrappers_emit_real_guest_zero() -> Result<(), String> {
-    let profile = target_profile("malbolge-2026").ok_or("missing current profile")?;
+fn pinned_clang_single_argument_wrappers_emit_real_guest_zero()
+-> Result<(), String> {
+    let profile =
+        target_profile("malbolge-2026").ok_or("missing current profile")?;
     for parenthesized in [true, false] {
         let source = wrapped_zero_input(parenthesized);
-        let (wire, mode) = canonical_guest_typed_ir(&bytes(&source))
-            .map_err(|error| format!("C argument wrapper {parenthesized}: {error:?}"))?;
+        let (wire, mode) =
+            canonical_guest_typed_ir(&bytes(&source)).map_err(|error| {
+                format!("C argument wrapper {parenthesized}: {error:?}")
+            })?;
         assert_eq!(mode, FrontendGuestMode::InitialZeroOutput);
-        let compiled = compile_canonical_typed_initial_zero_outputs(&wire, profile)
-            .map_err(|error| format!("compile wrapped guest: {error:?}"))?;
-        let mut vm = ProfileMachine::from_source(profile, compiled.layout().source(), Vec::new())
-            .map_err(|error| format!("load wrapped guest: {error:?}"))?;
+        let compiled =
+            compile_canonical_typed_initial_zero_outputs(&wire, profile)
+                .map_err(|error| format!("compile wrapped guest: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            compiled.layout().source(),
+            Vec::new(),
+        )
+        .map_err(|error| format!("load wrapped guest: {error:?}"))?;
         assert!(matches!(
             vm.run(2),
             Ok(RunOutcome::Terminated { steps: 2, .. })
@@ -501,7 +608,8 @@ fn evaluated_integer_input(value: u32, outputs: u32) -> Value {
     let byte = u8::try_from(value & 255).unwrap_or_default();
     let literal = value.to_string();
     let width = u32::try_from(literal.len()).unwrap_or_default();
-    let mut source = repeated_output_input(byte, outputs, "integer-literal", width);
+    let mut source =
+        repeated_output_input(byte, outputs, "integer-literal", width);
     for index in 0..outputs {
         let literal_node = 5 + usize::try_from(index).unwrap_or_default() * 4;
         source["nodes"][literal_node]["literal"] = json!(literal);
@@ -515,12 +623,18 @@ fn evaluated_integer_input(value: u32, outputs: u32) -> Value {
     clippy::panic_in_result_fn,
     reason = "C int-to-unsigned-byte conversion is verified in actual guest VM"
 )]
-fn pinned_clang_integer_arguments_reduce_to_guest_low_byte() -> Result<(), String> {
-    let profile = target_profile("malbolge-2026").ok_or("missing current profile")?;
-    for (integer, byte, outputs) in [(321, 65u8, 2u32), (279, 23, 1), (256, 0, 2)] {
+fn pinned_clang_integer_arguments_reduce_to_guest_low_byte()
+-> Result<(), String> {
+    let profile =
+        target_profile("malbolge-2026").ok_or("missing current profile")?;
+    for (integer, byte, outputs) in
+        [(321, 65u8, 2u32), (279, 23, 1), (256, 0, 2)]
+    {
         let source = evaluated_integer_input(integer, outputs);
-        let (wire, mode) = canonical_guest_typed_ir(&bytes(&source))
-            .map_err(|error| format!("C putchar({integer}) admission: {error:?}"))?;
+        let (wire, mode) =
+            canonical_guest_typed_ir(&bytes(&source)).map_err(|error| {
+                format!("C putchar({integer}) admission: {error:?}")
+            })?;
         let expected_mode = if byte == 0 {
             FrontendGuestMode::InitialZeroOutput
         } else {
@@ -530,17 +644,24 @@ fn pinned_clang_integer_arguments_reduce_to_guest_low_byte() -> Result<(), Strin
         let compiled = if byte == 0 {
             compile_canonical_typed_initial_zero_outputs(&wire, profile)
         } else {
-            adapter::compile_canonical_typed_rotated_byte_literal(&wire, profile)
+            adapter::compile_canonical_typed_rotated_byte_literal(
+                &wire, profile,
+            )
         }
         .map_err(|error| format!("compile {integer} guest: {error:?}"))?;
-        let mut vm = ProfileMachine::from_source(profile, compiled.layout().source(), Vec::new())
-            .map_err(|error| format!("load {integer} guest: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            compiled.layout().source(),
+            Vec::new(),
+        )
+        .map_err(|error| format!("load {integer} guest: {error:?}"))?;
         let steps = compiled.layout().executed_code_positions().len();
         assert!(matches!(vm.run(steps), Ok(RunOutcome::Terminated { .. })));
-        assert_eq!(
-            vm.output(),
-            vec![byte; usize::try_from(outputs).unwrap_or_default()]
-        );
+        assert_eq!(vm.output(), vec![
+            byte;
+            usize::try_from(outputs)
+                .unwrap_or_default()
+        ]);
     }
     Ok(())
 }
@@ -572,13 +693,13 @@ fn malformed_argument_wrappers_fail_closed() {
     let mut paren = wrapped_zero_input(true);
     paren["nodes"][5]["operation"] = json!("no-op");
     mutations.push(paren);
-    let mut paren = wrapped_zero_input(true);
+    paren = wrapped_zero_input(true);
     paren["nodes"][6]["parent"] = json!(3);
     mutations.push(paren);
-    let mut paren = wrapped_zero_input(true);
+    paren = wrapped_zero_input(true);
     paren["nodes"][5]["constant_integer"] = json!("1");
     mutations.push(paren);
-    let mut paren = wrapped_zero_input(true);
+    paren = wrapped_zero_input(true);
     assert!(
         paren["nodes"][5]
             .as_object_mut()
@@ -586,19 +707,19 @@ fn malformed_argument_wrappers_fail_closed() {
         "wrapper fixture must contain Clang-evaluated constant"
     );
     mutations.push(paren);
-    let mut paren = wrapped_zero_input(true);
+    paren = wrapped_zero_input(true);
     paren["nodes"][5]["span"]["end"]["byte"] = json!(47);
     mutations.push(paren);
     let mut unsigned = wrapped_zero_input(false);
     unsigned["nodes"][5]["operation"] = json!("lvalue-to-rvalue");
     mutations.push(unsigned);
-    let mut unsigned = wrapped_zero_input(false);
+    unsigned = wrapped_zero_input(false);
     unsigned["nodes"][5]["constant_integer"] = json!("1");
     mutations.push(unsigned);
-    let mut unsigned = wrapped_zero_input(false);
+    unsigned = wrapped_zero_input(false);
     unsigned["nodes"][6]["type"] = json!("i32");
     mutations.push(unsigned);
-    let mut unsigned = wrapped_zero_input(false);
+    unsigned = wrapped_zero_input(false);
     unsigned["nodes"][5]["type"] = json!("u32");
     mutations.push(unsigned);
     for (index, source) in mutations.iter().enumerate() {
@@ -622,8 +743,16 @@ fn malformed_argument_wrappers_fail_closed() {
 fn interleaved_output_input(kind: &str) -> Value {
     let mut source = repeated_literal_input(65, 2);
     let is_cast = kind == "cast-expression";
-    let consumed = if is_cast { 2u64 } else { 1u64 };
-    let shift = if is_cast { 8u64 } else { 2u64 };
+    let consumed = if is_cast {
+        2u64
+    } else {
+        1u64
+    };
+    let shift = if is_cast {
+        8u64
+    } else {
+        2u64
+    };
     let nodes = source["nodes"].as_array_mut().unwrap();
     for node in nodes.iter_mut().skip(6) {
         let id = node["id"].as_u64().unwrap();
@@ -675,10 +804,12 @@ fn interleaved_output_input(kind: &str) -> Value {
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
-    reason = "source-proven no-effect statements must not change real guest bytes"
+    reason = "source-proven inert statements preserve guest bytes"
 )]
-fn inert_clang_statements_preserve_two_guest_output_effects() -> Result<(), String> {
-    let profile = target_profile("malbolge-2026").ok_or("missing current profile")?;
+fn inert_clang_statements_preserve_two_guest_output_effects()
+-> Result<(), String> {
+    let profile =
+        target_profile("malbolge-2026").ok_or("missing current profile")?;
     for kind in ["null-statement", "integer-literal", "cast-expression"] {
         let source = interleaved_output_input(kind);
         assert!(canonical_void_typed_ir(&bytes(&source)).is_err());
@@ -694,10 +825,16 @@ fn inert_clang_statements_preserve_two_guest_output_effects() -> Result<(), Stri
             .ok_or("missing typed output block")?
             .instructions();
         assert_eq!(effects.len(), 3);
-        let compiled = adapter::compile_canonical_typed_rotated_byte_literal(&wire, profile)
-            .map_err(|error| format!("compile interleaved C {kind}: {error:?}"))?;
-        let mut vm = ProfileMachine::from_source(profile, compiled.layout().source(), Vec::new())
-            .map_err(|error| format!("load interleaved guest: {error:?}"))?;
+        let compiled = adapter::compile_canonical_typed_rotated_byte_literal(
+            &wire, profile,
+        )
+        .map_err(|error| format!("compile interleaved C {kind}: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            compiled.layout().source(),
+            Vec::new(),
+        )
+        .map_err(|error| format!("load interleaved guest: {error:?}"))?;
         let steps = compiled.layout().executed_code_positions().len();
         assert!(matches!(vm.run(steps), Ok(RunOutcome::Terminated { .. })));
         assert_eq!(vm.output(), b"AA");
@@ -709,7 +846,7 @@ fn inert_clang_statements_preserve_two_guest_output_effects() -> Result<(), Stri
 #[expect(
     clippy::indexing_slicing,
     clippy::default_numeric_fallback,
-    reason = "negative source mutations protect the newly admitted no-effect gate"
+    reason = "negative mutations protect the source no-effect gate"
 )]
 fn interleaved_clang_effects_and_forged_metadata_fail_closed() {
     let mut mutations = Vec::new();
@@ -717,13 +854,13 @@ fn interleaved_clang_effects_and_forged_metadata_fail_closed() {
     value["nodes"][6]["literal"] = json!("1");
     value["nodes"][6]["constant_integer"] = json!("1");
     mutations.push(value);
-    let mut value = interleaved_output_input("null-statement");
+    value = interleaved_output_input("null-statement");
     value["nodes"][6]["reference"] = json!("external:getchar");
     mutations.push(value);
-    let mut value = interleaved_output_input("null-statement");
+    value = interleaved_output_input("null-statement");
     value["nodes"][6]["parent"] = json!(3);
     mutations.push(value);
-    let mut value = interleaved_output_input("cast-expression");
+    value = interleaved_output_input("cast-expression");
     value["nodes"][7]["constant_integer"] = json!("1");
     mutations.push(value);
     for (index, source) in mutations.iter().enumerate() {
@@ -751,7 +888,16 @@ fn implicit_void_return(mut source: Value) -> Value {
             .as_u64()
             .unwrap();
         let new_end = u32::try_from(end).unwrap().saturating_sub(8);
-        source["nodes"][index]["span"] = span(if index == 0 { 19 } else { 35 }, new_end, 2, 19);
+        source["nodes"][index]["span"] = span(
+            if index == 0 {
+                19
+            } else {
+                35
+            },
+            new_end,
+            2,
+            19,
+        );
     }
     source
 }
@@ -762,25 +908,34 @@ fn implicit_void_return(mut source: Value) -> Value {
     reason = "source true implicit return must preserve real guest byte effects"
 )]
 fn implicit_void_returns_after_output_reach_real_guest() -> Result<(), String> {
-    let profile = target_profile("malbolge-2026").ok_or("missing current profile")?;
+    let profile =
+        target_profile("malbolge-2026").ok_or("missing current profile")?;
     for (byte, outputs) in [(0u8, 1u32), (65, 2)] {
-        let source = implicit_void_return(repeated_literal_input(byte, outputs));
+        let source =
+            implicit_void_return(repeated_literal_input(byte, outputs));
         let (wire, mode) = canonical_guest_typed_ir(&bytes(&source))
             .map_err(|error| format!("implicit C return {byte}: {error:?}"))?;
         let compiled = if mode == FrontendGuestMode::InitialZeroOutput {
             compile_canonical_typed_initial_zero_outputs(&wire, profile)
         } else {
-            adapter::compile_canonical_typed_rotated_byte_literal(&wire, profile)
+            adapter::compile_canonical_typed_rotated_byte_literal(
+                &wire, profile,
+            )
         }
         .map_err(|error| format!("compile implicit C return: {error:?}"))?;
-        let mut vm = ProfileMachine::from_source(profile, compiled.layout().source(), Vec::new())
-            .map_err(|error| format!("load implicit-return guest: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            compiled.layout().source(),
+            Vec::new(),
+        )
+        .map_err(|error| format!("load implicit-return guest: {error:?}"))?;
         let steps = compiled.layout().executed_code_positions().len();
         assert!(matches!(vm.run(steps), Ok(RunOutcome::Terminated { .. })));
-        assert_eq!(
-            vm.output(),
-            vec![byte; usize::try_from(outputs).unwrap_or_default()]
-        );
+        assert_eq!(vm.output(), vec![
+            byte;
+            usize::try_from(outputs)
+                .unwrap_or_default()
+        ]);
     }
     Ok(())
 }
@@ -831,27 +986,26 @@ fn malformed_character_literal_evidence_fails_closed() {
     let mut changed = base.clone();
     changed["nodes"][5]["kind"] = json!("string-literal");
     mutations.push(changed);
-    let mut changed = base.clone();
+    changed = base.clone();
     changed["nodes"][5]["constant_integer"] = json!("66");
     mutations.push(changed);
-    let mut changed = base.clone();
+    changed = base.clone();
     changed["nodes"][5]["literal"] = json!("0x41");
     mutations.push(changed);
-    let mut changed = base.clone();
+    changed = base.clone();
     changed["nodes"][5]["type"] = json!("u8");
     mutations.push(changed);
-    let mut changed = base.clone();
+    changed = base.clone();
     changed["nodes"][5]["span"]["end"]["byte"] = json!(47);
     mutations.push(changed);
-    let mut changed = base.clone();
+    changed = base.clone();
     changed["nodes"][5]["span"]["end"]["column"] = json!(29);
     mutations.push(changed);
-    let mut changed = base.clone();
+    changed = base.clone();
     changed["nodes"][5]["span"]["end"]["line"] = json!(3);
     mutations.push(changed);
-    let mut changed = base;
+    changed = base;
     changed["nodes"][9]["literal"] = json!("66");
-    changed["nodes"][9]["constant_integer"] = json!("66");
     mutations.push(changed);
     for (index, mutated) in mutations.iter().enumerate() {
         assert!(
@@ -859,6 +1013,45 @@ fn malformed_character_literal_evidence_fails_closed() {
             "forged Clang character literal {index} was admitted"
         );
     }
+}
+
+#[test]
+fn normalized_distinct_character_literals_preserve_source_order()
+-> Result<(), String> {
+    // This API projects normalized metadata only. It cannot authenticate
+    // spelling against original C bytes or certify a physical guest.
+    let mut source = repeated_character_input(65, 2, 3);
+    let nodes = source
+        .get_mut("nodes")
+        .and_then(Value::as_array_mut)
+        .ok_or("missing normalized character nodes")?;
+    let second = nodes.get_mut(9).ok_or("missing second character")?;
+    second["literal"] = json!("66");
+    second["constant_integer"] = json!("66");
+    let (wire, mode) =
+        canonical_guest_typed_ir(&bytes(&source)).map_err(|error| {
+            format!("distinct normalized characters: {error:?}")
+        })?;
+    check_eq(
+        &mode,
+        &FrontendGuestMode::DistinctLiteralPair,
+        "distinct pair mode",
+    )?;
+    let module = typed::canonical_module(&wire)
+        .map_err(|error| format!("canonical character IR: {error:?}"))?;
+    let instructions = module
+        .functions()
+        .first()
+        .and_then(|function| function.blocks().first())
+        .ok_or("missing typed character effects")?
+        .instructions();
+    let (definitions, uses) = collect_literal_ssa(instructions)?;
+    check_eq(
+        &definitions,
+        &vec![(0, 65), (1, 66)],
+        "two character definitions",
+    )?;
+    check_eq(&uses, &vec![0, 1], "character use order")
 }
 
 #[test]
@@ -936,7 +1129,11 @@ fn thirty_four_source_proven_zero_calls_preserve_all_effects()
     // bound. Its target layout must still be independently guest-verified.
     let (wire, mode) = canonical_guest_typed_ir(&bytes(&repeated_input(34)))
         .map_err(|error| format!("34 C zero-output calls: {error:?}"))?;
-    assert_eq!(mode, FrontendGuestMode::InitialZeroOutput);
+    check_eq(
+        &mode,
+        &FrontendGuestMode::InitialZeroOutput,
+        "34 output mode",
+    )?;
     let module = typed::canonical_module(&wire)
         .map_err(|error| format!("canonical typed IR: {error:?}"))?;
     let instructions = module
@@ -945,11 +1142,16 @@ fn thirty_four_source_proven_zero_calls_preserve_all_effects()
         .and_then(|function| function.blocks().first())
         .ok_or("missing C function")?
         .instructions();
-    assert_eq!(instructions.len(), 35);
-    assert!(instructions.iter().skip(1).all(|effect| matches!(
-        effect.instruction(),
-        typed::Instruction::ByteOutput { .. }
-    )));
+    check_eq(&instructions.len(), &35, "34 byte effects plus literal")?;
+    require(
+        instructions.iter().skip(1).all(|effect| {
+            matches!(
+                effect.instruction(),
+                typed::Instruction::ByteOutput { .. }
+            )
+        }),
+        "all 34 source effects are byte outputs",
+    )?;
     Ok(())
 }
 
@@ -965,7 +1167,11 @@ fn zero_then_one_requires_real_guest_or_explicit_refusal() -> Result<(), String>
     source["nodes"][9]["literal"] = json!("1");
     let (wire, mode) = canonical_guest_typed_ir(&bytes(&source))
         .map_err(|error| format!("legitimate C byte 1: {error:?}"))?;
-    assert_eq!(mode, FrontendGuestMode::ZeroThenLiteral);
+    check_eq(
+        &mode,
+        &FrontendGuestMode::ZeroThenLiteral,
+        "zero then literal mode",
+    )?;
     let profile =
         target_profile("malbolge-2026").ok_or("missing current profile")?;
     if let Ok(compiled) =
@@ -977,11 +1183,14 @@ fn zero_then_one_requires_real_guest_or_explicit_refusal() -> Result<(), String>
             Vec::new(),
         )
         .map_err(|error| format!("load zero-then-one VM: {error:?}"))?;
-        assert!(matches!(
-            vm.run(compiled.layout().executed_code_positions().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(vm.output(), &[0, 1]);
+        require(
+            matches!(
+                vm.run(compiled.layout().executed_code_positions().len()),
+                Ok(RunOutcome::Terminated { .. })
+            ),
+            "zero then literal termination",
+        )?;
+        require(vm.output() == [0, 1], "zero then literal output")?;
     }
     Ok(())
 }
@@ -1000,14 +1209,15 @@ fn bytes(source: &Value) -> Vec<u8> {
     clippy::panic_in_result_fn,
     reason = "real guest evidence requires exact VM assertions"
 )]
-fn putchar_zero_compiles_through_canonical_typed_and_real_guest() -> Result<(), String> {
+fn putchar_zero_compiles_through_canonical_typed_and_real_guest()
+-> Result<(), String> {
     let source = input();
     assert!(canonical_void_typed_ir(&bytes(&source)).is_err());
     let (wire, mode) = canonical_guest_typed_ir(&bytes(&source))
         .map_err(|error| format!("C output lowering: {error:?}"))?;
     assert_eq!(mode, FrontendGuestMode::InitialZeroOutput);
-    let module =
-        typed::canonical_module(&wire).map_err(|error| format!("decode MCTI: {error:?}"))?;
+    let module = typed::canonical_module(&wire)
+        .map_err(|error| format!("decode MCTI: {error:?}"))?;
     let effects = module
         .functions()
         .first()
@@ -1016,15 +1226,24 @@ fn putchar_zero_compiles_through_canonical_typed_and_real_guest() -> Result<(), 
         .instructions();
     assert!(matches!(
         effects,
-        [first, second] if matches!(first.instruction(), typed::Instruction::ConstantInteger { .. })
-            && matches!(second.instruction(), typed::Instruction::ByteOutput { .. })
+        [first, second] if matches!(
+            first.instruction(), typed::Instruction::ConstantInteger { .. }
+        )
+            && matches!(
+                second.instruction(), typed::Instruction::ByteOutput { .. }
+            )
     ));
     assert_eq!(module.source_id(), "fixtures/output.c");
-    let profile = target_profile("malbolge-2026").ok_or("missing current profile")?;
+    let profile =
+        target_profile("malbolge-2026").ok_or("missing current profile")?;
     let compiled = compile_canonical_typed_initial_zero_outputs(&wire, profile)
         .map_err(|error| format!("MCTI to Malbolge: {error:?}"))?;
-    let mut vm = ProfileMachine::from_source(profile, compiled.layout().source(), Vec::new())
-        .map_err(|error| format!("load guest: {error:?}"))?;
+    let mut vm = ProfileMachine::from_source(
+        profile,
+        compiled.layout().source(),
+        Vec::new(),
+    )
+    .map_err(|error| format!("load guest: {error:?}"))?;
     assert!(matches!(
         vm.run(2),
         Ok(RunOutcome::Terminated { steps: 2, .. })
@@ -1095,7 +1314,8 @@ fn forged_output_call_and_metadata_do_not_compile() {
     clippy::panic_in_result_fn,
     reason = "fixed native AST fixture and result-returning real compiler test"
 )]
-fn unsupported_no_effect_void_still_uses_original_guest_mode() -> Result<(), String> {
+fn unsupported_no_effect_void_still_uses_original_guest_mode()
+-> Result<(), String> {
     let mut source = input();
     source["nodes"] = json!([
         source["nodes"][0].clone(),

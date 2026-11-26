@@ -25,7 +25,8 @@
 // - Description:
 //   - Preserve positional and semantic rejection for forged source gaps.
 // - Usage:
-//   - cargo test -p malbolge-c-frontend-json-adapter --test normalized_output_whitespace
+//   - cargo test -p malbolge-c-frontend-json-adapter --test
+//     normalized_output_whitespace
 // - Defaults:
 //   - Real Clang integration is independently tested by the Python suite.
 
@@ -33,7 +34,8 @@
 
 use malbolge as _;
 use malbolge_c_frontend_json_adapter::{
-    CanonicalGuestProjection, FrontendGuestMode, canonical_guest_typed_ir, typed,
+    CanonicalGuestProjection, FrontendGuestMode, canonical_guest_typed_ir,
+    typed,
 };
 use serde as _;
 use serde_json::{Value, json};
@@ -87,7 +89,8 @@ fn normalized(call_end: u32, argument_nodes: Vec<Value>) -> Value {
 }
 
 fn admitted(value: &Value) -> Result<CanonicalGuestProjection, String> {
-    let encoded = serde_json::to_vec(value).map_err(|error| error.to_string())?;
+    let encoded =
+        serde_json::to_vec(value).map_err(|error| error.to_string())?;
     canonical_guest_typed_ir(&encoded).map_err(|error| format!("{error:?}"))
 }
 
@@ -95,7 +98,7 @@ fn admitted(value: &Value) -> Result<CanonicalGuestProjection, String> {
 #[expect(
     clippy::panic_in_result_fn,
     clippy::default_numeric_fallback,
-    reason = "source fixtures encode pinned Clang IDs and the typed assertions own failures"
+    reason = "pinned Clang IDs and typed assertion failures"
 )]
 fn spaced_source_preserves_guest_a_and_original_spans() -> Result<(), String> {
     let cases = [
@@ -103,29 +106,24 @@ fn spaced_source_preserves_guest_a_and_original_spans() -> Result<(), String> {
         (normalized(49, vec![leaf((6, 3), 46, 48, "65")]), 46, 48),
         (normalized(51, vec![leaf((6, 3), 47, 49, "65")]), 47, 49),
         (
-            normalized(
-                54,
-                vec![
-                    json!({"id":6,"parent":3,"kind":"parenthesized-expression",
-                           "span":span(46,52),"type":"i32","constant_integer":"65"}),
-                    leaf((7, 6), 48, 50, "65"),
-                ],
-            ),
+            normalized(54, vec![
+                json!({"id":6,"parent":3,"kind":"parenthesized-expression",
+                           "span":span(46,52),"type":"i32",
+                           "constant_integer":"65"}),
+                leaf((7, 6), 48, 50, "65"),
+            ]),
             48,
             50,
         ),
         (
-            normalized(
-                55,
-                vec![
-                    json!({"id":6,"parent":3,"kind":"unary-expression",
+            normalized(55, vec![
+                json!({"id":6,"parent":3,"kind":"unary-expression",
                            "span":span(46,53),"type":"i32","operation":"-",
                            "constant_integer":"-191"}),
-                    json!({"id":7,"parent":6,"kind":"parenthesized-expression",
+                json!({"id":7,"parent":6,"kind":"parenthesized-expression",
                            "span":span(48,53),"type":"i32","constant_integer":"191"}),
-                    leaf((8, 7), 49, 52, "191"),
-                ],
-            ),
+                leaf((8, 7), 49, 52, "191"),
+            ]),
             46,
             53,
         ),
@@ -133,17 +131,18 @@ fn spaced_source_preserves_guest_a_and_original_spans() -> Result<(), String> {
     for (source, source_begin, source_end) in cases {
         let (wire, mode) = admitted(&source)?;
         assert_eq!(mode, FrontendGuestMode::SeededByteLiteral);
-        let module = typed::canonical_module(&wire).map_err(|error| format!("{error:?}"))?;
-        let constant = module
+        let module = typed::canonical_module(&wire)
+            .map_err(|error| format!("{error:?}"))?;
+        let located = module
             .functions()
             .first()
             .and_then(|function| function.blocks().first())
             .and_then(|block| block.instructions().first())
             .ok_or("missing source constant")?;
-        assert_eq!(constant.span().begin().byte(), source_begin);
-        assert_eq!(constant.span().end().byte(), source_end);
+        assert_eq!(located.span().begin().byte(), source_begin);
+        assert_eq!(located.span().end().byte(), source_end);
         assert!(matches!(
-            constant.instruction(),
+            located.instruction(),
             typed::Instruction::ConstantInteger { constant, .. }
                 if constant.bit_width() == 8 && constant.little_endian() == [65]
         ));
@@ -174,17 +173,14 @@ fn inconsistent_or_unbounded_source_gaps_fail_closed() {
     let mut mismatched_value = base;
     mismatched_value["nodes"][5]["constant_integer"] = json!("66");
     cases.push(mismatched_value);
-    let extra_operator = normalized(
-        55,
-        vec![
-            json!({"id":6,"parent":3,"kind":"unary-expression",
+    let extra_operator = normalized(55, vec![
+        json!({"id":6,"parent":3,"kind":"unary-expression",
                    "span":span(46,53),"type":"i32","operation":"*",
                    "constant_integer":"-191"}),
-            json!({"id":7,"parent":6,"kind":"parenthesized-expression",
+        json!({"id":7,"parent":6,"kind":"parenthesized-expression",
                    "span":span(48,53),"type":"i32","constant_integer":"191"}),
-            leaf((8, 7), 49, 52, "191"),
-        ],
-    );
+        leaf((8, 7), 49, 52, "191"),
+    ]);
     cases.push(extra_operator);
     for source in cases {
         assert!(admitted(&source).is_err(), "accepted forged JSON {source}");

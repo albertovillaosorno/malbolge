@@ -22,9 +22,11 @@
 // - Merge-When:
 //   - Native frontend composition owns equivalent validated JSON decoding.
 // - Summary:
-//   - Connects exact C semantics to tested typed void and literal-output slices.
+//   - Connects exact C semantics to tested typed void and literal-output
+//     slices.
 // - Description:
-//   - Unknown nodes, additional effects, identity/profile drift all fail closed.
+//   - Unknown nodes, additional effects, identity/profile drift all fail
+//     closed.
 // - Usage:
 //   - `canonical_guest_typed_ir(json)` yields MCTI and verified effect mode.
 // - Defaults:
@@ -35,8 +37,8 @@
 //! This is an artifact boundary, not a native C frontend or executable entry
 //! ABI.
 
-#[path = "../../typed-ir/composition/lib.rs"]
-pub mod typed;
+#[path = "literal_output_recipe.rs"]
+mod literal_output_recipe;
 
 #[path = "local_initialized_output.rs"]
 mod local_initialized_output;
@@ -53,10 +55,10 @@ mod source_mutable_input_literal;
 #[path = "source_dynamic_eof_checksum.rs"]
 mod source_dynamic_eof_checksum;
 
-#[path = "source_two_read_eof_branch.rs"]
-mod source_two_read_eof_branch;
 #[path = "source_signed_guarded_output.rs"]
 mod source_signed_guarded_output;
+#[path = "source_two_read_eof_branch.rs"]
+mod source_two_read_eof_branch;
 
 #[path = "source_byte_echo.rs"]
 mod source_byte_echo;
@@ -67,29 +69,34 @@ mod nested_byte_echo;
 #[path = "source_sha256.rs"]
 mod source_sha256;
 
-
-#[cfg(test)]
-#[path = "../../../../tests/compiler/source_literal_auth.rs"]
-mod source_literal_auth_tests;
+#[path = "source_provenance.rs"]
+mod source_provenance;
 
 #[path = "../../typed-cfg-adapter/composition/lib.rs"]
 pub mod typed_cfg_adapter;
+
+// Both public paths denote the same canonical typed-IR implementation.
+pub use typed_cfg_adapter::typed;
 
 #[cfg(test)]
 #[path = "../../../../tests/compiler/source_dynamic_checksum.rs"]
 mod source_dynamic_checksum_tests;
 
+use std::iter::once;
+use std::str;
+
+use literal_output_recipe::LiteralRecipe;
 #[cfg(test)]
 use malbolge as _;
 use serde::Deserialize;
-use std::iter::once;
-use std::str;
+use source_provenance::source_integer_token_value;
 use typed::{
     BasicBlock, BasicBlockSpec, FrontendArtifact, FrontendArtifactSpec,
-    FrontendFallthroughVoidFunctionSpec, FrontendPosition, FrontendReturnVoidFunction,
-    FrontendReturnVoidFunctionSpec, FrontendSpan, Function, FunctionSpec, Instruction,
-    IntegerConstant, LocatedInstruction, Module, ModuleSpec, TypeId, ValueId, canonical_bytes,
-    canonical_module, lower_frontend_artifact,
+    FrontendFallthroughVoidFunctionSpec, FrontendPosition,
+    FrontendReturnVoidFunction, FrontendReturnVoidFunctionSpec, FrontendSpan,
+    Function, FunctionSpec, Instruction, IntegerConstant, LocatedInstruction,
+    Module, ModuleSpec, TypeId, ValueId, canonical_bytes, canonical_module,
+    lower_frontend_artifact,
 };
 
 const EXPECTED_ABI: &str = "malbolge-c32-v1";
@@ -98,71 +105,6 @@ const EXPECTED_PROFILE: &str = "malbolge-2026";
 const MAX_FRONTEND_JSON_BYTES: usize = 1_048_576;
 const MAX_EFFECT_FREE_BODY_NODES: usize = 4_094;
 const MAX_COMPOUND_DEPTH: usize = 64;
-const DISTINCT_ELEVEN_BYTES: &[u8; 11] = b"P\x1d\x1a6\x05\xb4\xba\xb3\x84\xcf\x9e";
-const DISTINCT_TWELVE_BYTES: &[u8; 12] = b"Q748\xfb\xce\x9f\x98\xb8\xb4\x83\xcd";
-const DISTINCT_THIRTEEN_BYTES: &[u8; 13] = b"BC0\x16T\x09\xbf\xc6\xc8\x87\xe3\xab\xa4";
-const DISTINCT_FOURTEEN_BYTES: &[u8; 14] = b"YE,HS\x17LO=@[1\x194";
-const DISTINCT_FIFTEEN_BYTES: &[u8; 15] = b"Q.\x198>\x89\xd2\xad\xa3\xb7\xc8\x88\x08\xd5\xc6";
-const DISTINCT_SIXTEEN_BYTES: &[u8; 16] = b"?I6\x13Z\x0a\xba\xb3\xc3\x86\xcc\xaa\x01\x07\xd5\xc5";
-const DISTINCT_SEVENTEEN_BYTES: &[u8; 17] = b"Y?,HP\x1b\x182\x15MK;B\x0fD0\x17";
-const DISTINCT_EIGHTEEN_BYTES: &[u8; 18] =
-    b"\x54\x22\x19\x3e\x38\x03\x09\xdd\x87\xd1\xa5\x99\xbf\x08\xc7\xc6\xc2\x91";
-const DISTINCT_NINETEEN_BYTES: &[u8; 19] = b"S!\x1a<8\x03\x17U\x0eI+\x10F\x16@L:\x19X";
-const DISTINCT_TWENTY_BYTES: &[u8; 20] =
-    b"\x3e\x14\x35\x12\x3f\x0a\xa4\x9c\xad\xa3\x1a\xa8\xa2\x95\xab\x9f\x98\x1d\xac\xae";
-const DISTINCT_TWENTY_ONE_BYTES: &[u8; 21] =
-    b"\x41\x0e\x3b\x0f\x3f\x0a\x40\x8e\x26\x92\x27\x96\x22\x97\x8d\x15\x31\x18\x35\x1a\x2f";
-const DISTINCT_TWENTY_TWO_BYTES: &[u8; 22] =
-    b"\x39\x16\x37\x05\x41\x0c\x30\x8e\x24\x9f\x1b\xa0\x23\x97\x15\x28\x27\x29\x14\x32\x1e\x1f";
-const DISTINCT_TWENTY_THREE_BYTES: &[u8; 23] =
-    b"\x42\x0e\x2f\x17\x39\x04\x8e\x24\x9f\x1b\xa0\x23\x97\x15\x28\x27\x29\x14\x32\x1e\x8b\x26\x92";
-const DISTINCT_TWENTY_FOUR_BYTES: &[u8; 24] =
-    b"\x3e\x0b\x2c\x12\x36\x01\x3d\x95\x0f\x9d\x17\x8b\x21\x93\x92\x20\x94\x0e\x9b\x18\x8a\x1c\x2f\x23";
-const DISTINCT_TWENTY_FIVE_BYTES: &[u8; 25] =
-    b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e";
-const DISTINCT_TWENTY_SIX_BYTES: &[u8; 26] =
-    b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95";
-const DISTINCT_TWENTY_SEVEN_BYTES: &[u8; 27] =
-    b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d";
-const DISTINCT_TWENTY_EIGHT_BYTES: &[u8; 28] =
-    b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d\xab";
-const DISTINCT_TWENTY_NINE_BYTES: &[u8; 29] =
-    b"\x87\xb7\xbc\xb1\x8a\xce\x9f\x9c\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d\xab\x33\x3d\x39\x05\x53\x23\x1b";
-const DISTINCT_THIRTY_BYTES: &[u8; 30] =
-    b"\x39\xa8\x07\xda\x99\xdd\xa3\xcf\xa7\xd9\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5";
-const DISTINCT_THIRTY_ONE_BYTES: &[u8; 31] = b"\x3f\x0b\x92\x21\x94\x0e\x9d\x1c\x34\x27\x2b\x25\x35\x1d\x33\x11\xa8\xa2\x95\xab\x9f\x98\x14\xac\xae\xa4\x9b\xa5\xad\xa3\x9c";
-const DISTINCT_THIRTY_TWO_BYTES: &[u8; 32] = b"\x41\x17\x32\x18\x50\x23\x5c\x27\x4b\x34\x4f\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae";
-const DISTINCT_THIRTY_THREE_BYTES: &[u8; 33] = b"\x39\x19\x34\x08\x41\x0c\x5c\x32\x4d\x33\x5a\x25\x5b\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5";
-const DISTINCT_THIRTY_FOUR_BYTES: &[u8; 34] = b"\x3f\x11\x2c\x14\x39\x04\xa8\x50\x36\x3d\x42\x44\x2f\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab";
-const DISTINCT_THIRTY_FIVE_BYTES: &[u8; 35] = b"\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae";
-const DISTINCT_THIRTY_SIX_BYTES: &[u8; 36] = b"\x39\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x4b\x34\x4f\x23\x5c\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad";
-const DISTINCT_THIRTY_SEVEN_BYTES: &[u8; 37] = b"\x3f\x11\x2c\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x4b\x34\x4f\x23\x5c\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2";
-const DISTINCT_THIRTY_EIGHT_BYTES: &[u8; 38] = b"\x41\x17\x32\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae";
-const DISTINCT_THIRTY_NINE_BYTES: &[u8; 39] = b"\x5c\x32\x26\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93";
-const DISTINCT_FORTY_BYTES: &[u8; 40] = b"\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa";
-const DISTINCT_FORTY_ONE_BYTES: &[u8; 41] = b"\x5a\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa";
-const DISTINCT_FORTY_TWO_BYTES: &[u8; 42] = b"\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae";
-const DISTINCT_FORTY_THREE_BYTES: &[u8; 43] = b"\x51\x2e\x4f\x1d\x1a\x2f\x1b\x1c\x24\x26\x11\xa7\x05\xb8\xfc\xb6\x40\x2d\x49\x34\x38\x3e\x92\xe4\xa4\xe2\xae\xda\xac\x08\xd5\xab\xdd\xa2\xde\xaa\x0b\xd9\x9c\xe3\xa3\xd2\xad";
-const DISTINCT_FORTY_FOUR_BYTES: &[u8; 44] = b"\x5a\x26\x47\x0b\x3e\x09\x2d\x13\x34\xa5\x06\xaf\xf3\xa8\x2f\x11\x41\x0f\x30\x19\x37\x08\x4d\x32\x4e\x1f\x57\x29\x44\x0a\xd4\x99\xdd\xa0\xcc\xaa\xd3\x07\xd5\x91\xde\xa1\xdc\xab";
-const DISTINCT_FORTY_FIVE_BYTES: &[u8; 45] = b"\x51\x3e\x35\x38\x54\x1f\x4e\x87\xd1\xa5\x99\x09\x08\xc7\xc6\xc2\x91\xe1\xa7\xac\x98\xdb\x9b\xa0\xb7\xbf\x7c\xb5\x2c\xcb\x12\xb4\xf8\xca\x0e\x95\x2d\xab\x33\x3d\x39\x05\x53\x23\x1b";
-const DISTINCT_FORTY_SIX_BYTES: &[u8; 46] = &[
-    84, 34, 79, 35, 83, 30, 9, 8, 226, 171, 221, 126,
-    192, 125, 186, 129, 188, 123, 42, 16, 48, 14, 47, 17,
-    45, 163, 255, 167, 0, 162, 1, 166, 252, 207, 165, 206,
-    159, 210, 161, 204, 144, 227, 174, 225, 173, 228,
-];
-const DISTINCT_FORTY_SEVEN_BYTES: &[u8; 47] = &[
-    5, 252, 205, 167, 216, 194, 187, 195, 215, 64, 65, 89,
-    36, 90, 28, 27, 46, 79, 47, 26, 72, 185, 253, 211,
-    23, 157, 51, 183, 176, 59, 175, 55, 81, 29, 80, 56,
-    54, 74, 53, 20, 44, 63, 45, 10, 70, 38, 17,
-];
-const DISTINCT_FORTY_EIGHT_BYTES: &[u8; 48] = &[
-    81, 55, 52, 56, 251, 206, 159, 152, 184, 180, 131, 205,
-    4, 202, 28, 27, 46, 79, 139, 207, 167, 162, 149, 214,
-    150, 161, 175, 197, 186, 224, 157, 225, 185, 65, 71, 92,
-    42, 68, 41, 14, 50, 78, 49, 24, 31, 76, 32, 23,
-];
 const MAX_LITERAL_OUTPUT_CALLS: usize = 48;
 const MAX_OUTPUT_PARENTHESES: usize = 3;
 const MAX_OUTPUT_ARGUMENT_WRAPPERS: usize = MAX_OUTPUT_PARENTHESES + 1;
@@ -172,124 +114,129 @@ const MAX_INERT_OUTPUT_STATEMENTS: usize = 128;
 const MAX_NESTED_OUTPUT_SCOPES: usize = 128;
 
 /// Which independently checked guest effect trace can realize this C source.
+///
+/// Explicit discriminants retain the prior declaration-order values; they
+/// are not a wire format or independent proof of a guest layout.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FrontendGuestMode {
     /// One or more direct successful-byte input/output calls from source C.
-    AdjacentEcho,
-    /// A source-proven C local may be output repeatedly until the next input.
-    LatestRead,
-    /// Exactly two VM-witnessed distinct nonzero printable bytes.
-    DistinctLiteralPair,
-    /// One or more source-checked, discarded signed getchar results, EOF included.
-    DiscardedGetchar,
+    AdjacentEcho = 0,
+    /// One or more source-checked, discarded signed getchar results, EOF
+    /// included.
+    DiscardedGetchar = 3,
     /// One real signed getchar, then a source-checked independent byte output.
-    DiscardedInputLiteral,
-    /// Signed second read is output with C23 EOF-to-byte conversion.
-    SignedSecondEcho,
-    /// Real second signed input selects EOF or byte output after first echo.
-    TwoReadEofBranch,
-    /// Source-authenticated dynamic EOF checksum typed CFG; target lowering unsupported.
-    DynamicEofChecksum,
-    /// Exactly three independently VM-witnessed different bytes.
-    DistinctLiteralTriple,
-    /// Exactly four independently VM-witnessed printable bytes.
-    DistinctLiteralQuad,
-    /// Five distinct source-proven bytes, including one escape byte.
-    DistinctLiteralQuint,
-    /// Six VM-computed distinct binary bytes.
-    DistinctLiteralSix,
-    /// Seven independent guest-computed binary bytes.
-    DistinctLiteralSeven,
+    DiscardedInputLiteral = 4,
     /// Eight separate guest arithmetic outputs, including zero-control bytes.
-    DistinctLiteralEight,
-    /// Nine independent guest-computed binary bytes.
-    DistinctLiteralNine,
-    /// Ten independent guest-computed binary bytes.
-    DistinctLiteralTen,
-    /// Eleven independent guest-computed binary bytes.
-    DistinctLiteralEleven,
-    /// Twelve independent guest-computed binary bytes.
-    DistinctLiteralTwelve,
-    /// Thirteen independent guest-computed binary bytes.
-    DistinctLiteralThirteen,
-    /// Fourteen independent guest-computed binary bytes.
-    DistinctLiteralFourteen,
-    /// Fifteen independent guest-computed binary bytes.
-    DistinctLiteralFifteen,
-    /// Sixteen independent guest-computed binary bytes.
-    DistinctLiteralSixteen,
-    /// Seventeen independent guest-computed binary bytes.
-    DistinctLiteralSeventeen,
+    DistinctLiteralEight = 13,
     /// Eighteen independent guest-computed binary bytes.
-    DistinctLiteralEighteen,
-    /// Nineteen independent guest-computed binary bytes.
-    DistinctLiteralNineteen,
-    /// Twenty independent guest-computed binary bytes.
-    DistinctLiteralTwenty,
-    /// Twenty-one independent guest-computed binary bytes.
-    DistinctLiteralTwentyOne,
-    /// Twenty-two independently guest-computed bytes.
-    DistinctLiteralTwentyTwo,
-    /// Twenty-three independently guest-computed bytes.
-    DistinctLiteralTwentyThree,
-    /// Twenty-four independently guest-computed bytes.
-    DistinctLiteralTwentyFour,
-    /// Twenty-five independently guest-computed bytes.
-    DistinctLiteralTwentyFive,
-    /// Twenty-six independently guest-computed bytes.
-    DistinctLiteralTwentySix,
-    /// Twenty-seven independently guest-computed bytes.
-    DistinctLiteralTwentySeven,
-    /// Twenty-eight independently guest-computed bytes.
-    DistinctLiteralTwentyEight,
-    /// Twenty-nine independently guest-computed bytes.
-    DistinctLiteralTwentyNine,
-    /// Thirty independently guest-computed bytes.
-    DistinctLiteralThirty,
-    /// Thirty-one independently guest-computed bytes.
-    DistinctLiteralThirtyOne,
-    /// Thirty-two independently guest-computed bytes.
-    DistinctLiteralThirtyTwo,
-    /// Thirty-three independently guest-computed bytes.
-    DistinctLiteralThirtyThree,
-    /// Thirty-four independently guest-computed bytes.
-    DistinctLiteralThirtyFour,
-    /// Thirty-five independently guest-computed bytes.
-    DistinctLiteralThirtyFive,
-    /// Thirty-six independently guest-computed bytes.
-    DistinctLiteralThirtySix,
-    /// Thirty-seven independently guest-computed bytes.
-    DistinctLiteralThirtySeven,
-    /// Thirty-eight independently guest-computed bytes.
-    DistinctLiteralThirtyEight,
-    /// Thirty-nine independently guest-computed bytes.
-    DistinctLiteralThirtyNine,
+    DistinctLiteralEighteen = 23,
+    /// Eleven independent guest-computed binary bytes.
+    DistinctLiteralEleven = 16,
+    /// Fifteen independent guest-computed binary bytes.
+    DistinctLiteralFifteen = 20,
     /// Forty independently guest-computed bytes.
-    DistinctLiteralForty,
-    /// Forty-one independently guest-computed bytes.
-    DistinctLiteralFortyOne,
-    /// Forty-two independently guest-computed bytes.
-    DistinctLiteralFortyTwo,
-    /// Forty-three independently guest-computed bytes.
-    DistinctLiteralFortyThree,
-    /// Forty-four independently guest-computed bytes.
-    DistinctLiteralFortyFour,
-    /// Forty-five independently guest-computed bytes.
-    DistinctLiteralFortyFive,
-    /// Forty-six independently guest-computed bytes.
-    DistinctLiteralFortySix,
-    /// Forty-seven independently guest-computed bytes.
-    DistinctLiteralFortySeven,
+    DistinctLiteralForty = 45,
     /// Forty-eight independently guest-computed bytes.
-    DistinctLiteralFortyEight,
+    DistinctLiteralFortyEight = 53,
+    /// Forty-five independently guest-computed bytes.
+    DistinctLiteralFortyFive = 50,
+    /// Forty-four independently guest-computed bytes.
+    DistinctLiteralFortyFour = 49,
+    /// Forty-one independently guest-computed bytes.
+    DistinctLiteralFortyOne = 46,
+    /// Forty-seven independently guest-computed bytes.
+    DistinctLiteralFortySeven = 52,
+    /// Forty-six independently guest-computed bytes.
+    DistinctLiteralFortySix = 51,
+    /// Forty-three independently guest-computed bytes.
+    DistinctLiteralFortyThree = 48,
+    /// Forty-two independently guest-computed bytes.
+    DistinctLiteralFortyTwo = 47,
+    /// Fourteen independent guest-computed binary bytes.
+    DistinctLiteralFourteen = 19,
+    /// Nine independent guest-computed binary bytes.
+    DistinctLiteralNine = 14,
+    /// Nineteen independent guest-computed binary bytes.
+    DistinctLiteralNineteen = 24,
+    /// Exactly two VM-witnessed distinct nonzero printable bytes.
+    DistinctLiteralPair = 2,
+    /// Exactly four independently VM-witnessed printable bytes.
+    DistinctLiteralQuad = 9,
+    /// Five distinct source-proven bytes, including one escape byte.
+    DistinctLiteralQuint = 10,
+    /// Seven independent guest-computed binary bytes.
+    DistinctLiteralSeven = 12,
+    /// Seventeen independent guest-computed binary bytes.
+    DistinctLiteralSeventeen = 22,
+    /// Six VM-computed distinct binary bytes.
+    DistinctLiteralSix = 11,
+    /// Sixteen independent guest-computed binary bytes.
+    DistinctLiteralSixteen = 21,
+    /// Ten independent guest-computed binary bytes.
+    DistinctLiteralTen = 15,
+    /// Thirteen independent guest-computed binary bytes.
+    DistinctLiteralThirteen = 18,
+    /// Thirty independently guest-computed bytes.
+    DistinctLiteralThirty = 35,
+    /// Thirty-eight independently guest-computed bytes.
+    DistinctLiteralThirtyEight = 43,
+    /// Thirty-five independently guest-computed bytes.
+    DistinctLiteralThirtyFive = 40,
+    /// Thirty-four independently guest-computed bytes.
+    DistinctLiteralThirtyFour = 39,
+    /// Thirty-nine independently guest-computed bytes.
+    DistinctLiteralThirtyNine = 44,
+    /// Thirty-one independently guest-computed bytes.
+    DistinctLiteralThirtyOne = 36,
+    /// Thirty-seven independently guest-computed bytes.
+    DistinctLiteralThirtySeven = 42,
+    /// Thirty-six independently guest-computed bytes.
+    DistinctLiteralThirtySix = 41,
+    /// Thirty-three independently guest-computed bytes.
+    DistinctLiteralThirtyThree = 38,
+    /// Thirty-two independently guest-computed bytes.
+    DistinctLiteralThirtyTwo = 37,
+    /// Exactly three independently VM-witnessed different bytes.
+    DistinctLiteralTriple = 8,
+    /// Twelve independent guest-computed binary bytes.
+    DistinctLiteralTwelve = 17,
+    /// Twenty independent guest-computed binary bytes.
+    DistinctLiteralTwenty = 25,
+    /// Twenty-eight independently guest-computed bytes.
+    DistinctLiteralTwentyEight = 33,
+    /// Twenty-five independently guest-computed bytes.
+    DistinctLiteralTwentyFive = 30,
+    /// Twenty-four independently guest-computed bytes.
+    DistinctLiteralTwentyFour = 29,
+    /// Twenty-nine independently guest-computed bytes.
+    DistinctLiteralTwentyNine = 34,
+    /// Twenty-one independent guest-computed binary bytes.
+    DistinctLiteralTwentyOne = 26,
+    /// Twenty-seven independently guest-computed bytes.
+    DistinctLiteralTwentySeven = 32,
+    /// Twenty-six independently guest-computed bytes.
+    DistinctLiteralTwentySix = 31,
+    /// Twenty-three independently guest-computed bytes.
+    DistinctLiteralTwentyThree = 28,
+    /// Twenty-two independently guest-computed bytes.
+    DistinctLiteralTwentyTwo = 27,
+    /// Source-authenticated dynamic EOF checksum typed CFG; target lowering
+    /// unsupported.
+    DynamicEofChecksum = 7,
     /// No byte effects, then a guest halt.
-    EmptyVoid,
+    EmptyVoid = 54,
     /// Emit a literal zero byte, then a guest halt.
-    InitialZeroOutput,
+    InitialZeroOutput = 55,
+    /// A source-proven C local may be output repeatedly until the next input.
+    LatestRead = 1,
     /// Emit an independently witnessed nonzero byte using guest rotation.
-    SeededByteLiteral,
+    SeededByteLiteral = 56,
+    /// Signed second read is output with C23 EOF-to-byte conversion.
+    SignedSecondEcho = 5,
+    /// Real second signed input selects EOF or byte output after first echo.
+    TwoReadEofBranch = 6,
     /// Exactly two different outputs: initial zero then a VM-witnessed byte.
-    ZeroThenLiteral,
+    ZeroThenLiteral = 57,
 }
 
 /// Canonical typed-IR bytes paired with their independently checked guest mode.
@@ -312,53 +259,14 @@ pub enum FrontendJsonError {
 /// This is diagnostic context, not evidence that other nodes are executable.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnloweredCNode {
-    /// Exact kind published by the pinned normalized Clang frontend.
-    pub kind: String,
-    /// One-based preorder node ID.
-    pub id: u32,
-    /// One-based C source line.
-    pub line: u32,
     /// One-based C source column.
     pub column: u32,
-}
-
-/// Report the earliest *known* unimplemented C construct from valid JSON.
-///
-/// Call only after `canonical_guest_typed_ir` returns `Unsupported`; this
-/// never accepts a source or proves its semantic correctness.
-#[must_use]
-pub fn first_unlowered_c_node(bytes: &[u8]) -> Option<UnloweredCNode> {
-    if bytes.is_empty() || bytes.len() > MAX_FRONTEND_JSON_BYTES {
-        return None;
-    }
-    let artifact: Artifact = serde_json::from_slice(bytes).ok()?;
-    let node = artifact.nodes.into_iter().find(|node| {
-        matches!(
-            node.kind.as_str(),
-            "array-subscript-expression"
-                | "binary-expression"
-                | "break-statement"
-                | "compound-assignment-expression"
-                | "conditional-expression"
-                | "continue-statement"
-                | "declaration-statement"
-                | "do-statement"
-                | "for-statement"
-                | "goto-statement"
-                | "if-statement"
-                | "member-expression"
-                | "parameter-declaration"
-                | "switch-statement"
-                | "variable-declaration"
-                | "while-statement"
-        )
-    })?;
-    Some(UnloweredCNode {
-        kind: node.kind,
-        id: node.id,
-        line: node.span.begin.line,
-        column: node.span.begin.column,
-    })
+    /// One-based preorder node ID.
+    pub id: u32,
+    /// Exact kind published by the pinned normalized Clang frontend.
+    pub kind: String,
+    /// One-based C source line.
+    pub line: u32,
 }
 
 #[derive(Deserialize)]
@@ -444,53 +352,7 @@ struct LiteralOutputNodes<'node> {
     byte: u8,
     calls: Vec<(&'node Node, &'node Node)>,
     function: &'node Node,
-    mixed_byte: Option<u8>,
-    third_byte: Option<u8>,
-    fourth_byte: Option<u8>,
-    fifth_byte: Option<u8>,
-    sixth_byte: Option<u8>,
-    seventh_byte: Option<u8>,
-    eighth_byte: Option<u8>,
-    ninth_byte: Option<u8>,
-    tenth_byte: Option<u8>,
-    eleventh_byte: Option<u8>,
-    twelfth_byte: Option<u8>,
-    thirteenth_byte: Option<u8>,
-    fourteenth_byte: Option<u8>,
-    fifteenth_byte: Option<u8>,
-    sixteenth_byte: Option<u8>,
-    seventeenth_byte: Option<u8>,
-    eighteenth_byte: Option<u8>,
-    nineteenth_byte: Option<u8>,
-    twentieth_byte: Option<u8>,
-    twenty_first_byte: Option<u8>,
-    twenty_second_byte: Option<u8>,
-    twenty_third_byte: Option<u8>,
-    twenty_fourth_byte: Option<u8>,
-    twenty_fifth_byte: Option<u8>,
-    twenty_sixth_byte: Option<u8>,
-    twenty_seventh_byte: Option<u8>,
-    twenty_eighth_byte: Option<u8>,
-    twenty_ninth_byte: Option<u8>,
-    thirtieth_byte: Option<u8>,
-    thirty_first_byte: Option<u8>,
-    thirty_second_byte: Option<u8>,
-    thirty_third_byte: Option<u8>,
-    thirty_fourth_byte: Option<u8>,
-    thirty_fifth_byte: Option<u8>,
-    thirty_sixth_byte: Option<u8>,
-    thirty_seventh_byte: Option<u8>,
-    thirty_eighth_byte: Option<u8>,
-    thirty_ninth_byte: Option<u8>,
-    fortieth_byte: Option<u8>,
-    forty_first_byte: Option<u8>,
-    forty_second_byte: Option<u8>,
-    forty_third_byte: Option<u8>,
-    forty_fourth_byte: Option<u8>,
-    forty_fifth_byte: Option<u8>,
-    forty_sixth_byte: Option<u8>,
-    forty_seventh_byte: Option<u8>,
-    forty_eighth_byte: Option<u8>,
+    mode: FrontendGuestMode,
     returned: Option<&'node Node>,
     source_bytes: Vec<u8>,
 }
@@ -512,6 +374,45 @@ const fn span(value: &Span) -> FrontendSpan {
     FrontendSpan::new(position(&value.begin), position(&value.end))
 }
 
+/// Report the earliest *known* unimplemented C construct from valid JSON.
+///
+/// Call only after `canonical_guest_typed_ir` returns `Unsupported`; this
+/// never accepts a source or proves its semantic correctness.
+#[must_use]
+pub fn first_unlowered_c_node(bytes: &[u8]) -> Option<UnloweredCNode> {
+    if bytes.is_empty() || bytes.len() > MAX_FRONTEND_JSON_BYTES {
+        return None;
+    }
+    let artifact: Artifact = serde_json::from_slice(bytes).ok()?;
+    let node = artifact.nodes.into_iter().find(|node| {
+        matches!(
+            node.kind.as_str(),
+            "array-subscript-expression"
+                | "binary-expression"
+                | "break-statement"
+                | "compound-assignment-expression"
+                | "conditional-expression"
+                | "continue-statement"
+                | "declaration-statement"
+                | "do-statement"
+                | "for-statement"
+                | "goto-statement"
+                | "if-statement"
+                | "member-expression"
+                | "parameter-declaration"
+                | "switch-statement"
+                | "variable-declaration"
+                | "while-statement"
+        )
+    })?;
+    Some(UnloweredCNode {
+        column: node.span.begin.column,
+        id: node.id,
+        kind: node.kind,
+        line: node.span.begin.line,
+    })
+}
+
 fn source_digest(value: &str) -> Result<[u8; 32], FrontendJsonError> {
     if value.len() != 64 {
         return Err(FrontendJsonError::Unsupported);
@@ -522,18 +423,24 @@ fn source_digest(value: &str) -> Result<[u8; 32], FrontendJsonError> {
         return Err(FrontendJsonError::Unsupported);
     }
     for (target, pair) in digest.iter_mut().zip(pairs) {
-        let word = str::from_utf8(pair).map_err(|_error| FrontendJsonError::Unsupported)?;
+        let word = str::from_utf8(pair)
+            .map_err(|_error| FrontendJsonError::Unsupported)?;
         if pair.iter().any(u8::is_ascii_uppercase) {
             return Err(FrontendJsonError::Unsupported);
         }
-        *target = u8::from_str_radix(word, 16).map_err(|_error| FrontendJsonError::Unsupported)?;
+        *target = u8::from_str_radix(word, 16)
+            .map_err(|_error| FrontendJsonError::Unsupported)?;
     }
     Ok(digest)
 }
 
 // Clang NullStmt spans one semicolon, and standalone integer zero spans one
 // digit. Discard only their proven no-effect semantics, not source provenance.
-fn valid_single_byte_statement_span(node: &Node, body: &Node, preceding_end: u32) -> bool {
+fn valid_single_byte_statement_span(
+    node: &Node,
+    body: &Node,
+    preceding_end: u32,
+) -> bool {
     let start = &node.span.begin;
     let end = &node.span.end;
     start.byte >= preceding_end
@@ -550,7 +457,9 @@ fn valid_single_byte_statement_span(node: &Node, body: &Node, preceding_end: u32
 // one to-void cast with an immediately nested i32 zero literal. The cast's
 // source end coincides with its literal child's end, unlike compound scopes.
 fn valid_zero_void_cast(cast: &Node, operand: Option<&Node>) -> bool {
-    let Some(child) = operand else { return false };
+    let Some(child) = operand else {
+        return false;
+    };
     cast.kind == "cast-expression"
         && cast.type_name.as_deref() == Some("void")
         && cast.operation.as_deref() == Some("to-void")
@@ -573,14 +482,18 @@ fn valid_zero_void_cast(cast: &Node, operand: Option<&Node>) -> bool {
 
 // Clang's semantic preorder contains compound scopes and their children.
 // Discard only proven effect-free nulls, literal zero, cast of zero to
-// void and compound scopes, checking actual ancestor IDs and nonoverlapping source ranges at every depth. A
-// terminal ReturnStmt may belong to any active compound scope, but no node
-// can follow it. Scope bounds include braces; child ranges must be interior.
+// void and compound scopes, checking actual ancestor IDs and nonoverlapping
+// source ranges at every depth. A terminal ReturnStmt may belong to any active
+// compound scope, but no node can follow it. Scope bounds include braces; child
+// ranges must be interior.
 #[expect(
     clippy::too_many_lines,
-    reason = "nested source-preorder and no-effect statements share one admission gate"
+    reason = "nested source-preorder and no-effect statement admission"
 )]
-fn admit_effect_free_body(body: &Node, statements: &[Node]) -> Result<(), FrontendJsonError> {
+fn admit_effect_free_body(
+    body: &Node,
+    statements: &[Node],
+) -> Result<(), FrontendJsonError> {
     let mut scopes = vec![(body, body.span.begin.byte)];
     let mut index = 0;
     while let Some(node) = statements.get(index) {
@@ -609,10 +522,14 @@ fn admit_effect_free_body(body: &Node, statements: &[Node]) -> Result<(), Fronte
         }
         match node.kind.as_str() {
             "null-statement"
-                if valid_single_byte_statement_span(node, parent, *next_child_byte) =>
+                if valid_single_byte_statement_span(
+                    node,
+                    parent,
+                    *next_child_byte,
+                ) =>
             {
                 *next_child_byte = end.byte;
-            }
+            },
             // A literal zero directly inside a compound statement is a
             // one-byte expression statement with no reads, writes or effects.
             // It is not safe to discard arbitrary literal descendants or casts.
@@ -620,16 +537,23 @@ fn admit_effect_free_body(body: &Node, statements: &[Node]) -> Result<(), Fronte
                 if node.type_name.as_deref() == Some("i32")
                     && node.constant_integer.as_deref() == Some("0")
                     && node.literal.as_deref() == Some("0")
-                    && valid_single_byte_statement_span(node, parent, *next_child_byte) =>
+                    && valid_single_byte_statement_span(
+                        node,
+                        parent,
+                        *next_child_byte,
+                    ) =>
             {
                 *next_child_byte = end.byte;
-            }
+            },
             "cast-expression"
-                if valid_zero_void_cast(node, statements.get(index.saturating_add(1))) =>
+                if valid_zero_void_cast(
+                    node,
+                    statements.get(index.saturating_add(1)),
+                ) =>
             {
                 *next_child_byte = end.byte;
                 index = index.saturating_add(1); // consume the literal child
-            }
+            },
             "compound-statement"
                 if start
                     .byte
@@ -646,10 +570,12 @@ fn admit_effect_free_body(body: &Node, statements: &[Node]) -> Result<(), Fronte
                     return Err(FrontendJsonError::Unsupported);
                 }
                 scopes.push((node, start.byte));
-            }
-            "return-statement" if index == statements.len().saturating_sub(1) => {
+            },
+            "return-statement"
+                if index == statements.len().saturating_sub(1) =>
+            {
                 *next_child_byte = end.byte;
-            }
+            },
             _ => return Err(FrontendJsonError::Unsupported),
         }
         index = index.saturating_add(1);
@@ -657,7 +583,8 @@ fn admit_effect_free_body(body: &Node, statements: &[Node]) -> Result<(), Fronte
     Ok(())
 }
 
-/// Decode one no-effect void C function with optional nested scopes and returns.
+/// Decode one no-effect void C function with optional nested scopes and
+/// returns.
 ///
 /// This validates the serialized Clang artifact shape, **not** the contents
 /// of an independently supplied C source. Raw-source digest verification and
@@ -671,12 +598,14 @@ fn admit_effect_free_body(body: &Node, statements: &[Node]) -> Result<(), Fronte
     clippy::too_many_lines,
     reason = "closed versioned Clang node and typed IR admission"
 )]
-pub fn decode_void_frontend_json(bytes: &[u8]) -> Result<FrontendArtifact, FrontendJsonError> {
+pub fn decode_void_frontend_json(
+    bytes: &[u8],
+) -> Result<FrontendArtifact, FrontendJsonError> {
     if bytes.is_empty() || bytes.len() > MAX_FRONTEND_JSON_BYTES {
         return Err(FrontendJsonError::Malformed);
     }
-    let input: Artifact =
-        serde_json::from_slice(bytes).map_err(|_error| FrontendJsonError::Malformed)?;
+    let input: Artifact = serde_json::from_slice(bytes)
+        .map_err(|_error| FrontendJsonError::Malformed)?;
     if input.schema_version != 1
         || input.identity != EXPECTED_ARTIFACT
         || input.profile.abi_id != EXPECTED_ABI
@@ -748,19 +677,21 @@ pub fn decode_void_frontend_json(bytes: &[u8]) -> Result<FrontendArtifact, Front
             storage_class: String::from("none"),
         })
     } else {
-        FrontendReturnVoidFunction::new_fallthrough(FrontendFallthroughVoidFunctionSpec {
-            body_span: span(&body.span),
-            definition: String::from("definition"),
-            function_span: span(&function.span),
-            inline_specified: false,
-            linkage: String::from("external"),
-            name: function
-                .name
-                .clone()
-                .ok_or(FrontendJsonError::Unsupported)?,
-            signature: String::from("fn()->void"),
-            storage_class: String::from("none"),
-        })
+        FrontendReturnVoidFunction::new_fallthrough(
+            FrontendFallthroughVoidFunctionSpec {
+                body_span: span(&body.span),
+                definition: String::from("definition"),
+                function_span: span(&function.span),
+                inline_specified: false,
+                linkage: String::from("external"),
+                name: function
+                    .name
+                    .clone()
+                    .ok_or(FrontendJsonError::Unsupported)?,
+                signature: String::from("fn()->void"),
+                storage_class: String::from("none"),
+            },
+        )
     };
     let artifact = FrontendArtifact::new_void(
         FrontendArtifactSpec {
@@ -777,8 +708,8 @@ pub fn decode_void_frontend_json(bytes: &[u8]) -> Result<FrontendArtifact, Front
         },
         void_function,
     );
-    let _validated =
-        lower_frontend_artifact(&artifact).map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
+    let _validated = lower_frontend_artifact(&artifact)
+        .map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
     Ok(artifact)
 }
 
@@ -787,12 +718,16 @@ pub fn decode_void_frontend_json(bytes: &[u8]) -> Result<FrontendArtifact, Front
 /// # Errors
 ///
 /// Refuses any unsupported Clang structure or independently invalid typed wire.
-pub fn canonical_void_typed_ir(bytes: &[u8]) -> Result<Vec<u8>, FrontendJsonError> {
+pub fn canonical_void_typed_ir(
+    bytes: &[u8],
+) -> Result<Vec<u8>, FrontendJsonError> {
     let artifact = decode_void_frontend_json(bytes)?;
-    let module =
-        lower_frontend_artifact(&artifact).map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
-    let encoded = canonical_bytes(&module).map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
-    let decoded = canonical_module(&encoded).map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
+    let module = lower_frontend_artifact(&artifact)
+        .map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
+    let encoded = canonical_bytes(&module)
+        .map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
+    let decoded = canonical_module(&encoded)
+        .map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
     if decoded != module {
         return Err(FrontendJsonError::InvalidTypedIr);
     }
@@ -812,7 +747,11 @@ const fn typed_span(value: &Span) -> typed::SourceSpan {
 // offsets, not source text. Accept short gaps around source delimiters only
 // when byte and column distances agree on one line. The pinned AST, source
 // digest check, and closed node grammar still prove the guest byte effect.
-fn bounded_inline_gap(before: &Position, after: &Position, required: u32) -> bool {
+fn bounded_inline_gap(
+    before: &Position,
+    after: &Position,
+    required: u32,
+) -> bool {
     before.line != 0
         && before.line == after.line
         && before.column != 0
@@ -845,7 +784,8 @@ fn admitted_output_byte(
     previous_span_has_terminator: bool,
 ) -> Option<u8> {
     let discard = group.first().filter(|node| {
-        node.kind == "cast-expression" && node.operation.as_deref() == Some("to-void")
+        node.kind == "cast-expression"
+            && node.operation.as_deref() == Some("to-void")
     });
     let call_group = if discard.is_some() {
         group.get(1..)?
@@ -880,7 +820,8 @@ fn admitted_output_byte(
         return None;
     }
     let integral_cast = wrappers.first().is_some_and(|node| {
-        node.kind == "cast-expression" && node.operation.as_deref() == Some("integral-cast")
+        node.kind == "cast-expression"
+            && node.operation.as_deref() == Some("integral-cast")
     });
     let unary_index = wrappers
         .iter()
@@ -902,7 +843,12 @@ fn admitted_output_byte(
     if operand.is_negative()
         || digits != operand.to_string()
         || literal.constant_integer.as_deref() != Some(digits)
-        || literal.type_name.as_deref() != Some(if integral_cast { "u32" } else { "i32" })
+        || literal.type_name.as_deref()
+            != Some(if integral_cast {
+                "u32"
+            } else {
+                "i32"
+            })
         || (integral_cast && literal.kind != "integer-literal")
     {
         return None;
@@ -921,8 +867,10 @@ fn admitted_output_byte(
     let cast_span = &cast.span;
     let callee_span = &callee.span;
     let literal_span = &literal.span;
-    let argument_span = wrappers.first().map_or(literal_span, |node| &node.span);
-    let source_width = literal_span.end.byte.checked_sub(literal_span.begin.byte)?;
+    let argument_span =
+        wrappers.first().map_or(literal_span, |node| &node.span);
+    let source_width =
+        literal_span.end.byte.checked_sub(literal_span.begin.byte)?;
     // Clang already decodes decimal, octal, hexadecimal, C23 binary and
     // character tokens. Retain its evaluated integer and exact source span;
     // never guess the spelling from a normalized decimal string.
@@ -937,7 +885,7 @@ fn admitted_output_byte(
                     == Some(source_width) =>
         {
             source_width
-        }
+        },
         "character-literal"
             if (3..=10).contains(&source_width)
                 && literal_span.begin.line == literal_span.end.line
@@ -948,7 +896,7 @@ fn admitted_output_byte(
                     == Some(source_width) =>
         {
             source_width
-        }
+        },
         _ => return None,
     };
 
@@ -971,7 +919,9 @@ fn admitted_output_byte(
             || node.literal.is_some()
             || node.constant_integer.as_deref()
                 != Some(
-                    if unary_index.is_some_and(|unary_position| index > unary_position) {
+                    if unary_index
+                        .is_some_and(|unary_position| index > unary_position)
+                    {
                         digits
                     } else {
                         evaluated_digits.as_str()
@@ -986,9 +936,13 @@ fn admitted_output_byte(
                 parentheses <= MAX_OUTPUT_PARENTHESES
                     && node.type_name == child.type_name
                     && node.operation.is_none()
-                    && bounded_inline_gap(&node_span.begin, &child_span.begin, 1)
+                    && bounded_inline_gap(
+                        &node_span.begin,
+                        &child_span.begin,
+                        1,
+                    )
                     && bounded_inline_gap(&child_span.end, &node_span.end, 1)
-            }
+            },
             "cast-expression" => {
                 index == 0
                     && integral_cast
@@ -1001,18 +955,22 @@ fn admitted_output_byte(
                     && node_span.end.line == child_span.end.line
                     && node_span.begin.column == child_span.begin.column
                     && node_span.end.column == child_span.end.column
-            }
+            },
             "unary-expression" => {
                 unary_index == Some(index)
                     && !integral_cast
                     && node.type_name.as_deref() == Some("i32")
                     && child.type_name.as_deref() == Some("i32")
                     && matches!(node.operation.as_deref(), Some("+" | "-"))
-                    && bounded_inline_gap(&node_span.begin, &child_span.begin, 1)
+                    && bounded_inline_gap(
+                        &node_span.begin,
+                        &child_span.begin,
+                        1,
+                    )
                     && node_span.end.byte == child_span.end.byte
                     && node_span.end.line == child_span.end.line
                     && node_span.end.column == child_span.end.column
-            }
+            },
             _ => false,
         };
         if !shape {
@@ -1021,6 +979,11 @@ fn admitted_output_byte(
         parent_id = node.id;
         next_id = next_id.checked_add(1)?;
     }
+    // NullStmt and CompoundStmt spans include their final delimiter.
+    let statement_order = statement.span.begin.byte > previous_end
+        || (previous_span_has_terminator
+            && statement.span.begin.byte == previous_end);
+    let literal_end = literal_span.begin.byte.checked_add(width);
     let valid = discard_valid
         && literal.id == next_id
         && literal.parent == parent_id
@@ -1047,16 +1010,14 @@ fn admitted_output_byte(
                 && node.storage_class.is_none()
                 && node.storage_duration.is_none()
         })
-        && [call, cast, callee]
-            .iter()
-            .all(|node| node.constant_integer.is_none() && node.literal.is_none())
+        && [call, cast, callee].iter().all(|node| {
+            node.constant_integer.is_none() && node.literal.is_none()
+        })
         && [call, callee, literal]
             .iter()
             .all(|node| node.operation.is_none())
         && [cast, literal].iter().all(|node| node.reference.is_none())
-        // NullStmt and CompoundStmt spans include their final delimiter.
-        && (statement.span.begin.byte > previous_end
-            || (previous_span_has_terminator && statement.span.begin.byte == previous_end))
+        && statement_order
         && call_span.end.byte < body.span.end.byte
         && call_span.begin.byte == cast_span.begin.byte
         && cast_span.begin.byte == callee_span.begin.byte
@@ -1066,7 +1027,7 @@ fn admitted_output_byte(
         && cast_span.begin.column == call_span.begin.column
         && cast_span.begin.line == call_span.begin.line
         && cast_span.begin.byte.checked_add(7) == Some(cast_span.end.byte)
-        && literal_span.begin.byte.checked_add(width) == Some(literal_span.end.byte)
+        && literal_end == Some(literal_span.end.byte)
         && [
             call_span,
             cast_span,
@@ -1081,7 +1042,8 @@ fn admitted_output_byte(
                 && span.end.line != 0
                 && span.end.column != 0
                 && span.begin.byte < span.end.byte
-                && (span.begin.line != span.end.line || span.begin.column < span.end.column)
+                && (span.begin.line != span.end.line
+                    || span.begin.column < span.end.column)
         });
     valid.then_some(byte)
 }
@@ -1096,14 +1058,14 @@ fn inert_output_statement(
     expected_id: u32,
 ) -> Option<(usize, u32)> {
     let node = nodes.first()?;
-    let closed_metadata = |node: &Node| {
-        node.name.is_none()
-            && node.reference.is_none()
-            && node.definition.is_none()
-            && node.inline_specified.is_none()
-            && node.linkage.is_none()
-            && node.storage_class.is_none()
-            && node.storage_duration.is_none()
+    let closed_metadata = |candidate: &Node| {
+        candidate.name.is_none()
+            && candidate.reference.is_none()
+            && candidate.definition.is_none()
+            && candidate.inline_specified.is_none()
+            && candidate.linkage.is_none()
+            && candidate.storage_class.is_none()
+            && candidate.storage_duration.is_none()
     };
     if node.id != expected_id
         || node.parent != body.id
@@ -1121,19 +1083,27 @@ fn inert_output_statement(
                 && node.operation.is_none()
                 && node.constant_integer.is_none()
                 && node.literal.is_none()
-                && valid_single_byte_statement_span(node, body, previous_end) =>
+                && valid_single_byte_statement_span(
+                    node,
+                    body,
+                    previous_end,
+                ) =>
         {
             Some((1, end))
-        }
+        },
         "integer-literal"
             if node.type_name.as_deref() == Some("i32")
                 && node.operation.is_none()
                 && node.constant_integer.as_deref() == Some("0")
                 && node.literal.as_deref() == Some("0")
-                && valid_single_byte_statement_span(node, body, previous_end) =>
+                && valid_single_byte_statement_span(
+                    node,
+                    body,
+                    previous_end,
+                ) =>
         {
             Some((1, end))
-        }
+        },
         "cast-expression" => {
             let child = nodes.get(1)?;
             (node.constant_integer.is_none()
@@ -1143,23 +1113,27 @@ fn inert_output_statement(
                 && child.id == expected_id.checked_add(1)?
                 && valid_zero_void_cast(node, Some(child)))
             .then_some((2, end))
-        }
+        },
         _ => None,
     }
 }
 
-// Bounded literal outputs are identical, except an exact witnessed zero-first pair.
+// Bounded literal outputs are identical, except an exact witnessed zero-first
+// pair.
 #[expect(
     clippy::too_many_lines,
-    clippy::cognitive_complexity,
     reason = "closed bounded C literal-output preorder admission"
 )]
-fn admit_literal_output_nodes(nodes: &[Node]) -> Result<LiteralOutputNodes<'_>, FrontendJsonError> {
+fn admit_literal_output_nodes(
+    nodes: &[Node],
+) -> Result<LiteralOutputNodes<'_>, FrontendJsonError> {
     let [function, body, rest @ ..] = nodes else {
         return Err(FrontendJsonError::Unsupported);
     };
     let (returned, call_nodes) = match rest.split_last() {
-        Some((last, preceding)) if last.kind == "return-statement" => (Some(last), preceding),
+        Some((last, preceding)) if last.kind == "return-statement" => {
+            (Some(last), preceding)
+        },
         _ => (None, rest),
     };
     if call_nodes.is_empty()
@@ -1221,54 +1195,7 @@ fn admit_literal_output_nodes(nodes: &[Node]) -> Result<LiteralOutputNodes<'_>, 
     }
     let mut calls = Vec::new();
     let mut source_bytes = Vec::new();
-    let mut selected_byte = None;
-    let mut mixed_byte = None;
-    let mut third_byte = None;
-    let mut fourth_byte = None;
-    let mut fifth_byte = None;
-    let mut sixth_byte = None;
-    let mut seventh_byte = None;
-    let mut eighth_byte = None;
-    let mut ninth_byte = None;
-    let mut tenth_byte = None;
-    let mut eleventh_byte = None;
-    let mut twelfth_byte = None;
-    let mut thirteenth_byte = None;
-    let mut fourteenth_byte = None;
-    let mut fifteenth_byte = None;
-    let mut sixteenth_byte = None;
-    let mut seventeenth_byte = None;
-    let mut eighteenth_byte = None;
-    let mut nineteenth_byte = None;
-    let mut twentieth_byte = None;
-    let mut twenty_first_byte = None;
-    let mut twenty_second_byte = None;
-    let mut twenty_third_byte = None;
-    let mut twenty_fourth_byte = None;
-    let mut twenty_fifth_byte = None;
-    let mut twenty_sixth_byte = None;
-    let mut twenty_seventh_byte = None;
-    let mut twenty_eighth_byte = None;
-    let mut twenty_ninth_byte = None;
-    let mut thirtieth_byte = None;
-    let mut thirty_first_byte = None;
-    let mut thirty_second_byte = None;
-    let mut thirty_third_byte = None;
-    let mut thirty_fourth_byte = None;
-    let mut thirty_fifth_byte = None;
-    let mut thirty_sixth_byte = None;
-    let mut thirty_seventh_byte = None;
-    let mut thirty_eighth_byte = None;
-    let mut thirty_ninth_byte = None;
-    let mut fortieth_byte = None;
-    let mut forty_first_byte = None;
-    let mut forty_second_byte = None;
-    let mut forty_third_byte = None;
-    let mut forty_fourth_byte = None;
-    let mut forty_fifth_byte = None;
-    let mut forty_sixth_byte = None;
-    let mut forty_seventh_byte = None;
-    let mut forty_eighth_byte = None;
+    let mut recipe = LiteralRecipe::default();
     let mut scopes = vec![OutputScope {
         node: body,
         previous_end: body.span.begin.byte,
@@ -1321,7 +1248,8 @@ fn admit_literal_output_nodes(nodes: &[Node]) -> Result<LiteralOutputNodes<'_>, 
                 || start.line < scope.node.span.begin.line
                 || end.line > scope.node.span.end.line
                 || (start.line == end.line
-                    && (end.column.checked_sub(start.column) != end.byte.checked_sub(start.byte)))
+                    && (end.column.checked_sub(start.column)
+                        != end.byte.checked_sub(start.byte)))
                 || scope_depth >= MAX_COMPOUND_DEPTH
             {
                 return Err(FrontendJsonError::Unsupported);
@@ -1340,9 +1268,12 @@ fn admit_literal_output_nodes(nodes: &[Node]) -> Result<LiteralOutputNodes<'_>, 
             offset = offset.saturating_add(1);
             continue;
         }
-        if let Some((consumed, end)) =
-            inert_output_statement(remaining, scope.node, scope.previous_end, id)
-        {
+        if let Some((consumed, end)) = inert_output_statement(
+            remaining,
+            scope.node,
+            scope.previous_end,
+            id,
+        ) {
             inert_count = inert_count.saturating_add(1);
             if inert_count > MAX_INERT_OUTPUT_STATEMENTS {
                 return Err(FrontendJsonError::Unsupported);
@@ -1355,10 +1286,12 @@ fn admit_literal_output_nodes(nodes: &[Node]) -> Result<LiteralOutputNodes<'_>, 
         if calls.len() >= MAX_LITERAL_OUTPUT_CALLS {
             return Err(FrontendJsonError::Unsupported);
         }
-        let discards_return_value =
-            node.kind == "cast-expression" && node.operation.as_deref() == Some("to-void");
+        let discards_return_value = node.kind == "cast-expression"
+            && node.operation.as_deref() == Some("to-void");
         let mut argument_end = offset
-            .checked_add(3usize.saturating_add(usize::from(discards_return_value)))
+            .checked_add(
+                3usize.saturating_add(usize::from(discards_return_value)),
+            )
             .ok_or(FrontendJsonError::Unsupported)?;
         for _ in 0..MAX_OUTPUT_ARGUMENT_WRAPPERS {
             let Some(argument_node) = call_nodes.get(argument_end) else {
@@ -1366,7 +1299,9 @@ fn admit_literal_output_nodes(nodes: &[Node]) -> Result<LiteralOutputNodes<'_>, 
             };
             if !matches!(
                 argument_node.kind.as_str(),
-                "parenthesized-expression" | "cast-expression" | "unary-expression"
+                "parenthesized-expression"
+                    | "cast-expression"
+                    | "unary-expression"
             ) {
                 break;
             }
@@ -1388,680 +1323,7 @@ fn admit_literal_output_nodes(nodes: &[Node]) -> Result<LiteralOutputNodes<'_>, 
             scope.previous_span_has_terminator,
         )
         .ok_or(FrontendJsonError::Unsupported)?;
-        if selected_byte.is_some_and(|previous| previous != byte) {
-            // Exact source-ordered eleven through nineteen-byte witnesses cannot
-            // weaken any prior complete finite recipe.
-            let witnessed: Vec<_> = [
-                selected_byte,
-                mixed_byte,
-                third_byte,
-                fourth_byte,
-                fifth_byte,
-                sixth_byte,
-                seventh_byte,
-                eighth_byte,
-                ninth_byte,
-                tenth_byte,
-                eleventh_byte,
-                twelfth_byte,
-                thirteenth_byte,
-                fourteenth_byte,
-                fifteenth_byte,
-                sixteenth_byte,
-                seventeenth_byte,
-                eighteenth_byte,
-                nineteenth_byte,
-                twentieth_byte,
-                twenty_first_byte,
-                twenty_second_byte,
-                twenty_third_byte,
-                twenty_fourth_byte,
-                twenty_fifth_byte,
-                twenty_sixth_byte,
-                twenty_seventh_byte,
-                twenty_eighth_byte,
-                twenty_ninth_byte,
-                thirtieth_byte,
-                thirty_first_byte,
-                thirty_second_byte,
-                thirty_third_byte,
-                thirty_fourth_byte,
-                thirty_fifth_byte,
-                thirty_sixth_byte,
-                thirty_seventh_byte,
-                thirty_eighth_byte,
-                thirty_ninth_byte,
-                fortieth_byte,
-                forty_first_byte,
-                forty_second_byte,
-                forty_third_byte,
-                forty_fourth_byte,
-                forty_fifth_byte,
-                forty_sixth_byte,
-                forty_seventh_byte,
-                forty_eighth_byte,
-            ]
-            .into_iter()
-            .flatten()
-            .collect();
-            let next_eleven = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_ELEVEN_BYTES.len()
-                && DISTINCT_ELEVEN_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_ELEVEN_BYTES.get(witnessed.len()) == Some(&byte);
-            // Source and AST prove the byte values; the twelve-effect guest
-            // search, not this historical byte prefix, decides realizability.
-            let next_twelve = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_TWELVE_BYTES.len();
-            let next_thirteen = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_THIRTEEN_BYTES.len()
-                && DISTINCT_THIRTEEN_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_THIRTEEN_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_fourteen = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_FOURTEEN_BYTES.len()
-                && DISTINCT_FOURTEEN_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_FOURTEEN_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_fifteen = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_FIFTEEN_BYTES.len()
-                && DISTINCT_FIFTEEN_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_FIFTEEN_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_sixteen = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_SIXTEEN_BYTES.len()
-                && DISTINCT_SIXTEEN_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_SIXTEEN_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_seventeen = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_SEVENTEEN_BYTES.len()
-                && DISTINCT_SEVENTEEN_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_SEVENTEEN_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_eighteen = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_EIGHTEEN_BYTES.len()
-                && DISTINCT_EIGHTEEN_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_EIGHTEEN_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_nineteen = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_NINETEEN_BYTES.len()
-                && DISTINCT_NINETEEN_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_NINETEEN_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_twenty = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_TWENTY_BYTES.len()
-                && DISTINCT_TWENTY_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_TWENTY_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_twenty_one = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_TWENTY_ONE_BYTES.len()
-                && DISTINCT_TWENTY_ONE_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_TWENTY_ONE_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_twenty_two = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_TWENTY_TWO_BYTES.len()
-                && DISTINCT_TWENTY_TWO_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_TWENTY_TWO_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_twenty_three = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_TWENTY_THREE_BYTES.len()
-                && DISTINCT_TWENTY_THREE_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_TWENTY_THREE_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_twenty_four = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_TWENTY_FOUR_BYTES.len()
-                && DISTINCT_TWENTY_FOUR_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_TWENTY_FOUR_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_twenty_five = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_TWENTY_FIVE_BYTES.len()
-                && DISTINCT_TWENTY_FIVE_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_TWENTY_FIVE_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_twenty_six = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_TWENTY_SIX_BYTES.len()
-                && DISTINCT_TWENTY_SIX_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_TWENTY_SIX_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_twenty_seven = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_TWENTY_SEVEN_BYTES.len()
-                && DISTINCT_TWENTY_SEVEN_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_TWENTY_SEVEN_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_twenty_eight = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_TWENTY_EIGHT_BYTES.len()
-                && DISTINCT_TWENTY_EIGHT_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_TWENTY_EIGHT_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_twenty_nine = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_TWENTY_NINE_BYTES.len()
-                && DISTINCT_TWENTY_NINE_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_TWENTY_NINE_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_thirty = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_THIRTY_BYTES.len()
-                && DISTINCT_THIRTY_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_THIRTY_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_thirty_one = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_THIRTY_ONE_BYTES.len()
-                && DISTINCT_THIRTY_ONE_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_THIRTY_ONE_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_thirty_two = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_THIRTY_TWO_BYTES.len()
-                && DISTINCT_THIRTY_TWO_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_THIRTY_TWO_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_thirty_three = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_THIRTY_THREE_BYTES.len()
-                && DISTINCT_THIRTY_THREE_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_THIRTY_THREE_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_thirty_four = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_THIRTY_FOUR_BYTES.len()
-                && DISTINCT_THIRTY_FOUR_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_THIRTY_FOUR_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_thirty_five = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_THIRTY_FIVE_BYTES.len()
-                && DISTINCT_THIRTY_FIVE_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_THIRTY_FIVE_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_thirty_six = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_THIRTY_SIX_BYTES.len()
-                && DISTINCT_THIRTY_SIX_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_THIRTY_SIX_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_thirty_seven = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_THIRTY_SEVEN_BYTES.len()
-                && DISTINCT_THIRTY_SEVEN_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_THIRTY_SEVEN_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_thirty_eight = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_THIRTY_EIGHT_BYTES.len()
-                && DISTINCT_THIRTY_EIGHT_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_THIRTY_EIGHT_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_thirty_nine = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_THIRTY_NINE_BYTES.len()
-                && DISTINCT_THIRTY_NINE_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_THIRTY_NINE_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_forty = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_FORTY_BYTES.len()
-                && DISTINCT_FORTY_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_FORTY_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_forty_one = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_FORTY_ONE_BYTES.len()
-                && DISTINCT_FORTY_ONE_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_FORTY_ONE_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_forty_two = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_FORTY_TWO_BYTES.len()
-                && DISTINCT_FORTY_TWO_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_FORTY_TWO_BYTES.get(witnessed.len()) == Some(&byte);
-            let next_forty_three = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_FORTY_THREE_BYTES.len()
-                && DISTINCT_FORTY_THREE_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_FORTY_THREE_BYTES.get(witnessed.len())
-                    == Some(&byte);
-            let next_forty_four = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_FORTY_FOUR_BYTES.len()
-                && DISTINCT_FORTY_FOUR_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_FORTY_FOUR_BYTES.get(witnessed.len())
-                    == Some(&byte);
-            let next_forty_five = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_FORTY_FIVE_BYTES.len()
-                && DISTINCT_FORTY_FIVE_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_FORTY_FIVE_BYTES.get(witnessed.len())
-                    == Some(&byte);
-            let next_forty_six = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_FORTY_SIX_BYTES.len()
-                && DISTINCT_FORTY_SIX_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_FORTY_SIX_BYTES.get(witnessed.len())
-                    == Some(&byte);
-            let next_forty_seven = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_FORTY_SEVEN_BYTES.len()
-                && DISTINCT_FORTY_SEVEN_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_FORTY_SEVEN_BYTES.get(witnessed.len())
-                    == Some(&byte);
-            let next_forty_eight = witnessed.len() == calls.len()
-                && witnessed.len() < DISTINCT_FORTY_EIGHT_BYTES.len()
-                && DISTINCT_FORTY_EIGHT_BYTES
-                    .get(..witnessed.len())
-                    .is_some_and(|prefix| witnessed == prefix)
-                && DISTINCT_FORTY_EIGHT_BYTES.get(witnessed.len())
-                    == Some(&byte);
-            if next_eleven
-                || next_twelve
-                || next_thirteen
-                || next_fourteen
-                || next_fifteen
-                || next_sixteen
-                || next_seventeen
-                || next_eighteen
-                || next_nineteen
-                || next_twenty
-                || next_twenty_one
-                || next_twenty_two
-                || next_twenty_three
-                || next_twenty_four
-                || next_twenty_five
-                || next_twenty_six
-                || next_twenty_seven
-                || next_twenty_eight
-                || next_twenty_nine
-                || next_thirty
-                || next_thirty_one
-                || next_thirty_two
-                || next_thirty_three
-                || next_thirty_four
-                || next_thirty_five
-                || next_thirty_six
-                || next_thirty_seven
-                || next_thirty_eight
-                || next_thirty_nine
-                || next_forty
-                || next_forty_one
-                || next_forty_two
-                || next_forty_three
-                || next_forty_four
-                || next_forty_five
-                || next_forty_six
-                || next_forty_seven
-                || next_forty_eight
-            {
-                match calls.len() {
-                    1 => mixed_byte = Some(byte),
-                    2 => third_byte = Some(byte),
-                    3 => fourth_byte = Some(byte),
-                    4 => fifth_byte = Some(byte),
-                    5 => sixth_byte = Some(byte),
-                    6 => seventh_byte = Some(byte),
-                    7 => eighth_byte = Some(byte),
-                    8 => ninth_byte = Some(byte),
-                    9 => tenth_byte = Some(byte),
-                    10 => eleventh_byte = Some(byte),
-                    11 => twelfth_byte = Some(byte),
-                    12 => thirteenth_byte = Some(byte),
-                    13 => fourteenth_byte = Some(byte),
-                    14 => fifteenth_byte = Some(byte),
-                    15 => sixteenth_byte = Some(byte),
-                    16 => seventeenth_byte = Some(byte),
-                    17 => eighteenth_byte = Some(byte),
-                    18 => nineteenth_byte = Some(byte),
-                    19 => twentieth_byte = Some(byte),
-                    20 => twenty_first_byte = Some(byte),
-                    21 => twenty_second_byte = Some(byte),
-                    22 => twenty_third_byte = Some(byte),
-                    23 => twenty_fourth_byte = Some(byte),
-                    24 => twenty_fifth_byte = Some(byte),
-                    25 => twenty_sixth_byte = Some(byte),
-                    26 => twenty_seventh_byte = Some(byte),
-                    27 => twenty_eighth_byte = Some(byte),
-                    28 => twenty_ninth_byte = Some(byte),
-                    29 => thirtieth_byte = Some(byte),
-                    30 => thirty_first_byte = Some(byte),
-                    31 => thirty_second_byte = Some(byte),
-                    32 => thirty_third_byte = Some(byte),
-                    33 => thirty_fourth_byte = Some(byte),
-                    34 => thirty_fifth_byte = Some(byte),
-                    35 => thirty_sixth_byte = Some(byte),
-                    36 => thirty_seventh_byte = Some(byte),
-                    37 => thirty_eighth_byte = Some(byte),
-                    38 => thirty_ninth_byte = Some(byte),
-                    39 => fortieth_byte = Some(byte),
-                    40 => forty_first_byte = Some(byte),
-                    41 => forty_second_byte = Some(byte),
-                    42 => forty_third_byte = Some(byte),
-                    43 => forty_fourth_byte = Some(byte),
-                    44 => forty_fifth_byte = Some(byte),
-                    45 => forty_sixth_byte = Some(byte),
-                    46 => forty_seventh_byte = Some(byte),
-                    47 => forty_eighth_byte = Some(byte),
-                    _ => return Err(FrontendJsonError::Unsupported),
-                }
-            } else if calls.len() == 1 && mixed_byte.is_none() {
-                // Prefixes are provisional: a subsequent source-backed
-                // output may select a verified guest layout unavailable to
-                // this prefix alone. The independent backend still refuses
-                // any final unsupported two- or three-byte trace.
-                mixed_byte = Some(byte);
-            } else if calls.len() == 2 && third_byte.is_none() {
-                // Retain the three separate, source-anchored SSA identities.
-                // Candidate byte values are admitted only by the independently
-                // decoded layout grammar and its actual guest VM replay.
-                if selected_byte == Some(byte) || mixed_byte == Some(byte) {
-                    return Err(FrontendJsonError::Unsupported);
-                }
-                third_byte = Some(byte);
-            } else if calls.len() == 3 && fourth_byte.is_none() {
-                if !matches!(
-                    (selected_byte, mixed_byte, third_byte, byte),
-                    (Some(b'T'), Some(b'='), Some(b'4'), b'>')
-                        | (Some(0), Some(b'T'), Some(b'='), b'4')
-                        | (Some(b'T'), Some(b'='), Some(141), 209)
-                        | (Some(b'Q'), Some(b'"'), Some(27), b'7')
-                        | (Some(b'Q'), Some(b'"'), Some(253), 206)
-                        | (Some(b'Q'), Some(28), Some(b'O'), 29)
-                        | (Some(b'6'), Some(b'>'), Some(b'5'), 2)
-                        | (Some(b'S'), Some(32), Some(23), b'<')
-                ) {
-                    return Err(FrontendJsonError::Unsupported);
-                }
-                fourth_byte = Some(byte);
-            } else if calls.len() == 4 && fifth_byte.is_none() {
-                if !matches!(
-                    (selected_byte, mixed_byte, third_byte, fourth_byte, byte),
-                    (Some(b'Q'), Some(b'"'), Some(27), Some(b'7'), b'9')
-                        | (Some(0), Some(b'T'), Some(b'='), Some(b'4'), b'>')
-                        | (Some(b'Q'), Some(28), Some(b'O'), Some(29), b'P')
-                        | (Some(b'6'), Some(b'>'), Some(b'5'), Some(2), b'T')
-                        | (Some(b'S'), Some(32), Some(23), Some(b'<'), b'6')
-                        | (Some(b'T'), Some(b'='), Some(141), Some(209), 192)
-                        | (Some(b'Q'), Some(b'"'), Some(253), Some(206), 165)
-                ) {
-                    return Err(FrontendJsonError::Unsupported);
-                }
-                fifth_byte = Some(byte);
-            } else if calls.len() == 5 && sixth_byte.is_none() {
-                if (
-                    selected_byte,
-                    mixed_byte,
-                    third_byte,
-                    fourth_byte,
-                    fifth_byte,
-                    byte,
-                ) != (Some(b'Q'), Some(28), Some(b'O'), Some(29), Some(b'P'), 27)
-                    && (
-                        selected_byte,
-                        mixed_byte,
-                        third_byte,
-                        fourth_byte,
-                        fifth_byte,
-                        byte,
-                    ) != (Some(b'6'), Some(b'>'), Some(b'5'), Some(2), Some(b'T'), 31)
-                    && (
-                        selected_byte,
-                        mixed_byte,
-                        third_byte,
-                        fourth_byte,
-                        fifth_byte,
-                        byte,
-                    ) != (Some(b'S'), Some(32), Some(23), Some(b'<'), Some(b'6'), 1)
-                    && (
-                        selected_byte,
-                        mixed_byte,
-                        third_byte,
-                        fourth_byte,
-                        fifth_byte,
-                        byte,
-                    ) != (Some(b'T'), Some(b'='), Some(141), Some(209), Some(192), 180)
-                    && (
-                        selected_byte,
-                        mixed_byte,
-                        third_byte,
-                        fourth_byte,
-                        fifth_byte,
-                        byte,
-                    ) != (Some(b'Q'), Some(b'"'), Some(253), Some(206), Some(165), 152)
-                {
-                    return Err(FrontendJsonError::Unsupported);
-                }
-                sixth_byte = Some(byte);
-            } else if calls.len() == 6 && seventh_byte.is_none() {
-                if (
-                    selected_byte,
-                    mixed_byte,
-                    third_byte,
-                    fourth_byte,
-                    fifth_byte,
-                    sixth_byte,
-                    byte,
-                ) != (
-                    Some(b'6'),
-                    Some(b'>'),
-                    Some(b'5'),
-                    Some(2),
-                    Some(b'T'),
-                    Some(31),
-                    24,
-                ) && (
-                    selected_byte,
-                    mixed_byte,
-                    third_byte,
-                    fourth_byte,
-                    fifth_byte,
-                    sixth_byte,
-                    byte,
-                ) != (
-                    Some(b'S'),
-                    Some(32),
-                    Some(23),
-                    Some(b'<'),
-                    Some(b'6'),
-                    Some(1),
-                    b'R',
-                ) && (
-                    selected_byte,
-                    mixed_byte,
-                    third_byte,
-                    fourth_byte,
-                    fifth_byte,
-                    sixth_byte,
-                    byte,
-                ) != (
-                    Some(b'T'),
-                    Some(b'='),
-                    Some(141),
-                    Some(209),
-                    Some(192),
-                    Some(180),
-                    191,
-                ) && (
-                    selected_byte,
-                    mixed_byte,
-                    third_byte,
-                    fourth_byte,
-                    fifth_byte,
-                    sixth_byte,
-                    byte,
-                ) != (
-                    Some(b'Q'),
-                    Some(b'"'),
-                    Some(253),
-                    Some(206),
-                    Some(165),
-                    Some(152),
-                    186,
-                ) {
-                    return Err(FrontendJsonError::Unsupported);
-                }
-                seventh_byte = Some(byte);
-            } else if calls.len() == 7 && eighth_byte.is_none() {
-                if (
-                    selected_byte,
-                    mixed_byte,
-                    third_byte,
-                    fourth_byte,
-                    fifth_byte,
-                    sixth_byte,
-                    seventh_byte,
-                    byte,
-                ) != (
-                    Some(b'S'),
-                    Some(32),
-                    Some(23),
-                    Some(b'<'),
-                    Some(b'6'),
-                    Some(1),
-                    Some(b'R'),
-                    6,
-                ) && (
-                    selected_byte,
-                    mixed_byte,
-                    third_byte,
-                    fourth_byte,
-                    fifth_byte,
-                    sixth_byte,
-                    seventh_byte,
-                    byte,
-                ) != (
-                    Some(b'T'),
-                    Some(b'='),
-                    Some(141),
-                    Some(209),
-                    Some(192),
-                    Some(180),
-                    Some(191),
-                    210,
-                ) && (
-                    selected_byte,
-                    mixed_byte,
-                    third_byte,
-                    fourth_byte,
-                    fifth_byte,
-                    sixth_byte,
-                    seventh_byte,
-                    byte,
-                ) != (
-                    Some(b'Q'),
-                    Some(b'"'),
-                    Some(253),
-                    Some(206),
-                    Some(165),
-                    Some(152),
-                    Some(186),
-                    182,
-                ) {
-                    return Err(FrontendJsonError::Unsupported);
-                }
-                eighth_byte = Some(byte);
-            } else if calls.len() == 8 && ninth_byte.is_none() {
-                if (
-                    selected_byte,
-                    mixed_byte,
-                    third_byte,
-                    fourth_byte,
-                    fifth_byte,
-                    sixth_byte,
-                    seventh_byte,
-                    eighth_byte,
-                    byte,
-                ) != (
-                    Some(b'T'),
-                    Some(b'='),
-                    Some(141),
-                    Some(209),
-                    Some(192),
-                    Some(180),
-                    Some(191),
-                    Some(210),
-                    162,
-                ) && (
-                    selected_byte,
-                    mixed_byte,
-                    third_byte,
-                    fourth_byte,
-                    fifth_byte,
-                    sixth_byte,
-                    seventh_byte,
-                    eighth_byte,
-                    byte,
-                ) != (
-                    Some(b'Q'),
-                    Some(b'"'),
-                    Some(253),
-                    Some(206),
-                    Some(165),
-                    Some(152),
-                    Some(186),
-                    Some(182),
-                    135,
-                ) {
-                    return Err(FrontendJsonError::Unsupported);
-                }
-                ninth_byte = Some(byte);
-            } else if calls.len() == 9 && tenth_byte.is_none() {
-                if (
-                    selected_byte,
-                    mixed_byte,
-                    third_byte,
-                    fourth_byte,
-                    fifth_byte,
-                    sixth_byte,
-                    seventh_byte,
-                    eighth_byte,
-                    ninth_byte,
-                    byte,
-                ) != (
-                    Some(b'Q'),
-                    Some(b'"'),
-                    Some(253),
-                    Some(206),
-                    Some(165),
-                    Some(152),
-                    Some(186),
-                    Some(182),
-                    Some(135),
-                    203,
-                ) {
-                    return Err(FrontendJsonError::Unsupported);
-                }
-                tenth_byte = Some(byte);
-            } else {
-                return Err(FrontendJsonError::Unsupported);
-            }
-        } else if mixed_byte.is_some() {
-            return Err(FrontendJsonError::Unsupported);
-        }
-        if selected_byte.is_none() {
-            selected_byte = Some(byte);
-        }
+        recipe.push(byte).ok_or(FrontendJsonError::Unsupported)?;
         let call = group
             .get(usize::from(discards_return_value))
             .ok_or(FrontendJsonError::Unsupported)?;
@@ -2079,516 +1341,21 @@ fn admit_literal_output_nodes(nodes: &[Node]) -> Result<LiteralOutputNodes<'_>, 
         offset = end;
     }
     let root = scopes.first().ok_or(FrontendJsonError::Unsupported)?;
-    let next_begin = returned.map_or(body.span.end.byte, |node| node.span.begin.byte);
+    let next_begin =
+        returned.map_or(body.span.end.byte, |node| node.span.begin.byte);
     if root.previous_end > next_begin
         || (root.previous_end == next_begin
             && (returned.is_none() || !root.previous_span_has_terminator))
     {
         return Err(FrontendJsonError::Unsupported);
     }
-    // A three-byte prefix alone is not an admitted two-byte guest recipe.
-    if third_byte.is_none()
-        && matches!(
-            (selected_byte, mixed_byte),
-            (Some(b'Z'), Some(b'%'))
-                | (Some(b'Y'), Some(b'-'))
-                | (Some(b'T'), Some(b'"' | b'='))
-                | (Some(b'Q'), Some(b'"' | 28))
-                | (Some(b'6'), Some(b'>'))
-        )
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    if fourth_byte.is_none()
-        && matches!(
-            (selected_byte, mixed_byte, third_byte),
-            (Some(b'T'), Some(b'='), Some(b'4'))
-                | (Some(b'Q'), Some(b'"'), Some(27))
-                | (Some(b'Q'), Some(28), Some(b'O'))
-                | (Some(b'6'), Some(b'>'), Some(b'5'))
-        )
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    if fifth_byte.is_none()
-        && matches!(
-            (selected_byte, mixed_byte, third_byte, fourth_byte),
-            (Some(b'Q'), Some(b'"'), Some(27), Some(b'7'))
-                | (Some(b'Q'), Some(28), Some(b'O'), Some(29))
-                | (Some(b'6'), Some(b'>'), Some(b'5'), Some(2))
-        )
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    if sixth_byte.is_none()
-        && (
-            selected_byte,
-            mixed_byte,
-            third_byte,
-            fourth_byte,
-            fifth_byte,
-        ) == (Some(b'Q'), Some(28), Some(b'O'), Some(29), Some(b'P'))
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    if sixth_byte.is_none()
-        && (
-            selected_byte,
-            mixed_byte,
-            third_byte,
-            fourth_byte,
-            fifth_byte,
-        ) == (Some(b'6'), Some(b'>'), Some(b'5'), Some(2), Some(b'T'))
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    if seventh_byte.is_none()
-        && (
-            selected_byte,
-            mixed_byte,
-            third_byte,
-            fourth_byte,
-            fifth_byte,
-            sixth_byte,
-        ) == (
-            Some(b'6'),
-            Some(b'>'),
-            Some(b'5'),
-            Some(2),
-            Some(b'T'),
-            Some(31),
-        )
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The eight-byte sequence is a complete witness; its shorter distinct
-    // prefixes have no separately proved guest program.
-    let observed: Vec<_> = [
-        selected_byte,
-        mixed_byte,
-        third_byte,
-        fourth_byte,
-        fifth_byte,
-        sixth_byte,
-        seventh_byte,
-        eighth_byte,
-        ninth_byte,
-        tenth_byte,
-        eleventh_byte,
-        twelfth_byte,
-        thirteenth_byte,
-        fourteenth_byte,
-        fifteenth_byte,
-        sixteenth_byte,
-        seventeenth_byte,
-        eighteenth_byte,
-        nineteenth_byte,
-        twentieth_byte,
-        twenty_first_byte,
-        twenty_second_byte,
-        twenty_third_byte,
-        twenty_fourth_byte,
-        twenty_fifth_byte,
-        twenty_sixth_byte,
-        twenty_seventh_byte,
-        twenty_eighth_byte,
-        twenty_ninth_byte,
-        thirtieth_byte,
-        thirty_first_byte,
-        thirty_second_byte,
-        thirty_third_byte,
-        thirty_fourth_byte,
-        thirty_fifth_byte,
-        thirty_sixth_byte,
-        thirty_seventh_byte,
-        thirty_eighth_byte,
-        thirty_ninth_byte,
-        fortieth_byte,
-        forty_first_byte,
-        forty_second_byte,
-        forty_third_byte,
-        forty_fourth_byte,
-        forty_fifth_byte,
-        forty_sixth_byte,
-        forty_seventh_byte,
-        forty_eighth_byte,
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if (2..8).contains(&observed.len()) && observed == b"S \x17<6\x01R\x06"[..observed.len()] {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The nine-byte recipe also requires the complete witnessed sequence.
-    if (2..9).contains(&observed.len())
-        && observed == b"T=\x8d\xd1\xc0\xb4\xbf\xd2\xa2"[..observed.len()]
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of the ten-byte source witness is executable as this recipe.
-    if (2..10).contains(&observed.len())
-        && observed == b"Q\"\xfd\xce\xa5\x98\xba\xb6\x87\xcb"[..observed.len()]
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper eleven-byte prefix is an independently proven guest mode.
-    if (2..11).contains(&observed.len())
-        && DISTINCT_ELEVEN_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // Only the full thirteen-byte sequence has an independently verified layout.
-    if (2..13).contains(&observed.len())
-        && DISTINCT_THIRTEEN_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // Only the full fourteen-byte sequence has an independently verified layout.
-    if (2..14).contains(&observed.len())
-        && DISTINCT_FOURTEEN_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The fifteen-byte recipe requires every effect; the two-byte Q. prefix
-    // already has a separate, independently verified guest witness.
-    if (3..15).contains(&observed.len())
-        && DISTINCT_FIFTEEN_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The sixteen-byte recipe has no separately proven proper source prefix.
-    if (2..16).contains(&observed.len())
-        && DISTINCT_SIXTEEN_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The seventeen-byte recipe has no separately proven proper source prefix.
-    if (2..17).contains(&observed.len())
-        && DISTINCT_SEVENTEEN_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The eighteen-byte recipe has no separately proven proper source prefix.
-    if (2..18).contains(&observed.len())
-        && DISTINCT_EIGHTEEN_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The nineteen-byte recipe has no separately proven proper source prefix.
-    if (2..19).contains(&observed.len())
-        && DISTINCT_NINETEEN_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The twenty-byte recipe has no separately proven proper source prefix.
-    if (2..20).contains(&observed.len())
-        && DISTINCT_TWENTY_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The twenty-one-byte recipe has no separately proven proper source prefix.
-    if (2..21).contains(&observed.len())
-        && DISTINCT_TWENTY_ONE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The twenty-two-byte recipe has no separately proven proper source prefix.
-    if (2..22).contains(&observed.len())
-        && DISTINCT_TWENTY_TWO_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The twenty-three-byte recipe has no separately proven proper source prefix.
-    if (2..23).contains(&observed.len())
-        && DISTINCT_TWENTY_THREE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The twenty-four-byte recipe has no separately proven proper source prefix.
-    if (2..24).contains(&observed.len())
-        && DISTINCT_TWENTY_FOUR_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The twenty-five-byte recipe has no separately proven proper source prefix.
-    if (2..25).contains(&observed.len())
-        && DISTINCT_TWENTY_FIVE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The independently proved 25-byte prefix remains admitted; others refuse.
-    if (2..26).contains(&observed.len())
-        && observed.len() != 25
-        && DISTINCT_TWENTY_SIX_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The twenty-seven-byte recipe only admits proven proper source prefixes.
-    if (2..27).contains(&observed.len())
-        && !matches!(observed.len(), 25 | 26)
-        && DISTINCT_TWENTY_SEVEN_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The twenty-eight-byte recipe admits only independently proven prefixes.
-    if (2..28).contains(&observed.len())
-        && !(25..=27).contains(&observed.len())
-        && DISTINCT_TWENTY_EIGHT_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of the independent twenty-nine-byte trace is proved.
-    if (2..29).contains(&observed.len())
-        && DISTINCT_TWENTY_NINE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of the independent thirty-byte trace is proved.
-    if (2..30).contains(&observed.len())
-        && DISTINCT_THIRTY_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of this independent thirty-one-byte trace is proved.
-    if (2..31).contains(&observed.len())
-        && DISTINCT_THIRTY_ONE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of this independent thirty-two-byte trace is proved.
-    if (2..32).contains(&observed.len())
-        && DISTINCT_THIRTY_TWO_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of this independent thirty-three-byte trace is proved.
-    if (2..33).contains(&observed.len())
-        && DISTINCT_THIRTY_THREE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of this independent thirty-four-byte trace is proved.
-    if (2..34).contains(&observed.len())
-        && DISTINCT_THIRTY_FOUR_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of this independent thirty-five-byte trace is proved.
-    if (2..35).contains(&observed.len())
-        && DISTINCT_THIRTY_FIVE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of this independent thirty-six-byte trace is proved.
-    if (2..36).contains(&observed.len())
-        && DISTINCT_THIRTY_SIX_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of this independent thirty-seven-byte trace is proved.
-    if (2..37).contains(&observed.len())
-        && DISTINCT_THIRTY_SEVEN_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of this independent thirty-eight-byte trace is proved.
-    if (2..38).contains(&observed.len())
-        && DISTINCT_THIRTY_EIGHT_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No proper prefix of this independent thirty-nine-byte trace is proved.
-    if (2..39).contains(&observed.len())
-        && DISTINCT_THIRTY_NINE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // Proper prefixes of the forty-byte source have no separate guest witness.
-    if (2..40).contains(&observed.len())
-        && DISTINCT_FORTY_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // Proper prefixes of the forty-one-byte source have no separate guest witness.
-    if (2..41).contains(&observed.len())
-        && DISTINCT_FORTY_ONE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No strict proper prefix of the forty-four source is independently proved.
-    if (2..44).contains(&observed.len())
-        && DISTINCT_FORTY_FOUR_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No strict proper prefix of the forty-five source is independently proved.
-    if (2..45).contains(&observed.len())
-        && DISTINCT_FORTY_FIVE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No strict proper prefix of the forty-six source is independently proved.
-    if (2..46).contains(&observed.len())
-        && DISTINCT_FORTY_SIX_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No strict proper prefix of the forty-seven source is independently proved.
-    if (2..47).contains(&observed.len())
-        && DISTINCT_FORTY_SEVEN_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // No strict proper prefix of the forty-eight source is independently proved.
-    if (2..48).contains(&observed.len())
-        && !(observed.len() == 12 && observed == DISTINCT_TWELVE_BYTES)
-        && DISTINCT_FORTY_EIGHT_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // Only the two-byte Q. prefix has a separate proven guest witness.
-    if (3..43).contains(&observed.len())
-        && DISTINCT_FORTY_THREE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // The 40-byte prefix has its own independent witness; the 41-byte
-    // proper prefix does not match either complete 41- or 42-byte witness.
-    if observed.len() == 41 && observed == DISTINCT_FORTY_TWO_BYTES[..41] {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    // All twelve byte effects must be present before selecting this layout.
-    if (2..12).contains(&observed.len())
-        && DISTINCT_TWELVE_BYTES
-            .get(..observed.len())
-            .is_some_and(|prefix| observed == prefix)
-    {
-        return Err(FrontendJsonError::Unsupported);
-    }
+    let (byte, mode) = recipe.finish().ok_or(FrontendJsonError::Unsupported)?;
     Ok(LiteralOutputNodes {
         body,
-        byte: selected_byte.ok_or(FrontendJsonError::Unsupported)?,
+        byte,
         calls,
         function,
-        mixed_byte,
-        third_byte,
-        fourth_byte,
-        fifth_byte,
-        sixth_byte,
-        seventh_byte,
-        eighth_byte,
-        ninth_byte,
-        tenth_byte,
-        eleventh_byte,
-        twelfth_byte,
-        thirteenth_byte,
-        fourteenth_byte,
-        fifteenth_byte,
-        sixteenth_byte,
-        seventeenth_byte,
-        eighteenth_byte,
-        nineteenth_byte,
-        twentieth_byte,
-        twenty_first_byte,
-        twenty_second_byte,
-        twenty_third_byte,
-        twenty_fourth_byte,
-        twenty_fifth_byte,
-        twenty_sixth_byte,
-        twenty_seventh_byte,
-        twenty_eighth_byte,
-        twenty_ninth_byte,
-        thirtieth_byte,
-        thirty_first_byte,
-        thirty_second_byte,
-        thirty_third_byte,
-        thirty_fourth_byte,
-        thirty_fifth_byte,
-        thirty_sixth_byte,
-        thirty_seventh_byte,
-        thirty_eighth_byte,
-        thirty_ninth_byte,
-        fortieth_byte,
-        forty_first_byte,
-        forty_second_byte,
-        forty_third_byte,
-        forty_fourth_byte,
-        forty_fifth_byte,
-        forty_sixth_byte,
-        forty_seventh_byte,
-        forty_eighth_byte,
+        mode,
         returned,
         source_bytes,
     })
@@ -2608,8 +1375,8 @@ fn canonical_literal_output_typed_ir(
     if bytes.is_empty() || bytes.len() > MAX_FRONTEND_JSON_BYTES {
         return Err(FrontendJsonError::Malformed);
     }
-    let input: Artifact =
-        serde_json::from_slice(bytes).map_err(|_error| FrontendJsonError::Malformed)?;
+    let input: Artifact = serde_json::from_slice(bytes)
+        .map_err(|_error| FrontendJsonError::Malformed)?;
     if input.schema_version != 1
         || input.identity != EXPECTED_ARTIFACT
         || input.profile.abi_id != EXPECTED_ABI
@@ -2625,53 +1392,7 @@ fn canonical_literal_output_typed_ir(
         function,
         body,
         byte,
-        mixed_byte,
-        third_byte,
-        fourth_byte,
-        fifth_byte,
-        sixth_byte,
-        seventh_byte,
-        eighth_byte,
-        ninth_byte,
-        tenth_byte,
-        eleventh_byte,
-        twelfth_byte,
-        thirteenth_byte,
-        fourteenth_byte,
-        fifteenth_byte,
-        sixteenth_byte,
-        seventeenth_byte,
-        eighteenth_byte,
-        nineteenth_byte,
-        twentieth_byte,
-        twenty_first_byte,
-        twenty_second_byte,
-        twenty_third_byte,
-        twenty_fourth_byte,
-        twenty_fifth_byte,
-        twenty_sixth_byte,
-        twenty_seventh_byte,
-        twenty_eighth_byte,
-        twenty_ninth_byte,
-        thirtieth_byte,
-        thirty_first_byte,
-        thirty_second_byte,
-        thirty_third_byte,
-        thirty_fourth_byte,
-        thirty_fifth_byte,
-        thirty_sixth_byte,
-        thirty_seventh_byte,
-        thirty_eighth_byte,
-        thirty_ninth_byte,
-        fortieth_byte,
-        forty_first_byte,
-        forty_second_byte,
-        forty_third_byte,
-        forty_fourth_byte,
-        forty_fifth_byte,
-        forty_sixth_byte,
-        forty_seventh_byte,
-        forty_eighth_byte,
+        mode,
         calls,
         returned,
         source_bytes,
@@ -2680,7 +1401,7 @@ fn canonical_literal_output_typed_ir(
         .name
         .clone()
         .ok_or(FrontendJsonError::Unsupported)?;
-    let void_function = if let Some(returned) = returned {
+    let void_function = if let Some(return_node) = returned {
         FrontendReturnVoidFunction::new(FrontendReturnVoidFunctionSpec {
             body_span: span(&body.span),
             definition: String::from("definition"),
@@ -2688,21 +1409,23 @@ fn canonical_literal_output_typed_ir(
             inline_specified: false,
             linkage: String::from("external"),
             name,
-            return_span: span(&returned.span),
+            return_span: span(&return_node.span),
             signature: String::from("fn()->void"),
             storage_class: String::from("none"),
         })
     } else {
-        FrontendReturnVoidFunction::new_fallthrough(FrontendFallthroughVoidFunctionSpec {
-            body_span: span(&body.span),
-            definition: String::from("definition"),
-            function_span: span(&function.span),
-            inline_specified: false,
-            linkage: String::from("external"),
-            name,
-            signature: String::from("fn()->void"),
-            storage_class: String::from("none"),
-        })
+        FrontendReturnVoidFunction::new_fallthrough(
+            FrontendFallthroughVoidFunctionSpec {
+                body_span: span(&body.span),
+                definition: String::from("definition"),
+                function_span: span(&function.span),
+                inline_specified: false,
+                linkage: String::from("external"),
+                name,
+                signature: String::from("fn()->void"),
+                storage_class: String::from("none"),
+            },
+        )
     };
     let artifact = FrontendArtifact::new_void(
         FrontendArtifactSpec {
@@ -2719,8 +1442,8 @@ fn canonical_literal_output_typed_ir(
         },
         void_function,
     );
-    let base =
-        lower_frontend_artifact(&artifact).map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
+    let base = lower_frontend_artifact(&artifact)
+        .map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
     let original = base
         .functions()
         .first()
@@ -2795,204 +1518,15 @@ fn canonical_literal_output_typed_ir(
         target_profile: String::from(base.target_profile()),
         types: base.types().to_vec(),
     });
-    let encoded = canonical_bytes(&module).map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
-    if canonical_module(&encoded).map_err(|_error| FrontendJsonError::InvalidTypedIr)? != module {
+    let encoded = canonical_bytes(&module)
+        .map_err(|_error| FrontendJsonError::InvalidTypedIr)?;
+    if canonical_module(&encoded)
+        .map_err(|_error| FrontendJsonError::InvalidTypedIr)?
+        != module
+    {
         return Err(FrontendJsonError::InvalidTypedIr);
     }
-    let mode = if forty_eighth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralFortyEight
-    } else if forty_seventh_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralFortySeven
-    } else if forty_sixth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralFortySix
-    } else if forty_fifth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralFortyFive
-    } else if forty_fourth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralFortyFour
-    } else if forty_third_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralFortyThree
-    } else if forty_second_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralFortyTwo
-    } else if forty_first_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralFortyOne
-    } else if fortieth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralForty
-    } else if thirty_ninth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralThirtyNine
-    } else if thirty_eighth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralThirtyEight
-    } else if thirty_seventh_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralThirtySeven
-    } else if thirty_sixth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralThirtySix
-    } else if thirty_fifth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralThirtyFive
-    } else if thirty_fourth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralThirtyFour
-    } else if thirty_third_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralThirtyThree
-    } else if thirty_second_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralThirtyTwo
-    } else if thirty_first_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralThirtyOne
-    } else if thirtieth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralThirty
-    } else if twenty_ninth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTwentyNine
-    } else if twenty_eighth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTwentyEight
-    } else if twenty_seventh_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTwentySeven
-    } else if twenty_sixth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTwentySix
-    } else if twenty_fifth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTwentyFive
-    } else if twenty_fourth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTwentyFour
-    } else if twenty_third_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTwentyThree
-    } else if twenty_second_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTwentyTwo
-    } else if twenty_first_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTwentyOne
-    } else if twentieth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTwenty
-    } else if nineteenth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralNineteen
-    } else if eighteenth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralEighteen
-    } else if seventeenth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralSeventeen
-    } else if sixteenth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralSixteen
-    } else if fifteenth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralFifteen
-    } else if fourteenth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralFourteen
-    } else if thirteenth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralThirteen
-    } else if twelfth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTwelve
-    } else if eleventh_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralEleven
-    } else if tenth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTen
-    } else if ninth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralNine
-    } else if eighth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralEight
-    } else if seventh_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralSeven
-    } else if sixth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralSix
-    } else if fifth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralQuint
-    } else if fourth_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralQuad
-    } else if third_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralTriple
-    } else if mixed_byte.is_some() && byte == 0 {
-        FrontendGuestMode::ZeroThenLiteral
-    } else if mixed_byte.is_some() {
-        FrontendGuestMode::DistinctLiteralPair
-    } else if byte == 0 {
-        FrontendGuestMode::InitialZeroOutput
-    } else {
-        FrontendGuestMode::SeededByteLiteral
-    };
     Ok((encoded, mode))
-}
-
-// The normalized Clang tree contains semantic integer values, not a proof
-// that those values came from the original token. In source-backed compilation
-// compare every integer literal with the C spelling before any projector can
-// constant-fold it. AST-only callers retain their existing evidence contract.
-fn source_integer_token_value(token: &[u8]) -> Option<u64> {
-    let token = str::from_utf8(token).ok()?;
-    let (radix, prefix) = if token.starts_with("0x") || token.starts_with("0X")
-    {
-        (16, 2)
-    } else if token.starts_with("0b") || token.starts_with("0B") {
-        (2, 2)
-    } else if token.starts_with('0') {
-        (8, 0)
-    } else {
-        (10, 0)
-    };
-    let tail = token.get(prefix..)?;
-    let width = tail
-        .bytes()
-        .take_while(|byte| {
-            *byte == b'\'' || char::from(*byte).to_digit(radix).is_some()
-        })
-        .count();
-    let digits = tail.get(..width)?;
-    let suffix = tail.get(width..)?.to_ascii_lowercase();
-    // C23 unsigned/long suffixes are admitted. Unknown or duplicate suffixes
-    // cannot serve as evidence for a normalized Clang integer constant.
-    if !matches!(
-        suffix.as_str(),
-        "" | "u" | "l" | "ll" | "ul" | "lu" | "ull" | "llu"
-    ) || digits.is_empty()
-        || digits.split('\'').any(str::is_empty)
-    {
-        return None;
-    }
-    let number: String = digits.chars().filter(|ch| *ch != '\'').collect();
-    u64::from_str_radix(&number, radix).ok()
-}
-
-fn source_scalar_tokens_match(bytes: &[u8], source: &[u8]) -> bool {
-    let Ok(artifact) = serde_json::from_slice::<Artifact>(bytes) else {
-        return false;
-    };
-    // The source spans of direct Clang operands enclose an operator token.
-    // Authenticate its exact spelling, not merely the normalized operator
-    // selected by an untrusted JSON payload.
-    let mut children = std::collections::BTreeMap::<u32, Vec<&Node>>::new();
-    for node in &artifact.nodes {
-        children.entry(node.parent).or_default().push(node);
-    }
-    artifact.nodes.iter().all(|node| {
-        if matches!(
-            node.kind.as_str(),
-            "binary-expression" | "compound-assignment-expression"
-        ) {
-            let Some([left, right]) = children.get(&node.id).map(Vec::as_slice)
-            else {
-                return false;
-            };
-            let (Ok(begin), Ok(end)) = (
-                usize::try_from(left.span.end.byte),
-                usize::try_from(right.span.begin.byte),
-            ) else {
-                return false;
-            };
-            return node.operation.as_deref().is_some_and(|operator| {
-                source.get(begin..end).is_some_and(|gap| {
-                    str::from_utf8(gap).ok().map(str::trim) == Some(operator)
-                })
-            });
-        }
-        if node.kind != "integer-literal" {
-            return true;
-        }
-        let (Ok(begin), Ok(end)) = (
-            usize::try_from(node.span.begin.byte),
-            usize::try_from(node.span.end.byte),
-        ) else {
-            return false;
-        };
-        node.span.begin.line == node.span.end.line
-            && node.span.end.column.checked_sub(node.span.begin.column)
-                == node.span.end.byte.checked_sub(node.span.begin.byte)
-            && node.literal.as_deref() == node.constant_integer.as_deref()
-            && node
-                .constant_integer
-                .as_deref()
-                .and_then(|literal| literal.parse::<u64>().ok())
-                == source.get(begin..end).and_then(source_integer_token_value)
-    })
 }
 
 /// Project the two supported C families without dropping observable output.
@@ -3006,6 +1540,41 @@ pub fn canonical_guest_typed_ir(
     canonical_guest_typed_ir_with_source(bytes, None)
 }
 
+// Authenticate original source before attempting any generic projection.
+// Two narrowly source-locked C23 EOF families precede scalar token matching.
+fn source_preflight(
+    bytes: &[u8],
+    witness: &[u8],
+) -> Result<Option<CanonicalGuestProjection>, FrontendJsonError> {
+    let artifact: Artifact = serde_json::from_slice(bytes)
+        .map_err(|_error| FrontendJsonError::Malformed)?;
+    if source_digest(&artifact.source.sha256)? != source_sha256::sha256(witness)
+    {
+        return Err(FrontendJsonError::Unsupported);
+    }
+    // `EOF` is Clang's signed -1, not a source-spelled u64 literal.
+    // The full source-locked dynamic checksum authenticates that macro's
+    // unary ancestry before the generic scalar token gate runs.
+    if let Ok(wire) =
+        source_dynamic_eof_checksum::canonical_dynamic_eof_checksum(
+            bytes, witness,
+        )
+    {
+        return Ok(Some((wire, FrontendGuestMode::DynamicEofChecksum)));
+    }
+    if let Ok(projection) =
+        source_two_read_eof_branch::canonical_two_read_eof_branch(
+            bytes, witness,
+        )
+    {
+        return Ok(Some(projection));
+    }
+    if !source_provenance::source_tokens_match(&artifact, witness) {
+        return Err(FrontendJsonError::Unsupported);
+    }
+    Ok(None)
+}
+
 /// Admit source-checked byte casts only when the caller supplies the original
 /// C bytes; other existing JSON-only projection families remain unchanged.
 ///
@@ -3016,74 +1585,65 @@ pub fn canonical_guest_typed_ir_with_source(
     bytes: &[u8],
     source: Option<&[u8]>,
 ) -> Result<CanonicalGuestProjection, FrontendJsonError> {
+    if let Some(witness) = source
+        && let Some(projection) = source_preflight(bytes, witness)?
+    {
+        return Ok(projection);
+    }
+    if let Some(witness) = source
+        && let Ok(projection) =
+            signed_input_literal::canonical_signed_second_echo(bytes, witness)
+    {
+        return Ok(projection);
+    }
+    if source_byte_echo::refuses_unchecked_signed_eof(bytes, source) {
+        return Err(FrontendJsonError::Unsupported);
+    }
     if let Some(witness) = source {
-        let artifact: Artifact = serde_json::from_slice(bytes)
-            .map_err(|_error| FrontendJsonError::Malformed)?;
-        if source_digest(&artifact.source.sha256)?
-            != source_sha256::sha256(witness)
+        if let Ok(projection) =
+            signed_input_literal::canonical_signed_input_literal(bytes, witness)
         {
-            return Err(FrontendJsonError::Unsupported);
-        }
-        // `EOF` is Clang's signed -1, not a source-spelled u64 literal.
-        // The full source-locked dynamic checksum authenticates that macro's
-        // unary ancestry before the generic scalar token gate runs.
-        if let Ok(wire) =
-            source_dynamic_eof_checksum::canonical_dynamic_eof_checksum(bytes, witness)
-        {
-            return Ok((wire, FrontendGuestMode::DynamicEofChecksum));
-        }
-        if let Ok(projection) = source_two_read_eof_branch::canonical_two_read_eof_branch(bytes, witness) {
-            return Ok(projection);
-        }
-        if !source_scalar_tokens_match(bytes, witness) {
-            return Err(FrontendJsonError::Unsupported);
-        }
-    }
-    if let Some(witness) = source {
-        if let Ok(projection) = signed_input_literal::canonical_signed_second_echo(bytes, witness) {
-            return Ok(projection);
-        }
-    }
-    if source_byte_echo::is_unchecked_direct_eof_echo(bytes) {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    if source_byte_echo::is_unchecked_local_eof_echo(bytes, source) {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    if source_byte_echo::is_unchecked_direct_loop_eof_echo(bytes) {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    if source_byte_echo::is_unchecked_counter_loop_signed_eof_output(bytes) {
-        return Err(FrontendJsonError::Unsupported);
-    }
-    if let Some(witness) = source {
-        if let Ok(projection) = signed_input_literal::canonical_signed_input_literal(bytes, witness) {
-            return Ok(projection);
-        }
-        if let Ok(projection) = source_mutable_input_literal::canonical_mutable_input_literal(bytes, witness) {
             return Ok(projection);
         }
         if let Ok(projection) =
-            source_signed_guarded_output::canonical_signed_guarded_output(bytes, witness)
+            source_mutable_input_literal::canonical_mutable_input_literal(
+                bytes, witness,
+            )
         {
             return Ok(projection);
         }
+        if let Ok(projection) =
+            source_signed_guarded_output::canonical_signed_guarded_output(
+                bytes, witness,
+            )
+        {
+            return Ok(projection);
+        }
+    }
+    // An effect-free explicit return also fits the byte-echo front end's
+    // terminal statement grammar, but its typed trace has no byte effects.
+    // Give the stricter complete void proof ownership of that mode first.
+    if let Ok(wire) = canonical_void_typed_ir(bytes) {
+        return Ok((wire, FrontendGuestMode::EmptyVoid));
     }
     if let Ok(projection) =
         source_byte_echo::canonical_source_byte_echo(bytes, source)
     {
         return Ok(projection);
     }
-    if let Ok(projection) = nested_byte_echo::canonical_nested_byte_echo(bytes) {
+    if let Ok(projection) = nested_byte_echo::canonical_nested_byte_echo(bytes)
+    {
         return Ok(projection);
     }
-    if let Ok(wire) = canonical_void_typed_ir(bytes) {
-        return Ok((wire, FrontendGuestMode::EmptyVoid));
-    }
-    if let Ok(projection) = local_initialized_output::canonical_local_initialized_output(bytes) {
+    if let Ok(projection) =
+        local_initialized_output::canonical_local_initialized_output(bytes)
+    {
         return Ok(projection);
     }
-    if let Ok(projection) = local_constant_flow::canonical_multi_local_output(bytes) {
+    if let Ok(projection) = local_constant_flow::canonical_multi_local_output(
+        bytes,
+        source.is_some(),
+    ) {
         return Ok(projection);
     }
     canonical_literal_output_typed_ir(bytes)

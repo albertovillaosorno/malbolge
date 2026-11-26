@@ -41,8 +41,8 @@ use serde as _;
 use serde_json::{Value, json};
 
 fn span(begin: u32, end: u32) -> Value {
-    json!({"begin":{"byte":begin,"line":4,"column":begin + 1},
-           "end":{"byte":end,"line":4,"column":end + 1}})
+    json!({"begin":{"byte":begin,"line":4,"column":begin.saturating_add(1)},
+           "end":{"byte":end,"line":4,"column":end.saturating_add(1)}})
 }
 
 fn source() -> Value {
@@ -116,10 +116,13 @@ fn automatic_local_state_is_supported_schema_but_unsupported_semantics() {
 )]
 fn known_metadata_on_effect_free_nodes_is_not_silently_discarded() {
     let mut without_state = source();
-    without_state["nodes"]
-        .as_array_mut()
-        .expect("nodes array")
-        .truncate(2);
+    assert_eq!(
+        without_state
+            .get_mut("nodes")
+            .and_then(Value::as_array_mut)
+            .map(|nodes| nodes.truncate(2)),
+        Some(()),
+    );
     for node in [0, 1] {
         for duration in ["automatic", "static", "thread"] {
             let mut forged = without_state.clone();
