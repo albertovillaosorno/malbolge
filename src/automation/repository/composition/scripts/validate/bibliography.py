@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 import io
@@ -46,6 +47,7 @@ from stat import S_ISREG
 import sys
 from typing import Never
 from typing import TYPE_CHECKING
+from typing import cast
 from urllib.parse import urlsplit
 from urllib.parse import urlunsplit
 
@@ -59,6 +61,12 @@ from scripts.repository_root import repository_root
 
 ROOT = repository_root(Path(__file__))
 BIBLIOGRAPHY_ROOT = ROOT / "docs" / "bibliography"
+_TEMPLATE_NAME = "template.md"
+_PARENT_NAMES = (".", "..")
+_NUL = "\x00"
+_FENCE_INDENT_LIMIT = 3
+_RECORD_PAIR_LENGTH = 2
+_WEB_SCHEMES = ("http", "https")
 VALIDATION_REQUIREMENTS_FILE = ROOT / (
     "src/automation/repository/composition/scripts/bootstrap/"
     "python-validation-requirements.txt"
@@ -225,13 +233,14 @@ def _host_error_detail(error: Exception) -> str:
         Trusted built-in error text or an external exception type label.
 
     """
-    if type(error) in (
+    native_errors = (
         BibliographyValidationError,
         OSError,
         ValueError,
         TypeError,
         RuntimeError,
-    ):
+    )
+    if type(error) in native_errors:
         return str(error)
     return type(error).__name__
 
@@ -256,6 +265,11 @@ def _path_status(path: Path) -> stat_result | None:
         _fail("bibliography filesystem requires native stat receipt")
     if S_ISLNK(status.st_mode):
         _fail("bibliography paths must not redirect")
+    _require_not_junction(path)
+    return status
+
+
+def _require_not_junction(path: Path) -> None:
     try:
         junction = path.is_junction()
     except OSError, ValueError, TypeError, RuntimeError:
@@ -264,7 +278,6 @@ def _path_status(path: Path) -> stat_result | None:
         _fail("bibliography filesystem requires native junction receipt")
     if junction:
         _fail("bibliography paths must not redirect")
-    return status
 
 
 def _is_regular_file(path: Path) -> bool:
@@ -315,7 +328,12 @@ def _verify_evidence_finish(
 
 
 def _stream_descriptor(stream: BinaryIO) -> int:
-    """Admit a native descriptor value before asking the host for its status."""
+    """Admit a native descriptor before requesting its status.
+
+    Returns:
+        The validated native file descriptor.
+
+    """
     descriptor = stream.fileno()
     if type(descriptor) is not int or descriptor < 0:
         _fail("bibliography evidence requires native file descriptor")
@@ -346,7 +364,12 @@ def _read_open_evidence(
 
 
 def _require_unlinked_path(path: Path) -> None:
-    """Reject evidence path components redirected through directory links."""
+    """Reject evidence paths redirected through directory links.
+
+    Raises:
+        BibliographyValidationError: Physical path resolution failed.
+
+    """
     try:
         physical = path.resolve(strict=True)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -364,53 +387,16 @@ def _read_regular_bytes(path: Path) -> bytes:
     Returns:
         File content without following a redirected leaf.
 
+    Raises:
+        BibliographyValidationError: Evidence could not be read.
+
     """
     _require_unlinked_path(path)
     admitted = _path_status(path)
     if admitted is None or not S_ISREG(admitted.st_mode):
         _fail(f"bibliography evidence must be regular: {path}")
-    flags = (
-        os.O_RDONLY
-        | getattr(os, "O_NONBLOCK", 0)
-        | getattr(os, "O_NOFOLLOW", 0)
-    )
     try:
-        descriptor = os.open(path, flags)
-        if type(descriptor) is not int or descriptor < 0:
-            _fail("bibliography evidence requires native file descriptor")
-        try:
-            stream = os.fdopen(descriptor, "rb")
-        except BaseException:
-            # The descriptor still belongs to us if stream wrapping fails.
-            try:
-                os.close(descriptor)
-            except OSError:
-                pass
-            raise
-        # An arbitrary stream may forge both fileno and source bytes while
-        # satisfying the physical file's stat and length checks.
-        if type(stream) is not io.BufferedReader:
-            try:
-                os.close(descriptor)
-            except OSError:
-                pass
-            _fail("bibliography evidence requires native stream receipt")
-        raw = stream.raw
-        if (
-            type(raw) is not io.FileIO
-            or type(raw.name) is not int
-            or raw.name != descriptor
-            or raw.fileno() != descriptor
-            or stream.fileno() != descriptor
-        ):
-            # Never close a foreign raw stream; only our opened descriptor.
-            try:
-                os.close(descriptor)
-            except OSError:
-                pass
-            _fail("bibliography evidence requires native stream receipt")
-        with stream:
-            return _read_open_evidence(stream, admitted, path)
+        return _read_admitted_evidence(path, admitted)
     except BibliographyValidationError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -420,11 +406,61 @@ def _read_regular_bytes(path: Path) -> bytes:
         ) from error
 
 
+def _read_admitted_evidence(path: Path, admitted: stat_result) -> bytes:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    descriptor = os.open(path, flags)
+    if type(descriptor) is not int or descriptor < 0:
+        _fail("bibliography evidence requires native file descriptor")
+    stream = _open_evidence_stream(descriptor)
+    with stream:
+        return _read_open_evidence(stream, admitted, path)
+
+
+def _open_evidence_stream(descriptor: int) -> io.BufferedReader:
+    try:
+        stream = os.fdopen(descriptor, "rb")
+    except BaseException:
+        # The descriptor still belongs to us if stream wrapping fails.
+        with suppress(OSError):
+            os.close(descriptor)
+        raise
+    if type(stream) is not io.BufferedReader:
+        _reject_evidence_stream(descriptor)
+    if not _evidence_stream_owns_descriptor(stream, descriptor):
+        _reject_evidence_stream(descriptor)
+    return stream
+
+
+def _reject_evidence_stream(descriptor: int) -> Never:
+    # Never close a foreign raw stream; only our opened descriptor.
+    with suppress(OSError):
+        os.close(descriptor)
+    _fail("bibliography evidence requires native stream receipt")
+
+
+def _evidence_stream_owns_descriptor(
+    stream: io.BufferedReader, descriptor: int
+) -> bool:
+    raw = stream.raw
+    if type(raw) is not io.FileIO:
+        return False
+    if type(raw.name) is not int or raw.name != descriptor:
+        return False
+    return raw.fileno() == descriptor and stream.fileno() == descriptor
+
+
 def _read_regular_text(path: Path) -> str:
     """Decode stable bibliography evidence as UTF-8.
 
     Returns:
         Strictly decoded evidence text.
+
+    Raises:
+        BibliographyValidationError: Evidence is not strict UTF-8.
 
     """
     content = _read_regular_bytes(path)
@@ -452,8 +488,35 @@ def _path_exists(path: Path) -> bool:
     return _path_status(path) is not None
 
 
+def _native_child_name(name: object) -> str:
+    if type(name) is not str or not name or name in _PARENT_NAMES:
+        _fail("bibliography walk requires native child names")
+    if os.sep in name or bool(os.altsep and os.altsep in name) or _NUL in name:
+        _fail("bibliography walk requires native child names")
+    return name
+
+
+def _require_child_entries(
+    directories: list[str], filenames: list[str]
+) -> None:
+    if type(directories) is not list or type(filenames) is not list:
+        _fail("bibliography walk requires native entry lists")
+    seen: set[str] = set()
+    for entries in (directories, filenames):
+        for item in entries:
+            name = _native_child_name(item)
+            if name in seen:
+                _fail("bibliography walk returned duplicate child name")
+            seen.add(name)
+
+
 def _checked_walk(root: Path) -> Iterator[tuple[Path, list[str], list[str]]]:
-    """Admit only native, nonrepeated entries under their enumerated parent."""
+    """Admit native, nonrepeated entries under their enumerated parent.
+
+    Yields:
+        Admitted directory, child-directory names and file names.
+
+    """
     pending = {root}
     for directory, directories, filenames in root.walk(
         on_error=_raise_walk_error
@@ -461,23 +524,7 @@ def _checked_walk(root: Path) -> Iterator[tuple[Path, list[str], list[str]]]:
         if type(directory) is not type(root) or directory not in pending:
             _fail("bibliography walk returned unadmitted directory")
         pending.remove(directory)
-        if type(directories) is not list or type(filenames) is not list:
-            _fail("bibliography walk requires native entry lists")
-        seen: set[str] = set()
-        for entries in (directories, filenames):
-            for name in entries:
-                if (
-                    type(name) is not str
-                    or not name
-                    or name in (".", "..")
-                    or os.sep in name
-                    or bool(os.altsep and os.altsep in name)
-                    or "\x00" in name
-                ):
-                    _fail("bibliography walk requires native child names")
-                if name in seen:
-                    _fail("bibliography walk returned duplicate child name")
-                seen.add(name)
+        _require_child_entries(directories, filenames)
         yield directory, directories, filenames
         pending.update(directory / name for name in directories)
     if pending:
@@ -509,19 +556,24 @@ def _validate_first_level_taxonomy() -> None:
     actual: set[str] = set()
     seen: set[str] = set()
     for path in BIBLIOGRAPHY_ROOT.iterdir():
-        if (
-            type(path) is not type(BIBLIOGRAPHY_ROOT)
-            or path.parent != BIBLIOGRAPHY_ROOT
-        ):
-            _fail("bibliography taxonomy requires native immediate-child paths")
-        name = path.name
-        if name in seen:
-            _fail("bibliography taxonomy returned duplicate child path")
-        seen.add(name)
+        name = _taxonomy_child_name(path, seen)
         if _is_directory(path):
             actual.add(name)
     if frozenset(actual) != expected:
         _fail(f"bibliography first-level taxonomy mismatch: {sorted(actual)}")
+
+
+def _taxonomy_child_name(path: Path, seen: set[str]) -> str:
+    if (
+        type(path) is not type(BIBLIOGRAPHY_ROOT)
+        or path.parent != BIBLIOGRAPHY_ROOT
+    ):
+        _fail("bibliography taxonomy requires native immediate-child paths")
+    name = path.name
+    if name in seen:
+        _fail("bibliography taxonomy returned duplicate child path")
+    seen.add(name)
+    return name
 
 
 def _validate_directory_catalogs() -> None:
@@ -549,10 +601,9 @@ def _validate_templates() -> None:
         BIBLIOGRAPHY_ROOT / ADR_DIR / "template.md",
     )
     for path in _walk_paths(BIBLIOGRAPHY_ROOT):
-        if path.name == "template.md" and path not in allowed_templates:
-            _fail(
-                f"duplicate bibliography template is forbidden: {_relative(path)}"
-            )
+        if path.name == _TEMPLATE_NAME and path not in allowed_templates:
+            message = "duplicate bibliography template is forbidden"
+            _fail(f"{message}: {_relative(path)}")
 
 
 def _validate_topology() -> None:
@@ -561,61 +612,78 @@ def _validate_topology() -> None:
     _validate_templates()
 
 
-def _visible_source_text(text: str) -> str:
-    """Exclude Markdown literal blocks from source-record evidence markers.
-
-    Returns:
-        Line-preserving text with fenced, indented, and commented content hidden.
-
-    """
-    visible: list[str] = []
+@dataclass(slots=True)
+class _MarkdownVisibility:
     fence_character: str | None = None
-    fence_width = 0
-    in_comment = False
-    for line in text.splitlines():
-        if fence_character is not None:
-            candidate = line.lstrip(" ")
-            if len(line) - len(candidate) <= 3:
-                marker = candidate.rstrip(" \t")
-                if len(marker) >= fence_width and all(
-                    character == fence_character for character in marker
-                ):
-                    fence_character = None
-            visible.append("")
-            continue
-        if not in_comment:
-            if line.startswith(("    ", "\t")):
-                visible.append("")
-                continue
-            marker = re.match(r" {0,3}(`{3,}|~{3,})", line)
-            if marker is not None:
-                fence_character = marker.group(1)[0]
-                fence_width = len(marker.group(1))
-                visible.append("")
-                continue
+    fence_width: int = 0
+    in_comment: bool = False
+
+    def _close_fence(self, line: str) -> None:
+        candidate = line.lstrip(" ")
+        if len(line) - len(candidate) <= _FENCE_INDENT_LIMIT:
+            marker = candidate.rstrip(" \t")
+            if len(marker) >= self.fence_width and all(
+                character == self.fence_character for character in marker
+            ):
+                self.fence_character = None
+
+    def _literal_line(self, line: str) -> bool:
+        if self.in_comment:
+            return False
+        if line.startswith(("    ", "\t")):
+            return True
+        return self._observe_opening_fence(line)
+
+    def _observe_opening_fence(self, line: str) -> bool:
+        marker = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if marker is None:
+            return False
+        self.fence_character = marker.group(1)[0]
+        self.fence_width = len(marker.group(1))
+        return True
+
+    def _comment_free_line(self, line: str) -> str:
         pieces: list[str] = []
         cursor = 0
         while cursor < len(line):
-            if in_comment:
+            if self.in_comment:
                 end = line.find("-->", cursor)
                 if end < 0:
                     break
-                # Preserve the boundary before visible trailing text. Without
-                # it, deleting a comment can manufacture a heading or bullet.
+                # Preserve the boundary so deletion cannot create a marker.
                 pieces.append(" ")
-                in_comment = False
+                self.in_comment = False
                 cursor = end + 3
             else:
                 start = line.find("<!--", cursor)
                 if start < 0:
                     pieces.append(line[cursor:])
                     break
-                pieces.append(line[cursor:start])
-                pieces.append(" ")
-                in_comment = True
+                pieces.extend((line[cursor:start], " "))
+                self.in_comment = True
                 cursor = start + 4
-        visible.append("".join(pieces))
-    return "\n".join(visible)
+        return "".join(pieces)
+
+    def visible_line(self, line: str) -> str:
+        if self.fence_character is not None:
+            self._close_fence(line)
+            return ""
+        if self._literal_line(line):
+            return ""
+        return self._comment_free_line(line)
+
+
+def _visible_source_text(text: str) -> str:
+    """Exclude Markdown literal blocks from source-record evidence markers.
+
+    Returns:
+        Line-preserving text with fenced, indented and commented text hidden.
+
+    """
+    visibility = _MarkdownVisibility()
+    return "\n".join(
+        visibility.visible_line(line) for line in text.splitlines()
+    )
 
 
 def _heading_positions(text: str, label: str) -> tuple[int, ...]:
@@ -656,18 +724,23 @@ def _section(text: str, heading: str) -> str:
 def _validate_placeholders(text: str, label: str) -> None:
     for placeholder in PLACEHOLDERS:
         if placeholder in text:
-            message = f"{label} retains unresolved template placeholder: {placeholder}"
-            _fail(message)
+            message = f"{label} retains unresolved template placeholder"
+            _fail(f"{message}: {placeholder}")
+
+
+def _is_calendar_date(value: str) -> bool:
+    try:
+        _ = date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _has_calendar_date(text: str) -> bool:
-    for match in DATE_PATTERN.finditer(text):
-        try:
-            _ = date.fromisoformat(match.group())
-        except ValueError:
-            continue
-        return True
-    return False
+    return any(
+        _is_calendar_date(match.group())
+        for match in DATE_PATTERN.finditer(text)
+    )
 
 
 def _validate_dated_uncertainty(text: str, label: str) -> None:
@@ -728,16 +801,7 @@ def validate_unique_stable_identifiers(
         _fail("bibliography identities require a native source record tuple")
     seen: dict[str, str] = {}
     for record in records:
-        if (
-            type(record) is not tuple
-            or len(record) != 2
-            or type(record[0]) is not str
-            or type(record[1]) is not str
-        ):
-            _fail(
-                "bibliography identities require a native source record entry"
-            )
-        label, text = record
+        label, text = _native_source_record(record)
         identifier = _stable_identifier(text, label)
         previous = seen.get(identifier)
         if previous is not None:
@@ -748,6 +812,18 @@ def validate_unique_stable_identifiers(
                 ))
             )
         seen[identifier] = label
+
+
+def _native_source_record(record: object) -> tuple[str, str]:
+    if type(record) is not tuple:
+        _fail("bibliography identities require a native source record entry")
+    members = cast("tuple[object, ...]", record)
+    if len(members) != _RECORD_PAIR_LENGTH:
+        _fail("bibliography identities require a native source record entry")
+    label, text = members
+    if type(label) is not str or type(text) is not str:
+        _fail("bibliography identities require a native source record entry")
+    return label, text
 
 
 def _validate_records() -> int:
@@ -838,7 +914,7 @@ def _normalized_url(value: str) -> str:
         raise BibliographyValidationError(
             "invalid external reference URL"
         ) from error
-    if parts.scheme.lower() not in ("http", "https") or not hostname:
+    if parts.scheme.lower() not in _WEB_SCHEMES or not hostname:
         _fail("invalid external reference URL")
     path = parts.path.rstrip("/").removesuffix(".git")
     return urlunsplit((
@@ -971,7 +1047,12 @@ def validate_repository() -> BibliographyReport:
 
 
 def _write_cli_record(stream: TextIO, message: str) -> bool:
-    """Require the exact native output length and completed flush."""
+    """Require the exact native output length and completed flush.
+
+    Returns:
+        Whether the complete record was delivered.
+
+    """
     try:
         written = stream.write(message)
         if type(written) is not int or written != len(message):
