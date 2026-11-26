@@ -35,20 +35,25 @@
 from __future__ import annotations
 
 import builtins
-import os
-import pathlib
-import stat
 from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256 as _native_sha256
-from pathlib import Path, PurePath
-from stat import S_ISDIR, S_ISLNK, S_ISREG
+import os
+import pathlib
+from pathlib import Path
+from pathlib import PurePath
+import stat
+from stat import S_ISDIR
+from stat import S_ISLNK
+from stat import S_ISREG
 from sys import getfilesystemencodeerrors as _get_filesystem_encode_errors
 from sys import getfilesystemencoding as _get_filesystem_encoding
 from types import MemberDescriptorType
-from typing import Final, cast
+from typing import Final
+from typing import cast
 
-from algorithms.diff.exact import ExactTreeError, read_exact_regular_file
+from algorithms.diff.exact import ExactTreeError
+from algorithms.diff.exact import read_exact_regular_file
 from algorithms.diff.model import reserved_windows_component
 
 _ZERO = 0

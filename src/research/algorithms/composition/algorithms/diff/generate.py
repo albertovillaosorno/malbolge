@@ -35,40 +35,38 @@
 from __future__ import annotations
 
 import builtins
+from dataclasses import dataclass
+from enum import StrEnum
 import hashlib
 import math
 import os
+from pathlib import Path
+from pathlib import PurePath
 import stat
 import sys
-from dataclasses import dataclass
-from enum import StrEnum
-from pathlib import Path, PurePath
 from types import MemberDescriptorType
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import NamedTuple
+from typing import TYPE_CHECKING
+from typing import cast
 
 from algorithms.diff.admission import identity_tree
-from algorithms.diff.domain import (
-    DiffDomain,
-    DomainContractError,
-    load_diff_domain,
-)
+from algorithms.diff.domain import DiffDomain
+from algorithms.diff.domain import DomainContractError
+from algorithms.diff.domain import load_diff_domain
 from algorithms.diff.emit_rust import write_rust_transform
-from algorithms.diff.exact import (
-    ExactTreeError,
-    _snapshots_match,
-    build_exact_plan,
-    read_exact_regular_file,
-    snapshot_tree_excluding,
-)
+from algorithms.diff.exact import ExactTreeError
+from algorithms.diff.exact import _snapshots_match
+from algorithms.diff.exact import build_exact_plan
+from algorithms.diff.exact import read_exact_regular_file
+from algorithms.diff.exact import snapshot_tree_excluding
 from algorithms.diff.fingerprints import AnchorPolicy
-from algorithms.diff.model import (
-    _file_fields,
-    _plan_fields,
-    _snapshot_files,
-    reserved_windows_component,
-)
+from algorithms.diff.model import _file_fields
+from algorithms.diff.model import _plan_fields
+from algorithms.diff.model import _snapshot_files
+from algorithms.diff.model import reserved_windows_component
 from algorithms.diff.protected import protect_exact_plan
-from algorithms.diff.provenance import SourcePinError, SourcePinEvidence
+from algorithms.diff.provenance import SourcePinError
+from algorithms.diff.provenance import SourcePinEvidence
 from algorithms.diff.source_binding import SourceBindingPolicy
 
 # Consumer modules may rebind imported records and error names in callbacks.
@@ -188,7 +186,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from algorithms.diff.admission import IdentityTree
-    from algorithms.diff.model import FileRecord, TreeSnapshot
+    from algorithms.diff.model import FileRecord
+    from algorithms.diff.model import TreeSnapshot
 
 
 # A domain loader may execute consumer code. Pin the original hook storage

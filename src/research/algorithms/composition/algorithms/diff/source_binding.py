@@ -46,25 +46,21 @@ binding claim, not a claim of information-theoretic perfect secret sharing.
 from __future__ import annotations
 
 import builtins
-import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from hashlib import sha256 as _native_sha256
 from hmac import compare_digest as _native_compare_digest
+import math
 from types import MemberDescriptorType
 from typing import cast
 
-from algorithms.diff.admission import (
-    AdmissionPolicyError,
-    IdentityFile,
-    IdentityTree,
-)
-from algorithms.diff.fingerprints import (
-    AnchorPolicy,
-    StableAnchor,
-    stable_anchors,
-)
+from algorithms.diff.admission import AdmissionPolicyError
+from algorithms.diff.admission import IdentityFile
+from algorithms.diff.admission import IdentityTree
+from algorithms.diff.fingerprints import AnchorPolicy
+from algorithms.diff.fingerprints import StableAnchor
+from algorithms.diff.fingerprints import stable_anchors
 
 _SHA256_BYTES = 32
 _SHA256_BLOCK_BYTES = 64

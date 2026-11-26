@@ -35,11 +35,11 @@
 from __future__ import annotations
 
 import builtins
-import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal as _native_decimal
 from enum import StrEnum
+import math
 from types import MemberDescriptorType
 from typing import cast
 

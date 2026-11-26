@@ -37,28 +37,29 @@ from __future__ import annotations
 import builtins
 import io
 import os
-import stat
-from pathlib import Path, PurePath
+from pathlib import Path
+from pathlib import PurePath
 from secrets import token_hex
-from stat import S_ISDIR, S_ISLNK, S_ISREG
+import stat
+from stat import S_ISDIR
+from stat import S_ISLNK
+from stat import S_ISREG
 from types import MemberDescriptorType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
+from typing import cast
 
-from algorithms.diff.exact import (
-    ExactTreeError,
-    read_exact_regular_file,
-)
+from algorithms.diff.exact import ExactTreeError
+from algorithms.diff.exact import read_exact_regular_file
 from algorithms.diff.fingerprints import AnchorPolicy
 from algorithms.diff.model import TreeSnapshot
 from algorithms.diff.payload import AuthenticatedPayload
-from algorithms.diff.protected import (
-    ProtectedExactPlan,
-    ProtectedInstruction,
-    ProtectedMetadata,
-    ProtectedPlanError,
-    protected_plan_aad,
-)
-from algorithms.diff.source_binding import BoundShare, ThresholdBinding
+from algorithms.diff.protected import ProtectedExactPlan
+from algorithms.diff.protected import ProtectedInstruction
+from algorithms.diff.protected import ProtectedMetadata
+from algorithms.diff.protected import ProtectedPlanError
+from algorithms.diff.protected import protected_plan_aad
+from algorithms.diff.source_binding import BoundShare
+from algorithms.diff.source_binding import ThresholdBinding
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -35,39 +35,39 @@
 from __future__ import annotations
 
 import builtins
+from dataclasses import dataclass
 import os
+from pathlib import Path
+from pathlib import PurePath
 import shutil
 import stat
 import tempfile
+from typing import TYPE_CHECKING
+from typing import TypeVar
+from typing import cast
 import weakref
-from dataclasses import dataclass
-from pathlib import Path, PurePath
-from typing import TYPE_CHECKING, TypeVar, cast
 
-from algorithms.diff.behavior import (
-    BehaviorObservations,
-    BehaviorPolicyError,
-    BehaviorProfile,
-    BugObservation,
-    BugProbe,
-    BugState,
-    CompatibilityObservation,
-    CompatibilityProbe,
-    IdentityObservation,
-    IdentityProbe,
-    evaluate_behavior,
-)
-from algorithms.diff.exact import ExactTreeError, snapshot_tree
-from algorithms.diff.probe_exec import (
-    ProbeCommand,
-    ProbeExecutionError,
-    ProbeProgram,
-    ProbeProgramError,
-    ProbeRunContext,
-    ProbeTranscript,
-    run_probe_program,
-    run_probe_programs,
-)
+from algorithms.diff.behavior import BehaviorObservations
+from algorithms.diff.behavior import BehaviorPolicyError
+from algorithms.diff.behavior import BehaviorProfile
+from algorithms.diff.behavior import BugObservation
+from algorithms.diff.behavior import BugProbe
+from algorithms.diff.behavior import BugState
+from algorithms.diff.behavior import CompatibilityObservation
+from algorithms.diff.behavior import CompatibilityProbe
+from algorithms.diff.behavior import IdentityObservation
+from algorithms.diff.behavior import IdentityProbe
+from algorithms.diff.behavior import evaluate_behavior
+from algorithms.diff.exact import ExactTreeError
+from algorithms.diff.exact import snapshot_tree
+from algorithms.diff.probe_exec import ProbeCommand
+from algorithms.diff.probe_exec import ProbeExecutionError
+from algorithms.diff.probe_exec import ProbeProgram
+from algorithms.diff.probe_exec import ProbeProgramError
+from algorithms.diff.probe_exec import ProbeRunContext
+from algorithms.diff.probe_exec import ProbeTranscript
+from algorithms.diff.probe_exec import run_probe_program
+from algorithms.diff.probe_exec import run_probe_programs
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -35,38 +35,37 @@
 from __future__ import annotations
 
 import builtins
-import os
-import pathlib
-import shutil
-import signal
-import stat
-
-# jig-ignore-next-line: indivisible reviewed identifier
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - no shell; resolved executables only.
-import tempfile
-import threading
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256 as _native_sha256
-from pathlib import Path, PurePath
+import os
+import pathlib
+from pathlib import Path
+from pathlib import PurePath
+import shutil
+import signal
+import stat
 from stat import S_ISREG
+
+# jig-ignore-next-line: indivisible reviewed identifier
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - no shell; resolved executables only.
 from sys import getfilesystemencodeerrors as _get_filesystem_encode_errors
 from sys import getfilesystemencoding as _get_filesystem_encoding
+import tempfile
+import threading
+import time
 from types import MemberDescriptorType
-from typing import IO, TYPE_CHECKING, Protocol, cast
+from typing import IO
+from typing import Protocol
+from typing import TYPE_CHECKING
+from typing import cast
 
-from algorithms.diff.exact import ExactTreeError, snapshot_tree
-from algorithms.diff.model import (
-    _file_fields as _native_file_fields,
-)
-from algorithms.diff.model import (
-    _snapshot_files as _native_snapshot_files,
-)
-from algorithms.diff.model import (
-    reserved_windows_component,
-)
+from algorithms.diff.exact import ExactTreeError
+from algorithms.diff.exact import snapshot_tree
+from algorithms.diff.model import _file_fields as _native_file_fields
+from algorithms.diff.model import _snapshot_files as _native_snapshot_files
+from algorithms.diff.model import reserved_windows_component
 
 if TYPE_CHECKING:
     from algorithms.diff.model import TreeSnapshot
