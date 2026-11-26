@@ -44,7 +44,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 BIN_ROOT = Path(
@@ -56,48 +58,46 @@ ADAPTER = BIN_ROOT / "c2malbolge_json"
 LAYOUT = BIN_ROOT / "malbolge_layout"
 VM = BIN_ROOT / "malbolge"
 
-EXPECTED = bytes(
-    [
-        65,
-        23,
-        50,
-        48,
-        13,
-        60,
-        17,
-        44,
-        20,
-        57,
-        166,
-        70,
-        66,
-        68,
-        47,
-        80,
-        54,
-        9,
-        212,
-        172,
-        225,
-        158,
-        226,
-        171,
-        11,
-        214,
-        156,
-        227,
-        160,
-        210,
-        173,
-        147,
-        224,
-        159,
-        228,
-        170,
-        213,
-        174,
-    ]
-)
+EXPECTED = bytes([
+    65,
+    23,
+    50,
+    48,
+    13,
+    60,
+    17,
+    44,
+    20,
+    57,
+    166,
+    70,
+    66,
+    68,
+    47,
+    80,
+    54,
+    9,
+    212,
+    172,
+    225,
+    158,
+    226,
+    171,
+    11,
+    214,
+    156,
+    227,
+    160,
+    210,
+    173,
+    147,
+    224,
+    159,
+    228,
+    170,
+    213,
+    174,
+])
 
 SOURCE = "".join(f"putchar({value}); " for value in EXPECTED)
 
@@ -110,7 +110,10 @@ class ThirtyEightDistinctGuestLiteralTests(unittest.TestCase):
         if (
             not GUEST_INCLUDE.is_dir()
             or not RESOURCE.is_dir()
-            or any(not path.is_file() or not os.access(path, os.X_OK) for path in tools)
+            or any(
+                not path.is_file() or not os.access(path, os.X_OK)
+                for path in tools
+            )
         ):
             if "MALBOLGE_THIRTY_EIGHT_BIN_ROOT" in os.environ:
                 self.fail("explicit pinned compiler or VM binary unavailable")
@@ -160,7 +163,11 @@ class ThirtyEightDistinctGuestLiteralTests(unittest.TestCase):
             directory = Path(temp)
             for capsule in (False, True):
                 with self.subTest(capsule=capsule):
-                    name = "thirty-eight-capsule" if capsule else "thirty-eight-raw"
+                    name = (
+                        "thirty-eight-capsule"
+                        if capsule
+                        else "thirty-eight-raw"
+                    )
                     compiled, artifact = self.compile(
                         directory, name, SOURCE, capsule=capsule
                     )
@@ -180,7 +187,9 @@ class ThirtyEightDistinctGuestLiteralTests(unittest.TestCase):
                     self.assertEqual(result.stdout, EXPECTED)
                     self.assertEqual(result.stderr, b"malbolge-steps-v1:97\n")
 
-    def test_existing_two_byte_q_period_prefix_keeps_its_guest_witness(self) -> None:
+    def test_existing_two_byte_q_period_prefix_keeps_its_guest_witness(
+        self,
+    ) -> None:
         # The earlier two-byte Q. source retains its separately verified path.
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temp:
             directory = Path(temp)
@@ -198,38 +207,41 @@ class ThirtyEightDistinctGuestLiteralTests(unittest.TestCase):
             self.assertEqual(result.stdout, b"Q.")
             self.assertEqual(result.stderr, b"malbolge-steps-v1:8\n")
 
-    def test_unproved_thirty_eight_byte_values_and_short_prefixes_refuse(self) -> None:
+    def test_unproved_thirty_eight_byte_values_and_short_prefixes_refuse(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temp:
             directory = Path(temp)
             invalid = [
                 (f"prefix-{count}", " ".join(SOURCE.split()[:count]))
                 for count in range(2, 38)
             ]
-            invalid.extend(
-                [
-                    (
-                        "wrong-last-byte",
-                        SOURCE.replace("putchar(174);", "putchar(175);"),
+            invalid.extend([
+                (
+                    "wrong-last-byte",
+                    SOURCE.replace("putchar(174);", "putchar(175);"),
+                ),
+                (
+                    "wrong-second",
+                    SOURCE.replace("putchar(23);", "putchar(22);"),
+                ),
+                (
+                    "duplicate-eighth",
+                    SOURCE.replace("putchar(44);", "putchar(65);"),
+                ),
+                (
+                    "reordered-third",
+                    SOURCE.replace(
+                        "putchar(50); putchar(48);",
+                        "putchar(48); putchar(50);",
                     ),
-                    ("wrong-second", SOURCE.replace("putchar(23);", "putchar(22);")),
-                    (
-                        "duplicate-eighth",
-                        SOURCE.replace("putchar(44);", "putchar(65);"),
-                    ),
-                    (
-                        "reordered-third",
-                        SOURCE.replace(
-                            "putchar(50); putchar(48);",
-                            "putchar(48); putchar(50);",
-                        ),
-                    ),
-                    (
-                        "arithmetic",
-                        SOURCE.replace("putchar(50);", "putchar(49 + 1);"),
-                    ),
-                    ("extra", SOURCE + " putchar(99);"),
-                ]
-            )
+                ),
+                (
+                    "arithmetic",
+                    SOURCE.replace("putchar(50);", "putchar(49 + 1);"),
+                ),
+                ("extra", SOURCE + " putchar(99);"),
+            ])
             for name, source in invalid:
                 with self.subTest(name=name):
                     compiled, artifact = self.compile(directory, name, source)

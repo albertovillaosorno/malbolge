@@ -44,11 +44,15 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 BIN_ROOT = Path(
-    os.environ.get("MALBOLGE_SIX_BIN_ROOT", str(ROOT / ".cache/rust/target/debug"))
+    os.environ.get(
+        "MALBOLGE_SIX_BIN_ROOT", str(ROOT / ".cache/rust/target/debug")
+    )
 )
 ADAPTER = BIN_ROOT / "c2malbolge_json"
 LAYOUT = BIN_ROOT / "malbolge_layout"
@@ -66,7 +70,10 @@ class SixDistinctGuestLiteralTests(unittest.TestCase):
         if (
             not GUEST_INCLUDE.is_dir()
             or not RESOURCE.is_dir()
-            or any(not path.is_file() or not os.access(path, os.X_OK) for path in tools)
+            or any(
+                not path.is_file() or not os.access(path, os.X_OK)
+                for path in tools
+            )
         ):
             if "MALBOLGE_SIX_BIN_ROOT" in os.environ:
                 self.fail("explicit pinned compiler or VM binary unavailable")
@@ -84,7 +91,9 @@ class SixDistinctGuestLiteralTests(unittest.TestCase):
         file = directory / f"{stem}.c"
         guest = directory / f"{stem}.malbolge"
         _ = file.write_text(
-            source if complete_source else "#include <stdio.h>\nvoid emit(void) { " + source + " }\n",
+            source
+            if complete_source
+            else "#include <stdio.h>\nvoid emit(void) { " + source + " }\n",
             encoding="utf-8",
         )
         result = subprocess.run(
@@ -115,7 +124,9 @@ class SixDistinctGuestLiteralTests(unittest.TestCase):
         )
         return result, guest
 
-    def test_six_distinct_c_bytes_run_under_real_vm_raw_and_capsule(self) -> None:
+    def test_six_distinct_c_bytes_run_under_real_vm_raw_and_capsule(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temp:
             directory = Path(temp)
             for capsule in (False, True):
@@ -179,7 +190,9 @@ class SixDistinctGuestLiteralTests(unittest.TestCase):
             self.assertNotEqual(rejected.returncode, 0)
             self.assertFalse(output.exists())
 
-    def test_nonzero_leading_two_trip_c_loop_emits_binary_guest_stream(self) -> None:
+    def test_nonzero_leading_two_trip_c_loop_emits_binary_guest_stream(
+        self,
+    ) -> None:
         tracked = (
             ROOT
             / "tests/compiler/c-frontend/accepted/local_nonzero_prefix_six_stream.c"
@@ -213,7 +226,10 @@ class SixDistinctGuestLiteralTests(unittest.TestCase):
             )
             self.assertNotEqual(invalid, tracked)
             rejected, absent = self.compile(
-                directory, "six-unproved-arithmetic", invalid, complete_source=True
+                directory,
+                "six-unproved-arithmetic",
+                invalid,
+                complete_source=True,
             )
             self.assertNotEqual(rejected.returncode, 0)
             self.assertFalse(absent.exists())
@@ -225,8 +241,14 @@ class SixDistinctGuestLiteralTests(unittest.TestCase):
             # search candidates now. Reject only unproved source effects.
             invalid = [
                 ("extra", SOURCE + " putchar(55);"),
-                ("input", SOURCE.replace("putchar(28);", "putchar(getchar());")),
-                ("invalid-call", SOURCE.replace("putchar(28);", "putchar(28, 29);")),
+                (
+                    "input",
+                    SOURCE.replace("putchar(28);", "putchar(getchar());"),
+                ),
+                (
+                    "invalid-call",
+                    SOURCE.replace("putchar(28);", "putchar(28, 29);"),
+                ),
             ]
             for name, source in invalid:
                 with self.subTest(name=name):

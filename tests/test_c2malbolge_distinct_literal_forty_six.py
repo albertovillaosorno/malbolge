@@ -44,7 +44,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 BIN_ROOT = Path(
@@ -56,56 +58,54 @@ ADAPTER = BIN_ROOT / "c2malbolge_json"
 LAYOUT = BIN_ROOT / "malbolge_layout"
 VM = BIN_ROOT / "malbolge"
 
-EXPECTED = bytes(
-    [
-        84,
-        34,
-        79,
-        35,
-        83,
-        30,
-        9,
-        8,
-        226,
-        171,
-        221,
-        126,
-        192,
-        125,
-        186,
-        129,
-        188,
-        123,
-        42,
-        16,
-        48,
-        14,
-        47,
-        17,
-        45,
-        163,
-        255,
-        167,
-        0,
-        162,
-        1,
-        166,
-        252,
-        207,
-        165,
-        206,
-        159,
-        210,
-        161,
-        204,
-        144,
-        227,
-        174,
-        225,
-        173,
-        228,
-    ]
-)
+EXPECTED = bytes([
+    84,
+    34,
+    79,
+    35,
+    83,
+    30,
+    9,
+    8,
+    226,
+    171,
+    221,
+    126,
+    192,
+    125,
+    186,
+    129,
+    188,
+    123,
+    42,
+    16,
+    48,
+    14,
+    47,
+    17,
+    45,
+    163,
+    255,
+    167,
+    0,
+    162,
+    1,
+    166,
+    252,
+    207,
+    165,
+    206,
+    159,
+    210,
+    161,
+    204,
+    144,
+    227,
+    174,
+    225,
+    173,
+    228,
+])
 
 SOURCE = "".join(f"putchar({value}); " for value in EXPECTED)
 
@@ -118,7 +118,10 @@ class FortySixDistinctGuestLiteralTests(unittest.TestCase):
         if (
             not GUEST_INCLUDE.is_dir()
             or not RESOURCE.is_dir()
-            or any(not path.is_file() or not os.access(path, os.X_OK) for path in tools)
+            or any(
+                not path.is_file() or not os.access(path, os.X_OK)
+                for path in tools
+            )
         ):
             if "MALBOLGE_FORTY_SIX_BIN_ROOT" in os.environ:
                 self.fail("explicit pinned compiler or VM binary unavailable")
@@ -189,55 +192,53 @@ class FortySixDistinctGuestLiteralTests(unittest.TestCase):
                     self.assertEqual(result.stderr, b"malbolge-steps-v1:106\n")
 
     def test_existing_forty_five_byte_program_remains_unchanged(self) -> None:
-        previous = bytes(
-            [
-                81,
-                62,
-                53,
-                56,
-                84,
-                31,
-                78,
-                135,
-                209,
-                165,
-                153,
-                9,
-                8,
-                199,
-                198,
-                194,
-                145,
-                225,
-                167,
-                172,
-                152,
-                219,
-                155,
-                160,
-                183,
-                191,
-                124,
-                181,
-                44,
-                203,
-                18,
-                180,
-                248,
-                202,
-                14,
-                149,
-                45,
-                171,
-                51,
-                61,
-                57,
-                5,
-                83,
-                35,
-                27,
-            ]
-        )
+        previous = bytes([
+            81,
+            62,
+            53,
+            56,
+            84,
+            31,
+            78,
+            135,
+            209,
+            165,
+            153,
+            9,
+            8,
+            199,
+            198,
+            194,
+            145,
+            225,
+            167,
+            172,
+            152,
+            219,
+            155,
+            160,
+            183,
+            191,
+            124,
+            181,
+            44,
+            203,
+            18,
+            180,
+            248,
+            202,
+            14,
+            149,
+            45,
+            171,
+            51,
+            61,
+            57,
+            5,
+            83,
+            35,
+            27,
+        ])
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temp:
             directory = Path(temp)
             original = "".join(f"putchar({value}); " for value in previous)
@@ -255,7 +256,9 @@ class FortySixDistinctGuestLiteralTests(unittest.TestCase):
             self.assertEqual(result.stdout, previous)
             self.assertEqual(result.stderr, b"malbolge-steps-v1:105\n")
 
-    def test_existing_two_byte_q_period_prefix_keeps_its_guest_witness(self) -> None:
+    def test_existing_two_byte_q_period_prefix_keeps_its_guest_witness(
+        self,
+    ) -> None:
         # The earlier two-byte Q. source retains its separately verified path.
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temp:
             directory = Path(temp)
@@ -273,38 +276,41 @@ class FortySixDistinctGuestLiteralTests(unittest.TestCase):
             self.assertEqual(result.stdout, b"Q.")
             self.assertEqual(result.stderr, b"malbolge-steps-v1:8\n")
 
-    def test_unproved_forty_six_byte_values_and_short_prefixes_refuse(self) -> None:
+    def test_unproved_forty_six_byte_values_and_short_prefixes_refuse(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temp:
             directory = Path(temp)
             invalid = [
                 (f"prefix-{count}", " ".join(SOURCE.split()[:count]))
                 for count in range(2, 46)
             ]
-            invalid.extend(
-                [
-                    (
-                        "wrong-last-byte",
-                        SOURCE.replace("putchar(228);", "putchar(229);"),
+            invalid.extend([
+                (
+                    "wrong-last-byte",
+                    SOURCE.replace("putchar(228);", "putchar(229);"),
+                ),
+                (
+                    "wrong-second",
+                    SOURCE.replace("putchar(34);", "putchar(33);"),
+                ),
+                (
+                    "duplicate-eighth",
+                    SOURCE.replace("putchar(8);", "putchar(84);"),
+                ),
+                (
+                    "reordered-third",
+                    SOURCE.replace(
+                        "putchar(79); putchar(35);",
+                        "putchar(35); putchar(79);",
                     ),
-                    ("wrong-second", SOURCE.replace("putchar(34);", "putchar(33);")),
-                    (
-                        "duplicate-eighth",
-                        SOURCE.replace("putchar(8);", "putchar(84);"),
-                    ),
-                    (
-                        "reordered-third",
-                        SOURCE.replace(
-                            "putchar(79); putchar(35);",
-                            "putchar(35); putchar(79);",
-                        ),
-                    ),
-                    (
-                        "arithmetic",
-                        SOURCE.replace("putchar(79);", "putchar(78 + 1);"),
-                    ),
-                    ("extra", SOURCE + " putchar(99);"),
-                ]
-            )
+                ),
+                (
+                    "arithmetic",
+                    SOURCE.replace("putchar(79);", "putchar(78 + 1);"),
+                ),
+                ("extra", SOURCE + " putchar(99);"),
+            ])
             for name, source in invalid:
                 with self.subTest(name=name):
                     compiled, artifact = self.compile(directory, name, source)

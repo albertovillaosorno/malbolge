@@ -44,11 +44,15 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 BIN_ROOT = Path(
-    os.environ.get("MALBOLGE_QUAD_BIN_ROOT", str(ROOT / ".cache/rust/target/debug"))
+    os.environ.get(
+        "MALBOLGE_QUAD_BIN_ROOT", str(ROOT / ".cache/rust/target/debug")
+    )
 )
 ADAPTER = BIN_ROOT / "c2malbolge_json"
 LAYOUT = BIN_ROOT / "malbolge_layout"
@@ -63,7 +67,10 @@ class DistinctLiteralQuadSourceTests(unittest.TestCase):
         if (
             not GUEST_INCLUDE.is_dir()
             or not RESOURCE.is_dir()
-            or any(not path.is_file() or not os.access(path, os.X_OK) for path in tools)
+            or any(
+                not path.is_file() or not os.access(path, os.X_OK)
+                for path in tools
+            )
         ):
             if "MALBOLGE_QUAD_BIN_ROOT" in os.environ:
                 self.fail("explicit pinned compiler/VM binaries unavailable")
@@ -146,7 +153,9 @@ class DistinctLiteralQuadSourceTests(unittest.TestCase):
                 ),
             ):
                 with self.subTest(name=stem):
-                    compiled, artifact = self.compile(directory, stem, statements)
+                    compiled, artifact = self.compile(
+                        directory, stem, statements
+                    )
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(artifact.exists())
 

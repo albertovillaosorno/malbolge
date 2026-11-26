@@ -44,18 +44,24 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 BIN_ROOT = Path(
-    os.environ.get("MALBOLGE_QUINT_BIN_ROOT", str(ROOT / ".cache/rust/target/debug"))
+    os.environ.get(
+        "MALBOLGE_QUINT_BIN_ROOT", str(ROOT / ".cache/rust/target/debug")
+    )
 )
 ADAPTER = BIN_ROOT / "c2malbolge_json"
 LAYOUT = BIN_ROOT / "malbolge_layout"
 VM = BIN_ROOT / "malbolge"
 
 OUTPUT = b'Q"\x1b79'
-SOURCE = "putchar('Q'); putchar('\\\"'); putchar(27); putchar('7'); putchar('9');"
+SOURCE = (
+    "putchar('Q'); putchar('\\\"'); putchar(27); putchar('7'); putchar('9');"
+)
 ZERO_PREFIX_OUTPUT = b"\x00T=4>"
 ZERO_PREFIX_SOURCE = (
     "putchar(0); putchar('T'); putchar('='); putchar('4'); putchar('>');"
@@ -70,14 +76,22 @@ class DistinctLiteralQuintSourceTests(unittest.TestCase):
         if (
             not GUEST_INCLUDE.is_dir()
             or not RESOURCE.is_dir()
-            or any(not path.is_file() or not os.access(path, os.X_OK) for path in tools)
+            or any(
+                not path.is_file() or not os.access(path, os.X_OK)
+                for path in tools
+            )
         ):
             if "MALBOLGE_QUINT_BIN_ROOT" in os.environ:
                 self.fail("explicit pinned compiler/VM binaries unavailable")
             self.skipTest("pinned compiler and normative guest VM required")
 
     def compile(
-        self, directory: Path, name: str, statements: str, *, capsule: bool = True
+        self,
+        directory: Path,
+        name: str,
+        statements: str,
+        *,
+        capsule: bool = True,
     ) -> tuple[subprocess.CompletedProcess[bytes], Path]:
         source = directory / f"{name}.c"
         guest = directory / f"{name}.malbolge"
@@ -116,7 +130,9 @@ class DistinctLiteralQuintSourceTests(unittest.TestCase):
     def test_five_distinct_c_literals_execute_in_real_vm(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as name:
             directory = Path(name)
-            compiled, artifact = self.compile(directory, "five-guest-bytes", SOURCE)
+            compiled, artifact = self.compile(
+                directory, "five-guest-bytes", SOURCE
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(artifact.is_file())
             guest = subprocess.run(
@@ -191,7 +207,9 @@ class DistinctLiteralQuintSourceTests(unittest.TestCase):
             compiled, target = self.compile(directory, "preexisting", SOURCE)
             self.assertEqual(target, artifact)
             self.assertNotEqual(compiled.returncode, 0)
-            self.assertEqual(artifact.read_bytes(), b"previous-owner-binary\x00")
+            self.assertEqual(
+                artifact.read_bytes(), b"previous-owner-binary\x00"
+            )
 
     def test_unproved_five_byte_traces_and_prefixes_never_publish(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as name:
@@ -201,15 +219,23 @@ class DistinctLiteralQuintSourceTests(unittest.TestCase):
                     "missing-fifth",
                     "putchar('Q'); putchar('\\\"'); putchar(27); putchar('7');",
                 ),
-                ("missing-fourth", "putchar('Q'); putchar('\\\"'); putchar(27);"),
+                (
+                    "missing-fourth",
+                    "putchar('Q'); putchar('\\\"'); putchar(27);",
+                ),
                 ("missing-third", "putchar('Q'); putchar('\\\"');"),
                 ("bad-fifth", SOURCE.replace("putchar('9')", "putchar('8')")),
                 ("bad-escape", SOURCE.replace("putchar(27)", "putchar(26)")),
                 ("extra", SOURCE + " putchar('!');"),
-                ("arithmetic", SOURCE.replace("putchar(27)", "putchar(26 + 1)")),
+                (
+                    "arithmetic",
+                    SOURCE.replace("putchar(27)", "putchar(26 + 1)"),
+                ),
             ):
                 with self.subTest(name=stem):
-                    compiled, artifact = self.compile(directory, stem, statements)
+                    compiled, artifact = self.compile(
+                        directory, stem, statements
+                    )
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(artifact.exists())
 
