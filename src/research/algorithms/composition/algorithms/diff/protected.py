@@ -130,7 +130,8 @@ _IDENTITY_TREE_VALIDATOR = cast(
     "Callable[[IdentityTree], None]", IdentityTree.__dict__["__post_init__"]
 )
 # AAD must serialize precisely the fields validated by tree model admission.
-# Read original slots rather than caller-mutable TreeSnapshot/FileRecord getters.
+# Read original slots rather than caller-mutable TreeSnapshot/FileRecord
+# getters.
 _SNAPSHOT_FILES_SLOT = cast(
     "MemberDescriptorType", TreeSnapshot.__dict__["files"]
 )

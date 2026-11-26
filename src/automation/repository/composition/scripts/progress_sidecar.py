@@ -1010,7 +1010,8 @@ def _decode_portable_checkpoint_document(
     # decode path's later canonical-wire check. A substituted convenience
     # decoder cannot conceal malformed bytes or change native identity fields.
     # Keep the public provider for explicit dependency-fault diagnostics while
-    # binding its identity before invocation, so mid-call restoration is visible.
+    # binding its identity before invocation, so mid-call restoration is
+    # visible.
     reference_decoder = json.JSONDecoder
     try:
         independent = cast(
@@ -1904,7 +1905,8 @@ def loads(text: str) -> ProgressSidecar:
     # unrelated to the source. Independently decode the original wire text
     # through the JSONDecoder object before accepting its identity fields.
     # Keep the public provider for explicit dependency-fault diagnostics while
-    # binding its identity before invocation, so mid-call restoration is visible.
+    # binding its identity before invocation, so mid-call restoration is
+    # visible.
     reference_decoder = json.JSONDecoder
     try:
         independent = cast(

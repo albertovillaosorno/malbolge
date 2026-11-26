@@ -106,7 +106,8 @@ FAILURES_LEAF = "failures.json"
 RESOURCE_CONTROLS_LEAF = "resource-controls.json"
 MAX_RESOURCE_CONTROLS_BYTES = 4096
 MAX_FAILURES_BYTES = 64 * 1024
-# Retained sidecar limits are version-one audit policy, not mutable reader hints.
+# Retained sidecar limits are version-one audit policy, not mutable reader
+# hints.
 _SOURCE_MAX_ARTIFACT_INDEX_BYTES = MAX_ARTIFACT_INDEX_BYTES
 _SOURCE_MAX_RESOURCE_CONTROLS_BYTES = MAX_RESOURCE_CONTROLS_BYTES
 _SOURCE_MAX_FAILURES_BYTES = MAX_FAILURES_BYTES
@@ -742,7 +743,8 @@ def _require_git_commit(commit: str) -> None:
             timeout=5,
         )
     except Exception as error:
-        # Contain child launch and observation faults without foreign formatting.
+        # Contain child launch and observation faults without foreign
+        # formatting.
         message = "host-C source commit object lookup failed"
         raise _SOURCE_REFERENCE_AUDIT_ERROR(message) from error
     if _NATIVE_TYPE(completed) is not _NATIVE_COMPLETED_PROCESS:

@@ -1478,7 +1478,8 @@ def read_input(path: Path) -> str:
     try:
         data = study_file.read_study_bytes(path, limit=_SOURCE_MAX_INPUT_BYTES)
     except Exception as error:
-        # A foreign dependency fault or subclass may execute code in its formatter.
+        # A foreign dependency fault or subclass may execute code in its
+        # formatter.
         detail = (
             _native_error_detail(error, study_file.StudyFileError)
             or "arena study input rejected"

@@ -304,7 +304,8 @@ def _kill_child_group(child: sp.Popen[bytes]) -> None:
             "host-C challenge oracle child PID was not a native positive integer"
         )
     # This is a Linux-only transport, but the cross-platform type-checking
-    # profile does not expose os.getpgid. Require the host capability at runtime.
+    # profile does not expose os.getpgid. Require the host capability at
+    # runtime.
     group_lookup = getattr(os, "getpgid", None)
     if not callable(group_lookup):
         _fail("host-C challenge oracle caller process group lookup unavailable")

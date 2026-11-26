@@ -658,7 +658,8 @@ def _link_or_copy_in_parent(
                         )
                     ):
                         _fail("LLVM import fallback copy identity changed")
-                    # Never apply metadata through a replaceable destination path.
+                    # Never apply metadata through a replaceable destination
+                    # path.
                     os.fchmod(target_fd, S_IMODE(source_stat.st_mode))
                     if not _matches_open_import_file(
                         destination_path,
@@ -1591,7 +1592,8 @@ def _write_import_marker(
         root, platform_id
     ):
         # A close callback may have rewritten or swapped the marker after its
-        # first verified readback. Only retire our unique originally opened leaf.
+        # first verified readback. Only retire our unique originally opened
+        # leaf.
         if (
             owned_inode is not None
             and _native_directory_inode(root) == original_parent

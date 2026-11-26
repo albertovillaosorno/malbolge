@@ -126,7 +126,8 @@ _NATIVE_RUNTIME_ERROR = builtins.RuntimeError
 _NATIVE_UNICODE_ERROR = builtins.UnicodeError
 _NATIVE_TYPE_ERROR = builtins.TypeError
 _NATIVE_EXCEPTION = builtins.Exception
-# Capture delegated exception identities before consumer callbacks can rebind them.
+# Capture delegated exception identities before consumer callbacks can rebind
+# them.
 _NATIVE_EXACT_TREE_ERROR = ExactTreeError
 _NATIVE_SEMANTIC_PLACEMENT_ERROR = SemanticPlacementError
 # Keep digest evidence independent of later mutable process-global hooks.

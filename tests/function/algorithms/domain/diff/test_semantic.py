@@ -754,7 +754,8 @@ def test_semantic_output_rejects_late_reversed_edit_erasure(
         try:
             observed = apply_semantic_plan(source, plan, _map)
         finally:
-            # MonkeyPatch.undo itself uses reversed; restore before its teardown.
+            # MonkeyPatch.undo itself uses reversed; restore before its
+            # teardown.
             patch.setattr(builtins, "reversed", native_reversed)
     assert observed == expected, "late reversed skipped authenticated edits"
 

@@ -2358,7 +2358,8 @@ def _provision(
     if python_status is None:
         builder = venv.EnvBuilder(with_pip=False, clear=False)
         builder.create(layout.environment)
-    # A new venv Python must exist and be physical/private before subprocess use.
+    # A new venv Python must exist and be physical/private before subprocess
+    # use.
     sync_target = _check_jig_alias_path(
         layout.python, directory=False, required=True
     )
