@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import suppress
 from dataclasses import dataclass
 import io
 import json
@@ -69,6 +70,8 @@ DIAGNOSTIC_FORBIDDEN = "MALBOLGE-LIBC-002"
 AST_DECL_REF = "DeclRefExpr"
 AST_FUNCTION_DECL = "FunctionDecl"
 AST_COMPOUND_STMT = "CompoundStmt"
+AST_TRANSLATION_UNIT = "TranslationUnitDecl"
+_NATIVE_JSON_SCALAR_TYPES = (str, int, bool, float, type(None))
 _NATIVE_AST_JSON_DECODER = json.JSONDecoder
 
 
@@ -94,7 +97,10 @@ class LibcDiagnostic:
             Source-located error text.
 
         """
-        return f"{self.path}:{self.line}:{self.column}: error: {self.code} {self.message}"
+        return (
+            f"{self.path}:{self.line}:{self.column}: error: "
+            f"{self.code} {self.message}"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,7 +215,13 @@ def _checked_clang_output(
         or type(completed.stderr) is not str
     ):
         _fail(f"malformed Clang {context} process receipt")
-    args = cast("object", completed.args)
+    _require_clang_command(cast("object", completed.args), context, command)
+    return completed.stdout, completed.stderr
+
+
+def _require_clang_command(
+    args: object, context: str, command: list[str]
+) -> None:
     if type(args) is not list:
         _fail(f"malformed Clang {context} process receipt")
     native_args = cast("list[object]", args)
@@ -219,7 +231,6 @@ def _checked_clang_output(
         _fail(f"malformed Clang {context} process receipt")
     if native_args != command:
         _fail(f"malformed Clang {context} process receipt")
-    return completed.stdout, completed.stderr
 
 
 def _clang_identity(clang: Path) -> str:
@@ -307,6 +318,30 @@ def _reject_nonfinite_ast_constant(value: str) -> Never:
     _fail(f"nonfinite Clang AST JSON number: {value}")
 
 
+def _same_native_ast_mapping(received: object, original: object) -> bool:
+    actual = cast("dict[object, object]", received)
+    expected = cast("dict[object, object]", original)
+    # A str subclass can have a colliding hash and hostile __eq__.
+    # Reject it before any lookup involving original parser keys.
+    if any(type(key) is not str for key in actual):
+        _fail("Clang JSON decoder returned a non-native AST key")
+    return len(actual) == len(expected) and all(
+        key in actual and _same_native_ast(actual[key], value)
+        for key, value in expected.items()
+    )
+
+
+def _same_native_ast_value(received: object, original: object) -> bool:
+    kind = type(original)
+    if kind is list:
+        actual_items = cast("list[object]", received)
+        expected_items = cast("list[object]", original)
+        return len(actual_items) == len(expected_items) and all(
+            map(_same_native_ast, actual_items, expected_items, strict=True)
+        )
+    return kind in _NATIVE_JSON_SCALAR_TYPES and received == original
+
+
 def _same_native_ast(received: object, original: object) -> bool:
     """Compare AST evidence values without foreign key/equality hooks.
 
@@ -318,30 +353,20 @@ def _same_native_ast(received: object, original: object) -> bool:
     if type(received) is not kind:
         return False
     if kind is dict:
-        actual = cast("dict[object, object]", received)
-        expected = cast("dict[object, object]", original)
-        # A str subclass can have a colliding hash and hostile __eq__.
-        # Reject it before any lookup involving original parser keys.
-        if any(type(key) is not str for key in actual):
-            _fail("Clang JSON decoder returned a non-native AST key")
-        return len(actual) == len(expected) and all(
-            key in actual and _same_native_ast(actual[key], value)
-            for key, value in expected.items()
-        )
-    if kind is list:
-        actual_items = cast("list[object]", received)
-        expected_items = cast("list[object]", original)
-        return len(actual_items) == len(expected_items) and all(
-            _same_native_ast(actual_item, expected_item)
-            for actual_item, expected_item in zip(
-                actual_items, expected_items, strict=True
-            )
-        )
-    return kind in (str, int, bool, float, type(None)) and received == original
+        return _same_native_ast_mapping(received, original)
+    return _same_native_ast_value(received, original)
 
 
 def _corroborate_ast_json(text: str, receipt: object, source: Path) -> object:
-    """Corroborate Clang stdout against the import-bound JSON decoder class."""
+    """Corroborate Clang stdout against the import-bound JSON decoder.
+
+    Returns:
+        The independently decoded AST evidence.
+
+    Raises:
+        LibcSourceError: The decoder receipt does not match the source.
+
+    """
     try:
         expected = cast(
             "object",
@@ -371,7 +396,7 @@ def _corroborate_ast_json(text: str, receipt: object, source: Path) -> object:
     return expected
 
 
-def _parse_ast(text: str, source: Path) -> JsonObject:
+def _decode_public_ast(text: str, source: Path) -> object:
     if type(text) is not str:
         _fail("Clang AST JSON requires exact str text")
     # A substituted provider may restore the public loader during invocation.
@@ -401,23 +426,36 @@ def _parse_ast(text: str, source: Path) -> JsonObject:
         raise LibcSourceError(message) from error
     if type(parsed) is not dict:
         _fail(f"Clang AST root must be an object for {source}")
-    root = cast(
-        "JsonObject",
-        _corroborate_ast_json(text, cast("object", parsed), source),
-    )
+    return cast("object", parsed)
+
+
+def _require_translation_unit(root: JsonObject, source: Path) -> None:
     identifier = root.get("id")
     children = root.get("inner")
-    if (
-        root.get("kind") != "TranslationUnitDecl"
-        or type(identifier) is not str
-        or not identifier
-        or type(children) is not list
-        or not children
-        or any(type(child) is not dict for child in children)
-    ):
-        _fail(
-            f"Clang AST root must describe a nonempty translation unit: {source}"
-        )
+    valid_identity = (
+        root.get("kind") == AST_TRANSLATION_UNIT
+        and type(identifier) is str
+        and bool(identifier)
+    )
+    if not valid_identity or not _nonempty_ast_children(children):
+        message = "Clang AST root must describe a nonempty translation unit"
+        _fail(f"{message}: {source}")
+
+
+def _nonempty_ast_children(children: object) -> bool:
+    if type(children) is not list:
+        return False
+    items = cast("list[object]", children)
+    return bool(items) and all(type(child) is dict for child in items)
+
+
+def _parse_ast(text: str, source: Path) -> JsonObject:
+    parsed = _decode_public_ast(text, source)
+    root = cast(
+        "JsonObject",
+        _corroborate_ast_json(text, parsed, source),
+    )
+    _require_translation_unit(root, source)
     return root
 
 
@@ -616,7 +654,10 @@ def _routine_rejection(
         )
         result = (DIAGNOSTIC_UNAVAILABLE, message)
     elif name in libc.forbidden_routines:
-        message = f"{name} requires host-dependent semantics forbidden by {libc.libc_id}"
+        message = (
+            f"{name} requires host-dependent semantics forbidden by "
+            f"{libc.libc_id}"
+        )
         result = (DIAGNOSTIC_FORBIDDEN, message)
     return result
 
@@ -725,7 +766,12 @@ def _source_identity(status: object) -> tuple[int, int, int, int, int]:
 
 
 def _source_descriptor(receipt: object) -> int:
-    """Require a nonnegative native descriptor before stat or stream ownership."""
+    """Require a nonnegative native descriptor before stream ownership.
+
+    Returns:
+        The admitted native descriptor.
+
+    """
     if type(receipt) is not int or receipt < 0:
         _fail("guest C source requires native descriptor")
     return receipt
@@ -749,15 +795,84 @@ def _snapshot_open_source(
     content = stream.read()
     if type(content) is not bytes:
         _fail("guest C source requires native byte receipt")
+    _verify_source_snapshot(
+        stream, source, identity, lengths=(len(content), opened.st_size)
+    )
+    return _SourceSnapshot(content=content, identity=identity)
+
+
+def _verify_source_snapshot(
+    stream: BinaryIO,
+    source: Path,
+    identity: tuple[int, int, int, int, int],
+    *,
+    lengths: tuple[int, int],
+) -> None:
     after = os.fstat(_source_descriptor(stream.fileno()))
     visible = source.lstat()
     if identity != _source_identity(after):
         _fail(f"guest C source changed during read: {source}")
     if identity != _source_identity(visible):
         _fail(f"guest C source changed during read: {source}")
-    if len(content) != opened.st_size:
+    if lengths[0] != lengths[1]:
         _fail(f"guest C source changed during read: {source}")
-    return _SourceSnapshot(content=content, identity=identity)
+
+
+def _open_source_stream(source: Path) -> tuple[int, BinaryIO]:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    descriptor = _source_descriptor(os.open(source, flags))
+    try:
+        stream = os.fdopen(descriptor, "rb")
+    except BaseException:
+        # The descriptor stays owned by this reader until fdopen succeeds.
+        with suppress(
+            OSError, ValueError, RuntimeError, TypeError, AttributeError
+        ):
+            os.close(descriptor)
+        raise
+    return descriptor, stream
+
+
+def _native_source_stream(stream: BinaryIO, descriptor: int) -> None:
+    # A forged fdopen wrapper could report our descriptor while supplying
+    # unrelated same-length C bytes. Authenticate both native stream layers.
+    if type(stream) is not io.BufferedReader:
+        with suppress(OSError):
+            os.close(descriptor)
+        _fail("guest C source requires native stream receipt")
+    raw_stream = stream.raw
+    if (
+        not _raw_source_stream_matches(raw_stream, descriptor)
+        or stream.fileno() != descriptor
+    ):
+        # The foreign wrapper may own another descriptor; close ours only.
+        with suppress(OSError):
+            os.close(descriptor)
+        _fail("guest C source requires native stream receipt")
+
+
+def _raw_source_stream_matches(raw_stream: object, descriptor: int) -> bool:
+    if type(raw_stream) is not io.FileIO:
+        return False
+    name = cast("object", raw_stream.name)
+    return (
+        type(name) is int
+        and name == descriptor
+        and raw_stream.fileno() == descriptor
+    )
+
+
+def _read_source_snapshot(source: Path) -> _SourceSnapshot:
+    admitted = source.lstat()
+    _ = _source_identity(admitted)
+    descriptor, stream = _open_source_stream(source)
+    _native_source_stream(stream, descriptor)
+    with stream:
+        return _snapshot_open_source(stream, source, admitted)
 
 
 def _source_snapshot(source: Path) -> _SourceSnapshot:
@@ -766,49 +881,12 @@ def _source_snapshot(source: Path) -> _SourceSnapshot:
     Returns:
         One stable input source snapshot.
 
+    Raises:
+        LibcSourceError: The source cannot be admitted or read.
+
     """
     try:
-        admitted = source.lstat()
-        _ = _source_identity(admitted)
-        flags = (
-            os.O_RDONLY
-            | getattr(os, "O_NOFOLLOW", 0)
-            | getattr(os, "O_NONBLOCK", 0)
-        )
-        descriptor = _source_descriptor(os.open(source, flags))
-        try:
-            stream = os.fdopen(descriptor, "rb")
-        except BaseException:
-            # The descriptor stays owned by this reader until fdopen succeeds.
-            try:
-                os.close(descriptor)
-            except OSError, ValueError, RuntimeError, TypeError, AttributeError:
-                pass
-            raise
-        # A forged fdopen wrapper could report our descriptor while supplying
-        # unrelated same-length C bytes. Authenticate both native stream layers.
-        if type(stream) is not io.BufferedReader:
-            try:
-                os.close(descriptor)
-            except OSError:
-                pass
-            _fail("guest C source requires native stream receipt")
-        raw_stream = stream.raw
-        if (
-            type(raw_stream) is not io.FileIO
-            or type(raw_stream.name) is not int
-            or raw_stream.name != descriptor
-            or raw_stream.fileno() != descriptor
-            or stream.fileno() != descriptor
-        ):
-            # The foreign wrapper may own another descriptor; close ours only.
-            try:
-                os.close(descriptor)
-            except OSError:
-                pass
-            _fail("guest C source requires native stream receipt")
-        with stream:
-            return _snapshot_open_source(stream, source, admitted)
+        return _read_source_snapshot(source)
     except LibcSourceError:
         raise
     except (
@@ -820,6 +898,48 @@ def _source_snapshot(source: Path) -> _SourceSnapshot:
     ) as error:
         message = f"failed to read guest C source {source}"
         raise LibcSourceError(message) from error
+
+
+def _resolve_analysis_path(path: Path, *, diagnostic: str) -> Path:
+    try:
+        return path.resolve()
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ) as error:
+        raise LibcSourceError(diagnostic) from error
+
+
+def _require_source_utf8(source_bytes: bytes, resolved: Path) -> None:
+    try:
+        _ = source_bytes.decode("utf-8")
+    except UnicodeDecodeError as error:
+        _fail(f"invalid guest-C UTF-8 in {resolved}: {error}")
+
+
+def _collect_ast_diagnostics(
+    ast: JsonObject,
+    resolved: Path,
+    source_bytes: bytes,
+    *,
+    active_libc: c_libc.CLibcProjection,
+) -> tuple[LibcDiagnostic, ...]:
+    try:
+        context = _AnalysisContext(
+            source=resolved,
+            source_bytes=source_bytes,
+            libc=active_libc,
+            local_function_ids=_local_definition_ids(ast, source_bytes),
+        )
+        diagnostics: list[LibcDiagnostic] = []
+        _walk(ast, context, diagnostics)
+    except RecursionError as error:
+        message = "Clang AST depth exceeds host traversal capacity"
+        raise LibcSourceError(message) from error
+    return _deduplicate(diagnostics)
 
 
 def analyze_source(
@@ -835,55 +955,23 @@ def analyze_source(
         Stable source-located library diagnostics.
 
     """
-    try:
-        resolved = source.resolve()
-    except (
-        OSError,
-        ValueError,
-        RuntimeError,
-        TypeError,
-        AttributeError,
-    ) as error:
-        raise LibcSourceError("failed to resolve guest C source") from error
+    resolved = _resolve_analysis_path(
+        source, diagnostic="failed to resolve guest C source"
+    )
     active_abi = abi or c_abi.canonical_projection()
     active_libc = libc or c_libc.canonical_projection()
     snapshot = _source_snapshot(resolved)
-    source_bytes = snapshot.content
-    try:
-        _ = source_bytes.decode("utf-8")
-    except UnicodeDecodeError as error:
-        _fail(f"invalid guest-C UTF-8 in {resolved}: {error}")
-    try:
-        resolved_clang = clang.resolve()
-    except (
-        OSError,
-        ValueError,
-        RuntimeError,
-        TypeError,
-        AttributeError,
-    ) as error:
-        raise LibcSourceError("failed to resolve guest C Clang") from error
-    config = _AstConfig(
-        clang=resolved_clang,
-        abi=active_abi,
-        libc=active_libc,
+    _require_source_utf8(snapshot.content, resolved)
+    resolved_clang = _resolve_analysis_path(
+        clang, diagnostic="failed to resolve guest C Clang"
     )
+    config = _AstConfig(clang=resolved_clang, abi=active_abi, libc=active_libc)
     ast = _run_ast(resolved, config)
     if snapshot != _source_snapshot(resolved):
         _fail(f"guest C source changed during AST analysis: {resolved}")
-    try:
-        context = _AnalysisContext(
-            source=resolved,
-            source_bytes=source_bytes,
-            libc=active_libc,
-            local_function_ids=_local_definition_ids(ast, source_bytes),
-        )
-        diagnostics: list[LibcDiagnostic] = []
-        _walk(ast, context, diagnostics)
-    except RecursionError as error:
-        message = "Clang AST depth exceeds host traversal capacity"
-        raise LibcSourceError(message) from error
-    return _deduplicate(diagnostics)
+    return _collect_ast_diagnostics(
+        ast, resolved, snapshot.content, active_libc=active_libc
+    )
 
 
 def validate_source(
@@ -931,15 +1019,13 @@ def main() -> int:
         c_libc.CLibcValidationError,
         LibcSourceError,
     ) as error:
+        native_errors = (
+            c_abi.CAbiValidationError,
+            c_libc.CLibcValidationError,
+            LibcSourceError,
+        )
         detail = (
-            str(error)
-            if type(error)
-            in (
-                c_abi.CAbiValidationError,
-                c_libc.CLibcValidationError,
-                LibcSourceError,
-            )
-            else type(error).__name__
+            str(error) if type(error) in native_errors else type(error).__name__
         )
         _ = _write_record(sys.stderr, f"error: {detail}\n")
         return 2
