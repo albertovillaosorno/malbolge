@@ -37,7 +37,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -63,7 +65,9 @@ class NestedCByteEchoPipelineTests(unittest.TestCase):
             self.skipTest("pinned compiler and VM executables are not built")
 
     @staticmethod
-    def compile(source: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        source: Path, target: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -120,7 +124,9 @@ class NestedCByteEchoPipelineTests(unittest.TestCase):
             timeout=30,
         )
 
-    def test_nested_calls_emit_guest_runtime_values_in_c_evaluation_order(self) -> None:
+    def test_nested_calls_emit_guest_runtime_values_in_c_evaluation_order(
+        self,
+    ) -> None:
         # Each nested output consumes the successful inner putchar return,
         # which is the same byte. No second getchar is permitted.
         cases = ((2,), (3, 1, 2), (16,), (2, 4, 3, 1, 2))
@@ -144,7 +150,12 @@ class NestedCByteEchoPipelineTests(unittest.TestCase):
                             for _ in range(depth)
                         )
                         vm = subprocess.run(
-                            [str(VM), str(target), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(target),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=data,
                             check=False,
                             capture_output=True,

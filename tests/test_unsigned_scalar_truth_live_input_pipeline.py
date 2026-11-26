@@ -54,7 +54,10 @@ class UnsignedScalarTruthGuestParityTests(unittest.TestCase):
             RUST_BIN / "c2malbolge_json",
             RUST_BIN / "malbolge_layout",
         )
-        if not all(path.is_file() for path in required) or not RESOURCE.is_dir():
+        if (
+            not all(path.is_file() for path in required)
+            or not RESOURCE.is_dir()
+        ):
             self.skipTest("pinned compiler tools required")
 
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as root:

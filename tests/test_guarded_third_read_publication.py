@@ -43,13 +43,17 @@ SOURCE: Final = ROOT / "tests/compiler/c-frontend/accepted/guarded_third_read.c"
 NORMALIZED: Final = (
     ROOT / "tests/compiler/c-frontend/golden/guarded_third_read_current.json"
 )
-SOURCE_SHA: Final = "65c93f567b3460dfaa2588a1a4355312abfc469fa519b1d3bc697319a26ecd14"
+SOURCE_SHA: Final = (
+    "65c93f567b3460dfaa2588a1a4355312abfc469fa519b1d3bc697319a26ecd14"
+)
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
 )
 ADAPTER: Final = ROOT / ".cache/rust/target/debug/c2malbolge_json"
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
 VECTORS: Final = (
     ("empty", b"", b"\x6a\x1e", 119),
@@ -80,7 +84,9 @@ def environment() -> dict[str, str]:
 @final
 class GuardedThirdReadPublicationTests(unittest.TestCase):
     def test_native_c23_and_real_guest_parity(self) -> None:
-        self.assertEqual(hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SOURCE_SHA)
+        self.assertEqual(
+            hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SOURCE_SHA
+        )
         normalized = subprocess.run(
             [
                 str(FRONTEND),
@@ -180,13 +186,17 @@ class GuardedThirdReadPublicationTests(unittest.TestCase):
                     )
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(guest.stdout, expected)
-                    self.assertIn(f"malbolge-steps-v1:{steps}".encode(), guest.stderr)
+                    self.assertIn(
+                        f"malbolge-steps-v1:{steps}".encode(), guest.stderr
+                    )
 
     def test_forged_third_read_and_changed_source_never_publish(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             temp = Path(directory)
             forged = json.loads(NORMALIZED.read_bytes())
-            self.assertEqual(forged["nodes"][42]["reference"], "external:getchar")
+            self.assertEqual(
+                forged["nodes"][42]["reference"], "external:getchar"
+            )
             forged["nodes"][42]["reference"] = "external:putchar"
             output = temp / "forged.malbolge"
             adapter = subprocess.run(

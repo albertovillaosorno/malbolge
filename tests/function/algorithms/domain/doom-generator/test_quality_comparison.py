@@ -79,7 +79,8 @@ def _synthetic_comparison() -> generate._Comparison:
     )
     return generate._Comparison(
         before_root=generate.REPO_ROOT / "doom",
-        after_root=generate.REPO_ROOT / "src/research/algorithms/domain/algorithms/doom/quality/out/doom_fixed",
+        after_root=generate.REPO_ROOT
+        / "src/research/algorithms/domain/algorithms/doom/quality/out/doom_fixed",
         before_corpus=corpus,
         after_corpus=corpus,
         before_validation=validation,
@@ -114,7 +115,8 @@ def test_quality_json_report_rejects_forged_provider(
         if providers != "encoder-only":
             patch.setattr(json, "dumps", lambda *_args, **_kwargs: forged_text)
         with pytest.raises(
-            generate._ComparisonError, match="quality JSON writer disagrees with source"
+            generate._ComparisonError,
+            match="quality JSON writer disagrees with source",
         ):
             generate._emit_json(forged_path, comparison)
     assert not forged_path.exists()

@@ -41,9 +41,14 @@ from typing import final
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "tests/compiler/c-frontend/accepted/unsigned_bitwise_truth_live_input.c"
+SOURCE = (
+    ROOT
+    / "tests/compiler/c-frontend/accepted/unsigned_bitwise_truth_live_input.c"
+)
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 CLANG = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 RUST_BIN = ROOT / ".cache/rust/target/debug"
@@ -79,7 +84,9 @@ class UnsignedBitwiseTruthGuestParityTests(unittest.TestCase):
             ROOT
             / "tests/compiler/c-frontend/golden/unsigned_bitwise_truth_live_input.json"
         )
-        parsed = cast(_GoldenIdentity, json.loads(golden.read_text(encoding="utf-8")))
+        parsed = cast(
+            _GoldenIdentity, json.loads(golden.read_text(encoding="utf-8"))
+        )
         self.assertEqual(parsed["clang"]["version"], "22.1.8")
         self.assertEqual(parsed["source"]["id"], "unsigned-bitwise-truth-v1")
         self.assertEqual(
@@ -93,7 +100,10 @@ class UnsignedBitwiseTruthGuestParityTests(unittest.TestCase):
             RUST_BIN / "c2malbolge_json",
             RUST_BIN / "malbolge_layout",
         )
-        if not all(path.is_file() for path in required) or not RESOURCE.is_dir():
+        if (
+            not all(path.is_file() for path in required)
+            or not RESOURCE.is_dir()
+        ):
             self.skipTest("pinned C frontend, layout, VM, and runtime required")
 
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
@@ -184,7 +194,9 @@ class UnsignedBitwiseTruthGuestParityTests(unittest.TestCase):
                         timeout=10,
                     )
                     with self.subTest(input=data.hex(), native=executable.name):
-                        self.assertEqual(reproduced.returncode, 0, reproduced.stderr)
+                        self.assertEqual(
+                            reproduced.returncode, 0, reproduced.stderr
+                        )
                         self.assertEqual(reproduced.stdout, expected)
 
 

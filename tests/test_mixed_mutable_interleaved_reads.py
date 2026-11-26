@@ -41,16 +41,21 @@ import unittest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 SOURCE: Final = (
-    ROOT / "tests/compiler/c-frontend/accepted/mixed_mutable_interleaved_reads.c"
+    ROOT
+    / "tests/compiler/c-frontend/accepted/mixed_mutable_interleaved_reads.c"
 )
-SHA256: Final = "5b394b2594d443796dbe4469b7e5b9e7a4561678349b9b961cfc3459c6fbc908"
+SHA256: Final = (
+    "5b394b2594d443796dbe4469b7e5b9e7a4561678349b9b961cfc3459c6fbc908"
+)
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
 )
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 ADAPTER: Final = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 GUEST_INCLUDE: Final = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE_DIR: Final = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 VECTORS: Final = (
@@ -94,8 +99,12 @@ def frontend(source: Path) -> subprocess.CompletedProcess[bytes]:
 @final
 class MixedMutableInterleavedReadsTests(unittest.TestCase):
     def test_source_native_and_typed_refusal_boundary(self) -> None:
-        self.assertEqual(hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SHA256)
-        self.assertTrue(all(p.is_file() for p in (CLANG, FRONTEND, ADAPTER, VM)))
+        self.assertEqual(
+            hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SHA256
+        )
+        self.assertTrue(
+            all(p.is_file() for p in (CLANG, FRONTEND, ADAPTER, VM))
+        )
         original = SOURCE.read_bytes()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as raw:
             directory = Path(raw)
@@ -158,7 +167,9 @@ class MixedMutableInterleavedReadsTests(unittest.TestCase):
                 timeout=15,
             )
             self.assertNotEqual(accepted.returncode, 0)
-            self.assertIn(b"layout backend exited unsuccessfully", accepted.stderr)
+            self.assertIn(
+                b"layout backend exited unsuccessfully", accepted.stderr
+            )
             self.assertFalse(no_guest.exists())
 
             changes = (
@@ -180,7 +191,9 @@ class MixedMutableInterleavedReadsTests(unittest.TestCase):
                     _ = altered.write_bytes(original.replace(before, after))
                     normalized_altered = frontend(altered)
                     self.assertEqual(
-                        normalized_altered.returncode, 0, normalized_altered.stderr
+                        normalized_altered.returncode,
+                        0,
+                        normalized_altered.stderr,
                     )
                     output = directory / f"refused-{index}.malbolge"
                     rejected = subprocess.run(

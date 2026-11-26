@@ -59,34 +59,32 @@ UNSUPPORTED_MARKER = b"Unsupported"
 # These signed getchar loop locals used to publish guest outputs only for
 # successful reads; on exhausted stdin they emitted 0x6a instead of C23 ff.
 # Their unsigned induction proofs remain historical, not EOF conversion.
-SIGNED_EOF_REFUSALS = frozenset(
-    {
-        "unsigned_modulo_live_input",
-        "unsigned_radix_live_input",
-        "unsigned_short_circuit_zero_divisor",
-        "triple_control_live_input",
-        "triple_induction_live_input",
-        "nested_mixed_induction_live_input",
-        "nested_outer_induction_live_input",
-        NESTED_FRESH_STEM,
-        ALIAS_STEM,
-        NESTED_ALIAS_STEM,
-        "unsigned_wrapping_predicate_live_input",
-        HEX_STEM,
-        ALGEBRA_STEM,
-        MODULAR_STEM,
-        GUARDED_STEM,
-        NESTED_GUARDED_STEM,
-        UNBRACED_GUARDED_STEM,
-        UNBRACED_MULTILINE_STEM,
-        ELSE_IF_STEM,
-        MULTI_GUARDED_STEM,
-        NARROWED_STEM,
-        SWITCH_STEM,
-        DEAD_LITERAL_STEM,
-        DEAD_PURE_STEM,
-    }
-)
+SIGNED_EOF_REFUSALS = frozenset({
+    "unsigned_modulo_live_input",
+    "unsigned_radix_live_input",
+    "unsigned_short_circuit_zero_divisor",
+    "triple_control_live_input",
+    "triple_induction_live_input",
+    "nested_mixed_induction_live_input",
+    "nested_outer_induction_live_input",
+    NESTED_FRESH_STEM,
+    ALIAS_STEM,
+    NESTED_ALIAS_STEM,
+    "unsigned_wrapping_predicate_live_input",
+    HEX_STEM,
+    ALGEBRA_STEM,
+    MODULAR_STEM,
+    GUARDED_STEM,
+    NESTED_GUARDED_STEM,
+    UNBRACED_GUARDED_STEM,
+    UNBRACED_MULTILINE_STEM,
+    ELSE_IF_STEM,
+    MULTI_GUARDED_STEM,
+    NARROWED_STEM,
+    SWITCH_STEM,
+    DEAD_LITERAL_STEM,
+    DEAD_PURE_STEM,
+})
 CASES = (
     ("triple_control_live_input", 7, 16),
     ("triple_induction_live_input", 8, 18),
@@ -179,7 +177,10 @@ def independent_c_oracle(stem: str, data: bytes) -> bytes:
         elif stem == "unsigned_short_circuit_zero_divisor":
             # i == 1U makes the RHS undefined division unreachable.
             copies = 1
-        elif stem in {"unsigned_modulo_live_input", "unsigned_radix_live_input"}:
+        elif stem in {
+            "unsigned_modulo_live_input",
+            "unsigned_radix_live_input",
+        }:
             copies = 2 if counter % 2 == 0 else 1
         elif stem == "unsigned_wrapping_predicate_live_input":
             # C's subtraction converts to u32 before the > 99U comparison.
@@ -195,7 +196,10 @@ def cases_for_length(length: int) -> list[bytes]:
     binary_pattern = (0x00, 0xFF, 0x80, 0x01, 0x7F, 0x32, 0xA8, 0x5C)
     boundaries = [
         bytes(range(65, 65 + length)),
-        bytes(binary_pattern[index % len(binary_pattern)] for index in range(length)),
+        bytes(
+            binary_pattern[index % len(binary_pattern)]
+            for index in range(length)
+        ),
         bytes([0x00] * length),
         bytes([0xFF] * length),
         bytes([0x80] * length),
@@ -203,7 +207,9 @@ def cases_for_length(length: int) -> list[bytes]:
     return boundaries + [rng.randbytes(length) for _ in range(24)]
 
 
-def check_native_nested_bytes(executable: Path, count: int, *, fresh: bool) -> None:
+def check_native_nested_bytes(
+    executable: Path, count: int, *, fresh: bool
+) -> None:
     """Verify seeded byte vectors against the independent native C23 run."""
     for data in cases_for_length(count):
         result = subprocess.run(
@@ -317,7 +323,9 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
             with self.subTest(length=length):
                 self.assertEqual(len(cases_for_length(length)), 29)
                 self.assertTrue(
-                    all(len(data) == length for data in cases_for_length(length))
+                    all(
+                        len(data) == length for data in cases_for_length(length)
+                    )
                 )
 
     def test_golden_source_identity(self) -> None:
@@ -442,7 +450,9 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
 
     def test_hex_boundary_condition_refuses_guest_publication(self) -> None:
         """An input-dependent 255 boundary must not become a static guest arm."""
-        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, CLANG)):
+        if not all(
+            path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, CLANG)
+        ):
             self.skipTest("pinned compiler and C23 Clang executables missing")
         original = (SOURCES / f"{HEX_STEM}.c").read_bytes()
         condition = b"if (current < 0x100)"
@@ -482,7 +492,9 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
             env = dict(os.environ)
             llvm_lib = str(ROOT / ".dependencies/llvm/22.1.8/lib")
             env["LD_LIBRARY_PATH"] = os.pathsep.join(
-                part for part in (llvm_lib, env.get("LD_LIBRARY_PATH", "")) if part
+                part
+                for part in (llvm_lib, env.get("LD_LIBRARY_PATH", ""))
+                if part
             )
             for optimization in ("-O0", "-O2"):
                 native = folder / f"boundary-{optimization[2:]}"
@@ -581,7 +593,9 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
 
     def test_unbraced_guarded_c23_native_and_guest_parity(self) -> None:
         """Replay source-proven same-line odd/even C output arms."""
-        self._check_unbraced_guarded_c23_native_and_guest_parity(UNBRACED_GUARDED_STEM)
+        self._check_unbraced_guarded_c23_native_and_guest_parity(
+            UNBRACED_GUARDED_STEM
+        )
 
     def test_multiline_guarded_c23_native_and_guest_parity(self) -> None:
         """Replay source-proven multiline odd/even C output arms."""
@@ -666,11 +680,17 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
                         (byte & ~2) if byte & 2 and not byte & 1 else byte
                         for byte in data
                     )
-                    with self.subTest(optimization=optimization, data=data.hex()):
-                        self.assertEqual(observed.returncode, 0, observed.stderr)
+                    with self.subTest(
+                        optimization=optimization, data=data.hex()
+                    ):
+                        self.assertEqual(
+                            observed.returncode, 0, observed.stderr
+                        )
                         self.assertEqual(observed.stdout, expected)
 
-    def _check_unbraced_guarded_c23_native_and_guest_parity(self, stem: str) -> None:
+    def _check_unbraced_guarded_c23_native_and_guest_parity(
+        self, stem: str
+    ) -> None:
         """Do not publish source-unrolled signed EOF outputs."""
         self._check_signed_eof_refusal(stem)
 
@@ -699,7 +719,9 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
             env = dict(os.environ)
             llvm_lib = str(ROOT / ".dependencies/llvm/22.1.8/lib")
             env["LD_LIBRARY_PATH"] = os.pathsep.join(
-                part for part in (llvm_lib, env.get("LD_LIBRARY_PATH", "")) if part
+                part
+                for part in (llvm_lib, env.get("LD_LIBRARY_PATH", ""))
+                if part
             )
             with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
                 folder = Path(temporary)
@@ -728,7 +750,9 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
                     )
                     self.assertEqual(built.returncode, 0, built.stderr)
                     for data in cases_for_length(4):
-                        with self.subTest(optimization=optimization, stdin=data.hex()):
+                        with self.subTest(
+                            optimization=optimization, stdin=data.hex()
+                        ):
                             observed = subprocess.run(
                                 [str(native)],
                                 input=data,
@@ -736,13 +760,17 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
                                 check=False,
                                 timeout=10,
                             )
-                            self.assertEqual(observed.returncode, 0, observed.stderr)
+                            self.assertEqual(
+                                observed.returncode, 0, observed.stderr
+                            )
                             self.assertEqual(
                                 observed.stdout,
                                 independent_c_oracle(stem, data),
                             )
 
-    def test_dead_literal_changed_branch_refuses_guest_publication(self) -> None:
+    def test_dead_literal_changed_branch_refuses_guest_publication(
+        self,
+    ) -> None:
         """Never erase a reachable constant C output in real compilation."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler executable missing")
@@ -864,13 +892,14 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
                                     check=False,
                                     timeout=30,
                                 )
-                                self.assertEqual(result.returncode, 0, result.stderr)
                                 self.assertEqual(
-                                    result.stdout, independent_c_oracle(stem, data)
+                                    result.returncode, 0, result.stderr
                                 )
-                                expected_report = (
-                                    f"malbolge-steps-v1:{expected_steps}\n".encode()
+                                self.assertEqual(
+                                    result.stdout,
+                                    independent_c_oracle(stem, data),
                                 )
+                                expected_report = f"malbolge-steps-v1:{expected_steps}\n".encode()
                                 self.assertEqual(result.stderr, expected_report)
 
     def test_seeded_guest_parity_nested_loops(self) -> None:

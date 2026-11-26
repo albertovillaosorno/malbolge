@@ -38,7 +38,9 @@ from typing import final
 import unittest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
-SOURCE: Final = ROOT / "tests/compiler/c-frontend/accepted/discarded_input_literal.c"
+SOURCE: Final = (
+    ROOT / "tests/compiler/c-frontend/accepted/discarded_input_literal.c"
+)
 SOURCE_DIGEST: Final = (
     "f373b8001a6dce14987295a995ad96cae160a15d9090f01ed876249730f935be"
 )
@@ -54,7 +56,9 @@ SOURCE_TWO_ELEVEN: Final = (
 SOURCE_TWO_ELEVEN_DIGEST: Final = (
     "b39aa3acf223f2500ea4cc156d52b4369c19fabe22f3a76a33d0fb9aa2c49a24"
 )
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 ADAPTER: Final = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
@@ -67,7 +71,9 @@ VECTORS: Final = (b"", b"\x00", b"\xff", b"\x00\x80\xff")
 @final
 class SignedInputLiteralPublicationTests(unittest.TestCase):
     def test_source_identity_and_source_checked_rejection(self) -> None:
-        self.assertEqual(hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SOURCE_DIGEST)
+        self.assertEqual(
+            hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SOURCE_DIGEST
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as raw:
             directory = Path(raw)
             env = os.environ.copy()
@@ -135,9 +141,12 @@ class SignedInputLiteralPublicationTests(unittest.TestCase):
             self.assertIn(b"normalized frontend rejected", check.stderr)
             self.assertFalse(output.exists())
 
-    def test_two_signed_discarded_reads_then_output_or_typed_refusal(self) -> None:
+    def test_two_signed_discarded_reads_then_output_or_typed_refusal(
+        self,
+    ) -> None:
         self.assertEqual(
-            hashlib.sha256(SOURCE_TWO.read_bytes()).hexdigest(), SOURCE_TWO_DIGEST
+            hashlib.sha256(SOURCE_TWO.read_bytes()).hexdigest(),
+            SOURCE_TWO_DIGEST,
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as raw:
             directory = Path(raw)
@@ -195,23 +204,36 @@ class SignedInputLiteralPublicationTests(unittest.TestCase):
             )
             if compiled.returncode != 0:
                 self.assertTrue(
-                    b"normalized frontend rejected: Unsupported" in compiled.stderr
+                    b"normalized frontend rejected: Unsupported"
+                    in compiled.stderr
                     or b"Layout(UnsupportedEffectTrace)" in compiled.stderr,
                     compiled.stderr.decode(errors="replace"),
                 )
-                self.assertFalse(guest.exists(), "unsupported C published a guest")
+                self.assertFalse(
+                    guest.exists(), "unsupported C published a guest"
+                )
                 return
-            self.assertTrue(guest.exists(), "successful compiler omitted the guest")
+            self.assertTrue(
+                guest.exists(), "successful compiler omitted the guest"
+            )
             for stream in streams:
                 observed = subprocess.run(
-                    [str(VM), str(guest), "--input-stdin", "--max-steps", "150"],
+                    [
+                        str(VM),
+                        str(guest),
+                        "--input-stdin",
+                        "--max-steps",
+                        "150",
+                    ],
                     input=stream,
                     capture_output=True,
                     check=False,
                     timeout=20,
                 )
                 self.assertEqual(
-                    observed.returncode, 0, observed.stderr.decode(errors="replace")
+                    observed.returncode,
+                    0,
+                    observed.stderr.decode(errors="replace"),
                 )
                 self.assertEqual(observed.stdout, b"\xdf")
 
@@ -289,7 +311,9 @@ class SignedInputLiteralPublicationTests(unittest.TestCase):
                     timeout=20,
                 )
                 self.assertEqual(
-                    observed.returncode, 0, observed.stderr.decode(errors="replace")
+                    observed.returncode,
+                    0,
+                    observed.stderr.decode(errors="replace"),
                 )
                 self.assertEqual(observed.stdout, b"\x0b")
 
@@ -361,7 +385,9 @@ class SignedInputLiteralPublicationTests(unittest.TestCase):
                     timeout=20,
                 )
                 self.assertEqual(
-                    observed.returncode, 0, observed.stderr.decode(errors="replace")
+                    observed.returncode,
+                    0,
+                    observed.stderr.decode(errors="replace"),
                 )
                 self.assertEqual(observed.stdout, b"\x0b")
 

@@ -38,7 +38,9 @@ import unittest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
 VECTORS: Final = (b"", b"\x00", b"\xff", b"\x80\x01\x00", b"\xff\x01\xfe\x00")
 # The 15-trit VM requires a large real memory image per subprocess.
@@ -177,8 +179,14 @@ class UnobservedSignedLocalTests(unittest.TestCase):
     def test_observable_signed_eof_local_must_refuse(self) -> None:
         for body, observed_index in (
             ("int value = getchar(); value = getchar(); putchar(value);", 1),
-            ("int value = getchar(); value = getchar(); putchar(value); return;", 1),
-            ("int value = getchar(); value = getchar(); putchar(getchar());", 2),
+            (
+                "int value = getchar(); value = getchar(); putchar(value); return;",
+                1,
+            ),
+            (
+                "int value = getchar(); value = getchar(); putchar(getchar());",
+                2,
+            ),
         ):
             with (
                 self.subTest(body=body),
@@ -214,7 +222,9 @@ class UnobservedSignedLocalTests(unittest.TestCase):
                         (b"", b"\xff"),
                         (
                             b"\x00\x80\xfe",
-                            bytes((0, 128, 254))[observed_index : observed_index + 1],
+                            bytes((0, 128, 254))[
+                                observed_index : observed_index + 1
+                            ],
                         ),
                     ):
                         result = subprocess.run(

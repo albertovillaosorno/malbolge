@@ -38,7 +38,9 @@ import unittest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
 VECTORS: Final = (b"", b"\x00", b"\xff", b"\x01\x80", b"\x00\xff\x81")
 
@@ -47,13 +49,17 @@ def source_for_trips(trips: int, topology: str = "for") -> str:
     """Generate full native-C loops, including nested local EOF scopes."""
     if topology != "for":
         prefix = {
-            "for-nested": (f"    for (unsigned i = 0U; i < {trips}U; ++i) {{\n"),
+            "for-nested": (
+                f"    for (unsigned i = 0U; i < {trips}U; ++i) {{\n"
+            ),
             "while-nested": f"    unsigned i = 0U;\n    while (i < {trips}U) {{\n",
             "do-nested": "    unsigned i = 0U;\n    do {\n",
         }[topology]
         update = "" if topology == "for-nested" else "        ++i;\n"
         suffix = (
-            f"    }} while (i < {trips}U);\n" if topology == "do-nested" else "    }\n"
+            f"    }} while (i < {trips}U);\n"
+            if topology == "do-nested"
+            else "    }\n"
         )
         return (
             "#include <stdio.h>\n"
@@ -133,7 +139,8 @@ class CountedLoopSignedLocalEofTests(unittest.TestCase):
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     for data in VECTORS:
                         expected = bytes(
-                            data[i] if i < len(data) else 255 for i in range(trips)
+                            data[i] if i < len(data) else 255
+                            for i in range(trips)
                         )
                         run = subprocess.run(
                             [str(native)],
@@ -172,7 +179,13 @@ class CountedLoopSignedLocalEofTests(unittest.TestCase):
                         data[i] if i < len(data) else 255 for i in range(trips)
                     )
                     run = subprocess.run(
-                        [str(VM), str(target), "--input-stdin", "--max-steps", "1000"],
+                        [
+                            str(VM),
+                            str(target),
+                            "--input-stdin",
+                            "--max-steps",
+                            "1000",
+                        ],
                         input=data,
                         capture_output=True,
                         check=False,

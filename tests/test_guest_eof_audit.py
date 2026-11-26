@@ -61,7 +61,10 @@ class GuestEofAuditTests(unittest.TestCase):
             frontend_layout_or_explicit_refusal(
                 self,
                 subprocess.CompletedProcess(
-                    ["adapter"], 1, b"", b"normalized frontend rejected: Unsupported"
+                    ["adapter"],
+                    1,
+                    b"",
+                    b"normalized frontend rejected: Unsupported",
                 ),
                 Path(folder) / "candidate.malbolge",
             )
@@ -78,10 +81,15 @@ class GuestEofAuditTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as folder:
             for message in messages:
-                with self.subTest(message=message), self.assertRaises(AssertionError):
+                with (
+                    self.subTest(message=message),
+                    self.assertRaises(AssertionError),
+                ):
                     frontend_layout_or_explicit_refusal(
                         self,
-                        subprocess.CompletedProcess(["adapter"], 1, b"", message),
+                        subprocess.CompletedProcess(
+                            ["adapter"], 1, b"", message
+                        ),
                         Path(folder) / "candidate.malbolge",
                     )
 
@@ -107,7 +115,9 @@ class GuestEofAuditTests(unittest.TestCase):
 class GuestEofSourceRefusalTests(unittest.TestCase):
     """The signed-C23 source oracle must classify only precise refusals."""
 
-    def test_exact_unsupported_refusal_preserves_no_guest_artifact(self) -> None:
+    def test_exact_unsupported_refusal_preserves_no_guest_artifact(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             artifact = Path(folder) / "fixture.malbolge"
             _ = artifact.with_suffix(".c").write_text(
@@ -120,10 +130,14 @@ class GuestEofSourceRefusalTests(unittest.TestCase):
                 b"",
                 b"normalized frontend rejected: Unsupported; unlowered C declaration",
             )
-            self.assertFalse(guest_or_explicit_eof_refusal(self, result, artifact))
+            self.assertFalse(
+                guest_or_explicit_eof_refusal(self, result, artifact)
+            )
             self.assertFalse(artifact.exists())
 
-    def test_crash_and_ambiguous_failure_cannot_pass_as_unsupported(self) -> None:
+    def test_crash_and_ambiguous_failure_cannot_pass_as_unsupported(
+        self,
+    ) -> None:
         valid = b"normalized frontend rejected: Unsupported; unlowered C declaration"
         cases = (
             (2, valid),
@@ -143,7 +157,9 @@ class GuestEofSourceRefusalTests(unittest.TestCase):
                         ["c2malbolge"], status, b"", message
                     )
                     with self.assertRaises(AssertionError):
-                        _ = guest_or_explicit_eof_refusal(self, result, artifact)
+                        _ = guest_or_explicit_eof_refusal(
+                            self, result, artifact
+                        )
 
     def test_unsupported_refusal_never_leaves_guest_artifact(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:

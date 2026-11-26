@@ -39,7 +39,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -75,7 +77,9 @@ class DiscardedCByteEchoPipelineTests(unittest.TestCase):
         return "#include <stdio.h>\nvoid stream(void) {\n" + body + "}\n"
 
     @classmethod
-    def build(cls, source: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+    def build(
+        cls, source: Path, target: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -124,7 +128,8 @@ class DiscardedCByteEchoPipelineTests(unittest.TestCase):
             random_bytes = random.Random(0xD15CA2D)
             samples = [b"\x00\xff\x80\x01", b"A\n\xfeZ"]
             samples += [
-                bytes(random_bytes.getrandbits(8) for _ in range(4)) for _ in range(12)
+                bytes(random_bytes.getrandbits(8) for _ in range(4))
+                for _ in range(12)
             ]
 
             def run_guest(data: bytes) -> subprocess.CompletedProcess[bytes]:
@@ -175,10 +180,14 @@ class DiscardedCByteEchoPipelineTests(unittest.TestCase):
                 ):
                     first, _discarded, selected, last = data
                     self.assertEqual(vm.returncode, 0, vm.stderr)
-                    self.assertEqual(vm.stdout, bytes((first, selected, last, last)))
+                    self.assertEqual(
+                        vm.stdout, bytes((first, selected, last, last))
+                    )
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:9\n")
 
-    def test_effectful_input_only_source_really_executes_guest_reads(self) -> None:
+    def test_effectful_input_only_source_really_executes_guest_reads(
+        self,
+    ) -> None:
         body = "    getchar();\n    getchar();\n"
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "consume.c"
@@ -237,7 +246,9 @@ class DiscardedCByteEchoPipelineTests(unittest.TestCase):
                             str(target),
                             "--capsule",
                         ],
-                        input=json.dumps(forged, separators=(",", ":")).encode(),
+                        input=json.dumps(
+                            forged, separators=(",", ":")
+                        ).encode(),
                         capture_output=True,
                         check=False,
                         timeout=30,
@@ -251,7 +262,9 @@ class DiscardedCByteEchoPipelineTests(unittest.TestCase):
             BODY.replace("    getchar();\n", "    getchar(), putchar(65);\n"),
             BODY.replace("    getchar();\n", "    getc(stdin);\n"),
             BODY.replace("    getchar();\n", "    first = getchar();\n"),
-            BODY.replace("    putchar(putchar(getchar()));\n", "    putchar(first);\n"),
+            BODY.replace(
+                "    putchar(putchar(getchar()));\n", "    putchar(first);\n"
+            ),
             BODY.replace("    getchar();\n", "    (void)42;\n"),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
@@ -303,7 +316,9 @@ class DiscardedCByteEchoPipelineTests(unittest.TestCase):
                             str(target),
                             "--capsule",
                         ],
-                        input=json.dumps(forged, separators=(",", ":")).encode(),
+                        input=json.dumps(
+                            forged, separators=(",", ":")
+                        ).encode(),
                         capture_output=True,
                         check=False,
                         timeout=30,

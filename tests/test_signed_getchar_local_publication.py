@@ -37,7 +37,9 @@ from typing import final
 import unittest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
@@ -117,7 +119,8 @@ VECTORS: Final = (
 class SignedGetcharLocalPublicationTests(unittest.TestCase):
     def test_native_and_guest_or_typed_refusal(self) -> None:
         if not all(
-            binary.is_file() for binary in (CLANG, FRONTEND, ADAPTER, LAYOUT, VM)
+            binary.is_file()
+            for binary in (CLANG, FRONTEND, ADAPTER, LAYOUT, VM)
         ):
             self.skipTest("pinned Clang/frontend/adapter/layout/VM required")
         env = os.environ.copy()
@@ -142,9 +145,9 @@ class SignedGetcharLocalPublicationTests(unittest.TestCase):
                     encoding="utf-8",
                 )
                 expected = {
-                    name: bytes(
-                        (data[read_offset] if read_offset < len(data) else 255,)
-                    )
+                    name: bytes((
+                        data[read_offset] if read_offset < len(data) else 255,
+                    ))
                     * writes
                     for name, data, _value in VECTORS
                 }
@@ -171,7 +174,9 @@ class SignedGetcharLocalPublicationTests(unittest.TestCase):
                     )
                     self.assertEqual(built.returncode, 0, built.stderr)
                     for name, data, _ in VECTORS:
-                        with self.subTest(optimization=optimization, input=name):
+                        with self.subTest(
+                            optimization=optimization, input=name
+                        ):
                             run = subprocess.run(
                                 [str(binary)],
                                 input=data,

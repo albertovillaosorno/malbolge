@@ -239,8 +239,7 @@ def test_challenge_spans_complete_two_word_graphical_corpus() -> None:
         == _SECOND_ROW_FIRST_SOURCE
     )
     assert (
-        _CHALLENGE_MODULE.candidate_source(_CANDIDATE_COUNT - 1)
-        == _LAST_SOURCE
+        _CHALLENGE_MODULE.candidate_source(_CANDIDATE_COUNT - 1) == _LAST_SOURCE
     )
 
 
@@ -311,7 +310,9 @@ def test_classic_two_word_workload_accepts_equivalent_json_encoder(
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONEncoder", EquivalentEncoder)
         assert _CHALLENGE_MODULE.workload_bytes() == baseline
-        assert _CHALLENGE_MODULE.workload_sha256() == sha256(baseline).hexdigest()
+        assert (
+            _CHALLENGE_MODULE.workload_sha256() == sha256(baseline).hexdigest()
+        )
 
 
 def test_workload_identity_is_canonical_and_search_order_independent() -> None:

@@ -243,7 +243,9 @@ def test_windows_tidy_resource_copy_rejects_untrusted_paths(
         tidy_build.provision_clang_resources(identity)
     assert marker.read_bytes() == b"foreign data"
     if path_kind == "destination-parent-symlink":
-        assert (external / "clang/22/foreign-member.txt").read_bytes() == b"preserve"
+        assert (
+            external / "clang/22/foreign-member.txt"
+        ).read_bytes() == b"preserve"
     if path_kind.startswith("source-"):
         assert not target.exists()
 
@@ -259,7 +261,9 @@ def test_windows_tidy_script_rejects_untrusted_build_cache(
     """Build scripts cannot write through a redirected or invalid cache."""
     build_root = tmp_path / "cache" / "build"
     monkeypatch.setattr(tidy_build, "BUILD_ROOT", build_root)
-    selected = build_root.parent if path_kind.startswith("parent") else build_root
+    selected = (
+        build_root.parent if path_kind.startswith("parent") else build_root
+    )
     selected.parent.mkdir(parents=True, exist_ok=True)
     external = tmp_path / "external"
     external.mkdir()
@@ -328,10 +332,14 @@ def test_windows_tidy_resource_copy_replaces_physical_previous_version(
     old_file = destination / "stale-file.txt"
     _ = old_file.write_bytes(b"stale")
     tidy_build.provision_clang_resources(identity)
-    assert (destination / "include/limits.h").read_bytes() == b"canonical limits"
+    assert (
+        destination / "include/limits.h"
+    ).read_bytes() == b"canonical limits"
     assert not old_file.exists()
     tidy_build.provision_clang_resources(identity)
-    assert (destination / "include/limits.h").read_bytes() == b"canonical limits"
+    assert (
+        destination / "include/limits.h"
+    ).read_bytes() == b"canonical limits"
 
 
 @pytest.mark.parametrize(
@@ -365,7 +373,9 @@ def test_windows_tidy_build_rejects_redirected_plugin_output_before_command(
     def skip_installation(_identity: tidy_toolchain.ToolchainIdentity) -> None:
         return None
 
-    monkeypatch.setattr(tidy_toolchain, "validate_installation", skip_installation)
+    monkeypatch.setattr(
+        tidy_toolchain, "validate_installation", skip_installation
+    )
     monkeypatch.setattr(
         tidy_build,
         "visual_studio_tools",
@@ -396,7 +406,9 @@ def test_windows_frontend_script_rejects_unphysical_build_cache(
     """Frontend scripts cannot write through redirected or invalid cache roots."""
     build_root = tmp_path / "cache/build"
     monkeypatch.setattr(c_frontend_build, "BUILD_ROOT", build_root)
-    selected = build_root.parent if path_kind.startswith("parent") else build_root
+    selected = (
+        build_root.parent if path_kind.startswith("parent") else build_root
+    )
     selected.parent.mkdir(parents=True, exist_ok=True)
     external = tmp_path / "foreign"
     external.mkdir()
@@ -412,8 +424,12 @@ def test_windows_frontend_script_rejects_unphysical_build_cache(
     identity = tidy_toolchain.load_identity(
         root=tmp_path, platform_id=tidy_toolchain.WINDOWS_PLATFORM
     )
-    builder = cast("ScriptBuilder", vars(c_frontend_build)["_write_build_script"])
-    with pytest.raises(c_frontend_build.FrontendBuildError, match="build cache"):
+    builder = cast(
+        "ScriptBuilder", vars(c_frontend_build)["_write_build_script"]
+    )
+    with pytest.raises(
+        c_frontend_build.FrontendBuildError, match="build cache"
+    ):
         _ = builder(_windows_tools(tmp_path), identity)
     assert sentinel.read_bytes() == b"foreign data"
     assert list(external.iterdir()) == [sentinel]
@@ -442,8 +458,12 @@ def test_windows_frontend_script_rejects_linked_existing_script(
     identity = tidy_toolchain.load_identity(
         root=tmp_path, platform_id=tidy_toolchain.WINDOWS_PLATFORM
     )
-    builder = cast("ScriptBuilder", vars(c_frontend_build)["_write_build_script"])
-    with pytest.raises(c_frontend_build.FrontendBuildError, match="build cache"):
+    builder = cast(
+        "ScriptBuilder", vars(c_frontend_build)["_write_build_script"]
+    )
+    with pytest.raises(
+        c_frontend_build.FrontendBuildError, match="build cache"
+    ):
         _ = builder(_windows_tools(tmp_path), identity)
     assert outside.read_bytes() == b"foreign data"
     assert script.exists()
@@ -494,7 +514,9 @@ def test_windows_frontend_rejects_unphysical_output_before_command(
         "Callable[[tidy_toolchain.ToolchainIdentity], None]",
         vars(c_frontend_build)["_build_windows"],
     )
-    with pytest.raises(c_frontend_build.FrontendBuildError, match="frontend output"):
+    with pytest.raises(
+        c_frontend_build.FrontendBuildError, match="frontend output"
+    ):
         windows_builder(identity)
     assert not calls
     assert sentinel.read_bytes() == b"foreign data"
@@ -526,14 +548,20 @@ def test_frontend_build_rejects_linked_native_executable_before_version(
     def skip_validation(_identity: tidy_toolchain.ToolchainIdentity) -> None:
         return None
 
-    monkeypatch.setattr(tidy_toolchain, "validate_installation", skip_validation)
+    monkeypatch.setattr(
+        tidy_toolchain, "validate_installation", skip_validation
+    )
     monkeypatch.setattr(c_frontend_build, "_build_windows", skip_validation)
     calls: list[list[str]] = []
 
-    def fake_run(command: list[str], *, capture: bool = False) -> CompletedProcess[str]:
+    def fake_run(
+        command: list[str], *, capture: bool = False
+    ) -> CompletedProcess[str]:
         _ = capture
         calls.append(command)
-        return CompletedProcess(command, 0, "malbolge-c-frontend 1 LLVM 22.1.8", "")
+        return CompletedProcess(
+            command, 0, "malbolge-c-frontend 1 LLVM 22.1.8", ""
+        )
 
     monkeypatch.setattr(c_frontend_build, "_run", fake_run)
     with pytest.raises(
@@ -559,14 +587,20 @@ def test_frontend_build_accepts_unlinked_native_executable(
     def skip_validation(_identity: tidy_toolchain.ToolchainIdentity) -> None:
         return None
 
-    monkeypatch.setattr(tidy_toolchain, "validate_installation", skip_validation)
+    monkeypatch.setattr(
+        tidy_toolchain, "validate_installation", skip_validation
+    )
     monkeypatch.setattr(c_frontend_build, "_build_windows", skip_validation)
     calls: list[list[str]] = []
 
-    def fake_run(command: list[str], *, capture: bool = False) -> CompletedProcess[str]:
+    def fake_run(
+        command: list[str], *, capture: bool = False
+    ) -> CompletedProcess[str]:
         _ = capture
         calls.append(command)
-        return CompletedProcess(command, 0, "malbolge-c-frontend 1 LLVM 22.1.8", "")
+        return CompletedProcess(
+            command, 0, "malbolge-c-frontend 1 LLVM 22.1.8", ""
+        )
 
     monkeypatch.setattr(c_frontend_build, "_run", fake_run)
     c_frontend_build.build()
@@ -596,17 +630,25 @@ def test_frontend_build_rejects_redirected_executable_parent(
     def skip_validation(_identity: tidy_toolchain.ToolchainIdentity) -> None:
         return None
 
-    monkeypatch.setattr(tidy_toolchain, "validate_installation", skip_validation)
+    monkeypatch.setattr(
+        tidy_toolchain, "validate_installation", skip_validation
+    )
     monkeypatch.setattr(c_frontend_build, "_build_windows", skip_validation)
     calls: list[list[str]] = []
 
-    def fake_run(command: list[str], *, capture: bool = False) -> CompletedProcess[str]:
+    def fake_run(
+        command: list[str], *, capture: bool = False
+    ) -> CompletedProcess[str]:
         _ = capture
         calls.append(command)
-        return CompletedProcess(command, 0, "malbolge-c-frontend 1 LLVM 22.1.8", "")
+        return CompletedProcess(
+            command, 0, "malbolge-c-frontend 1 LLVM 22.1.8", ""
+        )
 
     monkeypatch.setattr(c_frontend_build, "_run", fake_run)
-    with pytest.raises(c_frontend_build.FrontendBuildError, match="frontend output"):
+    with pytest.raises(
+        c_frontend_build.FrontendBuildError, match="frontend output"
+    ):
         c_frontend_build.build()
     assert not calls
     assert external_executable.read_bytes() == b"foreign executable"
@@ -638,11 +680,7 @@ def test_windows_frontend_cache_rejects_non_native_path_verdict(
     native_junction = Path.is_junction
 
     def forged_junction(path: Path) -> bool:
-        return (
-            cast("bool", receipt)
-            if path == cache
-            else native_junction(path)
-        )
+        return cast("bool", receipt) if path == cache else native_junction(path)
 
     monkeypatch.setattr(Path, "is_junction", forged_junction)
     guard = cast(
@@ -668,9 +706,7 @@ def test_windows_frontend_script_rejects_non_native_path_verdict(
 
     def forged_junction(path: Path) -> bool:
         return (
-            cast("bool", receipt)
-            if path == script
-            else native_junction(path)
+            cast("bool", receipt) if path == script else native_junction(path)
         )
 
     monkeypatch.setattr(Path, "is_junction", forged_junction)

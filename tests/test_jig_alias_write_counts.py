@@ -107,7 +107,8 @@ def _inject_defective_jig_writer(
 
     def defective_writer(descriptor: int) -> BinaryIO:
         return cast(
-            "BinaryIO", cast("object", _BrokenWriter(native_open(descriptor), result_kind))
+            "BinaryIO",
+            cast("object", _BrokenWriter(native_open(descriptor), result_kind)),
         )
 
     monkeypatch.setattr(
@@ -198,6 +199,7 @@ def test_jig_alias_stage_host_fault_preserves_prior_alias(
     _ = target.write_bytes(_STABLE_BYTES)
     fault = PermissionError(f"native {phase} failure")
     if phase == "chmod":
+
         def deny_chmod(_descriptor: int, _mode: int) -> None:
             raise fault
 
@@ -208,13 +210,18 @@ def test_jig_alias_stage_host_fault_preserves_prior_alias(
         def fail_close(descriptor: int) -> BinaryIO:
             return cast(
                 "BinaryIO",
-                cast("object", _CloseFaultWriter(native_open(descriptor), fault)),
+                cast(
+                    "object", _CloseFaultWriter(native_open(descriptor), fault)
+                ),
             )
 
-        monkeypatch.setattr(python_validation, "_open_jig_alias_write_stream", fail_close)
+        monkeypatch.setattr(
+            python_validation, "_open_jig_alias_write_stream", fail_close
+        )
 
     with pytest.raises(
-        python_validation.ProvisionError, match="Jig alias staged write or close"
+        python_validation.ProvisionError,
+        match="Jig alias staged write or close",
     ) as caught:
         python_validation._publish_jig_tool_alias(  # pyright: ignore[reportPrivateUsage]
             target, b"new verified alias", windows=False

@@ -38,7 +38,9 @@ import unittest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
 VECTORS: Final = (
     b"",
@@ -61,7 +63,9 @@ def source_for_case(name: str, trips: int, output: str) -> str:
     """Keep exactly the source and Clang parent structure under test."""
     statement = f"        {output}\n"
     if name == "selected-nested":
-        statement = f"        if (i == 1U) {{\n            {output}\n        }}\n"
+        statement = (
+            f"        if (i == 1U) {{\n            {output}\n        }}\n"
+        )
     return (
         "#include <stdio.h>\n"
         "void emit(void) {\n"
@@ -80,7 +84,9 @@ def oracle(name: str, trips: int, data: bytes) -> bytes:
         if name == "selected-nested" and index != 1:
             continue
         value = data[index] if index < len(data) else 255
-        repeats = 2 if name.startswith("nested") or name == "selected-nested" else 1
+        repeats = (
+            2 if name.startswith("nested") or name == "selected-nested" else 1
+        )
         output.extend([value] * repeats)
     return bytes(output)
 
@@ -89,7 +95,9 @@ def oracle(name: str, trips: int, data: bytes) -> bytes:
 class NestedCountedLoopSignedEofTests(unittest.TestCase):
     def test_native_c23_or_real_guest_or_no_publication(self) -> None:
         if not all(path.is_file() for path in (CLANG, DRIVER, VM)):
-            self.skipTest("pinned Clang, compiler bridge and profile VM required")
+            self.skipTest(
+                "pinned Clang, compiler bridge and profile VM required"
+            )
         env = os.environ.copy()
         llvm_lib = str(ROOT / ".dependencies/llvm/22.1.8/lib")
         env["LD_LIBRARY_PATH"] = os.pathsep.join(
@@ -163,7 +171,9 @@ class NestedCountedLoopSignedEofTests(unittest.TestCase):
                 )
                 if compiled.returncode != 0:
                     self.assertIn(b"Unsupported", compiled.stderr)
-                    self.assertFalse(target.exists(), "refusal published a guest")
+                    self.assertFalse(
+                        target.exists(), "refusal published a guest"
+                    )
                     continue
                 self.assertTrue(target.is_file(), "compiler claimed no guest")
                 for data in VECTORS:

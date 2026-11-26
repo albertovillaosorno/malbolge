@@ -50,7 +50,9 @@ class DynamicCByteEchoPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler and VM binaries are not built")
 
     @staticmethod
-    def compile(source: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        source: Path, target: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -143,11 +145,14 @@ class DynamicCByteEchoPipelineTests(unittest.TestCase):
                     built = self.compile(source, target)
                     self.assertNotEqual(built.returncode, 0)
                     self.assertIn(
-                        b"normalized frontend rejected: Unsupported", built.stderr
+                        b"normalized frontend rejected: Unsupported",
+                        built.stderr,
                     )
                     self.assertFalse(target.exists())
 
-    def test_source_local_signed_echo_refuses_without_eof_lowering(self) -> None:
+    def test_source_local_signed_echo_refuses_without_eof_lowering(
+        self,
+    ) -> None:
         # Successful finite input does not justify publishing a C local echo:
         # the signed getchar result is -1 after early EOF, not the guest
         # profile sentinel's low byte. Preserve both earlier C shapes as
@@ -214,7 +219,9 @@ class DynamicCByteEchoPipelineTests(unittest.TestCase):
             source.write_text(
                 "#include <stdio.h>\n"
                 "void emit(void) {\n"
-                "    int first = getchar();\n" + "    putchar(first);\n" * 257 + "}\n"
+                "    int first = getchar();\n"
+                + "    putchar(first);\n" * 257
+                + "}\n"
             )
             built = self.compile(source, target)
             self.assertNotEqual(built.returncode, 0)
@@ -331,10 +338,15 @@ class DynamicCByteEchoPipelineTests(unittest.TestCase):
                 (16, "begin", "column"),
                 (16, "end", "line"),
             ):
-                with self.subTest(index=index, side=side, coordinate=coordinate):
+                with self.subTest(
+                    index=index, side=side, coordinate=coordinate
+                ):
                     forged = json.loads(frontend.stdout)
                     forged["nodes"][index]["span"][side][coordinate] += 1
-                    target = Path(folder) / f"span-{index}-{side}-{coordinate}.malbolge"
+                    target = (
+                        Path(folder)
+                        / f"span-{index}-{side}-{coordinate}.malbolge"
+                    )
                     run = subprocess.run(
                         [
                             str(TOOLS[1]),
@@ -579,7 +591,9 @@ class DynamicCByteEchoPipelineTests(unittest.TestCase):
                     node=node_index, endpoint=endpoint, coordinate=coordinate
                 ):
                     corrupted = json.loads(frontend.stdout)
-                    corrupted["nodes"][node_index]["span"][endpoint][coordinate] += 1
+                    corrupted["nodes"][node_index]["span"][endpoint][
+                        coordinate
+                    ] += 1
                     target = (
                         Path(folder)
                         / f"forge-span-{node_index}-{endpoint}-{coordinate}.malbolge"
@@ -601,7 +615,9 @@ class DynamicCByteEchoPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", result.stderr)
                     self.assertFalse(target.exists())
 
-    def test_unimplemented_input_arithmetic_and_extra_effects_refuse(self) -> None:
+    def test_unimplemented_input_arithmetic_and_extra_effects_refuse(
+        self,
+    ) -> None:
         candidates = (
             self.source(1).replace("getchar()", "getchar() + 1"),
             self.source(1).replace(

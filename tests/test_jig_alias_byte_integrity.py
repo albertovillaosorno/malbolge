@@ -66,9 +66,13 @@ def test_jig_alias_source_rejects_external_hardlink(
     assert external.read_bytes() == ALIAS_BYTES
 
 
-@pytest.mark.parametrize("payload", [
-    bytearray(ALIAS_BYTES), memoryview(ALIAS_BYTES),
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        bytearray(ALIAS_BYTES),
+        memoryview(ALIAS_BYTES),
+    ],
+)
 def test_jig_alias_source_rejects_nonnative_read_payload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload: object
 ) -> None:
@@ -166,7 +170,9 @@ def test_jig_alias_rejects_native_writer_on_substituted_descriptor(
                     target, ALIAS_BYTES, windows=True
                 )
         assert len(originals) == 1
-        with pytest.raises(OSError, match=r"Bad file descriptor|Invalid handle"):
+        with pytest.raises(
+            OSError, match=r"Bad file descriptor|Invalid handle"
+        ):
             _ = os.fstat(originals[0])
     finally:
         for stream in replacements:
@@ -190,14 +196,18 @@ def test_jig_alias_rejects_mutated_stage_after_write(
         status = original_admit(path, directory=directory, required=required)
         if path == target and not changed:
             stages = list(target.parent.glob(f".{target.name}.*"))
-            if len(stages) == 1 and stages[0].stat().st_size == len(ALIAS_BYTES):
+            if len(stages) == 1 and stages[0].stat().st_size == len(
+                ALIAS_BYTES
+            ):
                 with stages[0].open("r+b") as stream:
                     assert stream.write(b"!") == 1
                 changed = True
         return status
 
     monkeypatch.setattr(
-        python_validation, "_check_jig_alias_path", mutate_on_prepublication_check
+        python_validation,
+        "_check_jig_alias_path",
+        mutate_on_prepublication_check,
     )
     with pytest.raises(
         python_validation.ProvisionError, match="Jig alias.*bytes"
