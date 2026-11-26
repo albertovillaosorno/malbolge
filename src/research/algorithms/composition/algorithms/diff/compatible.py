@@ -35,65 +35,62 @@
 from __future__ import annotations
 
 import builtins
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
 import hashlib
 import io
 import os
 import pathlib
+from pathlib import Path
+from pathlib import PurePath
 import shutil
 import stat
+from stat import S_ISDIR
+from stat import S_ISLNK
 import sys
-from collections.abc import Callable
-from dataclasses import dataclass
-from enum import StrEnum
-from pathlib import Path, PurePath
-from stat import S_ISDIR, S_ISLNK
-from types import MemberDescriptorType, SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from types import MemberDescriptorType
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
+from typing import cast
 
 # jig-ignore-next-line: canonical Ruff import grouping requires one statement
-from algorithms.diff.admission import (
-    AdmissionPolicy,
-    IdentityTree,
-    evaluate_admission,
-)
+from algorithms.diff.admission import AdmissionPolicy
+from algorithms.diff.admission import IdentityTree
+from algorithms.diff.admission import evaluate_admission
 from algorithms.diff.behavior import BehaviorEvidence
-from algorithms.diff.exact import (
-    ExactTreeError,
-    build_exact_plan,
-    read_exact_regular_file,
-    snapshot_tree,
-)
+from algorithms.diff.exact import ExactTreeError
+from algorithms.diff.exact import build_exact_plan
+from algorithms.diff.exact import read_exact_regular_file
+from algorithms.diff.exact import snapshot_tree
 from algorithms.diff.gate import require_transform_admission
 from algorithms.diff.mapped import MappedView
-from algorithms.diff.model import (
-    ExactInstruction,
-    ExactInstructionKind,
-    OracleLiteral,
-    SourceSlice,
-    TreeSnapshot,
-    _file_fields,
-    _oracle_literal_data,
-    _plan_fields,
-    _snapshot_files,
-    _source_slice_fields,
-    reserved_windows_component,
-)
+from algorithms.diff.model import ExactInstruction
+from algorithms.diff.model import ExactInstructionKind
+from algorithms.diff.model import OracleLiteral
+from algorithms.diff.model import SourceSlice
+from algorithms.diff.model import TreeSnapshot
+from algorithms.diff.model import _file_fields
 from algorithms.diff.model import (
     _instruction_fields as _exact_instruction_fields,
 )
+from algorithms.diff.model import _oracle_literal_data
+from algorithms.diff.model import _plan_fields
+from algorithms.diff.model import _snapshot_files
+from algorithms.diff.model import _source_slice_fields
+from algorithms.diff.model import reserved_windows_component
 from algorithms.diff.publication import publish_directory_no_replace
-from algorithms.diff.semantic import (
-    SemanticAuthoringPlan,
-    SemanticEdit,
-    SemanticPlacementError,
-    apply_semantic_plan,
-    build_semantic_plan,
-    read_semantic_plan,
-)
+from algorithms.diff.semantic import SemanticAuthoringPlan
+from algorithms.diff.semantic import SemanticEdit
+from algorithms.diff.semantic import SemanticPlacementError
+from algorithms.diff.semantic import apply_semantic_plan
+from algorithms.diff.semantic import build_semantic_plan
+from algorithms.diff.semantic import read_semantic_plan
 
 if TYPE_CHECKING:
     from algorithms.diff.gate import TransformAdmissionEvidence
-    from algorithms.diff.model import ExactAuthoringPlan, FileRecord
+    from algorithms.diff.model import ExactAuthoringPlan
+    from algorithms.diff.model import FileRecord
 
 _ONE = 1
 _STAGING_SUFFIX = ".compatible-staging"

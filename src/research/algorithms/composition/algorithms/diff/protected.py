@@ -40,60 +40,47 @@ from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256 as _native_sha256
 from types import MemberDescriptorType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
+from typing import cast
 
-from algorithms.diff.admission import (
-    AdmissionPolicyError,
-    IdentityFile,
-    IdentityTree,
-)
-from algorithms.diff.exact import (
-    _new_exact_instruction,  # pyright: ignore[reportPrivateUsage]
-    _new_exact_plan,  # pyright: ignore[reportPrivateUsage]
-    _new_oracle_literal,  # pyright: ignore[reportPrivateUsage]
-    materialize_exact_plan,
-    snapshot_tree_excluding,
-)
-from algorithms.diff.model import (
-    ExactAuthoringPlan,
-    ExactInstruction,
-    ExactInstructionKind,
-    FileRecord,
-    OracleLiteral,
-    SourceSlice,
-    TreeModelError,
-    TreeSnapshot,
-    _oracle_literal_data,  # pyright: ignore[reportPrivateUsage]
-    reserved_windows_component,
-)
+from algorithms.diff.admission import AdmissionPolicyError
+from algorithms.diff.admission import IdentityFile
+from algorithms.diff.admission import IdentityTree
+from algorithms.diff.exact import _new_exact_instruction  # pyright: ignore[reportPrivateUsage]
+from algorithms.diff.exact import _new_exact_plan  # pyright: ignore[reportPrivateUsage]
+from algorithms.diff.exact import _new_oracle_literal  # pyright: ignore[reportPrivateUsage]
+from algorithms.diff.exact import materialize_exact_plan
+from algorithms.diff.exact import snapshot_tree_excluding
+from algorithms.diff.model import ExactAuthoringPlan
+from algorithms.diff.model import ExactInstruction
+from algorithms.diff.model import ExactInstructionKind
+from algorithms.diff.model import FileRecord
+from algorithms.diff.model import OracleLiteral
+from algorithms.diff.model import SourceSlice
+from algorithms.diff.model import TreeModelError
+from algorithms.diff.model import TreeSnapshot
 from algorithms.diff.model import (
     _instruction_fields as _exact_instruction_fields,  # pyright: ignore[reportPrivateUsage]
 )
-from algorithms.diff.model import (
-    _plan_fields as _exact_plan_fields,  # pyright: ignore[reportPrivateUsage]
-)
-from algorithms.diff.payload import (
-    AuthenticatedPayload,
-    chacha20_poly1305_decrypt,
-    chacha20_poly1305_encrypt,
-)
-from algorithms.diff.source_binding import (
-    SourceBindingError,
-    bind_secret,
-    hkdf_expand_sha256,
-    hkdf_extract_sha256,
-    recover_secret,
-    validate_threshold_binding,
-)
+from algorithms.diff.model import _oracle_literal_data  # pyright: ignore[reportPrivateUsage]
+from algorithms.diff.model import _plan_fields as _exact_plan_fields  # pyright: ignore[reportPrivateUsage]
+from algorithms.diff.model import reserved_windows_component
+from algorithms.diff.payload import AuthenticatedPayload
+from algorithms.diff.payload import chacha20_poly1305_decrypt
+from algorithms.diff.payload import chacha20_poly1305_encrypt
+from algorithms.diff.source_binding import SourceBindingError
+from algorithms.diff.source_binding import bind_secret
+from algorithms.diff.source_binding import hkdf_expand_sha256
+from algorithms.diff.source_binding import hkdf_extract_sha256
+from algorithms.diff.source_binding import recover_secret
+from algorithms.diff.source_binding import validate_threshold_binding
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from algorithms.diff.model import ExactSegment
-    from algorithms.diff.source_binding import (
-        SourceBindingPolicy,
-        ThresholdBinding,
-    )
+    from algorithms.diff.source_binding import SourceBindingPolicy
+    from algorithms.diff.source_binding import ThresholdBinding
 
 _ZERO = 0
 _ONE = 1

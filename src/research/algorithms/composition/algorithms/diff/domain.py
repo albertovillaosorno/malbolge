@@ -35,18 +35,21 @@
 from __future__ import annotations
 
 import builtins
+from dataclasses import dataclass
 import hashlib
 import importlib._bootstrap_external as bootstrap_external
 import importlib.machinery
 import importlib.util
 import os
+from pathlib import Path
+from pathlib import PurePath
 import stat
+from stat import S_ISLNK
+from stat import S_ISREG
 import sys
-from dataclasses import dataclass
-from pathlib import Path, PurePath
-from stat import S_ISLNK, S_ISREG
 from types import MemberDescriptorType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
+from typing import cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,10 +57,8 @@ if TYPE_CHECKING:
 
     from algorithms.diff.admission import IdentityTree
     from algorithms.diff.behavior_programs import BehaviorPrograms
-    from algorithms.diff.compatible import (
-        CompatibleAuthoringPlan,
-        CompatibleCorrectionBinding,
-    )
+    from algorithms.diff.compatible import CompatibleAuthoringPlan
+    from algorithms.diff.compatible import CompatibleCorrectionBinding
     from algorithms.diff.mapped import MappedView
     from algorithms.diff.probe_exec import ProbeRunContext
     from algorithms.diff.provenance import SourcePinEvidence
