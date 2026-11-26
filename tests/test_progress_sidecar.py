@@ -2791,7 +2791,10 @@ def test_durability_unexpected_sync_failure_precedes_close_failure(
     assert captured.value.published_path == published
     assert captured.value.__cause__ is primary
     assert getattr(primary, "__notes__", None) == [
-        "directory descriptor close also failed: injected directory close failure"
+        (
+            "directory descriptor close also failed: injected directory "
+            "close failure"
+        )
     ]
     assert published.is_file()
 
@@ -7596,7 +7599,9 @@ def test_checkpoint_generation_reports_committed_durability_failure(
 
 @pytest.mark.skipif(
     os.name == progress.WINDOWS_PLATFORM,
-    reason="POSIX immutable hard-link stage deletion needs directory durability",
+    reason=(
+        "POSIX immutable hard-link stage deletion needs directory durability"
+    ),
 )
 def test_immutable_stage_unlink_sync_failure_keeps_checkpoint_evidence(
     tmp_path: Path,
@@ -7643,7 +7648,9 @@ def test_immutable_stage_unlink_sync_failure_keeps_checkpoint_evidence(
 
 @pytest.mark.skipif(
     os.name == progress.WINDOWS_PLATFORM,
-    reason="POSIX immutable hard-link stage deletion needs directory durability",
+    reason=(
+        "POSIX immutable hard-link stage deletion needs directory durability"
+    ),
 )
 def test_partial_stage_unlink_sync_failure_keeps_partial_evidence(
     tmp_path: Path,
@@ -14637,7 +14644,10 @@ def test_unadmitted_temporary_cleanup_bypasses_primary_add_note_override(
         helper(descriptor, failure)
     assert closed == [descriptor]
     assert failure.__notes__ == [
-        "progress temporary cleanup also failed: secondary descriptor close error"
+        (
+            "progress temporary cleanup also failed: secondary "
+            "descriptor close error"
+        )
     ]
     with pytest.raises(OSError):
         _ = os.fstat(descriptor)
@@ -14669,7 +14679,10 @@ def test_read_descriptor_cleanup_bypasses_primary_add_note_override(
             _ = progress.read(destination)
     assert caught.value is failure
     assert failure.__notes__ == [
-        "read descriptor cleanup also failed: secondary reader descriptor close failure"
+        (
+            "read descriptor cleanup also failed: secondary reader "
+            "descriptor close failure"
+        )
     ]
 
 
@@ -14701,7 +14714,10 @@ def test_mutable_cleanup_preserves_foreign_primary_add_note_override(
             helper(temporary, replaced=False, identity=identity)
     assert temporary.exists()
     assert failure.__notes__ == [
-        "mutable temporary cleanup also failed: secondary temporary unlink failure"
+        (
+            "mutable temporary cleanup also failed: secondary temporary "
+            "unlink failure"
+        )
     ]
 
 

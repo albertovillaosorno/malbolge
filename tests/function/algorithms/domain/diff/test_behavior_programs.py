@@ -1959,7 +1959,10 @@ def test_behavior_constructor_rejects_forged_field_setter(
 ) -> None:
     """A substituted setter cannot launder an invalid program record."""
     valid = cast(
-        "BugProgram | BehaviorPrograms | AuthoredBugProgram | AuthoredBehaviorPrograms",
+        (
+            "BugProgram | BehaviorPrograms | AuthoredBugProgram | "
+            "AuthoredBehaviorPrograms"
+        ),
         _valid_behavior_record(record_type, tmp_path),
     )
     original_slot = record_type.__dict__[field]
@@ -1988,7 +1991,10 @@ def test_behavior_constructor_writes_original_slots(
 ) -> None:
     """Valid program metadata construction never calls late setters."""
     valid = cast(
-        "BugProgram | BehaviorPrograms | AuthoredBugProgram | AuthoredBehaviorPrograms",
+        (
+            "BugProgram | BehaviorPrograms | AuthoredBugProgram | "
+            "AuthoredBehaviorPrograms"
+        ),
         _valid_behavior_record(record_type, tmp_path),
     )
     original_field = getattr(valid, field)

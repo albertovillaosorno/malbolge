@@ -5859,7 +5859,9 @@ def test_probe_snapshot_keeps_imported_exact_error_after_alias(
         patched.setattr(probe_exec_module, "ExactTreeError", LookupError)
         with pytest.raises(
             ProbeExecutionError,
-            match="probe source snapshot rejected: native probe snapshot denied",
+            match=(
+                "probe source snapshot rejected: native probe snapshot denied"
+            ),
         ) as caught:
             _ = snapshot(tmp_path, "source")
     assert caught.value.__cause__ is failure

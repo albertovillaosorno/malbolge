@@ -180,7 +180,10 @@ class UnobservedSignedLocalTests(unittest.TestCase):
         for body, observed_index in (
             ("int value = getchar(); value = getchar(); putchar(value);", 1),
             (
-                "int value = getchar(); value = getchar(); putchar(value); return;",
+                (
+                    "int value = getchar(); value = getchar(); "
+                    "putchar(value); return;"
+                ),
                 1,
             ),
             (

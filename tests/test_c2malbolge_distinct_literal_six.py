@@ -59,7 +59,10 @@ LAYOUT = BIN_ROOT / "malbolge_layout"
 VM = BIN_ROOT / "malbolge"
 
 EXPECTED = bytes([0x51, 0x1C, 0x4F, 0x1D, 0x50, 0x1B])
-SOURCE = "putchar(81); putchar(28); putchar(79); putchar(29); putchar(80); putchar(27);"
+SOURCE = (
+    "putchar(81); putchar(28); putchar(79); putchar(29); putchar(80); "
+    "putchar(27);"
+)
 
 
 @final

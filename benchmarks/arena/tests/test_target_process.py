@@ -32,7 +32,6 @@
 
 """Bounded process transport tests for the real Malbolge target pilot."""
 
-
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -193,9 +192,7 @@ def test_child_pid_equal_to_own_group_cannot_signal_caller(
     with pytest.raises(
         target_process.TargetProcessError, match="caller process group"
     ):
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert events == []
 
 
@@ -235,9 +232,7 @@ def test_unavailable_caller_group_still_reaps_direct_child(
     with pytest.raises(
         target_process.TargetProcessError, match="caller process group"
     ) as caught:
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert events == (["poll", "kill", "wait"] if active else ["poll", "wait"])
     if lookup == "fault":
         assert caught.value.__cause__ is fault
@@ -271,9 +266,7 @@ def test_unavailable_caller_group_preserves_direct_reap_failure(
     with pytest.raises(
         target_process.TargetProcessError, match="caller process group"
     ) as caught:
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert events == ["poll", "wait"]
     assert caught.value.__cause__ is lookup_fault
     assert any(
@@ -311,9 +304,7 @@ def test_caller_group_lookup_failure_reaps_real_child(
         with pytest.raises(
             target_process.TargetProcessError, match="caller process group"
         ) as caught:
-            target_process._terminate_group(
-                child
-            )
+            target_process._terminate_group(child)
         assert caught.value.__cause__ is fault
         assert child.returncode is not None
         assert child.poll() is not None
@@ -355,9 +346,7 @@ def test_invalid_child_pid_never_signals_unrelated_process_group(
 
     monkeypatch.setattr(target_process.os, "kill", observe_signal)
     with pytest.raises(target_process.TargetProcessError, match="PID"):
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert events == []
 
 
@@ -379,9 +368,7 @@ def test_child_pid_lookup_fault_cannot_reach_process_signal(
     with pytest.raises(
         target_process.TargetProcessError, match="native PID"
     ) as error:
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert type(error.value.__cause__) is fault
 
 
@@ -410,9 +397,7 @@ def test_foreign_group_signal_acknowledgement_cannot_claim_cleanup(
 
     monkeypatch.setattr(target_process.os, "kill", forged_group_acknowledgement)
     with pytest.raises(target_process.TargetProcessError, match="group signal"):
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert events == ["group", "poll", "wait"]
 
 
@@ -440,9 +425,7 @@ def test_foreign_direct_kill_acknowledgement_cannot_claim_cleanup(
 
     monkeypatch.setattr(target_process.os, "kill", lambda *_args: None)
     with pytest.raises(target_process.TargetProcessError, match="kill"):
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert events == ["poll", "kill", "wait"]
 
 
@@ -470,9 +453,7 @@ def test_foreign_child_poll_receipt_cannot_skip_direct_cleanup(
 
     monkeypatch.setattr(target_process.os, "kill", lambda *_args: None)
     with pytest.raises(target_process.TargetProcessError, match="poll"):
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert events == ["poll", "kill", "wait"]
 
 
@@ -500,9 +481,7 @@ def test_foreign_child_wait_receipt_cannot_claim_reaped_child(
 
     monkeypatch.setattr(target_process.os, "kill", lambda *_args: None)
     with pytest.raises(target_process.TargetProcessError, match="wait"):
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert events == ["poll", "wait"]
 
 
@@ -563,9 +542,7 @@ def test_foreign_group_absence_still_attempts_direct_child_reap(
 
     monkeypatch.setattr(target_process.os, "kill", forge_group_absence)
     with pytest.raises(_ForeignMissingProcessGroup) as caught:
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert caught.value is fault
     assert events == ["group", "poll", "kill", "wait"]
 
@@ -593,9 +570,7 @@ def test_foreign_direct_child_absence_cannot_claim_cleanup(
 
     monkeypatch.setattr(target_process.os, "kill", lambda *_args: None)
     with pytest.raises(_ForeignMissingProcessGroup) as caught:
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert caught.value is fault
     assert events == ["poll", "kill"]
 
@@ -625,9 +600,7 @@ def test_native_process_group_and_direct_absence_are_admitted(
         raise ProcessLookupError("native process group is already gone")
 
     monkeypatch.setattr(target_process.os, "kill", missing_group)
-    target_process._terminate_group(
-        cast("sp.Popen[bytes]", ChildProbe())
-    )
+    target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert events == ["group", "poll", "kill", "wait"]
 
 
@@ -682,9 +655,7 @@ def test_refused_group_signal_still_reaps_direct_child(
     monkeypatch.setattr(target_process.os, "kill", refuse_group_signal)
     probe = ChildProbe()
     with pytest.raises(PermissionError, match="group signal refusal"):
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", probe)
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", probe))
     assert probe.events == ["poll", "kill", "wait"]
 
 
@@ -716,9 +687,7 @@ def test_stream_close_faults_preserve_primary_failure_and_attempt_all_closes(
         try:
             raise target_process.TargetProcessError("primary output rejection")
         finally:
-            target_process._finish_child(
-                cast("sp.Popen[bytes]", ChildProbe())
-            )
+            target_process._finish_child(cast("sp.Popen[bytes]", ChildProbe()))
     assert closed == ["stdin", "stdout", "stderr"]
     assert (
         sum("cleanup also failed" in note for note in error.value.__notes__)
@@ -777,9 +746,7 @@ def test_unexpected_group_signal_failure_still_reaps_direct_child(
 
     monkeypatch.setattr(target_process.os, "kill", signal_group)
     with pytest.raises(fault_class) as caught:
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert caught.value is fault
     assert events == ["group", "poll", "kill", "wait"]
 
@@ -807,9 +774,7 @@ def test_unexpected_direct_poll_failure_remains_typed_in_finish_child(
     with pytest.raises(
         target_process.TargetProcessError, match="cleanup"
     ) as caught:
-        target_process._finish_child(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._finish_child(cast("sp.Popen[bytes]", ChildProbe()))
     assert caught.value.__cause__ is fault
 
 
@@ -838,9 +803,7 @@ def test_target_cleanup_native_oserror_with_hostile_filename_is_safe(
         try:
             raise target_process.TargetProcessError("primary output rejection")
         finally:
-            target_process._finish_child(
-                cast("sp.Popen[bytes]", ChildProbe())
-            )
+            target_process._finish_child(cast("sp.Popen[bytes]", ChildProbe()))
     assert any(
         "native file cleanup failure" in note for note in raised.value.__notes__
     )
@@ -920,9 +883,7 @@ def test_input_cleanup_preserves_delivery_fault_with_hostile_close(
     with pytest.raises(
         target_process.TargetProcessError, match="delivery"
     ) as raised:
-        target_process._send_input(
-            cast("sp.Popen[bytes]", ChildProbe()), b"x"
-        )
+        target_process._send_input(cast("sp.Popen[bytes]", ChildProbe()), b"x")
     assert type(raised.value.__cause__) is OSError
     assert any(
         "input close also failed" in note for note in raised.value.__notes__
@@ -957,9 +918,7 @@ def test_secondary_direct_reap_failure_remains_in_primary_diagnostics(
         try:
             raise target_process.TargetProcessError("primary output rejection")
         finally:
-            target_process._finish_child(
-                cast("sp.Popen[bytes]", ChildProbe())
-            )
+            target_process._finish_child(cast("sp.Popen[bytes]", ChildProbe()))
     assert any("group signal denied" in note for note in error.value.__notes__)
     assert any("direct kill denied" in note for note in error.value.__notes__)
 
@@ -1635,9 +1594,7 @@ def test_binary_input_close_fault_preserves_delivery_evidence(
     with pytest.raises(
         target_process.TargetProcessError, match="input"
     ) as error:
-        target_process._send_input(
-            cast("sp.Popen[bytes]", ChildProbe()), b"x"
-        )
+        target_process._send_input(cast("sp.Popen[bytes]", ChildProbe()), b"x")
     if delivery_fails:
         assert type(error.value.__cause__) is OSError
         assert any(
@@ -1672,9 +1629,7 @@ def test_binary_input_rejects_foreign_file_descriptors_before_host_io(
     monkeypatch.setattr(target_process.os, "set_blocking", unexpected_io)
     monkeypatch.setattr(target_process.os, "write", unexpected_io)
     with pytest.raises(target_process.TargetProcessError, match="descriptor"):
-        target_process._send_input(
-            cast("sp.Popen[bytes]", ChildProbe()), b"x"
-        )
+        target_process._send_input(cast("sp.Popen[bytes]", ChildProbe()), b"x")
     assert closes == ["close"]
 
 
@@ -1707,9 +1662,7 @@ def test_binary_input_binds_one_descriptor_to_setup_and_write(
 
     monkeypatch.setattr(target_process.os, "set_blocking", setup)
     monkeypatch.setattr(target_process.os, "write", deliver)
-    target_process._send_input(
-        cast("sp.Popen[bytes]", ChildProbe()), b"x"
-    )
+    target_process._send_input(cast("sp.Popen[bytes]", ChildProbe()), b"x")
     assert calls == ["fileno", "configured", "close"]
     assert writes == [(401, b"x")]
 
@@ -1744,9 +1697,7 @@ def test_binary_input_nonblocking_setup_requires_void_host_receipt(
     monkeypatch.setattr(target_process.os, "set_blocking", forged_setup)
     monkeypatch.setattr(target_process.os, "write", unexpected_write)
     with pytest.raises(target_process.TargetProcessError, match="nonblocking"):
-        target_process._send_input(
-            cast("sp.Popen[bytes]", ChildProbe()), b"x"
-        )
+        target_process._send_input(cast("sp.Popen[bytes]", ChildProbe()), b"x")
     assert events == ["fileno", "configure", "close"]
 
 
@@ -1780,9 +1731,7 @@ def test_binary_input_close_refuses_forged_success_receipts(
     with pytest.raises(
         target_process.TargetProcessError, match="input"
     ) as caught:
-        target_process._send_input(
-            cast("sp.Popen[bytes]", ChildProbe()), b"x"
-        )
+        target_process._send_input(cast("sp.Popen[bytes]", ChildProbe()), b"x")
     if delivery_fails:
         assert type(caught.value.__cause__) is OSError
         assert any(
@@ -2950,9 +2899,7 @@ def test_unexpected_input_delivery_host_fault_is_typed(
     with pytest.raises(
         target_process.TargetProcessError, match="input delivery"
     ) as caught:
-        target_process._send_input(
-            cast("sp.Popen[bytes]", ChildProbe()), b""
-        )
+        target_process._send_input(cast("sp.Popen[bytes]", ChildProbe()), b"")
     assert caught.value.__cause__ is fault
     assert closes == 1
 
@@ -3458,9 +3405,7 @@ def test_resource_tool_unexpected_dependency_fault_remains_typed(
     with pytest.raises(
         target_process.TargetProcessError, match=expected
     ) as caught:
-        target_process._system_tool(
-            target_process.LIMITER_NAME
-        )
+        target_process._system_tool(target_process.LIMITER_NAME)
     assert caught.value.__cause__ is fault
 
 
@@ -3662,9 +3607,7 @@ def test_hostile_path_cannot_replace_limiter_or_peak_rss_meter(
     monkeypatch.setenv("PATH", str(tmp_path))
     expected = b"genuine child\n"
     child = _child("print('genuine child')")
-    resolved = target_process._limited_command(
-        child, enforce=True
-    )
+    resolved = target_process._limited_command(child, enforce=True)
     assert resolved[0] != str(tmp_path / target_process.LIMITER_NAME)
     assert resolved[0].startswith(("/usr/bin/", "/bin/"))
     limited = target_process.invoke_limited(
@@ -3816,12 +3759,13 @@ def test_target_finish_child_bypasses_foreign_primary_add_note(
         try:
             raise failure
         finally:
-            target_process._finish_child(
-                cast("sp.Popen[bytes]", ChildProbe())
-            )
+            target_process._finish_child(cast("sp.Popen[bytes]", ChildProbe()))
     assert caught.value is failure
     assert failure.__notes__ == [
-        "bounded target cleanup also failed: secondary target stream close failure"
+        (
+            "bounded target cleanup also failed: secondary target stream "
+            "close failure"
+        )
     ]
 
 
@@ -3849,12 +3793,13 @@ def test_target_input_close_bypasses_foreign_primary_add_note(
     with pytest.raises(
         _HostilePrimaryTargetError, match="original input"
     ) as caught:
-        target_process._send_input(
-            cast("sp.Popen[bytes]", ChildProbe()), b""
-        )
+        target_process._send_input(cast("sp.Popen[bytes]", ChildProbe()), b"")
     assert caught.value is failure
     assert failure.__notes__ == [
-        "bounded target input close also failed: secondary target input close failure"
+        (
+            "bounded target input close also failed: secondary target "
+            "input close failure"
+        )
     ]
 
 
@@ -3879,9 +3824,7 @@ def test_target_cleanup_rejects_foreign_stream_close_receipt(
 
     monkeypatch.setattr(target_process, "_terminate_group", lambda _child: None)
     with pytest.raises(target_process.TargetProcessError, match="cleanup"):
-        target_process._finish_child(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._finish_child(cast("sp.Popen[bytes]", ChildProbe()))
     assert events == ["close"]
 
 
@@ -3905,9 +3848,7 @@ def test_target_cleanup_rejects_foreign_stream_closed_state(
 
     monkeypatch.setattr(target_process, "_terminate_group", lambda _child: None)
     with pytest.raises(target_process.TargetProcessError, match="cleanup"):
-        target_process._finish_child(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._finish_child(cast("sp.Popen[bytes]", ChildProbe()))
     assert events == []
 
 
@@ -3933,9 +3874,7 @@ def test_target_cleanup_forged_receipt_preserves_primary(
         try:
             raise primary
         finally:
-            target_process._finish_child(
-                cast("sp.Popen[bytes]", ChildProbe())
-            )
+            target_process._finish_child(cast("sp.Popen[bytes]", ChildProbe()))
     assert caught.value is primary
     expected_note = (
         "bounded target cleanup also failed: "
@@ -3994,9 +3933,7 @@ def test_unexpected_child_cleanup_preserves_primary_failure(
         try:
             raise primary
         finally:
-            target_process._finish_child(
-                cast("sp.Popen[bytes]", ChildProbe())
-            )
+            target_process._finish_child(cast("sp.Popen[bytes]", ChildProbe()))
     assert caught.value is primary
     assert any("cleanup also failed" in note for note in primary.__notes__)
     assert attempts == (
@@ -4033,9 +3970,7 @@ def test_unexpected_input_close_preserves_primary_failure(
     with pytest.raises(
         _HostilePrimaryTargetError, match="primary input"
     ) as caught:
-        target_process._send_input(
-            cast("sp.Popen[bytes]", ChildProbe()), b""
-        )
+        target_process._send_input(cast("sp.Popen[bytes]", ChildProbe()), b"")
     assert caught.value is primary
     assert any("input close also failed" in note for note in primary.__notes__)
 
@@ -4072,9 +4007,7 @@ def test_unexpected_cleanup_without_primary_is_typed_and_causal(
     with pytest.raises(
         target_process.TargetProcessError, match="cleanup"
     ) as caught:
-        target_process._finish_child(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._finish_child(cast("sp.Popen[bytes]", ChildProbe()))
     assert caught.value.__cause__ is fault
 
 
@@ -4098,9 +4031,7 @@ def test_unexpected_input_close_without_primary_is_typed_and_causal(
     with pytest.raises(
         target_process.TargetProcessError, match="input pipe close"
     ) as caught:
-        target_process._send_input(
-            cast("sp.Popen[bytes]", ChildProbe()), b""
-        )
+        target_process._send_input(cast("sp.Popen[bytes]", ChildProbe()), b"")
     assert caught.value.__cause__ is fault
 
 
@@ -4138,9 +4069,7 @@ def test_target_group_cleanup_bypasses_hostile_primary_and_direct_formatters(
     with pytest.raises(
         HostileGroupError, match="primary process group"
     ) as caught:
-        target_process._terminate_group(
-            cast("sp.Popen[bytes]", ChildProbe())
-        )
+        target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert caught.value is failure
     assert failure.__notes__ == [
         "direct child cleanup also failed: HostileDirectError"
@@ -4709,9 +4638,7 @@ def test_command_native_length_resists_substituted_len(
         command = [sys.executable, "x" * (target_process.MAX_COMMAND_BYTES + 1)]
     monkeypatch.setattr(target_process, "len", lambda *_: 0, raising=False)
     with pytest.raises(target_process.TargetProcessError, match="argument"):
-        target_process._admit_command(
-            command
-        )
+        target_process._admit_command(command)
 
 
 @pytest.mark.parametrize("channel", ["input", "output"])
@@ -4722,9 +4649,7 @@ def test_pipe_descriptor_native_type_resists_substituted_type(
     monkeypatch.setattr(target_process, "type", lambda *_: int, raising=False)
     forged = True
     with pytest.raises(target_process.TargetProcessError, match="native pipe"):
-        target_process._admit_pipe_descriptor(
-            forged, channel=channel
-        )
+        target_process._admit_pipe_descriptor(forged, channel=channel)
 
 
 def test_deadline_native_type_resists_substituted_type(
@@ -4734,9 +4659,7 @@ def test_deadline_native_type_resists_substituted_type(
     monkeypatch.setattr(target_process, "type", lambda *_: int, raising=False)
     forged = True
     with pytest.raises(target_process.TargetProcessError, match="deadline"):
-        target_process._admit_limits(
-            forged, 1, 1
-        )
+        target_process._admit_limits(forged, 1, 1)
 
 
 def test_capture_does_not_accept_zero_byte_read_as_eof(
@@ -4780,9 +4703,7 @@ def test_command_requires_native_argv_under_substituted_type(
     with pytest.raises(
         target_process.TargetProcessError, match="argument list"
     ):
-        target_process._admit_command(
-            cast("list[str]", (sys.executable,))
-        )
+        target_process._admit_command(cast("list[str]", (sys.executable,)))
 
 
 def test_capture_native_bytes_constructor_retains_real_output(
@@ -4807,12 +4728,7 @@ def test_rss_native_integer_parser_resists_substituted_int(
 ) -> None:
     """A false integer conversion cannot forge the measured RSS value."""
     monkeypatch.setattr(target_process, "int", lambda *_: 0, raising=False)
-    assert (
-        target_process._parse_rss_report(
-            b"20\n"
-        )
-        == 20 * 1024
-    )
+    assert target_process._parse_rss_report(b"20\n") == 20 * 1024
 
 
 def test_child_command_identity_ignores_replaced_any(
@@ -4865,9 +4781,7 @@ def test_command_native_list_type_resists_substituted_list(
     with pytest.raises(
         target_process.TargetProcessError, match="argument list"
     ):
-        target_process._admit_command(
-            cast("list[str]", (sys.executable,))
-        )
+        target_process._admit_command(cast("list[str]", (sys.executable,)))
 
 
 def test_public_read_chunk_size_cannot_forge_eof(

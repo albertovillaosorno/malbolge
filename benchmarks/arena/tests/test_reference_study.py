@@ -32,7 +32,6 @@
 
 """Bounded real host-C pilot studies, not Malbolge candidate measurements."""
 
-
 from __future__ import annotations
 
 from hashlib import sha256
@@ -654,13 +653,9 @@ def test_retained_host_c_writer_errors_are_typed_and_preserve_causes(
         reference_study.ReferenceStudyError, match="write failed"
     ) as caught:
         if kind == "binary":
-            reference_study._write_retained_bytes(
-                path, b"binary evidence"
-            )
+            reference_study._write_retained_bytes(path, b"binary evidence")
         else:
-            reference_study._write_retained_text(
-                path, "text evidence"
-            )
+            reference_study._write_retained_text(path, "text evidence")
     assert caught.value.__cause__ is fault
     if type(fault) is OSError and type(fault.args[0]) is str:
         assert "native host write denied" in str(caught.value)
@@ -705,13 +700,9 @@ def test_retained_writer_does_not_trust_complete_count_without_matching_file(
         monkeypatch.setattr(type(tmp_path), "write_text", fake_text)
     with pytest.raises(reference_study.ReferenceStudyError, match="retained"):
         if kind == "binary":
-            reference_study._write_retained_bytes(
-                path, cast("bytes", payload)
-            )
+            reference_study._write_retained_bytes(path, cast("bytes", payload))
         else:
-            reference_study._write_retained_text(
-                path, cast("str", payload)
-            )
+            reference_study._write_retained_text(path, cast("str", payload))
 
 
 class _ForeignRetainedBytes(bytes):
@@ -812,9 +803,7 @@ def test_retained_writer_accepts_exact_file_bytes(
         )
         assert path.read_bytes() == b"\x00\xff completed artifact"
     else:
-        reference_study._write_retained_text(
-            path, "completed Ω 🦉 record"
-        )
+        reference_study._write_retained_text(path, "completed Ω 🦉 record")
         assert path.read_bytes() == "completed Ω 🦉 record".encode()
 
 
@@ -878,9 +867,7 @@ def test_retained_host_c_writer_bounds_native_diagnostic_text(
 
     monkeypatch.setattr(reference_study.Path, "write_bytes", fail_write)
     with pytest.raises(reference_study.ReferenceStudyError) as caught:
-        reference_study._write_retained_bytes(
-            path, b"bounded evidence"
-        )
+        reference_study._write_retained_bytes(path, b"bounded evidence")
     message = str(caught.value)
     assert caught.value.__cause__ is fault
     assert message.startswith("host-C retained retained write failed: disk?xxx")
@@ -3160,7 +3147,10 @@ def test_host_c_bundle_fingerprint_rejects_replaced_cached_decoder(
         )
         with pytest.raises(
             reference_study.ReferenceStudyError,
-            match="bundle fingerprint differs from source|manifest source JSON is invalid",
+            match=(
+                "bundle fingerprint differs from source|manifest source "
+                "JSON is invalid"
+            ),
         ):
             reference_study._profile_fingerprint_from_bundle_manifest(manifest)
 

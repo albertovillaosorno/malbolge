@@ -145,11 +145,17 @@ class DistinctLiteralQuadSourceTests(unittest.TestCase):
                 ("missing-third", "putchar('T'); putchar('=');"),
                 (
                     "extra",
-                    "putchar('T'); putchar('='); putchar('4'); putchar('>'); putchar('!');",
+                    (
+                        "putchar('T'); putchar('='); putchar('4'); "
+                        "putchar('>'); putchar('!');"
+                    ),
                 ),
                 (
                     "arithmetic",
-                    "putchar('T'); putchar('='); putchar('4' + 0); putchar('>');",
+                    (
+                        "putchar('T'); putchar('='); putchar('4' + 0); "
+                        "putchar('>');"
+                    ),
                 ),
             ):
                 with self.subTest(name=stem):

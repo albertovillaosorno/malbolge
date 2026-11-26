@@ -2063,7 +2063,10 @@ def test_evidence_stream_constructor_cleanup_cannot_mask_primary_error(
     assert isinstance(primary, RuntimeError)
     assert str(primary) == "primary evidence fdopen failure"
     assert primary.__notes__ == [
-        "evidence descriptor cleanup also failed: secondary evidence close failure"
+        (
+            "evidence descriptor cleanup also failed: secondary evidence "
+            "close failure"
+        )
     ]
 
 
@@ -2473,7 +2476,10 @@ def test_evidence_stream_close_error_cannot_hide_primary_read_failure(
         evidence.read_bounded_regular(tmp_path, relative, limit=1024)
     assert isinstance(error.value.__cause__, RuntimeError)
     assert error.value.__notes__ == [
-        "evidence stream cleanup also failed: secondary evidence stream close failure"
+        (
+            "evidence stream cleanup also failed: secondary evidence "
+            "stream close failure"
+        )
     ]
 
 
