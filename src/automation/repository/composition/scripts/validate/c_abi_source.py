@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import suppress
 from dataclasses import dataclass
 import io
 import json
@@ -63,6 +64,8 @@ from scripts.validate import c_abi
 
 ROOT = repository_root(Path(__file__))
 _NATIVE_AST_JSON_DECODER = json.JSONDecoder
+_NATIVE_JSON_SCALAR_TYPES = (bool, int, float, str, type(None))
+AST_TRANSLATION_UNIT = "TranslationUnitDecl"
 PINNED_LLVM_VERSION = "22.1.8"
 PINNED_CLANG = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 GUEST_LIBC_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
@@ -107,7 +110,8 @@ class AbiDiagnostic:
             A stable source-located diagnostic string.
 
         """
-        return f"{self.path}:{self.line}:{self.column}: error: {self.code} {self.message}"
+        location = f"{self.path}:{self.line}:{self.column}"
+        return f"{location}: error: {self.code} {self.message}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,7 +145,7 @@ def _safe_error_detail(error: Exception) -> str:
         A trusted built-in error message or the foreign exception type name.
 
     """
-    if type(error) in (
+    native_errors = (
         OSError,
         FileNotFoundError,
         PermissionError,
@@ -152,7 +156,8 @@ def _safe_error_detail(error: Exception) -> str:
         RuntimeError,
         SourceAnalysisError,
         c_abi.CAbiValidationError,
-    ):
+    )
+    if type(error) in native_errors:
         return str(error)
     return type(error).__name__
 
@@ -269,7 +274,13 @@ def _checked_clang_output(
         or type(completed.stderr) is not str
     ):
         _fail(f"malformed Clang {context} process receipt")
-    arguments = cast("object", completed.args)
+    _require_clang_command(cast("object", completed.args), context, command)
+    return completed.stdout, completed.stderr
+
+
+def _require_clang_command(
+    arguments: object, context: str, command: list[str]
+) -> None:
     if type(arguments) is not list:
         _fail(f"malformed Clang {context} process receipt")
     native_argv = cast("list[object]", arguments)
@@ -279,7 +290,6 @@ def _checked_clang_output(
         _fail(f"malformed Clang {context} process receipt")
     if native_argv != command:
         _fail(f"malformed Clang {context} process receipt")
-    return completed.stdout, completed.stderr
 
 
 def _clang_identity(clang: Path) -> str:
@@ -296,7 +306,8 @@ def _clang_identity(clang: Path) -> str:
             shell=False,
         )
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        message = f"failed to execute Clang version query {clang}: {_safe_error_detail(error)}"
+        detail = _safe_error_detail(error)
+        message = f"failed to execute Clang version query {clang}: {detail}"
         raise SourceAnalysisError(message) from error
     stdout, stderr = _checked_clang_output(completed, "version", command)
     if completed.returncode != 0:
@@ -304,7 +315,7 @@ def _clang_identity(clang: Path) -> str:
     return stdout + chr(10) + stderr
 
 
-def _require_ast_inputs(source: Path, clang: Path) -> None:
+def _require_clang_input(clang: Path) -> None:
     try:
         clang_is_file = clang.is_file()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -319,6 +330,9 @@ def _require_ast_inputs(source: Path, clang: Path) -> None:
     expected = f"clang version {PINNED_LLVM_VERSION}"
     if expected not in _clang_identity(clang):
         _fail(f"Clang must report {expected}: {clang}")
+
+
+def _require_source_input(source: Path) -> None:
     try:
         source_is_file = source.is_file()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -330,6 +344,11 @@ def _require_ast_inputs(source: Path, clang: Path) -> None:
         _fail("guest source file check requires native status receipt")
     if not source_is_file:
         _fail(f"source is not a regular file: {source}")
+
+
+def _require_ast_inputs(source: Path, clang: Path) -> None:
+    _require_clang_input(clang)
+    _require_source_input(source)
 
 
 def _unique_ast_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -364,32 +383,45 @@ def _finite_ast_float(value: str) -> float:
     return result
 
 
+def _same_native_ast_mapping(actual: object, expected: object) -> bool:
+    observed = cast("dict[object, object]", actual)
+    original = cast("dict[object, object]", expected)
+    # Do not probe native keys while a foreign subclass could collide.
+    if any(type(key) is not str for key in observed):
+        _fail("Clang AST JSON contains a non-native string key")
+    return len(observed) == len(original) and all(
+        key in observed and _same_native_ast_json(observed[key], value)
+        for key, value in original.items()
+    )
+
+
+def _same_native_ast_value(actual: object, expected: object) -> bool:
+    kind = type(expected)
+    if kind is list:
+        observed = cast("list[object]", actual)
+        original = cast("list[object]", expected)
+        return len(observed) == len(original) and all(
+            map(_same_native_ast_json, observed, original, strict=True)
+        )
+    return kind in _NATIVE_JSON_SCALAR_TYPES and actual == expected
+
+
 def _same_native_ast_json(actual: object, expected: object) -> bool:
-    """Compare native AST values without invoking foreign object hooks."""
+    """Compare native AST values without invoking foreign object hooks.
+
+    Returns:
+        Whether the independently admitted native trees match.
+
+    """
     kind = type(expected)
     if type(actual) is not kind:
         return False
     if kind is dict:
-        observed = cast("dict[object, object]", actual)
-        original = cast("dict[object, object]", expected)
-        # Do not probe native keys while a foreign subclass could collide.
-        if any(type(key) is not str for key in observed):
-            _fail("Clang AST JSON contains a non-native string key")
-        return len(observed) == len(original) and all(
-            key in observed and _same_native_ast_json(observed[key], value)
-            for key, value in original.items()
-        )
-    if kind is list:
-        observed_list = cast("list[object]", actual)
-        original_list = cast("list[object]", expected)
-        return len(observed_list) == len(original_list) and all(
-            _same_native_ast_json(left, right)
-            for left, right in zip(observed_list, original_list, strict=True)
-        )
-    return kind in (bool, int, float, str, type(None)) and actual == expected
+        return _same_native_ast_mapping(actual, expected)
+    return _same_native_ast_value(actual, expected)
 
 
-def _parse_ast_output(text: str, source: Path) -> JsonObject:
+def _decode_public_ast(text: str, source: Path) -> object:
     if type(text) is not str:
         _fail("Clang AST JSON requires exact native text")
     # Capture before invocation: a substitute can restore json.loads within
@@ -410,6 +442,10 @@ def _parse_ast_output(text: str, source: Path) -> JsonObject:
     except (TypeError, ValueError, RuntimeError, RecursionError) as error:
         message = f"invalid Clang AST JSON for {source}"
         raise SourceAnalysisError(message) from error
+    return parsed
+
+
+def _decode_native_ast(text: str, source: Path, parsed: object) -> object:
     # The bound json.loads still reads the public JSONDecoder at call time.
     # Compare every AST receipt to independently decoded stdout using the
     # import-bound class so replacing both providers cannot conceal nodes.
@@ -435,24 +471,37 @@ def _parse_ast_output(text: str, source: Path) -> JsonObject:
         ) from error
     if not equivalent:
         _fail(f"Clang AST JSON decoder provider differs from source: {source}")
-    # Do not return an adapter-owned tree that can change after validation.
-    parsed = original
-    if type(parsed) is not dict:
-        _fail(f"Clang AST root must be an object for {source}")
-    root = cast("JsonObject", parsed)
+    return original
+
+
+def _nonempty_ast_children(children: object) -> bool:
+    if type(children) is not list:
+        return False
+    items = cast("list[object]", children)
+    return bool(items) and all(type(child) is dict for child in items)
+
+
+def _require_translation_unit(root: JsonObject, source: Path) -> None:
     identifier = root.get("id")
     children = root.get("inner")
-    if (
-        root.get("kind") != "TranslationUnitDecl"
-        or type(identifier) is not str
-        or not identifier
-        or type(children) is not list
-        or not children
-        or any(type(child) is not dict for child in children)
-    ):
-        _fail(
-            f"Clang AST root must describe a nonempty translation unit: {source}"
-        )
+    valid_identity = (
+        root.get("kind") == AST_TRANSLATION_UNIT
+        and type(identifier) is str
+        and bool(identifier)
+    )
+    if not valid_identity or not _nonempty_ast_children(children):
+        message = "Clang AST root must describe a nonempty translation unit"
+        _fail(f"{message}: {source}")
+
+
+def _parse_ast_output(text: str, source: Path) -> JsonObject:
+    parsed = _decode_public_ast(text, source)
+    original = _decode_native_ast(text, source, parsed)
+    # Do not return an adapter-owned tree that can change after validation.
+    if type(original) is not dict:
+        _fail(f"Clang AST root must be an object for {source}")
+    root = cast("JsonObject", original)
+    _require_translation_unit(root, source)
     return root
 
 
@@ -471,7 +520,8 @@ def _run_ast(source: Path, clang: Path, target: str) -> JsonObject:
             shell=False,
         )
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        message = f"failed to execute Clang AST parse {clang}: {_safe_error_detail(error)}"
+        detail = _safe_error_detail(error)
+        message = f"failed to execute Clang AST parse {clang}: {detail}"
         raise SourceAnalysisError(message) from error
     stdout, stderr = _checked_clang_output(completed, "AST", command)
     if completed.returncode != 0:
@@ -838,7 +888,7 @@ def _deduplicate(diagnostics: list[AbiDiagnostic]) -> tuple[AbiDiagnostic, ...]:
     return tuple(result)
 
 
-def _source_identity(status: stat_result) -> tuple[int, int, int, int, int]:
+def _source_identity(status: object) -> tuple[int, int, int, int, int]:
     """Return stable regular-file identity and mutation evidence.
 
     Returns:
@@ -879,15 +929,55 @@ def _snapshot_open_source(
     content = stream.read()
     if type(content) is not bytes:
         _fail("invalid guest C source bytes receipt")
+    _verify_source_snapshot(
+        source, descriptor, identity, lengths=(len(content), opened.st_size)
+    )
+    return _SourceSnapshot(content=content, identity=identity)
+
+
+def _verify_source_snapshot(
+    source: Path,
+    descriptor: int,
+    identity: tuple[int, int, int, int, int],
+    *,
+    lengths: tuple[int, int],
+) -> None:
     after = os.fstat(descriptor)
     visible = source.lstat()
     if identity != _source_identity(after):
         _fail(f"guest C source changed during read: {source}")
     if identity != _source_identity(visible):
         _fail(f"guest C source changed during read: {source}")
-    if len(content) != opened.st_size:
+    if lengths[0] != lengths[1]:
         _fail(f"guest C source changed during read: {source}")
-    return _SourceSnapshot(content=content, identity=identity)
+
+
+def _open_source_stream(source: Path) -> BinaryIO:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    descriptor = os.open(source, flags)
+    if type(descriptor) is not int or descriptor < 0:
+        _fail("invalid guest C source descriptor receipt")
+    try:
+        stream = os.fdopen(descriptor, "rb")
+        if type(stream) is not io.BufferedReader:
+            _fail("invalid guest C source stream receipt")
+    except BaseException:
+        # A failed stream wrapper has not taken ownership of this fd.
+        with suppress(OSError):
+            os.close(descriptor)
+        raise
+    return stream
+
+
+def _read_source_snapshot(source: Path) -> _SourceSnapshot:
+    admitted = source.lstat()
+    stream = _open_source_stream(source)
+    with stream:
+        return _snapshot_open_source(stream, source, admitted)
 
 
 def _source_snapshot(source: Path) -> _SourceSnapshot:
@@ -896,36 +986,56 @@ def _source_snapshot(source: Path) -> _SourceSnapshot:
     Returns:
         One stable input source snapshot.
 
+    Raises:
+        SourceAnalysisError: Source acquisition is not admitted.
+
     """
     try:
-        admitted = source.lstat()
-        flags = (
-            os.O_RDONLY
-            | getattr(os, "O_NOFOLLOW", 0)
-            | getattr(os, "O_NONBLOCK", 0)
-        )
-        descriptor = os.open(source, flags)
-        if type(descriptor) is not int or descriptor < 0:
-            _fail("invalid guest C source descriptor receipt")
-        try:
-            stream = os.fdopen(descriptor, "rb")
-            if type(stream) is not io.BufferedReader:
-                _fail("invalid guest C source stream receipt")
-        except BaseException:
-            # A failed stream wrapper has not taken ownership of this fd.
-            try:
-                os.close(descriptor)
-            except OSError:
-                pass
-            raise
-        with stream:
-            return _snapshot_open_source(stream, source, admitted)
+        return _read_source_snapshot(source)
     except SourceAnalysisError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _safe_error_detail(error)
         raise SourceAnalysisError(
-            f"failed to read guest C source {source}: {_safe_error_detail(error)}"
+            f"failed to read guest C source {source}: {detail}"
         ) from error
+
+
+def _resolve_analysis_path(path: Path, *, context: str) -> Path:
+    try:
+        return path.resolve()
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        detail = _safe_error_detail(error)
+        raise SourceAnalysisError(
+            f"failed to resolve {context} {path}: {detail}"
+        ) from error
+
+
+def _require_source_utf8(source_bytes: bytes, resolved: Path) -> None:
+    try:
+        _ = source_bytes.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise SourceAnalysisError(
+            f"invalid guest-C UTF-8 in {resolved}: {error}"
+        ) from error
+
+
+def _collect_ast_diagnostics(
+    ast: JsonObject, resolved: Path, source_bytes: bytes
+) -> tuple[AbiDiagnostic, ...]:
+    diagnostics: list[AbiDiagnostic] = []
+    context = _AnalysisContext(source=resolved, source_bytes=source_bytes)
+    try:
+        _walk_ast(
+            ast,
+            context,
+            inherited=None,
+            diagnostics=diagnostics,
+        )
+    except RecursionError as error:
+        message = "guest ABI source AST nesting exceeds traversal limit"
+        raise SourceAnalysisError(message) from error
+    return _deduplicate(diagnostics)
 
 
 def analyze_source(
@@ -940,43 +1050,15 @@ def analyze_source(
         The stable source-located ABI diagnostics, if any.
 
     """
-    try:
-        resolved = source.resolve()
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise SourceAnalysisError(
-            f"failed to resolve guest C source {source}: {_safe_error_detail(error)}"
-        ) from error
+    resolved = _resolve_analysis_path(source, context="guest C source")
     active_projection = projection or c_abi.canonical_projection()
     snapshot = _source_snapshot(resolved)
-    source_bytes = snapshot.content
-    try:
-        _ = source_bytes.decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise SourceAnalysisError(
-            f"invalid guest-C UTF-8 in {resolved}: {error}"
-        ) from error
-    try:
-        resolved_clang = clang.resolve()
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise SourceAnalysisError(
-            f"failed to resolve Clang path {clang}: {_safe_error_detail(error)}"
-        ) from error
+    _require_source_utf8(snapshot.content, resolved)
+    resolved_clang = _resolve_analysis_path(clang, context="Clang path")
     ast = _run_ast(resolved, resolved_clang, active_projection.clang_target)
     if snapshot != _source_snapshot(resolved):
         _fail(f"guest C source changed during AST analysis: {resolved}")
-    diagnostics: list[AbiDiagnostic] = []
-    context = _AnalysisContext(source=resolved, source_bytes=source_bytes)
-    try:
-        _walk_ast(
-            ast,
-            context,
-            inherited=None,
-            diagnostics=diagnostics,
-        )
-    except RecursionError as error:
-        message = "guest ABI source AST nesting exceeds traversal limit"
-        raise SourceAnalysisError(message) from error
-    return _deduplicate(diagnostics)
+    return _collect_ast_diagnostics(ast, resolved, snapshot.content)
 
 
 def validate_source(
