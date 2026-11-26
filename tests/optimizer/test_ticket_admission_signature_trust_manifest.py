@@ -990,7 +990,7 @@ def test_signature_manifest_rejects_joint_json_provider_substitution(
         manifest.json, "dumps", lambda *_args, **_kwargs: original_text
     )
     with pytest.raises(
-        SignatureTrustManifestError, match="serializer|canonical"
+        SignatureTrustManifestError, match=r"serializer|canonical"
     ):
         _ = decode_manifest(original_bytes)
 

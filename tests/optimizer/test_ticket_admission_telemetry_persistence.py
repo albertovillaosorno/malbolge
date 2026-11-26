@@ -442,7 +442,7 @@ def test_telemetry_persistence_rejects_joint_json_provider_substitution(
     monkeypatch.setattr(json, "dumps", lambda *_args, **_kwargs: empty_json)
     with pytest.raises(
         TicketAdmissionTelemetryPersistenceError,
-        match="serializer|not canonical",
+        match=r"serializer|not canonical",
     ):
         _ = decode_ticket_admission_telemetry_document(empty_payload)
 

@@ -837,7 +837,7 @@ def test_source_pin_rejects_late_host_realpath_replacement(
 
     with monkeypatch.context() as patched:
         patched.setattr(os.path, "realpath", forged_realpath)
-        with pytest.raises(SourcePinError, match="native|host.*resolver"):
+        with pytest.raises(SourcePinError, match=r"native|host.*resolver"):
             if operation == "require":
                 _ = require_source_pin(source, reference)
             else:
@@ -2241,7 +2241,7 @@ def test_source_pin_rejects_late_root_string_getter_redirection(
 
     with monkeypatch.context() as patched:
         patched.setattr(owner, "__getattribute__", redirect_string)
-        with pytest.raises(SourcePinError, match="path.*hook"):
+        with pytest.raises(SourcePinError, match=r"path.*hook"):
             if operation == "require":
                 _ = require_source_pin(source, foreign_pin)
             else:
@@ -2282,7 +2282,7 @@ def test_source_pin_rejects_late_path_cache_descriptor_redirection(
 
     with monkeypatch.context() as patched:
         patched.setattr(PurePath, "_str", property(redirect_cached_string))
-        with pytest.raises(SourcePinError, match="path.*hook"):
+        with pytest.raises(SourcePinError, match=r"path.*hook"):
             if operation == "require":
                 _ = require_source_pin(source, foreign_pin)
             else:
@@ -2317,7 +2317,7 @@ def test_source_pin_hook_guard_ignores_late_builtin_any(
     with monkeypatch.context() as patched:
         patched.setattr(builtins, "any", forged_any)
         patched.setattr(Path, "__getattribute__", redirect_string)
-        with pytest.raises(SourcePinError, match="path.*hook"):
+        with pytest.raises(SourcePinError, match=r"path.*hook"):
             _ = source_snapshot_evidence(source, ("README",))
     assert calls == 0, "mutable builtin bypassed root-string hook guard"
 
@@ -2367,7 +2367,7 @@ def test_source_pin_rejects_late_realpath_lstat_symlink_spoof(
     with monkeypatch.context() as patched:
         patched.setattr(os, "lstat", forged_lstat)
         patched.setattr(os, "readlink", forged_readlink)
-        with pytest.raises(SourcePinError, match="host.*(resolver|hook)"):
+        with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
             if operation == "require":
                 _ = require_source_pin(source, foreign_pin)
             else:
@@ -2411,7 +2411,7 @@ def test_source_pin_rejects_late_realpath_parent_readlink_redirect(
 
     with monkeypatch.context() as patched:
         patched.setattr(os, "readlink", forged_readlink)
-        with pytest.raises(SourcePinError, match="host.*(resolver|hook)"):
+        with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
             if operation == "require":
                 _ = require_source_pin(requested, foreign_pin)
             else:
@@ -2448,7 +2448,7 @@ def test_source_pin_rejects_late_realpath_cwd_redirect(
     with monkeypatch.context() as patched:
         patched.chdir(tmp_path)
         patched.setattr(os, "getcwd", forged_getcwd)
-        with pytest.raises(SourcePinError, match="host.*(resolver|hook)"):
+        with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
             if operation == "require":
                 _ = require_source_pin(Path("source"), foreign_pin)
             else:

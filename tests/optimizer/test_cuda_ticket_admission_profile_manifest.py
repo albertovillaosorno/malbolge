@@ -771,7 +771,7 @@ def test_retained_generator_rejects_forged_json_parser_route(
         return decoded
 
     monkeypatch.setattr(json, "loads", changed_parser)
-    with pytest.raises(generator.ProfileManifestError, match="parser.*source"):
+    with pytest.raises(generator.ProfileManifestError, match=r"parser.*source"):
         _ = profile_manifest_text()
 
 
@@ -807,7 +807,7 @@ def test_retained_generator_rejects_json_decoder_class_substitution(
             return decoded
 
     monkeypatch.setattr(json, "JSONDecoder", ForgedDecoder)
-    with pytest.raises(generator.ProfileManifestError, match="parser.*source"):
+    with pytest.raises(generator.ProfileManifestError, match=r"parser.*source"):
         _ = profile_manifest_text()
 
 
@@ -833,7 +833,7 @@ def test_retained_generator_rejects_foreign_nested_json_table(
         return decoded
 
     monkeypatch.setattr(json, "loads", foreign_parser)
-    with pytest.raises(generator.ProfileManifestError, match="parser.*source"):
+    with pytest.raises(generator.ProfileManifestError, match=r"parser.*source"):
         _ = profile_manifest_text()
 
 
@@ -885,7 +885,7 @@ def test_profile_loader_rejects_forged_public_json_decoder(
             return parsed
 
     monkeypatch.setattr(json, "JSONDecoder", ForgedDecoder)
-    with pytest.raises(TicketAdmissionError, match="parser.*source"):
+    with pytest.raises(TicketAdmissionError, match=r"parser.*source"):
         _ = load_cuda_ticket_admission_profiles(source)
     assert source.read_bytes() == original_payload
 
@@ -908,7 +908,7 @@ def test_profile_loader_rejects_forged_public_json_loads(
         return parsed
 
     monkeypatch.setattr(json, "loads", altered_decoder)
-    with pytest.raises(TicketAdmissionError, match="parser.*source"):
+    with pytest.raises(TicketAdmissionError, match=r"parser.*source"):
         _ = load_cuda_ticket_admission_profiles(source)
 
 
@@ -939,7 +939,7 @@ def test_profile_loader_rejects_foreign_nested_json_routes(
         return parsed
 
     monkeypatch.setattr(json, "loads", foreign_decoder)
-    with pytest.raises(TicketAdmissionError, match="parser.*source"):
+    with pytest.raises(TicketAdmissionError, match=r"parser.*source"):
         _ = load_cuda_ticket_admission_profiles(source)
 
 
@@ -952,7 +952,7 @@ def test_profile_loader_rejects_invalid_source_with_forged_decoder(
     _ = source.write_text("{not valid JSON", encoding="utf-8")
     genuine = json.loads(Path(MANIFEST).read_text(encoding="utf-8"))
     monkeypatch.setattr(json, "loads", lambda *_args, **_kwargs: genuine)
-    with pytest.raises(TicketAdmissionError, match="invalid.*JSON"):
+    with pytest.raises(TicketAdmissionError, match=r"invalid.*JSON"):
         _ = load_cuda_ticket_admission_profiles(source)
 
 

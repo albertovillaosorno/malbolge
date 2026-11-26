@@ -811,7 +811,7 @@ def test_trust_manifest_rejects_joint_json_decoder_writer_substitution(
     )
     with pytest.raises(
         TicketAdmissionTelemetryLineageTrustManifestError,
-        match="serializer|canonical",
+        match=r"serializer|canonical",
     ):
         _ = decode_ticket_admission_telemetry_lineage_trust_manifest(
             source_bytes

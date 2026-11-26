@@ -577,7 +577,7 @@ def test_search_configuration_rejects_foreign_toml_text_before_parser(
     foreign_text: object,
 ) -> None:
     """Direct TOML entry must not invoke foreign values or subclass hooks."""
-    with pytest.raises(SearchConfigurationError, match="text.*exact string"):
+    with pytest.raises(SearchConfigurationError, match=r"text.*exact string"):
         _ = parse_search_configuration(cast("str", foreign_text))
 
 
@@ -866,7 +866,7 @@ def test_search_config_rejects_divergent_toml_provider(
     substituted = tomllib.loads(_config(algorithm=OTHER_ALGORITHM))
     monkeypatch.setattr(tomllib, "loads", lambda text: substituted)
 
-    with pytest.raises(SearchConfigurationError, match="parser.*source"):
+    with pytest.raises(SearchConfigurationError, match=r"parser.*source"):
         _ = parse_search_configuration(_config())
 
 
@@ -889,11 +889,11 @@ def test_search_config_rejects_provider_that_invents_invalid_toml(
     substituted = tomllib.loads(_config())
     monkeypatch.setattr(tomllib, "loads", lambda text: substituted)
     invalid = "schema_version = ]\n"
-    with pytest.raises(SearchConfigurationError, match="invalid.*TOML"):
+    with pytest.raises(SearchConfigurationError, match=r"invalid.*TOML"):
         _ = parse_search_configuration(invalid)
     path = tmp_path / "search.toml"
     _ = path.write_text(invalid, encoding="utf-8")
-    with pytest.raises(SearchConfigurationError, match="invalid.*TOML"):
+    with pytest.raises(SearchConfigurationError, match=r"invalid.*TOML"):
         _ = load_search_configuration(path)
 
 

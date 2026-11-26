@@ -845,7 +845,7 @@ def test_bundle_rejects_joint_json_decoder_writer_substitution(
         bundle.json, "dumps", lambda *_args, **_kwargs: empty_json
     )
 
-    with pytest.raises(BundleError, match="serializer|canonical"):
+    with pytest.raises(BundleError, match=r"serializer|canonical"):
         _ = _decode_bundle(empty_payload)
 
 

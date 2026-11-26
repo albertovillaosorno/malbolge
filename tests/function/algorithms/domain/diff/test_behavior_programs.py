@@ -3011,7 +3011,7 @@ def test_behavior_context_validation_ignores_late_post_init_override(
     with monkeypatch.context() as patched:
         patched.setattr(ProbeRunContext, "__post_init__", forged_validator)
         with pytest.raises(
-            BehaviorProgramError, match="behavior context.*invalid"
+            BehaviorProgramError, match=r"behavior context.*invalid"
         ):
             _ = behavior_module._require_run_context(  # pyright: ignore[reportPrivateUsage]
                 forged, "source behavior context"

@@ -733,7 +733,7 @@ def test_versioned_v2_rejects_joint_json_provider_substitution(
     monkeypatch.setattr(json, "loads", injected_decoder)
     monkeypatch.setattr(json, "dumps", injected_encoder)
     with pytest.raises(
-        TicketAdmissionTelemetryMigrationError, match="serializer|canonical"
+        TicketAdmissionTelemetryMigrationError, match=r"serializer|canonical"
     ):
         _ = decode_ticket_admission_telemetry_document_versioned(empty)
 

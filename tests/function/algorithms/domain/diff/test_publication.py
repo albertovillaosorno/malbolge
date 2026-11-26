@@ -1242,7 +1242,7 @@ def test_publication_rejects_foreign_success_without_rename(
         _simulate_host(monkeypatch, os_name="nt", platform="win32")
         os_name, host_platform = "nt", "win32"
 
-    with pytest.raises(OSError, match="publication.*not completed"):
+    with pytest.raises(OSError, match=r"publication.*not completed"):
         publication.publish_directory_no_replace(
             staging, destination, os_name=os_name, platform=host_platform
         )
@@ -1279,7 +1279,7 @@ def test_linux_publication_rejects_success_for_different_directory(
 
     monkeypatch.setattr(publication, "_NATIVE_CDLL", fake_cdll)
     _fake_linux_host(monkeypatch)
-    with pytest.raises(OSError, match="publication.*not completed"):
+    with pytest.raises(OSError, match=r"publication.*not completed"):
         publication.publish_directory_no_replace(
             staging, destination, os_name="posix", platform="linux"
         )
@@ -1332,7 +1332,7 @@ def test_publication_rejects_late_path_attribute_redirection(
 
     with monkeypatch.context() as patched:
         patched.setattr(Path, "__getattribute__", forged_getattribute)
-        with pytest.raises(OSError, match="path.*hook") as rejected:
+        with pytest.raises(OSError, match=r"path.*hook") as rejected:
             publication.publish_directory_no_replace(staging, destination)
     assert rejected.value.errno == errno.EINVAL
     assert calls == 0
@@ -1370,7 +1370,7 @@ def test_publication_rejects_late_native_path_cache_descriptor_swap(
 
     with monkeypatch.context() as patched:
         patched.setattr(PurePath, "_str", property(forged_cached_path))
-        with pytest.raises(OSError, match="path.*hook") as rejected:
+        with pytest.raises(OSError, match=r"path.*hook") as rejected:
             publication.publish_directory_no_replace(staging, destination)
     assert rejected.value.errno == errno.EINVAL
     assert calls == 0
@@ -1509,7 +1509,7 @@ def test_publication_rejects_platform_specific_path_getter_overrides(
 
     with monkeypatch.context() as patched:
         patched.setattr(path_class, "__getattribute__", forged_getattribute)
-        with pytest.raises(OSError, match="path.*hook") as rejected:
+        with pytest.raises(OSError, match=r"path.*hook") as rejected:
             publication.publish_directory_no_replace(staging, destination)
     assert rejected.value.errno == errno.EINVAL
     assert calls == 0

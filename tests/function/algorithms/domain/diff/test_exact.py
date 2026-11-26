@@ -5207,7 +5207,7 @@ def test_exact_reader_wraps_native_failure_after_late_error_alias(
     with monkeypatch.context() as patched:
         patched.setattr(exact_module, "_read_bound_file", fail_read)
         patched.setattr(exact_module, "ExactTreeError", LookupError)
-        with pytest.raises(ExactTreeError, match="native .* failed") as caught:
+        with pytest.raises(ExactTreeError, match=r"native .* failed") as caught:
             _ = exact_module.read_exact_regular_file(
                 tmp_path / "source", "source"
             )

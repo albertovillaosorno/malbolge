@@ -2248,7 +2248,7 @@ def test_probe_rejects_temporary_parent_inside_source_before_copy(
     with monkeypatch.context() as patch:
         patch.setattr(tempfile, "tempdir", str(temporary_parent))
         patch.setattr(probe_exec_module, "_NATIVE_COPYTREE", reject_copy)
-        with pytest.raises(ProbeExecutionError, match="temporary.*source"):
+        with pytest.raises(ProbeExecutionError, match=r"temporary.*source"):
             _ = run_probe_program(
                 _program("source-tempdir", "print('unreachable')"), context
             )
@@ -2989,7 +2989,7 @@ def test_probe_inode_status_rejects_forged_foreign_receipts(
         )
         verify = lambda: repository_status(repository_path)
     with pytest.raises(
-        ProbeExecutionError, match="native.*inode|inode.*native"
+        ProbeExecutionError, match=r"native.*inode|inode.*native"
     ):
         _ = verify()
     _expect(consumed, "forged inode status was not tested")
@@ -4301,7 +4301,7 @@ def test_probe_context_rejects_late_path_cache_spoof(
             patch.setattr(Path, "__getattribute__", forged_getter)
         else:
             patch.setattr(PurePath, "_str", property(forged_cached))
-        with pytest.raises(ProbeProgramError, match="path hooks changed|NUL"):
+        with pytest.raises(ProbeProgramError, match=r"path hooks changed|NUL"):
             _ = ProbeRunContext(invalid, tmp_path, ())
     assert calls == 0, "consumer path-cache hook was consulted"
 

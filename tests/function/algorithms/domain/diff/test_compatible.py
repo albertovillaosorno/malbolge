@@ -1373,7 +1373,7 @@ def test_compatible_containment_rejects_late_host_realpath_forgery(
     with monkeypatch.context() as patch:
         patch.setattr(os.path, "realpath", forged_realpath)
         with pytest.raises(
-            CompatiblePlanError, match="resolution.*hooks changed"
+            CompatiblePlanError, match=r"resolution.*hooks changed"
         ):
             guard(request)
     assert calls == 0
@@ -1482,7 +1482,7 @@ def test_compatible_containment_rejects_late_host_resolver_dependencies(
     with monkeypatch.context() as patch:
         patch.setattr(os, hook, forbidden)
         with pytest.raises(
-            CompatiblePlanError, match="resolution.*hooks changed"
+            CompatiblePlanError, match=r"resolution.*hooks changed"
         ):
             resolve(candidate, "candidate")
     assert calls == 0
@@ -1628,7 +1628,7 @@ def test_compatible_containment_rejects_late_path_factories(
     with monkeypatch.context() as patch:
         patch.setattr(Path, hook, forbidden)
         with pytest.raises(
-            CompatiblePlanError, match="resolution.*hooks changed"
+            CompatiblePlanError, match=r"resolution.*hooks changed"
         ):
             resolve(candidate, "candidate")
     assert calls == 0
@@ -1654,7 +1654,7 @@ def test_compatible_containment_rejects_late_symlink_classifier(
     with monkeypatch.context() as patch:
         patch.setattr(compatible_module.stat, "S_ISLNK", forbidden)
         with pytest.raises(
-            CompatiblePlanError, match="resolution.*hooks changed"
+            CompatiblePlanError, match=r"resolution.*hooks changed"
         ):
             resolve(candidate, "candidate")
     assert calls == 0
@@ -1690,7 +1690,7 @@ def test_compatible_containment_checks_mutation_after_resolver(
             vars(compatible_module)["_resolve_request_root"],
         )
         with pytest.raises(
-            CompatiblePlanError, match="resolution.*hooks changed"
+            CompatiblePlanError, match=r"resolution.*hooks changed"
         ):
             resolve(candidate, "candidate")
     assert calls == 1
@@ -5345,7 +5345,7 @@ def test_compatible_snapshot_rejection_keeps_imported_error_identity(
         patched.setattr(compatible_module, "snapshot_tree", fail_snapshot)
         patched.setattr(compatible_module, "ExactTreeError", LookupError)
         with pytest.raises(
-            CompatiblePlanError, match="snapshot|tree changed"
+            CompatiblePlanError, match=r"snapshot|tree changed"
         ) as caught:
             if phase == "snapshot":
                 _ = snapshot_compatible(tmp_path, "candidate")

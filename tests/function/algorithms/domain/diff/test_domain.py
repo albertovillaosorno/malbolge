@@ -901,7 +901,7 @@ def test_domain_loader_rejects_late_os_fspath_module_swap(
 
     with monkeypatch.context() as patched:
         patched.setattr(os, "fspath", forged_fspath)
-        with pytest.raises(DomainContractError, match="module.*resolution"):
+        with pytest.raises(DomainContractError, match=r"module.*resolution"):
             _ = load_diff_domain(admitted)
 
 
@@ -929,7 +929,7 @@ def test_domain_loader_rejects_late_os_fspath_hardlink_swap(
 
     with monkeypatch.context() as patched:
         patched.setattr(os, "fspath", forged_fspath)
-        with pytest.raises(DomainContractError, match="module.*resolution"):
+        with pytest.raises(DomainContractError, match=r"module.*resolution"):
             _ = load_diff_domain(admitted)
 
 
@@ -952,7 +952,7 @@ def test_domain_loader_rejects_late_getcwd_hardlink_swap(
     with monkeypatch.context() as patched:
         patched.chdir(admitted_parent)
         patched.setattr(os, "getcwd", lambda: str(redirected_parent))
-        with pytest.raises(DomainContractError, match="module.*resolution"):
+        with pytest.raises(DomainContractError, match=r"module.*resolution"):
             _ = load_diff_domain(Path("domain.py"))
 
 
@@ -991,7 +991,7 @@ def test_domain_loader_rejects_late_readlink_hardlink_swap(
     with monkeypatch.context() as patched:
         patched.setattr(os, "lstat", forged_lstat)
         patched.setattr(os, "readlink", forged_readlink)
-        with pytest.raises(DomainContractError, match="module.*resolution"):
+        with pytest.raises(DomainContractError, match=r"module.*resolution"):
             _ = load_diff_domain(admitted)
 
 

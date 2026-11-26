@@ -1084,7 +1084,7 @@ def test_fingerprint_rejects_foreign_record_after_late_class_alias(
     foreign = cast("object", {})
     with monkeypatch.context() as patch:
         patch.setattr(fingerprints_module, alias, dict)
-        with pytest.raises(FingerprintPolicyError, match="exact|foreign"):
+        with pytest.raises(FingerprintPolicyError, match=r"exact|foreign"):
             if alias == "AnchorPolicy":
                 _ = stable_anchors(b"source", cast("AnchorPolicy", foreign))
             else:

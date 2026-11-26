@@ -375,7 +375,7 @@ def test_run_record_rejects_forged_toml_budget(
     monkeypatch.setattr(tomllib, "loads", changed_budget)
     result = replace(_result(), evaluation_budget=_EVALUATIONS + 1)
     with pytest.raises(
-        _RUN_RECORD_MODULE.RunRecordError, match="parser.*source"
+        _RUN_RECORD_MODULE.RunRecordError, match=r"parser.*source"
     ):
         _ = _RUN_RECORD_MODULE.render_run_manifest(
             _PLAN.read_text(encoding="utf-8"), _provenance(), result
@@ -397,7 +397,7 @@ def test_run_record_rejects_forged_toml_measurement_repetitions(
     monkeypatch.setattr(tomllib, "loads", changed_repetitions)
     series = replace(_series(), repetitions=(_result(),) * (_REPETITIONS + 1))
     with pytest.raises(
-        _RUN_RECORD_MODULE.RunRecordError, match="parser.*source"
+        _RUN_RECORD_MODULE.RunRecordError, match=r"parser.*source"
     ):
         _ = _RUN_RECORD_MODULE.render_measurement_run_manifest(
             _PLAN.read_text(encoding="utf-8"), _provenance(), series
@@ -413,7 +413,7 @@ def test_run_record_rejects_forged_invalid_toml_source(
     forged = cast("dict[str, object]", original_loads(valid))
     monkeypatch.setattr(tomllib, "loads", lambda _text: forged)
     with pytest.raises(
-        _RUN_RECORD_MODULE.RunRecordError, match="invalid.*TOML"
+        _RUN_RECORD_MODULE.RunRecordError, match=r"invalid.*TOML"
     ):
         _ = _RUN_RECORD_MODULE.render_run_manifest(
             valid + "\n[invalid\n", _provenance(), _result()
@@ -443,7 +443,7 @@ def test_run_record_rejects_foreign_toml_budget_table(
 
     monkeypatch.setattr(tomllib, "loads", foreign_budget)
     with pytest.raises(
-        _RUN_RECORD_MODULE.RunRecordError, match="parser.*source"
+        _RUN_RECORD_MODULE.RunRecordError, match=r"parser.*source"
     ):
         _ = _RUN_RECORD_MODULE.render_run_manifest(
             _PLAN.read_text(encoding="utf-8"), _provenance(), _result()

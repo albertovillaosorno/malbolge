@@ -1233,7 +1233,7 @@ def test_relocatable_output_rejects_late_host_realpath_redirection(
     with monkeypatch.context() as patched:
         patched.setattr(os.path, "realpath", forged_realpath)
         with pytest.raises(
-            RelocationError, match="resolution.*failed|hooks changed"
+            RelocationError, match=r"resolution.*failed|hooks changed"
         ):
             materialize_relocatable_plan(
                 candidate,
@@ -1279,7 +1279,7 @@ def test_relocatable_output_rejects_host_resolver_mutation_during_resolution(
             relocatable_module, "_NATIVE_RESOLVE", change_after_first_resolve
         )
         with pytest.raises(
-            RelocationError, match="resolution.*failed|hooks changed"
+            RelocationError, match=r"resolution.*failed|hooks changed"
         ):
             materialize_relocatable_plan(
                 candidate,
@@ -1313,7 +1313,7 @@ def test_relocatable_output_rejects_late_host_resolution_dependencies(
         else:
             patched.setattr(os, dependency, forbidden)
         with pytest.raises(
-            RelocationError, match="resolution.*failed|hooks changed"
+            RelocationError, match=r"resolution.*failed|hooks changed"
         ):
             materialize_relocatable_plan(
                 candidate,
@@ -1342,7 +1342,7 @@ def test_relocatable_output_rejects_late_path_factories(
     with monkeypatch.context() as patched:
         patched.setattr(Path, hook, forbidden)
         with pytest.raises(
-            RelocationError, match="resolution.*failed|hooks changed"
+            RelocationError, match=r"resolution.*failed|hooks changed"
         ):
             materialize_relocatable_plan(
                 candidate,

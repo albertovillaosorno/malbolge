@@ -392,7 +392,7 @@ def test_generator_path_rejects_foreign_internal_components(
         candidate._raw_paths = [
             cast("str", cast("object", _ForeignRawRecipeComponent()))
         ]
-    with pytest.raises(TypeError, match="native.*component"):
+    with pytest.raises(TypeError, match=r"native.*component"):
         generate_module._validate_path(candidate, "source_root")
 
 
@@ -3008,7 +3008,7 @@ def test_generator_domain_collision_ignores_late_path_equality(
         patched.setattr(Path, "__eq__", lambda _left, _right: not collision)
         if collision:
             with pytest.raises(
-                ValueError, match="output_algorithm.*domain_module"
+                ValueError, match=r"output_algorithm.*domain_module"
             ):
                 generate_module._validate_recipe_paths(recipe)
         else:
