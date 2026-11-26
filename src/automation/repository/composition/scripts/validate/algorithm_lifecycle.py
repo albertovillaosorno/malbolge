@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 import io
@@ -49,9 +50,6 @@ from typing import Never
 from typing import TYPE_CHECKING
 from typing import cast
 
-# The standard-library decoder selected at import is part of source admission.
-_NATIVE_TOML_LOADS = tomllib.loads
-
 from scripts.repository_root import repository_root
 from scripts.research_layout import research_algorithm_directories
 
@@ -59,9 +57,14 @@ if TYPE_CHECKING:
     from typing import BinaryIO
     from typing import TextIO
 
+# The standard-library decoder selected at import is part of source admission.
+_NATIVE_TOML_LOADS = tomllib.loads
 ROOT = repository_root(Path(__file__))
 SCHEMA_VERSION = 1
 PARENT_SEGMENT = ".."
+NUL = "\x00"
+BACKSLASH = "\\"
+LIFECYCLE_FILENAME = "lifecycle.toml"
 MAX_LIFECYCLE_BYTES = 1024 * 1024
 EXPERIMENTAL = "experimental"
 PROMOTION_CANDIDATE = "promotion-candidate"
@@ -128,6 +131,15 @@ def _fail(message: str) -> Never:
     raise AlgorithmLifecycleError(message)
 
 
+NATIVE_HOST_ERRORS = (
+    AlgorithmLifecycleError,
+    OSError,
+    ValueError,
+    TypeError,
+    RuntimeError,
+)
+
+
 def _host_error_detail(error: Exception) -> str:
     """Render only exact native host exception diagnostics.
 
@@ -135,13 +147,7 @@ def _host_error_detail(error: Exception) -> str:
         Built-in diagnostic text or a foreign exception's type name.
 
     """
-    if type(error) in (
-        AlgorithmLifecycleError,
-        OSError,
-        ValueError,
-        TypeError,
-        RuntimeError,
-    ):
+    if type(error) in NATIVE_HOST_ERRORS:
         return str(error)
     return type(error).__name__
 
@@ -194,11 +200,20 @@ def _optional_string(
 
 
 def _relative_path(value: str, context: str) -> str:
-    if "\x00" in value:
+    if NUL in value:
         _fail(f"{context} must not contain NUL")
     path = Path(value)
     if not path.parts:
         _fail(f"{context} must name a path below repository root")
+    _require_relative_path(path, value, context)
+    if BACKSLASH in value:
+        _fail(f"{context} must use forward slashes")
+    if ntpath.isreserved(value):
+        _fail(f"{context} contains a Windows-reserved path component")
+    return path.as_posix()
+
+
+def _require_relative_path(path: Path, value: str, context: str) -> None:
     windows_path = PureWindowsPath(value)
     native_relative = (
         not path.is_absolute() and PARENT_SEGMENT not in path.parts
@@ -210,11 +225,6 @@ def _relative_path(value: str, context: str) -> str:
     )
     if not native_relative or not windows_relative:
         _fail(f"{context} must be repository-relative: {value}")
-    if "\\" in value:
-        _fail(f"{context} must use forward slashes")
-    if ntpath.isreserved(value):
-        _fail(f"{context} contains a Windows-reserved path component")
-    return path.as_posix()
 
 
 def _evidence_path(table: dict[str, object], name: str, context: str) -> str:
@@ -266,6 +276,12 @@ def _parse_document(text: str) -> dict[str, object]:
     except (TypeError, RuntimeError) as error:
         message = "invalid TOML host parser failure"
         raise AlgorithmLifecycleError(message) from error
+    return _admit_lifecycle_document(parsed, decoder)
+
+
+def _admit_lifecycle_document(
+    parsed: object, decoder: object
+) -> dict[str, object]:
     document = _mapping(parsed, "lifecycle")
     version = document.get("schema_version")
     if type(version) is not int or version != SCHEMA_VERSION:
@@ -411,35 +427,37 @@ def _same_regular_file(first: object, second: object) -> bool:
 
 
 def _evidence_fallback(parts: tuple[str, ...]) -> None:
-    """Check link-free path components where dir_fd is unsupported.
-
-    Raises:
-        OSError: An evidence component redirects or is not a regular file.
-
-    """
+    """Check link-free path components where dir_fd is unsupported."""
     current = ROOT
     for index, part in enumerate(parts):
         current /= part
-        status = current.lstat()
-        if type(status) is not os.stat_result:
-            _fail("algorithm lifecycle evidence requires native stat receipt")
-        required = S_ISREG if index == len(parts) - 1 else S_ISDIR
-        symlink = current.is_symlink()
-        junction = current.is_junction()
-        if type(symlink) is not bool or type(junction) is not bool:
-            _fail(
-                "algorithm lifecycle evidence requires native redirect receipt"
-            )
-        if symlink or junction:
-            message = f"linked evidence component: {current}"
-            raise OSError(message)
-        if not required(status.st_mode):
-            message = f"nonregular evidence component: {current}"
-            raise OSError(message)
+        _require_evidence_component(current, leaf=index == len(parts) - 1)
+
+
+def _require_evidence_component(current: Path, *, leaf: bool) -> None:
+    status = current.lstat()
+    if type(status) is not os.stat_result:
+        _fail("algorithm lifecycle evidence requires native stat receipt")
+    required = S_ISREG if leaf else S_ISDIR
+    symlink = current.is_symlink()
+    junction = current.is_junction()
+    if type(symlink) is not bool or type(junction) is not bool:
+        _fail("algorithm lifecycle evidence requires native redirect receipt")
+    if symlink or junction:
+        message = f"linked evidence component: {current}"
+        raise OSError(message)
+    if not required(status.st_mode):
+        message = f"nonregular evidence component: {current}"
+        raise OSError(message)
 
 
 def _native_descriptor(value: object, context: str) -> int:
-    """Reject unbound and caller-owned descriptor receipts before ownership."""
+    """Reject unbound and caller-owned descriptor receipts before ownership.
+
+    Returns:
+        Validated native descriptor.
+
+    """
     if type(value) is not int or value < 0:
         _fail(f"algorithm lifecycle {context} requires native descriptor")
     return value
@@ -501,7 +519,12 @@ def _evidence_descriptor_walk(parts: tuple[str, ...]) -> None:
 
 
 def _require_existing(relative: str, context: str) -> None:
-    """Admit only repository-owned regular evidence, without link traversal."""
+    """Admit only repository-owned regular evidence, without link traversal.
+
+    Raises:
+        AlgorithmLifecycleError: Evidence admission failed.
+
+    """
     relative = _relative_path(relative, f"{context} evidence")
     parts = Path(relative).parts
     if not parts:
@@ -588,40 +611,40 @@ def _read_lifecycle_file(path: Path) -> bytes:
         | getattr(os, "O_NONBLOCK", 0)
     )
     descriptor = _native_descriptor(os.open(path, flags), "manifest")
+    stream = _open_lifecycle_stream(descriptor)
+    with stream:
+        return _read_lifecycle_bytes(stream, admitted, path)
+
+
+def _open_lifecycle_stream(descriptor: int) -> io.BufferedReader:
     try:
         stream = os.fdopen(descriptor, "rb")
     except BaseException:
         # Stream ownership starts only if wrapping the descriptor succeeds.
-        try:
+        with suppress(OSError):
             os.close(descriptor)
-        except OSError:
-            pass
         raise
-    # A returned stream may lie about its fileno and supply unrelated bytes.
-    # Require the actual native buffered/file wrappers bound to our owned fd.
+    # Reject foreign wrappers without touching caller-owned raw objects.
     if type(stream) is not io.BufferedReader:
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        _fail("algorithm lifecycle manifest requires native stream receipt")
+        _reject_lifecycle_stream(descriptor)
+    if not _stream_owns_descriptor(stream, descriptor):
+        _reject_lifecycle_stream(descriptor)
+    return stream
+
+
+def _reject_lifecycle_stream(descriptor: int) -> Never:
+    with suppress(OSError):
+        os.close(descriptor)
+    _fail("algorithm lifecycle manifest requires native stream receipt")
+
+
+def _stream_owns_descriptor(stream: io.BufferedReader, descriptor: int) -> bool:
     raw = stream.raw
-    if (
-        type(raw) is not io.FileIO
-        or type(raw.name) is not int
-        or raw.name != descriptor
-        or raw.fileno() != descriptor
-        or stream.fileno() != descriptor
-    ):
-        # Even a native buffered wrapper can contain an unowned raw stream;
-        # close only our descriptor, never the returned wrapper's raw object.
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        _fail("algorithm lifecycle manifest requires native stream receipt")
-    with stream:
-        return _read_lifecycle_bytes(stream, admitted, path)
+    if type(raw) is not io.FileIO:
+        return False
+    if type(raw.name) is not int or raw.name != descriptor:
+        return False
+    return raw.fileno() == descriptor and stream.fileno() == descriptor
 
 
 def _read_utf8(path: Path) -> str:
@@ -629,6 +652,9 @@ def _read_utf8(path: Path) -> str:
 
     Returns:
         Decoded lifecycle text.
+
+    Raises:
+        AlgorithmLifecycleError: Manifest read or decoding failed.
 
     """
     try:
@@ -662,17 +688,7 @@ def validate_repository_lifecycle(path: Path) -> AlgorithmLifecycle:
         Parsed lifecycle after repository identity/evidence checks.
 
     """
-    if path.name != "lifecycle.toml":
-        _fail(f"lifecycle manifest must use canonical lifecycle.toml: {path}")
-    directory_ids = {
-        directory: identifier
-        for identifier, directory in research_algorithm_directories(ROOT)
-    }
-    algorithm_id = directory_ids.get(path.parent)
-    if algorithm_id is None:
-        _fail(
-            f"lifecycle manifest must belong to a registered research algorithm: {path}"
-        )
+    algorithm_id = _registered_lifecycle_id(path)
     record = parse_lifecycle(_read_utf8(path))
     if record.identifier != algorithm_id:
         message = (
@@ -690,6 +706,22 @@ def validate_repository_lifecycle(path: Path) -> AlgorithmLifecycle:
         _fail("lifecycle research record does not match mirror identity")
     _validate_evidence_paths(record)
     return record
+
+
+def _registered_lifecycle_id(path: Path) -> str:
+    if path.name != LIFECYCLE_FILENAME:
+        _fail(f"lifecycle manifest must use canonical lifecycle.toml: {path}")
+    directory_ids = {
+        directory: identifier
+        for identifier, directory in research_algorithm_directories(ROOT)
+    }
+    algorithm_id = directory_ids.get(path.parent)
+    if algorithm_id is None:
+        message = (
+            "lifecycle manifest must belong to a registered research algorithm"
+        )
+        _fail(f"{message}: {path}")
+    return algorithm_id
 
 
 def validate_repository() -> tuple[AlgorithmLifecycle, ...]:
@@ -732,6 +764,14 @@ def _write_cli_record(stream: TextIO, message: str) -> bool:
         return False
 
 
+def _lifecycle_summary(records: tuple[AlgorithmLifecycle, ...]) -> str:
+    states: dict[str, int] = {}
+    for record in records:
+        states[record.state] = states.get(record.state, 0) + 1
+    summary = ", ".join(f"{key}={states[key]}" for key in sorted(states))
+    return f"algorithm lifecycle valid: {len(records)} ({summary})\n"
+
+
 def main() -> int:
     """Validate repository algorithm lifecycle records and return status.
 
@@ -741,11 +781,7 @@ def main() -> int:
     """
     try:
         records = validate_repository()
-        states: dict[str, int] = {}
-        for record in records:
-            states[record.state] = states.get(record.state, 0) + 1
-        summary = ", ".join(f"{key}={states[key]}" for key in sorted(states))
-        message = f"algorithm lifecycle valid: {len(records)} ({summary})\n"
+        message = _lifecycle_summary(records)
         if not _write_cli_record(sys.stdout, message):
             _fail("algorithm lifecycle CLI output write or flush failed")
     except (AlgorithmLifecycleError, OSError) as error:
