@@ -152,7 +152,7 @@ def test_linux_build_rejects_redirected_or_nonphysical_output_roots(
         ),
     )
     monkeypatch.setattr(tidy_build_linux, "_checked_run", prohibit_command)
-    with pytest.raises(tidy_build_linux.LinuxBuildError, match="build|output"):
+    with pytest.raises(tidy_build_linux.LinuxBuildError, match=r"build|output"):
         tidy_build_linux.build(identity)
     assert not called
     assert sentinel.read_bytes() == b"external unchanged"

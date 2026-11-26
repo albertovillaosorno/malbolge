@@ -759,7 +759,7 @@ def test_retained_writers_reject_invalid_payload_before_host_write(
         monkeypatch.setattr(type(path), "write_text", writing)
         writer = reference_study._write_retained_text
     with pytest.raises(
-        reference_study.ReferenceStudyError, match="bounded|UTF-8"
+        reference_study.ReferenceStudyError, match=r"bounded|UTF-8"
     ):
         writer(path, cast("Any", payload))
     assert attempted == []
@@ -3111,7 +3111,7 @@ def test_host_c_bundle_fingerprint_rejects_substituted_json_receipt(
         reference_study.json, "loads", lambda *_a, **_kw: receipt
     )
     with pytest.raises(
-        reference_study.ReferenceStudyError, match="manifest|fingerprint"
+        reference_study.ReferenceStudyError, match=r"manifest|fingerprint"
     ):
         reference_study._generate_bundle(tmp_path, FAMILY, 4, seed=7)
     assert not (tmp_path / "bundles").exists()
@@ -3274,7 +3274,7 @@ def test_host_c_plan_cannot_expand_source_repetition_caps(
     monkeypatch.setattr(reference_study, limit_name, forged_limit)
     plan = reference_study.StudyPlan(FAMILY, difficulties, 7, trials)
     with pytest.raises(
-        reference_study.ReferenceStudyError, match="difficulty|trial count"
+        reference_study.ReferenceStudyError, match=r"difficulty|trial count"
     ):
         reference_study._validate_plan_shape(plan)
 
@@ -3677,7 +3677,7 @@ def test_host_c_cap_cannot_widen_under_replaced_min(
         raising=False,
     )
     with pytest.raises(
-        reference_study.ReferenceStudyError, match="difficulty|trial count"
+        reference_study.ReferenceStudyError, match=r"difficulty|trial count"
     ):
         reference_study._validate_plan_shape(plan)
 

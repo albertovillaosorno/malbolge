@@ -667,7 +667,7 @@ def test_lifecycle_noncanonical_leaf_rejected_before_read(
 
     monkeypatch.setattr(validator, "_read_utf8", unexpected_read)
     with pytest.raises(
-        validator.AlgorithmLifecycleError, match="canonical lifecycle.toml"
+        validator.AlgorithmLifecycleError, match=r"canonical lifecycle.toml"
     ):
         _ = validator.validate_repository_lifecycle(foreign)
 
@@ -709,7 +709,7 @@ def test_lifecycle_parser_rejects_native_forged_toml_provider(
     with monkeypatch.context() as context:
         context.setattr(validator.tomllib, "loads", lambda _text: native)
         with pytest.raises(
-            validator.AlgorithmLifecycleError, match="TOML.*provider"
+            validator.AlgorithmLifecycleError, match=r"TOML.*provider"
         ):
             validator.parse_lifecycle(source)
     assert validator.parse_lifecycle(

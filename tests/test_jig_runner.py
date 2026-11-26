@@ -120,7 +120,7 @@ def test_external_tool_bin_rejects_ambiguous_paths(
 ) -> None:
     """The opt-in is exactly one absolute directory, never PATH injection."""
     _ = _pinned_launchers(tmp_path)
-    with pytest.raises(jig_runner.JigRunnerError, match="external.*directory"):
+    with pytest.raises(jig_runner.JigRunnerError, match=r"external.*directory"):
         _ = jig_runner.jig_environment(
             tmp_path,
             {"MALBOLGE_JIG_EXTERNAL_TOOL_BIN": invalid},
@@ -164,7 +164,7 @@ def test_external_tool_bin_requires_native_present_value(
             "str", cast("object", values[forgery])
         )
     }
-    with pytest.raises(jig_runner.JigRunnerError, match="external.*directory"):
+    with pytest.raises(jig_runner.JigRunnerError, match=r"external.*directory"):
         _ = jig_runner.jig_environment(tmp_path, inherited)
 
 
@@ -191,7 +191,7 @@ def test_external_tool_bin_rejects_repository_and_linked_locations(
         with pytest.raises(jig_runner.JigRunnerError, match=expected_error):
             _ = jig_runner.jig_environment(tmp_path, {variable: str(invalid)})
     tool.chmod(0o600)
-    with pytest.raises(jig_runner.JigRunnerError, match="external.*directory"):
+    with pytest.raises(jig_runner.JigRunnerError, match=r"external.*directory"):
         _ = jig_runner.jig_environment(tmp_path, {variable: str(external)})
 
 
@@ -955,7 +955,7 @@ def test_external_runner_rejects_non_native_directory_receipts(
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "is_dir", forged_is_dir)
         with pytest.raises(
-            jig_runner.JigRunnerError, match="external.*directory"
+            jig_runner.JigRunnerError, match=r"external.*directory"
         ):
             _ = jig_runner.jig_environment(
                 tmp_path,
@@ -989,7 +989,7 @@ def test_external_runner_rejects_foreign_resolved_directory(
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "resolve", forged_resolve)
         with pytest.raises(
-            jig_runner.JigRunnerError, match="external.*directory"
+            jig_runner.JigRunnerError, match=r"external.*directory"
         ):
             _ = jig_runner.jig_environment(
                 tmp_path,

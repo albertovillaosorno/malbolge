@@ -1090,7 +1090,7 @@ def test_selector_exit_cannot_suppress_or_fake_capture_completion(
         target_process.selectors, "DefaultSelector", ForgedSelector
     )
     with pytest.raises(
-        target_process.TargetProcessError, match="stdout|selector"
+        target_process.TargetProcessError, match=r"stdout|selector"
     ):
         target_process.invoke(
             _child("import os; os.write(1,b'overflow')"),
@@ -1153,7 +1153,7 @@ def test_selector_cleanup_failure_keeps_primary_capture_verdict(
     )
     with pytest.raises(
         target_process.TargetProcessError,
-        match="stdout exceeded|selector cleanup failed",
+        match=r"stdout exceeded|selector cleanup failed",
     ) as caught:
         target_process.invoke(
             _child("import os; os.write(1,b'overflow')"),
@@ -4167,7 +4167,7 @@ def test_resource_tool_preflight_rejects_foreign_host_receipts(
     monkeypatch.setattr(type(tool), "lstat", injected_lstat)
     monkeypatch.setattr(target_process.os, "access", injected_access)
     with pytest.raises(
-        target_process.TargetProcessError, match="inspection|physical"
+        target_process.TargetProcessError, match=r"inspection|physical"
     ):
         target_process._system_tool(target_process.RSS_TOOL)
 

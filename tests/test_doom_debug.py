@@ -164,7 +164,7 @@ def test_doom_debug_rejects_forged_named_temporary_file(
 
     monkeypatch.setattr(tempfile, "NamedTemporaryFile", fake_temporary_file)
     monkeypatch.setattr(sp, "run", unexpected_process)
-    with pytest.raises(doom.DoomDebugError, match="sanitizer log.*stage"):
+    with pytest.raises(doom.DoomDebugError, match=r"sanitizer log.*stage"):
         _ = RUN_DIRECT(config)
     assert foreign.read_bytes() == OUTSIDE_BYTES
 
@@ -471,7 +471,7 @@ def test_doom_console_requires_complete_native_delivery(
     if failure == "missing-flush":
         monkeypatch.delattr(Sink, "flush")
     monkeypatch.setattr(sys, "stdout", sink)
-    with pytest.raises(doom.DoomDebugError, match="console.*write or flush"):
+    with pytest.raises(doom.DoomDebugError, match=r"console.*write or flush"):
         doom._write_standard_output("standalone Clang validation: PASS\n")  # pyright: ignore[reportPrivateUsage]
     assert sink.messages == ["standalone Clang validation: PASS\n"]
 
@@ -573,7 +573,7 @@ def test_doom_build_probe_requires_exact_native_process_receipt(
         )
 
     monkeypatch.setattr(sp, "run", forged_run)
-    with pytest.raises(doom.DoomDebugError, match="invalid.*process receipt"):
+    with pytest.raises(doom.DoomDebugError, match=r"invalid.*process receipt"):
         doom._run_checked(expected)  # pyright: ignore[reportPrivateUsage]
 
 

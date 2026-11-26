@@ -222,7 +222,7 @@ def test_repository_manifest_rejects_noncanonical_filename_identity(
     )
     _ = foreign.write_text(body)
     with pytest.raises(
-        validator.ExperimentManifestError, match="canonical experiment.toml"
+        validator.ExperimentManifestError, match=r"canonical experiment.toml"
     ):
         _ = validator.validate_repository_manifest(foreign)
 
@@ -1282,7 +1282,7 @@ def test_core_manifest_refuses_substituted_toml_provider_receipts(
     with monkeypatch.context() as context:
         context.setattr(validator.tomllib, "loads", lambda _text: native)
         with pytest.raises(
-            validator.ExperimentManifestError, match="TOML.*provider"
+            validator.ExperimentManifestError, match=r"TOML.*provider"
         ):
             validator.parse_manifest(source)
     assert validator.parse_manifest(_run_manifest()).run is not None

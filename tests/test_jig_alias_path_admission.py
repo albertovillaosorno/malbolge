@@ -63,7 +63,7 @@ def test_jig_source_rejects_masked_linked_parent(
 
     monkeypatch.setattr(Path, "is_symlink", masked_symlink)
     with pytest.raises(
-        python_validation.ProvisionError, match="redirect|native"
+        python_validation.ProvisionError, match=r"redirect|native"
     ):
         _ = python_validation._read_jig_binary_source(  # pyright: ignore[reportPrivateUsage]
             alias / "tool.bin"
@@ -314,7 +314,7 @@ def test_jig_alias_rejects_bytes_changed_during_atomic_replace(
 
     monkeypatch.setattr(Path, "replace", corrupt_after_replace)
     with pytest.raises(
-        python_validation.ProvisionError, match="Jig alias.*bytes"
+        python_validation.ProvisionError, match=r"Jig alias.*bytes"
     ):
         python_validation._publish_jig_tool_alias(  # pyright: ignore[reportPrivateUsage]
             target, BINARY, windows=True
@@ -386,7 +386,7 @@ def test_jig_alias_rejects_nonnative_temporary_handle_without_closing_it(
     monkeypatch.setattr(os, "close", watch_close)
     with pytest.raises(
         python_validation.ProvisionError,
-        match="Jig alias temporary.*descriptor",
+        match=r"Jig alias temporary.*descriptor",
     ):
         python_validation._publish_jig_tool_alias(  # pyright: ignore[reportPrivateUsage]
             target, BINARY, windows=True

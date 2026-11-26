@@ -298,7 +298,7 @@ def test_direct_evidence_bundle_preflight_rejects_extreme_version(
     for row in document["observations"]:
         row["case"]["version"] = 1 << 50000
     admitted = analyze.admit_document(document)
-    with pytest.raises(evidence.EvidenceError, match="challenge.*version"):
+    with pytest.raises(evidence.EvidenceError, match=r"challenge.*version"):
         evidence.validate_links(
             admitted,
             tmp_path,
@@ -417,7 +417,7 @@ def test_replay_rejects_forged_native_generator_result(
     )
     monkeypatch.setattr(generate, "generate", lambda _identity: forged)
     with pytest.raises(
-        challenge_bundles.ChallengeBundleError, match="canonical.*provider"
+        challenge_bundles.ChallengeBundleError, match=r"canonical.*provider"
     ):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
@@ -442,7 +442,7 @@ def test_replay_rejects_rebound_native_result_type(
 
     monkeypatch.setattr(generate, "GeneratedChallenge", ForgedResult)
     with pytest.raises(
-        challenge_bundles.ChallengeBundleError, match="canonical.*payload"
+        challenge_bundles.ChallengeBundleError, match=r"canonical.*payload"
     ):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
@@ -592,7 +592,7 @@ def test_direct_bundle_types_unexpected_source_hash_fault(
 
     monkeypatch.setattr(challenge_bundles, "sha256", forged_hash)
     with pytest.raises(
-        challenge_bundles.ChallengeBundleError, match="source.*SHA-256"
+        challenge_bundles.ChallengeBundleError, match=r"source.*SHA-256"
     ) as caught:
         challenge_bundles.verify_bundle(case, PROFILE, files)
     assert caught.value.__cause__ is fault
@@ -624,7 +624,7 @@ def test_direct_bundle_replay_types_generator_host_faults(
     monkeypatch.setattr(generate, "generate", fail_generation)
     with pytest.raises(
         challenge_bundles.ChallengeBundleError,
-        match="challenge.*regeneration",
+        match=r"challenge.*regeneration",
     ) as caught:
         challenge_bundles.verify_bundle(case, PROFILE, files)
     assert caught.value.__cause__ is fault
@@ -713,7 +713,7 @@ def test_direct_bundle_rejects_foreign_generated_payload_bytes(
     )
     monkeypatch.setattr(generate, "generate", lambda _identity: forged)
     with pytest.raises(
-        challenge_bundles.ChallengeBundleError, match="canonical.*payload"
+        challenge_bundles.ChallengeBundleError, match=r"canonical.*payload"
     ):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
@@ -727,7 +727,7 @@ def test_direct_bundle_rejects_malformed_generator_result(
     case, files = _direct_bundle()
     monkeypatch.setattr(generate, "generate", lambda _identity: result)
     with pytest.raises(
-        challenge_bundles.ChallengeBundleError, match="canonical.*payload"
+        challenge_bundles.ChallengeBundleError, match=r"canonical.*payload"
     ):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
@@ -746,7 +746,7 @@ def test_direct_bundle_types_incomplete_canonical_generator_payload(
             object.__setattr__(partial, field, getattr(original, field))
     monkeypatch.setattr(generate, "generate", lambda _identity: partial)
     with pytest.raises(
-        challenge_bundles.ChallengeBundleError, match="canonical.*payload"
+        challenge_bundles.ChallengeBundleError, match=r"canonical.*payload"
     ) as caught:
         challenge_bundles.verify_bundle(case, PROFILE, files)
     assert type(caught.value.__cause__) is AttributeError
@@ -1369,7 +1369,7 @@ def test_bundle_replay_rejects_input_mutation_during_hashing(
 
     monkeypatch.setattr(challenge_bundles, "sha256", mutate_on_hash)
     with pytest.raises(
-        challenge_bundles.ChallengeBundleError, match="input.*changed"
+        challenge_bundles.ChallengeBundleError, match=r"input.*changed"
     ):
         challenge_bundles.verify_bundle(case, PROFILE, files)
 

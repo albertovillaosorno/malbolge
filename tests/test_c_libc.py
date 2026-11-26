@@ -475,21 +475,21 @@ def test_libc_json_parser_rejects_foreign_key_without_equality_hook(
 def test_guest_libc_json_parser_rejects_unbounded_direct_text() -> None:
     """Direct parser calls cannot bypass the file authority's byte budget."""
     oversized = '{"a":"' + "x" * c_libc.MAX_DOCUMENT_BYTES + '"}'
-    with pytest.raises(c_libc.CLibcValidationError, match="JSON.*byte limit"):
+    with pytest.raises(c_libc.CLibcValidationError, match=r"JSON.*byte limit"):
         _ = c_libc.loads_document(oversized)
 
 
 def test_guest_libc_json_parser_rejects_non_utf8_text() -> None:
     """Direct parser text must be strict UTF-8 representable source input."""
     text = '{"a":"' + chr(0xD800) + '"}'
-    with pytest.raises(c_libc.CLibcValidationError, match="JSON.*UTF-8"):
+    with pytest.raises(c_libc.CLibcValidationError, match=r"JSON.*UTF-8"):
         _ = c_libc.loads_document(text)
 
 
 @pytest.mark.parametrize("value", [None, b"{}", ["{}"], 1])
 def test_guest_libc_json_parser_rejects_nontext_input(value: object) -> None:
     """Direct parser calls must fail through the same typed authority boundary."""
-    with pytest.raises(c_libc.CLibcValidationError, match="JSON.*text"):
+    with pytest.raises(c_libc.CLibcValidationError, match=r"JSON.*text"):
         _ = c_libc.loads_document(cast("str", value))
 
 
@@ -897,21 +897,21 @@ def test_atan2_kernel_input_normalizes_without_floating_division(
 )
 def test_libc_clang_ast_rejects_duplicate_json_evidence_keys(text: str) -> None:
     """Later duplicate fields cannot silently replace earlier AST evidence."""
-    with pytest.raises(c_libc_source.LibcSourceError, match="duplicate.*AST"):
+    with pytest.raises(c_libc_source.LibcSourceError, match=r"duplicate.*AST"):
         _ = c_libc_source._parse_ast(text, ACCEPTED)
 
 
 @pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity"])
 def test_libc_clang_ast_rejects_nonstandard_json_numbers(number: str) -> None:
     """Clang AST evidence must be strict JSON, not Python extensions."""
-    with pytest.raises(c_libc_source.LibcSourceError, match="nonfinite.*AST"):
+    with pytest.raises(c_libc_source.LibcSourceError, match=r"nonfinite.*AST"):
         _ = c_libc_source._parse_ast('{"number":' + number + "}", ACCEPTED)
 
 
 @pytest.mark.parametrize("value", [None, b"{}", [], 10])
 def test_libc_clang_ast_rejects_nontext_direct_input(value: object) -> None:
     """Only exact decoded host text may reach the AST JSON parser."""
-    with pytest.raises(c_libc_source.LibcSourceError, match="AST JSON.*text"):
+    with pytest.raises(c_libc_source.LibcSourceError, match=r"AST JSON.*text"):
         _ = c_libc_source._parse_ast(cast("str", value), ACCEPTED)
 
 

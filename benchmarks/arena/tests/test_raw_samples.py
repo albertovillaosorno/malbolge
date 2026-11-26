@@ -1652,7 +1652,7 @@ def test_trial_run_rejects_foreign_toml_mapping_keys_before_comparison(
         document = {"arena_trial": extension}
 
     monkeypatch.setattr(trial_runs.tomllib, "loads", lambda _: document)
-    with pytest.raises(trial_runs.TrialRunError, match="native.*keys"):
+    with pytest.raises(trial_runs.TrialRunError, match=r"native.*keys"):
         trial_runs.parse_trial_run("[arena_trial]\ntrial = 0\n")
 
 

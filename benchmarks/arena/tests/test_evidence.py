@@ -3795,7 +3795,7 @@ def test_snapshot_recheck_rejects_forged_hash_of_changed_evidence(
             ).hexdigest()
 
     monkeypatch.setattr(evidence, "sha256", ForgedHash)
-    with pytest.raises(evidence.EvidenceError, match="SHA-256|changed"):
+    with pytest.raises(evidence.EvidenceError, match=r"SHA-256|changed"):
         evidence.recheck_evidence_snapshot(snapshot)
 
 

@@ -3151,7 +3151,7 @@ def test_progress_read_rejects_foreign_descriptor_stat_receipts(
 
     with monkeypatch.context() as context:
         context.setattr(os, "fstat", forged_fstat)
-        with pytest.raises(ERROR, match="native os.stat_result"):
+        with pytest.raises(ERROR, match=r"native os.stat_result"):
             if source == "pointer":
                 _ = progress.read(destination)
             else:
@@ -3201,7 +3201,7 @@ def test_progress_read_rejects_foreign_path_stat_receipts(
 
     with monkeypatch.context() as context:
         context.setattr(Path, "stat", forged_stat)
-        with pytest.raises(ERROR, match="native os.stat_result"):
+        with pytest.raises(ERROR, match=r"native os.stat_result"):
             if source == "pointer":
                 _ = progress.read(destination)
             else:
@@ -5382,7 +5382,7 @@ def test_writer_lock_rejects_foreign_inode_receipts(
         else:
             context.setattr(Path, "stat", forged_path_stat)
         with (
-            pytest.raises(ERROR, match="native os.stat_result"),
+            pytest.raises(ERROR, match=r"native os.stat_result"),
             writer_lock(destination),
         ):
             pytest.fail("foreign lock metadata was accepted")
@@ -7012,7 +7012,7 @@ def test_durability_rejects_foreign_directory_metadata(
             context.setattr(Path, "stat", foreign_stat)
         with pytest.raises(
             progress.ProgressSidecarDurabilityError,
-            match="native os.stat_result",
+            match=r"native os.stat_result",
         ) as captured:
             if publication == "pointer":
                 _ = progress.write_atomic(sidecar)
@@ -8326,7 +8326,7 @@ def test_immutable_new_publication_rejects_foreign_postlink_receipt(
         context.setattr(Path, "stat", foreign_stat)
         with pytest.raises(
             progress.ProgressSidecarCommittedError,
-            match="native os.stat_result",
+            match=r"native os.stat_result",
         ) as captured:
             _ = writer(destination, payload, platform=os.name)
     assert forged
@@ -8366,7 +8366,7 @@ def test_immutable_collision_rejects_foreign_path_receipts(
 
     with monkeypatch.context() as context:
         context.setattr(Path, "stat", foreign_stat)
-        with pytest.raises(ERROR, match="native os.stat_result"):
+        with pytest.raises(ERROR, match=r"native os.stat_result"):
             _ = writer(destination, payload, platform=os.name)
     assert receipts == receipt_number
     assert destination.read_bytes() == payload
@@ -8584,7 +8584,7 @@ def test_retained_alias_recovery_rejects_foreign_path_receipts(
 
     with monkeypatch.context() as context:
         context.setattr(Path, "stat", foreign_stat)
-        with pytest.raises(ERROR, match="native os.stat_result"):
+        with pytest.raises(ERROR, match=r"native os.stat_result"):
             _ = writer(destination, payload, platform=os.name)
     assert forged
     assert destination.read_bytes() == alias.read_bytes() == payload
@@ -8802,7 +8802,7 @@ def test_retained_alias_scan_rejects_suppressed_context_failure(
     with monkeypatch.context() as context:
         context.setattr(os, "scandir", fake_scandir)
         with pytest.raises(
-            ERROR, match="inventory iterator|staging alias directory scan"
+            ERROR, match=r"inventory iterator|staging alias directory scan"
         ):
             _ = finder(destination, (2, 1))
     assert scan_failed
@@ -10673,7 +10673,7 @@ def test_writer_rejects_foreign_staging_descriptor_receipts(
     with monkeypatch.context() as context:
         context.setattr(tempfile, "mkstemp", track_mkstemp)
         context.setattr(os, "fstat", foreign_fstat)
-        with pytest.raises(ERROR, match="native os.stat_result"):
+        with pytest.raises(ERROR, match=r"native os.stat_result"):
             _ = _publish_for_temporary_admission_test(
                 kind, sidecar, destination
             )
@@ -10730,7 +10730,7 @@ def test_writer_rejects_foreign_staging_path_receipts(
     with monkeypatch.context() as context:
         context.setattr(tempfile, "mkstemp", track_mkstemp)
         context.setattr(Path, "stat", foreign_stat)
-        with pytest.raises(ERROR, match="native os.stat_result"):
+        with pytest.raises(ERROR, match=r"native os.stat_result"):
             _ = _publish_for_temporary_admission_test(
                 kind, sidecar, destination
             )
@@ -14753,7 +14753,7 @@ def test_writer_lock_rejects_noncanonical_acquisition_receipt(
 
     with monkeypatch.context() as context:
         context.setattr(progress, "import_module", fake_import)
-        with pytest.raises(ERROR, match="writer lock.*acquisition receipt"):
+        with pytest.raises(ERROR, match=r"writer lock.*acquisition receipt"):
             _ = progress.write_atomic(candidate)
     assert not Path(candidate.progress_path).exists()
 
@@ -14832,7 +14832,7 @@ def test_writer_lock_rejects_noncanonical_stream_close_receipt_after_commit(
         context.setattr(progress, "_open_writer_lock_stream", forged_open)
         with pytest.raises(
             progress.ProgressSidecarCommittedError,
-            match="writer lock cleanup failed: .*close receipt",
+            match=r"writer lock cleanup failed: .*close receipt",
         ) as caught:
             _ = progress.write_atomic(candidate)
     assert closed == [receipt]
@@ -14986,7 +14986,7 @@ def test_noncanonical_payload_sync_receipt_rejects_publication(
 
     with monkeypatch.context() as context:
         context.setattr(os, "fsync", forge_regular_sync)
-        with pytest.raises(ERROR, match="file sync.*completion receipt"):
+        with pytest.raises(ERROR, match=r"file sync.*completion receipt"):
             if member == "pointer":
                 _ = progress.write_atomic(candidate)
             else:
@@ -15092,12 +15092,12 @@ def test_windows_writer_lock_rejects_noncanonical_seek_receipt(
         context.setattr(progress, "WINDOWS_PLATFORM", os.name)
         context.setattr(progress, "import_module", fake_import)
         if phase == "acquire":
-            with pytest.raises(ERROR, match="writer lock.*seek receipt"):
+            with pytest.raises(ERROR, match=r"writer lock.*seek receipt"):
                 _ = acquire(SeekStream())
             assert lock_calls == []
         else:
             release = acquire(SeekStream())
-            with pytest.raises(ERROR, match="writer lock.*seek receipt"):
+            with pytest.raises(ERROR, match=r"writer lock.*seek receipt"):
                 release()
             assert lock_calls == [(42, LockModule.LK_LOCK, 1)]
 
@@ -15341,7 +15341,7 @@ def test_writer_lock_rejects_nonregular_opened_native_receipt(
     with monkeypatch.context() as context:
         context.setattr(progress, "_acquire_writer_lock", acquire_and_mark)
         context.setattr(os, "fstat", forge_opened_type)
-        with pytest.raises(ERROR, match="progress writer lock.*regular file"):
+        with pytest.raises(ERROR, match=r"progress writer lock.*regular file"):
             _ = progress.write_atomic(candidate)
     assert forged_count > 0
     assert not destination.exists()
@@ -15388,7 +15388,7 @@ def test_noncanonical_payload_flush_receipt_rejects_publication(
 
     with monkeypatch.context() as context:
         context.setattr(os, "fdopen", forge_flush_stream)
-        with pytest.raises(ERROR, match="file flush.*completion receipt"):
+        with pytest.raises(ERROR, match=r"file flush.*completion receipt"):
             if member == "pointer":
                 _ = progress.write_atomic(candidate)
             else:

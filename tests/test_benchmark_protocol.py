@@ -1372,7 +1372,7 @@ def test_benchmark_parser_rejects_native_forged_toml_provider(
     with monkeypatch.context() as context:
         context.setattr(validator.tomllib, "loads", lambda _text: native)
         with pytest.raises(
-            validator.BenchmarkProtocolError, match="TOML.*provider"
+            validator.BenchmarkProtocolError, match=r"TOML.*provider"
         ):
             validator.parse_protocol(source)
     assert validator.parse_protocol(_text(DETERMINISTIC)).identifier == (

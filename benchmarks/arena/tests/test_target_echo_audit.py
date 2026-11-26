@@ -712,7 +712,7 @@ def test_retained_rss_manifest_rejects_substituted_toml_source_receipt(
     version = None if case == "hidden_link" else 1
 
     with pytest.raises(
-        audit.TargetEchoAuditError, match="source TOML|invalid TOML"
+        audit.TargetEchoAuditError, match=r"source TOML|invalid TOML"
     ):
         audit._rss_digest(
             {"experiment_manifest": RSS_RUN_RELATIVE}, version=version
@@ -1216,7 +1216,7 @@ def test_tool_fingerprint_rejects_unverified_hash_provider_receipts(
 
     monkeypatch.setattr(audit, "sha256", lambda: ForgedHash())
     with pytest.raises(
-        audit.TargetEchoAuditError, match="SHA-256|executable identity"
+        audit.TargetEchoAuditError, match=r"SHA-256|executable identity"
     ) as caught:
         audit._tool_identity(emitter, runner)
     if receipt == "fault":
@@ -1819,7 +1819,7 @@ def test_direct_forward_replay_rejects_forged_completed_process(
         cast("Any", values["stdout"]),
         cast("Any", values["stderr"]),
     )
-    with pytest.raises(audit.TargetEchoAuditError, match="replay.*receipt"):
+    with pytest.raises(audit.TargetEchoAuditError, match=r"replay.*receipt"):
         audit._check_forward_replay_result(
             cast("sp.CompletedProcess[bytes]", receipt), payload, steps
         )
@@ -1867,7 +1867,7 @@ def test_retained_vm_replay_binds_native_child_to_invocation(
     monkeypatch.setattr(
         audit.target_process, "invoke_with_input_limited", forged
     )
-    with pytest.raises(audit.TargetEchoAuditError, match="replay.*command"):
+    with pytest.raises(audit.TargetEchoAuditError, match=r"replay.*command"):
         audit._replay_execution(row, runner, source)
 
 
@@ -1957,7 +1957,7 @@ def test_direct_forward_vm_replay_binds_native_child_to_invocation(
         )
 
     monkeypatch.setattr(audit, "_run_forward_guest", forged)
-    with pytest.raises(audit.TargetEchoAuditError, match="replay.*command"):
+    with pytest.raises(audit.TargetEchoAuditError, match=r"replay.*command"):
         audit._replay_forward_result(
             (Path("/tmp/test-runner"), Path("/tmp/test-candidate.malbolge")),
             payload,
@@ -2051,7 +2051,7 @@ def test_retained_vm_replay_rejects_forged_completed_process(
         audit, "_native_regular_bytes", lambda *_args, **_kwargs: b"source"
     )
     monkeypatch.setattr(audit, "_source_sha256", lambda _raw: "expected digest")
-    with pytest.raises(audit.TargetEchoAuditError, match="replay.*receipt"):
+    with pytest.raises(audit.TargetEchoAuditError, match=r"replay.*receipt"):
         audit._replay_one(
             {"metrics": metrics},
             "candidate.malbolge",
@@ -3328,7 +3328,7 @@ def test_target_audit_requires_native_executable_metadata_before_field_access(
 
     monkeypatch.setattr(Path, "lstat", forged_lstat)
     monkeypatch.setattr(audit.os, "fstat", forged_fstat)
-    with pytest.raises(audit.TargetEchoAuditError, match="identity|regular"):
+    with pytest.raises(audit.TargetEchoAuditError, match=r"identity|regular"):
         if phase == "admit":
             audit._admit_tool(emitter)
         else:
@@ -3478,7 +3478,7 @@ def test_target_audit_path_policy_cannot_be_rebound_by_public_names(
     """A changed module spelling cannot authorize another evidence namespace."""
     monkeypatch.setattr(audit, policy_name, replacement)
     with pytest.raises(
-        audit.TargetEchoAuditError, match="canonical|directory|study"
+        audit.TargetEchoAuditError, match=r"canonical|directory|study"
     ):
         audit._prefix(foreign_path)
     assert audit._prefix(".temp/arena-target-echo-1/study.json") == (
@@ -3580,7 +3580,7 @@ def test_target_audit_level_policy_cannot_be_raised_through_producer(
         else [original + 1]
     )
     rows = [{"case": {"difficulty": value}} for value in values]
-    with pytest.raises(audit.TargetEchoAuditError, match="difficulty|pair"):
+    with pytest.raises(audit.TargetEchoAuditError, match=r"difficulty|pair"):
         audit._check_levels(rows)
 
 

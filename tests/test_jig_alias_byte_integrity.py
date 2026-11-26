@@ -60,7 +60,7 @@ def test_jig_alias_source_rejects_external_hardlink(
     except OSError as error:
         pytest.skip(f"hardlinks unavailable: {error}")
     with pytest.raises(
-        python_validation.ProvisionError, match="Jig alias source.*single-link"
+        python_validation.ProvisionError, match=r"Jig alias source.*single-link"
     ):
         _ = python_validation._read_jig_binary_source(source)
     assert external.read_bytes() == ALIAS_BYTES
@@ -131,7 +131,7 @@ def test_jig_alias_rejects_forged_writable_stream(
         with monkeypatch.context() as isolated:
             isolated.setattr(os, "fdopen", forged_fdopen)
             with pytest.raises(
-                python_validation.ProvisionError, match="native.*stream"
+                python_validation.ProvisionError, match=r"native.*stream"
             ):
                 python_validation._publish_jig_tool_alias(
                     target, ALIAS_BYTES, windows=True
@@ -164,7 +164,7 @@ def test_jig_alias_rejects_native_writer_on_substituted_descriptor(
         with monkeypatch.context() as isolated:
             isolated.setattr(os, "fdopen", substituted_fdopen)
             with pytest.raises(
-                python_validation.ProvisionError, match="native.*descriptor"
+                python_validation.ProvisionError, match=r"native.*descriptor"
             ):
                 python_validation._publish_jig_tool_alias(
                     target, ALIAS_BYTES, windows=True
@@ -210,7 +210,7 @@ def test_jig_alias_rejects_mutated_stage_after_write(
         mutate_on_prepublication_check,
     )
     with pytest.raises(
-        python_validation.ProvisionError, match="Jig alias.*bytes"
+        python_validation.ProvisionError, match=r"Jig alias.*bytes"
     ):
         python_validation._publish_jig_tool_alias(
             target, ALIAS_BYTES, windows=True

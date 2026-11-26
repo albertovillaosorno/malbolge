@@ -1064,7 +1064,7 @@ def test_profile_parser_rejects_forged_decoder_that_restores_itself(
     monkeypatch.setattr(json, "loads", forged)
     with pytest.raises(
         validator.ProfileValidationError,
-        match="JSON decoder provider differs from source|invalid JSON",
+        match=r"JSON decoder provider differs from source|invalid JSON",
     ):
         _ = validator.loads_document(source)
 

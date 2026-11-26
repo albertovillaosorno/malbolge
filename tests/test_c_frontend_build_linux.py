@@ -146,7 +146,7 @@ def test_linux_frontend_build_rejects_unphysical_output_paths(
     )
     monkeypatch.setattr(c_frontend_build_linux, "_checked_run", run_stub)
     with pytest.raises(
-        c_frontend_build_linux.LinuxFrontendBuildError, match="build|output"
+        c_frontend_build_linux.LinuxFrontendBuildError, match=r"build|output"
     ):
         c_frontend_build_linux.build(identity, output_root=output)
     assert not commands

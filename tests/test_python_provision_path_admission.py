@@ -206,7 +206,7 @@ def test_python_provision_rechecks_interpreter_after_uv_callback(
     monkeypatch.setattr(python_validation, "ensure_uv", mutate_during_uv)
     monkeypatch.setattr(python_validation, "_run", reject_pip)
     with pytest.raises(
-        python_validation.ProvisionError, match="interpreter|redirect"
+        python_validation.ProvisionError, match=r"interpreter|redirect"
     ):
         python_validation._provision(layout, root=root)  # pyright: ignore[reportPrivateUsage]
     assert pip_commands == []
@@ -243,7 +243,7 @@ def test_python_provision_rechecks_interpreter_between_pip_commands(
     monkeypatch.setattr(python_validation, "ensure_uv", _local_uv)
     monkeypatch.setattr(python_validation, "_run", sync_then_substitute)
     with pytest.raises(
-        python_validation.ProvisionError, match="interpreter|redirect"
+        python_validation.ProvisionError, match=r"interpreter|redirect"
     ):
         python_validation._provision(layout, root=root)  # pyright: ignore[reportPrivateUsage]
     assert len(pip_commands) == 1
@@ -421,7 +421,7 @@ def test_python_provision_rejects_late_installed_interpreter_before_builder(
     monkeypatch.setattr(python_validation, "ensure_uv", late_link)
     monkeypatch.setattr(venv, "EnvBuilder", ForbiddenBuilder)
     with pytest.raises(
-        python_validation.ProvisionError, match="interpreter|redirect"
+        python_validation.ProvisionError, match=r"interpreter|redirect"
     ):
         python_validation._provision(layout, root=root)  # pyright: ignore[reportPrivateUsage]
     assert not builder_created
@@ -584,7 +584,7 @@ def test_python_provision_rejects_builder_missing_interpreter_before_pip(
 
     monkeypatch.setattr(venv, "EnvBuilder", IncompleteBuilder)
     with pytest.raises(
-        python_validation.ProvisionError, match="interpreter|missing"
+        python_validation.ProvisionError, match=r"interpreter|missing"
     ):
         python_validation._provision(layout, root=root)  # pyright: ignore[reportPrivateUsage]
     assert created == [layout.environment]
@@ -615,7 +615,7 @@ def test_python_provision_rejects_linked_requirements_before_pip(
     monkeypatch.setattr(python_validation, "REQUIREMENTS", requirements)
     commands = _prepare_provision_stub(monkeypatch, root)
     with pytest.raises(
-        python_validation.ProvisionError, match="redirect|single-link"
+        python_validation.ProvisionError, match=r"redirect|single-link"
     ):
         python_validation._provision(layout, root=root)
     assert not commands

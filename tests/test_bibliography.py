@@ -761,7 +761,7 @@ def test_bibliography_taxonomy_rejects_unbound_first_level_receipts(
     monkeypatch.setattr(Path, "iterdir", forged_iterdir)
     monkeypatch.setattr(validator, "BIBLIOGRAPHY_ROOT", root)
     with pytest.raises(
-        validator.BibliographyValidationError, match="bibliography.*taxonomy"
+        validator.BibliographyValidationError, match=r"bibliography.*taxonomy"
     ):
         validator._validate_first_level_taxonomy()  # pyright: ignore[reportPrivateUsage]
 
@@ -815,7 +815,7 @@ def test_bibliography_walk_rejects_unbound_discovery_receipts(
 
     monkeypatch.setattr(Path, "walk", forged_walk)
     with pytest.raises(
-        validator.BibliographyValidationError, match="bibliography.*walk"
+        validator.BibliographyValidationError, match=r"bibliography.*walk"
     ):
         if scanner == "catalog":
             _ = validator._walk_paths(root)  # pyright: ignore[reportPrivateUsage]

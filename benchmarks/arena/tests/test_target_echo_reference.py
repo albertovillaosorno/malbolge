@@ -799,7 +799,7 @@ def test_target_retained_output_rejects_false_full_write_receipts(
     monkeypatch.setattr(type(tmp_path), "write_text", injected_text)
     with pytest.raises(
         target_echo_reference.TargetEchoStudyError,
-        match="cannot confirm written bytes|written bytes differ",
+        match=r"cannot confirm written bytes|written bytes differ",
     ):
         _ = _invoke_target_retained_site(monkeypatch, context, site=site)
     assert attempts == 1
@@ -2490,7 +2490,7 @@ def test_tool_fingerprint_rejects_unverified_hash_provider_receipts(
     monkeypatch.setattr(target_echo_reference, "sha256", lambda: ForgedHash())
     with pytest.raises(
         target_echo_reference.TargetEchoStudyError,
-        match="SHA-256|executable identity",
+        match=r"SHA-256|executable identity",
     ) as caught:
         target_echo_reference._tool_identity(emitter, runner)
     if receipt == "fault":
@@ -2704,7 +2704,7 @@ def test_target_child_receipts_must_match_launched_command(
     monkeypatch.setattr(target_echo_reference, "_emit_attempt", emitter)
     monkeypatch.setattr(target_echo_reference, "_run_guest", runner)
     with pytest.raises(
-        target_echo_reference.TargetEchoStudyError, match="child.*command"
+        target_echo_reference.TargetEchoStudyError, match=r"child.*command"
     ):
         target_echo_reference._classify_attempt(
             path, context, ["input"], pairs=1
@@ -2728,7 +2728,7 @@ def test_target_emitter_rejects_mutated_invocation_argv(
 
     monkeypatch.setattr(target_echo_reference, "_emit_attempt", emitter)
     with pytest.raises(
-        target_echo_reference.TargetEchoStudyError, match="child.*command"
+        target_echo_reference.TargetEchoStudyError, match=r"child.*command"
     ):
         target_echo_reference._classify_attempt(
             path, context, ["input"], pairs=1
@@ -2844,7 +2844,7 @@ def test_target_measured_child_requires_exact_vm_suffix(
         ) == (analyze.VERIFIED, 1, None)
     else:
         with pytest.raises(
-            target_echo_reference.TargetEchoStudyError, match="child.*command"
+            target_echo_reference.TargetEchoStudyError, match=r"child.*command"
         ):
             target_echo_reference._classify_attempt(
                 path, context, ["input"], pairs=1
@@ -3213,7 +3213,7 @@ def test_retained_study_hash_provider_cannot_override_audited_byte_identity(
     )
     with pytest.raises(
         target_echo_reference.TargetEchoStudyError,
-        match="SHA-256|changed after independent audit",
+        match=r"SHA-256|changed after independent audit",
     ) as caught:
         target_echo_reference._audit_retained_study(tmp_path / "study.json")
     if receipt == "raised":

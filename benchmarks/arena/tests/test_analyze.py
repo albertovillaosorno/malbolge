@@ -593,7 +593,7 @@ def test_direct_json_rejects_replaced_decoder_class(
 
     with monkeypatch.context() as patch:
         patch.setattr(json, "JSONDecoder", ForgedDecoder)
-        with pytest.raises(analyze.ArenaError, match="source JSON|differs"):
+        with pytest.raises(analyze.ArenaError, match=r"source JSON|differs"):
             _ = analyze.parse_document(source)
 
 
@@ -613,7 +613,7 @@ def test_direct_json_rejects_substituted_decoder_on_bad_source(
     forged = _document()
     monkeypatch.setattr(analyze.json, "loads", lambda *_a, **_kw: forged)
     with pytest.raises(
-        analyze.ArenaError, match="source JSON|duplicate|nonfinite"
+        analyze.ArenaError, match=r"source JSON|duplicate|nonfinite"
     ):
         analyze.parse_document(source)
 
@@ -1665,7 +1665,7 @@ def test_direct_analyzer_rejects_custom_key_hash_before_rehash(
     _HostileKey.armed = True
     try:
         with pytest.raises(
-            analyze.ArenaError, match="expected fields|unknown metric"
+            analyze.ArenaError, match=r"expected fields|unknown metric"
         ):
             _ = analyze.analyze(document)
     finally:

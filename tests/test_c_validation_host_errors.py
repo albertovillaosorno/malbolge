@@ -223,7 +223,7 @@ def test_manual_c_validator_rejects_forged_process_receipts(
         )
 
     monkeypatch.setattr(subprocess, "run", forged_run)
-    with pytest.raises(validator.InputError, match="invalid.*process receipt"):
+    with pytest.raises(validator.InputError, match=r"invalid.*process receipt"):
         _execute_probe(probe, Path("/synthetic/clang"))
 
 
@@ -262,7 +262,7 @@ def test_manual_c_validator_rejects_forged_captured_output(
         )
 
     monkeypatch.setattr(subprocess, "run", forged_run)
-    with pytest.raises(validator.InputError, match="invalid.*process receipt"):
+    with pytest.raises(validator.InputError, match=r"invalid.*process receipt"):
         _execute_probe(probe, Path("/synthetic/clang"))
 
 
@@ -282,7 +282,7 @@ def test_manual_c_validator_rejects_inherited_output_receipts(
         )
 
     monkeypatch.setattr(subprocess, "run", forged_run)
-    with pytest.raises(validator.InputError, match="invalid.*process receipt"):
+    with pytest.raises(validator.InputError, match=r"invalid.*process receipt"):
         _execute_probe("validation", Path("/synthetic/clang"))
 
 
@@ -670,7 +670,7 @@ def test_manual_c_selection_rejects_foreign_recursive_entry_object(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "rglob", forged_rglob)
-        with pytest.raises(validator.InputError, match="entry.*receipt"):
+        with pytest.raises(validator.InputError, match=r"entry.*receipt"):
             _ = validator._validated_files([str(doom)])
 
 

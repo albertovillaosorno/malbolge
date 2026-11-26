@@ -451,7 +451,7 @@ def test_preflight_rejects_unverified_resolved_file_paths(
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "resolve", fake_resolve)
         with pytest.raises(
-            preflight.ValidationInputError, match="resolved.*receipt"
+            preflight.ValidationInputError, match=r"resolved.*receipt"
         ):
             _ = preflight._validated_files([str(source)])
 

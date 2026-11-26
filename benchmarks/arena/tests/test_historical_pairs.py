@@ -873,7 +873,7 @@ def test_historical_csv_preflight_rejects_nonboolean_receipts_before_reader(
     )
     monkeypatch.setattr(historical_pairs.csv, "DictReader", forbidden_reader)
     with pytest.raises(
-        historical_pairs.HistoricalEvidenceError, match="preflight.*nonnative"
+        historical_pairs.HistoricalEvidenceError, match=r"preflight.*nonnative"
     ):
         historical_pairs._csv_rows(
             "repetition,strategy_id\n0,baseline\n",
@@ -2135,7 +2135,7 @@ def test_historical_csv_parser_cannot_invent_native_source_receipts(
 
     monkeypatch.setattr(historical_pairs.csv, "DictReader", ForgedReader)
     with pytest.raises(
-        historical_pairs.HistoricalEvidenceError, match="CSV.*source"
+        historical_pairs.HistoricalEvidenceError, match=r"CSV.*source"
     ):
         historical_pairs._csv_rows(
             source, registered_fields=fields, expected_rows=2 * PAIR_COUNT
@@ -2160,7 +2160,7 @@ def test_historical_build_report_rejects_parser_forged_elapsed_timing(
 
     monkeypatch.setattr(historical_pairs.csv, "DictReader", AlteredTimingReader)
     with pytest.raises(
-        historical_pairs.HistoricalEvidenceError, match="CSV.*source"
+        historical_pairs.HistoricalEvidenceError, match=r"CSV.*source"
     ):
         historical_pairs.build_report(REPO, BASE + source)
 

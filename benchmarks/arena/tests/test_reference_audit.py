@@ -881,7 +881,7 @@ def test_host_c_audit_rejects_manifest_drift_between_checks(
         monkeypatch.setattr(analyze, "analyze", mutate_after_analysis)
 
     with pytest.raises(
-        reference_audit.ReferenceAuditError, match="manifest.*changed"
+        reference_audit.ReferenceAuditError, match=r"manifest.*changed"
     ):
         reference_audit.audit(relative)
 
@@ -933,7 +933,7 @@ def test_host_c_audit_rejects_study_json_rewrite_during_audit(
         monkeypatch.setattr(analyze, "analyze", mutate_after_analysis)
 
     with pytest.raises(
-        reference_audit.ReferenceAuditError, match="study JSON.*changed"
+        reference_audit.ReferenceAuditError, match=r"study JSON.*changed"
     ):
         reference_audit.audit(relative)
 
@@ -1036,7 +1036,7 @@ def test_host_c_audit_rejects_sidecar_drift_after_analysis(
     monkeypatch.setattr(analyze, "analyze", mutate_after_analysis)
     with pytest.raises(
         reference_audit.ReferenceAuditError,
-        match="sidecar.*changed during audit",
+        match=r"sidecar.*changed during audit",
     ):
         reference_audit.audit(relative)
 
@@ -1249,7 +1249,7 @@ def test_host_c_audit_rejects_linked_source_drift_after_analysis(
     monkeypatch.setattr(analyze, "analyze", mutate_after_analysis)
     with pytest.raises(
         reference_audit.ReferenceAuditError,
-        match="raw CSV changed|challenge bundle changed",
+        match=r"raw CSV changed|challenge bundle changed",
     ):
         reference_audit.audit(relative)
 
@@ -2218,7 +2218,7 @@ def test_host_c_retained_json_rejects_forged_native_decoder_tree(
     )
     fingerprints: dict[str, bytes | None] = {}
     with pytest.raises(
-        reference_audit.ReferenceAuditError, match="source|not valid|duplicate"
+        reference_audit.ReferenceAuditError, match=r"source|not valid|duplicate"
     ):
         _ = reference_audit._read_json(
             f".temp/arena-host-c-study-test/{leaf}",
@@ -2259,7 +2259,7 @@ def test_host_c_retained_json_rejects_replaced_decoder_class(
         patch.setattr(json, "JSONDecoder", ForgedDecoder)
         with pytest.raises(
             reference_audit.ReferenceAuditError,
-            match="differs from source|not valid|duplicate",
+            match=r"differs from source|not valid|duplicate",
         ):
             _ = reference_audit._read_json(
                 ".temp/arena-host-c-study-test/failures.json",
@@ -2301,7 +2301,7 @@ def test_host_c_retained_json_rejects_shared_json_decoder_providers(
             )
         with pytest.raises(
             reference_audit.ReferenceAuditError,
-            match="JSON decoder.*source",
+            match=r"JSON decoder.*source",
         ):
             reference_audit._read_json(
                 ".temp/arena-host-c-study-test/failures.json",
@@ -2421,7 +2421,7 @@ def test_host_c_retained_json_rejects_foreign_nested_key_before_comparison(
         reference_audit.json, "loads", lambda *_args, **_kwargs: substituted
     )
     with pytest.raises(
-        reference_audit.ReferenceAuditError, match="non-native|source"
+        reference_audit.ReferenceAuditError, match=r"non-native|source"
     ):
         _ = reference_audit._read_json(
             ".temp/arena-host-c-study-test/failures.json",
@@ -2992,7 +2992,7 @@ def test_host_c_rebuild_rejects_forged_or_unbounded_compiler_receipt(
         evidence, "read_bounded_regular", lambda *_args, **_kwargs: retained
     )
     with pytest.raises(
-        reference_audit.ReferenceAuditError, match="rebuilt.*bounded bytes"
+        reference_audit.ReferenceAuditError, match=r"rebuilt.*bounded bytes"
     ):
         reference_audit._rebuild_reference_binaries(
             {"observations": [row]},
@@ -3222,7 +3222,7 @@ def test_audit_git_rejects_non_native_executable_inspection_receipt(
     monkeypatch.setattr(reference_audit.sp, "run", lambda *_a, **_kw: child)
     with pytest.raises(
         reference_audit.ReferenceAuditError,
-        match="Git metadata|physical executable Git",
+        match=r"Git metadata|physical executable Git",
     ):
         reference_audit._require_git_commit("0" * 40)
 
@@ -3296,7 +3296,7 @@ def test_host_c_audit_preserves_native_sidecar_caps_after_public_rebinding(
     monkeypatch.setattr(reference_audit, limit_name, 2 * original_cap)
 
     with pytest.raises(
-        reference_audit.ReferenceAuditError, match="bounded|limit"
+        reference_audit.ReferenceAuditError, match=r"bounded|limit"
     ):
         reference_audit.audit(relative)
 

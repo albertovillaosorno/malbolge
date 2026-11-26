@@ -844,7 +844,7 @@ def test_host_c_rejects_incomplete_native_generator_result(
         host_c_oracle, "_require_local_scratch_root", lambda: None
     )
     with pytest.raises(
-        host_c_oracle.HostOracleError, match="generator.*payload"
+        host_c_oracle.HostOracleError, match=r"generator.*payload"
     ) as caught:
         if route == "replay":
             host_c_oracle._canonical_payload(_case(), PROFILE, expected_digest)
@@ -872,7 +872,7 @@ def test_host_c_rejects_substituted_native_generator_source(
         host_c_oracle, "_require_local_scratch_root", lambda: None
     )
     with pytest.raises(
-        host_c_oracle.HostOracleError, match="generator.*provider"
+        host_c_oracle.HostOracleError, match=r"generator.*provider"
     ):
         if route == "replay":
             host_c_oracle._canonical_payload(
@@ -908,7 +908,7 @@ def test_host_c_rejects_rebound_generator_result_type(
         host_c_oracle, "_require_local_scratch_root", lambda: None
     )
     with pytest.raises(
-        host_c_oracle.HostOracleError, match="generator.*payload"
+        host_c_oracle.HostOracleError, match=r"generator.*payload"
     ):
         if route == "replay":
             host_c_oracle._canonical_payload(
@@ -1059,7 +1059,7 @@ def test_host_c_canonical_replay_hash_faults_are_typed(
 
     monkeypatch.setattr(host_c_oracle, "sha256", forge_hash)
     with pytest.raises(
-        host_c_oracle.HostOracleError, match="source.*hash"
+        host_c_oracle.HostOracleError, match=r"source.*hash"
     ) as caught:
         host_c_oracle._canonical_payload(_case(), PROFILE, expected)
     assert caught.value.__cause__ is fault
@@ -3666,7 +3666,7 @@ def test_host_c_child_setup_rejects_unexpected_dependency_faults(
     else:
         monkeypatch.setattr(host_c_oracle.sp, "Popen", fail_start)
     with pytest.raises(
-        host_c_oracle.HostOracleError, match="temporary|could not start"
+        host_c_oracle.HostOracleError, match=r"temporary|could not start"
     ) as caught:
         host_c_oracle._bounded_child(["fake"], tmp_path, "compile")
     assert caught.value.__cause__ is fault
@@ -3892,7 +3892,7 @@ def test_host_c_scratch_preflight_requires_native_host_receipts(
     monkeypatch.setattr(Path, "is_file", forged_file)
     monkeypatch.setattr(Path, "lstat", forged_stat)
     with pytest.raises(
-        host_c_oracle.HostOracleError, match="compiler|physical"
+        host_c_oracle.HostOracleError, match=r"compiler|physical"
     ):
         host_c_oracle._require_local_scratch_root()
 
@@ -3924,7 +3924,7 @@ def test_host_c_tool_preflight_requires_native_host_receipts(
     monkeypatch.setattr(Path, "lstat", forged_stat)
     monkeypatch.setattr(host_c_oracle.os, "access", forged_access)
     with pytest.raises(
-        host_c_oracle.HostOracleError, match="inspection|executable"
+        host_c_oracle.HostOracleError, match=r"inspection|executable"
     ):
         host_c_oracle._system_tool(host_c_oracle.RESOURCE_LIMIT_TOOL)
 
@@ -4248,7 +4248,7 @@ def test_host_c_preflight_rejects_foreign_receipts_under_replaced_type(
                 host_c_oracle.os, "access", lambda *_a, **_kw: 1
             )
         with pytest.raises(
-            host_c_oracle.HostOracleError, match="access|invalid executable"
+            host_c_oracle.HostOracleError, match=r"access|invalid executable"
         ):
             host_c_oracle._system_tool("prlimit")
 
