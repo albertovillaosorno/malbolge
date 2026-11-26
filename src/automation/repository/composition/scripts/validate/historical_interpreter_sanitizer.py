@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import suppress
 from dataclasses import dataclass
 from hashlib import sha256
 import io
@@ -81,6 +82,7 @@ RUN_TIMEOUT_SECONDS = 15
 MAX_DOCUMENT_BYTES = 1_048_576
 _NATIVE_JSON_DECODER = json.JSONDecoder
 _NATIVE_JSON_ENCODER = json.JSONEncoder
+_NATIVE_JSON_SCALARS = (bool, int, float, str, type(None))
 MAX_FIXTURE_BYTES = 1_048_576
 MAX_NATIVE_DESCRIPTOR = (1 << 31) - 1
 PARENT_COMPONENT = ".."
@@ -243,6 +245,15 @@ def _read_regular(path: Path, *, limit: int) -> bytes:
     admitted = path.lstat()
     expected = _regular_identity(admitted, limit)
     _require_unredirected(path)
+    descriptor = _open_regular_descriptor(path)
+    stream = _open_regular_stream(descriptor)
+    with stream:
+        contents = _read_admitted_regular(stream, path, expected, limit=limit)
+    _reject_redirected_parents(path)
+    return contents
+
+
+def _open_regular_descriptor(path: Path) -> int:
     flags = (
         os.O_RDONLY
         | getattr(os, "O_NOFOLLOW", 0)
@@ -255,101 +266,124 @@ def _read_regular(path: Path, *, limit: int) -> bytes:
         or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR
     ):
         _fail("sanitizer input requires native descriptor")
+    return descriptor
+
+
+def _open_regular_stream(descriptor: int) -> io.BufferedReader:
     try:
         stream = os.fdopen(descriptor, "rb")
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        # The descriptor remains owned by this reader until wrapping succeeds.
-        try:
+        # Descriptor ownership transfers only after successful wrapping.
+        with suppress(OSError):
             os.close(descriptor)
-        except OSError:
-            pass
         raise SanitizerHarnessError(
             "cannot read sanitizer input: host stream wrapper failed"
         ) from error
-    # A foreign fdopen wrapper could supply invented content while reporting
-    # the original file descriptor. Admit only native wrappers bound to our fd.
     if type(stream) is not io.BufferedReader:
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        _fail("sanitizer input requires native stream receipt")
-    raw_stream = stream.raw
+        _reject_regular_stream(descriptor)
+    if not _regular_stream_owns_descriptor(stream, descriptor):
+        _reject_regular_stream(descriptor)
+    return stream
+
+
+def _reject_regular_stream(descriptor: int) -> Never:
+    # A substituted reader may own another fd. Close only our descriptor.
+    with suppress(OSError):
+        os.close(descriptor)
+    _fail("sanitizer input requires native stream receipt")
+
+
+def _regular_stream_owns_descriptor(
+    stream: io.BufferedReader, descriptor: int
+) -> bool:
+    raw = stream.raw
+    if type(raw) is not io.FileIO:
+        return False
+    if type(raw.name) is not int or raw.name != descriptor:
+        return False
+    return raw.fileno() == descriptor and stream.fileno() == descriptor
+
+
+def _read_admitted_regular(
+    stream: io.BufferedReader,
+    path: Path,
+    expected: tuple[int, int, int, int, int],
+    *,
+    limit: int,
+) -> bytes:
+    if _regular_identity(os.fstat(stream.fileno()), limit) != expected:
+        _fail("sanitizer input changed before read")
+    contents = stream.read(limit + 1)
     if (
-        type(raw_stream) is not io.FileIO
-        or type(raw_stream.name) is not int
-        or raw_stream.name != descriptor
-        or raw_stream.fileno() != descriptor
-        or stream.fileno() != descriptor
+        len(contents) != expected[2]
+        or _regular_identity(os.fstat(stream.fileno()), limit) != expected
+        or _regular_identity(path.lstat(), limit) != expected
     ):
-        # A substituted reader may own another fd. Close only our descriptor.
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        _fail("sanitizer input requires native stream receipt")
-    with stream:
-        if _regular_identity(os.fstat(stream.fileno()), limit) != expected:
-            _fail("sanitizer input changed before read")
-        contents = stream.read(limit + 1)
-        if (
-            len(contents) != admitted.st_size
-            or _regular_identity(os.fstat(stream.fileno()), limit) != expected
-            or _regular_identity(path.lstat(), limit) != expected
-        ):
-            _fail("sanitizer input changed during read")
-    _reject_redirected_parents(path)
+        _fail("sanitizer input changed during read")
     return contents
 
 
-def _same_native_json(actual: object, expected: object) -> bool:
-    """Compare entire decoded JSON trees without foreign equality hooks."""
-    kind = type(expected)
-    if type(actual) is not kind:
+def _same_native_mapping(actual: object, expected: object) -> bool:
+    observed = cast("dict[object, object]", actual)
+    source = cast("dict[object, object]", expected)
+    # Reject a colliding foreign key before dictionary lookup.
+    if any(type(key) is not str for key in observed):
         return False
-    if kind is dict:
-        observed = cast("dict[object, object]", actual)
-        source = cast("dict[object, object]", expected)
-        # Reject a colliding foreign key before dictionary lookup.
-        if any(type(key) is not str for key in observed):
-            return False
-        return len(observed) == len(source) and all(
-            key in observed and _same_native_json(observed[key], value)
-            for key, value in source.items()
-        )
+    return len(observed) == len(source) and all(
+        key in observed and _same_native_json(observed[key], value)
+        for key, value in source.items()
+    )
+
+
+def _same_native_value(actual: object, expected: object) -> bool:
+    kind = type(expected)
     if kind is list:
         observed = cast("list[object]", actual)
         source = cast("list[object]", expected)
         return len(observed) == len(source) and all(
-            _same_native_json(left, right)
-            for left, right in zip(observed, source, strict=True)
+            map(_same_native_json, observed, source, strict=True)
         )
-    return kind in (bool, int, float, str, type(None)) and actual == expected
+    return kind in _NATIVE_JSON_SCALARS and actual == expected
+
+
+def _same_native_json(actual: object, expected: object) -> bool:
+    """Compare entire decoded JSON trees without foreign equality hooks.
+
+    Returns:
+        Whether the admitted native values agree recursively.
+
+    """
+    kind = type(expected)
+    if type(actual) is not kind:
+        return False
+    if kind is dict:
+        return _same_native_mapping(actual, expected)
+    return _same_native_value(actual, expected)
+
+
+def _decode_source_json(source: str) -> object:
+    # Capture before invocation; a provider may restore the public loader.
+    decoder = json.loads
+    parsed = cast(
+        "object", decoder(source, object_pairs_hook=_reject_duplicate_pairs)
+    )
+    # Always corroborate the public receipt through the import-bound class.
+    original = cast(
+        "object",
+        _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
+            source
+        ),
+    )
+    if not _same_native_json(parsed, original):
+        _fail("sanitizer JSON decoder provider differs from source")
+    # Do not retain mutable aliases owned by the adapter.
+    return original
 
 
 def _load_object(path: Path) -> JsonObject:
     try:
         source = _read_regular(path, limit=MAX_DOCUMENT_BYTES).decode("utf-8")
-        # Capture before invocation: an injected provider may restore the
-        # module loader during its call to conceal forged case/evidence data.
-        decoder = json.loads
-        parsed = cast(
-            "object",
-            decoder(source, object_pairs_hook=_reject_duplicate_pairs),
-        )
-        # The public JSON loader also delegates to mutable json.JSONDecoder.
-        # Always parse using the class selected before public substitution,
-        # then compare every native value without running foreign hooks.
-        original = cast(
-            "object",
-            _NATIVE_JSON_DECODER(
-                object_pairs_hook=_reject_duplicate_pairs
-            ).decode(source),
-        )
-        if not _same_native_json(parsed, original):
-            _fail("sanitizer JSON decoder provider differs from source")
-        # Do not retain any nested mutable aliases owned by the adapter.
-        parsed = original
+        parsed = _decode_source_json(source)
     except (
         OSError,
         ValueError,
@@ -515,7 +549,7 @@ def _native_process_receipt(
     result: object,
     command: tuple[str, ...],
 ) -> subprocess.CompletedProcess[bytes]:
-    """Admit exact argv, native exit status and byte streams as process evidence.
+    """Admit exact argv, native exit status and byte streams as evidence.
 
     Returns:
         The checked subprocess completion without invoking foreign hooks.
@@ -524,17 +558,28 @@ def _native_process_receipt(
     if type(result) is not subprocess.CompletedProcess:
         _fail("invalid sanitizer process receipt")
     completed = cast("subprocess.CompletedProcess[bytes]", result)
+    _require_native_process_command(cast("object", completed.args), command)
     if (
-        type(completed.args) is not tuple
-        or len(completed.args) != len(command)
-        or any(type(argument) is not str for argument in completed.args)
-        or completed.args != command
-        or type(completed.returncode) is not int
+        type(completed.returncode) is not int
         or type(completed.stdout) is not bytes
         or type(completed.stderr) is not bytes
     ):
         _fail("invalid sanitizer process receipt")
     return completed
+
+
+def _require_native_process_command(
+    args: object, command: tuple[str, ...]
+) -> None:
+    if type(args) is not tuple:
+        _fail("invalid sanitizer process receipt")
+    observed = cast("tuple[object, ...]", args)
+    if (
+        len(observed) != len(command)
+        or any(type(argument) is not str for argument in observed)
+        or observed != command
+    ):
+        _fail("invalid sanitizer process receipt")
 
 
 def _compiler_identity() -> None:
@@ -552,6 +597,9 @@ def _verify_source() -> bytes:
 
     Returns:
         Hash-verified C source bytes for the isolated compiler input.
+
+    Raises:
+        SanitizerHarnessError: The original source could not be read.
 
     """
     try:
@@ -647,7 +695,7 @@ def _execute_case(
     environment["UBSAN_OPTIONS"] = "halt_on_error=1:print_stacktrace=0"
     command = (str(executable), str(source))
     try:
-        # jig-ignore-next-line: reviewed local subprocess boundary uses argv only
+        # jig-ignore-next-line: reviewed local argv-only process boundary
         completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
             command,
             cwd=work,
@@ -716,7 +764,12 @@ def _native_host_error_detail(error: Exception) -> str:
 
 
 def _require_physical_staging_directory(path: Path, label: str) -> None:
-    """Require native stat and redirect receipts for a staging directory."""
+    """Require native stat and redirect receipts for a staging directory.
+
+    Raises:
+        SanitizerHarnessError: Physical staging status cannot be admitted.
+
+    """
     try:
         status = path.lstat()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -726,6 +779,18 @@ def _require_physical_staging_directory(path: Path, label: str) -> None:
         ) from error
     if type(status) is not os.stat_result or type(status.st_mode) is not int:
         _fail(f"{label} has invalid stat receipt")
+    symlink, junction, exists, directory = _native_directory_verdicts(
+        path, label
+    )
+    if symlink or junction or S_ISLNK(status.st_mode):
+        _fail(f"{label} must not redirect")
+    if not (exists and directory and S_ISDIR(status.st_mode)):
+        _fail(f"{label} must be a physical directory")
+
+
+def _native_directory_verdicts(
+    path: Path, label: str
+) -> tuple[bool, bool, bool, bool]:
     try:
         symlink = path.is_symlink()
         junction = path.is_junction()
@@ -741,14 +806,16 @@ def _require_physical_staging_directory(path: Path, label: str) -> None:
         for value in (symlink, junction, exists, directory)
     ):
         _fail(f"{label} has invalid path status receipt")
-    if symlink or junction or S_ISLNK(status.st_mode):
-        _fail(f"{label} must not redirect")
-    if not (exists and directory and S_ISDIR(status.st_mode)):
-        _fail(f"{label} must be a physical directory")
+    return symlink, junction, exists, directory
 
 
 def _admit_temporary_root(root: Path) -> None:
-    """Require a physical repository-local staging root before building."""
+    """Require a physical repository-local staging root before building.
+
+    Raises:
+        SanitizerHarnessError: The staging root could not be created.
+
+    """
     try:
         root.mkdir(exist_ok=True)
     except FileExistsError as error:
@@ -767,7 +834,12 @@ def _admit_temporary_root(root: Path) -> None:
 
 
 def _admit_temporary_workspace(root: Path, directory: object) -> Path:
-    """Admit the exact physical stage yielded by TemporaryDirectory."""
+    """Admit the exact physical stage yielded by TemporaryDirectory.
+
+    Returns:
+        The checked physical temporary workspace.
+
+    """
     if type(directory) is not str:
         _fail("sanitizer temporary workspace must have a native path receipt")
     work = Path(directory)
@@ -775,11 +847,16 @@ def _admit_temporary_workspace(root: Path, directory: object) -> Path:
         not work.is_absolute()
         or work != Path(os.path.abspath(work))  # ruff: ignore[os-path-abspath]
         or work.parent != Path(os.path.abspath(root))  # ruff: ignore[os-path-abspath]
-        or re.fullmatch(r"historical-sanitizer-[a-z0-9_]{8}", work.name) is None
     ):
+        _fail("sanitizer temporary workspace is outside requested staging root")
+    if not _is_temporary_workspace_name(work.name):
         _fail("sanitizer temporary workspace is outside requested staging root")
     _require_physical_staging_directory(work, "sanitizer temporary workspace")
     return work
+
+
+def _is_temporary_workspace_name(name: str) -> bool:
+    return re.fullmatch(r"historical-sanitizer-[a-z0-9_]{8}", name) is not None
 
 
 def run_harness() -> JsonObject:
@@ -869,6 +946,9 @@ def _render_evidence_json(document: JsonObject, *, sort_keys: bool) -> str:
     Returns:
         JSON whose exact text agrees with an import-bound native encoder.
 
+    Raises:
+        SanitizerHarnessError: The encoder could not render evidence.
+
     """
     try:
         source_text = _NATIVE_JSON_ENCODER(
@@ -903,6 +983,12 @@ def _parse_arguments() -> _Arguments:
     return arguments
 
 
+def _success_message(actual: JsonObject, *, print_json: bool) -> str:
+    if print_json:
+        return _render_evidence_json(actual, sort_keys=False) + "\n"
+    return "historical interpreter sanitizer evidence valid\n"
+
+
 def main() -> int:
     """Reproduce and verify the reviewed sanitizer evidence.
 
@@ -913,10 +999,7 @@ def main() -> int:
     try:
         arguments = _parse_arguments()
         actual = _verified_harness()
-        if arguments.print_json:
-            message = _render_evidence_json(actual, sort_keys=False) + "\n"
-        else:
-            message = "historical interpreter sanitizer evidence valid\n"
+        message = _success_message(actual, print_json=arguments.print_json)
         _require_output(sys.stdout, message)
     except (
         OSError,
