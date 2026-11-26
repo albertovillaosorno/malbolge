@@ -43,7 +43,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND_NAME = "malbolge-c-frontend.exe" if os.name == "nt" else "malbolge-c-frontend"
+FRONTEND_NAME = (
+    "malbolge-c-frontend.exe" if os.name == "nt" else "malbolge-c-frontend"
+)
 FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin" / FRONTEND_NAME
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
@@ -109,7 +111,9 @@ class ParenthesizedCCompilerTests(unittest.TestCase):
         )
         return result, target
 
-    def test_parenthesized_signed_and_unsigned_literals_emit_guest_a(self) -> None:
+    def test_parenthesized_signed_and_unsigned_literals_emit_guest_a(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             directory = Path(temporary)
             for name, argument in (
@@ -163,7 +167,9 @@ class ParenthesizedCCompilerTests(unittest.TestCase):
                 ("mixed-bytes", "putchar((65)); putchar(((66)));"),
             ):
                 with self.subTest(name=name):
-                    result, target = self.compile_source(directory, name, statements)
+                    result, target = self.compile_source(
+                        directory, name, statements
+                    )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
 

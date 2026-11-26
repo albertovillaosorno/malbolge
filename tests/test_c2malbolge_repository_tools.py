@@ -42,7 +42,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 NATIVE = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin"
-NATIVE_NAME = "malbolge-c-frontend.exe" if os.name == "nt" else "malbolge-c-frontend"
+NATIVE_NAME = (
+    "malbolge-c-frontend.exe" if os.name == "nt" else "malbolge-c-frontend"
+)
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 RUST = ROOT / ".cache/rust/target/debug"
 RUST_SUFFIX = ".exe" if os.name == "nt" else ""
@@ -74,7 +76,9 @@ class RepositoryToolCompilerTests(unittest.TestCase):
         if not RESOURCE.is_dir() or not all(
             path.is_file() and os.access(path, os.X_OK) for path in binaries
         ):
-            self.skipTest("actual repository-pinned compiler/VM tools not provisioned")
+            self.skipTest(
+                "actual repository-pinned compiler/VM tools not provisioned"
+            )
         return guest
 
     def test_missing_explicit_tools_cannot_fall_through_to_repository_mode(
@@ -124,14 +128,18 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                     self.assertIn(b"cannot be mixed", completed.stderr)
                     self.assertFalse(target.exists())
 
-    def test_native_source_basename_compiles_and_runs_real_capsule(self) -> None:
+    def test_native_source_basename_compiles_and_runs_real_capsule(
+        self,
+    ) -> None:
         vm = self._real_binaries()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             root = Path(temporary)
-            source, target = root / "not-in-the-repo.c", root / "result.malbolge"
+            source, target = (
+                root / "not-in-the-repo.c",
+                root / "result.malbolge",
+            )
             program = (
-                b"#include <stdio.h>\n"
-                b"void emit(void) { putchar(0); return; }\n"
+                b"#include <stdio.h>\nvoid emit(void) { putchar(0); return; }\n"
             )
             _ = source.write_bytes(program)
             command = self._command(source, target, "--capsule")
@@ -192,7 +200,9 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                 with self.subTest(byte=byte, outputs=outputs):
                     source = root / f"literal-{byte}-{outputs}.c"
                     target = root / f"literal-{byte}-{outputs}.malbolge"
-                    statements = " ".join(f"putchar({byte});" for _ in range(outputs))
+                    statements = " ".join(
+                        f"putchar({byte});" for _ in range(outputs)
+                    )
                     _ = source.write_text(
                         f"#include <stdio.h>\nvoid emit(void) {{ {statements} return; }}\n",
                         encoding="ascii",
@@ -216,7 +226,9 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                         executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                     )
 
-    def test_repository_mode_wrapped_unsigned_c_literals_reach_guest(self) -> None:
+    def test_repository_mode_wrapped_unsigned_c_literals_reach_guest(
+        self,
+    ) -> None:
         vm = self._real_binaries()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             root = Path(temporary)
@@ -256,7 +268,9 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                 check=False,
                 timeout=120,
             )
-            self.assertEqual(nested_compiled.returncode, 0, nested_compiled.stderr)
+            self.assertEqual(
+                nested_compiled.returncode, 0, nested_compiled.stderr
+            )
             nested_guest = subprocess.run(
                 [str(vm), str(nested_target), "--report-steps"],
                 capture_output=True,
@@ -267,7 +281,9 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             self.assertEqual(nested_guest.stdout, b"A")
             self.assertEqual(nested_guest.stderr, b"malbolge-steps-v1:31\n")
 
-    def test_repository_mode_inert_statements_between_output_calls(self) -> None:
+    def test_repository_mode_inert_statements_between_output_calls(
+        self,
+    ) -> None:
         vm = self._real_binaries()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             root = Path(temporary)
@@ -299,7 +315,10 @@ class RepositoryToolCompilerTests(unittest.TestCase):
         vm = self._real_binaries()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             root = Path(temporary)
-            source, target = root / "sibling-blocks.c", root / "sibling-blocks.malbolge"
+            source, target = (
+                root / "sibling-blocks.c",
+                root / "sibling-blocks.malbolge",
+            )
             # Clang nests the calls under distinct CompoundStmt parents;
             # adjacent }{ and }return; tokens must preserve source order.
             _ = source.write_bytes(
@@ -323,11 +342,16 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             self.assertEqual(executed.stdout, b"AA")
             self.assertEqual(executed.stderr, b"malbolge-steps-v1:27\n")
 
-    def test_repository_mode_nested_early_return_refuses_publication(self) -> None:
+    def test_repository_mode_nested_early_return_refuses_publication(
+        self,
+    ) -> None:
         _ = self._real_binaries()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             root = Path(temporary)
-            source, target = root / "early-return.c", root / "early-return.malbolge"
+            source, target = (
+                root / "early-return.c",
+                root / "early-return.malbolge",
+            )
             # Flattening this block would incorrectly emit an unreachable A.
             _ = source.write_bytes(
                 b"#include <stdio.h>\n"
@@ -364,7 +388,9 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             self.assertIn(b"normalized frontend rejected", compiled.stderr)
             self.assertFalse(target.exists())
 
-    def test_repository_mode_excess_inert_statements_refuse_publication(self) -> None:
+    def test_repository_mode_excess_inert_statements_refuse_publication(
+        self,
+    ) -> None:
         _ = self._real_binaries()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             root = Path(temporary)
@@ -457,9 +483,10 @@ class RepositoryToolCompilerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             root = Path(temporary)
             # The guest VM must emit bytes, not human-readable escape text.
-            for index, (literal, expected) in enumerate(
-                ((r"'\n'", b"\n"), (r"'\t'", b"\t"))
-            ):
+            for index, (literal, expected) in enumerate((
+                (r"'\n'", b"\n"),
+                (r"'\t'", b"\t"),
+            )):
                 with self.subTest(literal=literal):
                     source = root / f"escape-{index}.c"
                     target = root / f"escape-{index}.malbolge"
@@ -493,9 +520,11 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             root = Path(temporary)
             # C putchar converts int to unsigned char: the full argument is
             # source-checked, but the guest observes only its low eight bits.
-            for index, (argument, outputs, expected) in enumerate(
-                ((256, 1, b"\x00"), (321, 2, b"AA"), (65559, 1, b"\x17"))
-            ):
+            for index, (argument, outputs, expected) in enumerate((
+                (256, 1, b"\x00"),
+                (321, 2, b"AA"),
+                (65559, 1, b"\x17"),
+            )):
                 with self.subTest(argument=argument, outputs=outputs):
                     source = root / f"wide-{index}.c"
                     target = root / f"wide-{index}.malbolge"
@@ -525,18 +554,18 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                         executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                     )
 
-    def test_mixed_c_literals_require_real_guest_or_strict_refusal(self) -> None:
+    def test_mixed_c_literals_require_real_guest_or_strict_refusal(
+        self,
+    ) -> None:
         vm = self._real_binaries()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             root = Path(temporary)
-            for index, (statements, expected, steps) in enumerate(
-                (
-                    ("putchar(1);", b"\x01", 21),
-                    ("putchar(23); putchar(23);", b"\x17\x17", None),
-                    ("putchar(23); putchar(65);", b"\x17A", 27),
-                    ("putchar(-1);", b"\xff", 41),
-                )
-            ):
+            for index, (statements, expected, steps) in enumerate((
+                ("putchar(1);", b"\x01", 21),
+                ("putchar(23); putchar(23);", b"\x17\x17", None),
+                ("putchar(23); putchar(65);", b"\x17A", 27),
+                ("putchar(-1);", b"\xff", 41),
+            )):
                 with self.subTest(source=statements):
                     source = root / f"rejected-{index}.c"
                     target = root / f"rejected-{index}.malbolge"
@@ -552,7 +581,8 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                     )
                     if steps is None and compiled.returncode != 0:
                         self.assertIn(
-                            b"layout backend exited unsuccessfully", compiled.stderr
+                            b"layout backend exited unsuccessfully",
+                            compiled.stderr,
                         )
                         self.assertFalse(target.exists())
                         continue

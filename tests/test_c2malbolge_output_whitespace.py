@@ -45,7 +45,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 BIN_ROOT = Path(
@@ -75,7 +77,9 @@ class WhitespaceCSourcePipelineTests(unittest.TestCase):
                 self.fail("explicit pinned compiler or VM binary unavailable")
             self.skipTest("pinned C frontend, layout and guest VM required")
 
-    def compile(self, source: Path, output: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        self, source: Path, output: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -128,7 +132,9 @@ class WhitespaceCSourcePipelineTests(unittest.TestCase):
                     source = directory / f"{name}.c"
                     output = directory / f"{name}.malbolge"
                     _ = source.write_text(
-                        "#include <stdio.h>\nvoid emit(void) { " + statements + " }\n",
+                        "#include <stdio.h>\nvoid emit(void) { "
+                        + statements
+                        + " }\n",
                         encoding="ascii",
                     )
                     compiled = self.compile(source, output)
@@ -158,7 +164,9 @@ class WhitespaceCSourcePipelineTests(unittest.TestCase):
                     source = directory / f"{name}.c"
                     output = directory / f"{name}.malbolge"
                     _ = source.write_text(
-                        "#include <stdio.h>\nvoid emit(void) { " + statement + " }\n",
+                        "#include <stdio.h>\nvoid emit(void) { "
+                        + statement
+                        + " }\n",
                         encoding="ascii",
                     )
                     compiled = self.compile(source, output)

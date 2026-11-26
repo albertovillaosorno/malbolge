@@ -44,11 +44,15 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 BIN_ROOT = Path(
-    os.environ.get("MALBOLGE_TRIPLE_BIN_ROOT", str(ROOT / ".cache/rust/target/debug"))
+    os.environ.get(
+        "MALBOLGE_TRIPLE_BIN_ROOT", str(ROOT / ".cache/rust/target/debug")
+    )
 )
 ADAPTER = BIN_ROOT / "c2malbolge_json"
 LAYOUT = BIN_ROOT / "malbolge_layout"
@@ -63,7 +67,10 @@ class DistinctLiteralTripleSourceTests(unittest.TestCase):
         if (
             not GUEST_INCLUDE.is_dir()
             or not RESOURCE.is_dir()
-            or any(not path.is_file() or not os.access(path, os.X_OK) for path in tools)
+            or any(
+                not path.is_file() or not os.access(path, os.X_OK)
+                for path in tools
+            )
         ):
             if "MALBOLGE_TRIPLE_BIN_ROOT" in os.environ:
                 self.fail("explicit pinned compiler/VM binary unavailable")
@@ -110,16 +117,53 @@ class DistinctLiteralTripleSourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as name:
             directory = Path(name)
             for stem, statements, expected, steps in (
-                ("z-percent-h", "putchar('Z'); putchar('%'); putchar('H');", b"Z%H", 8),
-                ("q-period-o", "putchar('Q'); putchar('.'); putchar('O');", b"Q.O", 9),
-                ("y-hyphen-p", "putchar('Y'); putchar('-'); putchar('P');", b"Y-P", 10),
-                ("t-quote-o", "putchar('T'); putchar('\"'); putchar('O');", b'T"O', 12),
-                ("t-quote-q", "putchar(84); putchar(34); putchar(81);", b'T"Q', 14),
-                ("q-period-z", "putchar('Q'); putchar('.'); putchar('Z');", b"Q.Z", 33),
-                ("mixed-binary", "putchar(90); putchar(10); putchar(222);", b"Z\x0a\xde", 8),
+                (
+                    "z-percent-h",
+                    "putchar('Z'); putchar('%'); putchar('H');",
+                    b"Z%H",
+                    8,
+                ),
+                (
+                    "q-period-o",
+                    "putchar('Q'); putchar('.'); putchar('O');",
+                    b"Q.O",
+                    9,
+                ),
+                (
+                    "y-hyphen-p",
+                    "putchar('Y'); putchar('-'); putchar('P');",
+                    b"Y-P",
+                    10,
+                ),
+                (
+                    "t-quote-o",
+                    "putchar('T'); putchar('\"'); putchar('O');",
+                    b'T"O',
+                    12,
+                ),
+                (
+                    "t-quote-q",
+                    "putchar(84); putchar(34); putchar(81);",
+                    b'T"Q',
+                    14,
+                ),
+                (
+                    "q-period-z",
+                    "putchar('Q'); putchar('.'); putchar('Z');",
+                    b"Q.Z",
+                    33,
+                ),
+                (
+                    "mixed-binary",
+                    "putchar(90); putchar(10); putchar(222);",
+                    b"Z\x0a\xde",
+                    8,
+                ),
             ):
                 with self.subTest(name=stem):
-                    compiled, artifact = self.compile(directory, stem, statements)
+                    compiled, artifact = self.compile(
+                        directory, stem, statements
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(artifact.is_file())
                     guest = subprocess.run(
@@ -139,13 +183,21 @@ class DistinctLiteralTripleSourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as name:
             directory = Path(name)
             for stem, statements in (
-                ("duplicate-values", "putchar('Z'); putchar('%'); putchar('Z');"),
+                (
+                    "duplicate-values",
+                    "putchar('Z'); putchar('%'); putchar('Z');",
+                ),
                 ("not-quote-triple", "putchar('T'); putchar(34);"),
                 ("not-triple", "putchar('Z'); putchar('%');"),
-                ("extra", "putchar('Q'); putchar('.'); putchar('O'); putchar('!');"),
+                (
+                    "extra",
+                    "putchar('Q'); putchar('.'); putchar('O'); putchar('!');",
+                ),
             ):
                 with self.subTest(name=stem):
-                    compiled, artifact = self.compile(directory, stem, statements)
+                    compiled, artifact = self.compile(
+                        directory, stem, statements
+                    )
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(artifact.exists())
 

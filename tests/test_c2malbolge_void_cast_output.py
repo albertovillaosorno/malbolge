@@ -62,14 +62,17 @@ class CDiscardedOutputTests(unittest.TestCase):
             not GUEST_INCLUDE.is_dir()
             or not RESOURCE.is_dir()
             or any(
-                not path.is_file() or not os.access(path, os.X_OK) for path in binaries
+                not path.is_file() or not os.access(path, os.X_OK)
+                for path in binaries
             )
         ):
             if "MALBOLGE_WHITESPACE_BIN_ROOT" in os.environ:
                 self.fail("explicit pinned compiler or VM binary unavailable")
             self.skipTest("pinned C frontend, layout and guest VM required")
 
-    def compile(self, source: Path, output: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        self, source: Path, output: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -109,7 +112,9 @@ class CDiscardedOutputTests(unittest.TestCase):
                     source = directory / f"{name}.c"
                     output = directory / f"{name}.malbolge"
                     _ = source.write_text(
-                        "#include <stdio.h>\nvoid emit(void) { " + statements + " }\n",
+                        "#include <stdio.h>\nvoid emit(void) { "
+                        + statements
+                        + " }\n",
                         encoding="ascii",
                     )
                     compiled = self.compile(source, output)
@@ -138,7 +143,9 @@ class CDiscardedOutputTests(unittest.TestCase):
                     source = directory / f"{name}.c"
                     output = directory / f"{name}.malbolge"
                     _ = source.write_text(
-                        "#include <stdio.h>\nvoid emit(void) { " + statement + " }\n",
+                        "#include <stdio.h>\nvoid emit(void) { "
+                        + statement
+                        + " }\n",
                         encoding="ascii",
                     )
                     compiled = self.compile(source, output)

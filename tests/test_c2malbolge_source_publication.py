@@ -120,7 +120,10 @@ class SourceBoundPublicationTests(unittest.TestCase):
         self.target = self.directory / "output.malbolge"
         self.frontend = self.directory / "frontend"
         self.adapter = self.directory / "adapter"
-        for path, content in ((self.frontend, FRONTEND), (self.adapter, ADAPTER)):
+        for path, content in (
+            (self.frontend, FRONTEND),
+            (self.adapter, ADAPTER),
+        ):
             _ = path.write_text(content, encoding="utf-8")
             path.chmod(0o700)
 
@@ -128,20 +131,17 @@ class SourceBoundPublicationTests(unittest.TestCase):
         self, mode: str = "", *, fail_sync: str = ""
     ) -> subprocess.CompletedProcess[bytes]:
         environment = os.environ.copy()
-        environment.update(
-            {
-                "COMPILER_TEST_SOURCE": str(self.source),
-                "COMPILER_TEST_TARGET": str(self.target),
-                "COMPILER_TEST_MODE": mode,
-            }
-        )
+        environment.update({
+            "COMPILER_TEST_SOURCE": str(self.source),
+            "COMPILER_TEST_TARGET": str(self.target),
+            "COMPILER_TEST_MODE": mode,
+        })
         command = [sys.executable, "-B"]
         if fail_sync:
             # Inject failure in the real driver process, not in stub children.
-            command.extend(
-                [
-                    "-c",
-                    textwrap.dedent("""\
+            command.extend([
+                "-c",
+                textwrap.dedent("""\
                         import os
                         import runpy
                         import stat
@@ -164,29 +164,26 @@ class SourceBoundPublicationTests(unittest.TestCase):
                         sys.argv = sys.argv[2:]
                         runpy.run_path(sys.argv[0], run_name="__main__")
                         """),
-                    fail_sync,
-                ]
-            )
-        command.extend(
-            [
-                str(DRIVER),
-                "--frontend",
-                str(self.frontend),
-                "--json-adapter",
-                str(self.adapter),
-                "--layout-backend",
-                str(self.directory / "layout"),
-                "--guest-include",
-                str(self.directory),
-                "--resource-dir",
-                str(self.directory),
-                "--source-id",
-                "fixtures/noop.c",
-                "--output",
-                str(self.target),
-                str(self.source),
-            ]
-        )
+                fail_sync,
+            ])
+        command.extend([
+            str(DRIVER),
+            "--frontend",
+            str(self.frontend),
+            "--json-adapter",
+            str(self.adapter),
+            "--layout-backend",
+            str(self.directory / "layout"),
+            "--guest-include",
+            str(self.directory),
+            "--resource-dir",
+            str(self.directory),
+            "--source-id",
+            "fixtures/noop.c",
+            "--output",
+            str(self.target),
+            str(self.source),
+        ])
         return subprocess.run(
             command,
             env=environment,
@@ -198,7 +195,9 @@ class SourceBoundPublicationTests(unittest.TestCase):
     def assert_no_staging_leftovers(self) -> None:
         self.assertEqual(list(self.directory.glob(".c2malbolge-*")), [])
 
-    def test_stable_source_publishes_guest_without_staging_leftovers(self) -> None:
+    def test_stable_source_publishes_guest_without_staging_leftovers(
+        self,
+    ) -> None:
         completed = self.run_driver()
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(self.target.read_bytes(), b"verified-guest")
@@ -215,7 +214,9 @@ class SourceBoundPublicationTests(unittest.TestCase):
     def test_source_changed_during_stage_sync_rejects_before_link(self) -> None:
         completed = self.run_driver(fail_sync="mutate-source")
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"source changed during guest compilation", completed.stderr)
+        self.assertIn(
+            b"source changed during guest compilation", completed.stderr
+        )
         self.assertFalse(self.target.exists())
         self.assert_no_staging_leftovers()
 
@@ -225,20 +226,26 @@ class SourceBoundPublicationTests(unittest.TestCase):
     ) -> None:
         completed = self.run_driver(fail_sync="directory")
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"cannot sync published output directory", completed.stderr)
+        self.assertIn(
+            b"cannot sync published output directory", completed.stderr
+        )
         self.assertIn(b"injected sync failure", completed.stderr)
         # The already-created link must not be deleted after a sync failure.
         self.assertEqual(self.target.read_bytes(), b"verified-guest")
         self.assert_no_staging_leftovers()
 
-    def test_frontend_same_content_inode_swap_rejects_before_adapter(self) -> None:
+    def test_frontend_same_content_inode_swap_rejects_before_adapter(
+        self,
+    ) -> None:
         original = self.source.read_bytes()
         previous = self.source.stat()
         completed = self.run_driver("frontend-replace-source-same-content")
         self.assertEqual(self.source.read_bytes(), original)
         self.assertNotEqual(self.source.stat().st_ino, previous.st_ino)
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"source changed during frontend compilation", completed.stderr)
+        self.assertIn(
+            b"source changed during frontend compilation", completed.stderr
+        )
         self.assertFalse(self.target.exists())
         self.assert_no_staging_leftovers()
 
@@ -249,7 +256,9 @@ class SourceBoundPublicationTests(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), original)
         self.assertNotEqual(self.source.stat().st_ino, previous.st_ino)
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"source changed during guest compilation", completed.stderr)
+        self.assertIn(
+            b"source changed during guest compilation", completed.stderr
+        )
         self.assertFalse(self.target.exists())
         self.assert_no_staging_leftovers()
 
@@ -258,11 +267,15 @@ class SourceBoundPublicationTests(unittest.TestCase):
         completed = self.run_driver("rewrite-source-same-content")
         self.assertEqual(self.source.read_bytes(), original)
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn(b"source changed during guest compilation", completed.stderr)
+        self.assertIn(
+            b"source changed during guest compilation", completed.stderr
+        )
         self.assertFalse(self.target.exists())
         self.assert_no_staging_leftovers()
 
-    def test_source_changed_during_adapter_rejects_without_publication(self) -> None:
+    def test_source_changed_during_adapter_rejects_without_publication(
+        self,
+    ) -> None:
         completed = self.run_driver("mutate-source")
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn(b"source changed", completed.stderr)

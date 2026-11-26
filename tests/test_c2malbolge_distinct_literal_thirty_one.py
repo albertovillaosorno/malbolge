@@ -44,7 +44,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 BIN_ROOT = Path(
@@ -56,41 +58,39 @@ ADAPTER = BIN_ROOT / "c2malbolge_json"
 LAYOUT = BIN_ROOT / "malbolge_layout"
 VM = BIN_ROOT / "malbolge"
 
-EXPECTED = bytes(
-    [
-        63,
-        11,
-        146,
-        33,
-        148,
-        14,
-        157,
-        28,
-        52,
-        39,
-        43,
-        37,
-        53,
-        29,
-        51,
-        17,
-        168,
-        162,
-        149,
-        171,
-        159,
-        152,
-        20,
-        172,
-        174,
-        164,
-        155,
-        165,
-        173,
-        163,
-        156,
-    ]
-)
+EXPECTED = bytes([
+    63,
+    11,
+    146,
+    33,
+    148,
+    14,
+    157,
+    28,
+    52,
+    39,
+    43,
+    37,
+    53,
+    29,
+    51,
+    17,
+    168,
+    162,
+    149,
+    171,
+    159,
+    152,
+    20,
+    172,
+    174,
+    164,
+    155,
+    165,
+    173,
+    163,
+    156,
+])
 
 SOURCE = "".join(f"putchar({value}); " for value in EXPECTED)
 
@@ -103,7 +103,10 @@ class ThirtyOneDistinctGuestLiteralTests(unittest.TestCase):
         if (
             not GUEST_INCLUDE.is_dir()
             or not RESOURCE.is_dir()
-            or any(not path.is_file() or not os.access(path, os.X_OK) for path in tools)
+            or any(
+                not path.is_file() or not os.access(path, os.X_OK)
+                for path in tools
+            )
         ):
             if "MALBOLGE_THIRTY_ONE_BIN_ROOT" in os.environ:
                 self.fail("explicit pinned compiler or VM binary unavailable")
@@ -173,7 +176,9 @@ class ThirtyOneDistinctGuestLiteralTests(unittest.TestCase):
                     self.assertEqual(result.stdout, EXPECTED)
                     self.assertEqual(result.stderr, b"malbolge-steps-v1:73\n")
 
-    def test_existing_two_byte_q_period_prefix_keeps_its_guest_witness(self) -> None:
+    def test_existing_two_byte_q_period_prefix_keeps_its_guest_witness(
+        self,
+    ) -> None:
         # The earlier two-byte Q. source retains its separately verified path.
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temp:
             directory = Path(temp)
@@ -191,38 +196,41 @@ class ThirtyOneDistinctGuestLiteralTests(unittest.TestCase):
             self.assertEqual(result.stdout, b"Q.")
             self.assertEqual(result.stderr, b"malbolge-steps-v1:8\n")
 
-    def test_unproved_thirty_one_byte_values_and_short_prefixes_refuse(self) -> None:
+    def test_unproved_thirty_one_byte_values_and_short_prefixes_refuse(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temp:
             directory = Path(temp)
             invalid = [
                 (f"prefix-{count}", " ".join(SOURCE.split()[:count]))
                 for count in range(2, 31)
             ]
-            invalid.extend(
-                [
-                    (
-                        "wrong-thirty-first",
-                        SOURCE.replace("putchar(156);", "putchar(157);"),
+            invalid.extend([
+                (
+                    "wrong-thirty-first",
+                    SOURCE.replace("putchar(156);", "putchar(157);"),
+                ),
+                (
+                    "wrong-second",
+                    SOURCE.replace("putchar(11);", "putchar(12);"),
+                ),
+                (
+                    "duplicate-eighth",
+                    SOURCE.replace("putchar(28);", "putchar(63);"),
+                ),
+                (
+                    "reordered-third",
+                    SOURCE.replace(
+                        "putchar(146); putchar(33);",
+                        "putchar(33); putchar(146);",
                     ),
-                    ("wrong-second", SOURCE.replace("putchar(11);", "putchar(12);")),
-                    (
-                        "duplicate-eighth",
-                        SOURCE.replace("putchar(28);", "putchar(63);"),
-                    ),
-                    (
-                        "reordered-third",
-                        SOURCE.replace(
-                            "putchar(146); putchar(33);",
-                            "putchar(33); putchar(146);",
-                        ),
-                    ),
-                    (
-                        "arithmetic",
-                        SOURCE.replace("putchar(11);", "putchar(10 + 1);"),
-                    ),
-                    ("extra", SOURCE + " putchar(99);"),
-                ]
-            )
+                ),
+                (
+                    "arithmetic",
+                    SOURCE.replace("putchar(11);", "putchar(10 + 1);"),
+                ),
+                ("extra", SOURCE + " putchar(99);"),
+            ])
             for name, source in invalid:
                 with self.subTest(name=name):
                     compiled, artifact = self.compile(directory, name, source)

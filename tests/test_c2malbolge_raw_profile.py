@@ -45,7 +45,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 BIN_ROOT = Path(
@@ -57,7 +59,9 @@ ADAPTER = BIN_ROOT / "c2malbolge_json"
 LAYOUT = BIN_ROOT / "malbolge_layout"
 VM = BIN_ROOT / "malbolge"
 EXAMPLE_Q = ROOT / "src/interface/command-line/composition/examples/emit-qp.c"
-EXAMPLE_ZPH = ROOT / "src/interface/command-line/composition/examples/emit-zph.c"
+EXAMPLE_ZPH = (
+    ROOT / "src/interface/command-line/composition/examples/emit-zph.c"
+)
 EXAMPLE_T4 = ROOT / "src/interface/command-line/composition/examples/emit-t4.c"
 EXAMPLE_QESC79 = ROOT / "docs/technical/examples/corpus/emit-qesc79.c"
 EXAMPLE_QOP6 = ROOT / "docs/technical/examples/corpus/emit-qop6.c"
@@ -77,11 +81,18 @@ class RawProfileNativePipelineTests(unittest.TestCase):
         if (
             not GUEST_INCLUDE.is_dir()
             or not RESOURCE.is_dir()
-            or any(not item.is_file() or not os.access(item, os.X_OK) for item in tools)
+            or any(
+                not item.is_file() or not os.access(item, os.X_OK)
+                for item in tools
+            )
         ):
             if "MALBOLGE_RAW_PROFILE_BIN_ROOT" in os.environ:
-                self.fail("explicit pinned frontend, layout or VM tools unavailable")
-            self.skipTest("pinned Clang and compiled compiler/VM binaries required")
+                self.fail(
+                    "explicit pinned frontend, layout or VM tools unavailable"
+                )
+            self.skipTest(
+                "pinned Clang and compiled compiler/VM binaries required"
+            )
 
     def compile_c(
         self, source: Path, output: Path, *, capsule: bool
@@ -108,7 +119,9 @@ class RawProfileNativePipelineTests(unittest.TestCase):
         if capsule:
             command.append("--capsule")
         command.append(str(source))
-        return subprocess.run(command, capture_output=True, check=False, timeout=150)
+        return subprocess.run(
+            command, capture_output=True, check=False, timeout=150
+        )
 
     def run_guest(
         self, output: Path, *, raw: bool
@@ -116,7 +129,9 @@ class RawProfileNativePipelineTests(unittest.TestCase):
         command = [str(VM), str(output), "--report-steps"]
         if raw:
             command.extend(["--raw-profile", "malbolge-2026"])
-        return subprocess.run(command, capture_output=True, check=False, timeout=60)
+        return subprocess.run(
+            command, capture_output=True, check=False, timeout=60
+        )
 
     def test_source_bound_raw_matches_capsule_under_normative_vm(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory_name:
@@ -167,7 +182,9 @@ class RawProfileNativePipelineTests(unittest.TestCase):
                     for capsule in (False, True):
                         mode = "capsule" if capsule else "raw"
                         guest_file = directory / f"{name}-{mode}.malbolge"
-                        built = self.compile_c(source, guest_file, capsule=capsule)
+                        built = self.compile_c(
+                            source, guest_file, capsule=capsule
+                        )
                         self.assertEqual(built.returncode, 0, built.stderr)
                         self.assertTrue(guest_file.is_file())
                         if not capsule:
@@ -178,7 +195,9 @@ class RawProfileNativePipelineTests(unittest.TestCase):
                                 )
                             )
                         executed = self.run_guest(guest_file, raw=not capsule)
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(executed.stdout, expected)
                         self.assertEqual(
                             executed.stderr,
@@ -200,7 +219,10 @@ class RawProfileNativePipelineTests(unittest.TestCase):
                 self.assertTrue(guest_file.is_file())
                 if not capsule:
                     self.assertTrue(
-                        all(33 <= byte <= 126 for byte in guest_file.read_bytes())
+                        all(
+                            33 <= byte <= 126
+                            for byte in guest_file.read_bytes()
+                        )
                     )
                 executed = self.run_guest(guest_file, raw=not capsule)
                 self.assertEqual(executed.returncode, 0, executed.stderr)
@@ -240,7 +262,9 @@ class RawProfileNativePipelineTests(unittest.TestCase):
         self.assertEqual(outputs[0].stdout, outputs[1].stdout)
         self.assertEqual(outputs[0].stderr, outputs[1].stderr)
 
-    def test_five_through_ten_binary_guest_bytes_raw_match_capsule(self) -> None:
+    def test_five_through_ten_binary_guest_bytes_raw_match_capsule(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory_name:
             directory = Path(directory_name)
             for name, source, expected, steps in (

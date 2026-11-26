@@ -41,13 +41,17 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 RUST = ROOT / ".cache/rust/target/debug"
 VM = RUST / "malbolge"
 LAYOUT = RUST / "malbolge_layout"
-ADAPTER = Path(os.environ.get("MALBOLGE_UNARY_ADAPTER", str(RUST / "c2malbolge_json")))
+ADAPTER = Path(
+    os.environ.get("MALBOLGE_UNARY_ADAPTER", str(RUST / "c2malbolge_json"))
+)
 
 
 @final
@@ -63,7 +67,9 @@ class SignedUnaryCompilerTests(unittest.TestCase):
                 for path in executables
             )
         ):
-            self.skipTest("pinned C frontend, JSON adapter, layout and VM are required")
+            self.skipTest(
+                "pinned C frontend, JSON adapter, layout and VM are required"
+            )
 
     def compile_source(
         self, work: Path, statements: str, name: str
@@ -110,7 +116,11 @@ class SignedUnaryCompilerTests(unittest.TestCase):
                 ("negative", "putchar(-191);", b"A"),
                 ("negative-parenthesized", "putchar(-(191));", b"A"),
                 ("negative-parenthesized-zero", "putchar(-(0));", b"\x00"),
-                ("positive-double-parenthesized-zero", "putchar(+((0)));", b"\x00"),
+                (
+                    "positive-double-parenthesized-zero",
+                    "putchar(+((0)));",
+                    b"\x00",
+                ),
                 (
                     "signed-and-plain-same-byte",
                     "putchar(-(191)); putchar(65);",
