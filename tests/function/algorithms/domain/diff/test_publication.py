@@ -42,7 +42,7 @@ import os
 from pathlib import Path
 import platform
 import stat
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from types import SimpleNamespace
 from typing import Protocol
@@ -1651,7 +1651,7 @@ assert calls == [], calls
     environment["PYTHONPATH"] = (
         library_root + os.pathsep + environment.get("PYTHONPATH", "")
     )
-    completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    completed = sp.run(
         [sys.executable, "-c", attack, str(staging), str(destination)],
         check=False,
         shell=False,

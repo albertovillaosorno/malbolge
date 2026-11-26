@@ -39,7 +39,7 @@ from __future__ import annotations
 from hashlib import sha256
 import json
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import sys
 from typing import Final
 from typing import cast
@@ -86,7 +86,7 @@ def _mutation(ordinal: int) -> tuple[bytes, int, int]:
 
 
 def _run(path: Path) -> sp.CompletedProcess[str]:
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         [sys.executable, str(_ANALYZER), str(path)],
         cwd=_ROOT,
         check=False,

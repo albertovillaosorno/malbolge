@@ -45,7 +45,7 @@ import shutil
 import stat
 
 # Used only with fixed local argv and shell=False.
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from typing import cast
@@ -352,7 +352,7 @@ def _rustc() -> Path:
 
 def _compile(rust_source: Path, executable: Path) -> sp.CompletedProcess[bytes]:
     # Fixed local compiler argv; no shell interpolation.
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         [
             str(_rustc()),
             "--edition",
@@ -375,7 +375,7 @@ def _run(
     output: Path,
 ) -> sp.CompletedProcess[bytes]:
     # Generated executable plus explicit paths; no shell interpolation.
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         [str(executable), str(source), str(output)],
         check=False,
         capture_output=True,

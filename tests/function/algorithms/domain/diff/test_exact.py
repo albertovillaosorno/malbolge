@@ -47,8 +47,8 @@ from pathlib import PurePosixPath
 import shutil
 import stat
 
-# jig-ignore-next-line: indivisible reviewed identifier
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - bounded no-shell FIFO regression.
+# Bounded no-shell FIFO regression.
+import subprocess
 import sys
 import textwrap
 from types import MemberDescriptorType
@@ -2895,8 +2895,8 @@ def test_snapshot_rejects_writerless_fifo_swap_without_blocking(
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join(sys.path)
     # A previous path-based read blocked forever here with no FIFO writer.
-    # jig-ignore-next-line: preserve the inline checked subprocess rule ID
-    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - explicit argv and shell=False.
+    # Explicit argv and shell=False.
+    completed = subprocess.run(
         [sys.executable, "-c", script, str(root)],
         shell=False,
         check=False,
