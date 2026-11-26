@@ -234,7 +234,9 @@ class OuterLiveLoopCPipelineTests(unittest.TestCase):
                     path = root / f"invalid-{index}.c"
                     guest = root / f"invalid-{index}.malbolge"
                     path.write_text(text, encoding="utf-8")
-                    built = helpers.StaticForBreakCPipelineTests.compile(path, guest)
+                    built = helpers.StaticForBreakCPipelineTests.compile(
+                        path, guest
+                    )
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(guest.exists())
 

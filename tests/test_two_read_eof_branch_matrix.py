@@ -82,12 +82,16 @@ def independent_c23_oracle(data: bytes) -> tuple[bytes, int]:
 @final
 class TwoReadEofBranchMatrixTests(unittest.TestCase):
     def test_seeded_native_c23_and_normative_guest_matrix(self) -> None:
-        self.assertEqual(hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SOURCE_SHA)
+        self.assertEqual(
+            hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SOURCE_SHA
+        )
         vectors = input_matrix()
         self.assertEqual(len(vectors), 46)
         self.assertEqual(len(set(vectors)), len(vectors))
         self.assertEqual(independent_c23_oracle(b""), (b"\x6a\x1e", 119))
-        self.assertEqual(independent_c23_oracle(b"\xff\x00\x80"), (b"\xff\x9a", 175))
+        self.assertEqual(
+            independent_c23_oracle(b"\xff\x00\x80"), (b"\xff\x9a", 175)
+        )
 
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             temp = Path(directory)
@@ -130,7 +134,9 @@ class TwoReadEofBranchMatrixTests(unittest.TestCase):
                             timeout=10,
                         )
                         self.assertEqual(ran.returncode, 0, ran.stderr)
-                        self.assertEqual(ran.stdout, independent_c23_oracle(data)[0])
+                        self.assertEqual(
+                            ran.stdout, independent_c23_oracle(data)[0]
+                        )
 
             guest_path = temp / "two-read-branch.malbolge"
             compiled = subprocess.run(
@@ -178,7 +184,9 @@ class TwoReadEofBranchMatrixTests(unittest.TestCase):
                     )
                     self.assertEqual(ran.returncode, 0, ran.stderr)
                     self.assertEqual(ran.stdout, expected)
-                    self.assertIn(f"malbolge-steps-v1:{steps}".encode(), ran.stderr)
+                    self.assertIn(
+                        f"malbolge-steps-v1:{steps}".encode(), ran.stderr
+                    )
 
 
 if __name__ == "__main__":

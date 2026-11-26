@@ -39,17 +39,23 @@ from typing import final
 import unittest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
-SOURCE: Final = ROOT / "tests/compiler/c-frontend/accepted/two_read_eof_branch.c"
+SOURCE: Final = (
+    ROOT / "tests/compiler/c-frontend/accepted/two_read_eof_branch.c"
+)
 NORMALIZED: Final = (
     ROOT / "tests/compiler/c-frontend/golden/two_read_eof_branch_current.json"
 )
-SOURCE_SHA: Final = "163a96c1724e0848a0a56bc9d6b69b04a45aabc29de58e83642325c6ffa418c3"
+SOURCE_SHA: Final = (
+    "163a96c1724e0848a0a56bc9d6b69b04a45aabc29de58e83642325c6ffa418c3"
+)
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
 )
 ADAPTER: Final = ROOT / ".cache/rust/target/debug/c2malbolge_json"
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
 VECTORS: Final = (
     ("empty", b"", b"\x6a\x1e", 119),
@@ -77,7 +83,9 @@ def environment() -> dict[str, str]:
 @final
 class TwoReadEofBranchPublicationTests(unittest.TestCase):
     def test_two_reads_and_real_second_eof_branch(self) -> None:
-        self.assertEqual(hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SOURCE_SHA)
+        self.assertEqual(
+            hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SOURCE_SHA
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             temp = Path(directory)
             wrapper = temp / "main.c"
@@ -158,7 +166,9 @@ class TwoReadEofBranchPublicationTests(unittest.TestCase):
                     )
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(guest.stdout, expected)
-                    self.assertIn(f"malbolge-steps-v1:{steps}".encode(), guest.stderr)
+                    self.assertIn(
+                        f"malbolge-steps-v1:{steps}".encode(), guest.stderr
+                    )
 
     def test_forged_second_input_and_changed_source_refuse(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:

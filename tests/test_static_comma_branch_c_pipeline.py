@@ -38,7 +38,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -70,14 +72,18 @@ DISCARDED_BODY = (
 class StaticCommaBranchCPipelineTests(unittest.TestCase):
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
-            self.skipTest("pinned frontend, adapter, layout and guest VM required")
+            self.skipTest(
+                "pinned frontend, adapter, layout and guest VM required"
+            )
 
     @staticmethod
     def source(body: str) -> str:
         return "#include <stdio.h>\nvoid stream(void) {\n" + body + "}\n"
 
     @staticmethod
-    def compile(source: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        source: Path, target: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -115,7 +121,9 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
             raise AssertionError(result.stderr)
         return json.loads(result.stdout)
 
-    def test_multiline_selected_comma_effects_match_real_guest_oracles(self) -> None:
+    def test_multiline_selected_comma_effects_match_real_guest_oracles(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "selected.c"
             target = Path(directory) / "selected.malbolge"
@@ -124,11 +132,18 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
             self.assertEqual(built.returncode, 0, built.stderr)
             rng = random.Random(0xC0_11_2026)
             samples = [b"\x00\xff\x80", b"\xff\x00\x01", b"ABC"]
-            samples += [bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(7)]
+            samples += [
+                bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(7)
+            ]
             for sample in samples:
                 with self.subTest(sample=sample):
                     guest = subprocess.run(
-                        [str(VM), str(target), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(target),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=sample,
                         capture_output=True,
                         check=False,
@@ -150,11 +165,18 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
             self.assertEqual(built.returncode, 0, built.stderr)
             rng = random.Random(0xDC_11_2026)
             samples = [b"\x00\xff\x80", b"\xff\x00\x01", b"ABC"]
-            samples += [bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(5)]
+            samples += [
+                bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(5)
+            ]
             for sample in samples:
                 with self.subTest(sample=sample):
                     guest = subprocess.run(
-                        [str(VM), str(target), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(target),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=sample,
                         capture_output=True,
                         check=False,
@@ -167,7 +189,9 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
                     )
                     self.assertEqual(guest.stderr, b"malbolge-steps-v1:7\n")
 
-    def test_discarded_branch_rejects_hidden_effects_and_forged_op(self) -> None:
+    def test_discarded_branch_rejects_hidden_effects_and_forged_op(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "discarded.c"
             source.write_text(self.source(DISCARDED_BODY))
@@ -177,17 +201,23 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
                 for node in normalized["nodes"]
                 if node["kind"] == "binary-expression"
             )
-            for index, (field, value) in enumerate(
-                (("operation", "+"), ("parent", 1), ("span.end.column", 1))
-            ):
+            for index, (field, value) in enumerate((
+                ("operation", "+"),
+                ("parent", 1),
+                ("span.end.column", 1),
+            )):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    node = next(n for n in forged["nodes"] if n["id"] == comma["id"])
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == comma["id"]
+                    )
                     if field == "span.end.column":
                         node["span"]["end"]["column"] = value
                     else:
                         node[field] = value
-                    target = Path(directory) / f"forged-discarded-{index}.malbolge"
+                    target = (
+                        Path(directory) / f"forged-discarded-{index}.malbolge"
+                    )
                     result = subprocess.run(
                         [
                             str(ADAPTER),
@@ -235,7 +265,9 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
                 "    if (1) {\n        putchar((getchar(), getchar()));\n"
                 "        putchar(first);\n    }\n"
             ),
-            ("    int first = getchar();\n    if (1) putchar((getchar(), first));\n"),
+            (
+                "    int first = getchar();\n    if (1) putchar((getchar(), first));\n"
+            ),
             (
                 "    if (0) {\n        putchar((getchar(), getchar()));\n"
                 "    } else {\n        putchar(65);\n    }\n"
@@ -257,7 +289,9 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
             source.write_text(self.source(BODY))
             normalized = self.normalized(source)
             nodes = normalized["nodes"]
-            commas = [node for node in nodes if node["kind"] == "binary-expression"]
+            commas = [
+                node for node in nodes if node["kind"] == "binary-expression"
+            ]
             self.assertGreaterEqual(len(commas), 3)
             calls = [
                 node
@@ -283,7 +317,9 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
             for index, (node_id, field, replacement) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     target_field = node
                     for part in field.split(".")[:-1]:
                         target_field = target_field[part]
@@ -298,7 +334,9 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
                             str(target),
                             "--capsule",
                         ],
-                        input=json.dumps(forged, separators=(",", ":")).encode(),
+                        input=json.dumps(
+                            forged, separators=(",", ":")
+                        ).encode(),
                         capture_output=True,
                         check=False,
                         timeout=15,

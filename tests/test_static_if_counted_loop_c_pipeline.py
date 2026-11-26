@@ -38,7 +38,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -142,14 +144,22 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
             raise AssertionError(result.stderr)
         return json.loads(result.stdout)
 
-    def test_selected_and_skipped_counted_loops_match_binary_guest(self) -> None:
+    def test_selected_and_skipped_counted_loops_match_binary_guest(
+        self,
+    ) -> None:
         rng = random.Random(0x1FCAFE)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for selected, outer, inner in ((True, 1, 1), (True, 2, 2), (False, 2, 2)):
+            for selected, outer, inner in (
+                (True, 1, 1),
+                (True, 2, 2),
+                (False, 2, 2),
+            ):
                 with self.subTest(selected=selected, outer=outer, inner=inner):
                     path = root / f"source-{selected}-{outer}-{inner}.c"
-                    target = root / f"source-{selected}-{outer}-{inner}.malbolge"
+                    target = (
+                        root / f"source-{selected}-{outer}-{inner}.malbolge"
+                    )
                     path.write_text(
                         source(selected=selected, outer=outer, inner=inner),
                         encoding="utf-8",
@@ -164,7 +174,9 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
                     for data in inputs:
                         with self.subTest(data=data):
                             result = self.vm(target, data)
-                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(
+                                result.returncode, 0, result.stderr
+                            )
                             expected = bytearray()
                             cursor = 0
                             if selected:
@@ -203,7 +215,9 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
                     self.assertEqual(result.stderr, b"malbolge-steps-v1:10\n")
             stale_path = root / "stale.c"
             stale_target = root / "stale.malbolge"
-            stale_path.write_text(else_local_source(stale=True), encoding="utf-8")
+            stale_path.write_text(
+                else_local_source(stale=True), encoding="utf-8"
+            )
             rejected = self.compile(stale_path, stale_target)
             self.assertNotEqual(rejected.returncode, 0)
             self.assertFalse(stale_target.exists())
@@ -211,7 +225,9 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
     def test_untrusted_branch_loop_source_refuses_publication(self) -> None:
         mutations = (
             source().replace("if (1)", "if (getchar())"),
-            source().replace("putchar(putchar(current));", "putchar(current + 1);"),
+            source().replace(
+                "putchar(putchar(current));", "putchar(current + 1);"
+            ),
             source().replace("int current = getchar();", "int current = 2;"),
             source().replace(
                 "for (int i = 0; i < 2; ++i)", "for (int i = 0; i < 2; i += 2)"
@@ -235,11 +251,14 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
             path.write_text(source(), encoding="utf-8")
             original = self.normalized(path)
             nodes = original["nodes"]
-            loop = next(node for node in nodes if node["kind"] == "for-statement")
+            loop = next(
+                node for node in nodes if node["kind"] == "for-statement"
+            )
             local = next(
                 node
                 for node in nodes
-                if node["kind"] == "variable-declaration" and node["name"] == "current"
+                if node["kind"] == "variable-declaration"
+                and node["name"] == "current"
             )
             variants = (
                 (loop["id"], "parent", 2),
@@ -250,7 +269,9 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(variants):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     slot = node
                     parts = field.split(".")
                     for part in parts[:-1]:

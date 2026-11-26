@@ -67,7 +67,15 @@ class TwoDigitStaticForCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, (start, op, bound, step, first, last, trips) in enumerate(cases):
+            for index, (
+                start,
+                op,
+                bound,
+                step,
+                first,
+                last,
+                trips,
+            ) in enumerate(cases):
                 with self.subTest(case=index):
                     source = root / f"case-{index}.c"
                     target = source.with_suffix(".malbolge")
@@ -81,8 +89,10 @@ class TwoDigitStaticForCPipelineTests(unittest.TestCase):
                             last=last,
                         )
                     )
-                    compiled = descending.DescendingStaticForCPipelineTests.compile(
-                        source, target
+                    compiled = (
+                        descending.DescendingStaticForCPipelineTests.compile(
+                            source, target
+                        )
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     for data in streams:
@@ -97,7 +107,9 @@ class TwoDigitStaticForCPipelineTests(unittest.TestCase):
                             f"malbolge-steps-v1:{reads + len(expected) + 1}\n".encode(),
                         )
 
-    def test_nested_two_digit_counter_keeps_distinct_runtime_reads(self) -> None:
+    def test_nested_two_digit_counter_keeps_distinct_runtime_reads(
+        self,
+    ) -> None:
         """An inner counter shadows the outer with no repeated guest byte."""
         source = (
             "#include <stdio.h>\n"
@@ -146,8 +158,10 @@ class TwoDigitStaticForCPipelineTests(unittest.TestCase):
                     path = Path(directory) / f"invalid-{index}.c"
                     target = path.with_suffix(".malbolge")
                     path.write_text(source)
-                    result = descending.DescendingStaticForCPipelineTests.compile(
-                        path, target
+                    result = (
+                        descending.DescendingStaticForCPipelineTests.compile(
+                            path, target
+                        )
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
@@ -157,10 +171,16 @@ class TwoDigitStaticForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "source.c"
-            path.write_text(program(initial=12, operator=">=", bound=10, step="i--"))
-            original = descending.DescendingStaticForCPipelineTests.normalized(path)
+            path.write_text(
+                program(initial=12, operator=">=", bound=10, step="i--")
+            )
+            original = descending.DescendingStaticForCPipelineTests.normalized(
+                path
+            )
             nodes = original["nodes"]
-            loop = next(node for node in nodes if node["kind"] == "for-statement")
+            loop = next(
+                node for node in nodes if node["kind"] == "for-statement"
+            )
             declaration = next(
                 node
                 for node in nodes
@@ -191,7 +211,9 @@ class TwoDigitStaticForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(field=field):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     keys = field.split(".")
                     field_target = node
                     for key in keys[:-1]:

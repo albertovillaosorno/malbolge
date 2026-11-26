@@ -38,7 +38,9 @@ import unittest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
 SOURCE: Final = """#include <stdio.h>
 void emit(void) {
@@ -78,7 +80,9 @@ class SingleC23LoopEofPublicationTests(unittest.TestCase):
             env = os.environ.copy()
             llvm_lib = str(ROOT / ".dependencies/llvm/22.1.8/lib")
             env["LD_LIBRARY_PATH"] = os.pathsep.join(
-                part for part in (llvm_lib, env.get("LD_LIBRARY_PATH", "")) if part
+                part
+                for part in (llvm_lib, env.get("LD_LIBRARY_PATH", ""))
+                if part
             )
             for optimization in ("-O0", "-O2"):
                 binary = folder / f"native-{optimization[2:]}"
@@ -133,13 +137,21 @@ class SingleC23LoopEofPublicationTests(unittest.TestCase):
             )
             if compiled.returncode != 0:
                 self.assertIn(b"Unsupported", compiled.stderr)
-                self.assertFalse(target.exists(), "refused C published guest bytes")
+                self.assertFalse(
+                    target.exists(), "refused C published guest bytes"
+                )
                 return
             self.assertTrue(target.is_file())
             for name, data in SAMPLES:
                 with self.subTest(guest_input=name):
                     guest = subprocess.run(
-                        [str(VM), str(target), "--input-stdin", "--max-steps", "1000"],
+                        [
+                            str(VM),
+                            str(target),
+                            "--input-stdin",
+                            "--max-steps",
+                            "1000",
+                        ],
                         input=data,
                         capture_output=True,
                         check=False,

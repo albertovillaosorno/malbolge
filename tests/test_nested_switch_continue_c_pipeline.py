@@ -36,10 +36,13 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (
-    ROOT / "tests/compiler/c-frontend/accepted/local_nested_switch_continue_fibonacci.c"
+    ROOT
+    / "tests/compiler/c-frontend/accepted/local_nested_switch_continue_fibonacci.c"
 )
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -71,7 +74,9 @@ class NestedSwitchContinuePipelineTests(unittest.TestCase):
         if not all(p.is_file() for p in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries not built")
 
-    def compile(self, source: Path, guest: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        self, source: Path, guest: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -154,7 +159,9 @@ class NestedSwitchContinuePipelineTests(unittest.TestCase):
                 "            default:\n                putchar",
                 "            default:\n                getchar();\n                putchar",
             ),
-            "selected-zero-division": original.replace("next & 31U", "next / 0U"),
+            "selected-zero-division": original.replace(
+                "next & 31U", "next / 0U"
+            ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             for name, content in variants.items():
@@ -185,7 +192,9 @@ class NestedSwitchContinuePipelineTests(unittest.TestCase):
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
         artifact = json.loads(frontend.stdout)
         continues = [
-            node for node in artifact["nodes"] if node["kind"] == "continue-statement"
+            node
+            for node in artifact["nodes"]
+            if node["kind"] == "continue-statement"
         ]
         self.assertEqual(len(continues), 2)
         outer_breaks = [
@@ -208,7 +217,9 @@ class NestedSwitchContinuePipelineTests(unittest.TestCase):
                         target["operation"] = "="
                     else:
                         target["span"]["begin"]["column"] += 1
-                    with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
+                    with tempfile.TemporaryDirectory(
+                        dir=ROOT / ".temp"
+                    ) as directory:
                         output = Path(directory) / "forged.malbolge"
                         result = subprocess.run(
                             [

@@ -35,9 +35,14 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "tests/compiler/c-frontend/accepted/local_switch_continue_fibonacci.c"
+SOURCE = (
+    ROOT
+    / "tests/compiler/c-frontend/accepted/local_switch_continue_fibonacci.c"
+)
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -63,7 +68,9 @@ class SwitchContinuePipelineTests(unittest.TestCase):
         if not all(p.is_file() for p in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries not built")
 
-    def compile(self, source: Path, guest: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        self, source: Path, guest: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -106,9 +113,15 @@ class SwitchContinuePipelineTests(unittest.TestCase):
         original = SOURCE.read_text()
         self.assertEqual(original.count("            continue;"), 1)
         self.assertEqual(original.count("            break;"), 1)
-        source_text = original.replace("            continue;", "            ENTRY;")
-        source_text = source_text.replace("            break;", "            continue;")
-        source_text = source_text.replace("            ENTRY;", "            break;")
+        source_text = original.replace(
+            "            continue;", "            ENTRY;"
+        )
+        source_text = source_text.replace(
+            "            break;", "            continue;"
+        )
+        source_text = source_text.replace(
+            "            ENTRY;", "            break;"
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "default-continues.c"
             source.write_text(source_text)
@@ -135,10 +148,12 @@ class SwitchContinuePipelineTests(unittest.TestCase):
                 "            continue;\n            putchar(66);",
             ),
             "dead-write": original.replace(
-                "            continue;", "            continue;\n            ++next;"
+                "            continue;",
+                "            continue;\n            ++next;",
             ),
             "hidden-input": original.replace(
-                "            continue;", "            getchar();\n            continue;"
+                "            continue;",
+                "            getchar();\n            continue;",
             ),
             "undefined-selected": original.replace("next & 31U", "next / 0U"),
             "unsupported-jump": original.replace(
@@ -174,7 +189,9 @@ class SwitchContinuePipelineTests(unittest.TestCase):
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
         artifact = json.loads(frontend.stdout)
         continuation = next(
-            node for node in artifact["nodes"] if node["kind"] == "continue-statement"
+            node
+            for node in artifact["nodes"]
+            if node["kind"] == "continue-statement"
         )
         for field, value in (
             ("parent", 0),
@@ -185,7 +202,9 @@ class SwitchContinuePipelineTests(unittest.TestCase):
             with self.subTest(field=field):
                 forged = json.loads(frontend.stdout)
                 forged["nodes"][continuation["id"] - 1][field] = value
-                with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
+                with tempfile.TemporaryDirectory(
+                    dir=ROOT / ".temp"
+                ) as directory:
                     output = Path(directory) / "forged.malbolge"
                     result = subprocess.run(
                         [

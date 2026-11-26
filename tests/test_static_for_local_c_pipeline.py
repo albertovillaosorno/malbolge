@@ -39,7 +39,9 @@ from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -128,7 +130,9 @@ class StaticForLocalPipelineTests(unittest.TestCase):
                     target = root / f"local-{count}.malbolge"
                     path.write_text(source(count), encoding="utf-8")
                     compiled = self.compile(path, target)
-                    if not guest_or_explicit_eof_refusal(self, compiled, target):
+                    if not guest_or_explicit_eof_refusal(
+                        self, compiled, target
+                    ):
                         continue
                     for data in (
                         bytes([0, 255, 128, 1, 64][: count + 1]),
@@ -136,7 +140,9 @@ class StaticForLocalPipelineTests(unittest.TestCase):
                     ):
                         guest = self.guest(target, data)
                         self.assertEqual(guest.returncode, 0, guest.stderr)
-                        expected = b"".join(bytes((byte,)) * 3 for byte in data[:count])
+                        expected = b"".join(
+                            bytes((byte,)) * 3 for byte in data[:count]
+                        )
                         expected += data[count : count + 1]
                         self.assertEqual(guest.stdout, expected)
                         self.assertEqual(
@@ -198,7 +204,10 @@ class StaticForLocalPipelineTests(unittest.TestCase):
             compiled = self.compile(path, target)
             if not guest_or_explicit_eof_refusal(self, compiled, target):
                 return
-            for data in (bytes((0, 255, 1, 128, 17)), bytes((7, 16, 33, 9, 65))):
+            for data in (
+                bytes((0, 255, 1, 128, 17)),
+                bytes((7, 16, 33, 9, 65)),
+            ):
                 guest = self.guest(target, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)
                 expected = bytes((data[0],)) * 2 + data[1:2]
@@ -252,7 +261,8 @@ class StaticForLocalPipelineTests(unittest.TestCase):
             declaration = next(
                 n
                 for n in nodes
-                if n["kind"] == "variable-declaration" and n.get("name") == "chosen"
+                if n["kind"] == "variable-declaration"
+                and n.get("name") == "chosen"
             )
             declaration_id = cast("int", declaration["id"])
             for node_id, field, replacement in (
@@ -262,8 +272,12 @@ class StaticForLocalPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(node_id=node_id, field=field):
                     altered = copy.deepcopy(normalized)
-                    changed_nodes = cast("list[dict[str, object]]", altered["nodes"])
-                    changed = next(n for n in changed_nodes if n["id"] == node_id)
+                    changed_nodes = cast(
+                        "list[dict[str, object]]", altered["nodes"]
+                    )
+                    changed = next(
+                        n for n in changed_nodes if n["id"] == node_id
+                    )
                     changed[field] = replacement
                     target = root / f"forged-scope-{node_id}.malbolge"
                     result = subprocess.run(
@@ -321,7 +335,9 @@ class StaticForLocalPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
-                    path.write_text(source(statements=statements), encoding="utf-8")
+                    path.write_text(
+                        source(statements=statements), encoding="utf-8"
+                    )
                     compiled = self.compile(path, target)
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(target.exists())
@@ -345,7 +361,9 @@ class StaticForLocalPipelineTests(unittest.TestCase):
                     altered = copy.deepcopy(normalized)
                     node = next(
                         node
-                        for node in cast("list[dict[str, object]]", altered["nodes"])
+                        for node in cast(
+                            "list[dict[str, object]]", altered["nodes"]
+                        )
                         if node["id"] == node_id
                     )
                     node[field] = replacement

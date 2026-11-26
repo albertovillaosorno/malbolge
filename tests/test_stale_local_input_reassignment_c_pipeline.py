@@ -74,7 +74,9 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned Clang, adapter, layout and VM required")
 
-    def test_compound_source_switches_input_destination_and_runs_guest(self) -> None:
+    def test_compound_source_switches_input_destination_and_runs_guest(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             program = root / "alternating.c"
@@ -87,7 +89,9 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
                 hashlib.shake_256(b"alternating-C-local-guest-input").digest(8),
             ):
                 with self.subTest(data=data):
-                    result = helpers.StaticForBreakCPipelineTests.vm(guest, data)
+                    result = helpers.StaticForBreakCPipelineTests.vm(
+                        guest, data
+                    )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(
                         result.stdout,
@@ -95,7 +99,9 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
                     )
                     self.assertEqual(result.stderr, b"malbolge-steps-v1:16\n")
 
-    def test_fresh_read_recovers_binding_after_discarded_guest_input(self) -> None:
+    def test_fresh_read_recovers_binding_after_discarded_guest_input(
+        self,
+    ) -> None:
         program_source = (
             "#include <stdio.h>\n"
             "void stream(void) {\n"
@@ -120,7 +126,9 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
                 hashlib.shake_256(b"unassigned-guest-input-reset").digest(5),
             ):
                 with self.subTest(data=data):
-                    result = helpers.StaticForBreakCPipelineTests.vm(guest, data)
+                    result = helpers.StaticForBreakCPipelineTests.vm(
+                        guest, data
+                    )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout, data[1:])
                     self.assertEqual(result.stderr, b"malbolge-steps-v1:10\n")
@@ -134,7 +142,9 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
                 encoding="utf-8",
             )
             rejected = root / "stale.malbolge"
-            built = helpers.StaticForBreakCPipelineTests.compile(program, rejected)
+            built = helpers.StaticForBreakCPipelineTests.compile(
+                program, rejected
+            )
             self.assertNotEqual(built.returncode, 0)
             self.assertFalse(rejected.exists())
 
@@ -162,11 +172,15 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
                         ),
                         encoding="utf-8",
                     )
-                    built = helpers.StaticForBreakCPipelineTests.compile(program, guest)
+                    built = helpers.StaticForBreakCPipelineTests.compile(
+                        program, guest
+                    )
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(guest.exists())
 
-    def test_stale_value_still_cannot_be_read_after_new_guest_input(self) -> None:
+    def test_stale_value_still_cannot_be_read_after_new_guest_input(
+        self,
+    ) -> None:
         modified = source().replace(
             "    current = saved;\n",
             "    putchar(current);\n    current = saved;\n",
@@ -185,7 +199,9 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             program = root / "stale-assignment.c"
             program.write_text(source(), encoding="utf-8")
-            normalized = helpers.StaticForBreakCPipelineTests.normalized(program)
+            normalized = helpers.StaticForBreakCPipelineTests.normalized(
+                program
+            )
             assignment = next(
                 node
                 for node in normalized["nodes"]
@@ -194,17 +210,15 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
                 and node["span"]["begin"]["line"] == 6
             )
             first_id = assignment["id"]
-            for index, (offset, field, value) in enumerate(
-                (
-                    (0, "parent", 0),
-                    (0, "type", "u32"),
-                    (1, "reference", "stale@0"),
-                    (1, "type", "u8"),
-                    (2, "reference", "other:getchar"),
-                    (3, "operation", "integral-cast"),
-                    (4, "parent", 0),
-                )
-            ):
+            for index, (offset, field, value) in enumerate((
+                (0, "parent", 0),
+                (0, "type", "u32"),
+                (1, "reference", "stale@0"),
+                (1, "type", "u8"),
+                (2, "reference", "other:getchar"),
+                (3, "operation", "integral-cast"),
+                (4, "parent", 0),
+            )):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
                     node = next(

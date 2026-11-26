@@ -39,17 +39,24 @@ from typing import final
 import unittest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
-SOURCE: Final = ROOT / "tests/compiler/c-frontend/accepted/second_echo_eof_branch.c"
-GOLDEN: Final = (
-    ROOT / "tests/compiler/c-frontend/golden/second_echo_eof_branch_current.json"
+SOURCE: Final = (
+    ROOT / "tests/compiler/c-frontend/accepted/second_echo_eof_branch.c"
 )
-SHA256: Final = "38b68cab604142ec1f08ec9972b2a585b42f02f671840044f982f079cf10d738"
+GOLDEN: Final = (
+    ROOT
+    / "tests/compiler/c-frontend/golden/second_echo_eof_branch_current.json"
+)
+SHA256: Final = (
+    "38b68cab604142ec1f08ec9972b2a585b42f02f671840044f982f079cf10d738"
+)
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
 )
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 ADAPTER: Final = ROOT / ".cache/rust/target/debug/c2malbolge_json"
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
 VECTORS: Final = (
     ("empty", b""),
@@ -86,7 +93,9 @@ def environment() -> dict[str, str]:
 @final
 class SecondEchoEofBranchPublicationTests(unittest.TestCase):
     def test_native_c23_and_normative_guest_binary_parity(self) -> None:
-        self.assertEqual(hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SHA256)
+        self.assertEqual(
+            hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SHA256
+        )
         normalized = subprocess.run(
             [
                 str(FRONTEND),
@@ -104,7 +113,9 @@ class SecondEchoEofBranchPublicationTests(unittest.TestCase):
             timeout=20,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
-        self.assertEqual(json.loads(normalized.stdout), json.loads(GOLDEN.read_bytes()))
+        self.assertEqual(
+            json.loads(normalized.stdout), json.loads(GOLDEN.read_bytes())
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             tmp = Path(directory)
             wrapper = tmp / "main.c"
@@ -144,7 +155,9 @@ class SecondEchoEofBranchPublicationTests(unittest.TestCase):
                             timeout=10,
                         )
                         self.assertEqual(control.returncode, 0, control.stderr)
-                        self.assertEqual(control.stdout, expected_output(stream))
+                        self.assertEqual(
+                            control.stdout, expected_output(stream)
+                        )
 
             target = tmp / "second-echo.malbolge"
             compiled = subprocess.run(
@@ -228,7 +241,9 @@ class SecondEchoEofBranchPublicationTests(unittest.TestCase):
             self.assertEqual(original["nodes"][46]["reference"], "second@972")
             changed = tmp / "changed.c"
             changed.write_bytes(
-                SOURCE.read_bytes().replace(b"putchar(second);", b"putchar(first);")
+                SOURCE.read_bytes().replace(
+                    b"putchar(second);", b"putchar(first);"
+                )
             )
             result = subprocess.run(
                 [

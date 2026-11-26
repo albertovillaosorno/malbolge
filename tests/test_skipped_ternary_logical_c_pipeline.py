@@ -39,7 +39,9 @@ SOURCE = (
 )
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
@@ -109,7 +111,12 @@ class SkippedTernaryLogicalPipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for stdin in (b"", bytes((0, 255, 128))):
                         run = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=stdin,
                             capture_output=True,
                             check=False,
@@ -117,7 +124,9 @@ class SkippedTernaryLogicalPipelineTests(unittest.TestCase):
                         )
                         self.assertEqual(run.returncode, 0, run.stderr)
                         self.assertEqual(run.stdout, oracle(reverse))
-                        self.assertTrue(run.stderr.startswith(b"malbolge-steps-v1:"))
+                        self.assertTrue(
+                            run.stderr.startswith(b"malbolge-steps-v1:")
+                        )
 
     def test_undefined_selected_arithmetic_and_hidden_effects_refuse(self):
         source_text = SOURCE.read_text()
@@ -148,7 +157,9 @@ class SkippedTernaryLogicalPipelineTests(unittest.TestCase):
                     source = Path(temp) / f"{label}.c"
                     guest = source.with_suffix(".malbolge")
                     source.write_text(candidate)
-                    refused = self.compile(source, guest, f"tests/{label}-ternary")
+                    refused = self.compile(
+                        source, guest, f"tests/{label}-ternary"
+                    )
                     self.assertNotEqual(refused.returncode, 0)
                     self.assertFalse(guest.exists())
 
@@ -171,7 +182,9 @@ class SkippedTernaryLogicalPipelineTests(unittest.TestCase):
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
         original = frontend.stdout
         nodes = json.loads(original)["nodes"]
-        ternary = next(n for n in nodes if n["kind"] == "conditional-expression")
+        ternary = next(
+            n for n in nodes if n["kind"] == "conditional-expression"
+        )
         division = next(n for n in nodes if n.get("operation") == "/")
         remainder = next(n for n in nodes if n.get("operation") == "%")
         condition = next(
@@ -195,7 +208,9 @@ class SkippedTernaryLogicalPipelineTests(unittest.TestCase):
                 with self.subTest(label=label):
                     forged = json.loads(original)
                     forged["nodes"][node["id"] - 1][field] = value
-                    self.assert_refused(forged, Path(temp) / f"{label}.malbolge")
+                    self.assert_refused(
+                        forged, Path(temp) / f"{label}.malbolge"
+                    )
             for point in ("begin", "end"):
                 for coordinate in ("byte", "column"):
                     with self.subTest(point=point, coordinate=coordinate):
@@ -204,7 +219,8 @@ class SkippedTernaryLogicalPipelineTests(unittest.TestCase):
                             coordinate
                         ] += 1
                         self.assert_refused(
-                            forged, Path(temp) / f"{point}-{coordinate}.malbolge"
+                            forged,
+                            Path(temp) / f"{point}-{coordinate}.malbolge",
                         )
 
     def assert_refused(self, tree, output):

@@ -64,9 +64,15 @@ class NonzeroStartStaticForCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, (start, op, bound, step, first, last, trips) in enumerate(
-                variants
-            ):
+            for index, (
+                start,
+                op,
+                bound,
+                step,
+                first,
+                last,
+                trips,
+            ) in enumerate(variants):
                 with self.subTest(variant=index):
                     path = root / f"start-{index}.c"
                     target = path.with_suffix(".malbolge")
@@ -80,8 +86,10 @@ class NonzeroStartStaticForCPipelineTests(unittest.TestCase):
                             last=last,
                         )
                     )
-                    compiled = descending.DescendingStaticForCPipelineTests.compile(
-                        path, target
+                    compiled = (
+                        descending.DescendingStaticForCPipelineTests.compile(
+                            path, target
+                        )
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     for data in streams:
@@ -149,8 +157,10 @@ class NonzeroStartStaticForCPipelineTests(unittest.TestCase):
                     path = root / f"unsupported-{index}.c"
                     target = path.with_suffix(".malbolge")
                     path.write_text(source)
-                    result = descending.DescendingStaticForCPipelineTests.compile(
-                        path, target
+                    result = (
+                        descending.DescendingStaticForCPipelineTests.compile(
+                            path, target
+                        )
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
@@ -161,20 +171,22 @@ class NonzeroStartStaticForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "original.c"
             path.write_text(program(initial=2, bound=6, first=3, last=5))
-            original = descending.DescendingStaticForCPipelineTests.normalized(path)
-            for index, (field, value) in enumerate(
-                (
-                    ("literal", "3"),
-                    ("constant_integer", "3"),
-                    ("span.begin.byte", 0),
-                    ("span.end.column", 0),
-                    ("parent", 999),
-                )
-            ):
+            original = descending.DescendingStaticForCPipelineTests.normalized(
+                path
+            )
+            for index, (field, value) in enumerate((
+                ("literal", "3"),
+                ("constant_integer", "3"),
+                ("span.begin.byte", 0),
+                ("span.end.column", 0),
+                ("parent", 999),
+            )):
                 with self.subTest(field=field):
                     forged = copy.deepcopy(original)
                     nodes = forged["nodes"]
-                    loop = next(n for n in nodes if n["kind"] == "for-statement")
+                    loop = next(
+                        n for n in nodes if n["kind"] == "for-statement"
+                    )
                     declaration = next(
                         n
                         for n in nodes

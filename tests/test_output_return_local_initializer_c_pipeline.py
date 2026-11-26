@@ -91,7 +91,9 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source, target = root / "whole.c", root / "whole.malbolge"
             source.write_text(program(), encoding="utf-8")
-            result = helpers.StaticForBreakCPipelineTests.compile(source, target)
+            result = helpers.StaticForBreakCPipelineTests.compile(
+                source, target
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             streams = (
                 bytes((0, 255)),
@@ -106,7 +108,9 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
             )
             for data in streams:
                 with self.subTest(data=data):
-                    guest = helpers.StaticForBreakCPipelineTests.vm(target, data)
+                    guest = helpers.StaticForBreakCPipelineTests.vm(
+                        target, data
+                    )
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(
                         guest.stdout,
@@ -127,13 +131,17 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
                     program(initializer=initializer, trips=trips),
                     encoding="utf-8",
                 )
-                compiled = helpers.StaticForBreakCPipelineTests.compile(source, target)
+                compiled = helpers.StaticForBreakCPipelineTests.compile(
+                    source, target
+                )
                 self.assertEqual(compiled.returncode, 0, compiled.stderr)
                 for data in (
                     bytes((0, 255)),
                     hashlib.shake_256(b"nested-declaration").digest(2),
                 ):
-                    guest = helpers.StaticForBreakCPipelineTests.vm(target, data)
+                    guest = helpers.StaticForBreakCPipelineTests.vm(
+                        target, data
+                    )
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     first = depth + (6 if trips == 4 else 0)
                     self.assertEqual(
@@ -152,7 +160,9 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
                 with self.subTest(selected=selected):
                     source = root / f"scoped-{selected}.c"
                     target = root / f"scoped-{selected}.malbolge"
-                    source.write_text(scoped(selected=selected), encoding="utf-8")
+                    source.write_text(
+                        scoped(selected=selected), encoding="utf-8"
+                    )
                     compiled = helpers.StaticForBreakCPipelineTests.compile(
                         source, target
                     )
@@ -164,21 +174,24 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
                             b"scoped-output-initializer-" + bytes((selected,))
                         ).digest(count),
                     ):
-                        guest = helpers.StaticForBreakCPipelineTests.vm(target, data)
+                        guest = helpers.StaticForBreakCPipelineTests.vm(
+                            target, data
+                        )
                         self.assertEqual(guest.returncode, 0, guest.stderr)
                         oracle = (
-                            bytes(
-                                (
-                                    *([data[1]] * 3),
-                                    *([data[2]] * 2),
-                                    *([data[3]] * 2),
-                                    data[4],
-                                )
-                            )
+                            bytes((
+                                *([data[1]] * 3),
+                                *([data[2]] * 2),
+                                *([data[3]] * 2),
+                                data[4],
+                            ))
                             if selected
-                            else bytes(
-                                (data[0], *([data[1]] * 2), *([data[2]] * 2), data[3])
-                            )
+                            else bytes((
+                                data[0],
+                                *([data[1]] * 2),
+                                *([data[2]] * 2),
+                                data[3],
+                            ))
                         )
                         self.assertEqual(guest.stdout, oracle)
                         self.assertEqual(
@@ -203,7 +216,9 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
                 with self.subTest(expression=expression):
                     source = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
-                    source.write_text(program(initializer=expression), encoding="utf-8")
+                    source.write_text(
+                        program(initializer=expression), encoding="utf-8"
+                    )
                     compiled = helpers.StaticForBreakCPipelineTests.compile(
                         source, target
                     )
@@ -245,12 +260,17 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(target.exists())
 
-            for index, (node_id, coordinate, amount) in enumerate(
-                ((3, "end", 1), (4, "begin", 1), (5, "end", 1), (8, "begin", 1))
-            ):
+            for index, (node_id, coordinate, amount) in enumerate((
+                (3, "end", 1),
+                (4, "begin", 1),
+                (5, "end", 1),
+                (8, "begin", 1),
+            )):
                 with self.subTest(span=index):
                     modified = copy.deepcopy(normalized)
-                    modified["nodes"][node_id - 1]["span"][coordinate]["byte"] += amount
+                    modified["nodes"][node_id - 1]["span"][coordinate][
+                        "byte"
+                    ] += amount
                     target = root / f"span-{index}.malbolge"
                     compiled = aliases.SourceLocalAliasCPipelineTests.adapter(
                         modified, target, source
@@ -281,7 +301,9 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
             self.assertEqual(len(original), len(altered))
             forged.write_text(altered, encoding="utf-8")
             modified = copy.deepcopy(normalized)
-            modified["source"]["sha256"] = hashlib.sha256(altered.encode()).hexdigest()
+            modified["source"]["sha256"] = hashlib.sha256(
+                altered.encode()
+            ).hexdigest()
             target = root / "forged.malbolge"
             compiled = aliases.SourceLocalAliasCPipelineTests.adapter(
                 modified, target, forged

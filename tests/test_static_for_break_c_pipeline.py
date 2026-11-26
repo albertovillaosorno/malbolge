@@ -40,13 +40,19 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 # Both builds run the same normative profile VM. Prefer its faster release
 # build for binary matrices, retaining the repository debug-build fallback.
 RELEASE_VM = ROOT / ".cache/rust/target/release/malbolge"
-VM = RELEASE_VM if RELEASE_VM.is_file() else ROOT / ".cache/rust/target/debug/malbolge"
+VM = (
+    RELEASE_VM
+    if RELEASE_VM.is_file()
+    else ROOT / ".cache/rust/target/debug/malbolge"
+)
 INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 
@@ -155,9 +161,13 @@ def guest_or_explicit_eof_refusal(
         # A compiler crash, mixed-stage diagnostic or other failed pass must
         # not be accepted as the explicit source-frontend EOF safety gate.
         test.assertEqual(compiled.returncode, 1, compiled.stderr)
-        test.assertIn(b"normalized frontend rejected: Unsupported", compiled.stderr)
+        test.assertIn(
+            b"normalized frontend rejected: Unsupported", compiled.stderr
+        )
         test.assertIn(b"unlowered C", compiled.stderr)
-        test.assertNotIn(b"layout backend exited unsuccessfully", compiled.stderr)
+        test.assertNotIn(
+            b"layout backend exited unsuccessfully", compiled.stderr
+        )
         test.assertFalse(artifact.exists())
         return False
     test.assertTrue(artifact.is_file())
@@ -228,11 +238,17 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
             raise AssertionError(result.stderr)
         return json.loads(result.stdout)
 
-    def test_selected_break_exits_first_iteration_without_skipped_reads(self) -> None:
+    def test_selected_break_exits_first_iteration_without_skipped_reads(
+        self,
+    ) -> None:
         rng = random.Random(0xB2EA)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for count, predicate in ((1, "1"), (3, "1"), (16, "!(0 == 1) && (2 > 1)")):
+            for count, predicate in (
+                (1, "1"),
+                (3, "1"),
+                (16, "!(0 == 1) && (2 > 1)"),
+            ):
                 with self.subTest(count=count, predicate=predicate):
                     path = root / f"early-{count}.c"
                     target = root / f"early-{count}.malbolge"
@@ -254,21 +270,31 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
                             self.assertEqual(
                                 vm.stdout, bytes((data[0], data[0], data[1]))
                             )
-                            self.assertEqual(vm.stderr, b"malbolge-steps-v1:6\n")
+                            self.assertEqual(
+                                vm.stderr, b"malbolge-steps-v1:6\n"
+                            )
 
     def test_skipped_break_runs_else_and_later_body_effects(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "skipped.c"
             target = root / "skipped.malbolge"
-            path.write_text(break_source(bound=1, predicate="0"), encoding="utf-8")
+            path.write_text(
+                break_source(bound=1, predicate="0"), encoding="utf-8"
+            )
             result = self.compile(path, target)
             if not guest_or_explicit_eof_refusal(self, result, target):
                 return
             for data in (bytes((0, 255, 128, 1)), bytes((7, 0, 3, 255))):
                 with self.subTest(data=data):
                     vm = self.vm(target, data)
-                    expected = bytes((data[0], data[0], data[1], data[2], data[3]))
+                    expected = bytes((
+                        data[0],
+                        data[0],
+                        data[1],
+                        data[2],
+                        data[3],
+                    ))
                     self.assertEqual(vm.returncode, 0, vm.stderr)
                     self.assertEqual(vm.stdout, expected)
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:10\n")
@@ -282,23 +308,24 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
             result = self.compile(path, target)
             if not guest_or_explicit_eof_refusal(self, result, target):
                 return
-            for data in (bytes((0, 255, 128, 1, 42)), bytes((1, 42, 3, 254, 128))):
+            for data in (
+                bytes((0, 255, 128, 1, 42)),
+                bytes((1, 42, 3, 254, 128)),
+            ):
                 with self.subTest(data=data):
                     vm = self.vm(target, data)
                     self.assertEqual(vm.returncode, 0, vm.stderr)
                     self.assertEqual(
                         vm.stdout,
-                        bytes(
-                            (
-                                data[0],
-                                data[0],
-                                data[1],
-                                data[2],
-                                data[2],
-                                data[3],
-                                data[4],
-                            )
-                        ),
+                        bytes((
+                            data[0],
+                            data[0],
+                            data[1],
+                            data[2],
+                            data[2],
+                            data[3],
+                            data[4],
+                        )),
                     )
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:13\n")
 
@@ -313,7 +340,9 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
             original.replace(
                 "for (int i = 0; i < 3; ++i)", "for (int i = 0; i < 3; i += 2)"
             ),
-            original.replace("putchar(getchar());\n    }", "putchar(42);\n    }"),
+            original.replace(
+                "putchar(getchar());\n    }", "putchar(42);\n    }"
+            ),
             break_source(bound=17),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
@@ -334,7 +363,9 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
             path.write_text(break_source(), encoding="utf-8")
             artifact = self.normalized(path)
             nodes = cast("list[dict[str, object]]", artifact["nodes"])
-            selected = next(node for node in nodes if node["kind"] == "break-statement")
+            selected = next(
+                node for node in nodes if node["kind"] == "break-statement"
+            )
             selected_span = cast("dict[str, dict[str, int]]", selected["span"])
             variations = (
                 ("parent", 2),
@@ -349,7 +380,9 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
                     forged = copy.deepcopy(artifact)
                     node = next(
                         node
-                        for node in cast("list[dict[str, object]]", forged["nodes"])
+                        for node in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
                         if node["id"] == selected["id"]
                     )
                     target = node

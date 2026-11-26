@@ -39,7 +39,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -65,26 +67,51 @@ class StaticBlockInputCPipelineTests(unittest.TestCase):
         return "#include <stdio.h>\nvoid stream(void) {\n" + body + "}\n"
 
     @staticmethod
-    def compile(source: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        source: Path, target: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
-            [sys.executable, "-B", str(DRIVER), "--repository-tools", "--capsule",
-             "--output", str(target), str(source)],
-            capture_output=True, check=False, timeout=90,
+            [
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--capsule",
+                "--output",
+                str(target),
+                str(source),
+            ],
+            capture_output=True,
+            check=False,
+            timeout=90,
         )
 
     @staticmethod
     def vm(target: Path, data: bytes) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [str(VM), str(target), "--input-stdin", "--report-steps"],
-            input=data, capture_output=True, check=False, timeout=40,
+            input=data,
+            capture_output=True,
+            check=False,
+            timeout=40,
         )
 
     @staticmethod
     def normalized(source: Path) -> dict[str, object]:
         result = subprocess.run(
-            [str(FRONTEND), "--guest-include", str(INCLUDE), "--resource-dir",
-             str(RESOURCE), "--source-id", "static-block-source", str(source)],
-            capture_output=True, check=False, timeout=20,
+            [
+                str(FRONTEND),
+                "--guest-include",
+                str(INCLUDE),
+                "--resource-dir",
+                str(RESOURCE),
+                "--source-id",
+                "static-block-source",
+                str(source),
+            ],
+            capture_output=True,
+            check=False,
+            timeout=20,
         )
         if result.returncode:
             raise AssertionError(result.stderr)
@@ -99,9 +126,13 @@ class StaticBlockInputCPipelineTests(unittest.TestCase):
             self.assertEqual(built.returncode, 0, built.stderr)
             rng = random.Random(0xB10C_2026)
             samples = [b"\x00\xff\x80", b"\xff\x00\x01", b"ABC"]
-            samples += [bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(12)]
+            samples += [
+                bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(12)
+            ]
             with ThreadPoolExecutor(max_workers=4) as executor:
-                guests = executor.map(lambda sample: self.vm(target, sample), samples)
+                guests = executor.map(
+                    lambda sample: self.vm(target, sample), samples
+                )
                 for sample, guest in zip(samples, guests, strict=True):
                     with self.subTest(sample=sample):
                         self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -115,12 +146,22 @@ class StaticBlockInputCPipelineTests(unittest.TestCase):
         # Two additional guest shapes; the 15-oracle full source test covers
         # mixed nested calls and both selected and skipped compound arms.
         cases = (
-            ("    if (1) { getchar(); putchar(getchar()); }\n",
-             b"\xff\x00", b"\x00", 4),
-            (("    int live = getchar();\n"
-              "    if (0) { putchar(getchar()); putchar(getchar()); }\n"
-              "    if (1) { putchar(live); putchar(live); }\n"),
-             b"\x80", b"\x80\x80", 4),
+            (
+                "    if (1) { getchar(); putchar(getchar()); }\n",
+                b"\xff\x00",
+                b"\x00",
+                4,
+            ),
+            (
+                (
+                    "    int live = getchar();\n"
+                    "    if (0) { putchar(getchar()); putchar(getchar()); }\n"
+                    "    if (1) { putchar(live); putchar(live); }\n"
+                ),
+                b"\x80",
+                b"\x80\x80",
+                4,
+            ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             for index, (body, data, expected, steps) in enumerate(cases):
@@ -134,7 +175,8 @@ class StaticBlockInputCPipelineTests(unittest.TestCase):
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(guest.stdout, expected)
                     self.assertEqual(
-                        guest.stderr, f"malbolge-steps-v1:{steps}\n".encode(),
+                        guest.stderr,
+                        f"malbolge-steps-v1:{steps}\n".encode(),
                     )
 
     def test_unproved_block_statements_never_publish_guest(self) -> None:
@@ -147,15 +189,14 @@ class StaticBlockInputCPipelineTests(unittest.TestCase):
             "if (1) { putchar(getchar()); putchar(65); }",
             "if (1) { if (1) putchar(getchar()); }",
             "if (1) { putchar(getchar()), getchar(); }",
-            "if (0) { putchar(getchar()); } else if (1) " +
-            "{ putchar(getchar()); }",
+            "if (0) { putchar(getchar()); } else if (1) "
+            + "{ putchar(getchar()); }",
             "if (1) { putchar(getchar()); } else { ++first; }",
             "if (1) { putchar(first); getchar(); putchar(first); }",
             "if (0) { putchar(getchar()); putchar(first); }",
-            "if (1) { putchar(getchar());\n" +
-            "    putchar(getchar()); }",
-            "if (1) { putchar(getchar()); } " +
-            "else { putchar(getchar()); putchar(42); }",
+            "if (1) { putchar(getchar());\n" + "    putchar(getchar()); }",
+            "if (1) { putchar(getchar()); } "
+            + "else { putchar(getchar()); putchar(42); }",
             "if (1) { " + "getchar(); " * 17 + "}",
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
@@ -163,10 +204,11 @@ class StaticBlockInputCPipelineTests(unittest.TestCase):
                 with self.subTest(statement=statement):
                     source = Path(directory) / f"invalid-{index}.c"
                     target = Path(directory) / f"invalid-{index}.malbolge"
-                    source.write_text(self.source(
-                        "    int first = getchar();\n"
-                        f"    {statement}\n"
-                    ))
+                    source.write_text(
+                        self.source(
+                            f"    int first = getchar();\n    {statement}\n"
+                        )
+                    )
                     result = self.compile(source, target)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
@@ -208,17 +250,29 @@ class StaticBlockInputCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     target_field = node
                     for part in field.split(".")[:-1]:
                         target_field = target_field[part]
                     target_field[field.split(".")[-1]] = value
                     target = Path(directory) / f"forged-{index}.malbolge"
                     result = subprocess.run(
-                        [str(ADAPTER), "--layout-backend", str(LAYOUT),
-                         "--output", str(target), "--capsule"],
-                        input=json.dumps(forged, separators=(",", ":")).encode(),
-                        capture_output=True, check=False, timeout=30,
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            str(LAYOUT),
+                            "--output",
+                            str(target),
+                            "--capsule",
+                        ],
+                        input=json.dumps(
+                            forged, separators=(",", ":")
+                        ).encode(),
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
@@ -229,9 +283,11 @@ class StaticBlockInputCPipelineTests(unittest.TestCase):
                 with self.subTest(count=count):
                     source = Path(directory) / f"count-{count}.c"
                     target = Path(directory) / f"count-{count}.malbolge"
-                    source.write_text(self.source(
-                        "    if (1) { " + "getchar(); " * count + "}\n"
-                    ))
+                    source.write_text(
+                        self.source(
+                            "    if (1) { " + "getchar(); " * count + "}\n"
+                        )
+                    )
                     built = self.compile(source, target)
                     if count == 17:
                         self.assertNotEqual(built.returncode, 0)

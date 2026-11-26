@@ -38,7 +38,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -119,9 +121,16 @@ class StaticLogicalCPipelineTests(unittest.TestCase):
                     path.write_text(source(predicate))
                     built = self.compile(path, target)
                     self.assertEqual(built.returncode, 0, built.stderr)
-                    for data in (boundary, seeded) if index == 0 else (boundary,):
+                    for data in (
+                        (boundary, seeded) if index == 0 else (boundary,)
+                    ):
                         guest = subprocess.run(
-                            [str(VM), str(target), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(target),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=data,
                             capture_output=True,
                             check=False,
@@ -140,31 +149,29 @@ class StaticLogicalCPipelineTests(unittest.TestCase):
                         )
 
     def test_nested_logical_predicates_execute_guest_oracles(self) -> None:
-        self.assert_guest_oracles(
-            (
-                ("!(1 == 2) && (3 > 1)", True),
-                ("(0 || !0)", True),
-                ("!(1 == 1) || (2 < 1)", False),
-                ("2 == (2)", True),
-                ("((0))", False),
-                ("!!1", True),
-            )
-        )
+        self.assert_guest_oracles((
+            ("!(1 == 2) && (3 > 1)", True),
+            ("(0 || !0)", True),
+            ("!(1 == 1) || (2 < 1)", False),
+            ("2 == (2)", True),
+            ("((0))", False),
+            ("!!1", True),
+        ))
 
     def test_pure_scalar_predicates_execute_guest_oracles(self) -> None:
-        self.assert_guest_oracles(
-            (
-                ("!!0", False),
-                ("0 && 23", False),
-                ("2 && 3", True),
-                ("0 || 19", True),
-                ("(2 == 3) || (2 != 3)", True),
-                ("(5 >= 3) && !(3 <= 1)", True),
-                ("!!!!!!!1", False),
-            )
-        )
+        self.assert_guest_oracles((
+            ("!!0", False),
+            ("0 && 23", False),
+            ("2 && 3", True),
+            ("0 || 19", True),
+            ("(2 == 3) || (2 != 3)", True),
+            ("(5 >= 3) && !(3 <= 1)", True),
+            ("!!!!!!!1", False),
+        ))
 
-    def test_unproved_or_dynamic_operands_never_publish_guest_code(self) -> None:
+    def test_unproved_or_dynamic_operands_never_publish_guest_code(
+        self,
+    ) -> None:
         predicates = (
             "0 && getchar()",
             "1 || getchar()",
@@ -192,7 +199,9 @@ class StaticLogicalCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(target.exists())
 
-    def test_forged_recursive_condition_metadata_refuses_publication(self) -> None:
+    def test_forged_recursive_condition_metadata_refuses_publication(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             path = Path(directory) / "original.c"
             path.write_text(source("!(1 == 2) && (3 > 1)"))
@@ -224,7 +233,9 @@ class StaticLogicalCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(index=index, field=field):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     metadata = node
                     for component in field.split(".")[:-1]:
                         metadata = metadata[component]

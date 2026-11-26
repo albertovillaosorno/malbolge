@@ -38,7 +38,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -107,7 +109,9 @@ class StaticComparisonCPipelineTests(unittest.TestCase):
             raise AssertionError(built.stderr)
         return json.loads(built.stdout)
 
-    def test_relational_and_equality_branches_execute_real_guest_io(self) -> None:
+    def test_relational_and_equality_branches_execute_real_guest_io(
+        self,
+    ) -> None:
         cases = (
             ("2 == 2", True),
             ("2 != 2", False),
@@ -134,7 +138,12 @@ class StaticComparisonCPipelineTests(unittest.TestCase):
                     inputs = (boundary, seeded) if index < 2 else (boundary,)
                     for data in inputs:
                         guest = subprocess.run(
-                            [str(VM), str(target), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(target),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=data,
                             capture_output=True,
                             check=False,
@@ -184,7 +193,9 @@ class StaticComparisonCPipelineTests(unittest.TestCase):
             comparison = next(
                 n for n in original["nodes"] if n["kind"] == "binary-expression"
             )
-            operands = [n for n in original["nodes"] if n["parent"] == comparison["id"]]
+            operands = [
+                n for n in original["nodes"] if n["parent"] == comparison["id"]
+            ]
             changes = (
                 (comparison["id"], "operation", "!="),
                 (comparison["id"], "type", "u32"),
@@ -202,7 +213,9 @@ class StaticComparisonCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(index=index, field=field):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     metadata = node
                     for component in field.split(".")[:-1]:
                         metadata = metadata[component]

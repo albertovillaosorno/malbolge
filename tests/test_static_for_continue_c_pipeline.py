@@ -41,11 +41,17 @@ from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 RELEASE_VM = ROOT / ".cache/rust/target/release/malbolge"
-VM = RELEASE_VM if RELEASE_VM.is_file() else ROOT / ".cache/rust/target/debug/malbolge"
+VM = (
+    RELEASE_VM
+    if RELEASE_VM.is_file()
+    else ROOT / ".cache/rust/target/debug/malbolge"
+)
 INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 
@@ -147,7 +153,11 @@ class StaticForContinueCPipelineTests(unittest.TestCase):
         rng = random.Random(0xC071)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for count, predicate in ((1, "1"), (3, "1"), (4, "!(0 == 1) && (2 > 1)")):
+            for count, predicate in (
+                (1, "1"),
+                (3, "1"),
+                (4, "!(0 == 1) && (2 > 1)"),
+            ):
                 with self.subTest(count=count, predicate=predicate):
                     path = root / f"selected-{count}.c"
                     target = root / f"selected-{count}.malbolge"
@@ -169,7 +179,9 @@ class StaticForContinueCPipelineTests(unittest.TestCase):
                                 byte
                                 for index, value in enumerate(data)
                                 for byte in (
-                                    (value, value) if index < count else (value,)
+                                    (value, value)
+                                    if index < count
+                                    else (value,)
                                 )
                             )
                             self.assertEqual(vm.stdout, expected)
@@ -183,7 +195,9 @@ class StaticForContinueCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "skipped.c"
             target = root / "skipped.malbolge"
-            path.write_text(continue_source(bound=1, predicate="0"), encoding="utf-8")
+            path.write_text(
+                continue_source(bound=1, predicate="0"), encoding="utf-8"
+            )
             result = self.compile(path, target)
             if not guest_or_explicit_eof_refusal(self, result, target):
                 return
@@ -192,7 +206,8 @@ class StaticForContinueCPipelineTests(unittest.TestCase):
                     vm = self.vm(target, data)
                     self.assertEqual(vm.returncode, 0, vm.stderr)
                     self.assertEqual(
-                        vm.stdout, bytes((data[0], data[0], data[1], data[2], data[3]))
+                        vm.stdout,
+                        bytes((data[0], data[0], data[1], data[2], data[3])),
                     )
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:10\n")
 
@@ -214,21 +229,19 @@ class StaticForContinueCPipelineTests(unittest.TestCase):
                     self.assertEqual(vm.returncode, 0, vm.stderr)
                     self.assertEqual(
                         vm.stdout,
-                        bytes(
-                            (
-                                data[0],
-                                data[0],
-                                data[1],
-                                data[1],
-                                data[2],
-                                data[3],
-                                data[3],
-                                data[4],
-                                data[4],
-                                data[5],
-                                data[6],
-                            )
-                        ),
+                        bytes((
+                            data[0],
+                            data[0],
+                            data[1],
+                            data[1],
+                            data[2],
+                            data[3],
+                            data[3],
+                            data[4],
+                            data[4],
+                            data[5],
+                            data[6],
+                        )),
                     )
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:19\n")
 
@@ -241,7 +254,9 @@ class StaticForContinueCPipelineTests(unittest.TestCase):
             original.replace(
                 "for (int i = 0; i < 3; ++i)", "for (int i = 0; i < 3; i += 2)"
             ),
-            original.replace("putchar(getchar());\n    }", "putchar(42);\n    }"),
+            original.replace(
+                "putchar(getchar());\n    }", "putchar(42);\n    }"
+            ),
             continue_source(bound=17),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
@@ -279,7 +294,9 @@ class StaticForContinueCPipelineTests(unittest.TestCase):
                     forged = copy.deepcopy(artifact)
                     node = next(
                         node
-                        for node in cast("list[dict[str, object]]", forged["nodes"])
+                        for node in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
                         if node["id"] == selected["id"]
                     )
                     target = node

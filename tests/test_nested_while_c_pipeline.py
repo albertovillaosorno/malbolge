@@ -36,9 +36,13 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "tests/compiler/c-frontend/accepted/local_nested_while_fibonacci.c"
+SOURCE = (
+    ROOT / "tests/compiler/c-frontend/accepted/local_nested_while_fibonacci.c"
+)
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -94,12 +98,20 @@ class NestedWhilePipelineTests(unittest.TestCase):
         )
 
     @staticmethod
-    def project(normalized: bytes, output: Path) -> subprocess.CompletedProcess[bytes]:
+    def project(
+        normalized: bytes, output: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         # Refuse downstream work immediately after normalized C admission.
         # The intentionally failing backend identifies a successful frontend
         # projection without incurring slow guest layout search for negatives.
         return subprocess.run(
-            [str(ADAPTER), "--layout-backend", "/bin/false", "--output", str(output)],
+            [
+                str(ADAPTER),
+                "--layout-backend",
+                "/bin/false",
+                "--output",
+                str(output),
+            ],
             input=normalized,
             capture_output=True,
             check=False,
@@ -148,7 +160,12 @@ class NestedWhilePipelineTests(unittest.TestCase):
                     self.assertTrue(guest.is_file())
                     for supplied in (b"", bytes((0, 255, 128))):
                         run = subprocess.run(
-                            [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=supplied,
                             capture_output=True,
                             check=False,
@@ -161,8 +178,12 @@ class NestedWhilePipelineTests(unittest.TestCase):
     def test_nonterminating_and_effectful_sources_refuse(self) -> None:
         original = SOURCE.read_text()
         variants = {
-            "outer-not-advanced": original.replace("outer += 1U;", "outer += 0U;"),
-            "inner-not-advanced": original.replace("inner += 1U;", "inner += 0U;"),
+            "outer-not-advanced": original.replace(
+                "outer += 1U;", "outer += 0U;"
+            ),
+            "inner-not-advanced": original.replace(
+                "inner += 1U;", "inner += 0U;"
+            ),
             "outer-unbounded": original.replace("outer < 1U", "outer < 100U"),
             "inner-unbounded": original.replace("inner < 1U", "inner < 100U"),
             "unknown-input": original.replace(
@@ -184,7 +205,9 @@ class NestedWhilePipelineTests(unittest.TestCase):
                         continue  # A strict Clang refusal also fails closed.
                     guest = Path(scratch) / f"{label}.malbolge"
                     outcome = self.project(normalized.stdout, guest)
-                    self.assertIn(b"normalized frontend rejected", outcome.stderr)
+                    self.assertIn(
+                        b"normalized frontend rejected", outcome.stderr
+                    )
                     self.assertFalse(guest.exists())
 
     def test_forged_nested_while_spans_refuse(self) -> None:
@@ -203,7 +226,9 @@ class NestedWhilePipelineTests(unittest.TestCase):
             if n["parent"] == outer["id"] and n["kind"] == "binary-expression"
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
-            valid = self.project(normalized.stdout, Path(scratch) / "valid.malbolge")
+            valid = self.project(
+                normalized.stdout, Path(scratch) / "valid.malbolge"
+            )
             self.assertIn(b"layout backend exited", valid.stderr)
             variants = {
                 "inner-parent": (inner, "parent", None),
@@ -226,5 +251,7 @@ class NestedWhilePipelineTests(unittest.TestCase):
                         forged["span"][field][coordinate] += 1
                     guest = Path(scratch) / f"{label}.malbolge"
                     result = self.project(json.dumps(candidate).encode(), guest)
-                    self.assertIn(b"normalized frontend rejected", result.stderr)
+                    self.assertIn(
+                        b"normalized frontend rejected", result.stderr
+                    )
                     self.assertFalse(guest.exists())

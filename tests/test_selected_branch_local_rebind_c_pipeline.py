@@ -83,7 +83,9 @@ class SelectedBranchLocalRebindCPipelineTests(unittest.TestCase):
             self.assertEqual(built.returncode, 0, built.stderr)
             for data in (
                 bytes((0, 255, 128, 1, 42, 13, 7)),
-                hashlib.shake_256(b"selected-C-branch-guest-rebinding").digest(7),
+                hashlib.shake_256(b"selected-C-branch-guest-rebinding").digest(
+                    7
+                ),
             ):
                 with self.subTest(data=data):
                     run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
@@ -140,7 +142,9 @@ class SelectedBranchLocalRebindCPipelineTests(unittest.TestCase):
                     path = root / f"invalid-{index}.c"
                     guest = root / f"invalid-{index}.malbolge"
                     path.write_text(text, encoding="utf-8")
-                    built = helpers.StaticForBreakCPipelineTests.compile(path, guest)
+                    built = helpers.StaticForBreakCPipelineTests.compile(
+                        path, guest
+                    )
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(guest.exists())
 
@@ -157,16 +161,14 @@ class SelectedBranchLocalRebindCPipelineTests(unittest.TestCase):
                 and node.get("operation") == "="
                 and node["span"]["begin"]["line"] == 6
             )
-            for index, (offset, field, value) in enumerate(
-                (
-                    (0, "parent", 0),
-                    (0, "operation", "+="),
-                    (1, "reference", "other@0"),
-                    (2, "parent", 0),
-                    (3, "type", "u8"),
-                    (4, "parent", 0),
-                )
-            ):
+            for index, (offset, field, value) in enumerate((
+                (0, "parent", 0),
+                (0, "operation", "+="),
+                (1, "reference", "other@0"),
+                (2, "parent", 0),
+                (3, "type", "u8"),
+                (4, "parent", 0),
+            )):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
                     node = next(

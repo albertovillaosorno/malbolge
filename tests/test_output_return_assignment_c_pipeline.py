@@ -71,13 +71,17 @@ class OutputReturnAssignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path, target = root / "program.c", root / "program.malbolge"
             path.write_text(program(), encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(path, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                path, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             streams = (
                 bytes((0, 255, 128, 1)),
                 bytes((255, 0, 1, 128)),
                 *(
-                    hashlib.shake_256(b"output-return-" + bytes((seed,))).digest(4)
+                    hashlib.shake_256(
+                        b"output-return-" + bytes((seed,))
+                    ).digest(4)
                     for seed in range(12)
                 ),
             )
@@ -87,21 +91,21 @@ class OutputReturnAssignmentCPipelineTests(unittest.TestCase):
                     self.assertEqual(vm.returncode, 0, vm.stderr)
                     self.assertEqual(
                         vm.stdout,
-                        bytes(
-                            (
-                                data[0],
-                                data[1],
-                                data[1],
-                                data[1],
-                                data[2],
-                                data[2],
-                                data[3],
-                            )
-                        ),
+                        bytes((
+                            data[0],
+                            data[1],
+                            data[1],
+                            data[1],
+                            data[2],
+                            data[2],
+                            data[3],
+                        )),
                     )
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:12\n")
 
-    def test_stale_top_level_destination_accepts_fresh_guest_return(self) -> None:
+    def test_stale_top_level_destination_accepts_fresh_guest_return(
+        self,
+    ) -> None:
         source = (
             "#include <stdio.h>\n"
             "void stream(void) {\n"
@@ -116,7 +120,9 @@ class OutputReturnAssignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path, target = root / "stale.c", root / "stale.malbolge"
             path.write_text(source, encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(path, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                path, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             for data in (
                 bytes((255, 128, 0, 1)),
@@ -124,7 +130,9 @@ class OutputReturnAssignmentCPipelineTests(unittest.TestCase):
             ):
                 guest = helpers.StaticForBreakCPipelineTests.vm(target, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)
-                self.assertEqual(guest.stdout, bytes((data[2], data[2], data[3])))
+                self.assertEqual(
+                    guest.stdout, bytes((data[2], data[2], data[3]))
+                )
                 self.assertEqual(guest.stderr, b"malbolge-steps-v1:8\n")
 
     def test_zero_trip_authenticates_but_skips_output_return(self) -> None:
@@ -133,7 +141,9 @@ class OutputReturnAssignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path, target = root / "zero.c", root / "zero.malbolge"
             path.write_text(source, encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(path, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                path, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             for data in (
                 bytes((0, 255)),
@@ -158,7 +168,9 @@ class OutputReturnAssignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path, target = root / "stale.c", root / "stale.malbolge"
             path.write_text(source, encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(path, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                path, target
+            )
             self.assertNotEqual(compiled.returncode, 0)
             self.assertFalse(target.exists())
 
@@ -236,7 +248,9 @@ class OutputReturnAssignmentCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(target.exists())
 
-    def test_source_witness_required_and_coherent_ast_spoof_refuses(self) -> None:
+    def test_source_witness_required_and_coherent_ast_spoof_refuses(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "source.c"

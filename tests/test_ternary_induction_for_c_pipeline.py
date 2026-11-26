@@ -102,7 +102,9 @@ CASES: tuple[tuple[str, Pred], ...] = (
     ),
     (
         "i == 12 ? (i == 12 ? i % 2 == 0 : i == 8) : i == 10",
-        lambda i: ((i % 2 == 0) if i == 12 else (i == 8)) if i == 12 else i == 10,
+        lambda i: (
+            ((i % 2 == 0) if i == 12 else (i == 8)) if i == 12 else i == 10
+        ),
     ),
     (
         "(i == 12 ? i % 2 == 0 : i % 3 == 1) && i >= 9",
@@ -143,8 +145,10 @@ class TernaryInductionForCPipelineTests(unittest.TestCase):
                     source = root / f"ternary-{index}.c"
                     target = source.with_suffix(".malbolge")
                     source.write_text(program(predicate), encoding="utf-8")
-                    compiled = descending.DescendingStaticForCPipelineTests.compile(
-                        source, target
+                    compiled = (
+                        descending.DescendingStaticForCPipelineTests.compile(
+                            source, target
+                        )
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     for data in streams:
@@ -167,7 +171,9 @@ class TernaryInductionForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source = root / "empty.c"
             target = source.with_suffix(".malbolge")
-            source.write_text(program().replace("i >= 8", "i > 12"), encoding="utf-8")
+            source.write_text(
+                program().replace("i >= 8", "i > 12"), encoding="utf-8"
+            )
             compiled = descending.DescendingStaticForCPipelineTests.compile(
                 source, target
             )
@@ -182,7 +188,9 @@ class TernaryInductionForCPipelineTests(unittest.TestCase):
             invalid_source = root / "invalid-empty.c"
             invalid_target = invalid_source.with_suffix(".malbolge")
             invalid_source.write_text(
-                program("i % 2 ? i == 12 : getchar()").replace("i >= 8", "i > 12"),
+                program("i % 2 ? i == 12 : getchar()").replace(
+                    "i >= 8", "i > 12"
+                ),
                 encoding="utf-8",
             )
             rejected = descending.DescendingStaticForCPipelineTests.compile(
@@ -229,19 +237,17 @@ class TernaryInductionForCPipelineTests(unittest.TestCase):
                 self.assertEqual(guest.returncode, 0, guest.stderr)
                 self.assertEqual(
                     guest.stdout,
-                    bytes(
-                        (
-                            data[0],
-                            data[0],
-                            data[1],
-                            data[2],
-                            data[3],
-                            data[3],
-                            data[4],
-                            data[5],
-                            data[6],
-                        )
-                    ),
+                    bytes((
+                        data[0],
+                        data[0],
+                        data[1],
+                        data[2],
+                        data[3],
+                        data[3],
+                        data[4],
+                        data[5],
+                        data[6],
+                    )),
                 )
                 self.assertEqual(guest.stderr, b"malbolge-steps-v1:17\n")
 
@@ -265,8 +271,10 @@ class TernaryInductionForCPipelineTests(unittest.TestCase):
                     source = root / f"invalid-{index}.c"
                     target = source.with_suffix(".malbolge")
                     source.write_text(contents, encoding="utf-8")
-                    rejected = descending.DescendingStaticForCPipelineTests.compile(
-                        source, target
+                    rejected = (
+                        descending.DescendingStaticForCPipelineTests.compile(
+                            source, target
+                        )
                     )
                     self.assertNotEqual(rejected.returncode, 0)
                     self.assertFalse(target.exists())
@@ -277,9 +285,13 @@ class TernaryInductionForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source = root / "original.c"
             source.write_text(program(), encoding="utf-8")
-            original = descending.DescendingStaticForCPipelineTests.normalized(source)
+            original = descending.DescendingStaticForCPipelineTests.normalized(
+                source
+            )
             nodes = original["nodes"]
-            ternary = next(n for n in nodes if n["kind"] == "conditional-expression")
+            ternary = next(
+                n for n in nodes if n["kind"] == "conditional-expression"
+            )
             children = [n for n in nodes if n["parent"] == ternary["id"]]
             self.assertEqual(len(children), 3)
             first, middle, last = children
@@ -300,7 +312,9 @@ class TernaryInductionForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     nested = node
                     parts = field.split(".")
                     for part in parts[:-1]:

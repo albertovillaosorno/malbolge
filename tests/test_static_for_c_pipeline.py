@@ -41,7 +41,9 @@ from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -49,7 +51,9 @@ INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 
 
-def source(count: int = 3, *, loop: str | None = None, body: str | None = None) -> str:
+def source(
+    count: int = 3, *, loop: str | None = None, body: str | None = None
+) -> str:
     header = loop or f"for (int i = 0; i < {count}; ++i)"
     statements = body or (
         "        putchar(getchar());\n"
@@ -177,7 +181,9 @@ class StaticForCPipelineTests(unittest.TestCase):
             self.assertEqual(guest.stdout, data)
             self.assertEqual(guest.stderr, b"malbolge-steps-v1:15\n")
 
-    def test_sixteen_iterations_replay_guest_input_without_byte_fixture(self) -> None:
+    def test_sixteen_iterations_replay_guest_input_without_byte_fixture(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "sixteen.c"
@@ -186,9 +192,25 @@ class StaticForCPipelineTests(unittest.TestCase):
             built = self.compile(path, target)
             if not guest_or_explicit_eof_refusal(self, built, target):
                 return
-            data = bytes(
-                (0, 255, 1, 128, 254, 7, 42, 63, 97, 13, 201, 202, 3, 6, 9, 127, 4)
-            )
+            data = bytes((
+                0,
+                255,
+                1,
+                128,
+                254,
+                7,
+                42,
+                63,
+                97,
+                13,
+                201,
+                202,
+                3,
+                6,
+                9,
+                127,
+                4,
+            ))
             guest = self.vm(target, data)
             self.assertEqual(guest.returncode, 0, guest.stderr)
             self.assertEqual(guest.stdout, data)
@@ -242,7 +264,8 @@ class StaticForCPipelineTests(unittest.TestCase):
             increment = next(
                 n
                 for n in nodes
-                if n["kind"] == "unary-expression" and n.get("operation") == "++"
+                if n["kind"] == "unary-expression"
+                and n.get("operation") == "++"
             )
             loop_body = next(
                 n

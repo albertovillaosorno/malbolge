@@ -75,10 +75,16 @@ class SourceLocalAliasCPipelineTests(unittest.TestCase):
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned frontend, compiler, layout and VM required")
 
-    def test_compound_program_preserves_binary_inputs_across_local_copy(self) -> None:
+    def test_compound_program_preserves_binary_inputs_across_local_copy(
+        self,
+    ) -> None:
         for index, alias, consumer in (
             (0, "int snapshot = current;", "snapshot"),
-            (1, "int snapshot = current;\n    int duplicate = snapshot;", "duplicate"),
+            (
+                1,
+                "int snapshot = current;\n    int duplicate = snapshot;",
+                "duplicate",
+            ),
         ):
             with (
                 self.subTest(index=index),
@@ -88,14 +94,20 @@ class SourceLocalAliasCPipelineTests(unittest.TestCase):
                 path = root / "alias.c"
                 target = root / "alias.malbolge"
                 path.write_text(source(alias, consumer), encoding="utf-8")
-                compiled = helpers.StaticForBreakCPipelineTests.compile(path, target)
-                if not helpers.guest_or_explicit_eof_refusal(self, compiled, target):
+                compiled = helpers.StaticForBreakCPipelineTests.compile(
+                    path, target
+                )
+                if not helpers.guest_or_explicit_eof_refusal(
+                    self, compiled, target
+                ):
                     continue
                 for data in (
                     bytes((0, 255, 128, 1, 42, 13)),
                     hashlib.shake_256(b"C-alias-guest-2026").digest(6),
                 ):
-                    guest = helpers.StaticForBreakCPipelineTests.vm(target, data)
+                    guest = helpers.StaticForBreakCPipelineTests.vm(
+                        target, data
+                    )
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(guest.stdout, data)
                     self.assertEqual(guest.stderr, b"malbolge-steps-v1:13\n")
@@ -109,8 +121,12 @@ class SourceLocalAliasCPipelineTests(unittest.TestCase):
                 source(loop_alias="int saved = byte;", loop_consumer="saved"),
                 encoding="utf-8",
             )
-            compiled = helpers.StaticForBreakCPipelineTests.compile(path, target)
-            if not helpers.guest_or_explicit_eof_refusal(self, compiled, target):
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                path, target
+            )
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, compiled, target
+            ):
                 return
             for data in (
                 bytes((0, 255, 128, 1, 42, 13)),
@@ -147,7 +163,9 @@ class SourceLocalAliasCPipelineTests(unittest.TestCase):
                         self, compiled, target
                     ):
                         continue
-                    guest = helpers.StaticForBreakCPipelineTests.vm(target, data)
+                    guest = helpers.StaticForBreakCPipelineTests.vm(
+                        target, data
+                    )
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(guest.stdout, data)
                     self.assertEqual(
@@ -196,7 +214,9 @@ class SourceLocalAliasCPipelineTests(unittest.TestCase):
                     path = root / f"negative-{index}.c"
                     target = root / f"negative-{index}.malbolge"
                     path.write_text(source(alias, consumer), encoding="utf-8")
-                    result = helpers.StaticForBreakCPipelineTests.compile(path, target)
+                    result = helpers.StaticForBreakCPipelineTests.compile(
+                        path, target
+                    )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
 
@@ -210,7 +230,8 @@ class SourceLocalAliasCPipelineTests(unittest.TestCase):
             declaration = next(
                 n
                 for n in nodes
-                if n["kind"] == "variable-declaration" and n.get("name") == "snapshot"
+                if n["kind"] == "variable-declaration"
+                and n.get("name") == "snapshot"
             )
             alias_id = cast("int", declaration["id"])
             mutations = (
@@ -227,8 +248,12 @@ class SourceLocalAliasCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     modified = copy.deepcopy(normalized)
                     node_id, field, value = mutation
-                    modified_nodes = cast("list[dict[str, object]]", modified["nodes"])
-                    next(n for n in modified_nodes if n["id"] == node_id)[field] = value
+                    modified_nodes = cast(
+                        "list[dict[str, object]]", modified["nodes"]
+                    )
+                    next(n for n in modified_nodes if n["id"] == node_id)[
+                        field
+                    ] = value
                     target = root / f"forged-{index}.malbolge"
                     result = self.adapter(modified, target, path)
                     self.assertNotEqual(result.returncode, 0)

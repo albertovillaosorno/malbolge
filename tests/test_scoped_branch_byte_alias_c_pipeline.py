@@ -75,7 +75,9 @@ def source(
     )
 
 
-def shadow_source(*, condition: str = "1", after: str = "putchar(getchar());") -> str:
+def shadow_source(
+    *, condition: str = "1", after: str = "putchar(getchar());"
+) -> str:
     return (
         "#include <stdio.h>\n"
         "void stream(void) {\n"
@@ -105,7 +107,9 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned Clang, adapter, layout and VM required")
 
-    def test_selected_scoped_alias_and_whole_c_loop_match_binary_vm(self) -> None:
+    def test_selected_scoped_alias_and_whole_c_loop_match_binary_vm(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "scoped.c"
@@ -123,7 +127,9 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
                     self.assertEqual(run.stdout, data[:1] * 3 + data[1:])
                     self.assertEqual(run.stderr, b"malbolge-steps-v1:13\n")
 
-    def test_unselected_scoped_alias_is_verified_without_guest_effect(self) -> None:
+    def test_unselected_scoped_alias_is_verified_without_guest_effect(
+        self,
+    ) -> None:
         text = source(condition="0", alternative="putchar(current);")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
@@ -134,7 +140,9 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             for data in (
                 bytes((255, 0, 128, 13, 1)),
-                hashlib.shake_256(b"unselected-source-C-scoped-alias").digest(5),
+                hashlib.shake_256(b"unselected-source-C-scoped-alias").digest(
+                    5
+                ),
             ):
                 run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                 self.assertEqual(run.returncode, 0, run.stderr)
@@ -177,7 +185,9 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
             ):
                 run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                 self.assertEqual(run.returncode, 0, run.stderr)
-                self.assertEqual(run.stdout, data[:1] * 2 + data[1:2] + data[3:])
+                self.assertEqual(
+                    run.stdout, data[:1] * 2 + data[1:2] + data[3:]
+                )
                 self.assertEqual(run.stderr, b"malbolge-steps-v1:11\n")
 
     def test_selected_shadow_rejects_stale_outer_local(self) -> None:
@@ -185,7 +195,9 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "stale.c"
             guest = root / "stale.malbolge"
-            path.write_text(shadow_source(after="putchar(current);"), encoding="utf-8")
+            path.write_text(
+                shadow_source(after="putchar(current);"), encoding="utf-8"
+            )
             compiled = helpers.StaticForBreakCPipelineTests.compile(path, guest)
             self.assertNotEqual(compiled.returncode, 0)
             self.assertFalse(guest.exists())
@@ -197,7 +209,9 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
             root = Path(directory)
             original = root / "original.c"
             original.write_text(shadow_source(), encoding="utf-8")
-            normalized = helpers.StaticForBreakCPipelineTests.normalized(original)
+            normalized = helpers.StaticForBreakCPipelineTests.normalized(
+                original
+            )
             guest = root / "missing.malbolge"
             missing = aliases.SourceLocalAliasCPipelineTests.adapter(
                 normalized, guest, None
@@ -242,7 +256,9 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
                         source(declaration=declaration, scoped_output=output),
                         encoding="utf-8",
                     )
-                    compiled = helpers.StaticForBreakCPipelineTests.compile(path, guest)
+                    compiled = helpers.StaticForBreakCPipelineTests.compile(
+                        path, guest
+                    )
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(guest.exists())
 
