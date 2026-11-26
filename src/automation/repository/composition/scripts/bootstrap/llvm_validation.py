@@ -1947,7 +1947,7 @@ def _remove_pinned_import_contents(parent_fd: int) -> None:
     except BaseException as primary:
         try:
             receipt = members.close()
-        except Exception as cleanup:  # noqa: BLE001
+        except Exception as cleanup:  # ruff: ignore[blind-except]
             # The substituted scanner may fail with any ordinary host error;
             # preserve the original member rejection without formatting it.
             BaseException.add_note(

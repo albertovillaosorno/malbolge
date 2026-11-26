@@ -34,6 +34,9 @@
 
 from __future__ import annotations
 
+from compression import zstd
+from contextlib import suppress
+from dataclasses import dataclass
 import hashlib
 import http.client
 import io
@@ -41,6 +44,8 @@ import json
 import lzma
 import ntpath
 import os
+from pathlib import Path
+from pathlib import PureWindowsPath
 import platform
 import stat
 import string
@@ -50,17 +55,16 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed reposito
 import sys
 import tarfile
 import tempfile
+from typing import BinaryIO
+from typing import Final
+from typing import Never
+from typing import Protocol
+from typing import cast
 import urllib.error
 import urllib.request
 import venv
 import zipfile
 import zlib
-from contextlib import suppress
-from dataclasses import dataclass
-from pathlib import Path, PureWindowsPath
-from typing import BinaryIO, Final, Never, Protocol, cast
-
-from compression import zstd
 
 from scripts.repository_root import repository_root
 
@@ -605,7 +609,7 @@ def _zip_member_bytes(data: bytes, member: str) -> bytes:
 
 def _tar_member_bytes(data: bytes, member_name: str) -> bytes:
     archive_completed = False
-    archive = tarfile.open(  # noqa: SIM115 - close the pinned object below.
+    archive = tarfile.open(  # ruff: ignore[open-file-with-context-handler] - close the pinned object below.
         fileobj=io.BytesIO(data), mode="r:gz"
     )
     with archive:

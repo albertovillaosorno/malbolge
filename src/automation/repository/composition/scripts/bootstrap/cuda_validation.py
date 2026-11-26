@@ -768,7 +768,7 @@ def _write_archive_member_from_stream(
     except BaseException as primary:
         try:
             receipt = cast("object", source.close())
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:  # ruff: ignore[blind-except]
             BaseException.add_note(
                 primary,
                 "CUDA archive member close also failed: "
@@ -895,7 +895,7 @@ def _extract_with_archive_close(
     except BaseException as primary:
         try:
             receipt = cast("object", archive.close())
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:  # ruff: ignore[blind-except]
             BaseException.add_note(
                 primary,
                 "CUDA archive close also failed: " + type(error).__name__,
@@ -917,7 +917,7 @@ def _extract_with_archive_close(
 
 def _safe_tar_extract(data: bytes, staging: Path) -> Path:
     try:
-        archive = tarfile.open(  # noqa: SIM115
+        archive = tarfile.open(  # ruff: ignore[open-file-with-context-handler]
             fileobj=io.BytesIO(data), mode="r:xz"
         )
         return _extract_with_archive_close(
@@ -2135,7 +2135,7 @@ def _download_cuda_package(
     except BaseException as primary:
         try:
             receipt = cast("object", response.close())
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:  # ruff: ignore[blind-except]
             BaseException.add_note(
                 primary,
                 "CUDA network response close also failed: "

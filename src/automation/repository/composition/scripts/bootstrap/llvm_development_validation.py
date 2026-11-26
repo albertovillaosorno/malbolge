@@ -35,27 +35,35 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 import ctypes
+from dataclasses import dataclass
+from dataclasses import replace
 import errno
 import hashlib
 import http.client
 import io
 import json
 import os
+from pathlib import Path
+from pathlib import PurePosixPath
+from pathlib import PureWindowsPath
 import shutil
+from stat import S_ISDIR
+from stat import S_ISREG
 import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+from typing import Final
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
 import urllib.error
 import urllib.request
-from contextlib import suppress
-from dataclasses import dataclass, replace
-from pathlib import Path, PurePosixPath, PureWindowsPath
-from stat import S_ISDIR, S_ISREG
-from typing import TYPE_CHECKING, Final, Never, cast
 
 from scripts.validate import tidy_toolchain
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
+    from collections.abc import Iterator
     from typing import BinaryIO
 
 FEDORA_UPDATES_PACKAGE_BASE: Final = (
