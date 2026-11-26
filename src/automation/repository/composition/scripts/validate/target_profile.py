@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 import hashlib
 import io
@@ -78,6 +79,9 @@ SCHEMA_VERSION = 2
 MAX_DOCUMENT_BYTES = 1024 * 1024
 _NATIVE_JSON_DECODER = json.JSONDecoder
 _NATIVE_JSON_ENCODER = json.JSONEncoder
+_NATIVE_JSON_SCALAR_TYPES = (bool, int, float, str, type(None))
+_NATIVE_HOST_ERRORS = (OSError, ValueError, TypeError, RuntimeError)
+_JSON_PAIR_LENGTH = 2
 CURRENT_KIND = "current"
 HISTORICAL_KIND = "historical-conformance"
 VERSIONED_KIND = "versioned"
@@ -254,27 +258,17 @@ def _fail(message: str) -> Never:
 
 
 def _source_bound_json_text(document: JsonObject, *, pretty: bool) -> str:
-    """Require canonical JSON from an import-bound encoder, not public hooks."""
+    """Require canonical JSON from an import-bound encoder, not public hooks.
+
+    Returns:
+        The independently verified JSON text.
+
+    Raises:
+        ProfileValidationError: Encoding or receipt comparison failed.
+
+    """
     try:
-        if pretty:
-            source = _NATIVE_JSON_ENCODER(indent=2, sort_keys=True).encode(
-                document
-            )
-            observed = json.dumps(document, indent=2, sort_keys=True)
-        else:
-            source = _NATIVE_JSON_ENCODER(
-                allow_nan=False,
-                ensure_ascii=True,
-                separators=(",", ":"),
-                sort_keys=True,
-            ).encode(document)
-            observed = json.dumps(
-                document,
-                allow_nan=False,
-                ensure_ascii=True,
-                separators=(",", ":"),
-                sort_keys=True,
-            )
+        source, observed = _encode_profile_json(document, pretty=pretty)
     except ProfileValidationError:
         raise
     except Exception as error:
@@ -288,6 +282,29 @@ def _source_bound_json_text(document: JsonObject, *, pretty: bool) -> str:
     ):
         _fail("profile JSON writer differs from source")
     return source
+
+
+def _encode_profile_json(
+    document: JsonObject, *, pretty: bool
+) -> tuple[str, str]:
+    if pretty:
+        source = _NATIVE_JSON_ENCODER(indent=2, sort_keys=True).encode(document)
+        observed = json.dumps(document, indent=2, sort_keys=True)
+    else:
+        source = _NATIVE_JSON_ENCODER(
+            allow_nan=False,
+            ensure_ascii=True,
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode(document)
+        observed = json.dumps(
+            document,
+            allow_nan=False,
+            ensure_ascii=True,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+    return source, observed
 
 
 def _expect_exact_keys(
@@ -331,58 +348,69 @@ def _reject_duplicate_pairs(pairs: list[tuple[str, object]]) -> JsonObject:
         _fail("JSON object pairs must be a native list")
     result: JsonObject = {}
     for pair in pairs:
-        if type(pair) is not tuple or len(pair) != 2:
-            _fail("JSON object entry must be a native key-value pair")
-        key, value = pair
-        if type(key) is not str:
-            _fail("JSON object key must be a native string")
+        key, value = _native_json_pair(pair)
         if key in result:
             _fail(f"duplicate JSON key: {key}")
         result[key] = cast("JsonValue", value)
     return result
 
 
-def _same_native_json(actual: object, expected: object) -> bool:
-    """Compare source-derived JSON values without invoking foreign hooks."""
+def _native_json_pair(pair: object) -> tuple[str, object]:
+    if type(pair) is not tuple:
+        _fail("JSON object entry must be a native key-value pair")
+    members = cast("tuple[object, ...]", pair)
+    if len(members) != _JSON_PAIR_LENGTH:
+        _fail("JSON object entry must be a native key-value pair")
+    key, value = members
+    if type(key) is not str:
+        _fail("JSON object key must be a native string")
+    return key, value
+
+
+def _same_native_mapping(actual: object, expected: object) -> bool:
+    native_actual = cast("dict[object, object]", actual)
+    native_expected = cast("dict[object, object]", expected)
+    # Reject non-native key types before probing any dictionary key.
+    if any(type(key) is not str for key in native_actual):
+        _fail("target profile document contains a non-native string key")
+    return len(native_actual) == len(native_expected) and all(
+        key in native_actual and _same_native_json(native_actual[key], item)
+        for key, item in native_expected.items()
+    )
+
+
+def _same_native_value(actual: object, expected: object) -> bool:
     kind = type(expected)
-    if type(actual) is not kind:
-        if kind is dict and isinstance(actual, dict):
-            _fail(
-                "target profile nested value must be an object (exact native dict required)"
-            )
-        return False
-    if kind is dict:
-        native_actual = cast("dict[object, object]", actual)
-        native_expected = cast("dict[object, object]", expected)
-        # Never probe an untrusted key before rejecting non-native key types:
-        # a colliding subclass could execute foreign __eq__ during lookup.
-        if any(type(key) is not str for key in native_actual):
-            _fail("target profile document contains a non-native string key")
-        return len(native_actual) == len(native_expected) and all(
-            key in native_actual and _same_native_json(native_actual[key], item)
-            for key, item in native_expected.items()
-        )
     if kind is list:
         native_actual = cast("list[object]", actual)
         native_expected = cast("list[object]", expected)
         return len(native_actual) == len(native_expected) and all(
-            _same_native_json(left, right)
-            for left, right in zip(native_actual, native_expected, strict=True)
+            map(_same_native_json, native_actual, native_expected, strict=True)
         )
     if kind is float and isnan(cast("float", expected)):
         return isnan(cast("float", actual))
-    return kind in (bool, int, float, str, type(None)) and actual == expected
+    return kind in _NATIVE_JSON_SCALAR_TYPES and actual == expected
 
 
-def loads_document(text: str) -> JsonObject:
-    """Parse one profile document while rejecting duplicate object keys.
+def _same_native_json(actual: object, expected: object) -> bool:
+    """Compare source-derived JSON values without invoking foreign hooks.
 
     Returns:
-        The parsed top-level target-profile object.
+        Whether the exact native values agree recursively.
 
     """
-    if type(text) is not str:
-        _fail("target-profile JSON text must use the exact string type")
+    kind = type(expected)
+    if type(actual) is not kind:
+        if kind is dict and isinstance(actual, dict):
+            message = "target profile nested value must be an object"
+            _fail(f"{message} (exact native dict required)")
+        return False
+    if kind is dict:
+        return _same_native_mapping(actual, expected)
+    return _same_native_value(actual, expected)
+
+
+def _decode_public_json(text: str) -> JsonObject:
     decoder = json.loads
     try:
         parsed = cast(
@@ -405,7 +433,10 @@ def loads_document(text: str) -> JsonObject:
     except (TypeError, RuntimeError) as error:
         message = "invalid JSON host parser failure"
         raise ProfileValidationError(message) from error
-    document = _expect_mapping(parsed, "target profile document")
+    return _expect_mapping(parsed, "target profile document")
+
+
+def _corroborate_profile_json(text: str, document: JsonObject) -> JsonObject:
     # A bound json.loads still resolves the public JSONDecoder class at call
     # time. Decode the original bytes through the import-bound class too: a
     # jointly replaced or self-restoring provider cannot forge agreement.
@@ -433,6 +464,18 @@ def loads_document(text: str) -> JsonObject:
         _fail("target profile JSON decoder provider differs from source")
     # Never return an untrusted decoder's mutable alias, even if equivalent.
     return _expect_mapping(source, "target profile document")
+
+
+def loads_document(text: str) -> JsonObject:
+    """Parse one profile document while rejecting duplicate object keys.
+
+    Returns:
+        The parsed top-level target-profile object.
+
+    """
+    if type(text) is not str:
+        _fail("target-profile JSON text must use the exact string type")
+    return _corroborate_profile_json(text, _decode_public_json(text))
 
 
 def _validated_profile_path(value: object) -> Path:
@@ -484,7 +527,12 @@ def _check_profile_parents(path: Path) -> None:
 
 
 def _profile_descriptor(value: object) -> int:
-    """Reject forged or unbound descriptors before native file operations."""
+    """Reject forged or unbound descriptors before native file operations.
+
+    Returns:
+        The admitted native descriptor.
+
+    """
     if type(value) is not int or value < 0:
         _fail("target-profile document requires native descriptor")
     return value
@@ -501,61 +549,77 @@ def _read_profile_bytes(path: Path) -> bytes:
     admitted = path.lstat()
     expected = _profile_identity(admitted)
     _require_profile_unredirected(path)
+    descriptor = _open_profile_descriptor(path)
+    stream = _open_profile_stream(descriptor)
+    with stream:
+        data = _read_admitted_profile(stream, path, expected)
+    _check_profile_parents(path)
+    return data
+
+
+def _open_profile_descriptor(path: Path) -> int:
     flags = (
         os.O_RDONLY
         | getattr(os, "O_NOFOLLOW", 0)
         | getattr(os, "O_NONBLOCK", 0)
         | getattr(os, "O_BINARY", 0)
     )
-    descriptor = _profile_descriptor(os.open(path, flags))
+    return _profile_descriptor(os.open(path, flags))
+
+
+def _open_profile_stream(descriptor: int) -> io.BufferedReader:
     try:
         stream = os.fdopen(descriptor, "rb")
     except BaseException:
         # Wrapping failure leaves the private descriptor owned by this reader.
-        try:
+        with suppress(OSError):
             os.close(descriptor)
-        except OSError:
-            pass
         raise
-    # Status receipts alone cannot attest bytes from a substituted stream.
-    # Accept only the exact native buffered/file wrapper for our opened fd.
     if type(stream) is not io.BufferedReader:
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        _fail("target-profile document requires native stream receipt")
+        _reject_profile_stream(descriptor)
+    if not _profile_stream_owns_descriptor(stream, descriptor):
+        _reject_profile_stream(descriptor)
+    return stream
+
+
+def _reject_profile_stream(descriptor: int) -> Never:
+    # A foreign wrapper may own a different raw fd: close ours only.
+    with suppress(OSError):
+        os.close(descriptor)
+    _fail("target-profile document requires native stream receipt")
+
+
+def _profile_stream_owns_descriptor(
+    stream: io.BufferedReader, descriptor: int
+) -> bool:
     raw = stream.raw
+    if type(raw) is not io.FileIO:
+        return False
+    if type(raw.name) is not int or raw.name != descriptor:
+        return False
+    return raw.fileno() == descriptor and stream.fileno() == descriptor
+
+
+def _read_admitted_profile(
+    stream: io.BufferedReader,
+    path: Path,
+    expected: tuple[int, int, int, int, int],
+) -> bytes:
     if (
-        type(raw) is not io.FileIO
-        or type(raw.name) is not int
-        or raw.name != descriptor
-        or raw.fileno() != descriptor
-        or stream.fileno() != descriptor
+        _profile_identity(os.fstat(_profile_descriptor(stream.fileno())))
+        != expected
     ):
-        # The foreign wrapper may own a different raw fd: close ours only.
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        _fail("target-profile document requires native stream receipt")
-    with stream:
-        if (
-            _profile_identity(os.fstat(_profile_descriptor(stream.fileno())))
-            != expected
-        ):
-            _fail("target-profile document changed before read")
-        data = stream.read(MAX_DOCUMENT_BYTES + 1)
-        if type(data) is not bytes:
-            _fail("target-profile document requires native byte receipt")
-        if (
-            len(data) != admitted.st_size
-            or _profile_identity(os.fstat(_profile_descriptor(stream.fileno())))
-            != expected
-            or _profile_identity(path.lstat()) != expected
-        ):
-            _fail("target-profile document changed during read")
-    _check_profile_parents(path)
+        _fail("target-profile document changed before read")
+    data = stream.read(MAX_DOCUMENT_BYTES + 1)
+    if type(data) is not bytes:
+        _fail("target-profile document requires native byte receipt")
+    if (
+        len(data) != expected[2]
+        or _profile_identity(os.fstat(_profile_descriptor(stream.fileno())))
+        != expected
+        or _profile_identity(path.lstat()) != expected
+    ):
+        _fail("target-profile document changed during read")
     return data
 
 
@@ -564,6 +628,9 @@ def load_document(path: Path) -> JsonObject:
 
     Returns:
         The parsed top-level target-profile object.
+
+    Raises:
+        ProfileValidationError: The document could not be read or decoded.
 
     """
     admitted_path = _validated_profile_path(path)
@@ -584,7 +651,7 @@ def load_document(path: Path) -> JsonObject:
         # Only exact native exceptions can supply trusted diagnostic text.
         detail = (
             str(error)
-            if type(error) in (OSError, ValueError, TypeError, RuntimeError)
+            if type(error) in _NATIVE_HOST_ERRORS
             else type(error).__name__
         )
         raise ProfileValidationError(
@@ -856,7 +923,7 @@ def _validate_current_profile(
 
 
 def _validate_published_profiles(validated: dict[str, JsonObject]) -> None:
-    """Keep released versioned identities present and byte-exact in schema v2."""
+    """Keep released versioned identities present and exact in schema v2."""
     for profile_id, expected in PUBLISHED_VERSIONED_FINGERPRINTS.items():
         profile = validated.get(profile_id)
         if profile is None:
@@ -1317,7 +1384,8 @@ def _profile_projection_lines(
         profile["version"],
         f"profiles.{profile_id}.version",
     )
-    declaration = f"pub(super) const PROFILE_{index}: ProfileDescriptor = ProfileDescriptor {{"
+    prefix = f"pub(super) const PROFILE_{index}: ProfileDescriptor"
+    declaration = f"{prefix} = ProfileDescriptor {{"
     input_instruction = _rust_byte(
         semantics["input_instruction"],
         "input instruction",
@@ -1567,7 +1635,7 @@ def main() -> int:
     except (OSError, ProfileValidationError) as error:
         detail = (
             str(error)
-            if type(error) in (OSError, ProfileValidationError)
+            if type(error) is OSError or type(error) is ProfileValidationError
             else type(error).__name__
         )
         _ = _write_cli_record(sys.stderr, f"error: {detail}\n")
