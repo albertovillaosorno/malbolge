@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 import io
 import ntpath
@@ -48,19 +49,23 @@ from typing import Never
 from typing import TextIO
 from typing import cast
 
-# A replaced runtime decoder cannot assert what the original manifest says.
-# Retain the stdlib entrypoint selected when this validator was imported.
-_NATIVE_TOML_LOADS = tomllib.loads
-
 from scripts.repository_root import repository_root
 from scripts.research_layout import research_algorithm_directories
 from scripts.validate import target_profile
+
+# A replaced runtime decoder cannot assert what the original manifest says.
+# Retain the stdlib entrypoint selected when this validator was imported.
+_NATIVE_TOML_LOADS = tomllib.loads
 
 ROOT = repository_root(Path(__file__))
 SCHEMA_VERSION = 1
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_NATIVE_DESCRIPTOR = (1 << 31) - 1
 PARENT_SEGMENT = ".."
+NUL = "\x00"
+BACKSLASH = "\\"
+EXPERIMENT_FILENAME = "experiment.toml"
+NATIVE_HOST_ERRORS = (OSError, ValueError, TypeError, RuntimeError)
 PLAN_RECORD_KIND = "plan"
 RUN_RECORD_KIND = "run"
 METHOD_CLASSES = frozenset({
@@ -173,12 +178,13 @@ def _safe_error_detail(error: Exception) -> str:
         Trusted native text or the exception type name for foreign errors.
 
     """
-    if type(error) in (
+    native_errors = (
         ExperimentManifestError,
         OSError,
         PermissionError,
         FileNotFoundError,
-    ):
+    )
+    if type(error) in native_errors:
         return str(error)
     return type(error).__name__
 
@@ -223,11 +229,20 @@ def _boolean(table: dict[str, object], name: str, context: str) -> bool:
 
 
 def _relative_path(value: str, context: str) -> str:
-    if "\x00" in value:
+    if NUL in value:
         _fail(f"{context} must not contain NUL")
     path = Path(value)
     if not path.parts:
         _fail(f"{context} must name a path below repository root")
+    _require_relative_path(path, value, context)
+    if BACKSLASH in value:
+        _fail(f"{context} must use forward slashes")
+    if ntpath.isreserved(value):
+        _fail(f"{context} contains a Windows-reserved path component")
+    return path.as_posix()
+
+
+def _require_relative_path(path: Path, value: str, context: str) -> None:
     windows_path = PureWindowsPath(value)
     native_relative = (
         not path.is_absolute() and PARENT_SEGMENT not in path.parts
@@ -239,11 +254,6 @@ def _relative_path(value: str, context: str) -> str:
     )
     if not native_relative or not windows_relative:
         _fail(f"{context} must be repository-relative: {value}")
-    if "\\" in value:
-        _fail(f"{context} must use forward slashes")
-    if ntpath.isreserved(value):
-        _fail(f"{context} contains a Windows-reserved path component")
-    return path.as_posix()
 
 
 def _positive_budget(table: dict[str, object]) -> None:
@@ -297,6 +307,10 @@ def _parse_document(text: str) -> dict[str, object]:
     except (TypeError, RuntimeError) as error:
         message = "invalid TOML host parser failure"
         raise ExperimentManifestError(message) from error
+    return _admit_document(parsed, decoder)
+
+
+def _admit_document(parsed: object, decoder: object) -> dict[str, object]:
     document = _mapping(parsed, "manifest")
     version = document.get("schema_version")
     if type(version) is not int or version != SCHEMA_VERSION:
@@ -506,17 +520,7 @@ def _validate_repository_identity(
     manifest: ExperimentManifest,
     path: Path,
 ) -> None:
-    if path.name != "experiment.toml":
-        _fail(f"experiment manifest must use canonical experiment.toml: {path}")
-    directory_ids = {
-        directory: identifier
-        for identifier, directory in research_algorithm_directories(ROOT)
-    }
-    algorithm_id = directory_ids.get(path.parent)
-    if algorithm_id is None:
-        _fail(
-            f"experiment manifest must belong to a registered research algorithm: {path}"
-        )
+    algorithm_id = _registered_experiment_id(path)
     if manifest.identifier != algorithm_id:
         message = " ".join((
             "experiment ID does not match canonical directory:",
@@ -527,13 +531,29 @@ def _validate_repository_identity(
     expected_configuration = path.relative_to(ROOT).as_posix()
     expected_output = f"{expected_implementation}/out"
     if manifest.implementation != expected_implementation:
-        message = f"manifest provenance implementation mismatch: {manifest.implementation}"
-        _fail(message)
+        message = "manifest provenance implementation mismatch"
+        _fail(f"{message}: {manifest.implementation}")
     if manifest.configuration != expected_configuration:
-        message = f"manifest provenance configuration mismatch: {manifest.configuration}"
-        _fail(message)
+        message = "manifest provenance configuration mismatch"
+        _fail(f"{message}: {manifest.configuration}")
     if manifest.output != expected_output:
         _fail(f"manifest provenance output mismatch: {manifest.output}")
+
+
+def _registered_experiment_id(path: Path) -> str:
+    if path.name != EXPERIMENT_FILENAME:
+        _fail(f"experiment manifest must use canonical experiment.toml: {path}")
+    directory_ids = {
+        directory: identifier
+        for identifier, directory in research_algorithm_directories(ROOT)
+    }
+    algorithm_id = directory_ids.get(path.parent)
+    if algorithm_id is None:
+        message = (
+            "experiment manifest must belong to a registered research algorithm"
+        )
+        _fail(f"{message}: {path}")
+    return algorithm_id
 
 
 def _manifest_identity(
@@ -597,6 +617,17 @@ def _read_manifest_bytes(path: Path) -> bytes:
     admitted = path.lstat()
     expected = _manifest_identity(admitted)
     _require_not_redirected(path)
+    descriptor = _open_manifest_descriptor(path)
+    stream = _open_manifest_stream(descriptor)
+    with stream:
+        raw = _read_admitted_manifest(
+            stream, path, descriptor, expected=expected
+        )
+    _check_manifest_parents(path)
+    return raw
+
+
+def _open_manifest_descriptor(path: Path) -> int:
     flags = (
         os.O_RDONLY
         | getattr(os, "O_CLOEXEC", 0)
@@ -610,59 +641,78 @@ def _read_manifest_bytes(path: Path) -> bytes:
         or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR
     ):
         _fail("experiment manifest open requires native descriptor")
+    return descriptor
+
+
+def _open_manifest_stream(descriptor: int) -> io.BufferedReader:
     try:
         stream = os.fdopen(descriptor, "rb")
     except BaseException:
         # Ownership transfers only after fdopen succeeds. Preserve the cause.
-        try:
+        with suppress(OSError):
             os.close(descriptor)
-        except OSError:
-            pass
         raise
-    # Even an apparently correct fileno on a foreign stream can conceal
-    # substituted bytes. Bind the native buffered reader to this opened fd.
     if type(stream) is not io.BufferedReader:
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        _fail("experiment manifest requires native stream receipt")
-    raw_stream = stream.raw
-    if (
-        type(raw_stream) is not io.FileIO
-        or type(raw_stream.name) is not int
-        or raw_stream.name != descriptor
-        or raw_stream.fileno() != descriptor
-        or stream.fileno() != descriptor
-    ):
-        # Only our descriptor is owned; never close another stream's raw fd.
-        try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        _fail("experiment manifest requires native stream receipt")
-    with stream:
-        opened = stream.fileno()
-        if type(opened) is not int or opened != descriptor:
-            _fail(
-                "experiment manifest stream descriptor does not match opened file"
-            )
-        if _manifest_identity(os.fstat(opened)) != expected:
-            _fail("experiment manifest changed before read")
-        raw = stream.read(MAX_MANIFEST_BYTES + 1)
-        if type(raw) is not bytes:
-            _fail("experiment manifest requires native byte receipt")
-        after = stream.fileno()
-        if type(after) is not int or after != descriptor:
-            _fail("experiment manifest stream descriptor changed during read")
-        if (
-            len(raw) != admitted.st_size
-            or _manifest_identity(os.fstat(after)) != expected
-            or _manifest_identity(path.lstat()) != expected
-        ):
-            _fail("experiment manifest changed during read")
-    _check_manifest_parents(path)
+        _reject_manifest_stream(descriptor)
+    if not _stream_owns_descriptor(stream, descriptor):
+        _reject_manifest_stream(descriptor)
+    return stream
+
+
+def _reject_manifest_stream(descriptor: int) -> Never:
+    # Only our descriptor is owned, never a foreign wrapper's raw fd.
+    with suppress(OSError):
+        os.close(descriptor)
+    _fail("experiment manifest requires native stream receipt")
+
+
+def _stream_owns_descriptor(stream: io.BufferedReader, descriptor: int) -> bool:
+    raw = stream.raw
+    if type(raw) is not io.FileIO:
+        return False
+    if type(raw.name) is not int or raw.name != descriptor:
+        return False
+    return raw.fileno() == descriptor and stream.fileno() == descriptor
+
+
+def _read_admitted_manifest(
+    stream: io.BufferedReader,
+    path: Path,
+    descriptor: int,
+    *,
+    expected: tuple[int, int, int, int, int],
+) -> bytes:
+    opened = stream.fileno()
+    if type(opened) is not int or opened != descriptor:
+        message = (
+            "experiment manifest stream descriptor does not match opened file"
+        )
+        _fail(message)
+    if _manifest_identity(os.fstat(opened)) != expected:
+        _fail("experiment manifest changed before read")
+    raw = stream.read(MAX_MANIFEST_BYTES + 1)
+    if type(raw) is not bytes:
+        _fail("experiment manifest requires native byte receipt")
+    after = stream.fileno()
+    if type(after) is not int or after != descriptor:
+        _fail("experiment manifest stream descriptor changed during read")
+    _verify_manifest_snapshot(path, after, expected, size=len(raw))
     return raw
+
+
+def _verify_manifest_snapshot(
+    path: Path,
+    descriptor: int,
+    expected: tuple[int, int, int, int, int],
+    *,
+    size: int,
+) -> None:
+    if (
+        size != expected[2]
+        or _manifest_identity(os.fstat(descriptor)) != expected
+        or _manifest_identity(path.lstat()) != expected
+    ):
+        _fail("experiment manifest changed during read")
 
 
 def _read_utf8(path: Path) -> str:
@@ -676,7 +726,7 @@ def _read_utf8(path: Path) -> str:
         # Do not dispatch an untrusted host exception's __str__ method.
         detail = (
             str(error)
-            if type(error) in (OSError, ValueError, TypeError, RuntimeError)
+            if type(error) in NATIVE_HOST_ERRORS
             else type(error).__name__
         )
         raise ExperimentManifestError(
@@ -701,6 +751,9 @@ def validate_repository_manifest(path: Path) -> ExperimentManifest:
     Returns:
         Parsed manifest after directory/path identity checks succeed.
 
+    Raises:
+        ExperimentManifestError: Manifest inspection or admission failed.
+
     """
     relative = _repository_relative(path)
     canonical_path = ROOT / relative
@@ -710,7 +763,7 @@ def validate_repository_manifest(path: Path) -> ExperimentManifest:
         # Exact built-in failures retain detail; subclasses cannot run hooks.
         detail = (
             str(error)
-            if type(error) in (OSError, ValueError, TypeError, RuntimeError)
+            if type(error) in NATIVE_HOST_ERRORS
             else type(error).__name__
         )
         raise ExperimentManifestError(
@@ -742,7 +795,12 @@ def validate_repository() -> tuple[ExperimentManifest, ...]:
 
 
 def _write_cli_record(stream: TextIO, message: str) -> bool:
-    """Return whether exact native CLI text write and flush both completed."""
+    """Check exact native CLI text write and flush.
+
+    Returns:
+        Whether both operations completed.
+
+    """
     try:
         written = stream.write(message)
         if type(written) is not int or written != len(message):
