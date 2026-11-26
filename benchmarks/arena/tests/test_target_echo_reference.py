@@ -2444,7 +2444,7 @@ def test_tool_fingerprint_preserves_stable_byte_identity(
     )
 
 
-class _ForgedToolFingerprint(str):  # ruff: ignore[subclass-builtin]
+class _ForgedToolFingerprint(str):
     """A foreign hash return may impersonate a native digest."""
 
     def __ne__(self, other: object) -> bool:
@@ -3162,7 +3162,7 @@ def test_retained_study_rejects_foreign_audit_digest_before_equality(
         target_echo_reference._audit_retained_study(tmp_path / "study.json")
 
 
-class _UntrustedHashText(str):  # ruff: ignore[subclass-builtin]
+class _UntrustedHashText(str):
     """A foreign digest can forge mismatch tests via rich comparison."""
 
     def __ne__(self, other: object) -> bool:

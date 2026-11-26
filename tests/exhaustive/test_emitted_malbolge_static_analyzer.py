@@ -2703,7 +2703,7 @@ def test_snapshot_transfer_rejects_noncanonical_memory() -> None:
     source = _FIXTURE.read_bytes()
     report = _ANALYZER_MODULE.analyze_source(source)
     snapshot = copy(report.bounded_state_snapshots[0])
-    object.__setattr__(  # ruff: ignore[unnecessary-dunder-call]
+    object.__setattr__(
         snapshot,
         "memory_overrides",
         ((0, source[0]),),
@@ -2722,7 +2722,7 @@ def test_next_transfer_rejects_forged_entry_transition() -> None:
     entry = report.entry_transition
     assert entry is not None
     forged = copy(entry)
-    object.__setattr__(  # ruff: ignore[unnecessary-dunder-call]
+    object.__setattr__(
         forged,
         "next_fetch_address",
         (entry.result_code_pointer + 1) % _PROFILE_MEMORY_WORDS,
@@ -2943,7 +2943,7 @@ def test_exact_cycle_certificate_causes_cli_failure(
     )
     cycled = copy(report)
     # Mutate only the isolated copy of the frozen production report.
-    object.__setattr__(  # ruff: ignore[unnecessary-dunder-call]
+    object.__setattr__(
         cycled,
         "bounded_exact_cycle",
         cycle,

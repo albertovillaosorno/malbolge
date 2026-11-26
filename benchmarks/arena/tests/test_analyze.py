@@ -1622,7 +1622,7 @@ class _HostileList(list[Any]):
         raise AssertionError(message)
 
 
-class _HostileText(str):  # ruff: ignore[subclass-builtin]
+class _HostileText(str):
     """Text subclasses may override normalization methods."""
 
     def strip(self, chars: str | None = None) -> str:
@@ -1632,7 +1632,7 @@ class _HostileText(str):  # ruff: ignore[subclass-builtin]
         raise AssertionError(message)
 
 
-class _HostileKey(str):  # ruff: ignore[subclass-builtin]
+class _HostileKey(str):
     """Caller-supplied dict keys can run code when rehashed."""
 
     armed = False
@@ -2276,7 +2276,7 @@ def test_late_recheck_rejects_foreign_source_without_comparing(
 ) -> None:
     """A source subclass cannot falsely certify a changed file with __ne__."""
 
-    class ForgedOriginal(str):  # ruff: ignore[subclass-builtin]
+    class ForgedOriginal(str):
         def __ne__(self, _other: object) -> bool:
             raise AssertionError("foreign late-source comparison invoked")
 
@@ -2295,7 +2295,7 @@ def test_late_recheck_rejects_forged_equality_success(
 ) -> None:
     """A caller-defined comparison must never suppress observed source drift."""
 
-    class ForgedOriginal(str):  # ruff: ignore[subclass-builtin]
+    class ForgedOriginal(str):
         def __ne__(self, _other: object) -> bool:
             return False
 

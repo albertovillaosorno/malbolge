@@ -1647,7 +1647,7 @@ class _ForeignResolvedStudyPath(type(Path())):
         raise AssertionError("foreign resolved study path __ne__ executed")
 
 
-class _ForeignOpenedStudyPath(str):  # ruff: ignore[subclass-builtin]
+class _ForeignOpenedStudyPath(str):
     """Injected proc-fd links cannot forge provenance via comparison."""
 
     @override

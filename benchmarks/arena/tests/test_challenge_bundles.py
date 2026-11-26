@@ -344,7 +344,7 @@ def test_direct_bundle_rejects_foreign_numeric_identity_before_generation(
         challenge_bundles.verify_bundle(case, PROFILE, files)
 
 
-class _HostileKey(str):  # ruff: ignore[subclass-builtin]
+class _HostileKey(str):
     """Foreign dict keys can run equality methods during set comparisons."""
 
     def __eq__(self, other: object) -> bool:
@@ -1521,7 +1521,7 @@ def test_challenge_bounds_reject_length_substitution(
             challenge_bundles._admit_files(files)
 
 
-class _SourceTypeForgedMapping(dict[str, object]):  # ruff: ignore[subclass-builtin]
+class _SourceTypeForgedMapping(dict[str, object]):
     """A mapping subclass whose iteration is untrusted executable code."""
 
     def __iter__(self) -> Iterator[str]:

@@ -1053,7 +1053,7 @@ def test_evidence_bundle_recheck_ignores_lowered_public_cap(
     evidence._recheck_bundle_files(tmp_path, retained)
 
 
-class _ForgedParentSegment(str):  # ruff: ignore[subclass-builtin]
+class _ForgedParentSegment(str):
     """Path traversal component whose equality check lies to the guard."""
 
     __slots__ = ()
@@ -1078,7 +1078,7 @@ class _ForgedParentSegment(str):  # ruff: ignore[subclass-builtin]
         return False
 
 
-class _ForgedRelative(str):  # ruff: ignore[subclass-builtin]
+class _ForgedRelative(str):
     """Present safe lexical text while returning escaping path components."""
 
     __slots__ = ()
@@ -1296,7 +1296,7 @@ def test_trial_extension_rejects_native_forged_toml_source_values(
             trial_runs.parse_trial_run(TRIAL_MANIFEST)
 
 
-class _ForgedManifestText(str):  # ruff: ignore[subclass-builtin]
+class _ForgedManifestText(str):
     """Malformed wire text that replaces itself with a different TOML input."""
 
     __slots__ = ()
@@ -1542,7 +1542,7 @@ def test_direct_run_extensions_reject_foreign_parser_mappings(
         parser(valid)
 
 
-class _ForgedTomlDigest(str):  # ruff: ignore[subclass-builtin]
+class _ForgedTomlDigest(str):
     """Foreign digest text can fake length, characters, and equality."""
 
     def __len__(self) -> int:
@@ -1931,7 +1931,7 @@ def test_bounded_reader_rejects_forged_procfs_path_receipt(
     relative = doc["observations"][0]["raw_sample"]
     original_readlink = evidence.os.readlink
 
-    class FalseEqualityPath(str):  # ruff: ignore[subclass-builtin]
+    class FalseEqualityPath(str):
         """Pretend an unrelated procfs link resolves to the admitted path."""
 
         def __ne__(self, other: object) -> bool:
@@ -3669,7 +3669,7 @@ def test_replay_receipts_admit_exact_previously_verified_source_hash(
         ) == {directory: source_hash}
 
 
-class _ForgedDigestText(str):  # ruff: ignore[subclass-builtin]
+class _ForgedDigestText(str):
     """Untrusted hash text can override mismatch comparisons."""
 
     def __ne__(self, other: object) -> bool:

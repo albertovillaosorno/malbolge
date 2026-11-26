@@ -916,7 +916,7 @@ def test_builder_retains_exact_caller_owned_tls_context() -> None:
 
 def test_tampered_fetcher_identity_is_detected_on_use() -> None:
     concrete = _fetcher()
-    object.__setattr__(  # ruff: ignore[unnecessary-dunder-call]
+    object.__setattr__(
         concrete, "fetcher_id", "unsupported"
     )
 
@@ -926,7 +926,7 @@ def test_tampered_fetcher_identity_is_detected_on_use() -> None:
 
 def test_tampered_fetcher_config_is_detected_on_use() -> None:
     concrete = _fetcher()
-    object.__setattr__(  # ruff: ignore[unnecessary-dunder-call]
+    object.__setattr__(
         concrete,
         "config",
         replace(concrete.config, target="relative"),

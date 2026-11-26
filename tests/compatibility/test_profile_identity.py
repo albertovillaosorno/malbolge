@@ -438,7 +438,7 @@ class _ForeignCliArgument:
 
 
 @final
-class _ForeignCliString(str):  # ruff: ignore[subclass-builtin]
+class _ForeignCliString(str):
     """String subclass cannot masquerade as a trusted CLI token."""
 
     __slots__: tuple[str, ...] = ()
@@ -459,7 +459,7 @@ class _ForeignCliString(str):  # ruff: ignore[subclass-builtin]
 
 
 @final
-class _ForeignCliList(list[str]):  # ruff: ignore[subclass-builtin]
+class _ForeignCliList(list[str]):
     """List subclass cannot own CLI argument-sequence equality."""
 
     __hash__ = None

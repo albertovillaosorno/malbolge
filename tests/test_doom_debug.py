@@ -527,7 +527,7 @@ def test_doom_build_probe_requires_exact_native_process_receipt(
     class ForeignZero(int):
         pass
 
-    class ForeignStr(str):  # ruff: ignore[subclass-builtin]
+    class ForeignStr(str):
         @override
         def __eq__(self, other: object) -> bool:
             del other

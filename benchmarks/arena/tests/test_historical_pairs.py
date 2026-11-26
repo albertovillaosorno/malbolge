@@ -1350,7 +1350,7 @@ def test_historical_import_rejects_forged_string_subclass(
 ) -> None:
     """A purported relative string cannot override its prefix check."""
 
-    class ForgedSource(str):  # ruff: ignore[subclass-builtin]
+    class ForgedSource(str):
         def startswith(self, *args: object, **kwargs: object) -> bool:
             _ = (args, kwargs)
             message = "untrusted startswith executed"

@@ -126,7 +126,7 @@ def _expect_failure(text: str, message: str) -> None:
 def test_direct_lifecycle_toml_admits_only_bounded_exact_utf8() -> None:
     """Direct TOML entry points use the same bounded wire-text boundary."""
 
-    class _ForgedText(str):  # ruff: ignore[subclass-builtin]
+    class _ForgedText(str):
         """An in-memory string with caller-controlled inherited behavior."""
 
         __slots__ = ()

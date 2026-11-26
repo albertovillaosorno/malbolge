@@ -342,7 +342,7 @@ def test_host_c_replay_requires_canonical_bundle_preflight(
         )
 
 
-class _SpoofedDigest(str):  # ruff: ignore[subclass-builtin]
+class _SpoofedDigest(str):
     """Untrusted hash objects may forge both directions of comparison."""
 
     def __eq__(self, other: object) -> bool:
@@ -354,7 +354,7 @@ class _SpoofedDigest(str):  # ruff: ignore[subclass-builtin]
         return False
 
 
-class _SpoofedMode(str):  # ruff: ignore[subclass-builtin]
+class _SpoofedMode(str):
     """Optimization-mode membership must not call foreign equality hooks."""
 
     def __eq__(self, other: object) -> bool:

@@ -1502,11 +1502,11 @@ def test_target_profile_cli_rejects_foreign_arguments_before_hooks(
 ) -> None:
     """Malformed CLI containers and tokens cannot decide profile admission."""
 
-    class ForeignList(list[str]):  # ruff: ignore[subclass-builtin]
+    class ForeignList(list[str]):
         def __bool__(self) -> bool:
             raise AssertionError("foreign CLI argument truthiness executed")
 
-    class ForeignToken(str):  # ruff: ignore[subclass-builtin]
+    class ForeignToken(str):
         @override
         def __eq__(self, other: object) -> bool:
             del other

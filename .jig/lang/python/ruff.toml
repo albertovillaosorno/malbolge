@@ -117,6 +117,13 @@ ignore = [
   "too-many-locals",
   "too-many-statements",
   "pytest-parametrize-values-wrong-type",
+  # Fault-injection fixtures intentionally subclass builtins and invoke
+  # native dunder methods. Test-only str instances need no memory budget.
+  "subclass-builtin",
+  "no-slots-in-str-subclass",
+  "unnecessary-dunder-call",
+  # Parametrized tests and host doubles retain their positional signatures.
+  "boolean-type-hint-positional-argument",
 ]
 "benchmarks/**/tests/**/test_*.py" = [
   "no-self-use",
@@ -128,6 +135,13 @@ ignore = [
   "too-many-locals",
   "too-many-statements",
   "pytest-parametrize-values-wrong-type",
+  # Fault-injection fixtures intentionally subclass builtins and invoke
+  # native dunder methods. Test-only str instances need no memory budget.
+  "subclass-builtin",
+  "no-slots-in-str-subclass",
+  "unnecessary-dunder-call",
+  # Parametrized tests and host doubles retain their positional signatures.
+  "boolean-type-hint-positional-argument",
 ]
 # Operational scripts may raise precise diagnostics at the failure site.
 # Keep their subprocess, trust-boundary, and complexity checks enabled.

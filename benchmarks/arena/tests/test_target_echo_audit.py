@@ -432,7 +432,7 @@ class _UntrustedPairs(int):
         raise AssertionError(message)
 
 
-class _UntrustedAlgorithm(str):  # ruff: ignore[subclass-builtin]
+class _UntrustedAlgorithm(str):
     """A foreign algorithm name can intercept equality checks."""
 
     def __eq__(self, other: object) -> bool:
@@ -1171,7 +1171,7 @@ def test_tool_fingerprint_preserves_stable_byte_identity(
     )
 
 
-class _ForgedToolFingerprint(str):  # ruff: ignore[subclass-builtin]
+class _ForgedToolFingerprint(str):
     """A foreign hash return may impersonate a native digest."""
 
     def __ne__(self, other: object) -> bool:

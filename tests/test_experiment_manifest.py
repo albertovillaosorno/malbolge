@@ -1013,7 +1013,7 @@ def test_manifest_fdopen_failure_closes_owned_descriptor(
 def test_direct_experiment_toml_admits_only_bounded_exact_utf8() -> None:
     """Direct TOML entry points use the same bounded wire-text boundary."""
 
-    class _ForgedText(str):  # ruff: ignore[subclass-builtin]
+    class _ForgedText(str):
         """An in-memory string with caller-controlled inherited behavior."""
 
         __slots__ = ()

@@ -725,7 +725,7 @@ class HostileProfileDimension:
         raise AssertionError(message)
 
 
-class HostileProfileString(str):  # ruff: ignore[subclass-builtin]
+class HostileProfileString(str):
     """A string subclass that runs caller-owned equality hooks."""
 
     __slots__: tuple[str, ...] = ()

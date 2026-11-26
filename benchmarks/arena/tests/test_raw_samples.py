@@ -146,7 +146,7 @@ def test_exact_raw_matches_with_durable_content_digests(tmp_path: Path) -> None:
     assert NO_AUTHENTICATION in preflight["scope"]
 
 
-class _ForeignRawHashText(str):  # ruff: ignore[subclass-builtin]
+class _ForeignRawHashText(str):
     """A custom hash string can forge comparisons against its native source."""
 
     def __eq__(self, other: object) -> bool:
@@ -1882,7 +1882,7 @@ def test_raw_csv_valid_source_ignores_substituted_counter(
     )
 
 
-class _ForgedCsvCell(str):  # ruff: ignore[subclass-builtin]
+class _ForgedCsvCell(str):
     """A nonnative field can falsely match both source and claimed values."""
 
     claimed: str

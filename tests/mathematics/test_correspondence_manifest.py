@@ -78,7 +78,7 @@ def _expect_invalid(text: str) -> None:
 def test_direct_correspondence_toml_rejects_noncanonical_wire_text() -> None:
     """Direct TOML parsing enforces the same physical source byte ceiling."""
 
-    class _ForgedText(str):  # ruff: ignore[subclass-builtin]
+    class _ForgedText(str):
         """Caller-owned string subclass with potentially forged behavior."""
 
         __slots__: tuple[str, ...] = ()
@@ -717,7 +717,7 @@ def test_correspondence_rejects_native_reader_on_duplicate_descriptor(
             stream.close()
 
 
-class _ForeignName(str):  # ruff: ignore[subclass-builtin]
+class _ForeignName(str):
     """A string subclass must not certify an enumerated file name."""
 
     __slots__: tuple[str, ...] = ()
@@ -1210,19 +1210,19 @@ def test_correspondence_native_toml_error_retains_position_and_cause() -> None:
 
 # Native subclasses are intentional: ordinary wrappers would not exercise
 # rejection of subclasses before their overridden container hooks are used.
-class _ForeignMap(dict[str, object]):  # ruff: ignore[subclass-builtin]
+class _ForeignMap(dict[str, object]):
     @override
     def items(self) -> Never:
         raise AssertionError("foreign correspondence mapping hook executed")
 
 
-class _ForeignArray(list[object]):  # ruff: ignore[subclass-builtin]
+class _ForeignArray(list[object]):
     @override
     def __iter__(self) -> Never:
         raise AssertionError("foreign correspondence list hook executed")
 
 
-class _ForeignKey(str):  # ruff: ignore[subclass-builtin]
+class _ForeignKey(str):
     __slots__: tuple[str, ...] = ()
 
     @override

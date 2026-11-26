@@ -193,7 +193,7 @@ def test_mirror_id_sets_reject_foreign_members_before_equality(
 ) -> None:
     """Foreign members never execute their hashing, sorting or equality hooks."""
 
-    class ForeignId(str):  # ruff: ignore[subclass-builtin]
+    class ForeignId(str):
         @override
         def __hash__(self) -> int:
             return str.__hash__(self)
@@ -243,7 +243,7 @@ def test_research_product_exclusions_require_native_ids(kind: str) -> None:
         def __iter__(self) -> Never:
             raise AssertionError("foreign executable set iteration called")
 
-    class ForeignId(str):  # ruff: ignore[subclass-builtin]
+    class ForeignId(str):
         @override
         def __hash__(self) -> int:
             return str.__hash__(self)
@@ -518,7 +518,7 @@ def test_mirror_shared_discovery_requires_canonical_unique_paths(
         for filename in ("README.md", "experiment.toml", "lifecycle.toml"):
             _ = (executable / filename).write_text("fixture", encoding="utf-8")
 
-    class ForeignId(str):  # ruff: ignore[subclass-builtin]
+    class ForeignId(str):
         @override
         def __hash__(self) -> Never:
             raise AssertionError("foreign research identifier hashing executed")
@@ -673,7 +673,7 @@ def test_mirror_git_probe_requires_exact_command_receipt(
             del other
             raise AssertionError("foreign Git command list compared")
 
-    class ForeignString(str):  # ruff: ignore[subclass-builtin]
+    class ForeignString(str):
         @override
         def __eq__(self, other: object) -> bool:
             del other

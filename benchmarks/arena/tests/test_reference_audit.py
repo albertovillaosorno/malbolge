@@ -2397,7 +2397,7 @@ def test_host_c_retained_json_rejects_foreign_nested_key_before_comparison(
 ) -> None:
     """Foreign string equality cannot run during source corroboration."""
 
-    class ForeignKey(str):  # ruff: ignore[subclass-builtin]
+    class ForeignKey(str):
         @override
         def __hash__(self) -> int:
             return str.__hash__(self)
@@ -3130,7 +3130,7 @@ def test_audit_git_admits_native_successful_process_object(
     reference_audit._require_git_commit("0" * 40)
 
 
-class _ForeignGitEnvName(str):  # ruff: ignore[subclass-builtin]
+class _ForeignGitEnvName(str):
     """An unadmitted name must not hide a Git redirection variable."""
 
     @override
@@ -3474,7 +3474,7 @@ def test_host_c_audit_path_accepts_native_source_after_alias_changes(
     )
 
 
-class _ForeignJsonKey(str):  # ruff: ignore[subclass-builtin]
+class _ForeignJsonKey(str):
     """Non-native key with source-equal spelling and hash."""
 
     @override

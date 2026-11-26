@@ -475,7 +475,7 @@ def test_search_checkpoint_rejects_corrupt_and_noncanonical_json() -> None:
         )
 
 
-class _ForeignCheckpointMapping(dict[str, object]):  # ruff: ignore[subclass-builtin]
+class _ForeignCheckpointMapping(dict[str, object]):
     """An injected JSON parser must not run foreign mapping hooks."""
 
     @override

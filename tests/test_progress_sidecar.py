@@ -10553,7 +10553,7 @@ def test_writer_rejects_forged_mkstemp_path_receipt(
     foreign_dir.mkdir()
 
     @final
-    class ForeignString(str):  # ruff: ignore[subclass-builtin]
+    class ForeignString(str):
         __slots__ = ()
 
     def forged_mkstemp(

@@ -709,7 +709,7 @@ class _ForeignRetainedBytes(bytes):
     """A subclass must not control size or equality after publication."""
 
 
-class _ForeignRetainedText(str):  # ruff: ignore[subclass-builtin]
+class _ForeignRetainedText(str):
     """A string subclass must not bypass admission before host writes."""
 
 
@@ -2196,7 +2196,7 @@ def test_direct_retained_checks_reject_unadmitted_trial_rows(
         _ = checker(cast("dict[str, Any]", document), {})
 
 
-class _ForgedTrialKey(str):  # ruff: ignore[subclass-builtin]
+class _ForgedTrialKey(str):
     """Foreign dictionary keys can run attacker-defined equality methods."""
 
     def __eq__(self, other: object) -> bool:
@@ -2729,7 +2729,7 @@ def test_retained_artifact_rejects_foreign_or_oversized_evidence_receipt(
         reference_study._checked_artifact(row, entry)
 
 
-class _ForeignHashText(str):  # ruff: ignore[subclass-builtin]
+class _ForeignHashText(str):
     """A foreign hash result can forge any comparison against a stored digest."""
 
     def __ne__(self, other: object) -> bool:

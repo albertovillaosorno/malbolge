@@ -1640,7 +1640,7 @@ def test_math_tex_read_rejects_foreign_byte_receipts(
 
 
 # Native str subclass admission is the subject of this test.
-class ForeignText(str):  # ruff: ignore[subclass-builtin]
+class ForeignText(str):
     __slots__: tuple[str, ...] = ()
 
     @override
@@ -1701,7 +1701,7 @@ def test_math_log_rejects_foreign_text_before_writing(
     _ = log.write_text(OUTSIDE_LOG_TEXT, encoding="utf-8")
 
     # Native str subclass admission is the subject of this test.
-    class ForeignText(str):  # ruff: ignore[subclass-builtin]
+    class ForeignText(str):
         __slots__: tuple[str, ...] = ()
 
         @override
@@ -2236,7 +2236,7 @@ def test_math_latex_rejects_foreign_argument_equality(
     source, log = _math_log_fixture(tmp_path, monkeypatch)
 
     @final
-    class ForeignArg(str):  # ruff: ignore[subclass-builtin] - tests native type gate.
+    class ForeignArg(str):  # tests native type gate.
         __slots__ = ()
         __hash__ = str.__hash__
 
@@ -2318,7 +2318,7 @@ def test_math_latex_rejects_malformed_successful_argv(
     source, log = _math_log_fixture(tmp_path, monkeypatch)
 
     @final
-    class ForeignList(list[str]):  # ruff: ignore[subclass-builtin] - adversarial receipt.
+    class ForeignList(list[str]):  # adversarial receipt.
         __hash__ = None
 
         @override
