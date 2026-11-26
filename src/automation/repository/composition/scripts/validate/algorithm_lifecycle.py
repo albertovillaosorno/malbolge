@@ -34,17 +34,20 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import date
 import io
 import ntpath
 import os
+from pathlib import Path
+from pathlib import PureWindowsPath
+from stat import S_ISDIR
+from stat import S_ISREG
 import sys
-from dataclasses import dataclass
-from datetime import date
-from pathlib import Path, PureWindowsPath
-from stat import S_ISDIR, S_ISREG
-from typing import TYPE_CHECKING, Never, cast
-
 import tomllib
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
 
 # The standard-library decoder selected at import is part of source admission.
 _NATIVE_TOML_LOADS = tomllib.loads
@@ -53,7 +56,8 @@ from scripts.repository_root import repository_root
 from scripts.research_layout import research_algorithm_directories
 
 if TYPE_CHECKING:
-    from typing import BinaryIO, TextIO
+    from typing import BinaryIO
+    from typing import TextIO
 
 ROOT = repository_root(Path(__file__))
 SCHEMA_VERSION = 1

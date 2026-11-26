@@ -35,14 +35,16 @@
 
 from __future__ import annotations
 
-import json
-import os
-import sys
 from dataclasses import dataclass
+import json
 from math import isnan
+import os
 from pathlib import Path
 from stat import S_ISREG
-from typing import Never, TextIO, cast
+import sys
+from typing import Never
+from typing import TextIO
+from typing import cast
 
 if __package__ in {None, ""}:
     composition_root = Path(__file__).resolve().parents[2]

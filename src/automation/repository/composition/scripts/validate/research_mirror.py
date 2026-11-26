@@ -34,24 +34,26 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
+from pathlib import Path
+from stat import S_ISDIR
+from stat import S_ISLNK
+from stat import S_ISREG
 
 # jig-ignore-next-line: indivisible reviewed identifier
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed Git argv, never a shell command.
 import sys
-from dataclasses import dataclass
-from pathlib import Path
-from stat import S_ISDIR, S_ISLNK, S_ISREG
-from typing import TYPE_CHECKING, Never, cast
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
 
 from scripts.repository_root import repository_root
-from scripts.research_layout import (
-    STATE_GRAPH_ID,
-    research_algorithm_directories,
-    research_algorithm_test_directory,
-    research_id_alias_key,
-    research_id_is_portable,
-)
+from scripts.research_layout import STATE_GRAPH_ID
+from scripts.research_layout import research_algorithm_directories
+from scripts.research_layout import research_algorithm_test_directory
+from scripts.research_layout import research_id_alias_key
+from scripts.research_layout import research_id_is_portable
 
 if TYPE_CHECKING:
     from collections.abc import Callable

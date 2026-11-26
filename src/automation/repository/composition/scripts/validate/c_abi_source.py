@@ -35,20 +35,24 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import io
 import json
-import os
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
-import sys
-from dataclasses import dataclass
 from math import isfinite
+import os
 from pathlib import Path
 from stat import S_ISREG
-from typing import TYPE_CHECKING, Never, cast, override
+import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import sys
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
 if TYPE_CHECKING:
     from os import stat_result
-    from typing import BinaryIO, TextIO
+    from typing import BinaryIO
+    from typing import TextIO
 
 if __package__ in {None, ""}:
     composition_root = Path(__file__).resolve().parents[2]

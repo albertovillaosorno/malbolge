@@ -34,18 +34,24 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import date
+from datetime import datetime
+from datetime import time
 import io
+from math import isnan
 import ntpath
 import os
+from pathlib import Path
+from pathlib import PureWindowsPath
+from stat import S_ISDIR
+from stat import S_ISLNK
+from stat import S_ISREG
 import sys
-from dataclasses import dataclass
-from datetime import date, datetime, time
-from math import isnan
-from pathlib import Path, PureWindowsPath
-from stat import S_ISDIR, S_ISLNK, S_ISREG
-from typing import Never, TextIO, cast
-
 import tomllib
+from typing import Never
+from typing import TextIO
+from typing import cast
 
 # The standard-library decoder selected at import is part of source admission.
 _NATIVE_TOML_LOADS = tomllib.loads

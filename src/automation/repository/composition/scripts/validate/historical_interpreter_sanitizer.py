@@ -35,19 +35,25 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
+from hashlib import sha256
 import io
 import json
 import os
+from pathlib import Path
 import re
 import shutil
+from stat import S_ISDIR
+from stat import S_ISLNK
+from stat import S_ISREG
 import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import sys
 import tempfile
-from dataclasses import dataclass
-from hashlib import sha256
-from pathlib import Path
-from stat import S_ISDIR, S_ISLNK, S_ISREG
-from typing import TYPE_CHECKING, Never, TextIO, cast, override
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import TextIO
+from typing import cast
+from typing import override
 
 from scripts.repository_root import repository_root
 

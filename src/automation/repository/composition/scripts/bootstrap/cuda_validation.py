@@ -38,7 +38,10 @@
 
 from __future__ import annotations
 
+from compression import zstd
+from contextlib import suppress
 import ctypes
+from dataclasses import dataclass
 import errno
 import hashlib
 import http.client
@@ -47,25 +50,32 @@ import json
 import lzma
 import ntpath
 import os
+from pathlib import Path
+from pathlib import PurePosixPath
+from pathlib import PureWindowsPath
 import shutil
+from stat import S_IFDIR
+from stat import S_IFMT
+from stat import S_IFREG
+from stat import S_ISDIR
+from stat import S_ISLNK
+from stat import S_ISREG
 import string
 import sys
 import tarfile
+from typing import Final
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
 import unicodedata
 import urllib.request
 import zipfile
 import zlib
-from contextlib import suppress
-from dataclasses import dataclass
-from pathlib import Path, PurePosixPath, PureWindowsPath
-from stat import S_IFDIR, S_IFMT, S_IFREG, S_ISDIR, S_ISLNK, S_ISREG
-from typing import TYPE_CHECKING, Final, Never, cast
-
-from compression import zstd
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from typing import IO, BinaryIO
+    from typing import BinaryIO
+    from typing import IO
 
 NVIDIA_CUDA_REDIST_BASE: Final = (
     "https://developer.download.nvidia.com/compute/cuda/redist/"

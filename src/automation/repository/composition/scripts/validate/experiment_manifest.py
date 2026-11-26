@@ -34,17 +34,19 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import io
 import ntpath
 import os
+from pathlib import Path
+from pathlib import PureWindowsPath
 import re
-import sys
-from dataclasses import dataclass
-from pathlib import Path, PureWindowsPath
 from stat import S_ISREG
-from typing import Never, TextIO, cast
-
+import sys
 import tomllib
+from typing import Never
+from typing import TextIO
+from typing import cast
 
 # A replaced runtime decoder cannot assert what the original manifest says.
 # Retain the stdlib entrypoint selected when this validator was imported.

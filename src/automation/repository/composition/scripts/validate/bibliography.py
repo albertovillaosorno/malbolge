@@ -34,21 +34,26 @@
 
 from __future__ import annotations
 
-import io
-import os
-import re
-import sys
 from dataclasses import dataclass
 from datetime import date
+import io
+import os
 from pathlib import Path
-from stat import S_ISDIR, S_ISLNK, S_ISREG
-from typing import TYPE_CHECKING, Never
-from urllib.parse import urlsplit, urlunsplit
+import re
+from stat import S_ISDIR
+from stat import S_ISLNK
+from stat import S_ISREG
+import sys
+from typing import Never
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+from urllib.parse import urlunsplit
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from os import stat_result
-    from typing import BinaryIO, TextIO
+    from typing import BinaryIO
+    from typing import TextIO
 
 from scripts.repository_root import repository_root
 

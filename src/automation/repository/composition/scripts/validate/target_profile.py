@@ -34,16 +34,18 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import io
 import json
-import os
-import sys
-from dataclasses import dataclass
 from math import isnan
+import os
 from pathlib import Path
 from stat import S_ISREG
-from typing import TYPE_CHECKING, Never, cast
+import sys
+from typing import Never
+from typing import TYPE_CHECKING
+from typing import cast
 
 if TYPE_CHECKING:
     from typing import TextIO
