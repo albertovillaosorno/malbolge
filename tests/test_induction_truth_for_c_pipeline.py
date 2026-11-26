@@ -29,11 +29,11 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 import random
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
 
 from tests import test_induction_static_for_c_pipeline as helpers
 from tests.test_compound_induction_for_c_pipeline import program
