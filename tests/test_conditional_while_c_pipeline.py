@@ -36,9 +36,14 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "tests/compiler/c-frontend/accepted/local_conditional_while_fibonacci.c"
+SOURCE = (
+    ROOT
+    / "tests/compiler/c-frontend/accepted/local_conditional_while_fibonacci.c"
+)
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -122,7 +127,8 @@ class ConditionalWhilePipelineTests(unittest.TestCase):
         # The opposite comparison must select the corresponding other
         # while, preserving C's output but changing which arm is selected.
         modified = (
-            original.replace("if ((next & 1U) != 0U)", "if ((next & 1U) == 0U)")
+            original
+            .replace("if ((next & 1U) != 0U)", "if ((next & 1U) == 0U)")
             .replace("while (steps < 2U)", "while (steps < TEMP_LIMIT)")
             .replace("while (steps < 1U)", "while (steps < 2U)")
             .replace("while (steps < TEMP_LIMIT)", "while (steps < 1U)")
@@ -136,7 +142,9 @@ class ConditionalWhilePipelineTests(unittest.TestCase):
             source.write_text(modified)
             self.assert_real_guest(source)
 
-    def test_nonterminating_or_effectful_sources_refuse_publication(self) -> None:
+    def test_nonterminating_or_effectful_sources_refuse_publication(
+        self,
+    ) -> None:
         original = SOURCE.read_text()
         variants = {
             "stalled-then-loop": original.replace(
@@ -156,7 +164,9 @@ class ConditionalWhilePipelineTests(unittest.TestCase):
             "effectful-condition": original.replace(
                 "if ((next & 1U) != 0U)", "if (getchar() != 0)"
             ),
-            "outer-counter-write": original.replace("mask += 13U;", "i += 13U;"),
+            "outer-counter-write": original.replace(
+                "mask += 13U;", "i += 13U;"
+            ),
             "unbounded-condition": original.replace(
                 "while (steps < 2U)", "while (steps < 400U)"
             ),
@@ -207,12 +217,14 @@ class ConditionalWhilePipelineTests(unittest.TestCase):
         then_scope = next(
             n
             for n in nodes
-            if n["kind"] == "compound-statement" and n["parent"] == then_loop["id"]
+            if n["kind"] == "compound-statement"
+            and n["parent"] == then_loop["id"]
         )
         else_scope = next(
             n
             for n in nodes
-            if n["kind"] == "compound-statement" and n["parent"] == else_loop["id"]
+            if n["kind"] == "compound-statement"
+            and n["parent"] == else_loop["id"]
         )
         variants = {
             "then-parent": (then_loop, "parent", None),

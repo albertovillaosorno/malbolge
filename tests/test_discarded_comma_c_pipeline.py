@@ -39,7 +39,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -117,7 +119,9 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
 
             rng = random.Random(0xC0A7_2026)
             samples = [b"\x00\xff\x80\x01\n\x7f\xfe", b"ABCDEFG"]
-            samples += [bytes(rng.getrandbits(8) for _ in range(7)) for _ in range(10)]
+            samples += [
+                bytes(rng.getrandbits(8) for _ in range(7)) for _ in range(10)
+            ]
 
             def run_guest(data: bytes) -> subprocess.CompletedProcess[bytes]:
                 return subprocess.run(
@@ -144,7 +148,9 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "only-reads.c"
             target = Path(folder) / "only-reads.malbolge"
-            source.write_text(self.source("    getchar(), getchar(), getchar();\n"))
+            source.write_text(
+                self.source("    getchar(), getchar(), getchar();\n")
+            )
             built = self.compile_source(source, target)
             self.assertEqual(built.returncode, 0, built.stderr)
             vm = subprocess.run(
@@ -173,7 +179,12 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
                         continue
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     vm = subprocess.run(
-                        [str(VM), str(target), "--input-stdin", "--report-steps"],
+                        [
+                            str(VM),
+                            str(target),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
                         input=bytes(range(count)),
                         capture_output=True,
                         check=False,
@@ -204,7 +215,8 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
                     source.write_text(
                         self.source(
                             BODY.replace(
-                                "    getchar(), getchar(), getchar();\n", fragment
+                                "    getchar(), getchar(), getchar();\n",
+                                fragment,
                             )
                         )
                     )
@@ -253,7 +265,9 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
                             str(target),
                             "--capsule",
                         ],
-                        input=json.dumps(forged, separators=(",", ":")).encode(),
+                        input=json.dumps(
+                            forged, separators=(",", ":")
+                        ).encode(),
                         capture_output=True,
                         check=False,
                         timeout=30,

@@ -97,7 +97,9 @@ class GuestByteIdentityArithmeticCPipelineTests(unittest.TestCase):
                 with self.subTest(data=data):
                     result = RUN(guest, data)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout, bytes((data[0],) * 4 + (data[1],)))
+                    self.assertEqual(
+                        result.stdout, bytes((data[0],) * 4 + (data[1],))
+                    )
                     self.assertEqual(result.stderr, b"malbolge-steps-v1:8\n")
 
     def test_multiple_mathematically_exact_byte_identities(self) -> None:
@@ -115,14 +117,20 @@ class GuestByteIdentityArithmeticCPipelineTests(unittest.TestCase):
                 with self.subTest(expression=expression):
                     program = root / f"identity-{index}.c"
                     guest = root / f"identity-{index}.malbolge"
-                    program.write_text(source(expression=expression), encoding="utf-8")
+                    program.write_text(
+                        source(expression=expression), encoding="utf-8"
+                    )
                     compiled = COMPILE(program, guest)
                     if not guest_or_explicit_eof_refusal(self, compiled, guest):
                         continue
-                    data = bytes((0, 255)) if index % 2 == 0 else bytes((255, 0))
+                    data = (
+                        bytes((0, 255)) if index % 2 == 0 else bytes((255, 0))
+                    )
                     result = RUN(guest, data)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout, bytes((data[0],) * 4 + (data[1],)))
+                    self.assertEqual(
+                        result.stdout, bytes((data[0],) * 4 + (data[1],))
+                    )
                     self.assertEqual(result.stderr, b"malbolge-steps-v1:8\n")
 
     def test_identity_operators_reach_layout_or_refuse(self) -> None:
@@ -147,7 +155,9 @@ class GuestByteIdentityArithmeticCPipelineTests(unittest.TestCase):
                 with self.subTest(expression=expression):
                     program = root / f"operator-{index}.c"
                     guest = root / f"operator-{index}.malbolge"
-                    program.write_text(source(expression=expression), encoding="utf-8")
+                    program.write_text(
+                        source(expression=expression), encoding="utf-8"
+                    )
                     result = subprocess.run(
                         [
                             str(ADAPTER),
@@ -189,7 +199,9 @@ class GuestByteIdentityArithmeticCPipelineTests(unittest.TestCase):
                 with self.subTest(expression=expression):
                     program = root / f"rejected-{index}.c"
                     guest = root / f"rejected-{index}.malbolge"
-                    program.write_text(source(expression=expression), encoding="utf-8")
+                    program.write_text(
+                        source(expression=expression), encoding="utf-8"
+                    )
                     compiled = COMPILE(program, guest)
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(guest.exists())
@@ -229,19 +241,19 @@ class GuestByteIdentityArithmeticCPipelineTests(unittest.TestCase):
             ):
                 forged = copy.deepcopy(normalized)
                 changed = cast("list[dict[str, object]]", forged["nodes"])
-                literal = next(n for n in changed if n["kind"] == "integer-literal")
+                literal = next(
+                    n for n in changed if n["kind"] == "integer-literal"
+                )
                 literal[field] = replacement
                 guest = root / f"forged-literal-{field}.malbolge"
                 result = PROJECT(forged, guest, program)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(guest.exists())
-            for spoof_index, (original, substitute) in enumerate(
-                (
-                    ("current & 255", "current & 254"),
-                    ("current & 255", "current + 255"),
-                    ("current & 255", "currenz & 255"),
-                )
-            ):
+            for spoof_index, (original, substitute) in enumerate((
+                ("current & 255", "current & 254"),
+                ("current & 255", "current + 255"),
+                ("current & 255", "currenz & 255"),
+            )):
                 alternate = root / f"source-{spoof_index}.c"
                 alternate.write_text(
                     source().replace(original, substitute), encoding="utf-8"

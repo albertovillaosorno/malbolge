@@ -54,7 +54,9 @@ NORMALIZED = previous.NORMALIZED
 PROJECT = previous.PROJECT
 
 
-def source(*, bound: int = 3, depth: int = 1, final_assignment: bool = False) -> str:
+def source(
+    *, bound: int = 3, depth: int = 1, final_assignment: bool = False
+) -> str:
     assigned = "putchar(" * depth + "getchar()" + ")" * depth
     expression = "current = getchar(), current = " + assigned
     if not final_assignment:
@@ -93,7 +95,10 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
             samples = (
                 bytes((0, 255, 128, 1, 42, 0)),
                 bytes((255, 0, 1, 128, 0, 255)),
-                *(hashlib.shake_256(bytes((49, i))).digest(6) for i in range(12)),
+                *(
+                    hashlib.shake_256(bytes((49, i))).digest(6)
+                    for i in range(12)
+                ),
             )
             for data in samples:
                 with self.subTest(data=data):
@@ -101,17 +106,15 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(
                         guest.stdout,
-                        bytes(
-                            (
-                                data[2],
-                                data[2],
-                                data[2],
-                                data[4],
-                                data[4],
-                                data[4],
-                                data[5],
-                            )
-                        ),
+                        bytes((
+                            data[2],
+                            data[2],
+                            data[2],
+                            data[4],
+                            data[4],
+                            data[4],
+                            data[5],
+                        )),
                     )
                     self.assertEqual(guest.stderr, b"malbolge-steps-v1:14\n")
 
@@ -125,7 +128,10 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
             samples = (
                 bytes((0, 255, 128, 1, 42, 0)),
                 bytes((255, 0, 1, 128, 0, 255)),
-                *(hashlib.shake_256(bytes((50, i))).digest(6) for i in range(8)),
+                *(
+                    hashlib.shake_256(bytes((50, i))).digest(6)
+                    for i in range(8)
+                ),
             )
             for data in samples:
                 with self.subTest(data=data):
@@ -133,19 +139,17 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(
                         guest.stdout,
-                        bytes(
-                            (
-                                data[2],
-                                data[2],
-                                data[2],
-                                data[2],
-                                data[4],
-                                data[4],
-                                data[4],
-                                data[4],
-                                data[5],
-                            )
-                        ),
+                        bytes((
+                            data[2],
+                            data[2],
+                            data[2],
+                            data[2],
+                            data[4],
+                            data[4],
+                            data[4],
+                            data[4],
+                            data[5],
+                        )),
                     )
                     self.assertEqual(guest.stderr, b"malbolge-steps-v1:16\n")
 
@@ -165,17 +169,15 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(
                         guest.stdout,
-                        bytes(
-                            (
-                                data[2],
-                                data[2],
-                                data[2],
-                                data[4],
-                                data[4],
-                                data[4],
-                                data[5],
-                            )
-                        ),
+                        bytes((
+                            data[2],
+                            data[2],
+                            data[2],
+                            data[4],
+                            data[4],
+                            data[4],
+                            data[5],
+                        )),
                     )
                     self.assertEqual(guest.stderr, b"malbolge-steps-v1:14\n")
 
@@ -238,7 +240,9 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
                 with self.subTest(span=node["id"]):
                     forged = copy.deepcopy(normalized)
                     changed = cast("list[dict[str, object]]", forged["nodes"])
-                    altered = cast("dict[str, dict[str, int]]", changed[index]["span"])
+                    altered = cast(
+                        "dict[str, dict[str, int]]", changed[index]["span"]
+                    )
                     altered["begin"]["column"] += 1
                     guest = root / f"span-{index}.malbolge"
                     refused = PROJECT(forged, guest, path)
@@ -256,9 +260,10 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
             self.assertNotEqual(refused.returncode, 0)
             self.assertFalse(missing.exists())
             original = "current = putchar(getchar())"
-            for index, expression in enumerate(
-                ("current + putchar(getchar())", "currenz = putchar(getchar())")
-            ):
+            for index, expression in enumerate((
+                "current + putchar(getchar())",
+                "currenz = putchar(getchar())",
+            )):
                 with self.subTest(expression=expression):
                     alternate = root / f"spoof-{index}.c"
                     alternate.write_text(

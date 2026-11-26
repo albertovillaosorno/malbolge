@@ -72,7 +72,9 @@ class GuestByteBitwiseBooleanCPipelineTests(unittest.TestCase):
             for index, guard in enumerate(guards):
                 source = root / f"boolean-{index}.c"
                 guest = root / f"boolean-{index}.malbolge"
-                _ = source.write_text(equivalent.source(guard), encoding="utf-8")
+                _ = source.write_text(
+                    equivalent.source(guard), encoding="utf-8"
+                )
                 compiled = COMPILE(source, guest)
                 if not guest_or_explicit_eof_refusal(self, compiled, guest):
                     continue
@@ -88,25 +90,23 @@ class GuestByteBitwiseBooleanCPipelineTests(unittest.TestCase):
                         self.assertEqual(
                             actual.stdout, bytes((data[0],) * 4 + (data[1],))
                         )
-                        self.assertEqual(actual.stderr, b"malbolge-steps-v1:8\n")
+                        self.assertEqual(
+                            actual.stderr, b"malbolge-steps-v1:8\n"
+                        )
 
     def test_xor_and_and_guards_run_in_actual_guest(self) -> None:
         """A live two-bit selector and Boolean conjunction preserve I/O."""
-        self._verify_guest_guards(
-            (
-                "((current & 1) != 0) ^ ((current & 2) != 0)",
-                "((current & 1) != 0) & ((current & 2) != 0)",
-            )
-        )
+        self._verify_guest_guards((
+            "((current & 1) != 0) ^ ((current & 2) != 0)",
+            "((current & 1) != 0) & ((current & 2) != 0)",
+        ))
 
     def test_or_and_conditional_guards_run_in_actual_guest(self) -> None:
         """Boolean disjunction and ternary composition preserve guest I/O."""
-        self._verify_guest_guards(
-            (
-                "((current & 1) != 0) | ((current & 2) != 0)",
-                "(((current & 1) != 0) ^ ((current & 2) != 0)) ? 1 : 0",
-            )
-        )
+        self._verify_guest_guards((
+            "((current & 1) != 0) | ((current & 2) != 0)",
+            "(((current & 1) != 0) ^ ((current & 2) != 0)) ? 1 : 0",
+        ))
 
     def test_bitwise_boolean_total_predicates_select_pure_arm(self) -> None:
         """XOR of a Boolean predicate with itself has no true input."""
@@ -128,7 +128,9 @@ class GuestByteBitwiseBooleanCPipelineTests(unittest.TestCase):
                 for data in (bytes((0, 255)), bytes((3, 0)), bytes((255, 4))):
                     actual = RUN(guest, data)
                     self.assertEqual(actual.returncode, 0, actual.stderr)
-                    self.assertEqual(actual.stdout, bytes((data[0],) * 4 + (data[1],)))
+                    self.assertEqual(
+                        actual.stdout, bytes((data[0],) * 4 + (data[1],))
+                    )
 
     def test_impure_or_unproven_integer_xor_do_not_fold(self) -> None:
         """Effectful and undefined integer operands cannot be erased."""
@@ -152,12 +154,15 @@ class GuestByteBitwiseBooleanCPipelineTests(unittest.TestCase):
         """Authenticate new integer guards without rerunning guest synthesis."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, guard in enumerate(
-                ("(current & 1) ^ (current & 2)", "current ^ current")
-            ):
+            for index, guard in enumerate((
+                "(current & 1) ^ (current & 2)",
+                "current ^ current",
+            )):
                 program = root / f"integer-{index}.c"
                 guest = program.with_suffix(".malbolge")
-                _ = program.write_text(equivalent.source(guard), encoding="utf-8")
+                _ = program.write_text(
+                    equivalent.source(guard), encoding="utf-8"
+                )
                 result = subprocess.run(
                     [
                         str(ADAPTER),
@@ -191,7 +196,8 @@ class GuestByteBitwiseBooleanCPipelineTests(unittest.TestCase):
                 node = next(
                     item
                     for item in nodes
-                    if item["kind"] == "binary-expression" and item["operation"] == "^"
+                    if item["kind"] == "binary-expression"
+                    and item["operation"] == "^"
                 )
                 if field == "parent":
                     node[field] = 0

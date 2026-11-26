@@ -74,7 +74,9 @@ def program(
     )
 
 
-def oracle(start: int, operator: str, bound: int, data: bytes) -> tuple[bytes, int]:
+def oracle(
+    start: int, operator: str, bound: int, data: bytes
+) -> tuple[bytes, int]:
     """Simulate C control independently of the Clang projection."""
     emitted = bytearray()
     reads = 0
@@ -170,23 +172,19 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
 
     def test_reverse_unit_step_spellings(self) -> None:
         """Exercise both bounds and each canonical unit decrement spelling."""
-        self.assert_reverse_parity(
-            (
-                (4, ">=", 1, "i--"),
-                (4, ">", 0, "--i"),
-                (4, ">=", 1, "i -= 1"),
-            )
-        )
+        self.assert_reverse_parity((
+            (4, ">=", 1, "i--"),
+            (4, ">", 0, "--i"),
+            (4, ">=", 1, "i -= 1"),
+        ))
 
     def test_reverse_short_loop_bounds(self) -> None:
         """Preserve one-, two- and three-trip descending induction values."""
-        self.assert_reverse_parity(
-            (
-                (3, ">=", 1, "i--"),
-                (2, ">", 0, "--i"),
-                (1, ">=", 1, "i -= 1"),
-            )
-        )
+        self.assert_reverse_parity((
+            (3, ">=", 1, "i--"),
+            (2, ">", 0, "--i"),
+            (1, ">=", 1, "i -= 1"),
+        ))
 
     def test_reverse_nonzero_lower_bound(self) -> None:
         """A nonzero bound stops a descending loop before zero."""
@@ -246,7 +244,9 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"empty-reverse-{index}.c"
                     target = path.with_suffix(".malbolge")
-                    path.write_text(program(start=4, operator=operator, bound=bound))
+                    path.write_text(
+                        program(start=4, operator=operator, bound=bound)
+                    )
                     compiled = self.compile(path, target)
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     for data in (bytes((0, 255)), bytes((128, 1))):
@@ -277,7 +277,9 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
                     path = root / f"unsupported-{index}.c"
                     target = path.with_suffix(".malbolge")
                     path.write_text(source, encoding="utf-8")
-                    self.assertNotEqual(self.compile(path, target).returncode, 0)
+                    self.assertNotEqual(
+                        self.compile(path, target).returncode, 0
+                    )
                     self.assertFalse(target.exists())
 
     def test_forged_reverse_ast_refuses(self) -> None:
@@ -292,7 +294,8 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
             condition = next(
                 n
                 for n in nodes
-                if n["parent"] == loop["id"] and n["kind"] == "binary-expression"
+                if n["parent"] == loop["id"]
+                and n["kind"] == "binary-expression"
             )
             step = next(
                 n
@@ -303,7 +306,8 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
             bound = next(
                 n
                 for n in nodes
-                if n["parent"] == condition["id"] and n["kind"] == "integer-literal"
+                if n["parent"] == condition["id"]
+                and n["kind"] == "integer-literal"
             )
             mutations = (
                 (condition["id"], "operation", "<"),
@@ -320,7 +324,9 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(mutations):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     location = node
                     keys = field.split(".")
                     for key in keys[:-1]:

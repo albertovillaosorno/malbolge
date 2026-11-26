@@ -38,12 +38,16 @@ import unittest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 SOURCE: Final = (
-    ROOT / "tests/compiler/c-frontend/accepted/unsigned_conditional_live_input.c"
+    ROOT
+    / "tests/compiler/c-frontend/accepted/unsigned_conditional_live_input.c"
 )
 STRIDE_SOURCE: Final = (
-    ROOT / "tests/compiler/c-frontend/accepted/unsigned_stride_conditional_live_input.c"
+    ROOT
+    / "tests/compiler/c-frontend/accepted/unsigned_stride_conditional_live_input.c"
 )
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
@@ -56,10 +60,14 @@ SAMPLES: Final = (b"", b"A", b"\x00\xff", b"\x05\x80\xff", b"\x00\xff\x80A")
 
 @final
 class BoundedC23EofPublicationTests(unittest.TestCase):
-    def test_four_read_guest_matches_native_c23_or_explicit_refusal(self) -> None:
+    def test_four_read_guest_matches_native_c23_or_explicit_refusal(
+        self,
+    ) -> None:
         self._check_source(SOURCE)
 
-    def test_nonunit_stride_eof_matches_native_or_explicit_refusal(self) -> None:
+    def test_nonunit_stride_eof_matches_native_or_explicit_refusal(
+        self,
+    ) -> None:
         self._check_source(STRIDE_SOURCE)
 
     def _check_source(self, source: Path) -> None:
@@ -80,7 +88,9 @@ class BoundedC23EofPublicationTests(unittest.TestCase):
             env = os.environ.copy()
             llvm_lib = str(ROOT / ".dependencies/llvm/22.1.8/lib")
             env["LD_LIBRARY_PATH"] = os.pathsep.join(
-                part for part in (llvm_lib, env.get("LD_LIBRARY_PATH", "")) if part
+                part
+                for part in (llvm_lib, env.get("LD_LIBRARY_PATH", ""))
+                if part
             )
             oracle: dict[bytes, bytes] = {}
             for optimization in ("-O0", "-O2"):
@@ -104,7 +114,9 @@ class BoundedC23EofPublicationTests(unittest.TestCase):
                     check=False,
                     timeout=15,
                 )
-                self.assertEqual(compiled_native.returncode, 0, compiled_native.stderr)
+                self.assertEqual(
+                    compiled_native.returncode, 0, compiled_native.stderr
+                )
                 for data in SAMPLES:
                     run = subprocess.run(
                         [str(native)],
@@ -119,7 +131,9 @@ class BoundedC23EofPublicationTests(unittest.TestCase):
                         for index in (0, 1, 2, 2, 3)
                     )
                     self.assertEqual(run.stdout, expected)
-                    self.assertEqual(oracle.setdefault(data, run.stdout), run.stdout)
+                    self.assertEqual(
+                        oracle.setdefault(data, run.stdout), run.stdout
+                    )
             target = folder / "output.malbolge"
             compiled_guest = subprocess.run(
                 [
@@ -146,7 +160,13 @@ class BoundedC23EofPublicationTests(unittest.TestCase):
             for data in SAMPLES:
                 with self.subTest(input=data):
                     run = subprocess.run(
-                        [str(VM), str(target), "--input-stdin", "--max-steps", "1000"],
+                        [
+                            str(VM),
+                            str(target),
+                            "--input-stdin",
+                            "--max-steps",
+                            "1000",
+                        ],
                         input=data,
                         capture_output=True,
                         check=False,

@@ -73,7 +73,9 @@ class GuestByteExactIntegerCPipelineTests(unittest.TestCase):
         ):
             self.skipTest("pinned compiler and normative guest VM required")
 
-    def test_exact_nonboolean_integer_guard_selects_real_guest_effects(self) -> None:
+    def test_exact_nonboolean_integer_guard_selects_real_guest_effects(
+        self,
+    ) -> None:
         """XOR cancellation and disjoint AND yield total C guards."""
         guards = (
             ("((current & 2) ^ (current & 2)) == 0", False),
@@ -95,7 +97,9 @@ class GuestByteExactIntegerCPipelineTests(unittest.TestCase):
                 with self.subTest(guard=guard):
                     source = root / f"total-{index}.c"
                     guest = root / f"total-{index}.malbolge"
-                    _ = source.write_text(total.source(guard, reverse=reverse, bound=1))
+                    _ = source.write_text(
+                        total.source(guard, reverse=reverse, bound=1)
+                    )
                     if index >= 2:
                         result = subprocess.run(
                             [
@@ -120,11 +124,15 @@ class GuestByteExactIntegerCPipelineTests(unittest.TestCase):
                         continue
                     for data in inputs:
                         executed = RUN(guest, data)
-                        self.assertEqual(executed.returncode, 0, executed.stderr)
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
                         self.assertEqual(
                             executed.stdout, bytes((data[0],) * 2 + (data[1],))
                         )
-                        self.assertEqual(executed.stderr, b"malbolge-steps-v1:6\n")
+                        self.assertEqual(
+                            executed.stderr, b"malbolge-steps-v1:6\n"
+                        )
 
     def test_nonboolean_integer_guard_can_remain_guest_dependent(self) -> None:
         """Identical output traces survive a nonconstant XOR guard."""
@@ -141,9 +149,13 @@ class GuestByteExactIntegerCPipelineTests(unittest.TestCase):
                 data = bytes((value, value ^ 255))
                 executed = RUN(guest, data)
                 self.assertEqual(executed.returncode, 0, executed.stderr)
-                self.assertEqual(executed.stdout, bytes((value,) * 2 + (data[1],)))
+                self.assertEqual(
+                    executed.stdout, bytes((value,) * 2 + (data[1],))
+                )
 
-    def test_unsafe_effects_and_unproven_integer_expression_refuse(self) -> None:
+    def test_unsafe_effects_and_unproven_integer_expression_refuse(
+        self,
+    ) -> None:
         """No unequal branch or hidden I/O may disappear."""
         invalid = (
             total.source("(current & 2) ^ (current & 4)"),
@@ -164,7 +176,9 @@ class GuestByteExactIntegerCPipelineTests(unittest.TestCase):
         """Exact integer proof retains pinned Clang ancestry."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "authentic.c"
-            _ = source.write_text(total.source("((current & 2) ^ (current & 2)) == 0"))
+            _ = source.write_text(
+                total.source("((current & 2) ^ (current & 2)) == 0")
+            )
             normalized = NORMALIZED(source)
             for field in ("parent", "operation", "type", "span"):
                 forged = copy.deepcopy(normalized)
@@ -172,7 +186,8 @@ class GuestByteExactIntegerCPipelineTests(unittest.TestCase):
                 node = next(
                     item
                     for item in nodes
-                    if item["kind"] == "binary-expression" and item["operation"] == "^"
+                    if item["kind"] == "binary-expression"
+                    and item["operation"] == "^"
                 )
                 if field == "parent":
                     node[field] = 0

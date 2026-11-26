@@ -61,7 +61,9 @@ def source(guard: str = "current & 1", *, bound: int = 3) -> str:
     old = "                putchar(getchar());\n"
     assert old in original
     # jig-ignore-next-line: pinned Ruff formats at 88 columns
-    return original.replace(old, "                putchar((current + 0) & 255);\n", 1)
+    return original.replace(
+        old, "                putchar((current + 0) & 255);\n", 1
+    )
 
 
 class GuestByteEquivalentIfCPipelineTests(unittest.TestCase):
@@ -71,7 +73,9 @@ class GuestByteEquivalentIfCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C frontend, adapter, layout and VM required")
 
     # jig-ignore-next-line: pinned Ruff formats at 88 columns
-    def test_real_byte_dependent_branch_has_identical_guest_effects(self) -> None:
+    def test_real_byte_dependent_branch_has_identical_guest_effects(
+        self,
+    ) -> None:
         """Both C arms write the same live byte without a host guess."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
@@ -94,13 +98,17 @@ class GuestByteEquivalentIfCPipelineTests(unittest.TestCase):
                 for index in range(16)
             )
             # jig-ignore-next-line: pinned Ruff formats at 88 columns
-            strata = (bytes((index, index ^ 255)) for index in range(0, 256, 16))
+            strata = (
+                bytes((index, index ^ 255)) for index in range(0, 256, 16)
+            )
             for data in (*boundaries, *seeded, *strata):
                 with self.subTest(data=data):
                     result = RUN(guest, data)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     # jig-ignore-next-line: pinned Ruff formats at 88 columns
-                    self.assertEqual(result.stdout, bytes((data[0],) * 4 + (data[1],)))
+                    self.assertEqual(
+                        result.stdout, bytes((data[0],) * 4 + (data[1],))
+                    )
                     self.assertEqual(result.stderr, b"malbolge-steps-v1:8\n")
 
     def test_another_dependent_guard_and_zero_trip_match_guest(self) -> None:
@@ -110,7 +118,9 @@ class GuestByteEquivalentIfCPipelineTests(unittest.TestCase):
             program = root / "zero-trip.c"
             guest = root / "zero-trip.malbolge"
             # jig-ignore-next-line: pinned Ruff formats at 88 columns
-            _ = program.write_text(source("current >= 128", bound=0), encoding="utf-8")
+            _ = program.write_text(
+                source("current >= 128", bound=0), encoding="utf-8"
+            )
             compiled = COMPILE(program, guest)
             if not guest_or_explicit_eof_refusal(self, compiled, guest):
                 return
@@ -154,7 +164,9 @@ class GuestByteEquivalentIfCPipelineTests(unittest.TestCase):
                     vm = RUN(guest, data)
                     self.assertEqual(vm.returncode, 0, vm.stderr)
                     # jig-ignore-next-line: pinned Ruff formats at 88 columns
-                    self.assertEqual(vm.stdout, bytes((data[0],) * 3 + (data[1],)))
+                    self.assertEqual(
+                        vm.stdout, bytes((data[0],) * 3 + (data[1],))
+                    )
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:7\n")
 
     def test_non_equivalent_or_effectful_guards_refuse(self) -> None:
@@ -165,7 +177,9 @@ class GuestByteEquivalentIfCPipelineTests(unittest.TestCase):
             source("current & 1 || getchar() >= 0"),
             source().replace("(current + 0) & 255", "current + 1"),
             # jig-ignore-next-line: pinned Ruff formats at 88 columns
-            source().replace("putchar((current + 0) & 255)", "putchar(getchar())"),
+            source().replace(
+                "putchar((current + 0) & 255)", "putchar(getchar())"
+            ),
             source().replace(
                 "putchar((current + 0) & 255)", "putchar(putchar(current))"
             ),
@@ -207,9 +221,9 @@ class GuestByteEquivalentIfCPipelineTests(unittest.TestCase):
                         for n in nodes
                         if n.get("operation") == "&"
                         # jig-ignore-next-line: pinned Ruff formats at 88 columns
-                        and cast("dict[str, dict[str, int]]", n["span"])["begin"][
-                            "line"
-                        ]
+                        and cast("dict[str, dict[str, int]]", n["span"])[
+                            "begin"
+                        ]["line"]
                         == 6
                     )
                     if field == "operation":
@@ -227,7 +241,9 @@ class GuestByteEquivalentIfCPipelineTests(unittest.TestCase):
                             node[field] = "2"
                         else:
                             # jig-ignore-next-line: pinned Ruff formats at 88 columns
-                            span = cast("dict[str, dict[str, int]]", node[field])
+                            span = cast(
+                                "dict[str, dict[str, int]]", node[field]
+                            )
                             span["begin"]["column"] += 1
                     guest = root / f"forged-{field}.malbolge"
                     result = PROJECT(forged, guest, program)

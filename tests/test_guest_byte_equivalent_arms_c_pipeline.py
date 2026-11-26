@@ -91,25 +91,26 @@ class GuestByteEquivalentArmsCPipelineTests(unittest.TestCase):
                 bytes((255, 0)),
             )
             seeded = (
-                hashlib.shake_256(bytes((181, index))).digest(2) for index in range(16)
+                hashlib.shake_256(bytes((181, index))).digest(2)
+                for index in range(16)
             )
             for data in (*boundaries, *seeded):
                 with self.subTest(data=data):
                     vm = RUN(guest, data)
                     self.assertEqual(vm.returncode, 0, vm.stderr)
-                    self.assertEqual(vm.stdout, bytes((data[0],) * 4 + (data[1],)))
+                    self.assertEqual(
+                        vm.stdout, bytes((data[0],) * 4 + (data[1],))
+                    )
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:8\n")
 
     def test_bitmask_guard_and_zero_trip_execute_in_guest(self) -> None:
         """Parity and skipped induction cannot manufacture guest effects."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, (expression, bound, copies, steps) in enumerate(
-                (
-                    ("current & 1 ? current : current", 3, 4, 8),
-                    ("current > 127 ? current : current", 0, 1, 5),
-                )
-            ):
+            for index, (expression, bound, copies, steps) in enumerate((
+                ("current & 1 ? current : current", 3, 4, 8),
+                ("current > 127 ? current : current", 0, 1, 5),
+            )):
                 with self.subTest(expression=expression):
                     program = root / f"variant-{index}.c"
                     guest = root / f"variant-{index}.malbolge"
@@ -206,11 +207,15 @@ class GuestByteEquivalentArmsCPipelineTests(unittest.TestCase):
             program = root / "original.c"
             _ = program.write_text(_source(), encoding="utf-8")
             normalized = NORMALIZED(program)
-            original_nodes = cast("list[dict[str, object]]", normalized["nodes"])
+            original_nodes = cast(
+                "list[dict[str, object]]", normalized["nodes"]
+            )
             affected = [
                 index
                 for index, node in enumerate(original_nodes)
-                if cast("dict[str, dict[str, int]]", node["span"])["begin"]["line"]
+                if cast("dict[str, dict[str, int]]", node["span"])["begin"][
+                    "line"
+                ]
                 == OUTPUT_LINE
             ]
             for index in affected:
@@ -222,17 +227,22 @@ class GuestByteEquivalentArmsCPipelineTests(unittest.TestCase):
                             nodes[index]["parent"] = 1
                         else:
                             span = cast(
-                                "dict[str, dict[str, int]]", nodes[index]["span"]
+                                "dict[str, dict[str, int]]",
+                                nodes[index]["span"],
                             )
                             span["begin"]["column"] += 1
                         guest = root / f"forged-{index}-{field}.malbolge"
                         result = PROJECT(forged, guest, program)
-                        self.assertNotEqual(result.returncode, 0, (index, field))
+                        self.assertNotEqual(
+                            result.returncode, 0, (index, field)
+                        )
                         self.assertFalse(guest.exists())
             for field in ("literal", "constant_integer"):
                 forged = copy.deepcopy(normalized)
                 nodes = cast("list[dict[str, object]]", forged["nodes"])
-                candidate = next(node for node in nodes if node.get("literal") == "127")
+                candidate = next(
+                    node for node in nodes if node.get("literal") == "127"
+                )
                 candidate[field] = "128"
                 guest = root / f"literal-{field}.malbolge"
                 result = PROJECT(forged, guest, program)
@@ -256,7 +266,9 @@ class GuestByteEquivalentArmsCPipelineTests(unittest.TestCase):
             for index, (old, new) in enumerate(changes):
                 with self.subTest(change=index):
                     changed = root / f"changed-{index}.c"
-                    _ = changed.write_text(original.replace(old, new), encoding="utf-8")
+                    _ = changed.write_text(
+                        original.replace(old, new), encoding="utf-8"
+                    )
                     forged = copy.deepcopy(normalized)
                     metadata = cast("dict[str, object]", forged["source"])
                     metadata["sha256"] = hashlib.sha256(

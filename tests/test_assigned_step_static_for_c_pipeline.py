@@ -73,7 +73,9 @@ def program(
     )
 
 
-def oracle(values: range, first: int, last: int, data: bytes) -> tuple[bytes, int]:
+def oracle(
+    values: range, first: int, last: int, data: bytes
+) -> tuple[bytes, int]:
     """Independently model C control, preserving ordered guest byte reads."""
     emitted = bytearray()
     read = 0
@@ -114,9 +116,15 @@ class AssignedStepStaticForCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, (start, op, bound, step, first, last, trips) in enumerate(
-                variants
-            ):
+            for index, (
+                start,
+                op,
+                bound,
+                step,
+                first,
+                last,
+                trips,
+            ) in enumerate(variants):
                 with self.subTest(index=index):
                     path = root / f"assigned-{index}.c"
                     target = path.with_suffix(".malbolge")
@@ -130,8 +138,10 @@ class AssignedStepStaticForCPipelineTests(unittest.TestCase):
                             last=last,
                         )
                     )
-                    compiled = descending.DescendingStaticForCPipelineTests.compile(
-                        path, target
+                    compiled = (
+                        descending.DescendingStaticForCPipelineTests.compile(
+                            path, target
+                        )
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     for data in streams:
@@ -198,8 +208,10 @@ class AssignedStepStaticForCPipelineTests(unittest.TestCase):
                     path = root / f"invalid-{index}.c"
                     target = path.with_suffix(".malbolge")
                     path.write_text(source)
-                    compiled = descending.DescendingStaticForCPipelineTests.compile(
-                        path, target
+                    compiled = (
+                        descending.DescendingStaticForCPipelineTests.compile(
+                            path, target
+                        )
                     )
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(target.exists())
@@ -210,19 +222,23 @@ class AssignedStepStaticForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "original.c"
             path.write_text(program())
-            original = descending.DescendingStaticForCPipelineTests.normalized(path)
+            original = descending.DescendingStaticForCPipelineTests.normalized(
+                path
+            )
             nodes = original["nodes"]
             assignment = next(n for n in nodes if n.get("operation") == "=")
             addition = next(n for n in nodes if n.get("operation") == "+")
             rhs_read = next(
                 n
                 for n in nodes
-                if n["parent"] == addition["id"] and n["kind"] == "cast-expression"
+                if n["parent"] == addition["id"]
+                and n["kind"] == "cast-expression"
             )
             one = next(
                 n
                 for n in nodes
-                if n["parent"] == addition["id"] and n["kind"] == "integer-literal"
+                if n["parent"] == addition["id"]
+                and n["kind"] == "integer-literal"
             )
             changes = (
                 (assignment["id"], "operation", "+="),
@@ -238,7 +254,9 @@ class AssignedStepStaticForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     keys = field.split(".")
                     target_field = node
                     for key in keys[:-1]:

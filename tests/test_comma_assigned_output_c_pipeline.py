@@ -89,7 +89,9 @@ class CommaAssignedOutputCPipelineTests(unittest.TestCase):
             path, guest_path = root / "stream.c", root / "stream.malbolge"
             _ = path.write_text(source(), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            if not pipeline.guest_or_explicit_eof_refusal(self, compiled, guest_path):
+            if not pipeline.guest_or_explicit_eof_refusal(
+                self, compiled, guest_path
+            ):
                 return
             samples = (
                 bytes((0, 255, 128, 1, 42)),
@@ -102,18 +104,16 @@ class CommaAssignedOutputCPipelineTests(unittest.TestCase):
                     self.assertEqual(actual.returncode, 0, actual.stderr)
                     self.assertEqual(
                         actual.stdout,
-                        bytes(
-                            (
-                                data[0],
-                                data[1],
-                                data[1],
-                                data[2],
-                                data[2],
-                                data[3],
-                                data[3],
-                                data[4],
-                            )
-                        ),
+                        bytes((
+                            data[0],
+                            data[1],
+                            data[1],
+                            data[2],
+                            data[2],
+                            data[3],
+                            data[3],
+                            data[4],
+                        )),
                     )
                     self.assertEqual(actual.stderr, b"malbolge-steps-v1:14\n")
 
@@ -123,7 +123,9 @@ class CommaAssignedOutputCPipelineTests(unittest.TestCase):
             path, guest_path = root / "zero.c", root / "zero.malbolge"
             _ = path.write_text(source(bound=0), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            if not pipeline.guest_or_explicit_eof_refusal(self, compiled, guest_path):
+            if not pipeline.guest_or_explicit_eof_refusal(
+                self, compiled, guest_path
+            ):
                 return
             for data in (bytes((0, 255)), bytes((255, 0))):
                 actual = RUN(guest_path, data)
@@ -196,7 +198,9 @@ class CommaAssignedOutputCPipelineTests(unittest.TestCase):
             stream = template.replace("{consumer}", "")
             _ = path.write_text(stream, encoding="utf-8")
             result = COMPILE(path, target)
-            admissible = pipeline.guest_or_explicit_eof_refusal(self, result, target)
+            admissible = pipeline.guest_or_explicit_eof_refusal(
+                self, result, target
+            )
             if admissible:
                 for data in (bytes((0, 255, 128, 42)), bytes((255, 0, 1, 2))):
                     guest = RUN(target, data)

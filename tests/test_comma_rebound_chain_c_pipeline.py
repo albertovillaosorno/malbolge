@@ -92,7 +92,10 @@ class CommaReboundChainCPipelineTests(unittest.TestCase):
             samples = (
                 bytes((0, 255, 128, 1)),
                 bytes((255, 0, 1, 128)),
-                *(hashlib.shake_256(bytes((35, i))).digest(4) for i in range(16)),
+                *(
+                    hashlib.shake_256(bytes((35, i))).digest(4)
+                    for i in range(16)
+                ),
             )
             for data in samples:
                 with self.subTest(data=data):
@@ -109,7 +112,9 @@ class CommaReboundChainCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path, guest_path = root / "effectful.c", root / "effectful.malbolge"
             path.write_text(
-                source(expression="current = getchar(), putchar(current), current"),
+                source(
+                    expression="current = getchar(), putchar(current), current"
+                ),
                 encoding="utf-8",
             )
             compiled = COMPILE(path, guest_path)
@@ -118,7 +123,10 @@ class CommaReboundChainCPipelineTests(unittest.TestCase):
             samples = (
                 bytes((0, 255, 128, 1)),
                 bytes((255, 0, 1, 128)),
-                *(hashlib.shake_256(bytes((36, i))).digest(4) for i in range(12)),
+                *(
+                    hashlib.shake_256(bytes((36, i))).digest(4)
+                    for i in range(12)
+                ),
             )
             for data in samples:
                 with self.subTest(data=data):
@@ -126,17 +134,15 @@ class CommaReboundChainCPipelineTests(unittest.TestCase):
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(
                         guest.stdout,
-                        bytes(
-                            (
-                                data[1],
-                                data[1],
-                                data[1],
-                                data[2],
-                                data[2],
-                                data[2],
-                                data[3],
-                            )
-                        ),
+                        bytes((
+                            data[1],
+                            data[1],
+                            data[1],
+                            data[2],
+                            data[2],
+                            data[2],
+                            data[3],
+                        )),
                     )
                     self.assertEqual(guest.stderr, b"malbolge-steps-v1:12\n")
 
@@ -207,9 +213,9 @@ class CommaReboundChainCPipelineTests(unittest.TestCase):
             alternate = root / "tampered.c"
             alternate.write_text(tampered, encoding="utf-8")
             forged = copy.deepcopy(normalized)
-            cast("dict[str, object]", forged["source"])["sha256"] = hashlib.sha256(
-                tampered.encode()
-            ).hexdigest()
+            cast("dict[str, object]", forged["source"])["sha256"] = (
+                hashlib.sha256(tampered.encode()).hexdigest()
+            )
             target = root / "source-spoof.malbolge"
             result = PROJECT(forged, target, alternate)
             self.assertNotEqual(result.returncode, 0)
@@ -224,21 +230,23 @@ class CommaReboundChainCPipelineTests(unittest.TestCase):
                 encoding="utf-8",
             )
             forged = copy.deepcopy(normalized)
-            cast("dict[str, object]", forged["source"])["sha256"] = hashlib.sha256(
-                alternate.read_bytes()
-            ).hexdigest()
+            cast("dict[str, object]", forged["source"])["sha256"] = (
+                hashlib.sha256(alternate.read_bytes()).hexdigest()
+            )
             other = root / "renamed-spoof.malbolge"
             result = PROJECT(forged, other, alternate)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(other.exists())
             # A SHA-adjusted `+` has the same source extent as `,` and
             # leaves every referenced C identifier unchanged.
-            altered_operator = source().replace("current, current", "current+ current")
+            altered_operator = source().replace(
+                "current, current", "current+ current"
+            )
             alternate.write_text(altered_operator, encoding="utf-8")
             forged = copy.deepcopy(normalized)
-            cast("dict[str, object]", forged["source"])["sha256"] = hashlib.sha256(
-                alternate.read_bytes()
-            ).hexdigest()
+            cast("dict[str, object]", forged["source"])["sha256"] = (
+                hashlib.sha256(alternate.read_bytes()).hexdigest()
+            )
             changed_operator = root / "operator-spoof.malbolge"
             result = PROJECT(forged, changed_operator, alternate)
             self.assertNotEqual(result.returncode, 0)

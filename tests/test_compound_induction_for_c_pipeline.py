@@ -94,7 +94,9 @@ def oracle(predicate: str, bound: int, data: bytes) -> tuple[bytes, int]:
 class CompoundInductionForCPipelineTests(unittest.TestCase):
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
-            self.skipTest("pinned source-C frontend, compiler and guest VM needed")
+            self.skipTest(
+                "pinned source-C frontend, compiler and guest VM needed"
+            )
 
     @staticmethod
     def compile(path: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
@@ -166,7 +168,9 @@ class CompoundInductionForCPipelineTests(unittest.TestCase):
                         bytes((0, 255, 128, 1, 42, 9, 27, 45)),
                         bytes(rng.randrange(256) for _ in range(8)),
                     ):
-                        expected, consumed = oracle(label.split("-")[0], bound, data)
+                        expected, consumed = oracle(
+                            label.split("-")[0], bound, data
+                        )
                         vm = self.vm(target, data)
                         self.assertEqual(vm.returncode, 0, vm.stderr)
                         self.assertEqual(vm.stdout, expected)
@@ -193,7 +197,9 @@ class CompoundInductionForCPipelineTests(unittest.TestCase):
                     path = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
                     path.write_text(variant, encoding="utf-8")
-                    self.assertNotEqual(self.compile(path, target).returncode, 0)
+                    self.assertNotEqual(
+                        self.compile(path, target).returncode, 0
+                    )
                     self.assertFalse(target.exists())
 
     def test_forged_compound_tree_refuses(self) -> None:
@@ -203,15 +209,23 @@ class CompoundInductionForCPipelineTests(unittest.TestCase):
             path.write_text(program(), encoding="utf-8")
             normalized = self.normalized(path)
             nodes = normalized["nodes"]
-            logical = next(node for node in nodes if node.get("operation") == "&&")
-            first = next(node for node in nodes if node["parent"] == logical["id"])
+            logical = next(
+                node for node in nodes if node.get("operation") == "&&"
+            )
+            first = next(
+                node for node in nodes if node["parent"] == logical["id"]
+            )
             second = next(
                 node
                 for node in nodes
                 if node["parent"] == logical["id"] and node["id"] != first["id"]
             )
-            cast = next(node for node in nodes if node["parent"] == second["id"])
-            variable = next(node for node in nodes if node["parent"] == cast["id"])
+            cast = next(
+                node for node in nodes if node["parent"] == second["id"]
+            )
+            variable = next(
+                node for node in nodes if node["parent"] == cast["id"]
+            )
             mutations = (
                 (logical["id"], "operation", "++"),
                 (logical["id"], "parent", 2),
@@ -227,7 +241,9 @@ class CompoundInductionForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(mutations):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     field_target = node
                     parts = field.split(".")
                     for part in parts[:-1]:

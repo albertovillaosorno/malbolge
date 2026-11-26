@@ -41,7 +41,9 @@ SOURCE = (
     "local_do_break_skipped_condition_fibonacci.c"
 )
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -96,7 +98,9 @@ class DoBreakSkippedConditionPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             guest = Path(scratch) / "do-break.malbolge"
             compile_result = self.compile(source, guest)
-            self.assertEqual(compile_result.returncode, 0, compile_result.stderr)
+            self.assertEqual(
+                compile_result.returncode, 0, compile_result.stderr
+            )
             self.assertTrue(guest.is_file())
             for stdin in (b"", bytes((255, 0, 128))):
                 result = subprocess.run(
@@ -131,9 +135,15 @@ class DoBreakSkippedConditionPipelineTests(unittest.TestCase):
     def test_invalid_complete_c_refuses_artifact(self) -> None:
         original = SOURCE.read_text()
         variants = {
-            "selected-undefined": original.replace("(1U / 0U) : 0U", "0U : (1U / 0U)"),
-            "unselected-input": original.replace("(1U / 0U)", "(unsigned)getchar()"),
-            "selected-break-disabled": original.replace("if (next & 1U)", "if (0U)"),
+            "selected-undefined": original.replace(
+                "(1U / 0U) : 0U", "0U : (1U / 0U)"
+            ),
+            "unselected-input": original.replace(
+                "(1U / 0U)", "(unsigned)getchar()"
+            ),
+            "selected-break-disabled": original.replace(
+                "if (next & 1U)", "if (0U)"
+            ),
             "unreachable-output": original.replace(
                 "                break;",
                 "                break;\n                putchar(90);",
@@ -142,7 +152,9 @@ class DoBreakSkippedConditionPipelineTests(unittest.TestCase):
                 "                break;",
                 "                break;\n                next = 0U;",
             ),
-            "unbounded-even-loop": original.replace("(1U / 0U) : 0U", "(1U / 0U) : 1U"),
+            "unbounded-even-loop": original.replace(
+                "(1U / 0U) : 0U", "(1U / 0U) : 1U"
+            ),
             "effectful-condition": original.replace(
                 "(1U / 0U) : 0U", "(1U / 0U) : ++next"
             ),
@@ -189,8 +201,12 @@ class DoBreakSkippedConditionPipelineTests(unittest.TestCase):
                 if x["kind"] == "compound-statement" and x["parent"] == do["id"]
             )
         )
-        selected_break = next(n for n in nodes if n["kind"] == "break-statement")
-        ternary = next(n for n in nodes if n["kind"] == "conditional-expression")
+        selected_break = next(
+            n for n in nodes if n["kind"] == "break-statement"
+        )
+        ternary = next(
+            n for n in nodes if n["kind"] == "conditional-expression"
+        )
         divisor = next(
             n
             for n in nodes

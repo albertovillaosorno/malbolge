@@ -80,13 +80,17 @@ class CommaReassignedLoopCPipelineTests(unittest.TestCase):
             target = root / "outer.malbolge"
             source.write_text(original_program(), encoding="utf-8")
             compiled = COMPILE(source, target)
-            if not pipeline.guest_or_explicit_eof_refusal(self, compiled, target):
+            if not pipeline.guest_or_explicit_eof_refusal(
+                self, compiled, target
+            ):
                 return
             inputs = (
                 bytes((0, 255, 128, 31, 64, 90)),
                 bytes((255, 0, 1, 2, 3, 4)),
                 *(
-                    hashlib.shake_256(b"outer-loop-comma-" + bytes((seed,))).digest(6)
+                    hashlib.shake_256(
+                        b"outer-loop-comma-" + bytes((seed,))
+                    ).digest(6)
                     for seed in range(16)
                 ),
             )
@@ -97,7 +101,9 @@ class CommaReassignedLoopCPipelineTests(unittest.TestCase):
                     self.assertEqual(guest.stdout, bytes(data[1:]))
                     self.assertEqual(guest.stderr, b"malbolge-steps-v1:12\n")
 
-    def test_selected_and_skipped_inner_rebinding_keeps_outer_byte(self) -> None:
+    def test_selected_and_skipped_inner_rebinding_keeps_outer_byte(
+        self,
+    ) -> None:
         program = original_program().replace(
             "        current = (putchar(getchar()), getchar());\n",
             "        if (i % 2 == 0) {\n"
@@ -110,7 +116,9 @@ class CommaReassignedLoopCPipelineTests(unittest.TestCase):
             target = root / "selected.malbolge"
             source.write_text(program, encoding="utf-8")
             compiled = COMPILE(source, target)
-            if not pipeline.guest_or_explicit_eof_refusal(self, compiled, target):
+            if not pipeline.guest_or_explicit_eof_refusal(
+                self, compiled, target
+            ):
                 return
             for data in (bytes((0, 255, 128, 42)), bytes((255, 0, 42, 128))):
                 guest = RUN(target, data)
@@ -127,7 +135,9 @@ class CommaReassignedLoopCPipelineTests(unittest.TestCase):
             target = root / "zero.malbolge"
             source.write_text(original_program(bound=0), encoding="utf-8")
             compiled = COMPILE(source, target)
-            if not pipeline.guest_or_explicit_eof_refusal(self, compiled, target):
+            if not pipeline.guest_or_explicit_eof_refusal(
+                self, compiled, target
+            ):
                 return
             for data in (bytes((0, 255)), bytes((255, 0))):
                 guest = RUN(target, data)
@@ -135,7 +145,9 @@ class CommaReassignedLoopCPipelineTests(unittest.TestCase):
                 self.assertEqual(guest.stdout, data[1:])
                 self.assertEqual(guest.stderr, b"malbolge-steps-v1:4\n")
 
-    def test_unbound_reads_and_unsupported_operands_refuse_publication(self) -> None:
+    def test_unbound_reads_and_unsupported_operands_refuse_publication(
+        self,
+    ) -> None:
         variants = (
             "current = (getchar(), putchar(current), getchar());",
             "getchar();\n        putchar(current);",
@@ -191,7 +203,10 @@ class CommaReassignedLoopCPipelineTests(unittest.TestCase):
                 node
                 for node in nodes
                 if node.get("operation") == ","
-                and cast("dict[str, dict[str, int]]", node["span"])["begin"]["line"] == 5
+                and cast("dict[str, dict[str, int]]", node["span"])["begin"][
+                    "line"
+                ]
+                == 5
             )
             mutations: tuple[tuple[str, object], ...] = (
                 ("operation", "+"),

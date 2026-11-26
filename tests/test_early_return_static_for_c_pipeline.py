@@ -92,7 +92,9 @@ class EarlyReturnStaticForCPipelineTests(unittest.TestCase):
             self.skipTest("pinned compiler, layout and normative VM required")
 
     @staticmethod
-    def compile(source_path: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        source_path: Path, target: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -132,7 +134,9 @@ class EarlyReturnStaticForCPipelineTests(unittest.TestCase):
             raise AssertionError(result.stderr)
         return json.loads(result.stdout)
 
-    def test_selected_and_unselected_returns_match_binary_guest_oracles(self) -> None:
+    def test_selected_and_unselected_returns_match_binary_guest_oracles(
+        self,
+    ) -> None:
         streams = (
             bytes((0, 255, 128, 1, 42, 9)),
             hashlib.shake_256(b"early-void-return-2330").digest(6),
@@ -161,7 +165,12 @@ class EarlyReturnStaticForCPipelineTests(unittest.TestCase):
                             timeout=30,
                         )
                         if predicate == "i == 2":
-                            expected = bytes((data[0], data[1], data[2], data[2]))
+                            expected = bytes((
+                                data[0],
+                                data[1],
+                                data[2],
+                                data[2],
+                            ))
                             reads = 3
                         else:
                             expected = data[:5]
@@ -193,7 +202,9 @@ class EarlyReturnStaticForCPipelineTests(unittest.TestCase):
                     timeout=30,
                 )
                 self.assertEqual(guest.returncode, 0, guest.stderr)
-                self.assertEqual(guest.stdout, bytes((data[0], data[1], data[1])))
+                self.assertEqual(
+                    guest.stdout, bytes((data[0], data[1], data[1]))
+                )
                 self.assertEqual(guest.stderr, b"malbolge-steps-v1:6\n")
 
     def test_direct_if_returns_and_unreachable_zero_trip(self) -> None:
@@ -263,7 +274,9 @@ class EarlyReturnStaticForCPipelineTests(unittest.TestCase):
             original.replace("if (i == 2)", "if (current)"),
             original.replace("return;", "return (void)getchar();"),
             original.replace("return;", "return 3;"),
-            original.replace("putchar(getchar());\n}", "putchar(getchar() + 1);\n}"),
+            original.replace(
+                "putchar(getchar());\n}", "putchar(getchar() + 1);\n}"
+            ),
             original.replace("return;", "return;\n            getchar();"),
             original.replace(
                 "putchar(current);\n    }", "putchar(current + 1);\n    }"
@@ -280,13 +293,17 @@ class EarlyReturnStaticForCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
 
-    def test_forged_return_metadata_refuses_before_guest_publication(self) -> None:
+    def test_forged_return_metadata_refuses_before_guest_publication(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "original.c"
             path.write_text(source(), encoding="utf-8")
             artifact = self.normalize(path)
-            returns = [x for x in artifact["nodes"] if x["kind"] == "return-statement"]
+            returns = [
+                x for x in artifact["nodes"] if x["kind"] == "return-statement"
+            ]
             self.assertEqual(len(returns), 1)
             selected = returns[0]
             variants = (
@@ -303,7 +320,9 @@ class EarlyReturnStaticForCPipelineTests(unittest.TestCase):
             for index, (field, value) in enumerate(variants):
                 with self.subTest(field=field):
                     forged = copy.deepcopy(artifact)
-                    node = next(x for x in forged["nodes"] if x["id"] == selected["id"])
+                    node = next(
+                        x for x in forged["nodes"] if x["id"] == selected["id"]
+                    )
                     target = node
                     parts = field.split(".")
                     for part in parts[:-1]:

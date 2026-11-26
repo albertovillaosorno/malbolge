@@ -80,7 +80,9 @@ class CommaReassignedLocalCPipelineTests(unittest.TestCase):
             source, target = root / "whole.c", root / "whole.malbolge"
             _ = source.write_text(whole_program(), encoding="utf-8")
             compiled = COMPILE(source, target)
-            if not pipeline.guest_or_explicit_eof_refusal(self, compiled, target):
+            if not pipeline.guest_or_explicit_eof_refusal(
+                self, compiled, target
+            ):
                 return
             for data in (
                 bytes((0, 255, 128, 3)),
@@ -108,12 +110,16 @@ class CommaReassignedLocalCPipelineTests(unittest.TestCase):
                 encoding="utf-8",
             )
             compiled = COMPILE(source, target)
-            if not pipeline.guest_or_explicit_eof_refusal(self, compiled, target):
+            if not pipeline.guest_or_explicit_eof_refusal(
+                self, compiled, target
+            ):
                 return
             for data in (bytes((0, 255)), bytes((255, 128))):
                 guest = RUN(target, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)
-                self.assertEqual(guest.stdout, bytes((data[0],) * 3 + (data[1],)))
+                self.assertEqual(
+                    guest.stdout, bytes((data[0],) * 3 + (data[1],))
+                )
                 self.assertEqual(guest.stderr, b"malbolge-steps-v1:7\n")
 
     def test_stale_destination_rebinds_final_successful_output(self) -> None:
@@ -132,7 +138,9 @@ class CommaReassignedLocalCPipelineTests(unittest.TestCase):
                 encoding="utf-8",
             )
             compiled = COMPILE(source, target)
-            if not pipeline.guest_or_explicit_eof_refusal(self, compiled, target):
+            if not pipeline.guest_or_explicit_eof_refusal(
+                self, compiled, target
+            ):
                 return
             for data in (
                 bytes((0, 255, 128, 3, 7, 42)),
@@ -176,7 +184,9 @@ class CommaReassignedLocalCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source = root / "original.c"
             _ = source.write_text(whole_program(), encoding="utf-8")
-            normalized = pipeline.StaticForBreakCPipelineTests.normalized(source)
+            normalized = pipeline.StaticForBreakCPipelineTests.normalized(
+                source
+            )
             project = alias.SourceLocalAliasCPipelineTests.adapter
             missing_target = root / "missing.malbolge"
             missing = project(normalized, missing_target, None)
@@ -192,7 +202,9 @@ class CommaReassignedLocalCPipelineTests(unittest.TestCase):
             _ = forged_source.write_text(altered, encoding="utf-8")
             forged = copy.deepcopy(normalized)
             source_record = cast("dict[str, object]", forged["source"])
-            source_record["sha256"] = hashlib.sha256(altered.encode()).hexdigest()
+            source_record["sha256"] = hashlib.sha256(
+                altered.encode()
+            ).hexdigest()
             target = root / "sha-adjusted.malbolge"
             result = project(forged, target, forged_source)
             self.assertNotEqual(result.returncode, 0)
@@ -210,7 +222,10 @@ class CommaReassignedLocalCPipelineTests(unittest.TestCase):
                 for node in nodes
                 if node["kind"] == "binary-expression"
                 and node.get("operation") == "="
-                and cast("dict[str, dict[str, int]]", node["span"])["begin"]["line"] == 5
+                and cast("dict[str, dict[str, int]]", node["span"])["begin"][
+                    "line"
+                ]
+                == 5
             )
             base = cast("int", assignment["id"])
             mutations: tuple[tuple[int, str, object], ...] = (
@@ -230,7 +245,9 @@ class CommaReassignedLocalCPipelineTests(unittest.TestCase):
             for index, (delta, field, value) in enumerate(mutations):
                 with self.subTest(delta=delta, field=field):
                     forged = copy.deepcopy(original)
-                    forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
+                    forged_nodes = cast(
+                        "list[dict[str, object]]", forged["nodes"]
+                    )
                     forged_nodes[base + delta - 1][field] = value
                     target = root / f"ast-{index}.malbolge"
                     result = alias.SourceLocalAliasCPipelineTests.adapter(

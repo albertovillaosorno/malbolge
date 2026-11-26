@@ -38,7 +38,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -111,10 +113,14 @@ class DecimalStaticCPipelineTests(unittest.TestCase):
             raise AssertionError(result.stderr)
         return json.loads(result.stdout)
 
-    def test_nonzero_decimal_condition_executes_multiline_guest_oracles(self) -> None:
+    def test_nonzero_decimal_condition_executes_multiline_guest_oracles(
+        self,
+    ) -> None:
         rng = random.Random(0xDEC1A1)
         samples = [b"\x00\xff\x80", b"\xff\x00\x01", b"ABC"]
-        samples += [bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(5)]
+        samples += [
+            bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(5)
+        ]
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             for literal in ("2", "23", "2147483647"):
                 with self.subTest(literal=literal):
@@ -125,7 +131,12 @@ class DecimalStaticCPipelineTests(unittest.TestCase):
                     self.assertEqual(built.returncode, 0, built.stderr)
                     for data in samples:
                         guest = subprocess.run(
-                            [str(VM), str(target), "--input-stdin", "--report-steps"],
+                            [
+                                str(VM),
+                                str(target),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
                             input=data,
                             capture_output=True,
                             check=False,
@@ -140,9 +151,14 @@ class DecimalStaticCPipelineTests(unittest.TestCase):
 
     def test_unproved_numeric_expressions_refuse_publication(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
-            for index, predicate in enumerate(
-                ("-1", "1 + 2", "0x10", "0007", "2147483648", "getchar()")
-            ):
+            for index, predicate in enumerate((
+                "-1",
+                "1 + 2",
+                "0x10",
+                "0007",
+                "2147483648",
+                "getchar()",
+            )):
                 with self.subTest(predicate=predicate):
                     path = Path(directory) / f"bad-{index}.c"
                     target = Path(directory) / f"bad-{index}.malbolge"
@@ -151,18 +167,23 @@ class DecimalStaticCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(target.exists())
 
-    def test_forged_decimal_condition_metadata_refuses_publication(self) -> None:
+    def test_forged_decimal_condition_metadata_refuses_publication(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             path = Path(directory) / "decimal.c"
             path.write_text(source("23"))
             original = self.normalized(path)
             branch = next(
-                node for node in original["nodes"] if node["kind"] == "if-statement"
+                node
+                for node in original["nodes"]
+                if node["kind"] == "if-statement"
             )
             literal = next(
                 node
                 for node in original["nodes"]
-                if node["parent"] == branch["id"] and node["kind"] == "integer-literal"
+                if node["parent"] == branch["id"]
+                and node["kind"] == "integer-literal"
             )
             arm = next(
                 node
@@ -187,7 +208,9 @@ class DecimalStaticCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(index=index, field=field):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     parent = node
                     for part in field.split(".")[:-1]:
                         parent = parent[part]

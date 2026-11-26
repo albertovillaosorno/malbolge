@@ -37,10 +37,13 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (
-    ROOT / "tests/compiler/c-frontend/accepted/local_do_break_unreachable_fibonacci.c"
+    ROOT
+    / "tests/compiler/c-frontend/accepted/local_do_break_unreachable_fibonacci.c"
 )
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -67,7 +70,9 @@ class BreakUnreachablePipelineTests(unittest.TestCase):
             self.skipTest("pinned compiler binaries not built")
 
     @staticmethod
-    def compile(source: Path, guest: Path) -> subprocess.CompletedProcess[bytes]:
+    def compile(
+        source: Path, guest: Path
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -113,10 +118,12 @@ class BreakUnreachablePipelineTests(unittest.TestCase):
     def test_inverted_break_preserves_ordered_twelve_byte_guest(self) -> None:
         original = SOURCE.read_text()
         inverted = (
-            original.replace("if ((next & 1U) != 0U)", "if ((next & 1U) == 0U)")
+            original
+            .replace("if ((next & 1U) != 0U)", "if ((next & 1U) == 0U)")
             .replace("putchar((int)((next ^ 0x1AU) & 31U));", "FIRST_OUTPUT;")
             .replace(
-                "putchar((int)(next & 31U));", "putchar((int)((next ^ 0x1AU) & 31U));"
+                "putchar((int)(next & 31U));",
+                "putchar((int)((next ^ 0x1AU) & 31U));",
             )
             .replace("FIRST_OUTPUT;", "putchar((int)(next & 31U));")
             .replace(

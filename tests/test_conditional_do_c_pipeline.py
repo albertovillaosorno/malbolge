@@ -36,9 +36,13 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "tests/compiler/c-frontend/accepted/local_conditional_do_fibonacci.c"
+SOURCE = (
+    ROOT / "tests/compiler/c-frontend/accepted/local_conditional_do_fibonacci.c"
+)
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
@@ -116,7 +120,8 @@ class ConditionalDoPipelineTests(unittest.TestCase):
     def test_reversed_dispatch_and_false_on_entry_post_test_guest(self) -> None:
         original = SOURCE.read_text()
         modified = (
-            original.replace("if ((next & 1U) != 0U)", "if ((next & 1U) == 0U)")
+            original
+            .replace("if ((next & 1U) != 0U)", "if ((next & 1U) == 0U)")
             .replace("mask ^= 26U;", "mask ^= TEMP_MASK;")
             .replace("mask |= 0U;", "mask ^= 26U;")
             .replace("mask ^= TEMP_MASK;", "mask |= 0U;")
@@ -200,7 +205,8 @@ class ConditionalDoPipelineTests(unittest.TestCase):
             next(
                 n
                 for n in nodes
-                if n["kind"] == "compound-statement" and n["parent"] == loop["id"]
+                if n["kind"] == "compound-statement"
+                and n["parent"] == loop["id"]
             )
             for loop in loops
         ]
@@ -212,7 +218,8 @@ class ConditionalDoPipelineTests(unittest.TestCase):
         trailing_condition = next(
             n
             for n in nodes
-            if n["kind"] == "binary-expression" and n["parent"] == then_loop["id"]
+            if n["kind"] == "binary-expression"
+            and n["parent"] == then_loop["id"]
         )
         variants = {
             "then-parent": (then_loop, "parent", None),

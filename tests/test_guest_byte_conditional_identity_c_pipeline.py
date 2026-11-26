@@ -57,7 +57,9 @@ PARENT_FIELD = "parent"
 EIGHT_STEPS = b"malbolge-steps-v1:8\n"
 
 
-def _source(*, expression: str = "current ? (current + 0) : 0", bound: int = 3) -> str:
+def _source(
+    *, expression: str = "current ? (current + 0) : 0", bound: int = 3
+) -> str:
     """Construct the original induction/branch/continue binary stream.
 
     Returns:
@@ -73,7 +75,9 @@ class GuestByteConditionalIdentityCPipelineTests(unittest.TestCase):
     @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
-            self.skipTest("pinned frontend, adapter, layout and VM are required")
+            self.skipTest(
+                "pinned frontend, adapter, layout and VM are required"
+            )
 
     def test_complete_branch_continue_loop_preserves_binary_guest_input(
         self,
@@ -87,7 +91,9 @@ class GuestByteConditionalIdentityCPipelineTests(unittest.TestCase):
             compiled = COMPILE(program, guest)
             if not guest_or_explicit_eof_refusal(self, compiled, guest):
                 return
-            streams = (hashlib.shake_256(bytes((127, i))).digest(2) for i in range(16))
+            streams = (
+                hashlib.shake_256(bytes((127, i))).digest(2) for i in range(16)
+            )
             for data in (bytes((0, 255)), bytes((255, 0)), *streams):
                 result = RUN(guest, data)
                 assert result.returncode == 0, result.stderr
@@ -106,7 +112,9 @@ class GuestByteConditionalIdentityCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, (expression, bound, steps, first_count) in enumerate(variants):
+            for index, (expression, bound, steps, first_count) in enumerate(
+                variants
+            ):
                 program = root / f"variant-{index}.c"
                 guest = root / f"variant-{index}.malbolge"
                 _ = program.write_text(
@@ -119,8 +127,12 @@ class GuestByteConditionalIdentityCPipelineTests(unittest.TestCase):
                 for data in (bytes((0, 255)), bytes((255, 0))):
                     result = RUN(guest, data)
                     assert result.returncode == 0, result.stderr
-                    assert result.stdout == bytes((data[0],) * first_count + (data[1],))
-                    assert result.stderr == f"malbolge-steps-v1:{steps}\n".encode()
+                    assert result.stdout == bytes(
+                        (data[0],) * first_count + (data[1],)
+                    )
+                    assert (
+                        result.stderr == f"malbolge-steps-v1:{steps}\n".encode()
+                    )
 
     def test_other_identity_guards_pass_source_frontend(self) -> None:
         """Additional pure guards authenticate without repeated guest search."""
@@ -136,7 +148,9 @@ class GuestByteConditionalIdentityCPipelineTests(unittest.TestCase):
             for index, expression in enumerate(identities):
                 program = root / f"guard-{index}.c"
                 guest = root / f"guard-{index}.malbolge"
-                _ = program.write_text(_source(expression=expression), encoding="utf-8")
+                _ = program.write_text(
+                    _source(expression=expression), encoding="utf-8"
+                )
                 result = subprocess.run(
                     [
                         str(ADAPTER),
@@ -184,7 +198,9 @@ class GuestByteConditionalIdentityCPipelineTests(unittest.TestCase):
             for index, expression in enumerate(invalid):
                 program = root / f"bad-{index}.c"
                 guest = root / f"bad-{index}.malbolge"
-                _ = program.write_text(_source(expression=expression), encoding="utf-8")
+                _ = program.write_text(
+                    _source(expression=expression), encoding="utf-8"
+                )
                 rejected = COMPILE(program, guest)
                 if rejected.returncode == 0:
                     self.fail(f"unsound C accepted: {expression}")
@@ -201,7 +217,9 @@ class GuestByteConditionalIdentityCPipelineTests(unittest.TestCase):
             affected = [
                 i
                 for i, node in enumerate(nodes)
-                if cast("dict[str, dict[str, int]]", node["span"])["begin"]["line"]
+                if cast("dict[str, dict[str, int]]", node["span"])["begin"][
+                    "line"
+                ]
                 == OUTPUT_LINE
             ]
             for index, field in product(affected, (PARENT_FIELD, "span")):
@@ -210,7 +228,9 @@ class GuestByteConditionalIdentityCPipelineTests(unittest.TestCase):
                 if field == PARENT_FIELD:
                     changed[index]["parent"] = 1
                 else:
-                    span = cast("dict[str, dict[str, int]]", changed[index]["span"])
+                    span = cast(
+                        "dict[str, dict[str, int]]", changed[index]["span"]
+                    )
                     span["begin"]["column"] += 1
                 guest = root / f"ast-{index}-{field}.malbolge"
                 rejected = PROJECT(forged, guest, program)
@@ -232,10 +252,14 @@ class GuestByteConditionalIdentityCPipelineTests(unittest.TestCase):
             original = NORMALIZED(program)
             for index, (old, new) in enumerate(changes):
                 tampered = root / f"tampered-{index}.c"
-                _ = tampered.write_text(_source().replace(old, new), encoding="utf-8")
+                _ = tampered.write_text(
+                    _source().replace(old, new), encoding="utf-8"
+                )
                 forged = copy.deepcopy(original)
                 metadata = cast("dict[str, object]", forged["source"])
-                metadata["sha256"] = hashlib.sha256(tampered.read_bytes()).hexdigest()
+                metadata["sha256"] = hashlib.sha256(
+                    tampered.read_bytes()
+                ).hexdigest()
                 guest = root / f"tampered-{index}.malbolge"
                 rejected = PROJECT(forged, guest, tampered)
                 if rejected.returncode == 0:

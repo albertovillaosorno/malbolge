@@ -37,7 +37,9 @@ from typing import final
 import unittest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
 FRONTEND: Final = (
     ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
@@ -71,7 +73,9 @@ class GetcharEofPublicationTests(unittest.TestCase):
             env = os.environ.copy()
             llvm_lib = str(ROOT / ".dependencies/llvm/22.1.8/lib")
             env["LD_LIBRARY_PATH"] = os.pathsep.join(
-                part for part in (llvm_lib, env.get("LD_LIBRARY_PATH", "")) if part
+                part
+                for part in (llvm_lib, env.get("LD_LIBRARY_PATH", ""))
+                if part
             )
             for optimization in ("-O0", "-O2"):
                 native = directory / f"native-{optimization[2:]}"
@@ -108,7 +112,8 @@ class GetcharEofPublicationTests(unittest.TestCase):
     def test_discarded_signed_getchar_executes_on_real_guest(self) -> None:
         """An unused C i32 getchar must consume input and handle EOF."""
         if not all(
-            binary.is_file() for binary in (CLANG, FRONTEND, ADAPTER, LAYOUT, VM)
+            binary.is_file()
+            for binary in (CLANG, FRONTEND, ADAPTER, LAYOUT, VM)
         ):
             self.skipTest("pinned source compiler and guest VM required")
         for count in (1, 2):
@@ -163,13 +168,15 @@ class GetcharEofPublicationTests(unittest.TestCase):
                         self.assertEqual(guest.returncode, 0, guest.stderr)
                         self.assertEqual(guest.stdout, b"")
                         self.assertIn(
-                            f"malbolge-steps-v1:{count + 1}".encode(), guest.stderr
+                            f"malbolge-steps-v1:{count + 1}".encode(),
+                            guest.stderr,
                         )
 
     def test_parenthesized_and_discard_prefix_eof_not_miscompiled(self) -> None:
         """Equivalent unguarded signed reads cannot publish EOF surrogates."""
         if not all(
-            binary.is_file() for binary in (CLANG, FRONTEND, ADAPTER, LAYOUT, VM)
+            binary.is_file()
+            for binary in (CLANG, FRONTEND, ADAPTER, LAYOUT, VM)
         ):
             self.skipTest("pinned frontend and real guest VM required")
         variants = (
@@ -292,16 +299,23 @@ class GetcharEofPublicationTests(unittest.TestCase):
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(guest.stdout, expected)
 
-    def test_repeated_direct_signed_echo_refuses_without_eof_lowering(self) -> None:
+    def test_repeated_direct_signed_echo_refuses_without_eof_lowering(
+        self,
+    ) -> None:
         """A valid multi-read C echo cannot publish EOF's profile low byte."""
         if not all(
-            binary.is_file() for binary in (CLANG, FRONTEND, ADAPTER, LAYOUT, VM)
+            binary.is_file()
+            for binary in (CLANG, FRONTEND, ADAPTER, LAYOUT, VM)
         ):
             self.skipTest("pinned Clang and real compiler/VM required")
         variants = (
             ("two", "putchar(getchar()); putchar(getchar());", (0, 1)),
             ("three", "putchar(getchar()); " * 3, (0, 1, 2)),
-            ("return", "putchar(getchar()); putchar(getchar()); return;", (0, 1)),
+            (
+                "return",
+                "putchar(getchar()); putchar(getchar()); return;",
+                (0, 1),
+            ),
             (
                 "interleaved",
                 "putchar(getchar()); getchar(); putchar(getchar());",
@@ -368,7 +382,9 @@ class GetcharEofPublicationTests(unittest.TestCase):
                                 check=False,
                                 timeout=10,
                             )
-                            self.assertEqual(native.returncode, 0, native.stderr)
+                            self.assertEqual(
+                                native.returncode, 0, native.stderr
+                            )
                             self.assertEqual(native.stdout, oracle)
                     target = directory / f"{name}.malbolge"
                     compiled = subprocess.run(
@@ -419,7 +435,8 @@ class GetcharEofPublicationTests(unittest.TestCase):
     ) -> None:
         """A direct getchar output must be correct at EOF or refuse."""
         if not all(
-            binary.is_file() for binary in (CLANG, FRONTEND, ADAPTER, LAYOUT, VM)
+            binary.is_file()
+            for binary in (CLANG, FRONTEND, ADAPTER, LAYOUT, VM)
         ):
             self.skipTest("pinned Clang and real compiler/VM binaries required")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as raw:
@@ -453,7 +470,9 @@ class GetcharEofPublicationTests(unittest.TestCase):
                 )
                 self.assertFalse(target.exists())
                 return
-            self.assertTrue(target.is_file(), "compiler claimed an absent guest")
+            self.assertTrue(
+                target.is_file(), "compiler claimed an absent guest"
+            )
             for label, data, expected in VECTORS:
                 with self.subTest(guest_input=label):
                     guest = subprocess.run(

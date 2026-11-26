@@ -73,7 +73,9 @@ class BilateralOutputAssignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source, target = root / "full.c", root / "full.malbolge"
             source.write_text(program(), encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(source, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                source, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             streams = (
                 bytes((0, 255, 128, 1)),
@@ -87,18 +89,18 @@ class BilateralOutputAssignmentCPipelineTests(unittest.TestCase):
             )
             for data in streams:
                 with self.subTest(data=data):
-                    guest = helpers.StaticForBreakCPipelineTests.vm(target, data)
+                    guest = helpers.StaticForBreakCPipelineTests.vm(
+                        target, data
+                    )
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(
                         guest.stdout,
-                        bytes(
-                            (
-                                data[0],
-                                *([data[1]] * 5),
-                                *([data[2]] * 4),
-                                data[3],
-                            )
-                        ),
+                        bytes((
+                            data[0],
+                            *([data[1]] * 5),
+                            *([data[2]] * 4),
+                            data[3],
+                        )),
                     )
                     self.assertEqual(guest.stderr, b"malbolge-steps-v1:16\n")
 
@@ -118,7 +120,9 @@ class BilateralOutputAssignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source, target = root / "top.c", root / "top.malbolge"
             source.write_text(code, encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(source, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                source, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             for data in (
                 bytes((0, 255, 128, 1)),
@@ -137,7 +141,9 @@ class BilateralOutputAssignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source, target = root / "zero.c", root / "zero.malbolge"
             source.write_text(program(limit=0), encoding="utf-8")
-            compiled = helpers.StaticForBreakCPipelineTests.compile(source, target)
+            compiled = helpers.StaticForBreakCPipelineTests.compile(
+                source, target
+            )
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             for data in (
                 bytes((0, 255)),
@@ -169,9 +175,10 @@ class BilateralOutputAssignmentCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, code in enumerate(
-                [*(program(item) for item in unsupported), stale]
-            ):
+            for index, code in enumerate([
+                *(program(item) for item in unsupported),
+                stale,
+            ]):
                 with self.subTest(index=index):
                     source = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
@@ -235,7 +242,9 @@ class BilateralOutputAssignmentCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
 
-    def test_missing_source_and_sha_adjusted_operator_spoof_refuse(self) -> None:
+    def test_missing_source_and_sha_adjusted_operator_spoof_refuse(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source, target = root / "original.c", root / "bad.malbolge"

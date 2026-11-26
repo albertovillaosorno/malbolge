@@ -81,7 +81,10 @@ class GuestByteInductionArithmeticCPipelineTests(unittest.TestCase):
         """Second-trip break yields exactly three resident bytes then a read."""
         samples = (
             *(bytes((value, value ^ 255)) for value in (0, 1, 127, 128, 255)),
-            *(hashlib.shake_256(bytes((83, index))).digest(2) for index in range(8)),
+            *(
+                hashlib.shake_256(bytes((83, index))).digest(2)
+                for index in range(8)
+            ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "division-break.c"
@@ -94,10 +97,14 @@ class GuestByteInductionArithmeticCPipelineTests(unittest.TestCase):
                 with self.subTest(data=data):
                     vm = RUN(guest, data)
                     self.assertEqual(vm.returncode, 0, vm.stderr)
-                    self.assertEqual(vm.stdout, bytes((data[0],) * 3 + (data[1],)))
+                    self.assertEqual(
+                        vm.stdout, bytes((data[0],) * 3 + (data[1],))
+                    )
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:7\n")
 
-    def test_multiplication_selected_break_matches_independent_oracle(self) -> None:
+    def test_multiplication_selected_break_matches_independent_oracle(
+        self,
+    ) -> None:
         """Same C break point reached through a distinct proven operation."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "multiply-break.c"
@@ -112,7 +119,9 @@ class GuestByteInductionArithmeticCPipelineTests(unittest.TestCase):
                 self.assertEqual(vm.stdout, bytes((data[0],) * 3 + (data[1],)))
                 self.assertEqual(vm.stderr, b"malbolge-steps-v1:7\n")
 
-    def test_pure_arithmetic_forms_reach_layout_or_strictly_refuse(self) -> None:
+    def test_pure_arithmetic_forms_reach_layout_or_strictly_refuse(
+        self,
+    ) -> None:
         """Backend admission or explicit refusal; neither proves guest control."""
         cases = (
             "position + 12 == 24",
@@ -147,7 +156,9 @@ class GuestByteInductionArithmeticCPipelineTests(unittest.TestCase):
                     frontend_layout_or_explicit_refusal(self, result, guest)
                     self.assertFalse(guest.exists())
 
-    def test_direct_counter_comparison_requires_original_source_tokens(self) -> None:
+    def test_direct_counter_comparison_requires_original_source_tokens(
+        self,
+    ) -> None:
         """Same-width numeric and comparator edits cannot change a loop exit."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "direct.c"
@@ -155,7 +166,10 @@ class GuestByteInductionArithmeticCPipelineTests(unittest.TestCase):
             _ = source.write_text(original)
             normalized = NORMALIZED(source)
             for label, mutated in (
-                ("operator", original.replace("position == 12", "position != 12")),
+                (
+                    "operator",
+                    original.replace("position == 12", "position != 12"),
+                ),
                 ("bound", original.replace("position == 12", "position == 13")),
             ):
                 with self.subTest(label=label):
@@ -165,18 +179,18 @@ class GuestByteInductionArithmeticCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(guest.exists())
 
-    def test_zero_division_overflow_and_forgery_refuse_publication(self) -> None:
+    def test_zero_division_overflow_and_forgery_refuse_publication(
+        self,
+    ) -> None:
         """Neither C UB nor modified original-source tokens can pass proof."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "original.c"
-            for index, guard in enumerate(
-                (
-                    "position / 0 == 1",
-                    "position % 0 == 0",
-                    "position * 2147483647 == 1",
-                    "getchar() / 12 == 1",
-                )
-            ):
+            for index, guard in enumerate((
+                "position / 0 == 1",
+                "position % 0 == 0",
+                "position * 2147483647 == 1",
+                "getchar() / 12 == 1",
+            )):
                 with self.subTest(guard=guard):
                     _ = source.write_text(program(guard))
                     guest = Path(directory) / f"invalid-{index}.malbolge"
@@ -205,13 +219,21 @@ class GuestByteInductionArithmeticCPipelineTests(unittest.TestCase):
                         and node.get("operation") == "/"
                     )
                     if field == "source-operator":
-                        _ = source.write_text(original.replace(" / 12", " % 12"))
+                        _ = source.write_text(
+                            original.replace(" / 12", " % 12")
+                        )
                     elif field == "source-operand":
-                        _ = source.write_text(original.replace(" / 12", " / 13"))
+                        _ = source.write_text(
+                            original.replace(" / 12", " / 13")
+                        )
                     elif field == "source-comparator":
-                        _ = source.write_text(original.replace(" == 1", " != 1"))
+                        _ = source.write_text(
+                            original.replace(" == 1", " != 1")
+                        )
                     elif field == "source-constant":
-                        _ = source.write_text(original.replace(" == 1", " == 2"))
+                        _ = source.write_text(
+                            original.replace(" == 1", " == 2")
+                        )
                     elif field == "ast-operator":
                         division["operation"] = "%"
                     elif field == "ast-parent":

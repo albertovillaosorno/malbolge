@@ -72,7 +72,10 @@ class GuestByteArithmeticGuardCPipelineTests(unittest.TestCase):
         # Arithmetic proof covers all 256 values; independently replay a
         # bounded boundary/stratified/seeded VM sample.
         inputs = (
-            *(bytes((value, value ^ 255)) for value in (0, 1, 2, 127, 128, 254, 255)),
+            *(
+                bytes((value, value ^ 255))
+                for value in (0, 1, 2, 127, 128, 254, 255)
+            ),
             *(bytes((value, value ^ 255)) for value in range(0, 256, 16)),
             *(hashlib.shake_256(bytes((47, i))).digest(2) for i in range(12)),
         )
@@ -87,7 +90,9 @@ class GuestByteArithmeticGuardCPipelineTests(unittest.TestCase):
                 with self.subTest(data=data):
                     vm = RUN(guest, data)
                     self.assertEqual(vm.returncode, 0, vm.stderr)
-                    self.assertEqual(vm.stdout, bytes((data[0],) * 4 + (data[1],)))
+                    self.assertEqual(
+                        vm.stdout, bytes((data[0],) * 4 + (data[1],))
+                    )
                     self.assertEqual(vm.stderr, b"malbolge-steps-v1:8\n")
 
     def test_dependent_arithmetic_preserves_identical_effects(self) -> None:
@@ -95,7 +100,9 @@ class GuestByteArithmeticGuardCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "arithmetic-dependent.c"
             guest = source.with_suffix(".malbolge")
-            _ = source.write_text(equivalent.source("(current + 7) % 5", bound=1))
+            _ = source.write_text(
+                equivalent.source("(current + 7) % 5", bound=1)
+            )
             result = COMPILE(source, guest)
             if not guest_or_explicit_eof_refusal(self, result, guest):
                 return
@@ -201,7 +208,9 @@ class GuestByteArithmeticGuardCPipelineTests(unittest.TestCase):
         """Operators, parents, types and spans must match pinned Clang."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "authentic.c"
-            _ = source.write_text(total.source("((current * 3 + 1) % 3) == 1", bound=1))
+            _ = source.write_text(
+                total.source("((current * 3 + 1) % 3) == 1", bound=1)
+            )
             normalized = NORMALIZED(source)
             for field in ("parent", "operation", "type", "span"):
                 with self.subTest(field=field):
