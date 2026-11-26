@@ -70,6 +70,9 @@ repository = "https://github.com/albertovillaosorno/malbolge"
 [workspace.dependencies]
 # All Cargo dependencies are declared here; members inherit only with
 # workspace = true.
+malbolge = { path = "." }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
 
 [lib]
 path = "src/runtime/virtual-machine/composition/lib.rs"
