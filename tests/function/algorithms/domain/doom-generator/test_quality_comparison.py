@@ -32,7 +32,6 @@
 
 """DOOM quality-comparison path and tool-probe regressions."""
 
-# ruff: file-ignore[private-member-access]
 # pyright: reportPrivateUsage=false
 
 from __future__ import annotations

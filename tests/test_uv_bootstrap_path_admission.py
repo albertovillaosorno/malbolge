@@ -1056,7 +1056,7 @@ def test_uv_archive_uses_constructed_archive_not_substituted_enter(
         )
         extract = python_validation._zip_member_bytes
     else:
-        foreign_archive = tarfile.open(  # noqa: SIM115 - closed in finally.
+        foreign_archive = tarfile.open(  # ruff: ignore[open-file-with-context-handler] - closed in finally.
             fileobj=io.BytesIO(substituted), mode="r:gz"
         )
         monkeypatch.setattr(

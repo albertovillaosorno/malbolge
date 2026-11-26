@@ -621,7 +621,7 @@ def _safe_emission_error_detail(error: Exception) -> str:
         # Read the BaseException slot without invoking the mutable getter.
         arguments = cast(
             "tuple[object, ...]",
-            _NATIVE_ERROR_ARGS_GETATTRIBUTE(  # ruff: ignore[unnecessary-dunder-call]
+            _NATIVE_ERROR_ARGS_GETATTRIBUTE(
                 error, "args"
             ),
         )

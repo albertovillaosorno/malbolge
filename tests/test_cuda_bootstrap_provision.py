@@ -7619,7 +7619,7 @@ def test_cuda_archive_top_level_context_cannot_redirect_verified_bytes(
             writer.writestr(BUILTINS_MEMBER, BUILTINS_BYTES)
         foreign = zipfile.ZipFile(io.BytesIO(buffer.getvalue()))
     else:
-        foreign = tarfile.open(  # noqa: SIM115
+        foreign = tarfile.open(  # ruff: ignore[open-file-with-context-handler]
             fileobj=io.BytesIO(
                 _tar_xz({
                     NVRTC_MEMBER: b"foreign-library",

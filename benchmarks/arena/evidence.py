@@ -363,7 +363,7 @@ def _open_evidence(path: Path) -> IO[bytes]:
                 ),
             )
         if _source_error(error):
-            raise error  # ruff: ignore[TRY201]
+            raise error  # ruff: ignore[verbose-raise]
         message = f"evidence stream could not open: {path}"
         raise _SOURCE_EVIDENCE_ERROR(message) from error
 
@@ -457,7 +457,7 @@ def read_bounded_regular(root: Path, relative: str, *, limit: int) -> bytes:
             error = primary
         if _source_error(error):
             # It may be the earlier body exception, not the active close error.
-            raise error  # ruff: ignore[TRY201]
+            raise error  # ruff: ignore[verbose-raise]
         message = f"evidence stream access failed: {relative}"
         raise _SOURCE_EVIDENCE_ERROR(message) from error
     # A substituted context manager can suppress the body's raised error by

@@ -1393,7 +1393,7 @@ def test_host_group_cleanup_rejects_caller_process_group_before_signaling(
     """An apparently positive child PID cannot kill the caller's group."""
     events: list[str] = []
     # The cross-platform pyright profile omits this POSIX-only os member.
-    own_group = getattr(os, "getpgid")(0)  # ruff: ignore[B009]
+    own_group = getattr(os, "getpgid")(0)  # ruff: ignore[get-attr-with-constant]
 
     class ChildProbe:
         pid = own_group

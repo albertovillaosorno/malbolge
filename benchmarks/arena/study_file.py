@@ -211,7 +211,7 @@ def _open_study(path: Path) -> BinaryIO:
                 error, "arena input descriptor cleanup also failed"
             )
         if _source_error(error):
-            raise error  # ruff: ignore[TRY201]
+            raise error  # ruff: ignore[verbose-raise]
         raise _SOURCE_STUDY_FILE_ERROR(
             "arena input stream construction failed"
         ) from error
@@ -331,7 +331,7 @@ def _read_descriptor(
             error = primary
         if _source_error(error):
             # It can be the rejected read, not the active close error.
-            raise error  # ruff: ignore[TRY201]
+            raise error  # ruff: ignore[verbose-raise]
         message = "arena input stream access failed"
         raise _SOURCE_STUDY_FILE_ERROR(message) from error
     # A substituted context manager may return a truthy __exit__ receipt and

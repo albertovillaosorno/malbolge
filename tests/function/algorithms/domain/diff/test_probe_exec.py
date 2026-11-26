@@ -43,7 +43,7 @@ import pathlib
 import shutil
 import signal
 import stat
-import subprocess  # ruff: ignore[suspicious-subprocess-import]
+import subprocess
 import sys
 import tempfile
 import threading

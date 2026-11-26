@@ -33,7 +33,6 @@
 
 """Exact bounded-worklist tests for emitted Malbolge reachability."""
 
-# ruff: file-ignore[private-member-access]
 # pyright: reportPrivateUsage=false
 
 from __future__ import annotations

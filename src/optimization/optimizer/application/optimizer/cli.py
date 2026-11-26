@@ -513,7 +513,7 @@ def _write_error(error: object) -> None:
     try:
         _ = sys.stderr.write(f"error: {error}\n")
         _ = sys.stderr.flush()
-    except Exception:  # noqa: BLE001 - diagnostic delivery is best effort
+    except Exception:  # ruff: ignore[blind-except] - diagnostic delivery is best effort
         return
 
 
@@ -528,7 +528,7 @@ def _write_search_record(rendered: str) -> None:
             raise SearchCliError("search stdout returned invalid flush receipt")
     except SearchCliError:
         raise
-    except Exception as error:  # noqa: BLE001 - all ordinary sink faults fail closed
+    except Exception as error:  # all ordinary sink faults fail closed
         message = f"search stdout failed: {type(error).__name__}"
         raise SearchCliError(message) from error
 
@@ -618,7 +618,7 @@ def _read_cli_descriptor(
     except OSError as error:
         message = f"cannot read {label}: {_safe_os_error_detail(error)}"
         raise SearchCliError(message) from error
-    except Exception as error:  # noqa: BLE001 - stream failure must be typed
+    except Exception as error:  # stream failure must be typed
         message = f"{label} stream I/O failed: {type(error).__name__}"
         raise SearchCliError(message) from error
 

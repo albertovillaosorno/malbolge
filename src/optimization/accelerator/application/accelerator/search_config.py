@@ -215,7 +215,7 @@ def _read_config_descriptor(
             f"cannot read search configuration: {_safe_os_error_detail(error)}"
         )
         raise SearchConfigurationError(message) from error
-    except Exception as error:  # noqa: BLE001 - stream failure must be typed
+    except Exception as error:  # stream failure must be typed
         message = (
             f"search configuration stream I/O failed: {type(error).__name__}"
         )
