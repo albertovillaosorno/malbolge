@@ -67,13 +67,17 @@ class UnsignedCharCastCPipelineTests(unittest.TestCase):
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler, layout and normative VM required")
 
-    def test_compound_loop_cast_preserves_actual_binary_guest_input(self) -> None:
+    def test_compound_loop_cast_preserves_actual_binary_guest_input(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "cast.c"
             target = root / "cast.malbolge"
             path.write_text(source(), encoding="utf-8")
-            result = break_helpers.StaticForBreakCPipelineTests.compile(path, target)
+            result = break_helpers.StaticForBreakCPipelineTests.compile(
+                path, target
+            )
             samples = (
                 b"",
                 b"\x00",
@@ -122,7 +126,9 @@ class UnsignedCharCastCPipelineTests(unittest.TestCase):
                     )
                     self.assertEqual(actual.returncode, 0, actual.stderr)
                     self.assertEqual(actual.stdout, data[:5].ljust(5, b"\xff"))
-            if not break_helpers.guest_or_explicit_eof_refusal(self, result, target):
+            if not break_helpers.guest_or_explicit_eof_refusal(
+                self, result, target
+            ):
                 return
             for data in samples:
                 guest = subprocess.run(
@@ -163,15 +169,22 @@ class UnsignedCharCastCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "cast.c"
             path.write_text(source(), encoding="utf-8")
-            normalized = break_helpers.StaticForBreakCPipelineTests.normalized(path)
+            normalized = break_helpers.StaticForBreakCPipelineTests.normalized(
+                path
+            )
             nodes = cast("list[dict[str, object]]", normalized["nodes"])
             cast_node = next(
                 node
                 for node in nodes
-                if node["kind"] == "cast-expression" and node.get("type") == "u8"
+                if node["kind"] == "cast-expression"
+                and node.get("type") == "u8"
             )
-            promoted = next(node for node in nodes if node["id"] == cast_node["parent"])
-            call = next(node for node in nodes if node["id"] == promoted["parent"])
+            promoted = next(
+                node for node in nodes if node["id"] == cast_node["parent"]
+            )
+            call = next(
+                node for node in nodes if node["id"] == promoted["parent"]
+            )
             self.assertEqual(call["reference"], "external:putchar")
             mutations = (
                 (cast_node["id"], "type", "i8"),
@@ -184,10 +197,12 @@ class UnsignedCharCastCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(mutations):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
-                    next(node for node in forged_nodes if node["id"] == node_id)[
-                        field
-                    ] = value
+                    forged_nodes = cast(
+                        "list[dict[str, object]]", forged["nodes"]
+                    )
+                    next(
+                        node for node in forged_nodes if node["id"] == node_id
+                    )[field] = value
                     output = root / f"forged-{index}.malbolge"
                     result = subprocess.run(
                         [
@@ -214,13 +229,16 @@ class UnsignedCharCastCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "signed.c"
             path.write_text(source("(signed   char)current"), encoding="utf-8")
-            original = break_helpers.StaticForBreakCPipelineTests.normalized(path)
+            original = break_helpers.StaticForBreakCPipelineTests.normalized(
+                path
+            )
             forged = copy.deepcopy(original)
             forged_nodes = cast("list[dict[str, object]]", forged["nodes"])
             cast_nodes = [
                 node
                 for node in forged_nodes
-                if node["kind"] == "cast-expression" and node.get("type") == "i8"
+                if node["kind"] == "cast-expression"
+                and node.get("type") == "i8"
             ]
             self.assertEqual(len(cast_nodes), 2)
             for node in cast_nodes:
@@ -249,8 +267,10 @@ class UnsignedCharCastCPipelineTests(unittest.TestCase):
                     self.assertFalse(target.exists())
             unsigned_path = root / "unsigned.c"
             unsigned_path.write_text(source(), encoding="utf-8")
-            unsigned_ast = break_helpers.StaticForBreakCPipelineTests.normalized(
-                unsigned_path
+            unsigned_ast = (
+                break_helpers.StaticForBreakCPipelineTests.normalized(
+                    unsigned_path
+                )
             )
             target = root / "missing-source.malbolge"
             result = subprocess.run(

@@ -106,14 +106,18 @@ class ZeroTripStaticForCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, (start, operator, bound) in enumerate(
-                ((0, "<", 0), (1, "<=", 0), (1, "<", 0))
-            ):
+            for index, (start, operator, bound) in enumerate((
+                (0, "<", 0),
+                (1, "<=", 0),
+                (1, "<", 0),
+            )):
                 with self.subTest(index=index):
                     path = root / f"zero-{index}.c"
                     target = path.with_suffix(".malbolge")
                     path.write_text(whole_program(start, operator, bound))
-                    compiled = DescendingStaticForCPipelineTests.compile(path, target)
+                    compiled = DescendingStaticForCPipelineTests.compile(
+                        path, target
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     for data in streams:
                         # i=0 writes once, i=1 twice, i=2 reads then breaks;
@@ -135,7 +139,9 @@ class ZeroTripStaticForCPipelineTests(unittest.TestCase):
             compiled = DescendingStaticForCPipelineTests.compile(path, target)
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             for data in (bytes((0, 255, 128)), bytes((42, 11, 7))):
-                guest = DescendingStaticForCPipelineTests.run_guest(target, data)
+                guest = DescendingStaticForCPipelineTests.run_guest(
+                    target, data
+                )
                 self.assertEqual(guest.returncode, 0, guest.stderr)
                 self.assertEqual(guest.stdout, data)
                 self.assertEqual(guest.stderr, b"malbolge-steps-v1:7\n")
@@ -157,7 +163,9 @@ class ZeroTripStaticForCPipelineTests(unittest.TestCase):
                     path = root / f"unsupported-{index}.c"
                     target = path.with_suffix(".malbolge")
                     path.write_text(source)
-                    result = DescendingStaticForCPipelineTests.compile(path, target)
+                    result = DescendingStaticForCPipelineTests.compile(
+                        path, target
+                    )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
 
@@ -179,7 +187,8 @@ class ZeroTripStaticForCPipelineTests(unittest.TestCase):
             dead_condition = next(
                 n
                 for n in nodes
-                if n["parent"] == dead_loop["id"] and n["kind"] == "binary-expression"
+                if n["parent"] == dead_loop["id"]
+                and n["kind"] == "binary-expression"
             )
             changes = (
                 (dead_loop["id"], "parent", 999),
@@ -192,7 +201,9 @@ class ZeroTripStaticForCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                    node = next(
+                        n for n in forged["nodes"] if n["id"] == node_id
+                    )
                     keys = field.split(".")
                     destination = node
                     for key in keys[:-1]:

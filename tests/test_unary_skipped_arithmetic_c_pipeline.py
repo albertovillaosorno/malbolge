@@ -41,7 +41,9 @@ SOURCE = (
 )
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
@@ -149,8 +151,12 @@ class UnarySkippedArithmeticPipelineTests(unittest.TestCase):
             "hidden-comma": source_text.replace(
                 "next / (next & 1U)", "(putchar(65), next / (next & 1U))"
             ),
-            "hidden-update": source_text.replace("next / (next & 1U)", "++next"),
-            "signed-cast": source_text.replace(UNARY, "-(int)(next / (next & 1U))"),
+            "hidden-update": source_text.replace(
+                "next / (next & 1U)", "++next"
+            ),
+            "signed-cast": source_text.replace(
+                UNARY, "-(int)(next / (next & 1U))"
+            ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             for name, source_text in variants.items():
@@ -205,7 +211,9 @@ class UnarySkippedArithmeticPipelineTests(unittest.TestCase):
                     with self.subTest(node=node["id"], field=field):
                         forged = json.loads(frontend.stdout)
                         forged["nodes"][node["id"] - 1][field] = value
-                        output = Path(directory) / f"{node['id']}-{field}.malbolge"
+                        output = (
+                            Path(directory) / f"{node["id"]}-{field}.malbolge"
+                        )
                         refused = subprocess.run(
                             [
                                 str(ADAPTER),
@@ -220,7 +228,9 @@ class UnarySkippedArithmeticPipelineTests(unittest.TestCase):
                             check=False,
                             timeout=30,
                         )
-                        self.assertNotEqual(refused.returncode, 0, refused.stderr)
+                        self.assertNotEqual(
+                            refused.returncode, 0, refused.stderr
+                        )
                         self.assertFalse(output.exists())
 
 
