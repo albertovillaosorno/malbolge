@@ -114,7 +114,11 @@ _SOURCE_ELAPSED = analyze.ELAPSED
 # A direct raw receipt also preserves native outcome/verifier semantics.
 _SOURCE_NUL = analyze.NUL
 _SOURCE_OUTCOMES = analyze.OUTCOMES
-_SOURCE_VERDICTS = frozenset({analyze.ACCEPTED, analyze.REJECTED, analyze.NOT_RUN})
+_SOURCE_VERDICTS = frozenset({
+    analyze.ACCEPTED,
+    analyze.REJECTED,
+    analyze.NOT_RUN,
+})
 _SOURCE_VERIFIED = analyze.VERIFIED
 _SOURCE_VERIFIER_REJECTED = analyze.VERIFIER_REJECTED
 _SOURCE_ACCEPTED = analyze.ACCEPTED
@@ -132,7 +136,10 @@ _SOURCE_ANALYZER_SEMANTIC_HELPERS = (
     ("_relative", analyze._relative),  # ruff: ignore[private-member-access]
     ("_case", analyze._case),  # ruff: ignore[private-member-access]
     ("_verdict", analyze._verdict),  # ruff: ignore[private-member-access]
-    ("_metrics_shape", analyze._metrics_shape),  # ruff: ignore[private-member-access]
+    (
+        "_metrics_shape",
+        analyze._metrics_shape,  # ruff: ignore[private-member-access]
+    ),
 )
 # True native hashes cannot become invalid when public analyzer schema names
 # are replaced after raw admission imports its source grammar.
@@ -189,7 +196,9 @@ def _require_native_csv_row(row: object, label: str) -> None:
         _fail(f"{label}: arena raw CSV parser returned non-native CSV row")
 
 
-def _header_schema(header: list[str] | None, label: str) -> tuple[str, tuple[str, ...]]:
+def _header_schema(
+    header: list[str] | None, label: str
+) -> tuple[str, tuple[str, ...]]:
     if header is not None:
         _require_native_csv_row(header, label)
     if header == _SOURCE_LIST(_SOURCE_HEADER):
@@ -204,7 +213,10 @@ def _require_bounded_csv_header(text: str, label: str) -> None:
     # An open quoted field may otherwise consume many newline-delimited rows.
     prefix = text[: _SOURCE_MAX_CSV_HEADER_CHARS + 1]
     first_line = prefix.split("\n", maxsplit=1)[0].split("\r", maxsplit=1)[0]
-    if _SOURCE_LEN(first_line) > _SOURCE_MAX_CSV_HEADER_CHARS or first_line.count('"') % 2:
+    if (
+        _SOURCE_LEN(first_line) > _SOURCE_MAX_CSV_HEADER_CHARS
+        or first_line.count('"') % 2
+    ):
         _fail(f"{label}: invalid or oversized arena raw CSV header")
 
 
@@ -220,53 +232,73 @@ def _limited_rows(
     return rows
 
 
-def _csv_rows(
-    text: str,
-    label: str,
-    *,
-    expected_rows: int,
-) -> tuple[str, tuple[str, ...], list[tuple[str, ...]]]:
+def _preflight_csv_columns(text: str, label: str) -> None:
     _require_bounded_csv_header(text, label)
     try:
-        column_receipt = csv_admission.within_column_limit(text, _SOURCE_LEN(_SOURCE_HEADER_2))
+        column_receipt = csv_admission.within_column_limit(
+            text, _SOURCE_LEN(_SOURCE_HEADER_2)
+        )
     except _SOURCE_EXCEPTION as error:
         # A substituted preflight dependency cannot leak arbitrary host faults.
         message = f"{label}: arena raw CSV column preflight failed"
         raise _SOURCE_RAW_SAMPLE_ERROR(message) from error
     if _SOURCE_TYPE(column_receipt) is not bool:
-        _fail(f"{label}: arena raw CSV column preflight returned nonnative verdict")
+        message = "arena raw CSV column preflight returned nonnative verdict"
+        _fail(f"{label}: {message}")
     if not column_receipt:
         _fail(f"{label}: arena raw CSV columns exceed registered count")
+    _corroborate_csv_columns(text, label)
+
+
+def _corroborate_csv_columns(text: str, label: str) -> None:
     # A substituted guard can return exact True while concealing a row with
     # thousands of fields. Confirm the source scan before parser allocation.
     try:
-        source_receipt = _SOURCE_COLUMN_LIMIT(text, _SOURCE_LEN(_SOURCE_HEADER_2))
+        source_receipt = _SOURCE_COLUMN_LIMIT(
+            text, _SOURCE_LEN(_SOURCE_HEADER_2)
+        )
     except _SOURCE_EXCEPTION as error:
         message = f"{label}: arena raw CSV source column preflight failed"
         raise _SOURCE_RAW_SAMPLE_ERROR(message) from error
     if _SOURCE_TYPE(source_receipt) is not bool or not source_receipt:
         _fail(f"{label}: arena raw CSV columns exceed registered count")
+
+
+def _parse_matching_csv(
+    text: str, label: str, *, expected_rows: int
+) -> tuple[str, tuple[str, ...], list[tuple[str, ...]]]:
+    reader = csv.reader(_SOURCE_STRING_IO(text, newline=""), strict=True)
+    header = _SOURCE_NEXT(reader, None)
+    version, metrics = _header_schema(header, label)
+    rows = _limited_rows(reader, label, expected_rows)
+    # Exact native list[str] rows do not prove that a replaceable parser
+    # actually read the supplied bytes. Reparse the same bounded source
+    # through the import-bound stdlib reader before admitting a match.
+    source_reader = _SOURCE_CSV_READER(
+        _SOURCE_STRING_IO(text, newline=""), strict=True
+    )
+    source_header = _SOURCE_NEXT(source_reader, None)
+    if source_header is not None:
+        _require_native_csv_row(source_header, label)
+    source_rows = _limited_rows(source_reader, label, expected_rows)
+    if header != source_header or rows != source_rows:
+        _fail(f"{label}: arena raw CSV parser differs from source CSV")
+    return version, metrics, rows
+
+
+def _csv_rows(
+    text: str, label: str, *, expected_rows: int
+) -> tuple[str, tuple[str, ...], list[tuple[str, ...]]]:
+    _preflight_csv_columns(text, label)
     try:
-        reader = csv.reader(_SOURCE_STRING_IO(text, newline=""), strict=True)
-        header = _SOURCE_NEXT(reader, None)
-        version, metrics = _header_schema(header, label)
-        rows = _limited_rows(reader, label, expected_rows)
-        # Exact native list[str] rows do not prove that a replaceable parser
-        # actually read the supplied bytes. Reparse the same bounded source
-        # through the import-bound stdlib reader before admitting a match.
-        source_reader = _SOURCE_CSV_READER(_SOURCE_STRING_IO(text, newline=""), strict=True)
-        source_header = _SOURCE_NEXT(source_reader, None)
-        if source_header is not None:
-            _require_native_csv_row(source_header, label)
-        source_rows = _limited_rows(source_reader, label, expected_rows)
-        if header != source_header or rows != source_rows:
-            _fail(f"{label}: arena raw CSV parser differs from source CSV")
+        return _parse_matching_csv(text, label, expected_rows=expected_rows)
     except _SOURCE_RAW_SAMPLE_ERROR as error:
         # Only our own exact rejection type may cross this boundary unchanged.
         # A foreign parser can raise a subclass with hostile format hooks.
         if _SOURCE_TYPE(error) is _SOURCE_RAW_SAMPLE_ERROR:
             raise
-        message = f"{label}: invalid arena raw CSV parser: {_SOURCE_TYPE(error).__name__}"
+        detail = _SOURCE_TYPE(error).__name__
+        message = f"{label}: invalid arena raw CSV parser: {detail}"
         raise _SOURCE_RAW_SAMPLE_ERROR(message) from error
     except csv.Error as error:
         # Even an exact native csv.Error can contain caller-owned arguments.
@@ -282,9 +314,9 @@ def _csv_rows(
     except _SOURCE_EXCEPTION as error:
         # Unexpected ordinary CSV dependency faults must stay typed and must
         # not invoke a foreign exception formatter while being rejected.
-        message = f"{label}: invalid arena raw CSV parser: {_SOURCE_TYPE(error).__name__}"
+        detail = _SOURCE_TYPE(error).__name__
+        message = f"{label}: invalid arena raw CSV parser: {detail}"
         raise _SOURCE_RAW_SAMPLE_ERROR(message) from error
-    return version, metrics, rows
 
 
 def _decode_raw(raw: bytes, label: str) -> str:
@@ -322,18 +354,24 @@ def _validate_trial_semantics(row: dict[str, Any], label: str) -> None:
     """
     where = f"{label}: reported trial"
     try:
-        _require_analyzer_semantic_helpers(label)
-        analyze._text(row["algorithm"], f"{where}.algorithm")  # ruff: ignore[private-member-access]
-        analyze._case(row["case"], where)  # ruff: ignore[private-member-access]
-        analyze._integer(row["trial"], f"{where}.trial")  # ruff: ignore[private-member-access]
-        analyze._verdict(row, where)  # ruff: ignore[private-member-access]
-        analyze._relative(row["experiment_manifest"], f"{where}.experiment_manifest")  # ruff: ignore[private-member-access]
-        analyze._relative(row["raw_sample"], f"{where}.raw_sample")  # ruff: ignore[private-member-access]
-        analyze._metrics_shape(row["metrics"], where)  # ruff: ignore[private-member-access]
-        _require_analyzer_semantic_helpers(label)
+        _check_analyzer_trial(row, label, where)
     except _SOURCE_EXCEPTION as error:
         message = f"{label}: invalid reported trial semantics"
         raise _SOURCE_RAW_SAMPLE_ERROR(message) from error
+
+
+def _check_analyzer_trial(row: dict[str, Any], label: str, where: str) -> None:
+    _require_analyzer_semantic_helpers(label)
+    analyze._text(row["algorithm"], f"{where}.algorithm")  # ruff: ignore[private-member-access]
+    analyze._case(row["case"], where)  # ruff: ignore[private-member-access]
+    analyze._integer(row["trial"], f"{where}.trial")  # ruff: ignore[private-member-access]
+    analyze._verdict(row, where)  # ruff: ignore[private-member-access]
+    analyze._relative(  # ruff: ignore[private-member-access]
+        row["experiment_manifest"], f"{where}.experiment_manifest"
+    )
+    analyze._relative(row["raw_sample"], f"{where}.raw_sample")  # ruff: ignore[private-member-access]
+    analyze._metrics_shape(row["metrics"], where)  # ruff: ignore[private-member-access]
+    _require_analyzer_semantic_helpers(label)
 
 
 def _admit_observation_containers(
@@ -345,64 +383,12 @@ def _admit_observation_containers(
         _fail(message)
     seen_trials: set[tuple[str, str, int, int, int, int]] = _SOURCE_SET()
     for row in observations:
-        if (
-            _SOURCE_TYPE(row) is not dict
-            or _SOURCE_ANY(_SOURCE_TYPE(name) is not str for name in row)
-            or _SOURCE_SET(row) != _SOURCE_OBSERVATION_FIELDS
-        ):
-            _fail(message)
+        _admit_row_shape(row, message)
         case = row["case"]
         metrics = row["metrics"]
-        if (
-            _SOURCE_TYPE(case) is not dict
-            or _SOURCE_ANY(_SOURCE_TYPE(name) is not str for name in case)
-            or _SOURCE_SET(case) != _SOURCE_CASE_FIELDS
-            or _SOURCE_TYPE(metrics) is not dict
-            or _SOURCE_ANY(_SOURCE_TYPE(name) is not str for name in metrics)
-            or not _SOURCE_SET(metrics) <= _SOURCE_COST_METRICS
-            or _SOURCE_ELAPSED not in metrics
-        ):
-            _fail(message)
-        if (
-            _SOURCE_ANY(
-                _SOURCE_TYPE(row[name]) is not str
-                for name in (
-                    "algorithm",
-                    "outcome",
-                    "verifier",
-                    "verifier_verdict",
-                    "experiment_manifest",
-                    "raw_sample",
-                )
-            )
-            or _SOURCE_TYPE(row["trial"]) is not _SOURCE_INT
-            or _SOURCE_ANY(
-                _SOURCE_TYPE(case[name]) is not str
-                for name in ("family", "workload_sha256")
-            )
-            or _SOURCE_ANY(
-                _SOURCE_TYPE(case[name]) is not _SOURCE_INT
-                for name in ("version", "difficulty", "seed")
-            )
-            or _SOURCE_ANY(
-                _SOURCE_TYPE(quantity) is not _SOURCE_INT
-                for quantity in metrics.values()
-            )
-        ):
-            _fail(message)
-        # The imported analyzer's public symbols may be replaced by an
-        # optimizer caller; independent verifier verdicts remain fixed here.
-        outcome = row["outcome"]
-        verdict = row["verifier_verdict"]
-        if (
-            outcome not in _SOURCE_OUTCOMES
-            or verdict not in _SOURCE_VERDICTS
-            or (outcome == _SOURCE_VERIFIED) != (verdict == _SOURCE_ACCEPTED)
-            or (outcome == _SOURCE_VERIFIER_REJECTED) != (verdict == _SOURCE_REJECTED)
-            or (outcome == _SOURCE_VERIFIED and row["verifier"] == row["algorithm"])
-        ):
-            _fail(f"{label}: invalid reported trial semantics")
-        _validate_trial_semantics(row, label)
+        _admit_case_metrics(case, metrics, message)
+        _admit_row_values(row, case, metrics, message=message)
+        _admit_trial_verdict(row, label)
         # A self-consistent repeated CSV/observation pair is still only one
         # reported attempt. Match the analyzer's case/trial uniqueness key.
         trial_key = (
@@ -418,12 +404,101 @@ def _admit_observation_containers(
         seen_trials.add(trial_key)
 
 
+def _admit_row_shape(row: dict[str, Any], message: str) -> None:
+    if (
+        _SOURCE_TYPE(row) is not dict
+        or _SOURCE_ANY(_SOURCE_TYPE(name) is not str for name in row)
+        or _SOURCE_SET(row) != _SOURCE_OBSERVATION_FIELDS
+    ):
+        _fail(message)
+
+
+def _admit_case_metrics(
+    case: dict[str, Any], metrics: dict[str, Any], message: str
+) -> None:
+    if (
+        _SOURCE_TYPE(case) is not dict
+        or _SOURCE_ANY(_SOURCE_TYPE(name) is not str for name in case)
+        or _SOURCE_SET(case) != _SOURCE_CASE_FIELDS
+    ):
+        _fail(message)
+    if (
+        _SOURCE_TYPE(metrics) is not dict
+        or _SOURCE_ANY(_SOURCE_TYPE(name) is not str for name in metrics)
+        or not _SOURCE_SET(metrics) <= _SOURCE_COST_METRICS
+    ):
+        _fail(message)
+    if _SOURCE_ELAPSED not in metrics:
+        _fail(message)
+
+
+def _admit_row_values(
+    row: dict[str, Any],
+    case: dict[str, Any],
+    metrics: dict[str, Any],
+    *,
+    message: str,
+) -> None:
+    if (
+        _SOURCE_ANY(
+            _SOURCE_TYPE(row[name]) is not str
+            for name in (
+                "algorithm",
+                "outcome",
+                "verifier",
+                "verifier_verdict",
+                "experiment_manifest",
+                "raw_sample",
+            )
+        )
+        or _SOURCE_TYPE(row["trial"]) is not _SOURCE_INT
+    ):
+        _fail(message)
+    if (
+        _SOURCE_ANY(
+            _SOURCE_TYPE(case[name]) is not str
+            for name in ("family", "workload_sha256")
+        )
+        or _SOURCE_ANY(
+            _SOURCE_TYPE(case[name]) is not _SOURCE_INT
+            for name in ("version", "difficulty", "seed")
+        )
+        or _SOURCE_ANY(
+            _SOURCE_TYPE(quantity) is not _SOURCE_INT
+            for quantity in metrics.values()
+        )
+    ):
+        _fail(message)
+
+
+def _admit_trial_verdict(row: dict[str, Any], label: str) -> None:
+    # The imported analyzer's public symbols may be replaced by an
+    # optimizer caller; independent verifier verdicts remain fixed here.
+    outcome = row["outcome"]
+    verdict = row["verifier_verdict"]
+    if (
+        outcome not in _SOURCE_OUTCOMES
+        or verdict not in _SOURCE_VERDICTS
+        or (outcome == _SOURCE_VERIFIED) != (verdict == _SOURCE_ACCEPTED)
+    ):
+        _fail(f"{label}: invalid reported trial semantics")
+    if (outcome == _SOURCE_VERIFIER_REJECTED) != (
+        verdict == _SOURCE_REJECTED
+    ) or (outcome == _SOURCE_VERIFIED and row["verifier"] == row["algorithm"]):
+        _fail(f"{label}: invalid reported trial semantics")
+    _validate_trial_semantics(row, label)
+
+
 def _checked_sha256(raw: bytes) -> str:
     """Bind raw source bytes to an independently corroborated native digest.
 
     The caller-selected hash provider cannot certify a different source by
     returning a plausible constant or a foreign equality-controlled string.
     This checks hash output integrity, not authenticity of the source itself.
+
+    Returns:
+        The corroborated digest of the supplied bytes.
+
     """
     if _SOURCE_TYPE(raw) is not bytes:
         _fail("arena raw CSV SHA-256 requires exact bytes")
@@ -436,19 +511,31 @@ def _checked_sha256(raw: bytes) -> str:
     except _SOURCE_EXCEPTION as error:
         message = "arena raw CSV SHA-256 dependency failed"
         raise _SOURCE_RAW_SAMPLE_ERROR(message) from error
+    _require_digest_agreement(reported, independent, source_bound)
+    return reported
+
+
+def _require_digest_agreement(
+    reported: str, independent: str, source_bound: str
+) -> None:
     if (
         _SOURCE_TYPE(reported) is not str
         or _SOURCE_TYPE(independent) is not str
         or _SOURCE_TYPE(source_bound) is not str
-        or _SOURCE_LEN(source_bound) != _SOURCE_SHA256_HEX_LENGTH
+    ):
+        _fail("arena raw CSV SHA-256 receipt differs from source bytes")
+    if (
+        _SOURCE_LEN(source_bound) != _SOURCE_SHA256_HEX_LENGTH
         or _SOURCE_LEN(reported) != _SOURCE_SHA256_HEX_LENGTH
         or _SOURCE_LEN(independent) != _SOURCE_SHA256_HEX_LENGTH
-        or not _SOURCE_SET(reported) <= _SOURCE_SHA256_ALPHABET
+    ):
+        _fail("arena raw CSV SHA-256 receipt differs from source bytes")
+    if (
+        not _SOURCE_SET(reported) <= _SOURCE_SHA256_ALPHABET
         or reported != source_bound
         or independent != source_bound
     ):
         _fail("arena raw CSV SHA-256 receipt differs from source bytes")
-    return reported
 
 
 def check_rows(
@@ -470,11 +557,26 @@ def check_rows(
         text, label, expected_rows=_SOURCE_LEN(observations)
     )
     if _SOURCE_ANY(
-        _SOURCE_LEN(row) != _SOURCE_LEN(_SOURCE_IDENTITY_FIELDS) + _SOURCE_LEN(metrics) for row in actual_rows
+        _SOURCE_LEN(row)
+        != _SOURCE_LEN(_SOURCE_IDENTITY_FIELDS) + _SOURCE_LEN(metrics)
+        for row in actual_rows
     ):
         _fail(f"{label}: malformed arena raw CSV row")
+    expected = _expected_row_counts(observations, version, metrics, label=label)
+    if _SOURCE_COUNTER(actual_rows) != expected:
+        _fail(f"{label}: raw CSV trial/metric rows differ from arena report")
+    return _checked_sha256(raw)
+
+
+def _expected_row_counts(
+    observations: list[dict[str, Any]],
+    version: str,
+    metrics: tuple[str, ...],
+    *,
+    label: str,
+) -> Counter[tuple[str, ...]]:
     try:
-        expected = _SOURCE_COUNTER(
+        return _SOURCE_COUNTER(
             _row_values(item, version, metrics) for item in observations
         )
     except _SOURCE_RAW_SAMPLE_ERROR:
@@ -483,6 +585,3 @@ def check_rows(
         # Python may refuse an immense native integer's decimal conversion.
         message = f"{label}: raw CSV integer conversion failed"
         raise _SOURCE_RAW_SAMPLE_ERROR(message) from error
-    if _SOURCE_COUNTER(actual_rows) != expected:
-        _fail(f"{label}: raw CSV trial/metric rows differ from arena report")
-    return _checked_sha256(raw)
