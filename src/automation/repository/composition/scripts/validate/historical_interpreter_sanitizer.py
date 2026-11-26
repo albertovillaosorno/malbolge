@@ -250,7 +250,10 @@ def _read_regular(path: Path, *, limit: int) -> bytes:
         | getattr(os, "O_BINARY", 0)
     )
     descriptor = os.open(path, flags)
-    if type(descriptor) is not int or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR:
+    if (
+        type(descriptor) is not int
+        or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR
+    ):
         _fail("sanitizer input requires native descriptor")
     try:
         stream = os.fdopen(descriptor, "rb")
@@ -339,9 +342,9 @@ def _load_object(path: Path) -> JsonObject:
         # then compare every native value without running foreign hooks.
         original = cast(
             "object",
-            _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
-                source
-            ),
+            _NATIVE_JSON_DECODER(
+                object_pairs_hook=_reject_duplicate_pairs
+            ).decode(source),
         )
         if not _same_native_json(parsed, original):
             _fail("sanitizer JSON decoder provider differs from source")
@@ -718,7 +721,9 @@ def _require_physical_staging_directory(path: Path, label: str) -> None:
         status = path.lstat()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         detail = _native_host_error_detail(error)
-        raise SanitizerHarnessError(f"{label} status failed: {detail}") from error
+        raise SanitizerHarnessError(
+            f"{label} status failed: {detail}"
+        ) from error
     if type(status) is not os.stat_result or type(status.st_mode) is not int:
         _fail(f"{label} has invalid stat receipt")
     try:
@@ -728,8 +733,13 @@ def _require_physical_staging_directory(path: Path, label: str) -> None:
         directory = path.is_dir()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         detail = _native_host_error_detail(error)
-        raise SanitizerHarnessError(f"{label} status failed: {detail}") from error
-    if any(type(value) is not bool for value in (symlink, junction, exists, directory)):
+        raise SanitizerHarnessError(
+            f"{label} status failed: {detail}"
+        ) from error
+    if any(
+        type(value) is not bool
+        for value in (symlink, junction, exists, directory)
+    ):
         _fail(f"{label} has invalid path status receipt")
     if symlink or junction or S_ISLNK(status.st_mode):
         _fail(f"{label} must not redirect")
@@ -861,9 +871,9 @@ def _render_evidence_json(document: JsonObject, *, sort_keys: bool) -> str:
 
     """
     try:
-        source_text = _NATIVE_JSON_ENCODER(indent=2, sort_keys=sort_keys).encode(
-            document
-        )
+        source_text = _NATIVE_JSON_ENCODER(
+            indent=2, sort_keys=sort_keys
+        ).encode(document)
         observed = json.dumps(document, indent=2, sort_keys=sort_keys)
     except Exception as error:
         message = f"sanitizer JSON writer failed: {type(error).__name__}"

@@ -369,9 +369,9 @@ def _uv_manifest_document(manifest_path: Path) -> dict[str, object]:
         # jointly replaced or restore their names while returning forged data.
         original = cast(
             "object",
-            _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
-                source_text
-            ),
+            _NATIVE_JSON_DECODER(
+                object_pairs_hook=_reject_duplicate_pairs
+            ).decode(source_text),
         )
         if not _uv_same_native_json(parsed, original):
             _fail("uv JSON decoder provider differs from source")
@@ -389,8 +389,7 @@ def _uv_manifest_document(manifest_path: Path) -> dict[str, object]:
         RuntimeError,
     ) as error:
         message = (
-            "cannot read uv toolchain manifest: "
-            f"{_native_error_name(error)}"
+            f"cannot read uv toolchain manifest: {_native_error_name(error)}"
         )
         raise ProvisionError(message) from error
     if not isinstance(parsed, dict):
@@ -539,8 +538,7 @@ def _download_uv_archive(artifact: UvArtifact) -> bytes:
         RuntimeError,
     ) as error:
         message = (
-            "cannot download pinned uv artifact: "
-            f"{_native_error_name(error)}"
+            f"cannot download pinned uv artifact: {_native_error_name(error)}"
         )
         raise ProvisionError(message) from error
     verify_uv_archive(data, artifact.sha256)
@@ -584,11 +582,7 @@ def _zip_member_bytes(data: bytes, member: str) -> bytes:
             _fail("uv zip member requires native size and type metadata")
         unix_type = stat.S_IFMT(info.external_attr >> 16)
         dos_nonfile = bool(info.external_attr & 0x18)
-        if (
-            info.is_dir()
-            or dos_nonfile
-            or unix_type not in (0, stat.S_IFREG)
-        ):
+        if info.is_dir() or dos_nonfile or unix_type not in (0, stat.S_IFREG):
             _fail("uv zip member must be a regular file")
         if info.file_size < 0 or info.file_size > MAX_UV_BINARY_BYTES:
             _fail("uv extracted member exceeds byte limit")
@@ -689,8 +683,7 @@ def _uv_member_bytes(data: bytes, artifact: UvArtifact) -> bytes:
         zstd.ZstdError,
     ) as error:
         message = (
-            "cannot extract pinned uv artifact: "
-            f"{_native_error_name(error)}"
+            f"cannot extract pinned uv artifact: {_native_error_name(error)}"
         )
         raise ProvisionError(message) from error
 
@@ -826,9 +819,7 @@ def _admit_uv_provision_path(
     return _admit_uv_regular_file(path, required=required)
 
 
-def _open_uv_physical_parent(
-    path: Path, *, create: bool = False
-) -> int | None:
+def _open_uv_physical_parent(path: Path, *, create: bool = False) -> int | None:
     """Pin each POSIX directory component without following ancestor aliases.
 
     Returns:
@@ -862,7 +853,7 @@ def _open_uv_physical_parent(
                 _fail("uv parent descriptor requires native handle")
             try:
                 os.close(descriptor)
-            except (OSError, ValueError, TypeError, RuntimeError):
+            except OSError, ValueError, TypeError, RuntimeError:
                 # The next component was opened already; it is not the
                 # descriptor that the failure path normally closes.
                 with suppress(OSError):
@@ -975,7 +966,9 @@ def _create_uv_stage(temporary: Path) -> tuple[int, tuple[int, int]]:
     finally:
         if parent_descriptor is not None:
             try:
-                _close_uv_parent_descriptor(parent_descriptor, context="staging")
+                _close_uv_parent_descriptor(
+                    parent_descriptor, context="staging"
+                )
             except ProvisionError:
                 # Exclusive creation may already have opened a new stage.
                 # Do not leak that handle or leave an owned half-stage behind.
@@ -993,7 +986,7 @@ def _create_uv_stage(temporary: Path) -> tuple[int, tuple[int, int]]:
                             )
                         ):
                             temporary.unlink()
-                    except (OSError, ValueError, TypeError, RuntimeError):
+                    except OSError, ValueError, TypeError, RuntimeError:
                         pass
                     finally:
                         with suppress(OSError):
@@ -1085,11 +1078,10 @@ def _verify_uv_stage_descriptor_bytes(
     if not _uv_stage_is_owned(temporary, identity, expected_size=len(binary)):
         _fail("uv staging changed during byte verification")
     final = os.fstat(descriptor)
-    if (
-        not _uv_stage_descriptor_is_owned(final, identity, len(binary))
-        or (final.st_mtime_ns, final.st_ctime_ns)
-        != (initial.st_mtime_ns, initial.st_ctime_ns)
-    ):
+    if not _uv_stage_descriptor_is_owned(final, identity, len(binary)) or (
+        final.st_mtime_ns,
+        final.st_ctime_ns,
+    ) != (initial.st_mtime_ns, initial.st_ctime_ns):
         _fail("uv staging descriptor changed during byte verification")
 
 
@@ -1152,7 +1144,9 @@ def _write_verified_uv_binary(
             os.close(descriptor)
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             complete = False
-            raise ProvisionError("uv staging descriptor close failed") from error
+            raise ProvisionError(
+                "uv staging descriptor close failed"
+            ) from error
         finally:
             if not complete and _uv_stage_is_owned(temporary, identity):
                 with suppress(OSError):
@@ -1172,7 +1166,7 @@ def _uv_linked_stage_is_owned(
     try:
         stage = temporary.lstat()
         destination = executable.lstat()
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         return False
     return all(
         type(status) is os.stat_result
@@ -1246,7 +1240,9 @@ def _publish_uv_stage(
                     follow_symlinks=False,
                 )
         except FileExistsError as error:
-            message = f"uv executable appeared during provisioning: {executable}"
+            message = (
+                f"uv executable appeared during provisioning: {executable}"
+            )
             raise ProvisionError(message) from error
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             message = "uv staging publication link failed"
@@ -1287,14 +1283,17 @@ def _publish_uv_stage(
             message = "uv published executable byte verification failed"
             raise ProvisionError(message) from error
         final_status = _admit_uv_provision_path(executable, required=True)
-        if final_status is None or (
-            final_status.st_dev, final_status.st_ino
-        ) != identity:
+        if (
+            final_status is None
+            or (final_status.st_dev, final_status.st_ino) != identity
+        ):
             _fail("uv published executable changed during verification")
         published_receipt = _uv_executable_identity(final_status)
     finally:
         if parent_descriptor is not None:
-            _close_uv_parent_descriptor(parent_descriptor, context="publication")
+            _close_uv_parent_descriptor(
+                parent_descriptor, context="publication"
+            )
     # Closing the pinned parent may execute host callbacks. Do not trust a
     # receipt taken before that final callback when choosing a binary to run.
     post_close_status = _admit_uv_provision_path(executable, required=True)
@@ -1327,9 +1326,7 @@ def _provision_uv_binary(
     temporary = executable.with_name(f"{executable.name}.tmp")
     identity = _write_verified_uv_binary(temporary, binary, windows=windows)
     try:
-        _publish_uv_stage(
-            temporary, executable, identity, binary=binary
-        )
+        _publish_uv_stage(temporary, executable, identity, binary=binary)
     finally:
         if _uv_stage_is_owned(temporary, identity):
             temporary.unlink(missing_ok=True)
@@ -1498,7 +1495,9 @@ def _run(command: list[str]) -> str:
             and type(error.returncode) is int
         ):
             detail = f"exit status {error.returncode}"
-        raise ProvisionError(f"Python bootstrap command failed: {detail}") from error
+        raise ProvisionError(
+            f"Python bootstrap command failed: {detail}"
+        ) from error
     if (
         type(completed) is not subprocess.CompletedProcess
         or type(completed.args) is not list
@@ -1758,14 +1757,18 @@ def _open_owned_binary_stream(descriptor: int, *, mode: str = "rb") -> BinaryIO:
 
     """
     if type(descriptor) is not int or descriptor < 0:
-        _fail("bootstrap binary descriptor must be a native nonnegative integer")
+        _fail(
+            "bootstrap binary descriptor must be a native nonnegative integer"
+        )
     try:
         stream = os.fdopen(descriptor, mode)
     except OSError, ValueError, TypeError, RuntimeError:
         with suppress(OSError):
             os.close(descriptor)
         raise
-    required_stream_type = io.BufferedReader if mode == "rb" else io.BufferedWriter
+    required_stream_type = (
+        io.BufferedReader if mode == "rb" else io.BufferedWriter
+    )
     if not (
         type(stream) is required_stream_type
         and type(stream.raw) is io.FileIO
@@ -1774,7 +1777,9 @@ def _open_owned_binary_stream(descriptor: int, *, mode: str = "rb") -> BinaryIO:
     ):
         with suppress(OSError):
             os.close(descriptor)
-        _fail("bootstrap requires native buffered binary stream on owned descriptor")
+        _fail(
+            "bootstrap requires native buffered binary stream on owned descriptor"
+        )
     return cast("BinaryIO", stream)
 
 
@@ -1958,8 +1963,7 @@ def _open_jig_alias_write_stream(descriptor: int) -> BinaryIO:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         message = (
-            "Jig alias temporary stream failed: "
-            f"{_native_error_name(error)}"
+            f"Jig alias temporary stream failed: {_native_error_name(error)}"
         )
         raise ProvisionError(message) from error
 
@@ -2015,7 +2019,9 @@ def _verify_jig_alias_stage_bytes(
             )
             offset = 0
             while offset < len(payload):
-                chunk = os.read(descriptor, min(1_048_576, len(payload) - offset))
+                chunk = os.read(
+                    descriptor, min(1_048_576, len(payload) - offset)
+                )
                 if (
                     type(chunk) is not bytes
                     or not chunk
@@ -2030,7 +2036,9 @@ def _verify_jig_alias_stage_bytes(
                 os.fstat(descriptor), identity, len(payload)
             )
             if final != initial:
-                _fail("Jig alias stage metadata changed during byte verification")
+                _fail(
+                    "Jig alias stage metadata changed during byte verification"
+                )
         finally:
             os.close(descriptor)
     except ProvisionError:
@@ -2076,7 +2084,9 @@ def _replace_jig_alias_stage(
     if parent_descriptor is None:
         _fail("Jig alias publication requires a POSIX parent descriptor")
     try:
-        stage = os.stat(temporary.name, dir_fd=parent_descriptor, follow_symlinks=False)
+        stage = os.stat(
+            temporary.name, dir_fd=parent_descriptor, follow_symlinks=False
+        )
         if (
             type(stage) is not os.stat_result
             or any(
@@ -2133,7 +2143,9 @@ def _publish_owned_jig_alias_stage(
     except ProvisionError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        raise ProvisionError("Jig alias staged write or close failed") from error
+        raise ProvisionError(
+            "Jig alias staged write or close failed"
+        ) from error
     _ = _check_jig_alias_path(target.parent, directory=True, required=True)
     _ = _check_jig_alias_path(target, directory=False, required=False)
     if not _jig_alias_stage_is_owned(
@@ -2141,7 +2153,9 @@ def _publish_owned_jig_alias_stage(
     ):
         _fail("Jig alias temporary changed before publication")
     _verify_jig_alias_stage_bytes(temporary, identity, payload)
-    _replace_jig_alias_stage(temporary, target, identity, len(payload), windows=windows)
+    _replace_jig_alias_stage(
+        temporary, target, identity, len(payload), windows=windows
+    )
     _ = _check_jig_alias_path(target, directory=False, required=True)
     _verify_jig_alias_stage_bytes(target, identity, payload)
 
@@ -2162,7 +2176,9 @@ def _publish_jig_tool_alias(
     _ = _check_jig_alias_path(target, directory=False, required=False)
     prefix = f".{target.name}."
     try:
-        descriptor, temporary_name = tempfile.mkstemp(prefix=prefix, dir=alias_root)
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=prefix, dir=alias_root
+        )
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         raise ProvisionError("Jig alias temporary creation failed") from error
     if type(descriptor) is not int or descriptor < 0:
@@ -2190,7 +2206,9 @@ def _publish_jig_tool_alias(
             try:
                 temporary.unlink(missing_ok=True)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
-                raise ProvisionError("Jig alias stage cleanup failed") from error
+                raise ProvisionError(
+                    "Jig alias stage cleanup failed"
+                ) from error
     # The final owned-stage cleanup may run filesystem callbacks after the
     # previous readback. Admit the published name again before returning.
     _ = _check_jig_alias_path(target, directory=False, required=True)
@@ -2310,14 +2328,18 @@ def _provision(
     root: Path = ROOT,
 ) -> None:
     selected_root = root.absolute()
-    if type(layout) is not ValidationEnvironmentLayout or layout != validation_layout(
+    if type(
+        layout
+    ) is not ValidationEnvironmentLayout or layout != validation_layout(
         selected_root
     ):
         _fail("Python provisioning layout must match the selected checkout")
     # uv pip sync can modify the selected Python interpreter and environment.
     # Refuse redirected ancestors, foreign leaves, and externally linked inodes
     # before executing the provisioner or creating a virtual environment.
-    _ = _check_jig_alias_path(layout.environment, directory=True, required=False)
+    _ = _check_jig_alias_path(
+        layout.environment, directory=True, required=False
+    )
     python_status = _check_jig_alias_path(
         layout.python, directory=False, required=False
     )
@@ -2412,7 +2434,9 @@ def initialize(root: Path = ROOT) -> ValidationEnvironmentLayout:
     """
     _check_host_python()
     selected_root = root.absolute()
-    layout = LAYOUT if selected_root == ROOT else validation_layout(selected_root)
+    layout = (
+        LAYOUT if selected_root == ROOT else validation_layout(selected_root)
+    )
     _provision(layout, root=selected_root)
     _verify(layout)
     return layout
@@ -2461,7 +2485,7 @@ def main() -> int:
         else:
             sys.stdout.flush()
             error_text = None
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except OSError, ValueError, TypeError, RuntimeError:
         error_text = "error: cannot write Python bootstrap report\n"
     if error_text is not None:
         _ = sys.stderr.write(error_text)

@@ -141,7 +141,9 @@ def _fail(message: str) -> Never:
 def _source_cap(public: object, registered: int) -> int:
     """Allow narrower public limits, never a substituted larger one."""
     if _NATIVE_TYPE(public) is not _NATIVE_INT or public < 1:
-        _fail("host-C reference resource cap requires a positive native integer")
+        _fail(
+            "host-C reference resource cap requires a positive native integer"
+        )
     return _NATIVE_MIN(public, registered)
 
 
@@ -181,8 +183,7 @@ def _quote(text: str) -> str:
         source = _SOURCE_JSON_ENCODER(ensure_ascii=True).encode(text)
     except Exception as error:
         diagnostic = (
-            "host-C JSON quote serializer failed: "
-            f"{type(error).__name__}"
+            f"host-C JSON quote serializer failed: {type(error).__name__}"
         )
         raise _SOURCE_REFERENCE_STUDY_ERROR(diagnostic) from error
     _require_source_json_encoder(message)
@@ -190,8 +191,7 @@ def _quote(text: str) -> str:
         observed = json.dumps(text, ensure_ascii=True)
     except Exception as error:
         diagnostic = (
-            "host-C JSON quote serializer failed: "
-            f"{type(error).__name__}"
+            f"host-C JSON quote serializer failed: {type(error).__name__}"
         )
         raise _SOURCE_REFERENCE_STUDY_ERROR(diagnostic) from error
     _require_source_json_encoder(message)
@@ -213,8 +213,7 @@ def _retained_json_text(payload: object) -> str:
         source = encoder.encode(payload)
     except Exception as error:
         diagnostic = (
-            "host-C retained JSON serializer failed: "
-            f"{type(error).__name__}"
+            f"host-C retained JSON serializer failed: {type(error).__name__}"
         )
         raise _SOURCE_REFERENCE_STUDY_ERROR(diagnostic) from error
     _require_source_json_encoder(message)
@@ -222,8 +221,7 @@ def _retained_json_text(payload: object) -> str:
         observed = json.dumps(payload, indent=2, sort_keys=True)
     except Exception as error:
         diagnostic = (
-            "host-C retained JSON serializer failed: "
-            f"{type(error).__name__}"
+            f"host-C retained JSON serializer failed: {type(error).__name__}"
         )
         raise _SOURCE_REFERENCE_STUDY_ERROR(diagnostic) from error
     _require_source_json_encoder(message)
@@ -231,8 +229,7 @@ def _retained_json_text(payload: object) -> str:
         after = encoder.encode(payload)
     except Exception as error:
         diagnostic = (
-            "host-C retained JSON serializer failed: "
-            f"{type(error).__name__}"
+            f"host-C retained JSON serializer failed: {type(error).__name__}"
         )
         raise _SOURCE_REFERENCE_STUDY_ERROR(diagnostic) from error
     _require_source_json_encoder(message)
@@ -282,7 +279,9 @@ def _commit() -> str:
         clean_env: dict[str, str] = {}
         for name, value in os.environ.items():
             if type(name) is not str or type(value) is not str:
-                _fail("host-C reference study Git environment requires native strings")
+                _fail(
+                    "host-C reference study Git environment requires native strings"
+                )
             if not name.startswith("GIT_"):
                 clean_env[name] = value
     except _SOURCE_REFERENCE_STUDY_ERROR:
@@ -497,7 +496,7 @@ def _bundle_profile_fingerprint(document: object) -> str:
         type(value) is not str
         or not value.startswith(prefix)
         or len(value) != len(prefix) + analyze.SHA256_HEX_LENGTH
-        or not set(value[len(prefix):]) <= analyze.SHA256_ALPHABET
+        or not set(value[len(prefix) :]) <= analyze.SHA256_ALPHABET
     ):
         _fail("host-C bundle manifest has invalid profile fingerprint")
     return value
@@ -562,7 +561,9 @@ def _successful(
         type(measured.elapsed_ns) is not int
         or not 0 < measured.elapsed_ns <= _SOURCE_BUDGET_SECONDS * 1_000_000_000
         or type(measured.peak_rss_bytes) is not int
-        or not 0 < measured.peak_rss_bytes <= _SOURCE_BUDGET_MEMORY_MIB * 1_048_576
+        or not 0
+        < measured.peak_rss_bytes
+        <= _SOURCE_BUDGET_MEMORY_MIB * 1_048_576
         or type(measured.executable) is not bytes
         or not 0 < len(measured.executable) <= cap
     ):
@@ -591,7 +592,9 @@ def _failure_diagnostic(error: host_c_oracle.HostOracleError) -> str:
         if len(arguments) == 1 and type(arguments[0]) is str:
             raw = arguments[0]
     ascii_message = "".join(
-        character if _SOURCE_ASCII_LOW <= character <= _SOURCE_ASCII_HIGH else "?"
+        character
+        if _SOURCE_ASCII_LOW <= character <= _SOURCE_ASCII_HIGH
+        else "?"
         for character in raw
     )[:_SOURCE_MAX_FAILURE_DIAGNOSTIC_BYTES]
     return ascii_message or "host-C reference failed without diagnostic"
@@ -956,7 +959,10 @@ def check_retained_failures(
     if any(
         type(message) is not str
         or not 1 <= len(message) <= cap
-        or any(not _SOURCE_ASCII_LOW <= character <= _SOURCE_ASCII_HIGH for character in message)
+        or any(
+            not _SOURCE_ASCII_LOW <= character <= _SOURCE_ASCII_HIGH
+            for character in message
+        )
         for message in failures.values()
     ):
         _fail("host-C failure diagnostics must be bounded printable ASCII")
@@ -1051,15 +1057,22 @@ def _host_identity() -> str:
     except Exception as error:
         message = "host-C reference host identity lookup failed"
         raise _SOURCE_REFERENCE_STUDY_ERROR(message) from error
-    cap = _source_cap(MAX_HOST_COMPONENT_LENGTH, _SOURCE_MAX_HOST_COMPONENT_LENGTH)
+    cap = _source_cap(
+        MAX_HOST_COMPONENT_LENGTH, _SOURCE_MAX_HOST_COMPONENT_LENGTH
+    )
     if any(
         type(component) is not str
         or not 1 <= len(component) <= cap
         or component.strip() != component
-        or any(not _SOURCE_ASCII_LOW <= char <= _SOURCE_ASCII_HIGH for char in component)
+        or any(
+            not _SOURCE_ASCII_LOW <= char <= _SOURCE_ASCII_HIGH
+            for char in component
+        )
         for component in components
     ):
-        _fail("host-C reference host identity requires bounded printable components")
+        _fail(
+            "host-C reference host identity requires bounded printable components"
+        )
     return "-".join(components)
 
 
@@ -1084,13 +1097,18 @@ def _run_study(root: Path, plan: StudyPlan, *, commit: str) -> dict[str, Any]:
     _ = check_retained_failures(document, environment.failures)
     _write_retained_text(
         root / "failures.json",
-        _retained_json_text({"schema_version": 1, "failures": environment.failures}),
+        _retained_json_text({
+            "schema_version": 1,
+            "failures": environment.failures,
+        }),
     )
     _write_retained_text(
         root / "resource-controls.json",
         _retained_json_text(host_c_oracle.resource_controls_record()),
     )
-    _write_retained_text(root / "artifacts.json", _retained_json_text(artifacts))
+    _write_retained_text(
+        root / "artifacts.json", _retained_json_text(artifacts)
+    )
     _write_retained_text(root / "study.json", _retained_json_text(document))
     return document
 
@@ -1101,16 +1119,21 @@ def _validate_plan_shape(plan: StudyPlan) -> None:
     if _NATIVE_TYPE(plan.difficulties) is not _NATIVE_TUPLE or _NATIVE_ANY(
         _NATIVE_TYPE(nodes) is not _NATIVE_INT for nodes in plan.difficulties
     ):
-        _fail("host-C reference difficulty levels require an exact integer tuple")
+        _fail(
+            "host-C reference difficulty levels require an exact integer tuple"
+        )
     if not plan.difficulties or _NATIVE_LEN(plan.difficulties) > _source_cap(
         MAX_DIFFICULTIES, _SOURCE_MAX_DIFFICULTIES
     ):
         _fail("host-C reference requires one to four difficulty levels")
-    if _NATIVE_LEN(_NATIVE_SET(plan.difficulties)) != _NATIVE_LEN(plan.difficulties):
+    if _NATIVE_LEN(_NATIVE_SET(plan.difficulties)) != _NATIVE_LEN(
+        plan.difficulties
+    ):
         _fail("host-C reference difficulty levels must be distinct")
-    if (
-        _NATIVE_TYPE(plan.trials) is not _NATIVE_INT
-        or not 1 <= plan.trials <= _source_cap(MAX_TRIALS, _SOURCE_MAX_TRIALS)
+    if _NATIVE_TYPE(
+        plan.trials
+    ) is not _NATIVE_INT or not 1 <= plan.trials <= _source_cap(
+        MAX_TRIALS, _SOURCE_MAX_TRIALS
     ):
         _fail("host-C reference trial count must be an integer between 1 and 5")
 
@@ -1170,7 +1193,9 @@ def _admit_study_workspace(receipt: object) -> Path:
     except Exception as error:
         message = "host-C reference workspace allocation path unavailable"
         raise _SOURCE_REFERENCE_STUDY_ERROR(message) from error
-    if type(metadata) is not os.stat_result or not stat.S_ISDIR(metadata.st_mode):
+    if type(metadata) is not os.stat_result or not stat.S_ISDIR(
+        metadata.st_mode
+    ):
         _fail("host-C reference workspace must be a physical directory")
     try:
         # A real mkdtemp creates an empty directory. Refuse an occupied
@@ -1180,7 +1205,9 @@ def _admit_study_workspace(receipt: object) -> Path:
         entries = os.scandir(directory)
         try:
             if os.scandir is not _SYSTEM_SCANDIR:
-                _fail("host-C reference workspace returned foreign scan provider")
+                _fail(
+                    "host-C reference workspace returned foreign scan provider"
+                )
             occupied = next(entries, None) is not None
         finally:
             if entries.close() is not None:
@@ -1213,7 +1240,9 @@ def run_study(plan: StudyPlan) -> tuple[Path, dict[str, Any]]:
         message = "host-C reference workspace root is unavailable"
         raise _SOURCE_REFERENCE_STUDY_ERROR(message) from error
     if type(local_metadata) is not os.stat_result:
-        _fail("host-C reference workspace root returned invalid native metadata")
+        _fail(
+            "host-C reference workspace root returned invalid native metadata"
+        )
     if not stat.S_ISDIR(local_metadata.st_mode):
         _fail("host-C reference workspace requires a physical output directory")
     try:

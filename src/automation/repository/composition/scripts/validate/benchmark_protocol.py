@@ -76,23 +76,19 @@ NO_OUTLIER_RULE = "none"
 OUTLIER_POLICIES = frozenset({PREREGISTERED_FILTER, RETAIN_ALL})
 ORDERING_POLICIES = frozenset({"fixed", "seeded-random"})
 CENTER_METHODS = frozenset({"mean", "median"})
-DISPERSION_METHODS = frozenset(
-    {
-        "bootstrap-ci",
-        "iqr",
-        "min-max",
-        "standard-deviation",
-        "trial-distribution",
-    }
-)
-UNCERTAINTY_METHODS = frozenset(
-    {
-        "bootstrap-ci",
-        "observed-range",
-        "standard-error",
-        "trial-distribution",
-    }
-)
+DISPERSION_METHODS = frozenset({
+    "bootstrap-ci",
+    "iqr",
+    "min-max",
+    "standard-deviation",
+    "trial-distribution",
+})
+UNCERTAINTY_METHODS = frozenset({
+    "bootstrap-ci",
+    "observed-range",
+    "standard-error",
+    "trial-distribution",
+})
 REQUIRED_TABLES = (
     "measurement",
     "objectives",
@@ -263,7 +259,9 @@ def _relative_path(value: str, context: str) -> str:
     if not path.parts:
         _fail(f"{context} must name a path below repository root")
     windows_path = PureWindowsPath(value)
-    native_relative = not path.is_absolute() and PARENT_SEGMENT not in path.parts
+    native_relative = (
+        not path.is_absolute() and PARENT_SEGMENT not in path.parts
+    )
     windows_relative = (
         not windows_path.drive
         and not windows_path.root
@@ -327,7 +325,10 @@ def _same_native_toml(actual: object, expected: object) -> bool:
         )
     if kind is float and isnan(cast("float", expected)):
         return isnan(cast("float", actual))
-    return kind in (bool, int, float, str, date, time, datetime) and actual == expected
+    return (
+        kind in (bool, int, float, str, date, time, datetime)
+        and actual == expected
+    )
 
 
 def _parse_document(text: str) -> dict[str, object]:
@@ -362,10 +363,14 @@ def _parse_document(text: str) -> dict[str, object]:
             source = cast("object", _NATIVE_TOML_LOADS(text))
             equivalent = _same_native_toml(document, source)
         except (ValueError, TypeError, RecursionError) as error:
-            message = "benchmark protocol TOML decoder provider differs from source"
+            message = (
+                "benchmark protocol TOML decoder provider differs from source"
+            )
             raise BenchmarkProtocolError(message) from error
         if not equivalent:
-            _fail("benchmark protocol TOML decoder provider differs from source")
+            _fail(
+                "benchmark protocol TOML decoder provider differs from source"
+            )
         # Substituted providers may retain mutable references to their results.
         # Keep only the independently parsed source-owned mapping.
         document = _mapping(source, "benchmark")
@@ -574,7 +579,10 @@ def _native_stat(status: object, context: str) -> os.stat_result:
         status.st_mtime_ns,
         status.st_ctime_ns,
     )
-    if any(type(field) is not int for field in identity_fields) or status.st_size < 0:
+    if (
+        any(type(field) is not int for field in identity_fields)
+        or status.st_size < 0
+    ):
         _fail(f"{context} requires native stat fields")
     return status
 
@@ -683,7 +691,10 @@ def _read_utf8(path: Path, context: str, admitted: os.stat_result) -> str:
     )
     try:
         descriptor = os.open(path, flags)
-        if type(descriptor) is not int or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR:
+        if (
+            type(descriptor) is not int
+            or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR
+        ):
             _fail(f"{context} open requires native descriptor")
         try:
             stream = os.fdopen(descriptor, "rb")
@@ -728,14 +739,20 @@ def _read_utf8(path: Path, context: str, admitted: os.stat_result) -> str:
         raise
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         detail = _host_error_detail(error)
-        raise BenchmarkProtocolError(f"{context} read failed: {detail}") from error
+        raise BenchmarkProtocolError(
+            f"{context} read failed: {detail}"
+        ) from error
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError as error:
         detail = (
-            str(error) if type(error) is UnicodeDecodeError else type(error).__name__
+            str(error)
+            if type(error) is UnicodeDecodeError
+            else type(error).__name__
         )
-        raise BenchmarkProtocolError(f"invalid {context} UTF-8: {detail}") from error
+        raise BenchmarkProtocolError(
+            f"invalid {context} UTF-8: {detail}"
+        ) from error
 
 
 def _regular_file_status(path: Path, context: str) -> os.stat_result | None:
@@ -746,13 +763,19 @@ def _regular_file_status(path: Path, context: str) -> os.stat_result | None:
         return None
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         detail = _host_error_detail(error)
-        raise BenchmarkProtocolError(f"{context} status failed: {detail}") from error
+        raise BenchmarkProtocolError(
+            f"{context} status failed: {detail}"
+        ) from error
     status = _native_stat(status, f"{context} status")
     try:
-        redirected = S_ISLNK(status.st_mode) or _native_junction_status(path, context)
+        redirected = S_ISLNK(status.st_mode) or _native_junction_status(
+            path, context
+        )
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         detail = _host_error_detail(error)
-        raise BenchmarkProtocolError(f"{context} status failed: {detail}") from error
+        raise BenchmarkProtocolError(
+            f"{context} status failed: {detail}"
+        ) from error
     if redirected:
         _fail(f"{context} must not redirect")
     if not S_ISREG(status.st_mode):
@@ -786,7 +809,9 @@ def _linked_run(
     path = ROOT / record.experiment_manifest
     admitted = _regular_file_status(path, "benchmark experiment run")
     if admitted is None:
-        _fail(f"benchmark experiment run not found: {record.experiment_manifest}")
+        _fail(
+            f"benchmark experiment run not found: {record.experiment_manifest}"
+        )
     manifest = experiment_manifest.parse_manifest(
         _read_utf8(path, "benchmark experiment manifest", admitted)
     )
@@ -871,7 +896,9 @@ def main() -> int:
         if not _write_cli_record(sys.stdout, message):
             _fail("benchmark protocol CLI output write or flush failed")
     except (BenchmarkProtocolError, OSError) as error:
-        _ = _write_cli_record(sys.stderr, f"error: {_host_error_detail(error)}\n")
+        _ = _write_cli_record(
+            sys.stderr, f"error: {_host_error_detail(error)}\n"
+        )
         return 1
     return 0
 

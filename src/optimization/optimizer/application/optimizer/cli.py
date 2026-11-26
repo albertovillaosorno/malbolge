@@ -235,7 +235,9 @@ def _parser() -> argparse.ArgumentParser:
 def _parse_arguments(argv: Sequence[str] | None) -> _Arguments:
     if argv is None:
         if type(sys.argv) is not list:
-            message = "search CLI arguments require a native list or tuple of strings"
+            message = (
+                "search CLI arguments require a native list or tuple of strings"
+            )
             raise SearchCliError(message)
         supplied = sys.argv[1:]
     else:
@@ -243,7 +245,9 @@ def _parse_arguments(argv: Sequence[str] | None) -> _Arguments:
     if type(supplied) not in {list, tuple} or any(
         type(argument) is not str for argument in supplied
     ):
-        message = "search CLI arguments require a native list or tuple of strings"
+        message = (
+            "search CLI arguments require a native list or tuple of strings"
+        )
         raise SearchCliError(message)
     arguments = _Arguments()
     _ = _parser().parse_args(list(supplied), namespace=arguments)
@@ -344,7 +348,9 @@ def search_record_json(
         payload["resume_execution_id"] = resumable_evaluated_search_id()
     try:
         # Public json.dumps resolves mutable JSONEncoder at invocation time.
-        source_text = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(payload)
+        source_text = _SOURCE_JSON_ENCODER(indent=2, sort_keys=True).encode(
+            payload
+        )
         observed = json.dumps(payload, indent=2, sort_keys=True)
     except Exception as error:
         message = f"search JSON writer failed: {type(error).__name__}"
@@ -584,7 +590,10 @@ def _read_cli_descriptor(
     try:
         with owned_stream as stream:
             stream_descriptor = stream.fileno()
-            if type(stream_descriptor) is not int or stream_descriptor != descriptor:
+            if (
+                type(stream_descriptor) is not int
+                or stream_descriptor != descriptor
+            ):
                 message = f"{label} stream returned an invalid descriptor"
                 raise SearchCliError(message)
             if _cli_source_identity(os.fstat(descriptor), label) != expected:
@@ -630,9 +639,7 @@ def _read_cli_file(path: Path, label: str) -> bytes:
         message = f"{label} exceeds byte limit"
         raise SearchCliError(message)
     flags = (
-        os.O_RDONLY
-        | getattr(os, "O_NONBLOCK", 0)
-        | getattr(os, "O_BINARY", 0)
+        os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     )
     descriptor = os.open(path, flags)
     if (
@@ -642,16 +649,20 @@ def _read_cli_file(path: Path, label: str) -> bytes:
     ):
         message = f"{label} opened an invalid native descriptor"
         raise SearchCliError(message)
-    return _read_cli_descriptor(
-        path, label, descriptor, expected=expected
-    )
+    return _read_cli_descriptor(path, label, descriptor, expected=expected)
 
 
 def _safe_os_error_detail(error: OSError) -> str:
     """Format native OS errors without invoking foreign exception hooks."""
     if type(error) in {
-        OSError, FileNotFoundError, PermissionError, IsADirectoryError,
-        NotADirectoryError, FileExistsError, BlockingIOError, TimeoutError,
+        OSError,
+        FileNotFoundError,
+        PermissionError,
+        IsADirectoryError,
+        NotADirectoryError,
+        FileExistsError,
+        BlockingIOError,
+        TimeoutError,
         InterruptedError,
     } and all(type(arg) in {str, int, bytes, type(None)} for arg in error.args):
         return str(error)

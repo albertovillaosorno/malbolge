@@ -178,15 +178,22 @@ def _read_config_descriptor(
     try:
         with owned_stream as stream:
             stream_descriptor = stream.fileno()
-            if type(stream_descriptor) is not int or stream_descriptor != descriptor:
-                message = "search configuration stream returned an invalid descriptor"
+            if (
+                type(stream_descriptor) is not int
+                or stream_descriptor != descriptor
+            ):
+                message = (
+                    "search configuration stream returned an invalid descriptor"
+                )
                 raise SearchConfigurationError(message)
             if _config_source_identity(os.fstat(descriptor)) != expected:
                 message = "search configuration changed before read"
                 raise SearchConfigurationError(message)
             payload = stream.read(MAX_SEARCH_CONFIGURATION_BYTES + 1)
             if type(payload) is not bytes:
-                message = "search configuration stream returned non-native bytes"
+                message = (
+                    "search configuration stream returned non-native bytes"
+                )
                 raise SearchConfigurationError(message)
             if len(payload) != expected[2]:
                 message = (
@@ -204,10 +211,14 @@ def _read_config_descriptor(
     except SearchConfigurationError:
         raise
     except OSError as error:
-        message = f"cannot read search configuration: {_safe_os_error_detail(error)}"
+        message = (
+            f"cannot read search configuration: {_safe_os_error_detail(error)}"
+        )
         raise SearchConfigurationError(message) from error
     except Exception as error:  # noqa: BLE001 - stream failure must be typed
-        message = f"search configuration stream I/O failed: {type(error).__name__}"
+        message = (
+            f"search configuration stream I/O failed: {type(error).__name__}"
+        )
         raise SearchConfigurationError(message) from error
 
 
@@ -227,9 +238,7 @@ def _read_config_file(path: Path) -> bytes:
         message = "search configuration exceeds byte limit"
         raise SearchConfigurationError(message)
     flags = (
-        os.O_RDONLY
-        | getattr(os, "O_NONBLOCK", 0)
-        | getattr(os, "O_BINARY", 0)
+        os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     )
     descriptor = os.open(path, flags)
     if (
@@ -245,8 +254,14 @@ def _read_config_file(path: Path) -> bytes:
 def _safe_os_error_detail(error: OSError) -> str:
     """Format native OS errors without invoking foreign exception hooks."""
     if type(error) in {
-        OSError, FileNotFoundError, PermissionError, IsADirectoryError,
-        NotADirectoryError, FileExistsError, BlockingIOError, TimeoutError,
+        OSError,
+        FileNotFoundError,
+        PermissionError,
+        IsADirectoryError,
+        NotADirectoryError,
+        FileExistsError,
+        BlockingIOError,
+        TimeoutError,
         InterruptedError,
     } and all(type(arg) in {str, int, bytes, type(None)} for arg in error.args):
         return str(error)
@@ -266,7 +281,9 @@ def _read_config_bytes(path: Path) -> bytes:
     try:
         return _read_config_file(path)
     except OSError as error:
-        message = f"cannot read search configuration: {_safe_os_error_detail(error)}"
+        message = (
+            f"cannot read search configuration: {_safe_os_error_detail(error)}"
+        )
         raise SearchConfigurationError(message) from error
 
 
@@ -329,7 +346,9 @@ def parse_search_configuration(
         # authority for the selected algorithm or backend in source text.
         source_document = cast("object", _SOURCE_TOML_LOADS(text))
     except RecursionError as error:
-        message = "invalid search configuration TOML: parser recursion limit exceeded"
+        message = (
+            "invalid search configuration TOML: parser recursion limit exceeded"
+        )
         raise SearchConfigurationError(message) from error
     except tomllib.TOMLDecodeError as error:
         message = f"invalid search configuration TOML: {error}"

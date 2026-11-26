@@ -107,9 +107,7 @@ class AbiDiagnostic:
             A stable source-located diagnostic string.
 
         """
-        return (
-            f"{self.path}:{self.line}:{self.column}: error: {self.code} {self.message}"
-        )
+        return f"{self.path}:{self.line}:{self.column}: error: {self.code} {self.message}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,7 +308,9 @@ def _require_ast_inputs(source: Path, clang: Path) -> None:
     try:
         clang_is_file = clang.is_file()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        message = f"Clang status failed for {clang}: {_safe_error_detail(error)}"
+        message = (
+            f"Clang status failed for {clang}: {_safe_error_detail(error)}"
+        )
         raise SourceAnalysisError(message) from error
     if type(clang_is_file) is not bool:
         _fail("Clang file check requires native status receipt")
@@ -322,7 +322,9 @@ def _require_ast_inputs(source: Path, clang: Path) -> None:
     try:
         source_is_file = source.is_file()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        message = f"source status failed for {source}: {_safe_error_detail(error)}"
+        message = (
+            f"source status failed for {source}: {_safe_error_detail(error)}"
+        )
         raise SourceAnalysisError(message) from error
     if type(source_is_file) is not bool:
         _fail("guest source file check requires native status receipt")
@@ -424,7 +426,9 @@ def _parse_ast_output(text: str, source: Path) -> JsonObject:
     except SourceAnalysisError:
         raise
     except json.JSONDecodeError as error:
-        raise SourceAnalysisError(f"invalid Clang AST JSON for {source}") from error
+        raise SourceAnalysisError(
+            f"invalid Clang AST JSON for {source}"
+        ) from error
     except (TypeError, ValueError, RuntimeError, RecursionError) as error:
         raise SourceAnalysisError(
             f"Clang AST JSON decoder provider differs from source: {source}"
@@ -467,9 +471,7 @@ def _run_ast(source: Path, clang: Path, target: str) -> JsonObject:
             shell=False,
         )
     except (OSError, ValueError, TypeError, RuntimeError) as error:
-        message = (
-            f"failed to execute Clang AST parse {clang}: {_safe_error_detail(error)}"
-        )
+        message = f"failed to execute Clang AST parse {clang}: {_safe_error_detail(error)}"
         raise SourceAnalysisError(message) from error
     stdout, stderr = _checked_clang_output(completed, "AST", command)
     if completed.returncode != 0:
@@ -500,7 +502,9 @@ def _location_candidates(node: JsonObject) -> tuple[JsonObject, ...]:
     if direct is not None:
         result.append(direct)
     raw_range = _location_mapping(node.get("range"))
-    begin = None if raw_range is None else _location_mapping(raw_range.get("begin"))
+    begin = (
+        None if raw_range is None else _location_mapping(raw_range.get("begin"))
+    )
     if begin is not None:
         result.append(begin)
     return tuple(result)
@@ -548,7 +552,9 @@ def _candidate_line_column(
     if _invalid_source_offset(context, path, offset):
         return None, None, offset
     if line is None and offset is not None and path == context.source:
-        line, derived_column = _line_column_from_offset(context.source_bytes, offset)
+        line, derived_column = _line_column_from_offset(
+            context.source_bytes, offset
+        )
     if column is None:
         column = derived_column
     if inherited is not None:
@@ -894,7 +900,9 @@ def _source_snapshot(source: Path) -> _SourceSnapshot:
     try:
         admitted = source.lstat()
         flags = (
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
         )
         descriptor = os.open(source, flags)
         if type(descriptor) is not int or descriptor < 0:

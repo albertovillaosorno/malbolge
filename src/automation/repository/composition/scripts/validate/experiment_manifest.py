@@ -63,24 +63,20 @@ MAX_NATIVE_DESCRIPTOR = (1 << 31) - 1
 PARENT_SEGMENT = ".."
 PLAN_RECORD_KIND = "plan"
 RUN_RECORD_KIND = "run"
-METHOD_CLASSES = frozenset(
-    {
-        "benchmarking",
-        "engineering",
-        "exploratory",
-        "mathematical",
-        "optimization",
-        "replication",
-    }
-)
+METHOD_CLASSES = frozenset({
+    "benchmarking",
+    "engineering",
+    "exploratory",
+    "mathematical",
+    "optimization",
+    "replication",
+})
 RECORD_KINDS = frozenset({PLAN_RECORD_KIND, RUN_RECORD_KIND})
-NONCANONICAL_TARGET_SCOPES = frozenset(
-    {
-        "malbolge-1998-classic-word-domain",
-        "multi-profile",
-        "profile-independent",
-    }
-)
+NONCANONICAL_TARGET_SCOPES = frozenset({
+    "malbolge-1998-classic-word-domain",
+    "multi-profile",
+    "profile-independent",
+})
 NONCANONICAL_FINGERPRINT_ERROR = (
     "manifest.challenge.target_profile_fingerprint must be absent for "
     "noncanonical target scope"
@@ -89,15 +85,13 @@ CANONICAL_FINGERPRINT_REQUIRED_ERROR = (
     "manifest.challenge.target_profile_fingerprint is required for canonical "
     "target profile"
 )
-RUN_OUTCOMES = frozenset(
-    {
-        "candidate-invalid",
-        "no-solution",
-        "resource-exhausted",
-        "success",
-        "tool-failure",
-    }
-)
+RUN_OUTCOMES = frozenset({
+    "candidate-invalid",
+    "no-solution",
+    "resource-exhausted",
+    "success",
+    "tool-failure",
+})
 HEX_40 = re.compile(r"[0-9a-f]{40}\Z")
 HEX_64 = re.compile(r"[0-9a-f]{64}\Z")
 CORE_TABLES = (
@@ -235,7 +229,9 @@ def _relative_path(value: str, context: str) -> str:
     if not path.parts:
         _fail(f"{context} must name a path below repository root")
     windows_path = PureWindowsPath(value)
-    native_relative = not path.is_absolute() and PARENT_SEGMENT not in path.parts
+    native_relative = (
+        not path.is_absolute() and PARENT_SEGMENT not in path.parts
+    )
     windows_relative = (
         not windows_path.drive
         and not windows_path.root
@@ -389,14 +385,12 @@ def _profile_fingerprint_mismatch(
     declared: str,
     observed: str,
 ) -> str:
-    return " ".join(
-        (
-            "MALBOLGE-PROFILE-ID-001",
-            f"profile={profile_id}",
-            f"expected={declared}",
-            f"observed={observed}",
-        )
-    )
+    return " ".join((
+        "MALBOLGE-PROFILE-ID-001",
+        f"profile={profile_id}",
+        f"expected={declared}",
+        f"observed={observed}",
+    ))
 
 
 def _provenance_fields(document: dict[str, object]) -> _ProvenanceFields:
@@ -524,25 +518,19 @@ def _validate_repository_identity(
             f"experiment manifest must belong to a registered research algorithm: {path}"
         )
     if manifest.identifier != algorithm_id:
-        message = " ".join(
-            (
-                "experiment ID does not match canonical directory:",
-                f"{manifest.identifier} != {algorithm_id}",
-            )
-        )
+        message = " ".join((
+            "experiment ID does not match canonical directory:",
+            f"{manifest.identifier} != {algorithm_id}",
+        ))
         _fail(message)
     expected_implementation = f"algorithms/{algorithm_id}"
     expected_configuration = path.relative_to(ROOT).as_posix()
     expected_output = f"{expected_implementation}/out"
     if manifest.implementation != expected_implementation:
-        message = (
-            f"manifest provenance implementation mismatch: {manifest.implementation}"
-        )
+        message = f"manifest provenance implementation mismatch: {manifest.implementation}"
         _fail(message)
     if manifest.configuration != expected_configuration:
-        message = (
-            f"manifest provenance configuration mismatch: {manifest.configuration}"
-        )
+        message = f"manifest provenance configuration mismatch: {manifest.configuration}"
         _fail(message)
     if manifest.output != expected_output:
         _fail(f"manifest provenance output mismatch: {manifest.output}")
@@ -617,7 +605,10 @@ def _read_manifest_bytes(path: Path) -> bytes:
         | getattr(os, "O_BINARY", 0)
     )
     descriptor = os.open(path, flags)
-    if type(descriptor) is not int or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR:
+    if (
+        type(descriptor) is not int
+        or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR
+    ):
         _fail("experiment manifest open requires native descriptor")
     try:
         stream = os.fdopen(descriptor, "rb")
@@ -653,7 +644,9 @@ def _read_manifest_bytes(path: Path) -> bytes:
     with stream:
         opened = stream.fileno()
         if type(opened) is not int or opened != descriptor:
-            _fail("experiment manifest stream descriptor does not match opened file")
+            _fail(
+                "experiment manifest stream descriptor does not match opened file"
+            )
         if _manifest_identity(os.fstat(opened)) != expected:
             _fail("experiment manifest changed before read")
         raw = stream.read(MAX_MANIFEST_BYTES + 1)
@@ -693,7 +686,9 @@ def _read_utf8(path: Path) -> str:
         return raw.decode("utf-8")
     except UnicodeDecodeError as error:
         detail = (
-            str(error) if type(error) is UnicodeDecodeError else type(error).__name__
+            str(error)
+            if type(error) is UnicodeDecodeError
+            else type(error).__name__
         )
         raise ExperimentManifestError(
             f"invalid experiment manifest UTF-8: {detail}"
@@ -778,7 +773,9 @@ def main() -> int:
         if not _write_cli_record(sys.stdout, message):
             _fail("experiment CLI output write or flush failed")
     except (ExperimentManifestError, OSError) as error:
-        _ = _write_cli_record(sys.stderr, f"error: {_safe_error_detail(error)}\n")
+        _ = _write_cli_record(
+            sys.stderr, f"error: {_safe_error_detail(error)}\n"
+        )
         return 1
     return 0
 

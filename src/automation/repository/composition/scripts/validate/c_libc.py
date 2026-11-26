@@ -113,48 +113,40 @@ FORBIDDEN_ROUTINES = (
     "time",
     "tmpfile",
 )
-TOP_LEVEL_KEYS = frozenset(
-    {
-        "abi_id",
-        "available_routines",
-        "compiler_headers",
-        "contracted_unavailable",
-        "failure",
-        "forbidden_routines",
-        "guest_headers",
-        "libc_id",
-        "schema_version",
-        "target_profile",
-        "unavailable_headers",
-    }
-)
-AVAILABLE_KEYS = frozenset(
-    {
-        "header",
-        "implementation",
-        "name",
-        "semantics",
-        "signature",
-    }
-)
-UNAVAILABLE_KEYS = frozenset(
-    {
-        "header",
-        "name",
-        "owner",
-        "semantics",
-        "signature",
-    }
-)
+TOP_LEVEL_KEYS = frozenset({
+    "abi_id",
+    "available_routines",
+    "compiler_headers",
+    "contracted_unavailable",
+    "failure",
+    "forbidden_routines",
+    "guest_headers",
+    "libc_id",
+    "schema_version",
+    "target_profile",
+    "unavailable_headers",
+})
+AVAILABLE_KEYS = frozenset({
+    "header",
+    "implementation",
+    "name",
+    "semantics",
+    "signature",
+})
+UNAVAILABLE_KEYS = frozenset({
+    "header",
+    "name",
+    "owner",
+    "semantics",
+    "signature",
+})
 FORBIDDEN_KEYS = frozenset({"name", "reason"})
-FAILURE_KEYS = frozenset(
-    {
-        "forbidden_routine",
-        "host_library_fallback",
-        "unavailable_routine",
-        "unknown_guest_header",
-    }
-)
+FAILURE_KEYS = frozenset({
+    "forbidden_routine",
+    "host_library_fallback",
+    "unavailable_routine",
+    "unknown_guest_header",
+})
 
 
 type JsonScalar = bool | int | float | str | None
@@ -235,7 +227,9 @@ def _routine_name(
     if not isinstance(name, str) or not name:
         _fail(f"{context}.name must be a nonempty string")
     invalid = [
-        key for key, field in item.items() if not isinstance(field, str) or not field
+        key
+        for key, field in item.items()
+        if not isinstance(field, str) or not field
     ]
     if invalid:
         _fail(f"{context}.{invalid[0]} must be a nonempty string")
@@ -274,8 +268,9 @@ def _same_native_json(actual: object, source: object) -> bool:
         # Check all key types before looking any key up: a str subclass with
         # colliding hash/equality can otherwise run foreign comparison code.
         if any(type(key) is not str for key in received):
-            _fail("C libc JSON decoder provider returned a non-native string "
-                  "key")
+            _fail(
+                "C libc JSON decoder provider returned a non-native string key"
+            )
         return len(received) == len(original) and all(
             key in received and _same_native_json(received[key], value)
             for key, value in original.items()
@@ -309,7 +304,9 @@ def loads_document(text: str) -> JsonObject:
         if len(text.encode("utf-8")) > MAX_DOCUMENT_BYTES:
             _fail("C libc JSON exceeds byte limit")
     except UnicodeEncodeError as error:
-        raise CLibcValidationError("C libc JSON requires strict UTF-8") from error
+        raise CLibcValidationError(
+            "C libc JSON requires strict UTF-8"
+        ) from error
     # Capture the provider before invocation: a substituted decoder may
     # restore the public JSON loader while returning a fabricated native tree.
     decoder = json.loads
@@ -329,9 +326,9 @@ def loads_document(text: str) -> JsonObject:
     try:
         source = cast(
             "object",
-            _NATIVE_JSON_DECODER(object_pairs_hook=_reject_duplicate_pairs).decode(
-                text
-            ),
+            _NATIVE_JSON_DECODER(
+                object_pairs_hook=_reject_duplicate_pairs
+            ).decode(text),
         )
         if not _same_native_json(document, source):
             _fail("C libc JSON decoder provider differs from source")
@@ -359,7 +356,10 @@ def _verify_regular_snapshot(
     expected: os.stat_result,
     observed: os.stat_result,
 ) -> None:
-    if type(expected) is not os.stat_result or type(observed) is not os.stat_result:
+    if (
+        type(expected) is not os.stat_result
+        or type(observed) is not os.stat_result
+    ):
         _fail("C libc document requires native stat receipt")
     if (
         not S_ISREG(observed.st_mode)
@@ -421,7 +421,7 @@ def _read_regular_bytes(path: Path) -> bytes:
         # The raw descriptor belongs to this reader until fdopen succeeds.
         try:
             os.close(descriptor)
-        except (OSError, ValueError, RuntimeError, TypeError, AttributeError):
+        except OSError, ValueError, RuntimeError, TypeError, AttributeError:
             pass
         raise
     with stream:
@@ -459,10 +459,18 @@ def load_document(path: Path = DEFAULT_LIBC) -> JsonObject:
         raise
     except UnicodeDecodeError as error:
         detail = (
-            str(error) if type(error) is UnicodeDecodeError else type(error).__name__
+            str(error)
+            if type(error) is UnicodeDecodeError
+            else type(error).__name__
         )
         raise CLibcValidationError(f"invalid C libc UTF-8: {detail}") from error
-    except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ) as error:
         message = f"failed to read C libc document {path}"
         raise CLibcValidationError(message) from error
     return loads_document(text)

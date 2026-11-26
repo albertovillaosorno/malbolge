@@ -94,9 +94,7 @@ class LibcDiagnostic:
             Source-located error text.
 
         """
-        return (
-            f"{self.path}:{self.line}:{self.column}: error: {self.code} {self.message}"
-        )
+        return f"{self.path}:{self.line}:{self.column}: error: {self.code} {self.message}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,7 +235,13 @@ def _clang_identity(clang: Path) -> str:
             errors="replace",
             shell=False,
         )
-    except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ) as error:
         message = f"failed to execute Clang version query {clang}"
         raise LibcSourceError(message) from error
     stdout, stderr = _checked_clang_output(completed, "version", command)
@@ -266,7 +270,13 @@ def _ast_command(source: Path, config: _AstConfig) -> list[str]:
 def _require_clang(clang: Path) -> None:
     try:
         available = clang.is_file()
-    except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ) as error:
         message = f"Clang status failed for {clang}"
         raise LibcSourceError(message) from error
     if type(available) is not bool:
@@ -405,7 +415,9 @@ def _parse_ast(text: str, source: Path) -> JsonObject:
         or not children
         or any(type(child) is not dict for child in children)
     ):
-        _fail(f"Clang AST root must describe a nonempty translation unit: {source}")
+        _fail(
+            f"Clang AST root must describe a nonempty translation unit: {source}"
+        )
     return root
 
 
@@ -423,7 +435,13 @@ def _run_ast(source: Path, config: _AstConfig) -> JsonObject:
             errors="replace",
             shell=False,
         )
-    except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ) as error:
         message = f"failed to execute Clang AST parse {config.clang}"
         raise LibcSourceError(message) from error
     stdout, stderr = _checked_clang_output(completed, "AST", command)
@@ -598,9 +616,7 @@ def _routine_rejection(
         )
         result = (DIAGNOSTIC_UNAVAILABLE, message)
     elif name in libc.forbidden_routines:
-        message = (
-            f"{name} requires host-dependent semantics forbidden by {libc.libc_id}"
-        )
+        message = f"{name} requires host-dependent semantics forbidden by {libc.libc_id}"
         result = (DIAGNOSTIC_FORBIDDEN, message)
     return result
 
@@ -612,13 +628,19 @@ def _diagnostic_for_reference(
     result: LibcDiagnostic | None = None
     identity = _reference_identity(node)
     name = None if identity is None else identity[0]
-    is_local = identity is not None and identity[1] in context.local_function_ids
+    is_local = (
+        identity is not None and identity[1] in context.local_function_ids
+    )
     rejection = (
-        None if name is None or is_local else _routine_rejection(name, context.libc)
+        None
+        if name is None or is_local
+        else _routine_rejection(name, context.libc)
     )
     offset = None
     if rejection is not None and name is not None:
-        offset = _macro_expansion_offset(node, context.source, context.source_bytes)
+        offset = _macro_expansion_offset(
+            node, context.source, context.source_bytes
+        )
         if offset is None:
             offset = _source_offset(node, name, context.source_bytes)
     if rejection is not None and offset is not None:
@@ -749,7 +771,9 @@ def _source_snapshot(source: Path) -> _SourceSnapshot:
         admitted = source.lstat()
         _ = _source_identity(admitted)
         flags = (
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
         )
         descriptor = _source_descriptor(os.open(source, flags))
         try:
@@ -758,7 +782,7 @@ def _source_snapshot(source: Path) -> _SourceSnapshot:
             # The descriptor stays owned by this reader until fdopen succeeds.
             try:
                 os.close(descriptor)
-            except (OSError, ValueError, RuntimeError, TypeError, AttributeError):
+            except OSError, ValueError, RuntimeError, TypeError, AttributeError:
                 pass
             raise
         # A forged fdopen wrapper could report our descriptor while supplying
@@ -787,7 +811,13 @@ def _source_snapshot(source: Path) -> _SourceSnapshot:
             return _snapshot_open_source(stream, source, admitted)
     except LibcSourceError:
         raise
-    except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ) as error:
         message = f"failed to read guest C source {source}"
         raise LibcSourceError(message) from error
 
@@ -807,7 +837,13 @@ def analyze_source(
     """
     try:
         resolved = source.resolve()
-    except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ) as error:
         raise LibcSourceError("failed to resolve guest C source") from error
     active_abi = abi or c_abi.canonical_projection()
     active_libc = libc or c_libc.canonical_projection()
@@ -819,7 +855,13 @@ def analyze_source(
         _fail(f"invalid guest-C UTF-8 in {resolved}: {error}")
     try:
         resolved_clang = clang.resolve()
-    except (OSError, ValueError, RuntimeError, TypeError, AttributeError) as error:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TypeError,
+        AttributeError,
+    ) as error:
         raise LibcSourceError("failed to resolve guest C Clang") from error
     config = _AstConfig(
         clang=resolved_clang,
@@ -892,7 +934,11 @@ def main() -> int:
         detail = (
             str(error)
             if type(error)
-            in (c_abi.CAbiValidationError, c_libc.CLibcValidationError, LibcSourceError)
+            in (
+                c_abi.CAbiValidationError,
+                c_libc.CLibcValidationError,
+                LibcSourceError,
+            )
             else type(error).__name__
         )
         _ = _write_record(sys.stderr, f"error: {detail}\n")

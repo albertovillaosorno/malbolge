@@ -103,7 +103,9 @@ def _native_status(receipt: object, context: str) -> os.stat_result:
     return receipt
 
 
-def _redirected_status(path: Path, status: os.stat_result, context: str) -> bool:
+def _redirected_status(
+    path: Path, status: os.stat_result, context: str
+) -> bool:
     """Reject foreign junction truthiness even for a native path status."""
     if S_ISLNK(status.st_mode):
         return True
@@ -132,11 +134,15 @@ def _physical_status(path: Path, context: str) -> os.stat_result:
             raise
         except (OSError, ValueError, TypeError, RuntimeError) as error:
             detail = _host_error_detail(error)
-            raise ResearchMirrorError(f"{context} status failed: {detail}") from error
+            raise ResearchMirrorError(
+                f"{context} status failed: {detail}"
+            ) from error
         if redirected:
             _fail(f"{context} must not redirect: {relative.as_posix()}")
         if index != len(relative.parts) - 1 and not S_ISDIR(status.st_mode):
-            _fail(f"{context} ancestor must be a directory: {relative.as_posix()}")
+            _fail(
+                f"{context} ancestor must be a directory: {relative.as_posix()}"
+            )
     if status is None:
         _fail(f"{context} cannot be the repository root")
     return status
@@ -150,13 +156,19 @@ def _directory_ids(root: Path) -> frozenset[str]:
         children = tuple(root.iterdir())
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         detail = _host_error_detail(error)
-        raise ResearchMirrorError(f"research mirror scan failed: {detail}") from error
+        raise ResearchMirrorError(
+            f"research mirror scan failed: {detail}"
+        ) from error
     for path in children:
         if type(path) is not type(root) or path.parent != root:
-            _fail("research mirror scan requires native immediate directory entry")
+            _fail(
+                "research mirror scan requires native immediate directory entry"
+            )
         identifier = path.name
         if identifier in seen_names:
-            _fail(f"research mirror scan duplicate directory entry: {identifier}")
+            _fail(
+                f"research mirror scan duplicate directory entry: {identifier}"
+            )
         seen_names.add(identifier)
         if identifier.startswith("."):
             continue
@@ -203,7 +215,9 @@ def validate_id_sets(
 
     """
     document_ids = _native_research_id_set(document_ids, "document mirror")
-    executable_ids = _native_research_id_set(executable_ids, "executable mirror")
+    executable_ids = _native_research_id_set(
+        executable_ids, "executable mirror"
+    )
     document_only = sorted(document_ids - executable_ids)
     executable_only = sorted(executable_ids - document_ids)
     if document_only or executable_only:
@@ -218,9 +232,13 @@ def validate_id_sets(
     for identifier in sorted(document_ids):
         if not research_id_is_portable(identifier):
             _fail(f"research ID not portable across hosts: {identifier}")
-        previous = casefolded.setdefault(research_id_alias_key(identifier), identifier)
+        previous = casefolded.setdefault(
+            research_id_alias_key(identifier), identifier
+        )
         if previous != identifier:
-            message = f"case-insensitive research mirror ID collision: {previous}"
+            message = (
+                f"case-insensitive research mirror ID collision: {previous}"
+            )
             _fail(f"{message} and {identifier}")
     return tuple(sorted(document_ids))
 
@@ -246,17 +264,27 @@ def _entries() -> tuple[MirrorEntry, ...]:
             if type(pair) is not tuple or len(pair) != 2:
                 _fail("research mirror discovery requires native ID/path pair")
             research_id, directory = pair
-            if type(research_id) is not str or type(directory) is not type(ROOT):
-                _fail("research mirror discovery requires native ID/path members")
+            if type(research_id) is not str or type(directory) is not type(
+                ROOT
+            ):
+                _fail(
+                    "research mirror discovery requires native ID/path members"
+                )
             expected = (
                 ROOT / "src/research/algorithms/composition/state-graph"
                 if research_id == STATE_GRAPH_ID
-                else ROOT / "src/research/algorithms/domain/algorithms" / research_id
+                else ROOT
+                / "src/research/algorithms/domain/algorithms"
+                / research_id
             )
             if directory != expected:
-                _fail(f"research mirror discovery has noncanonical path: {research_id}")
+                _fail(
+                    f"research mirror discovery has noncanonical path: {research_id}"
+                )
             if research_id in executable_by_id:
-                _fail(f"research mirror discovery has duplicate ID: {research_id}")
+                _fail(
+                    f"research mirror discovery has duplicate ID: {research_id}"
+                )
             executable_by_id[research_id] = directory
     except ResearchMirrorError:
         raise
@@ -322,7 +350,9 @@ def _out_is_ignored(entry: MirrorEntry) -> bool:
         subprocess.TimeoutExpired,
     ) as error:
         detail = _host_error_detail(error)
-        raise ResearchMirrorError(f"Git ignore probe failed: {detail}") from error
+        raise ResearchMirrorError(
+            f"Git ignore probe failed: {detail}"
+        ) from error
     if type(completed) is not subprocess.CompletedProcess:
         _fail("malformed Git ignore process receipt")
     native = cast("subprocess.CompletedProcess[object]", completed)
@@ -373,11 +403,13 @@ def _validate_entry(
     )
     ignored = output_policy(entry)
     if type(ignored) is not bool:
-        _fail(f"{entry.research_id} output policy requires native boolean verdict")
+        _fail(
+            f"{entry.research_id} output policy requires native boolean verdict"
+        )
     if not ignored:
         message = (
             "research output is not Git ignored: "
-            f"{(entry.executable / 'out').relative_to(ROOT).as_posix()}/"
+            f"{(entry.executable / "out").relative_to(ROOT).as_posix()}/"
         )
         _fail(message)
 

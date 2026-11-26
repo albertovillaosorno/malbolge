@@ -133,7 +133,10 @@ def _admit_descriptor(receipt: object, *, source: str) -> int:
 
 
 def _admit_limit(limit: int) -> None:
-    if _SOURCE_TYPE(limit) is not int or not 0 < limit <= _SOURCE_MAX_STUDY_BYTES:
+    if (
+        _SOURCE_TYPE(limit) is not int
+        or not 0 < limit <= _SOURCE_MAX_STUDY_BYTES
+    ):
         _fail("arena study byte limit must be a positive integer up to 16 MiB")
 
 
@@ -192,7 +195,9 @@ def _open_study(path: Path) -> BinaryIO:
         ):
             _fail("arena input stream is not a native buffered file")
         if _admit_descriptor(stream.fileno(), source="stream") != descriptor:
-            _fail("arena input stream descriptor differs from opened descriptor")
+            _fail(
+                "arena input stream descriptor differs from opened descriptor"
+            )
         return stream
     except Exception as error:
         # fdopen has not taken ownership when path or stream admission fails.
@@ -202,7 +207,9 @@ def _open_study(path: Path) -> BinaryIO:
         except Exception:
             # Preserve the primary admission failure without invoking a
             # foreign close exception's diagnostic formatter.
-            BaseException.add_note(error, "arena input descriptor cleanup also failed")
+            BaseException.add_note(
+                error, "arena input descriptor cleanup also failed"
+            )
         if _source_error(error):
             raise error  # ruff: ignore[TRY201]
         raise _SOURCE_STUDY_FILE_ERROR(
@@ -228,7 +235,10 @@ def _read_complete(stream: BinaryIO, *, size: int) -> bytes:
         except Exception as error:
             message = "arena input stream read failed"
             raise _SOURCE_STUDY_FILE_ERROR(message) from error
-        if _SOURCE_TYPE(chunk) is not _SOURCE_BYTES or _SOURCE_LEN(chunk) > requested:
+        if (
+            _SOURCE_TYPE(chunk) is not _SOURCE_BYTES
+            or _SOURCE_LEN(chunk) > requested
+        ):
             _fail("arena input stream read returned invalid bytes")
         if not chunk:
             _fail("arena input read ended before declared file size")
@@ -289,7 +299,9 @@ def _read_descriptor(
                 if opened.st_size > limit:
                     _fail("arena input exceeds 16 MiB limit")
                 data = _read_complete(stream, size=opened.st_size)
-                completed_fd = _admit_descriptor(stream.fileno(), source="stream")
+                completed_fd = _admit_descriptor(
+                    stream.fileno(), source="stream"
+                )
                 if completed_fd != opened_fd:
                     _fail("arena input stream descriptor changed during read")
                 completed = _native_stat(os.fstat(completed_fd))
@@ -305,13 +317,17 @@ def _read_descriptor(
                     message = "arena input stream close failed"
                     raise _SOURCE_STUDY_FILE_ERROR(message) from error
                 if close_receipt is not None:
-                    _fail("arena input stream close completion was not native None")
+                    _fail(
+                        "arena input stream close completion was not native None"
+                    )
             except Exception as error:
                 primary = error
                 raise
     except Exception as error:
         if primary is not None and error is not primary:
-            BaseException.add_note(primary, "arena input stream cleanup also failed")
+            BaseException.add_note(
+                primary, "arena input stream cleanup also failed"
+            )
             error = primary
         if _source_error(error):
             # It can be the rejected read, not the active close error.
@@ -338,7 +354,9 @@ def _admit_completion(
     limit: int,
 ) -> None:
     after = _native_stat(path.lstat())
-    if not _SOURCE_ISREG(after.st_mode) or _identity(after) != _identity(opened):
+    if not _SOURCE_ISREG(after.st_mode) or _identity(after) != _identity(
+        opened
+    ):
         _fail("arena input path changed during read")
     if _SOURCE_LEN(data) > limit:
         _fail("arena input exceeds 16 MiB limit")
