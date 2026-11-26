@@ -258,7 +258,7 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
         # Both installed shims must preserve implicit void return and byte output.
         self._assert_installed_guest_output(
             b"#include <stdio.h>\n"
-            + b"void emit(void) { putchar((65)); putchar(65u); }\n",
+            b"void emit(void) { putchar((65)); putchar(65u); }\n",
             b"AA",
             b"malbolge-steps-v1:27\n",
         )
@@ -275,7 +275,7 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
     def test_installed_compiler_emits_ascii_from_wide_c_int(self) -> None:
         self._assert_installed_guest_output(
             b"#include <stdio.h>\n"
-            + b"void emit(void) { putchar(321); putchar(321); return; }\n",
+            b"void emit(void) { putchar(321); putchar(321); return; }\n",
             b"AA",
             b"malbolge-steps-v1:27\n",
         )
@@ -287,7 +287,7 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
         # when Clang represents direct inert statements between the calls.
         self._assert_installed_guest_output(
             b"#include <stdio.h>\n"
-            + b"void emit(void) { putchar(65); ; putchar(65); 0; return; }\n",
+            b"void emit(void) { putchar(65); ; putchar(65); 0; return; }\n",
             b"AA",
             b"malbolge-steps-v1:27\n",
         )
@@ -333,7 +333,7 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
         # effectful call; the compiler must not flatten away its output.
         self._assert_installed_guest_output(
             b"#include <stdio.h>\n"
-            + b"void emit(void) { putchar('A'); { putchar('A'); } }\n",
+            b"void emit(void) { putchar('A'); { putchar('A'); } }\n",
             b"AA",
             b"malbolge-steps-v1:27\n",
         )

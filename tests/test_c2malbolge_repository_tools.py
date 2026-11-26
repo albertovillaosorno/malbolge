@@ -238,7 +238,7 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             # An omitted return is an implicit void return, not a lost effect.
             _ = source.write_bytes(
                 b"#include <stdio.h>\n"
-                + b"void emit(void) { putchar((65)); putchar(65u); }\n"
+                b"void emit(void) { putchar((65)); putchar(65u); }\n"
             )
             compiled = subprocess.run(
                 self._command(source, target, "--capsule"),
@@ -292,7 +292,7 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             # not be misread as independent guest output or discarded calls.
             _ = source.write_bytes(
                 b"#include <stdio.h>\n"
-                + b"void emit(void) { putchar(65); ; putchar(65); 0; return; }\n"
+                b"void emit(void) { putchar(65); ; putchar(65); 0; return; }\n"
             )
             compiled = subprocess.run(
                 self._command(source, target, "--capsule"),
@@ -323,7 +323,7 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             # adjacent }{ and }return; tokens must preserve source order.
             _ = source.write_bytes(
                 b"#include <stdio.h>\n"
-                + b"void emit(void) { { putchar(65); }{ ; putchar(65); }return; }\n"
+                b"void emit(void) { { putchar(65); }{ ; putchar(65); }return; }\n"
             )
             compiled = subprocess.run(
                 self._command(source, target, "--capsule"),
@@ -355,7 +355,7 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             # Flattening this block would incorrectly emit an unreachable A.
             _ = source.write_bytes(
                 b"#include <stdio.h>\n"
-                + b"void emit(void) { putchar(65); { return; } putchar(65); }\n"
+                b"void emit(void) { putchar(65); { return; } putchar(65); }\n"
             )
             compiled = subprocess.run(
                 self._command(source, target, "--capsule"),
@@ -376,7 +376,7 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             source, target = root / "effect.c", root / "effect.malbolge"
             _ = source.write_bytes(
                 b"#include <stdio.h>\n"
-                + b"void emit(void) { putchar(65); 1; putchar(65); return; }\n"
+                b"void emit(void) { putchar(65); 1; putchar(65); return; }\n"
             )
             compiled = subprocess.run(
                 self._command(source, target, "--capsule"),
@@ -422,7 +422,7 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                     target = root / f"literal-{byte}.malbolge"
                     _ = source.write_text(
                         "#include <stdio.h>\n"
-                        + f"void emit(void) {{ putchar({byte}); return; }}\n",
+                        f"void emit(void) {{ putchar({byte}); return; }}\n",
                         encoding="ascii",
                     )
                     compiled = subprocess.run(
@@ -456,7 +456,7 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                     target = root / f"radix-{index}.malbolge"
                     _ = source.write_text(
                         "#include <stdio.h>\n"
-                        + f"void emit(void) {{ putchar({literal}); return; }}\n",
+                        f"void emit(void) {{ putchar({literal}); return; }}\n",
                         encoding="ascii",
                     )
                     compiled = subprocess.run(
@@ -492,7 +492,7 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                     target = root / f"escape-{index}.malbolge"
                     _ = source.write_text(
                         "#include <stdio.h>\n"
-                        + f"void emit(void) {{ putchar({literal}); return; }}\n",
+                        f"void emit(void) {{ putchar({literal}); return; }}\n",
                         encoding="ascii",
                     )
                     compiled = subprocess.run(
