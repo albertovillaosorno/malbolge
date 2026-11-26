@@ -2512,7 +2512,7 @@ def test_bootstrap_authority_rejects_foreign_parent_lstat(
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "lstat", fake_lstat)
         with pytest.raises(
-            project.InitializationError, match="native|redirect"
+            project.InitializationError, match=r"native|redirect"
         ):
             _ = inspect()
 
@@ -2552,7 +2552,7 @@ def test_bootstrap_authority_rejects_external_hardlink(
     except (OSError, NotImplementedError) as error:
         pytest.skip(f"hardlinks unavailable: {error}")
     with pytest.raises(
-        project.InitializationError, match="single-link|hardlink"
+        project.InitializationError, match=r"single-link|hardlink"
     ):
         _ = inspect()
     assert outside.read_bytes() == selected.read_bytes()
@@ -2579,7 +2579,7 @@ def test_bootstrap_authority_rejects_hardlink_added_after_open(
 
     monkeypatch.setattr(os, "fstat", add_link_before_final_fstat)
     with pytest.raises(
-        project.InitializationError, match="single-link|hardlink"
+        project.InitializationError, match=r"single-link|hardlink"
     ):
         _ = project.inspect_rust(tmp_path, WINDOWS_PLATFORM)
     assert observed >= 2
@@ -3479,7 +3479,7 @@ def test_rust_adapter_writer_rejects_published_mutation_after_parent_close(
             project, "_close_local_state_parent", overwrite_after_close
         )
         with pytest.raises(
-            project.InitializationError, match="adapter.*changed"
+            project.InitializationError, match=r"adapter.*changed"
         ):
             _ = project.write_rust_linker_adapters(
                 (root,), LINUX_PLATFORM, linker=linker
@@ -3526,7 +3526,7 @@ def test_rust_adapter_writer_rejects_same_byte_leaf_swap_after_root_close(
             project, "_close_local_state_parent", replace_after_root_close
         )
         with pytest.raises(
-            project.InitializationError, match="adapter.*changed"
+            project.InitializationError, match=r"adapter.*changed"
         ):
             _ = project.write_rust_linker_adapters(
                 (root,), LINUX_PLATFORM, linker=linker
@@ -3576,7 +3576,7 @@ def test_rust_adapter_writer_preserves_foreign_tree_on_postclose_swap(
     with monkeypatch.context() as isolated:
         isolated.setattr(project, "_close_local_state_parent", swap_after_close)
         with pytest.raises(
-            project.InitializationError, match="adapter.*changed"
+            project.InitializationError, match=r"adapter.*changed"
         ):
             _ = project.write_rust_linker_adapters(
                 (root,), LINUX_PLATFORM, linker=linker
@@ -3814,7 +3814,7 @@ def test_rust_adapter_script_rejects_complete_count_with_corrupt_bytes(
 
         monkeypatch.setattr(Path, "write_text", corrupt_write_legacy)
     with pytest.raises(
-        project.InitializationError, match="(script|marker) content"
+        project.InitializationError, match=r"(script|marker) content"
     ):
         _ = project.write_rust_linker_adapters(
             (root,), LINUX_PLATFORM, linker=linker
@@ -4287,7 +4287,7 @@ def test_portable_import_copy_rejects_in_place_source_change(
     )
     monkeypatch.setattr(os, "link", refuse_alias_link)
     monkeypatch.setattr(project, "_write_import_file_payload", copy_then_mutate)
-    with pytest.raises(project.InitializationError, match="source.*changed"):
+    with pytest.raises(project.InitializationError, match=r"source.*changed"):
         _ = project.import_rust_toolchain(
             source, destination, tool_ids=("cargo",), windows=False
         )
@@ -4316,7 +4316,7 @@ def test_rust_import_rejects_preexisting_physical_host_alias(
         )
 
     with pytest.raises(
-        project.InitializationError, match="alias.*already exists"
+        project.InitializationError, match=r"alias.*already exists"
     ):
         _ = project.import_rust_toolchain(
             source, destination, tool_ids=("cargo",), windows=False
@@ -5273,7 +5273,7 @@ def test_rust_lints_channel_requires_current_and_stable_versions(
     )
 
     with pytest.raises(
-        project.InitializationError, match="rustc-lints.current"
+        project.InitializationError, match=r"rustc-lints.current"
     ):
         _ = project._rust_lints_channel(  # pyright: ignore[reportPrivateUsage]
             tmp_path
@@ -6262,7 +6262,7 @@ def test_portable_import_link_or_copy_rejects_symlink_source(
     except (OSError, NotImplementedError) as error:
         pytest.skip(f"symlinks unavailable: {error}")
     target = tmp_path / "git.bin"
-    with pytest.raises(project.InitializationError, match="source.*physical"):
+    with pytest.raises(project.InitializationError, match=r"source.*physical"):
         _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
             str(source), str(target)
         )
@@ -6334,7 +6334,7 @@ def test_git_import_link_rejects_same_inode_mutation_with_restored_mtime(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "link", link_then_mutate)
-        with pytest.raises(project.InitializationError, match="link|changed"):
+        with pytest.raises(project.InitializationError, match=r"link|changed"):
             if pathway == "portable":
                 _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
                     str(source), str(target)
@@ -6388,7 +6388,7 @@ def test_git_import_link_rejects_digest_close_rewrite(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "close", mutate_after_second_source_close)
         with pytest.raises(
-            project.InitializationError, match="changed|digest|link"
+            project.InitializationError, match=r"changed|digest|link"
         ):
             if pathway == "portable":
                 _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
@@ -6438,7 +6438,7 @@ def test_git_import_copy_rejects_corrupted_complete_output(
             project, "_write_import_file_payload", copy_then_corrupt
         )
         with pytest.raises(
-            project.InitializationError, match="changed|content|digest"
+            project.InitializationError, match=r"changed|content|digest"
         ):
             if pathway == "portable":
                 _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
@@ -6624,7 +6624,7 @@ def test_native_toolchain_import_rejects_marker_drift_during_root_close(
             project, "_close_local_state_parent", change_marker_on_root_close
         )
         with pytest.raises(
-            project.InitializationError, match="marker.*changed"
+            project.InitializationError, match=r"marker.*changed"
         ):
             if component == "git":
                 _ = project.import_git_installation(
@@ -6700,7 +6700,7 @@ def test_native_toolchain_import_rejects_tool_mutation_after_root_close(
         isolated.setattr(
             project, "_close_local_state_parent", corrupt_after_close
         )
-        with pytest.raises(project.InitializationError, match="tool.*changed"):
+        with pytest.raises(project.InitializationError, match=r"tool.*changed"):
             if component == "git":
                 _ = project.import_git_installation(
                     source, helpers, destination, windows=False
@@ -6761,7 +6761,7 @@ def test_native_toolchain_import_rejects_same_marker_root_swap_after_close(
         isolated.setattr(
             project, "_close_local_state_parent", swap_after_root_close
         )
-        with pytest.raises(project.InitializationError, match="root.*changed"):
+        with pytest.raises(project.InitializationError, match=r"root.*changed"):
             if component == "git":
                 _ = project.import_git_installation(
                     source, helpers, destination, windows=False
@@ -7002,7 +7002,7 @@ def test_import_marker_writer_rejects_post_parent_close_mutation(
         isolated.setattr(os, "open", record_parent_open)
         isolated.setattr(os, "close", change_marker_on_parent_close)
         with pytest.raises(
-            project.InitializationError, match="marker.*changed"
+            project.InitializationError, match=r"marker.*changed"
         ):
             project._write_import_completion_marker(  # pyright: ignore[reportPrivateUsage]
                 marker, content.decode("ascii")
@@ -9950,7 +9950,7 @@ def test_import_tree_copy_rejects_suppressed_source_iterator_failure(
         with monkeypatch.context() as context:
             context.setattr(os, "scandir", fake_scandir)
             with pytest.raises(
-                project.InitializationError, match="source tree|scan"
+                project.InitializationError, match=r"source tree|scan"
             ):
                 project._copy_import_members_at_parent(  # pyright: ignore[reportPrivateUsage]
                     source_fd, destination, destination_fd

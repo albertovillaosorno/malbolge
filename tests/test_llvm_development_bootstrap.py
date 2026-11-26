@@ -537,7 +537,7 @@ def test_development_provision_rejects_unlisted_staged_symlink(
 
     with pytest.raises(
         llvm_development_validation.LlvmDevelopmentProvisionError,
-        match="symlink|physical member",
+        match=r"symlink|physical member",
     ):
         _ = llvm_development_validation.provision_development_identity(
             tmp_path,
@@ -572,7 +572,7 @@ def test_development_provision_rejects_unlisted_staged_hardlink(
 
     with pytest.raises(
         llvm_development_validation.LlvmDevelopmentProvisionError,
-        match="hardlink|physical member",
+        match=r"hardlink|physical member",
     ):
         _ = llvm_development_validation.provision_development_identity(
             tmp_path,
@@ -688,7 +688,7 @@ def test_rpm_copy_rejects_header_swapped_to_link(
         isolated.setattr(shutil, "copytree", swapped_copytree)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="missing|symlink|physical member",
+            match=r"missing|symlink|physical member",
         ):
             _ = llvm_development_validation.provision_development_identity(
                 tmp_path, identity, downloader=_downloader([])
@@ -1082,7 +1082,7 @@ def test_rpm_overlay_rejects_late_fifo_before_native_open(
         isolated.setattr(os, "open", swap_to_fifo)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="physical header|descriptor identity",
+            match=r"physical header|descriptor identity",
         ):
             _ = llvm_development_validation._copy_header_no_replace(
                 str(incoming), str(destination)
@@ -1954,7 +1954,7 @@ def test_rpm_package_stage_creation_cannot_follow_late_parent_swap(
         isolated.setattr(os, "mkdir", swap_at_packages_mkdir)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="staging|package",
+            match=r"staging|package",
         ):
             _ = llvm_development_validation.provision_development_identity(
                 root, identity, downloader=_downloader([])
@@ -2317,7 +2317,7 @@ def test_development_publication_rejects_late_staged_header_mutation(
         )
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="staged headers changed|staged marker changed",
+            match=r"staged headers changed|staged marker changed",
         ):
             _ = llvm_development_validation.provision_development_identity(
                 tmp_path,
@@ -2409,7 +2409,7 @@ def test_development_publication_rejects_late_destination_parent_swap(
         )
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="destination|parent",
+            match=r"destination|parent",
         ):
             _ = llvm_development_validation.provision_development_identity(
                 root,
@@ -2466,7 +2466,7 @@ def test_development_publication_uses_pinned_parent_during_final_move(
         )
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="destination|parent",
+            match=r"destination|parent",
         ):
             _ = llvm_development_validation.provision_development_identity(
                 root,
@@ -2703,7 +2703,7 @@ def test_development_publication_rejects_late_published_content_mutation(
         isolated.setattr(shutil, "rmtree", mutate_after_cleanup)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="published|marker|headers|publication",
+            match=r"published|marker|headers|publication",
         ):
             _ = llvm_development_validation.provision_development_identity(
                 tmp_path,
@@ -2847,7 +2847,7 @@ def test_development_host_directory_creation_faults_are_typed(
             isolated.setattr(os, "mkdir", faulty_native_mkdir)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="creation failed|physical parent descriptor failed",
+            match=r"creation failed|physical parent descriptor failed",
         ) as observed:
             _ = llvm_development_validation.provision_development_identity(
                 tmp_path,
@@ -2944,7 +2944,7 @@ def test_development_rejects_swapped_physical_child_stage(
 
     with pytest.raises(
         llvm_development_validation.LlvmDevelopmentProvisionError,
-        match="staging.*identity changed",
+        match=r"staging.*identity changed",
     ):
         _ = llvm_development_validation.provision_development_identity(
             tmp_path,
@@ -2997,7 +2997,7 @@ def test_development_rejects_late_occupied_final_destination(
             isolated.setattr(Path, "exists", hidden_exists)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="destination.*occupied",
+            match=r"destination.*occupied",
         ):
             _ = llvm_development_validation.provision_development_identity(
                 tmp_path,
@@ -3130,7 +3130,7 @@ def test_rpm_header_receipt_rejects_incomplete_native_walk(
         isolated.setattr(Path, "walk", omit_member)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="walk|scan|inventory|missing",
+            match=r"walk|scan|inventory|missing",
         ):
             _ = llvm_development_validation._header_tree_receipt(include)
 
@@ -3310,7 +3310,7 @@ def test_development_provision_rejects_hardlinked_staged_header(
 
     with pytest.raises(
         llvm_development_validation.LlvmDevelopmentProvisionError,
-        match="missing|physical",
+        match=r"missing|physical",
     ):
         _ = llvm_development_validation.provision_development_identity(
             tmp_path,
@@ -5108,7 +5108,7 @@ def test_rpm_include_tree_rejects_junction_member(
         isolated.setattr(Path, "is_junction", forged_junction)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="symlink|redirect",
+            match=r"symlink|redirect",
         ):
             llvm_development_validation._reject_include_symlinks(include_root)
 
@@ -5575,7 +5575,7 @@ def test_development_final_rename_preserves_late_empty_destination(
         isolated.setattr(os, "stat", insert_after_check)
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="destination.*occupied",
+            match=r"destination.*occupied",
         ):
             llvm_development_validation._publish_development_root(  # pyright: ignore[reportPrivateUsage]
                 staged,
@@ -5620,7 +5620,7 @@ def test_development_provision_rejects_identity_from_other_checkout(
     downloads: list[str] = []
     with pytest.raises(
         llvm_development_validation.LlvmDevelopmentProvisionError,
-        match="checkout|root|destination",
+        match=r"checkout|root|destination",
     ):
         _ = llvm_development_validation.provision_development_identity(
             checkout,
@@ -5866,7 +5866,7 @@ def test_rpm_internal_hardlinks_are_detached_only_when_fully_listed(
         else:
             with pytest.raises(
                 llvm_development_validation.LlvmDevelopmentProvisionError,
-                match="hardlink|unlisted",
+                match=r"hardlink|unlisted",
             ):
                 _ = llvm_development_validation.provision_development_identity(
                     tmp_path, identity, downloader=_downloader([])

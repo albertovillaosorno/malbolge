@@ -1159,7 +1159,7 @@ def test_uv_zip_rejects_foreign_inventory_entry_before_name_access(
 
     monkeypatch.setattr(zipfile.ZipFile, "__enter__", injected_enter)
     with pytest.raises(
-        python_validation.ProvisionError, match="native.*metadata"
+        python_validation.ProvisionError, match=r"native.*metadata"
     ):
         _ = python_validation._zip_member_bytes(output.getvalue(), "uv.exe")
 
@@ -1192,7 +1192,7 @@ def test_uv_zip_rejects_short_member_with_forged_declared_length(
     central_directory = encoded.index(b"PK\x01\x02")
     struct.pack_into("<I", encoded, central_directory + 24, len(BINARY) + 7)
 
-    with pytest.raises(python_validation.ProvisionError, match="size|length"):
+    with pytest.raises(python_validation.ProvisionError, match=r"size|length"):
         _ = python_validation._zip_member_bytes(bytes(encoded), "uv.exe")
 
 
@@ -1622,7 +1622,7 @@ def test_uv_rejects_mutation_after_atomic_publication_link(
 
     monkeypatch.setattr(os, "link", mutate_after_link)
     with pytest.raises(
-        python_validation.ProvisionError, match="uv staging.*bytes"
+        python_validation.ProvisionError, match=r"uv staging.*bytes"
     ):
         _ = python_validation.ensure_uv(root, platform_id=PLATFORM_ID)
     assert executable.read_bytes() != BINARY
@@ -1928,7 +1928,7 @@ def test_uv_manifest_rejects_hardlinked_external_authority(
         pytest.skip(f"hardlinks unavailable: {error}")
     with pytest.raises(
         python_validation.ProvisionError,
-        match="uv toolchain manifest.*single-link",
+        match=r"uv toolchain manifest.*single-link",
     ):
         _ = python_validation.uv_artifact(PLATFORM_ID, linked)
     assert external.read_bytes() == python_validation.UV_MANIFEST.read_bytes()
@@ -2250,7 +2250,7 @@ def test_binary_authority_rejects_forged_fdopen_content(
         with monkeypatch.context() as isolated:
             isolated.setattr(os, "fdopen", forged_fdopen)
             with pytest.raises(
-                python_validation.ProvisionError, match="native.*stream"
+                python_validation.ProvisionError, match=r"native.*stream"
             ):
                 if authority == "uv-manifest":
                     _ = python_validation.uv_artifact("linux-x86_64", path)
@@ -2292,7 +2292,7 @@ def test_binary_authority_rejects_native_stream_on_duplicated_descriptor(
         with monkeypatch.context() as isolated:
             isolated.setattr(os, "fdopen", rewrapped_fdopen)
             with pytest.raises(
-                python_validation.ProvisionError, match="native.*descriptor"
+                python_validation.ProvisionError, match=r"native.*descriptor"
             ):
                 if authority == "uv-manifest":
                     _ = python_validation.uv_artifact(PLATFORM_ID, path)
@@ -2463,7 +2463,7 @@ def test_uv_types_provision_parent_close_fault(
 
     monkeypatch.setattr(os, "close", fail_parent_close)
     with pytest.raises(
-        python_validation.ProvisionError, match="uv provisioning parent.*close"
+        python_validation.ProvisionError, match=r"uv provisioning parent.*close"
     ) as captured:
         _ = python_validation.ensure_uv(root, platform_id=PLATFORM_ID)
     assert captured.value.__cause__ is fault
@@ -2525,7 +2525,7 @@ def test_uv_types_staging_parent_close_fault_without_leaking_stage(
     monkeypatch.setattr(os, "open", track_stage)
     monkeypatch.setattr(os, "close", fail_parent_close)
     with pytest.raises(
-        python_validation.ProvisionError, match="uv staging parent.*close"
+        python_validation.ProvisionError, match=r"uv staging parent.*close"
     ) as captured:
         _ = python_validation.ensure_uv(root, platform_id=PLATFORM_ID)
     assert captured.value.__cause__ is fault
@@ -2574,7 +2574,7 @@ def test_uv_types_publication_parent_close_fault(
 
     monkeypatch.setattr(os, "close", fail_parent_close)
     with pytest.raises(
-        python_validation.ProvisionError, match="uv publication parent.*close"
+        python_validation.ProvisionError, match=r"uv publication parent.*close"
     ) as captured:
         _ = python_validation.ensure_uv(root, platform_id=PLATFORM_ID)
     assert captured.value.__cause__ is fault

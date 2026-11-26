@@ -1600,7 +1600,7 @@ def test_cuda_cleanup_preserves_foreign_staging_replacement(
         raise RuntimeError("download was canceled")
 
     with pytest.raises(
-        cuda_validation.CudaProvisionError, match="staging.*changed"
+        cuda_validation.CudaProvisionError, match=r"staging.*changed"
     ):
         _ = cuda_validation.provision_cuda_manifest(
             tmp_path,
@@ -1650,7 +1650,7 @@ def test_cuda_never_publishes_swapped_staging_toolkit(
             replace_after_marker,
         )
         with pytest.raises(
-            cuda_validation.CudaProvisionError, match="staging.*changed"
+            cuda_validation.CudaProvisionError, match=r"staging.*changed"
         ):
             _ = cuda_validation.provision_cuda_manifest(
                 tmp_path,
@@ -1702,7 +1702,7 @@ def test_cuda_never_publishes_swapped_toolkit_leaf(
             replace_after_marker,
         )
         with pytest.raises(
-            cuda_validation.CudaProvisionError, match="staging.*changed"
+            cuda_validation.CudaProvisionError, match=r"staging.*changed"
         ):
             _ = cuda_validation.provision_cuda_manifest(
                 tmp_path,
@@ -3858,7 +3858,7 @@ def test_cuda_authority_rejects_forged_native_stream_content(
         isolated.setattr(os, "fdopen", forgery)
         if source_kind == "manifest":
             with pytest.raises(
-                cuda_validation.CudaProvisionError, match="native.*stream"
+                cuda_validation.CudaProvisionError, match=r"native.*stream"
             ):
                 _ = cuda_validation.load_cuda_provision_manifest(
                     tmp_path, source, LINUX_PLATFORM
@@ -3907,7 +3907,7 @@ def test_cuda_authority_rejects_native_stream_on_different_descriptor(
             if source_kind == "manifest":
                 with pytest.raises(
                     cuda_validation.CudaProvisionError,
-                    match="native.*descriptor",
+                    match=r"native.*descriptor",
                 ):
                     _ = cuda_validation.load_cuda_provision_manifest(
                         tmp_path, source, LINUX_PLATFORM
@@ -3960,7 +3960,7 @@ def test_cuda_authority_rejects_non_file_stream_without_descriptor_leak(
             isolated.setattr(os, "open", capture_open)
             isolated.setattr(os, "fdopen", fake_fdopen)
             with pytest.raises(
-                cuda_validation.CudaProvisionError, match="native.*stream"
+                cuda_validation.CudaProvisionError, match=r"native.*stream"
             ):
                 _ = cuda_validation.load_cuda_provision_manifest(
                     tmp_path, source, LINUX_PLATFORM
@@ -6728,7 +6728,7 @@ def test_cuda_nonposix_overlay_rejects_changes_to_prior_package_members(
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
         isolated.setattr(shutil, "copytree", mutate_old_member)
         with pytest.raises(
-            cuda_validation.CudaProvisionError, match="prior.*member"
+            cuda_validation.CudaProvisionError, match=r"prior.*member"
         ):
             cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
                 source,

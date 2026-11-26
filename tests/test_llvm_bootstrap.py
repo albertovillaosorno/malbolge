@@ -293,7 +293,7 @@ def test_linux_import_refuses_late_staged_content_mutation_before_publish(
             llvm_validation, "_write_import_marker", corrupt_during_marker
         )
         with pytest.raises(
-            llvm_validation.LlvmImportError, match="source|resource|staged"
+            llvm_validation.LlvmImportError, match=r"source|resource|staged"
         ):
             _ = llvm_validation.import_linux_llvm(tmp_path, observed)
     assert len(mutated) == 1
@@ -363,7 +363,7 @@ def test_linux_import_rejects_drift_after_staging_cleanup(
             mutate_after_cleanup,
         )
         with pytest.raises(
-            llvm_validation.LlvmImportError, match="published|drift"
+            llvm_validation.LlvmImportError, match=r"published|drift"
         ):
             _ = llvm_validation.import_linux_llvm(tmp_path, observed)
     assert altered
@@ -407,7 +407,7 @@ def test_linux_import_rejects_digest_stream_postclose_mutation(
             llvm_validation, "_open_pinned_import_source", mutate_after_close
         )
         with pytest.raises(
-            llvm_validation.LlvmImportError, match="source|published"
+            llvm_validation.LlvmImportError, match=r"source|published"
         ):
             _ = llvm_validation.import_linux_llvm(tmp_path, observed)
     assert changed
@@ -468,7 +468,7 @@ def test_linux_import_does_not_certify_invalid_wrapper_or_marker_baseline(
                 write_and_corrupt_marker,
             )
         with pytest.raises(
-            llvm_validation.LlvmImportError, match="wrapper|marker"
+            llvm_validation.LlvmImportError, match=r"wrapper|marker"
         ):
             _ = llvm_validation.import_linux_llvm(tmp_path, observed)
     assert altered
@@ -1255,7 +1255,7 @@ def test_linux_import_rejects_untrusted_staging_before_copy(
             )
         except (OSError, NotImplementedError) as error:
             pytest.skip(f"directory links unsupported: {error}")
-    with pytest.raises(llvm_validation.LlvmImportError, match="LLVM.*staging"):
+    with pytest.raises(llvm_validation.LlvmImportError, match=r"LLVM.*staging"):
         _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert not (tmp_path / llvm_validation.LLVM_ROOT).exists()
     assert not tuple(outside.iterdir())
@@ -1456,7 +1456,7 @@ def test_linux_import_rejects_staged_content_change_during_destination_setup(
             mutate_after_parent_creation,
         )
         with pytest.raises(
-            llvm_validation.LlvmImportError, match="staged|stage"
+            llvm_validation.LlvmImportError, match=r"staged|stage"
         ):
             _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert mutated
@@ -1501,7 +1501,7 @@ def test_linux_import_rejects_content_change_during_staging_recheck(
             llvm_validation, "_admit_linux_import_staging", mutate_after_stage
         )
         with pytest.raises(
-            llvm_validation.LlvmImportError, match="staged|stage"
+            llvm_validation.LlvmImportError, match=r"staged|stage"
         ):
             _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert mutated
@@ -3749,7 +3749,7 @@ def test_llvm_copy_file_rejects_destination_mutation_on_parent_close(
         isolated.setattr(os, "open", track_open)
         isolated.setattr(os, "close", mutate_close)
         with pytest.raises(
-            llvm_validation.LlvmImportError, match="destination|copy"
+            llvm_validation.LlvmImportError, match=r"destination|copy"
         ):
             llvm_validation._copy_file(  # pyright: ignore[reportPrivateUsage]
                 source, destination
@@ -3870,7 +3870,7 @@ def test_llvm_resource_byte_verification_rejects_postclose_drift(
         isolated.setattr(os, "open", track_open)
         isolated.setattr(os, "close", mutate_close)
         with pytest.raises(
-            llvm_validation.LlvmImportError, match="resource|close"
+            llvm_validation.LlvmImportError, match=r"resource|close"
         ):
             llvm_validation._require_matching_resource_bytes(  # pyright: ignore[reportPrivateUsage]
                 source, target, receipt_source, receipt_target
@@ -3921,7 +3921,7 @@ def test_llvm_resource_byte_comparison_pins_identity_before_final_receipt(
             llvm_validation, "_resource_member_receipt", mutate_on_final_receipt
         )
         with pytest.raises(
-            llvm_validation.LlvmImportError, match="resource|identity"
+            llvm_validation.LlvmImportError, match=r"resource|identity"
         ):
             llvm_validation._require_matching_resource_bytes(  # pyright: ignore[reportPrivateUsage]
                 source, target, source_receipt, target_receipt
@@ -5498,7 +5498,7 @@ def test_llvm_publish_does_not_move_substituted_staging_source(
         llvm_validation, "_rename_linux_import_no_replace", substitute_source
     )
     with pytest.raises(
-        llvm_validation.LlvmImportError, match="staging|publication"
+        llvm_validation.LlvmImportError, match=r"staging|publication"
     ):
         llvm_validation._publish_linux_import(  # pyright: ignore[reportPrivateUsage]
             tmp_path, staged, destination
@@ -5705,7 +5705,7 @@ def test_linux_import_does_not_create_aliases_in_swapped_stage(
 
     monkeypatch.setattr(os, "mkdir", swap_at_alias_directory_creation)
     with pytest.raises(
-        llvm_validation.LlvmImportError, match="staging|alias|parent"
+        llvm_validation.LlvmImportError, match=r"staging|alias|parent"
     ):
         _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert replaced
