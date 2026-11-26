@@ -29,23 +29,21 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 import random
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-from tests.test_induction_static_for_c_pipeline import (
-    ADAPTER,
-    DRIVER,
-    FRONTEND,
-    INCLUDE,
-    LAYOUT,
-    RESOURCE,
-    ROOT,
-    VM,
-)
+from tests.test_induction_static_for_c_pipeline import ADAPTER
+from tests.test_induction_static_for_c_pipeline import DRIVER
+from tests.test_induction_static_for_c_pipeline import FRONTEND
+from tests.test_induction_static_for_c_pipeline import INCLUDE
+from tests.test_induction_static_for_c_pipeline import LAYOUT
+from tests.test_induction_static_for_c_pipeline import RESOURCE
+from tests.test_induction_static_for_c_pipeline import ROOT
+from tests.test_induction_static_for_c_pipeline import VM
 
 
 def program(predicate: str = "i >= 1 && i < 3", bound: int = 4) -> str:

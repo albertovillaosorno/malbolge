@@ -35,10 +35,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import tempfile
-import unittest
 from pathlib import Path
-from typing import cast, override
+import tempfile
+from typing import cast
+from typing import override
+import unittest
 
 from tests import test_comma_rebound_chain_c_pipeline as previous
 

@@ -31,22 +31,20 @@ import copy
 import hashlib
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-from tests.test_static_for_break_c_pipeline import (
-    ADAPTER,
-    DRIVER,
-    FRONTEND,
-    INCLUDE,
-    LAYOUT,
-    RESOURCE,
-    ROOT,
-    VM,
-)
+from tests.test_static_for_break_c_pipeline import ADAPTER
+from tests.test_static_for_break_c_pipeline import DRIVER
+from tests.test_static_for_break_c_pipeline import FRONTEND
+from tests.test_static_for_break_c_pipeline import INCLUDE
+from tests.test_static_for_break_c_pipeline import LAYOUT
+from tests.test_static_for_break_c_pipeline import RESOURCE
+from tests.test_static_for_break_c_pipeline import ROOT
+from tests.test_static_for_break_c_pipeline import VM
 
 
 def source(predicate: str = "i == 2") -> str:

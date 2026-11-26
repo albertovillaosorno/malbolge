@@ -29,10 +29,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import tempfile
-import unittest
 from pathlib import Path
-from typing import cast, override
+import tempfile
+from typing import cast
+from typing import override
+import unittest
 
 from tests import test_guest_byte_identity_arithmetic_c_pipeline as previous
 from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
