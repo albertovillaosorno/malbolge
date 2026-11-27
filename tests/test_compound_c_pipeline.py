@@ -148,7 +148,7 @@ def multiway_switch_fibonacci_source() -> str:
 
 
 def grouped_switch_fibonacci_source() -> str:
-    """Share one output body across two C cases without effectful fallthrough."""
+    """Share output across two C cases without effectful fallthrough."""
     source = multiway_switch_fibonacci_source()
     source = source.replace(
         "        case 0U:\n"
@@ -1941,7 +1941,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_root_lexical_shadow_rejects_bad_source_and_forged_ast(
         self,
     ) -> None:
-        """Reject uninitialized shadow reads and forged scope/symbol identity."""
+        """Reject uninitialized shadow reads and forged scope/symbol IDs."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = root_scoped_shadowed_fibonacci_source()
@@ -2137,7 +2137,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertFalse(rejected_guest.exists())
 
     def test_unbraced_if_else_full_fibonacci_reaches_guest(self) -> None:
-        """Direct Clang call arms preserve twelve source-selected guest bytes."""
+        """Direct Clang call arms preserve 12 source-selected guest bytes."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         expected = bytearray()
@@ -2241,7 +2241,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
     def test_unbraced_conditional_assignments_fail_closed(self) -> None:
-        """A direct branch write cannot forge a source binding or initializer."""
+        """Direct branch writes cannot forge source bindings or initializers."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = unbraced_assigning_fibonacci_source()
@@ -2702,7 +2702,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_ordinary_int_literals_convert_to_unsigned_fibonacci_guest(
         self,
     ) -> None:
-        """Implicit C int->unsigned constants survive the full guest pipeline."""
+        """Implicit C int-to-unsigned constants survive the guest pipeline."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = ordinary_int_masked_fibonacci_source()
@@ -3384,7 +3384,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         )
 
     def test_stored_unsigned_c_values_reach_real_fibonacci_guest(self) -> None:
-        """Full C u32 locals survive reads, writes, wrap and guest byte output."""
+        """C u32 locals survive reads, writes, wrap and guest byte output."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         previous, current = 1, 1
@@ -3669,7 +3669,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
     def test_high_bit_xor_metameric_fibonacci_guest_parity(self) -> None:
-        """Different source expressions emit the same twelve actual guest bytes."""
+        """Distinct source expressions emit the same 12 actual guest bytes."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = MASKED_FIBONACCI.read_text()
@@ -7103,7 +7103,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
 
     def test_bounded_while_zero_trip_exit_shadow_discards_effects(self) -> None:
-        """A skipped loop must prove its break, but publish no shadow effects."""
+        """Skipped loops prove their break without publishing shadow effects."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = exiting_masked_fibonacci_while_source(keyword="break")
@@ -7696,7 +7696,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertFalse(refused_guest.exists())
 
     def test_unbraced_nested_for_forged_ast_refuses_guest(self) -> None:
-        """A direct child for must have true parentage and an exact tail span."""
+        """Direct child for-loops need true parentage and exact tail spans."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -7940,7 +7940,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertFalse(guest.exists())
 
     def test_nested_for_induction_rejects_forged_ast(self) -> None:
-        """A forged nested parent or induction symbol never publishes guest code."""
+        """Forged nested parents or induction symbols never publish code."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -8145,7 +8145,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
 
     def test_not_equal_for_induction_rejects_unreachable_bounds(self) -> None:
-        """Do not publish guest effects for invalid or nonterminating != loops."""
+        """Invalid or nonterminating != loops publish no guest effects."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         original = MASKED_FIBONACCI.read_text()
@@ -8287,7 +8287,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_inclusive_for_induction_emits_complete_masked_fibonacci(
         self,
     ) -> None:
-        """Inclusive ascending/descending bounds preserve a full C recurrence."""
+        """Inclusive rising/falling bounds preserve a full C recurrence."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = MASKED_FIBONACCI.read_text()
@@ -8358,7 +8358,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         )
 
     def test_inclusive_for_induction_rejects_bad_sources(self) -> None:
-        """Reject unsafe inclusive loops before an output artifact is written."""
+        """Reject unsafe inclusive loops before writing any output artifact."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         original = MASKED_FIBONACCI.read_text()
@@ -9125,7 +9125,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_original_fibonacci_two_iterations_use_guest_source_scratch(
         self,
     ) -> None:
-        """The actual C recurrence emits two guest bytes after a forward jump."""
+        """The C recurrence emits two guest bytes after a forward jump."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
         original = SOURCE.read_text()
@@ -15219,7 +15219,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         compound: bool,
         grouped: bool,
     ) -> None:
-        """Replay complete C, verifying both inputs against an independent oracle."""
+        """Replay complete C; verify both inputs with an independent oracle."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
         a, b = 1, 1
@@ -16035,7 +16035,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
     def test_switch_default_fallthrough_rejects_unproved_paths(self) -> None:
-        """Require checked AST ancestry and effect-free fallthrough to default."""
+        """Require checked AST ancestry and effect-free default fallthrough."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
@@ -18115,7 +18115,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
     def test_nested_for_while_fibonacci_reaches_real_guest(self) -> None:
-        """A nested while recomputes two source-local steps on every for trip."""
+        """Nested while recomputes two local steps each for-loop trip."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
         source = (
@@ -18975,7 +18975,7 @@ class CompoundCPipelineTests(unittest.TestCase):
 
     @staticmethod
     def _mixed_nested_loop_sources() -> dict[str, str]:
-        """Produce complete C forms without fabricating normalized Clang nodes."""
+        """Produce complete C without fabricating normalized Clang nodes."""
         original = (
             ROOT / "tests/compiler/c-frontend/accepted/"
             "local_nested_while_do_fibonacci.c"
@@ -19294,7 +19294,7 @@ class CompoundCPipelineTests(unittest.TestCase):
 
     @staticmethod
     def _three_level_loop_sources() -> dict[str, str]:
-        """Build complete stateful C variants with three active while/do bodies."""
+        """Build stateful C variants with three active while/do bodies."""
         original = (
             ROOT / "tests/compiler/c-frontend/accepted/"
             "local_three_level_while_do_fibonacci.c"
@@ -20519,7 +20519,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
     def test_unbraced_switch_loop_rejects_forged_ast(self) -> None:
-        """Do not invent an implicit block or alter source-bound switch spans."""
+        """Never invent implicit blocks or alter source-bound switch spans."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source_dir = ROOT / "tests/compiler/c-frontend/accepted"
@@ -20633,7 +20633,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                             self.assertFalse(guest.exists(), label)
 
     def test_nested_switch_complete_fibonacci_guest(self) -> None:
-        """Two switch levels select changing C locals before genuine guest I/O."""
+        """Two switch levels select changing C locals before real guest I/O."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
         source = (
