@@ -1108,19 +1108,7 @@ _FILE_ADMISSION_INIT = cast(
     FileAdmissionEvidence.__dict__["__init__"],
 )
 _TREE_ADMISSION_INIT = cast(
-    Callable[
-        [
-            TreeAdmissionEvidence,
-            float,
-            float,
-            int,
-            int,
-            tuple[FileAdmissionEvidence, ...],
-            tuple[str, ...],
-            AdmissionPolicy,
-        ],
-        None,
-    ],
+    "Callable[[TreeAdmissionEvidence, float, float, int, int, tuple[FileAdmissionEvidence, ...], tuple[str, ...], AdmissionPolicy], None]",
     TreeAdmissionEvidence.__dict__["__init__"],
 )
 _AGGREGATE_INIT = cast(

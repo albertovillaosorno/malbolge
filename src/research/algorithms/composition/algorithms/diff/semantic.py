@@ -618,15 +618,7 @@ _BUILD_CONTEXT_SLOTS = (
 # evidence. Keep class allocation and initializers bound to their original
 # validated slot-writers rather than mutable post-import class attributes.
 _SEMANTIC_LOCATOR_INIT = cast(
-    Callable[
-        [
-            SemanticLocator,
-            tuple[bytes, ...],
-            tuple[bytes, ...],
-            tuple[bytes, ...],
-        ],
-        None,
-    ],
+    "Callable[[SemanticLocator, tuple[bytes, ...], tuple[bytes, ...], tuple[bytes, ...]], None]",
     SemanticLocator.__dict__["__init__"],
 )
 _SEMANTIC_EDIT_INIT = cast(
@@ -638,16 +630,7 @@ _SEMANTIC_PLAN_INIT = cast(
     SemanticAuthoringPlan.__dict__["__init__"],
 )
 _SEMANTIC_BUILD_CONTEXT_INIT = cast(
-    Callable[
-        [
-            _SemanticBuildContext,
-            tuple[bytes, ...],
-            tuple[bytes, ...],
-            MappedView,
-            int,
-        ],
-        None,
-    ],
+    "Callable[[_SemanticBuildContext, tuple[bytes, ...], tuple[bytes, ...], MappedView, int], None]",
     _SemanticBuildContext.__dict__["__init__"],
 )
 

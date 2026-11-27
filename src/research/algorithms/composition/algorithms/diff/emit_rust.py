@@ -379,9 +379,7 @@ def _binding_bytes(binding: ThresholdBinding) -> bytes:
         policy,
         shares,
     ) = cast(
-        tuple[
-            bytes, int, int, int, bytes, AnchorPolicy, tuple[BoundShare, ...]
-        ],
+        "tuple[bytes, int, int, int, bytes, AnchorPolicy, tuple[BoundShare, ...]]",
         _stored_fields(binding, ThresholdBinding, _BINDING_SLOTS),
     )
     window, modulus = cast(
@@ -453,16 +451,7 @@ def _hex_constant(name: str, data: bytes) -> str:
 def _constants(plan: ProtectedExactPlan, profile: str) -> str:
     (source, target, instructions, roots, context, nonce, payload, binding) = (
         cast(
-            tuple[
-                TreeSnapshot,
-                TreeSnapshot,
-                tuple[ProtectedInstruction, ...],
-                tuple[str, ...],
-                bytes,
-                bytes,
-                AuthenticatedPayload,
-                ThresholdBinding,
-            ],
+            "tuple[TreeSnapshot, TreeSnapshot, tuple[ProtectedInstruction, ...], tuple[str, ...], bytes, bytes, AuthenticatedPayload, ThresholdBinding]",
             _stored_fields(plan, ProtectedExactPlan, _PLAN_SLOTS),
         )
     )

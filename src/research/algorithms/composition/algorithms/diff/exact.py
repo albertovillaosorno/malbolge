@@ -309,16 +309,7 @@ _EXACT_PLAN_VALIDATOR = cast(
     ExactAuthoringPlan.__dict__["__post_init__"],
 )
 _EXACT_PLAN_INIT = cast(
-    Callable[
-        [
-            ExactAuthoringPlan,
-            TreeSnapshot,
-            TreeSnapshot,
-            tuple[ExactInstruction, ...],
-            tuple[str, ...],
-        ],
-        None,
-    ],
+    "Callable[[ExactAuthoringPlan, TreeSnapshot, TreeSnapshot, tuple[ExactInstruction, ...], tuple[str, ...]], None]",
     ExactAuthoringPlan.__dict__["__init__"],
 )
 
@@ -346,18 +337,7 @@ _ORACLE_LITERAL_INIT = cast(
     OracleLiteral.__dict__["__init__"],
 )
 _EXACT_INSTRUCTION_INIT = cast(
-    Callable[
-        [
-            ExactInstruction,
-            str,
-            ExactInstructionKind,
-            str,
-            str | None,
-            bytes | None,
-            tuple[SourceSlice | OracleLiteral, ...],
-        ],
-        None,
-    ],
+    "Callable[[ExactInstruction, str, ExactInstructionKind, str, str | None, bytes | None, tuple[SourceSlice | OracleLiteral, ...]], None]",
     ExactInstruction.__dict__["__init__"],
 )
 
@@ -441,16 +421,7 @@ _MATCH_CONTEXT_INIT = cast(
     _MatchContext.__dict__["__init__"],
 )
 _PLANNING_CONTEXT_INIT = cast(
-    Callable[
-        [
-            _PlanningContext,
-            Path,
-            Path,
-            dict[str, FileRecord],
-            dict[tuple[str, int], tuple[str, ...]],
-        ],
-        None,
-    ],
+    "Callable[[_PlanningContext, Path, Path, dict[str, FileRecord], dict[tuple[str, int], tuple[str, ...]]], None]",
     _PlanningContext.__dict__["__init__"],
 )
 

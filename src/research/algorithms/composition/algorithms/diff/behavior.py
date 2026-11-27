@@ -937,21 +937,7 @@ _BEHAVIOR_MINIMUM_SLOT = cast(
 )
 
 _BEHAVIOR_EVIDENCE_INIT = cast(
-    Callable[
-        [
-            BehaviorEvidence,
-            float,
-            int,
-            int,
-            tuple[str, ...],
-            tuple[str, ...],
-            tuple[str, ...],
-            BehaviorProfile,
-            BehaviorObservations,
-            float,
-        ],
-        None,
-    ],
+    "Callable[[BehaviorEvidence, float, int, int, tuple[str, ...], tuple[str, ...], tuple[str, ...], BehaviorProfile, BehaviorObservations, float], None]",
     BehaviorEvidence.__dict__["__init__"],
 )
 

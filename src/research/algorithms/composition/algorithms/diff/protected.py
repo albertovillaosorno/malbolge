@@ -819,16 +819,7 @@ _PROTECTED_INSTRUCTION_INIT = cast(
     "Callable[..., None]", ProtectedInstruction.__dict__["__init__"]
 )
 _PROTECTED_METADATA_INIT = cast(
-    Callable[
-        [
-            ProtectedMetadata,
-            TreeSnapshot,
-            TreeSnapshot,
-            tuple[ProtectedInstruction, ...],
-            tuple[str, ...],
-        ],
-        None,
-    ],
+    "Callable[[ProtectedMetadata, TreeSnapshot, TreeSnapshot, tuple[ProtectedInstruction, ...], tuple[str, ...]], None]",
     ProtectedMetadata.__dict__["__init__"],
 )
 _PROTECTED_PLAN_INIT = cast(
