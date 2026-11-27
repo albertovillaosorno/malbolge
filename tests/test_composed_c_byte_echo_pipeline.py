@@ -23,19 +23,23 @@
 # - Summary:
 #   - Putchar return values must preserve the latest successful input.
 
-"""Verify locally captured input through nested real guest output calls."""
+"""Verify nested C byte returns, including true EOF, or explicit refusal."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
+import os
+from pathlib import Path
 import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import final
+from typing import override
 import unittest
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -44,13 +48,18 @@ FRONTEND = FRONTEND_DIR / "malbolge-c-frontend"
 ADAPTER = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM = ROOT / ".cache/rust/target/debug/malbolge"
+CLANG = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
 INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 
 
+@final
 class ComposedCByteEchoPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
-        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+        if not all(
+            path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM, CLANG)
+        ):
             self.skipTest("pinned compiler and VM executables are not built")
 
     @staticmethod
@@ -94,9 +103,115 @@ class ComposedCByteEchoPipelineTests(unittest.TestCase):
         )
         if result.returncode != 0:
             raise AssertionError(result.stderr)
-        return json.loads(result.stdout)
+        return cast("dict[str, object]", json.loads(result.stdout))
 
-    def test_mixed_local_nested_and_direct_nested_guest_stream(self) -> None:
+    @staticmethod
+    def _expected_stream(data: bytes, repeats: tuple[int, ...]) -> bytes:
+        # C getchar returns signed -1 after exhaustion; putchar converts
+        # that to unsigned char 255 before returning the successful byte.
+        padded = data[: len(repeats)].ljust(len(repeats), b"\xff")
+        return bytes(
+            byte
+            for byte, count in zip(padded, repeats, strict=True)
+            for _ in range(count)
+        )
+
+    def _check_native(
+        self, source: Path, repeats: tuple[int, ...], samples: list[bytes]
+    ) -> None:
+        wrapper = source.with_suffix(".entry.c")
+        _ = wrapper.write_text(
+            f'#include "{source.name}"\n'
+            + "int main(void) { emit(); return 0; }\n",
+            encoding="utf-8",
+        )
+        env = os.environ.copy()
+        env["LD_LIBRARY_PATH"] = str(ROOT / ".dependencies/llvm/22.1.8/lib")
+        for optimization in ("-O0", "-O2"):
+            native = source.with_suffix(f".native-{optimization[2:]}")
+            compiled = subprocess.run(
+                [
+                    str(CLANG),
+                    "-std=c23",
+                    optimization,
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-fsanitize=undefined",
+                    "-fno-sanitize-recover=all",
+                    str(wrapper),
+                    "-o",
+                    str(native),
+                ],
+                capture_output=True,
+                check=False,
+                env=env,
+                timeout=20,
+            )
+            assert compiled.returncode == 0, compiled.stderr
+            for data in samples:
+                with self.subTest(native=optimization, stream=data):
+                    observed = subprocess.run(
+                        [str(native)],
+                        input=data,
+                        capture_output=True,
+                        check=False,
+                        timeout=10,
+                    )
+                    assert observed.returncode == 0, observed.stderr
+                    assert observed.stdout == self._expected_stream(
+                        data, repeats
+                    )
+
+    def _check_publication(
+        self,
+        source: Path,
+        target: Path,
+        *,
+        repeats: tuple[int, ...],
+        samples: list[bytes],
+    ) -> None:
+        self._check_native(source, repeats, samples)
+        built = self.build(source, target)
+        if built.returncode != 0:
+            # A successful-byte trace is not a source-C program at EOF.
+            # Until a genuine signed conversion is linked, the compiler
+            # must refuse before the backend publishes an artifact.
+            assert b"normalized frontend rejected: Unsupported" in built.stderr
+            assert not target.exists()
+            return
+        assert target.is_file()
+
+        def run_guest(data: bytes) -> subprocess.CompletedProcess[bytes]:
+            return subprocess.run(
+                [
+                    str(VM),
+                    str(target),
+                    "--input-stdin",
+                    "--report-steps",
+                    "--max-steps",
+                    "100000",
+                ],
+                input=data,
+                capture_output=True,
+                check=False,
+                timeout=40,
+            )
+
+        # Successful publication must now include exhausted and partial
+        # input, not just the old successful-byte-only guest witness.
+        with ThreadPoolExecutor(max_workers=7) as executor:
+            for data, guest in zip(
+                samples, executor.map(run_guest, samples), strict=True
+            ):
+                with self.subTest(guest=data):
+                    assert guest.returncode == 0, guest.stderr
+                    assert guest.stdout == self._expected_stream(data, repeats)
+                    self.assertRegex(
+                        guest.stderr, rb"^malbolge-steps-v1:[0-9]+\n$"
+                    )
+
+    def test_mixed_local_nested_and_direct_nested_include_eof(self) -> None:
         cases = (
             (
                 (
@@ -125,80 +240,44 @@ class ComposedCByteEchoPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     source = Path(folder) / f"composed-{index}.c"
                     target = Path(folder) / f"composed-{index}.malbolge"
-                    source.write_text(self.source(body))
-                    built = self.build(source, target)
-                    self.assertEqual(built.returncode, 0, built.stderr)
-                    self.assertTrue(target.is_file())
+                    _ = source.write_text(self.source(body), encoding="utf-8")
                     seeded = random.Random(0xC0A5E + index)
                     samples = [
+                        b"",
+                        *[
+                            b"\x00\xff\x80"[:width]
+                            for width in range(1, len(repeats))
+                        ],
                         b"\x00\xff\x80"[: len(repeats)],
                         b"A\n\xfe"[: len(repeats)],
+                        b"ABCZ",
                     ]
                     for _ in range(12):
-                        sample = bytes(seeded.getrandbits(8) for _ in repeats)
-                        samples.append(sample)
-
-                    def run_guest(
-                        data: bytes, *, target_path: Path = target
-                    ) -> subprocess.CompletedProcess[bytes]:
-                        return subprocess.run(
-                            [
-                                str(VM),
-                                str(target_path),
-                                "--input-stdin",
-                                "--report-steps",
-                            ],
-                            input=data,
-                            capture_output=True,
-                            check=False,
-                            timeout=40,
+                        samples.append(
+                            bytes(seeded.getrandbits(8) for _ in repeats)
                         )
+                    self._check_publication(
+                        source, target, repeats=repeats, samples=samples
+                    )
 
-                    # Each VM process owns isolated machine and input state.
-                    # Parallel samples preserve the independent oracle and
-                    # avoid serial 15-trit memory initialization overhead.
-                    with ThreadPoolExecutor(max_workers=7) as executor:
-                        for data, vm in zip(
-                            samples, executor.map(run_guest, samples), strict=True
-                        ):
-                            expected = bytes(
-                                byte
-                                for byte, count in zip(data, repeats)
-                                for _ in range(count)
-                            )
-                            self.assertEqual(vm.returncode, 0, vm.stderr)
-                            self.assertEqual(vm.stdout, expected)
-                            steps = len(data) + len(expected) + 1
-                            self.assertEqual(
-                                vm.stderr, f"malbolge-steps-v1:{steps}\n".encode()
-                            )
-
-    def test_sixteen_nested_outputs_of_one_local_execute_in_guest(self) -> None:
-        body = "    int x = getchar();\n    " + "putchar(" * 16 + "x" + ")" * 16 + ";\n"
+    def test_sixteen_nested_outputs_include_signed_eof(self) -> None:
+        body = (
+            "    int x = getchar();\n    "
+            + "putchar(" * 16
+            + "x"
+            + ")" * 16
+            + ";\n"
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "deep-local.c"
             target = Path(folder) / "deep-local.malbolge"
-            source.write_text(self.source(body))
-            built = self.build(source, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
-            self.assertTrue(target.is_file())
-
-            def run_guest(byte: int) -> subprocess.CompletedProcess[bytes]:
-                return subprocess.run(
-                    [str(VM), str(target), "--input-stdin", "--report-steps"],
-                    input=bytes((byte,)),
-                    capture_output=True,
-                    check=False,
-                    timeout=40,
-                )
-
-            with ThreadPoolExecutor(max_workers=2) as executor:
-                for byte, vm in zip(
-                    (0, 255), executor.map(run_guest, (0, 255)), strict=True
-                ):
-                    self.assertEqual(vm.returncode, 0, vm.stderr)
-                    self.assertEqual(vm.stdout, bytes((byte,)) * 16)
-                    self.assertEqual(vm.stderr, b"malbolge-steps-v1:18\n")
+            _ = source.write_text(self.source(body), encoding="utf-8")
+            self._check_publication(
+                source,
+                target,
+                repeats=(16,),
+                samples=[b"", b"\x00", b"\xff", b"\x80Z"],
+            )
 
     def test_rejected_source_never_publishes_guest(self) -> None:
         excessive_depth = "    int x = getchar();\n    "
@@ -222,7 +301,7 @@ class ComposedCByteEchoPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     source = Path(folder) / f"invalid-{index}.c"
                     target = Path(folder) / f"invalid-{index}.malbolge"
-                    source.write_text(self.source(body))
+                    _ = source.write_text(self.source(body), encoding="utf-8")
                     result = self.build(source, target)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
@@ -231,7 +310,7 @@ class ComposedCByteEchoPipelineTests(unittest.TestCase):
         body = "    int x = getchar();\n    putchar(putchar(putchar(x)));\n"
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "forged-base.c"
-            source.write_text(self.source(body))
+            _ = source.write_text(self.source(body), encoding="utf-8")
             original = self.normalized(source)
             changes = (
                 (8, ("parent",), 1),
@@ -252,12 +331,11 @@ class ComposedCByteEchoPipelineTests(unittest.TestCase):
             for index, (node_id, path, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    nodes = forged["nodes"]
-                    assert isinstance(nodes, list)
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
                     node = next(n for n in nodes if n["id"] == node_id)
                     field = node
                     for name in path[:-1]:
-                        field = field[name]
+                        field = cast("dict[str, object]", field[name])
                     field[path[-1]] = value
                     target = Path(folder) / f"forged-{index}.malbolge"
                     forged_json = json.dumps(forged, separators=(",", ":"))
@@ -281,4 +359,4 @@ class ComposedCByteEchoPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

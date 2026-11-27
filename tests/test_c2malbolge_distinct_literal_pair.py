@@ -115,6 +115,14 @@ class DistinctLiteralPairNativeTests(unittest.TestCase):
                 ("y-slash", "putchar('Y'); putchar('/');", b"Y/", 6),
                 ("y-dollar", "putchar(89); putchar(0x24);", b"Y$", 7),
                 ("q-period", "putchar('Q'); putchar('.');", b"Q.", 8),
+                ("other-second", "putchar('Q'); putchar('Z');", b"QZ", 33),
+                ("wrong-transition", "putchar('Y'); putchar('.');", b"Y.", 32),
+                (
+                    "three-distinct",
+                    "putchar('Y'); putchar('/'); putchar('$');",
+                    b"Y/$",
+                    44,
+                ),
             ):
                 with self.subTest(name=name):
                     result, artifact = self.compile_source(directory, name, text)
@@ -132,19 +140,14 @@ class DistinctLiteralPairNativeTests(unittest.TestCase):
                         guest.stderr, f"malbolge-steps-v1:{steps}\n".encode()
                     )
 
-    def test_unproved_pairs_never_publish_guest_artifacts(self) -> None:
+    def test_unproved_arithmetic_never_publishes_guest_artifacts(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory_name:
             directory = Path(directory_name)
-            for name, source in (
-                ("other-second", "putchar('Q'); putchar('Z');"),
-                ("wrong-transition", "putchar('Y'); putchar('.');"),
-                ("three-distinct", "putchar('Y'); putchar('/'); putchar('$');"),
-                ("arithmetic", "putchar('Q'); putchar('.' + 0);"),
-            ):
-                with self.subTest(name=name):
-                    result, artifact = self.compile_source(directory, name, source)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertFalse(artifact.exists())
+            result, artifact = self.compile_source(
+                directory, "arithmetic", "putchar('Q'); putchar('.' + 0);"
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(artifact.exists())
 
 
 if __name__ == "__main__":

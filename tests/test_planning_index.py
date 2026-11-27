@@ -34,9 +34,10 @@
 
 from __future__ import annotations
 
-import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 TODO_PATH = ROOT / "TODO.md"
@@ -67,25 +68,25 @@ FIRST_RELEASE = "cpu-first-c-to-malbolge-release"
 
 AREA_ORDER = {
     name: index
-    for index, name in enumerate(
-        (
-            "foundation",
-            "documentation",
-            "compatibility",
-            "vm",
-            "verification",
-            "mathematics",
-            "c",
-            "compiler",
-            "accelerator",
-            "tools",
-            "applications",
-            "research",
-            "self_hosting",
-        )
-    )
+    for index, name in enumerate((
+        "foundation",
+        "documentation",
+        "compatibility",
+        "vm",
+        "verification",
+        "mathematics",
+        "c",
+        "compiler",
+        "accelerator",
+        "tools",
+        "applications",
+        "research",
+        "self_hosting",
+    ))
 }
-LINK_TARGET = re.compile(rf"^\[({TODO_TARGET_PATTERN})\]\(({TODO_TARGET_PATTERN})\)$")
+LINK_TARGET = re.compile(
+    rf"^\[({TODO_TARGET_PATTERN})\]\(({TODO_TARGET_PATTERN})\)$"
+)
 SENTENCE = re.compile(r"[^.!?]+[.!?]")
 
 
@@ -174,7 +175,9 @@ def _record_from_typed_todo(path: Path) -> PlanningRecord:
 
 
 def _open_records() -> tuple[PlanningRecord, ...]:
-    return tuple(_record_from_typed_todo(path) for path in OPEN_ROOT.rglob("*.mdc"))
+    return tuple(
+        _record_from_typed_todo(path) for path in OPEN_ROOT.rglob("*.mdc")
+    )
 
 
 def _completed_titles() -> frozenset[str]:
@@ -253,7 +256,9 @@ def _expected_section_records(
     priority: str,
     open_records: tuple[PlanningRecord, ...],
 ) -> frozenset[PlanningRecord]:
-    return frozenset(record for record in open_records if record.priority == priority)
+    return frozenset(
+        record for record in open_records if record.priority == priority
+    )
 
 
 def _assert_record_identity(
@@ -335,8 +340,10 @@ def test_unapproved_gpu_adapter_has_no_active_reservation() -> None:
     ).exists()
     for document in (
         TODO_PATH,
-        ROOT / "docs/technical/adr/host-cpu-and-accelerator-runtime-baseline.md",
-        ROOT / "docs/technical/adr/replaceable-accelerator-and-algorithm-ports.md",
+        ROOT
+        / "docs/technical/adr/host-cpu-and-accelerator-runtime-baseline.md",
+        ROOT
+        / "docs/technical/adr/replaceable-accelerator-and-algorithm-ports.md",
     ):
         contents = document.read_text(encoding="utf-8")
         assert "rocm" not in contents.lower(), document
@@ -382,7 +389,9 @@ def test_removed_studies_and_completed_diff_are_not_open() -> None:
     assert "source-bound-diff-generator" not in ids
     path = COMPLETED_ROOT / "tools/source-bound-diff-generator.mdc"
     assert path.is_file()
-    assert _front_matter(path.read_text(encoding="utf-8"), "status") == "completed"
+    assert (
+        _front_matter(path.read_text(encoding="utf-8"), "status") == "completed"
+    )
 
 
 def test_open_records_do_not_retain_migrated_root_detail() -> None:
@@ -401,7 +410,8 @@ def test_accelerator_reuses_cpu_contract_and_requires_real_speedup() -> None:
         encoding="utf-8"
     )
     port = (
-        ROOT / "docs/technical/adr/replaceable-accelerator-and-algorithm-ports.md"
+        ROOT
+        / "docs/technical/adr/replaceable-accelerator-and-algorithm-ports.md"
     ).read_text(encoding="utf-8")
     cuda_contract = (
         ROOT / "docs/technical/integrations/accelerators/cuda-superoptimizer.md"
@@ -449,14 +459,15 @@ def test_optional_infrastructure_cannot_block_baseline_milestones() -> None:
 def test_backend_identity_and_proof_scopes_are_not_universalized() -> None:
     """Only fixed replay promises byte identity; proofs have stated bounds."""
     artifacts = (
-        OPEN_ROOT / "applications/deterministic-cross-backend-artifact-hashing.mdc"
+        OPEN_ROOT
+        / "applications/deterministic-cross-backend-artifact-hashing.mdc"
     ).read_text(encoding="utf-8")
     resume = (
         OPEN_ROOT / "compiler/resumable-compilation-progress-sidecars.mdc"
     ).read_text(encoding="utf-8")
-    verifier = (OPEN_ROOT / "verification/translation-validation.mdc").read_text(
-        encoding="utf-8"
-    )
+    verifier = (
+        OPEN_ROOT / "verification/translation-validation.mdc"
+    ).read_text(encoding="utf-8")
     artifact_contract = (
         ROOT / "docs/technical/contracts/deterministic-artifact-hashing.md"
     ).read_text(encoding="utf-8")
@@ -474,13 +485,15 @@ def test_large_applications_and_single_paper_have_bounded_acceptance() -> None:
         OPEN_ROOT / "applications/doom-playable-generated-code-performance.mdc"
     ).read_text(encoding="utf-8")
     apollo = (
-        OPEN_ROOT / "applications/apollo-11-luminary-agc-malbolge-demonstration.mdc"
+        OPEN_ROOT
+        / "applications/apollo-11-luminary-agc-malbolge-demonstration.mdc"
     ).read_text(encoding="utf-8")
     rv32i = (OPEN_ROOT / "applications/rv32i-malbolge-runner.mdc").read_text(
         encoding="utf-8"
     )
     paper = (
-        OPEN_ROOT / "research/malbolge-machine-model-and-c-compilation-paper.mdc"
+        OPEN_ROOT
+        / "research/malbolge-machine-model-and-c-compilation-paper.mdc"
     ).read_text(encoding="utf-8")
     assert "60-second" in doom and "p95" in doom
     assert "`doom.c`" in doom and "generated guest" in doom
@@ -500,7 +513,9 @@ def test_all_open_todos_have_one_finite_acceptance_witness() -> None:
     )
     for path in paths:
         contents = path.read_text(encoding="utf-8")
-        acceptance = contents.split("## Acceptance\n", 1)[1].split("\n## ", 1)[0]
+        acceptance = contents.split("## Acceptance\n", 1)[1].split("\n## ", 1)[
+            0
+        ]
         assert acceptance.count(marker) == 1, path
         witness = acceptance.split(marker, 1)[1].split("\n- ", 1)[0]
         assert len(" ".join(witness.split())) >= 60, path
@@ -511,7 +526,9 @@ def test_all_open_todos_have_one_finite_acceptance_witness() -> None:
     assert "**Work stops at the frozen evidence boundary.**" in roadmap
 
 
-def test_later_hardware_and_cross_backend_studies_do_not_gate_early_phases() -> None:
+def test_later_hardware_and_cross_backend_studies_do_not_gate_early_phases() -> (
+    None
+):
     """GPU and optional research cannot hold CPU or catalogue acceptance open."""
     early = (
         "accelerator/reusable-block-catalogue.mdc",
@@ -526,7 +543,9 @@ def test_later_hardware_and_cross_backend_studies_do_not_gate_early_phases() -> 
     corpus = (OPEN_ROOT / early[2]).read_text(encoding="utf-8")
     assert "not P6 catalogue prerequisites" in catalog
     assert "CUDA availability is never a P4 acceptance prerequisite" in hashing
-    assert "deterministic-cross-backend-artifact-hashing" not in _dependencies(corpus)
+    assert "deterministic-cross-backend-artifact-hashing" not in _dependencies(
+        corpus
+    )
 
 
 def test_hosted_compiler_milestones_do_not_depend_on_their_successors() -> None:
@@ -553,7 +572,8 @@ def test_hosted_compiler_milestones_do_not_depend_on_their_successors() -> None:
 def test_final_paper_can_report_unachieved_high_risk_goals() -> None:
     """Publication follows a true guest baseline and finite evidence ledger."""
     paper = (
-        OPEN_ROOT / "research/malbolge-machine-model-and-c-compilation-paper.mdc"
+        OPEN_ROOT
+        / "research/malbolge-machine-model-and-c-compilation-paper.mdc"
     ).read_text(encoding="utf-8")
     historical = (
         OPEN_ROOT / "research/historical-capability-demonstration.mdc"

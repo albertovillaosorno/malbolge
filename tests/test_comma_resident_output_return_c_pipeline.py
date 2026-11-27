@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import cast, override
 
 from tests import test_comma_nested_assignment_output_c_pipeline as previous
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 ROOT = previous.ROOT
 FRONTEND = previous.FRONTEND
@@ -84,7 +85,8 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
             path, guest_path = root / "resident.c", root / "resident.malbolge"
             path.write_text(source(), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            if not guest_or_explicit_eof_refusal(self, compiled, guest_path):
+                return
             for data in (
                 bytes((0, 255)),
                 bytes((255, 0)),
@@ -110,7 +112,8 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
                         source(depth=depth, expression=expression), encoding="utf-8"
                     )
                     compiled = COMPILE(path, guest_path)
-                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    if not guest_or_explicit_eof_refusal(self, compiled, guest_path):
+                        continue
                     for data in (bytes((0, 255)), bytes((255, 0))):
                         guest = RUN(guest_path, data)
                         self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -129,7 +132,8 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
             path, guest_path = root / "fresh.c", root / "fresh.malbolge"
             path.write_text(source(expression=expression), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            if not guest_or_explicit_eof_refusal(self, compiled, guest_path):
+                return
             for data in (
                 bytes((0, 255, 128, 1)),
                 bytes((255, 0, 1, 128)),
@@ -149,7 +153,8 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
             path, guest_path = root / "zero.c", root / "zero.malbolge"
             path.write_text(source(bound=0), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            if not guest_or_explicit_eof_refusal(self, compiled, guest_path):
+                return
             for data in (bytes((0, 255)), bytes((255, 0))):
                 guest = RUN(guest_path, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)

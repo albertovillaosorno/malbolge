@@ -65,6 +65,8 @@ source_id = sys.argv[sys.argv.index("--source-id") + 1]
 def span(begin, end):
     return {"begin": {"byte": begin, "line": 1, "column": begin + 1},
             "end": {"byte": end, "line": 1, "column": end + 1}}
+# Pinned Clang includes the return keyword, but not its semicolon.
+return_extra = int(os.environ.get("MALBOLGE_TEST_FORGED_RETURN_SPAN") == "1")
 end = 33 if nested else 29 if nulls else 18 if implicit else 27
 nodes = [
     {"id":1, "parent":0, "kind":"function-declaration", "span":span(0,end),
@@ -76,18 +78,18 @@ if nulls:
     nodes.extend([
         {"id":3, "parent":2, "kind":"null-statement", "span":span(17,18)},
         {"id":4, "parent":2, "kind":"null-statement", "span":span(19,20)},
-        {"id":5, "parent":2, "kind":"return-statement", "span":span(21,28)},
+        {"id":5, "parent":2, "kind":"return-statement", "span":span(21,27+return_extra)},
     ])
 elif nested:
     nodes.extend([
         {"id":3, "parent":2, "kind":"null-statement", "span":span(17,18)},
         {"id":4, "parent":2, "kind":"compound-statement", "span":span(19,32)},
         {"id":5, "parent":4, "kind":"null-statement", "span":span(21,22)},
-        {"id":6, "parent":4, "kind":"return-statement", "span":span(23,30)},
+        {"id":6, "parent":4, "kind":"return-statement", "span":span(23,29+return_extra)},
     ])
 elif not implicit:
     nodes.append({"id":3, "parent":2, "kind":"return-statement",
-                  "span":span(18,25)})
+                  "span":span(18,24+return_extra)})
 if os.environ.get("MALBOLGE_TEST_FORGED_EFFECT") == "1":
     nodes.append({"id":4, "parent":2, "kind":"call-expression",
                   "span":span(18,25)})
@@ -153,10 +155,14 @@ def run_compiler(
     layout: Path,
     *,
     invalid_effect: bool = False,
+    invalid_return_span: bool = False,
     capsule: bool = True,
 ) -> subprocess.CompletedProcess[bytes]:
     environment = os.environ.copy()
     environment["MALBOLGE_TEST_FORGED_EFFECT"] = "1" if invalid_effect else "0"
+    environment["MALBOLGE_TEST_FORGED_RETURN_SPAN"] = (
+        "1" if invalid_return_span else "0"
+    )
     argv = [
         sys.executable,
         "-B",
@@ -270,6 +276,26 @@ class CToMalbolgeRealPipelineTests(unittest.TestCase):
             self.assertEqual(executed.returncode, 0, executed.stderr)
             self.assertEqual(executed.stdout, b"")
             self.assertEqual(executed.stderr, b"malbolge-steps-v1:2\n")
+
+    def test_return_span_cannot_include_semicolon(self) -> None:
+        binaries = real_binaries()
+        if binaries is None or os.name != "posix":
+            self.skipTest("real Rust compiler/layout/VM binaries on POSIX required")
+        adapter, layout, _ = binaries
+        for nulls, nested in ((False, False), (True, False), (False, True)):
+            with (
+                self.subTest(nulls=nulls, nested=nested),
+                tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary,
+            ):
+                frontend, source, target = fixture_files(
+                    Path(temporary), null_statements=nulls, nested_scopes=nested
+                )
+                compiled = run_compiler(
+                    frontend, source, target, adapter, layout, invalid_return_span=True
+                )
+                self.assertNotEqual(compiled.returncode, 0)
+                self.assertIn(b"normalized frontend rejected", compiled.stderr)
+                self.assertFalse(target.exists())
 
     def test_extra_normalized_call_is_rejected_before_guest_publication(self) -> None:
         binaries = real_binaries()

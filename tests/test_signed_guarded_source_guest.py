@@ -229,6 +229,78 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
                     self.assertIn(b"normalized frontend rejected", refused.stderr)
                     self.assertFalse(destination.exists())
 
+    def test_forged_coordinates_refuse_without_publication(self) -> None:
+        normalized = normalize(SOURCE)
+        self.assertEqual(normalized.returncode, 0, normalized.stderr)
+        original = json.loads(normalized.stdout)
+        count = len(original["nodes"])
+        self.assertEqual(count, 26)
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as raw:
+            destination = Path(raw) / "forged-coordinates.malbolge"
+            # Each isolated node and the complete coordinated displacement.
+            for field, delta in (("line", 100), ("column", 1)):
+                for index in (*range(count), None):
+                    with self.subTest(field=field, node=index):
+                        altered = json.loads(normalized.stdout)
+                        nodes = altered["nodes"]
+                        targets = nodes if index is None else (nodes[index],)
+                        for node in targets:
+                            for endpoint in ("begin", "end"):
+                                node["span"][endpoint][field] += delta
+                        refused = subprocess.run(
+                            [
+                                str(ADAPTER),
+                                "--layout-backend",
+                                "/bin/false",
+                                "--output",
+                                str(destination),
+                                "--source",
+                                str(SOURCE),
+                            ],
+                            input=json.dumps(altered).encode(),
+                            capture_output=True,
+                            check=False,
+                            timeout=20,
+                        )
+                        self.assertIn(b"normalized frontend rejected", refused.stderr)
+                        self.assertFalse(destination.exists())
+
+    def test_physical_newline_coordinates_preserve_source_admission(self) -> None:
+        original = SOURCE.read_bytes()
+        begin = original.index(b"void emit(void)")
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as raw:
+            directory = Path(raw)
+            source = directory / SOURCE.name
+            destination = directory / "not-published.malbolge"
+            # The admitted function remains byte-exact. The prefix can use
+            # Clang's other physical newline encodings.
+            for newline in (b"\n", b"\r", b"\r\n", b"\n\r"):
+                with self.subTest(newline=newline):
+                    source.write_bytes(
+                        original[:begin].replace(b"\n", newline) + original[begin:]
+                    )
+                    normalized = normalize(source)
+                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    admitted = subprocess.run(
+                        [
+                            str(ADAPTER),
+                            "--layout-backend",
+                            "/bin/false",
+                            "--output",
+                            str(destination),
+                            "--source",
+                            str(source),
+                        ],
+                        input=normalized.stdout,
+                        capture_output=True,
+                        check=False,
+                        timeout=20,
+                    )
+                    self.assertIn(
+                        b"layout backend exited unsuccessfully", admitted.stderr
+                    )
+                    self.assertFalse(destination.exists())
+
     def test_reflexive_truth_variants_preserve_signed_eof(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as raw:
             directory = Path(raw)

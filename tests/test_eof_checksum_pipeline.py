@@ -36,18 +36,25 @@ from __future__ import annotations
 
 import hashlib
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import Final
+from typing import final
 import unittest
-from pathlib import Path
-from typing import Final, final
 
 ROOT: Final = Path(__file__).resolve().parents[1]
-SOURCE: Final = ROOT / "tests/compiler/c-frontend/accepted/mutable_eof_checksum.c"
-SHA256: Final = "9ae147a9d0e824bafb9322ee4787cdc8a7f45cb84c3f8691ad74f9eef32553c7"
+SOURCE: Final = (
+    ROOT / "tests/compiler/c-frontend/accepted/mutable_eof_checksum.c"
+)
+SHA256: Final = (
+    "9ae147a9d0e824bafb9322ee4787cdc8a7f45cb84c3f8691ad74f9eef32553c7"
+)
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 ADAPTER: Final = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 NORMALIZED: Final = ROOT / (
     "tests/compiler/c-frontend/golden/mutable_eof_checksum_current.json"
@@ -69,7 +76,12 @@ VM_MAX_STEPS: Final = 100_000
 
 
 def independent_checksum(stream: bytes) -> bytes:
-    """Compute the declared C23 unsigned checksum without invoking the C code."""
+    """Compute the declared C23 checksum without invoking the C code.
+
+    Returns:
+        The single unsigned checksum byte.
+
+    """
     checksum = 0
     for value in stream:
         if value & 1:
@@ -83,7 +95,9 @@ def independent_checksum(stream: bytes) -> bytes:
 @final
 class MutableEofChecksumTests(unittest.TestCase):
     def test_source_identity_and_binary_witness(self) -> None:
-        self.assertEqual(hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SHA256)
+        self.assertEqual(
+            hashlib.sha256(SOURCE.read_bytes()).hexdigest(), SHA256
+        )
         self.assertEqual(len(VECTORS), 5)
         self.assertEqual(len({name for name, _ in VECTORS}), 5)
         self.assertEqual(independent_checksum(b""), b"\x00")
@@ -113,7 +127,9 @@ class MutableEofChecksumTests(unittest.TestCase):
                 timeout=COMPILER_SECONDS,
             )
             self.assertNotEqual(admitted.returncode, 0)
-            self.assertIn(b"dynamic EOF checksum CFG is unlinked", admitted.stderr)
+            self.assertIn(
+                b"dynamic EOF checksum CFG is unlinked", admitted.stderr
+            )
             self.assertIn(
                 b"source-backed prelink has 7 blocks, 19 operations, "
                 b"4 phi edges, 6 phi moves, and 43 reserved guest words",
@@ -122,57 +138,72 @@ class MutableEofChecksumTests(unittest.TestCase):
             self.assertIn(b"minimum 71 guest code cells", admitted.stderr)
             self.assertFalse(output.exists())
 
+    def _assert_native_streams(
+        self,
+        binary: Path,
+        optimization: str,
+        expected: dict[str, bytes],
+    ) -> None:
+        for name, data in VECTORS:
+            with self.subTest(optimization=optimization, input=name):
+                run = subprocess.run(
+                    [str(binary)],
+                    input=data,
+                    capture_output=True,
+                    check=False,
+                    timeout=NATIVE_SECONDS,
+                )
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(run.stdout, expected[name])
+
+    def _assert_native_oracles(
+        self, path: Path, expected: dict[str, bytes]
+    ) -> None:
+        # Native C23 is a separate executable with distinct -O0/-O2
+        # UBSan runs. It is never an input to the guest compiler.
+        wrapper = path / "main.c"
+        _ = wrapper.write_text(
+            f'#include "{SOURCE}"\nint main(void) {{ emit(); return 0; }}\n',
+            encoding="utf-8",
+        )
+        env = os.environ.copy()
+        llvm_lib = str(ROOT / ".dependencies/llvm/22.1.8/lib")
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(
+            part for part in (llvm_lib, env.get("LD_LIBRARY_PATH", "")) if part
+        )
+        for optimization in ("-O0", "-O2"):
+            binary = path / f"native-{optimization[2:]}"
+            built = subprocess.run(
+                [
+                    str(CLANG),
+                    "-std=c23",
+                    optimization,
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-fsanitize=undefined",
+                    "-fno-sanitize-recover=all",
+                    str(wrapper),
+                    "-o",
+                    str(binary),
+                ],
+                env=env,
+                capture_output=True,
+                check=False,
+                timeout=COMPILER_SECONDS,
+            )
+            self.assertEqual(
+                built.returncode, 0, built.stderr.decode(errors="replace")
+            )
+            self._assert_native_streams(binary, optimization, expected)
+
     def test_complete_compiler_and_guest_or_explicit_refusal(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             path = Path(directory)
-            # Native C23 is a separate executable with distinct -O0/-O2
-            # UBSan runs. It is never an input to the guest compiler.
-            wrapper = path / "main.c"
-            _ = wrapper.write_text(
-                f'#include "{SOURCE}"\nint main(void) {{ emit(); return 0; }}\n',
-                encoding="utf-8",
-            )
-            expected = {name: independent_checksum(data) for name, data in VECTORS}
-            env = os.environ.copy()
-            llvm_lib = str(ROOT / ".dependencies/llvm/22.1.8/lib")
-            env["LD_LIBRARY_PATH"] = os.pathsep.join(
-                part for part in (llvm_lib, env.get("LD_LIBRARY_PATH", "")) if part
-            )
-            for optimization in ("-O0", "-O2"):
-                binary = path / f"native-{optimization[2:]}"
-                built = subprocess.run(
-                    [
-                        str(CLANG),
-                        "-std=c23",
-                        optimization,
-                        "-Wall",
-                        "-Wextra",
-                        "-Werror",
-                        "-fsanitize=undefined",
-                        "-fno-sanitize-recover=all",
-                        str(wrapper),
-                        "-o",
-                        str(binary),
-                    ],
-                    env=env,
-                    capture_output=True,
-                    check=False,
-                    timeout=COMPILER_SECONDS,
-                )
-                self.assertEqual(
-                    built.returncode, 0, built.stderr.decode(errors="replace")
-                )
-                for name, data in VECTORS:
-                    with self.subTest(optimization=optimization, input=name):
-                        run = subprocess.run(
-                            [str(binary)],
-                            input=data,
-                            capture_output=True,
-                            check=False,
-                            timeout=NATIVE_SECONDS,
-                        )
-                        self.assertEqual(run.returncode, 0, run.stderr)
-                        self.assertEqual(run.stdout, expected[name])
+            expected = {
+                name: independent_checksum(data) for name, data in VECTORS
+            }
+            self._assert_native_oracles(path, expected)
 
             target = path / "checksum.malbolge"
             compiled = subprocess.run(
@@ -193,8 +224,8 @@ class MutableEofChecksumTests(unittest.TestCase):
                 timeout=COMPILER_SECONDS,
             )
             if compiled.returncode != 0:
-                # An explicit target-lowering refusal is an active P2 blocker, not
-                # equivalence evidence. Any different failure must be triaged.
+                # Explicit target-lowering refusal is an active P2 blocker,
+                # not equivalence evidence. Triage any other failure.
                 self.assertIn(
                     (
                         b"target lowering rejected: dynamic EOF checksum CFG "
@@ -206,12 +237,16 @@ class MutableEofChecksumTests(unittest.TestCase):
                     compiled.stderr,
                 )
                 self.assertIn(b"minimum 71 guest code cells", compiled.stderr)
-                self.assertIn(b"missing physical guest operations", compiled.stderr)
+                self.assertIn(
+                    b"missing physical guest operations", compiled.stderr
+                )
                 self.assertFalse(
                     target.exists(), "unsupported compiler published a guest"
                 )
                 return
-            self.assertTrue(target.is_file(), "compiler succeeded without a guest")
+            self.assertTrue(
+                target.is_file(), "compiler succeeded without a guest"
+            )
             for name, data in VECTORS:
                 with self.subTest(guest_input=name):
                     guest = subprocess.run(

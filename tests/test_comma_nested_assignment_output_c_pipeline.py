@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import cast, override
 
 from tests import test_comma_output_return_rebinding_c_pipeline as previous
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 ROOT = previous.ROOT
 FRONTEND = previous.FRONTEND
@@ -87,7 +88,8 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
             path, guest_path = root / "stream.c", root / "stream.malbolge"
             path.write_text(source(), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            if not guest_or_explicit_eof_refusal(self, compiled, guest_path):
+                return
             samples = (
                 bytes((0, 255, 128, 1, 42, 0)),
                 bytes((255, 0, 1, 128, 0, 255)),
@@ -120,7 +122,8 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
             path, guest_path = root / "last.c", root / "last.malbolge"
             path.write_text(source(expression=expression), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            if not guest_or_explicit_eof_refusal(self, compiled, guest_path):
+                return
             for data in (
                 bytes((0, 255, 128, 1, 42, 0)),
                 bytes((255, 0, 1, 128, 0, 255)),
@@ -154,7 +157,8 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
             path, guest_path = root / "middle.c", root / "middle.malbolge"
             path.write_text(source(expression=expression), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            if not guest_or_explicit_eof_refusal(self, compiled, guest_path):
+                return
             for data in (
                 bytes((0, 255, 128, 1, 42, 0)),
                 bytes((255, 0, 1, 128, 0, 255)),
@@ -193,7 +197,8 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
                     guest_path = root / f"loop-{bound}.malbolge"
                     path.write_text(source(bound=bound), encoding="utf-8")
                     compiled = COMPILE(path, guest_path)
-                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    if not guest_or_explicit_eof_refusal(self, compiled, guest_path):
+                        continue
                     for data in (
                         bytes((0, 255, 128, 1)),
                         bytes((255, 0, 1, 128)),

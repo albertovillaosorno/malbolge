@@ -47,7 +47,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 FRONTEND_ROOT = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin"
-FRONTEND_NAME = "malbolge-c-frontend.exe" if os.name == "nt" else "malbolge-c-frontend"
+FRONTEND_NAME = (
+    "malbolge-c-frontend.exe" if os.name == "nt" else "malbolge-c-frontend"
+)
 DEFAULT_FRONTEND = FRONTEND_ROOT / FRONTEND_NAME
 DEFAULT_RESOURCE_DIR = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 RUST_BIN = ROOT / ".cache/rust/target/debug"
@@ -60,7 +62,6 @@ CAST_ZERO = b"void noop(void) { (void)0; return; }\n"
 CAST_ONE = b"void noop(void) { (void)1; return; }\n"
 CAST_BINARY = b"void noop(void) { (void)(1+2); return; }\n"
 ZERO_OUTPUT = b"#include <stdio.h>\nvoid emit(void) { putchar(0); return; }\n"
-NONZERO_OUTPUT = b"#include <stdio.h>\nvoid emit(void) { putchar(1); return; }\n"
 EXTRA_OUTPUT = (
     b"#include <stdio.h>\nvoid emit(void) { putchar(0); putchar(0); return; }\n"
 )
@@ -80,12 +81,16 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
     def _tools(self) -> tuple[Path, Path, Path, Path, Path]:
         frontend = _binary("MALBOLGE_NATIVE_FRONTEND_BIN", DEFAULT_FRONTEND)
         resource = _binary("MALBOLGE_CLANG_RESOURCE_DIR", DEFAULT_RESOURCE_DIR)
-        adapter = _binary("MALBOLGE_JSON_ADAPTER_BIN", RUST_BIN / "c2malbolge_json")
+        adapter = _binary(
+            "MALBOLGE_JSON_ADAPTER_BIN", RUST_BIN / "c2malbolge_json"
+        )
         layout = _binary("MALBOLGE_LAYOUT_BIN", RUST_BIN / "malbolge_layout")
         vm = _binary("MALBOLGE_VM_BIN", RUST_BIN / "malbolge")
         binaries = (frontend, adapter, layout, vm)
         if (
-            not all(path.is_file() and os.access(path, os.X_OK) for path in binaries)
+            not all(
+                path.is_file() and os.access(path, os.X_OK) for path in binaries
+            )
             or not resource.is_dir()
         ):
             if "MALBOLGE_NATIVE_FRONTEND_BIN" in os.environ:
@@ -128,7 +133,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
         if capsule:
             args.append("--capsule")
         args.append(str(source))
-        return subprocess.run(args, capture_output=True, check=False, timeout=120)
+        return subprocess.run(
+            args, capture_output=True, check=False, timeout=120
+        )
 
     def _run_guest(self, vm: Path, target: Path) -> None:
         executed = subprocess.run(
@@ -173,7 +180,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
             self.assertGreater(target.stat().st_size, len(NESTED_VOID))
             self._run_guest(tools[4], target)
 
-    def test_real_clang_standalone_zero_reaches_guest_without_effects(self) -> None:
+    def test_real_clang_standalone_zero_reaches_guest_without_effects(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             source = Path(temporary) / "zero.c"
@@ -195,7 +204,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
             self.assertEqual(target.stat().st_size, 2)
             self._run_guest(tools[4], target)
 
-    def test_real_clang_zero_output_executes_a_real_guest_nul_byte(self) -> None:
+    def test_real_clang_zero_output_executes_a_real_guest_nul_byte(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             source = Path(temporary) / "emit.c"
@@ -213,7 +224,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
             self.assertEqual(executed.stdout, b"\x00")
             self.assertEqual(executed.stderr, b"malbolge-steps-v1:2\n")
 
-    def test_real_clang_repeated_zero_calls_emit_two_actual_nul_bytes(self) -> None:
+    def test_real_clang_repeated_zero_calls_emit_two_actual_nul_bytes(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             source = Path(temporary) / "emit-twice.c"
@@ -243,7 +256,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         + call
                         + b" return; }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -267,7 +282,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         + call
                         + b" return; }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -279,7 +296,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                     self.assertEqual(executed.stdout, b"B")
                     self.assertEqual(executed.stderr, b"malbolge-steps-v1:69\n")
 
-    def test_real_clang_additional_printable_crazy_literals_reach_guest(self) -> None:
+    def test_real_clang_additional_printable_crazy_literals_reach_guest(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             for name, call, expected, steps in (
@@ -300,7 +319,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         + call
                         + b" return; }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -311,10 +332,13 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                     self.assertEqual(executed.returncode, 0, executed.stderr)
                     self.assertEqual(executed.stdout, expected)
                     self.assertEqual(
-                        executed.stderr, f"malbolge-steps-v1:{steps}\n".encode("ascii")
+                        executed.stderr,
+                        f"malbolge-steps-v1:{steps}\n".encode("ascii"),
                     )
 
-    def test_real_clang_four_more_printable_crazy_literals_reach_guest(self) -> None:
+    def test_real_clang_four_more_printable_crazy_literals_reach_guest(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             for name, call, expected, steps in (
@@ -331,7 +355,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         + call
                         + b" return; }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -342,7 +368,8 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                     self.assertEqual(executed.returncode, 0, executed.stderr)
                     self.assertEqual(executed.stdout, expected)
                     self.assertEqual(
-                        executed.stderr, f"malbolge-steps-v1:{steps}\n".encode("ascii")
+                        executed.stderr,
+                        f"malbolge-steps-v1:{steps}\n".encode("ascii"),
                     )
 
     def test_real_clang_double_rotation_literals_reach_guest(self) -> None:
@@ -361,7 +388,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         + call
                         + b" return; }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -372,7 +401,8 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                     self.assertEqual(executed.returncode, 0, executed.stderr)
                     self.assertEqual(executed.stdout, expected)
                     self.assertEqual(
-                        executed.stderr, f"malbolge-steps-v1:{steps}\n".encode("ascii")
+                        executed.stderr,
+                        f"malbolge-steps-v1:{steps}\n".encode("ascii"),
                     )
 
     def test_real_clang_33_equal_literal_calls_execute_real_guest(self) -> None:
@@ -411,16 +441,21 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
             )
             compiled = self._compile(tools, source, target, capsule=True)
             self.assertNotEqual(compiled.returncode, 0)
-            self.assertIn(b"normalized frontend rejected", compiled.stderr)
+            self.assertIn(
+                b"canonical typed byte bridge rejected", compiled.stderr
+            )
             self.assertFalse(target.exists())
 
-    def test_real_clang_character_literals_emit_witnessed_guest_bytes(self) -> None:
+    def test_real_clang_character_literals_emit_witnessed_guest_bytes(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             # This must pass through real pinned Clang, the JSON adapter, and
             # independently validated Malbolge guest code, not a source parser.
             cases = (
                 (b"putchar('A'); putchar('A');", b"AA", 27),
+                (b"putchar('A'); putchar('B');", b"AB", 22),
                 (b"putchar('\\x41'); putchar('\\x41');", b"AA", 27),
                 (b"putchar('A'); putchar(65);", b"AA", 27),
                 (b"putchar('\\0');", b"\x00", 2),
@@ -435,7 +470,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         + calls
                         + b" return; }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -452,19 +489,21 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
     def test_real_clang_implicit_void_return_after_output(self) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
-            for index, (calls, expected, steps) in enumerate(
-                (
-                    (b"putchar(0);", b"\x00", 2),
-                    (b"putchar('A'); putchar('A');", b"AA", 27),
-                )
-            ):
+            for index, (calls, expected, steps) in enumerate((
+                (b"putchar(0);", b"\x00", 2),
+                (b"putchar('A'); putchar('A');", b"AA", 27),
+            )):
                 with self.subTest(calls=calls):
                     source = Path(temporary) / f"implicit-emit-{index}.c"
                     target = Path(temporary) / f"implicit-emit-{index}.malbolge"
                     _ = source.write_bytes(
-                        b"#include <stdio.h>\nvoid emit(void) { " + calls + b" }\n"
+                        b"#include <stdio.h>\nvoid emit(void) { "
+                        + calls
+                        + b" }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -478,7 +517,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         executed.stderr, f"malbolge-steps-v1:{steps}\n".encode()
                     )
 
-    def test_real_clang_radix_integer_literals_emit_witnessed_guest_bytes(self) -> None:
+    def test_real_clang_radix_integer_literals_emit_witnessed_guest_bytes(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             # Pinned Clang evaluates different C23 radix spellings to the same
@@ -487,6 +528,7 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                 (b"putchar(0x41); putchar(0101);", b"AA", 27),
                 (b"putchar(0b01000001); putchar(65);", b"AA", 27),
                 (b"putchar(0x0); putchar(000);", b"\x00\x00", 3),
+                (b"putchar(0x41); putchar(0x42);", b"AB", 22),
             )
             for index, (calls, expected, steps) in enumerate(cases):
                 with self.subTest(calls=calls):
@@ -497,7 +539,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         + calls
                         + b" return; }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -511,13 +555,17 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         executed.stderr, f"malbolge-steps-v1:{steps}\n".encode()
                     )
 
-    def test_real_clang_parenthesized_and_unsigned_literals_reach_guest(self) -> None:
+    def test_real_clang_parenthesized_and_unsigned_literals_reach_guest(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             cases = (
                 (b"putchar((65)); putchar(65u);", b"AA", 27),
                 (b"putchar(65U); putchar((0x41));", b"AA", 27),
                 (b"putchar((0)); putchar(0U);", b"\x00\x00", 3),
+                (b"putchar(((65)));", b"A", 31),
+                (b"putchar(+65);", b"A", 31),
             )
             for index, (calls, expected, steps) in enumerate(cases):
                 with self.subTest(calls=calls):
@@ -528,7 +576,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         + calls
                         + b" return; }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -542,7 +592,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         executed.stderr, f"malbolge-steps-v1:{steps}\n".encode()
                     )
 
-    def test_real_clang_putchar_integer_argument_is_reduced_to_guest_byte(self) -> None:
+    def test_real_clang_putchar_integer_argument_is_reduced_to_guest_byte(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             # Real Clang preserves evaluated i32 values above 255. The guest
@@ -552,6 +604,8 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                 (b"putchar(0x141); putchar(321u);", b"AA", 27),
                 (b"putchar(279);", b"\x17", None),
                 (b"putchar(0x100);", b"\x00", 2),
+                (b"putchar(-1);", b"\xff", 41),
+                (b"putchar(1);", b"\x01", 21),
             )
             for index, (calls, expected, steps) in enumerate(cases):
                 with self.subTest(calls=calls):
@@ -562,7 +616,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         + calls
                         + b" return; }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -574,10 +630,13 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                     self.assertEqual(executed.stdout, expected)
                     if steps is not None:
                         self.assertEqual(
-                            executed.stderr, f"malbolge-steps-v1:{steps}\n".encode()
+                            executed.stderr,
+                            f"malbolge-steps-v1:{steps}\n".encode(),
                         )
 
-    def test_real_clang_inert_statements_between_outputs_reach_guest(self) -> None:
+    def test_real_clang_inert_statements_between_outputs_reach_guest(
+        self,
+    ) -> None:
         tools = self._tools()
         cases = (
             (b"putchar(65); ; putchar(65);", b"AA", 27),
@@ -595,7 +654,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         + body
                         + b" return; }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -613,6 +674,8 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
         tools = self._tools()
         cases = (
             (b"putchar(65); { putchar(65); }", b"AA", 27),
+            (b"putchar(65); putchar(66);", b"AB", 22),
+            (b"putchar(65); { putchar(66); }", b"AB", 22),
             (b"{putchar(65);}putchar(65);", b"AA", 27),
             (b"{ ; { putchar(65); } } putchar(65);", b"AA", 27),
             (b"putchar(0); { 0; { putchar(0); } }", b"\x00\x00", 3),
@@ -628,7 +691,9 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         + body
                         + b"return; }\n"
                     )
-                    compiled = self._compile(tools, source, target, capsule=True)
+                    compiled = self._compile(
+                        tools, source, target, capsule=True
+                    )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     executed = subprocess.run(
                         [str(tools[4]), str(target), "--report-steps"],
@@ -642,10 +707,11 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                         executed.stderr, f"malbolge-steps-v1:{steps}\n".encode()
                     )
 
-    def test_real_clang_nested_scopes_reject_early_return_or_effects(self) -> None:
+    def test_real_clang_nested_scopes_reject_early_return_or_effects(
+        self,
+    ) -> None:
         tools = self._tools()
         bodies = (
-            b"putchar(65); { putchar(66); }",
             b"putchar(65); { return; } putchar(65);",
             b"putchar(65); { volatile int value = 1; } putchar(65);",
             b"putchar(65); { 1; putchar(65); }",
@@ -657,14 +723,20 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
             for index, body in enumerate(bodies):
                 with self.subTest(body=body):
                     source = Path(temporary) / f"nested-rejected-{index}.c"
-                    target = Path(temporary) / f"nested-rejected-{index}.malbolge"
+                    target = (
+                        Path(temporary) / f"nested-rejected-{index}.malbolge"
+                    )
                     _ = source.write_bytes(
-                        b"#include <stdio.h>\nvoid emit(void) { " + body + b" }\n"
+                        b"#include <stdio.h>\nvoid emit(void) { "
+                        + body
+                        + b" }\n"
                     )
                     compiled = self._compile(tools, source, target)
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(target.exists())
-                    self.assertIn(b"normalized frontend rejected", compiled.stderr)
+                    self.assertIn(
+                        b"normalized frontend rejected", compiled.stderr
+                    )
 
     def test_real_clang_effectful_or_nonzero_statements_between_outputs_reject(
         self,
@@ -673,7 +745,6 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
         bodies = (
             b"putchar(65); 1; putchar(65);",
             b"putchar(65); (void)1; putchar(65);",
-            b"putchar(65); putchar(66);",
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             for index, body in enumerate(bodies):
@@ -688,17 +759,22 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                     compiled = self._compile(tools, source, target)
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(target.exists())
-                    self.assertIn(b"normalized frontend rejected", compiled.stderr)
+                    self.assertIn(
+                        b"normalized frontend rejected", compiled.stderr
+                    )
 
-    def test_real_clang_nested_or_arithmetic_arguments_do_not_publish(self) -> None:
+    def test_real_clang_arithmetic_arguments_do_not_publish(self) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
-            for index, calls in enumerate(
-                (b"putchar(((65)));", b"putchar(+65);", b"putchar(65u + 0);")
-            ):
+            for index, calls in enumerate((
+                b"putchar(65 + 0);",
+                b"putchar(65u + 0);",
+            )):
                 with self.subTest(calls=calls):
                     source = Path(temporary) / f"unsupported-wrap-{index}.c"
-                    target = Path(temporary) / f"unsupported-wrap-{index}.malbolge"
+                    target = (
+                        Path(temporary) / f"unsupported-wrap-{index}.malbolge"
+                    )
                     _ = source.write_bytes(
                         b"#include <stdio.h>\nvoid emit(void) { "
                         + calls
@@ -707,15 +783,17 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                     compiled = self._compile(tools, source, target)
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(target.exists())
-                    self.assertIn(b"normalized frontend rejected", compiled.stderr)
+                    self.assertIn(
+                        b"normalized frontend rejected", compiled.stderr
+                    )
 
-    def test_real_clang_unsupported_integer_operations_do_not_publish(self) -> None:
+    def test_real_clang_unsupported_integer_operations_do_not_publish(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             cases = (
-                b"putchar(0x41); putchar(0x42);",
                 b"putchar(0x41 + 0);",
-                b"putchar(-1);",
                 b"putchar(2147483648);",
                 b"putchar(4294967295u);",
             )
@@ -731,13 +809,19 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                     compiled = self._compile(tools, source, target)
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(target.exists())
-                    self.assertIn(b"normalized frontend rejected", compiled.stderr)
+                    self.assertIn(
+                        b"normalized frontend rejected", compiled.stderr
+                    )
 
-    def test_real_clang_unsupported_character_operations_do_not_publish(self) -> None:
+    def test_real_clang_unsupported_character_operations_do_not_publish(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             cases = (
-                b"putchar('A'); putchar('B');",
+                b"putchar('AB');",
+                b"putchar(L'A');",
+                b"putchar('\\xff');",
                 b"putchar('A' + 1); putchar('A' + 1);",
                 b"putchar('\\x100');",
             )
@@ -755,38 +839,37 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
                     self.assertFalse(target.exists())
                     self.assertIn(
                         b"native C frontend failed"
-                        if index == 2
+                        if calls == b"putchar('\\x100');"
                         else b"normalized frontend rejected",
                         compiled.stderr,
                     )
 
-    def test_real_clang_nonzero_or_mixed_output_rejects_guest(self) -> None:
+    def test_real_clang_unlinked_mixed_output_refuses_publication(self) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
-            for index, content in enumerate((NONZERO_OUTPUT, MIXED_OUTPUT)):
-                with self.subTest(source=content):
-                    source = Path(temporary) / f"invalid-emit-{index}.c"
-                    target = Path(temporary) / f"invalid-emit-{index}.malbolge"
-                    _ = source.write_bytes(content)
-                    compiled = self._compile(tools, source, target)
-                    self.assertNotEqual(compiled.returncode, 0)
-                    self.assertFalse(target.exists())
-                    # A single unsupported nonzero constant is normalized
-                    # to typed IR but fails the closed guest witness table.
-                    # The mixed zero-then-one shape is rejected earlier.
-                    expected_diagnostic = (
-                        b"canonical typed byte bridge rejected"
-                        if index == 0
-                        else b"normalized frontend rejected"
-                    )
-                    self.assertIn(expected_diagnostic, compiled.stderr)
+            source = Path(temporary) / "mixed-output.c"
+            target = Path(temporary) / "mixed-output.malbolge"
+            _ = source.write_bytes(MIXED_OUTPUT)
+            compiled = self._compile(tools, source, target)
+            self.assertNotEqual(compiled.returncode, 0)
+            self.assertFalse(target.exists())
+            # The source is now admitted, but the complete typed effect
+            # trace still has no independently admitted guest bridge.
+            self.assertIn(
+                b"canonical typed byte bridge rejected", compiled.stderr
+            )
 
-    def test_real_clang_effects_and_syntax_errors_do_not_publish_guest(self) -> None:
+    def test_real_clang_effects_and_syntax_errors_do_not_publish_guest(
+        self,
+    ) -> None:
         tools = self._tools()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
-            for index, source_bytes in enumerate(
-                (EFFECTFUL_VOID, CAST_ONE, CAST_BINARY, INVALID_C)
-            ):
+            for index, source_bytes in enumerate((
+                EFFECTFUL_VOID,
+                CAST_ONE,
+                CAST_BINARY,
+                INVALID_C,
+            )):
                 with self.subTest(source=source_bytes):
                     source = Path(temporary) / f"invalid-{index}.c"
                     target = Path(temporary) / f"invalid-{index}.malbolge"
