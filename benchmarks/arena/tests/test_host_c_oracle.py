@@ -146,10 +146,11 @@ def test_host_c_reference_executable_rejects_unsafe_artifact(
         profile=PROFILE,
         nodes=NODES,
     )
-    with pytest.raises(host_c_oracle.HostOracleError, match="executable"):
-        if route == "rebuild":
+    if route == "rebuild":
+        with pytest.raises(host_c_oracle.HostOracleError, match="executable"):
             _ = host_c_oracle.rebuild_reference(identity, "-O0")
-        else:
+    else:
+        with pytest.raises(host_c_oracle.HostOracleError, match="executable"):
             _ = host_c_oracle.measure_reference(identity, "-O0")
 
 
@@ -185,10 +186,15 @@ def test_host_c_reference_reader_requires_native_bytes_before_use(
         return cast("bytes", receipt)
 
     monkeypatch.setattr(evidence, "read_bounded_regular", substituted_reader)
-    with pytest.raises(host_c_oracle.HostOracleError, match="(RSS|executable)"):
-        if route == "rss":
+    if route == "rss":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match=r"(RSS|executable)"
+        ):
             _ = host_c_oracle._read_stage_rss(tmp_path / "rss.txt")
-        else:
+    else:
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match=r"(RSS|executable)"
+        ):
             _ = host_c_oracle._read_reference_executable(tmp_path)
 
 
@@ -208,10 +214,15 @@ def test_host_c_reference_reader_rechecks_substituted_byte_budget(
     monkeypatch.setattr(
         evidence, "read_bounded_regular", lambda *_args, **_kwargs: forged
     )
-    with pytest.raises(host_c_oracle.HostOracleError, match="(RSS|executable)"):
-        if route == "rss":
+    if route == "rss":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match=r"(RSS|executable)"
+        ):
             _ = host_c_oracle._read_stage_rss(tmp_path / "rss.txt")
-        else:
+    else:
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match=r"(RSS|executable)"
+        ):
             _ = host_c_oracle._read_reference_executable(tmp_path)
 
 
@@ -462,12 +473,14 @@ def test_host_c_oracle_refuses_nonphysical_scratch_root_before_execution(
     identity = generate.ChallengeIdentity(
         "arithmetic-dag", 1, 7, PROFILE, NODES
     )
-    with pytest.raises(host_c_oracle.HostOracleError, match="physical"):
-        if operation == "replay":
+    if operation == "replay":
+        with pytest.raises(host_c_oracle.HostOracleError, match="physical"):
             _ = host_c_oracle.replay_one(_case(), PROFILE, _digest())
-        elif operation == "rebuild":
+    elif operation == "rebuild":
+        with pytest.raises(host_c_oracle.HostOracleError, match="physical"):
             _ = host_c_oracle.rebuild_reference(identity, "-O0")
-        else:
+    else:
+        with pytest.raises(host_c_oracle.HostOracleError, match="physical"):
             _ = host_c_oracle.measure_reference(identity, "-O0")
     assert list(outside.iterdir()) == []
 
@@ -513,14 +526,20 @@ def test_host_oracle_host_preflight_faults_are_typed(
     identity = generate.ChallengeIdentity(
         "arithmetic-dag", 1, 7, PROFILE, NODES
     )
-    with pytest.raises(
-        host_c_oracle.HostOracleError, match="unavailable"
-    ) as caught:
-        if operation == "replay":
+    if operation == "replay":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="unavailable"
+        ) as caught:
             _ = host_c_oracle.replay_one(_case(), PROFILE, _digest())
-        elif operation == "rebuild":
+    elif operation == "rebuild":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="unavailable"
+        ) as caught:
             _ = host_c_oracle.rebuild_reference(identity, "-O0")
-        else:
+    else:
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="unavailable"
+        ) as caught:
             _ = host_c_oracle.measure_reference(identity, "-O0")
     assert isinstance(caught.value.__cause__, failure_type)
 
@@ -561,12 +580,14 @@ def test_host_oracle_never_executes_after_nonexact_source_write(
     identity = generate.ChallengeIdentity(
         "arithmetic-dag", 1, 7, PROFILE, NODES
     )
-    with pytest.raises(host_c_oracle.HostOracleError, match="source write"):
-        if operation == "replay":
+    if operation == "replay":
+        with pytest.raises(host_c_oracle.HostOracleError, match="source write"):
             _ = host_c_oracle.replay_one(_case(), PROFILE, _digest())
-        elif operation == "rebuild":
+    elif operation == "rebuild":
+        with pytest.raises(host_c_oracle.HostOracleError, match="source write"):
             _ = host_c_oracle.rebuild_reference(identity, "-O0")
-        else:
+    else:
+        with pytest.raises(host_c_oracle.HostOracleError, match="source write"):
             _ = host_c_oracle.measure_reference(identity, "-O0")
     assert not native_calls
 
@@ -592,14 +613,20 @@ def test_direct_host_oracle_workspace_faults_are_typed(
     identity = generate.ChallengeIdentity(
         "arithmetic-dag", 1, 7, PROFILE, NODES
     )
-    with pytest.raises(
-        host_c_oracle.HostOracleError, match="workspace"
-    ) as caught:
-        if operation == "replay":
+    if operation == "replay":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="workspace"
+        ) as caught:
             _ = host_c_oracle.replay_one(_case(), PROFILE, _digest())
-        elif operation == "rebuild":
+    elif operation == "rebuild":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="workspace"
+        ) as caught:
             _ = host_c_oracle.rebuild_reference(identity, "-O0")
-        else:
+    else:
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="workspace"
+        ) as caught:
             _ = host_c_oracle.measure_reference(identity, "-O0")
     assert caught.value.__cause__ is error
 
@@ -714,12 +741,15 @@ def test_host_c_canonical_generation_host_faults_are_typed(
     monkeypatch.setattr(
         host_c_oracle, "_require_local_scratch_root", lambda: None
     )
-    with pytest.raises(
-        host_c_oracle.HostOracleError, match="regenerat"
-    ) as caught:
-        if route == "replay":
+    if route == "replay":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="regenerat"
+        ) as caught:
             host_c_oracle._canonical_payload(_case(), PROFILE, original_digest)
-        else:
+    else:
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="regenerat"
+        ) as caught:
             host_c_oracle._reference_source(
                 generate.ChallengeIdentity(
                     "arithmetic-dag", 1, 7, PROFILE, NODES
@@ -745,12 +775,15 @@ def test_host_c_canonical_generation_does_not_format_hostile_errors(
     monkeypatch.setattr(
         host_c_oracle, "_require_local_scratch_root", lambda: None
     )
-    with pytest.raises(
-        host_c_oracle.HostOracleError, match="regenerat"
-    ) as caught:
-        if route == "replay":
+    if route == "replay":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="regenerat"
+        ) as caught:
             host_c_oracle._canonical_payload(_case(), PROFILE, original_digest)
-        else:
+    else:
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="regenerat"
+        ) as caught:
             host_c_oracle._reference_source(
                 generate.ChallengeIdentity(
                     "arithmetic-dag", 1, 7, PROFILE, NODES
@@ -783,10 +816,11 @@ def test_host_c_canonical_generation_rejects_foreign_byte_subclass(
     monkeypatch.setattr(
         host_c_oracle, "_require_local_scratch_root", lambda: None
     )
-    with pytest.raises(host_c_oracle.HostOracleError, match="payload"):
-        if route == "replay":
+    if route == "replay":
+        with pytest.raises(host_c_oracle.HostOracleError, match="payload"):
             host_c_oracle._canonical_payload(_case(), PROFILE, original_digest)
-        else:
+    else:
+        with pytest.raises(host_c_oracle.HostOracleError, match="payload"):
             host_c_oracle._reference_source(
                 generate.ChallengeIdentity(
                     "arithmetic-dag", 1, 7, PROFILE, NODES
@@ -810,10 +844,11 @@ def test_host_c_canonical_generation_rejects_malformed_result(
     monkeypatch.setattr(
         host_c_oracle, "_require_local_scratch_root", lambda: None
     )
-    with pytest.raises(host_c_oracle.HostOracleError, match="payload"):
-        if route == "replay":
+    if route == "replay":
+        with pytest.raises(host_c_oracle.HostOracleError, match="payload"):
             host_c_oracle._canonical_payload(_case(), PROFILE, original_digest)
-        else:
+    else:
+        with pytest.raises(host_c_oracle.HostOracleError, match="payload"):
             host_c_oracle._reference_source(
                 generate.ChallengeIdentity(
                     "arithmetic-dag", 1, 7, PROFILE, NODES
@@ -843,12 +878,15 @@ def test_host_c_rejects_incomplete_native_generator_result(
     monkeypatch.setattr(
         host_c_oracle, "_require_local_scratch_root", lambda: None
     )
-    with pytest.raises(
-        host_c_oracle.HostOracleError, match=r"generator.*payload"
-    ) as caught:
-        if route == "replay":
+    if route == "replay":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match=r"generator.*payload"
+        ) as caught:
             host_c_oracle._canonical_payload(_case(), PROFILE, expected_digest)
-        else:
+    else:
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match=r"generator.*payload"
+        ) as caught:
             host_c_oracle._reference_source(identity, "-O0")
     assert type(caught.value.__cause__) is AttributeError
 
@@ -871,14 +909,17 @@ def test_host_c_rejects_substituted_native_generator_source(
     monkeypatch.setattr(
         host_c_oracle, "_require_local_scratch_root", lambda: None
     )
-    with pytest.raises(
-        host_c_oracle.HostOracleError, match=r"generator.*provider"
-    ):
-        if route == "replay":
+    if route == "replay":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match=r"generator.*provider"
+        ):
             host_c_oracle._canonical_payload(
                 _case(), PROFILE, sha256(fake_source).hexdigest()
             )
-        else:
+    else:
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match=r"generator.*provider"
+        ):
             host_c_oracle._reference_source(identity, "-O0")
 
 
@@ -907,14 +948,17 @@ def test_host_c_rejects_rebound_generator_result_type(
     monkeypatch.setattr(
         host_c_oracle, "_require_local_scratch_root", lambda: None
     )
-    with pytest.raises(
-        host_c_oracle.HostOracleError, match=r"generator.*payload"
-    ):
-        if route == "replay":
+    if route == "replay":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match=r"generator.*payload"
+        ):
             host_c_oracle._canonical_payload(
                 _case(), PROFILE, sha256(fake_source).hexdigest()
             )
-        else:
+    else:
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match=r"generator.*payload"
+        ):
             host_c_oracle._reference_source(identity, "-O0")
 
 
@@ -3570,14 +3614,20 @@ def test_host_c_direct_workspaces_contain_unexpected_host_faults(
     identity = generate.ChallengeIdentity(
         "arithmetic-dag", 1, 7, PROFILE, NODES
     )
-    with pytest.raises(
-        host_c_oracle.HostOracleError, match="workspace"
-    ) as caught:
-        if operation == "replay":
+    if operation == "replay":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="workspace"
+        ) as caught:
             host_c_oracle.replay_one(_case(), PROFILE, _digest())
-        elif operation == "rebuild":
+    elif operation == "rebuild":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="workspace"
+        ) as caught:
             host_c_oracle.rebuild_reference(identity, "-O0")
-        else:
+    else:
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="workspace"
+        ) as caught:
             host_c_oracle.measure_reference(identity, "-O0")
     assert caught.value.__cause__ is fault
 
@@ -3624,14 +3674,20 @@ def test_host_c_workspace_cleanup_cannot_mask_primary_rejection(
     identity = generate.ChallengeIdentity(
         "arithmetic-dag", 1, 7, PROFILE, NODES
     )
-    with pytest.raises(
-        host_c_oracle.HostOracleError, match="native oracle stage"
-    ) as caught:
-        if operation == "replay":
+    if operation == "replay":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="native oracle stage"
+        ) as caught:
             host_c_oracle.replay_one(_case(), PROFILE, _digest())
-        elif operation == "rebuild":
+    elif operation == "rebuild":
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="native oracle stage"
+        ) as caught:
             host_c_oracle.rebuild_reference(identity, "-O0")
-        else:
+    else:
+        with pytest.raises(
+            host_c_oracle.HostOracleError, match="native oracle stage"
+        ) as caught:
             host_c_oracle.measure_reference(identity, "-O0")
     assert caught.value is primary
     assert any("ForeignCleanupFault" in note for note in primary.__notes__)
@@ -3962,12 +4018,14 @@ def test_host_c_direct_calls_reject_suppressed_workspace_body(
         context.setattr(
             host_c_oracle, "_write_canonical_source", forbidden_source_write
         )
-        with pytest.raises(host_c_oracle.HostOracleError) as captured:
-            if route == "replay":
+        if route == "replay":
+            with pytest.raises(host_c_oracle.HostOracleError) as captured:
                 _ = host_c_oracle.replay_one(_case(), PROFILE, _digest())
-            elif route == "rebuild":
+        elif route == "rebuild":
+            with pytest.raises(host_c_oracle.HostOracleError) as captured:
                 _ = host_c_oracle.rebuild_reference(identity, "-O0")
-            else:
+        else:
+            with pytest.raises(host_c_oracle.HostOracleError) as captured:
                 _ = host_c_oracle.measure_reference(identity, "-O0")
     assert captured.value is failure
     assert exited
@@ -4036,16 +4094,19 @@ def test_host_c_public_error_alias_cannot_replace_native_rejections(
                 raise RuntimeError("untrusted generator failure")
 
             patched.setattr(generate, "generate", denied_generate)
-        with pytest.raises(original, match=diagnostic):
-            if scenario == "invalid-mode":
+        if scenario == "invalid-mode":
+            with pytest.raises(original, match=diagnostic):
                 host_c_oracle.rebuild_reference(
                     cast("generate.ChallengeIdentity", object()), "-Oz"
                 )
-            elif scenario == "bad-nodes":
+        elif scenario == "bad-nodes":
+            with pytest.raises(original, match=diagnostic):
                 host_c_oracle._bounded_nodes(0, limit=16, scope="test")
-            elif scenario == "missing-clang":
+        elif scenario == "missing-clang":
+            with pytest.raises(original, match=diagnostic):
                 host_c_oracle._require_local_scratch_root()
-            else:
+        else:
+            with pytest.raises(original, match=diagnostic):
                 host_c_oracle._generate_canonical(
                     cast("generate.ChallengeIdentity", object()), scope="test"
                 )

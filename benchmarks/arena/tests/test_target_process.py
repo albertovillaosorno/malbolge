@@ -4473,10 +4473,11 @@ def test_child_deadline_keeps_native_timeout_after_subprocess_alias_change(
     command = _child("import time; time.sleep(2)")
     with monkeypatch.context() as patched:
         patched.setattr(sp, "TimeoutExpired", alias)
-        with pytest.raises(native_timeout):
-            if channel == "null":
+        if channel == "null":
+            with pytest.raises(native_timeout):
                 target_process.invoke(command, timeout_seconds=0.05)
-            else:
+        else:
+            with pytest.raises(native_timeout):
                 target_process.invoke_with_input(
                     command, b"input", timeout_seconds=0.05
                 )

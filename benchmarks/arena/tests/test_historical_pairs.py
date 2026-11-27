@@ -2477,24 +2477,30 @@ def test_historical_error_alias_preserves_native_rejection(
                 raise original_error("original failure")
 
             patched.setattr(historical_pairs, "_build_report", missing_run)
-        with pytest.raises(original_error, match=diagnostic):
-            if stage == "fail":
+        if stage == "fail":
+            with pytest.raises(original_error, match=diagnostic):
                 historical_pairs._fail("native historical rejection")
-            elif stage == "number":
+        elif stage == "number":
+            with pytest.raises(original_error, match=diagnostic):
                 historical_pairs._integer("NaN", "cost")
-            elif stage == "utf8":
+        elif stage == "utf8":
+            with pytest.raises(original_error, match=diagnostic):
                 historical_pairs._admit_csv_text("\ud800")
-            elif stage in ("csv-reader", "csv-preflight"):
+        elif stage in ("csv-reader", "csv-preflight"):
+            with pytest.raises(original_error, match=diagnostic):
                 historical_pairs._csv_rows(
                     "repetition,strategy_id\n0,baseline\n",
                     registered_fields=fields,
                     expected_rows=1,
                 )
-            elif stage == "json-writer":
+        elif stage == "json-writer":
+            with pytest.raises(original_error, match=diagnostic):
                 historical_pairs._admitted_report_json({"status": "reported"})
-            elif stage == "source-hash":
+        elif stage == "source-hash":
+            with pytest.raises(original_error, match=diagnostic):
                 historical_pairs._source(REPO, BASE + PREFIX)
-            else:
+        else:
+            with pytest.raises(original_error, match=diagnostic):
                 historical_pairs.build_report(REPO, BASE + PREFIX)
 
 

@@ -2181,14 +2181,17 @@ def test_raw_csv_native_catch_aliases_preserve_typed_failure(
             patched.setattr(raw_samples.csv, "reader", fail)
         elif stage == "digest":
             patched.setattr(raw_samples, "sha256", fail)
-        with pytest.raises(raw_samples.RawSampleError, match=diagnostic):
-            if stage in ("preflight", "source-preflight", "csv-reader"):
+        if stage in ("preflight", "source-preflight", "csv-reader"):
+            with pytest.raises(raw_samples.RawSampleError, match=diagnostic):
                 raw_samples._csv_rows("a,b\n1,2\n", ROOT_LABEL, expected_rows=1)
-            elif stage == "semantic":
+        elif stage == "semantic":
+            with pytest.raises(raw_samples.RawSampleError, match=diagnostic):
                 raw_samples._validate_trial_semantics({}, ROOT_LABEL)
-            elif stage == "digest":
+        elif stage == "digest":
+            with pytest.raises(raw_samples.RawSampleError, match=diagnostic):
                 raw_samples._checked_sha256(b"fixed source bytes")
-            else:
+        else:
+            with pytest.raises(raw_samples.RawSampleError, match=diagnostic):
                 raw_samples._decode_raw(b"\xff", ROOT_LABEL)
 
 

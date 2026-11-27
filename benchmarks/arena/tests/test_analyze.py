@@ -3696,12 +3696,14 @@ def test_analyzer_public_scalar_policy_cannot_admit_invalid_identity(
 ) -> None:
     """Rebound public strings cannot permit invalid digest or path spellings."""
     monkeypatch.setattr(analyze, policy, substitute)
-    with pytest.raises(analyze.ArenaError):
-        if field == "digest":
+    if field == "digest":
+        with pytest.raises(analyze.ArenaError):
             analyze._hash(value, "identity")
-        elif field == "path":
+    elif field == "path":
+        with pytest.raises(analyze.ArenaError):
             analyze._relative(value, "path")
-        else:
+    else:
+        with pytest.raises(analyze.ArenaError):
             analyze._text(value, "identity")
 
 

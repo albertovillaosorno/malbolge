@@ -32,7 +32,6 @@
 
 """Challenge bundle preflight tests, not compiler performance claims."""
 
-
 from __future__ import annotations
 
 import copy
@@ -1514,10 +1513,11 @@ def test_challenge_bounds_reject_length_substitution(
         )
 
     monkeypatch.setattr(challenge_bundles, "len", forged_length, raising=False)
-    with pytest.raises(challenge_bundles.ChallengeBundleError):
-        if target == "digest":
+    if target == "digest":
+        with pytest.raises(challenge_bundles.ChallengeBundleError):
             challenge_bundles._bounded_case(case)
-        else:
+    else:
+        with pytest.raises(challenge_bundles.ChallengeBundleError):
             challenge_bundles._admit_files(files)
 
 
@@ -1586,9 +1586,7 @@ def test_challenge_native_dict_constructor_cannot_admit_foreign_map(
     with pytest.raises(
         challenge_bundles.ChallengeBundleError, match="challenge"
     ):
-        challenge_bundles._bounded_case(
-            foreign
-        )
+        challenge_bundles._bounded_case(foreign)
 
 
 def test_challenge_native_integer_identity_cannot_admit_boolean_case(
@@ -1603,9 +1601,7 @@ def test_challenge_native_integer_identity_cannot_admit_boolean_case(
     with pytest.raises(
         challenge_bundles.ChallengeBundleError, match="challenge"
     ):
-        challenge_bundles._bounded_case(
-            case
-        )
+        challenge_bundles._bounded_case(case)
 
 
 @pytest.mark.parametrize(
@@ -1668,14 +1664,17 @@ def test_challenge_bundle_error_alias_preserves_native_rejection(
             patched.setattr(generate, "generate", lambda _identity: object())
         elif stage == "hash":
             patched.setattr(challenge_bundles, "sha256", fail_hash)
-        with pytest.raises(native_error, match=diagnostic):
-            if stage == "fail":
+        if stage == "fail":
+            with pytest.raises(native_error, match=diagnostic):
                 challenge_bundles._fail("original challenge failure")
-            elif stage == "case":
+        elif stage == "case":
+            with pytest.raises(native_error, match=diagnostic):
                 challenge_bundles._bounded_case({})
-            elif stage == "files":
+        elif stage == "files":
+            with pytest.raises(native_error, match=diagnostic):
                 challenge_bundles._admit_files({})
-            else:
+        else:
+            with pytest.raises(native_error, match=diagnostic):
                 challenge_bundles.verify_bundle(case, PROFILE, files)
 
 

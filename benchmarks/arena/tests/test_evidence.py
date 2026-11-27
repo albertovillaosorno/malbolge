@@ -763,12 +763,14 @@ def test_direct_evidence_rejects_foreign_root_before_resolution(
 ) -> None:
     """A forged path subclass cannot redirect evidence to a different root."""
     root = _ForgedEvidenceRoot(str(tmp_path))
-    with pytest.raises(evidence.EvidenceError, match="native Path"):
-        if reader == "regular":
+    if reader == "regular":
+        with pytest.raises(evidence.EvidenceError, match="native Path"):
             evidence.regular_path(root, "raw.csv")
-        elif reader == "bounded":
+    elif reader == "bounded":
+        with pytest.raises(evidence.EvidenceError, match="native Path"):
             evidence.read_bounded_regular(root, "raw.csv", limit=100)
-        else:
+    else:
+        with pytest.raises(evidence.EvidenceError, match="native Path"):
             evidence.validate_links({"study": {}, "observations": [{}]}, root)
 
 
@@ -798,10 +800,11 @@ def test_evidence_rejects_foreign_resolved_path_before_directory_join(
         return original_resolve(path, strict=strict)
 
     monkeypatch.setattr(Path, "resolve", forged_resolve)
-    with pytest.raises(evidence.EvidenceError, match="resolved path"):
-        if reader == "regular":
+    if reader == "regular":
+        with pytest.raises(evidence.EvidenceError, match="resolved path"):
             evidence.regular_path(root, "raw.csv")
-        else:
+    else:
+        with pytest.raises(evidence.EvidenceError, match="resolved path"):
             evidence.read_bounded_regular(root, "raw.csv", limit=128)
 
 
@@ -841,10 +844,11 @@ def test_evidence_path_policy_cannot_be_replaced_by_analyzer_aliases(
         pytest.fail("noncanonical evidence path reached filesystem resolution")
 
     monkeypatch.setattr(Path, "resolve", forbidden_resolve)
-    with pytest.raises(evidence.EvidenceError, match="canonical relative"):
-        if reader == "regular":
+    if reader == "regular":
+        with pytest.raises(evidence.EvidenceError, match="canonical relative"):
             evidence.regular_path(tmp_path, invalid_path)
-        else:
+    else:
+        with pytest.raises(evidence.EvidenceError, match="canonical relative"):
             evidence.read_bounded_regular(tmp_path, invalid_path, limit=1024)
 
 
@@ -889,10 +893,11 @@ def test_direct_evidence_path_rejects_windows_reserved_names_before_io(
         pytest.fail("reserved Windows path reached filesystem resolution")
 
     monkeypatch.setattr(Path, "resolve", forbidden_resolve)
-    with pytest.raises(evidence.EvidenceError, match="canonical relative"):
-        if reader == "regular":
+    if reader == "regular":
+        with pytest.raises(evidence.EvidenceError, match="canonical relative"):
             evidence.regular_path(tmp_path, invalid_path)
-        else:
+    else:
+        with pytest.raises(evidence.EvidenceError, match="canonical relative"):
             evidence.read_bounded_regular(tmp_path, invalid_path, limit=128)
 
 
@@ -2814,10 +2819,15 @@ def test_invalid_evidence_relative_rejected_without_root_resolution(
 
     with monkeypatch.context() as context:
         context.setattr(Path, "resolve", forbidden_resolve)
-        with pytest.raises(evidence.EvidenceError, match="canonical relative"):
-            if reader == "regular":
+        if reader == "regular":
+            with pytest.raises(
+                evidence.EvidenceError, match="canonical relative"
+            ):
                 evidence.regular_path(tmp_path, cast("str", relative))
-            else:
+        else:
+            with pytest.raises(
+                evidence.EvidenceError, match="canonical relative"
+            ):
                 evidence.read_bounded_regular(
                     tmp_path, cast("str", relative), limit=1024
                 )
@@ -2857,12 +2867,15 @@ def test_foreign_missing_path_faults_are_typed_without_laundered_diagnostics(
             context.setattr(Path, "resolve", fail_resolve)
         else:
             context.setattr(Path, "lstat", fail_lstat)
-        with pytest.raises(
-            evidence.EvidenceError, match="path inspection"
-        ) as caught:
-            if reader == "regular":
+        if reader == "regular":
+            with pytest.raises(
+                evidence.EvidenceError, match="path inspection"
+            ) as caught:
                 evidence.regular_path(tmp_path, "raw.csv")
-            else:
+        else:
+            with pytest.raises(
+                evidence.EvidenceError, match="path inspection"
+            ) as caught:
                 evidence.read_bounded_regular(tmp_path, "raw.csv", limit=1024)
     assert caught.value.__cause__ is foreign
 
@@ -3779,12 +3792,8 @@ def test_snapshot_recheck_rejects_forged_hash_of_changed_evidence(
                 else None
             ),
         )
-    assert (
-        original != changed
-    )
-    assert (
-        sha256(original).digest() != sha256(changed).digest()
-    )
+    assert original != changed
+    assert sha256(original).digest() != sha256(changed).digest()
     _ = (tmp_path / relative).write_bytes(changed)
 
     class ForgedHash:
@@ -4540,14 +4549,17 @@ def test_evidence_public_type_substitution_cannot_admit_foreign_input(
 
     with monkeypatch.context() as patched:
         patched.setattr(evidence, "type", forged_type, raising=False)
-        with pytest.raises(evidence.EvidenceError):
-            if boundary == "descriptor":
+        if boundary == "descriptor":
+            with pytest.raises(evidence.EvidenceError):
                 evidence._admit_descriptor(invalid, source="raw")
-            elif boundary == "limit":
+        elif boundary == "limit":
+            with pytest.raises(evidence.EvidenceError):
                 evidence._admit_byte_limit(cast("int", invalid))
-            elif boundary == "root":
+        elif boundary == "root":
+            with pytest.raises(evidence.EvidenceError):
                 evidence._admit_root(cast("Path", invalid))
-            else:
+        else:
+            with pytest.raises(evidence.EvidenceError):
                 evidence._segments(cast("str", invalid))
 
 
@@ -4557,10 +4569,11 @@ def test_evidence_public_int_alias_cannot_certify_boolean_input(
 ) -> None:
     """An imported integer alias cannot become the Boolean type."""
     monkeypatch.setattr(evidence, "int", bool, raising=False)
-    with pytest.raises(evidence.EvidenceError):
-        if boundary == "descriptor":
+    if boundary == "descriptor":
+        with pytest.raises(evidence.EvidenceError):
             evidence._admit_descriptor(True, source="raw")
-        else:
+    else:
+        with pytest.raises(evidence.EvidenceError):
             evidence._admit_byte_limit(cast("int", True))
 
 

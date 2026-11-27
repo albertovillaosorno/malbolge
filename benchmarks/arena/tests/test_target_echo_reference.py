@@ -816,12 +816,17 @@ def test_target_retained_writer_rejects_foreign_readback_receipt(
         lambda *_args, **_kwargs: bytearray(b"retained"),
     )
     path = tmp_path / "retained"
-    with pytest.raises(
-        target_echo_reference.TargetEchoStudyError, match="written bytes differ"
-    ):
-        if kind == "bytes":
+    if kind == "bytes":
+        with pytest.raises(
+            target_echo_reference.TargetEchoStudyError,
+            match="written bytes differ",
+        ):
             target_echo_reference._write_retained_bytes(path, b"retained")
-        else:
+    else:
+        with pytest.raises(
+            target_echo_reference.TargetEchoStudyError,
+            match="written bytes differ",
+        ):
             target_echo_reference._write_retained_text(path, "retained")
 
 
@@ -1959,15 +1964,20 @@ def test_producer_rejects_non_path_executables_before_file_access(
         raise AssertionError(message)
 
     monkeypatch.setattr(target_echo_reference.tempfile, "mkdtemp", forbidden)
-    with pytest.raises(
-        target_echo_reference.TargetEchoStudyError, match="exact native Path"
-    ):
-        if field == "emitter":
+    if field == "emitter":
+        with pytest.raises(
+            target_echo_reference.TargetEchoStudyError,
+            match="exact native Path",
+        ):
             target_echo_reference.run_study(
                 target_echo_reference.StudyPlan((1,), 1),
                 emitter=cast("Path", invalid),
             )
-        else:
+    else:
+        with pytest.raises(
+            target_echo_reference.TargetEchoStudyError,
+            match="exact native Path",
+        ):
             target_echo_reference.run_study(
                 target_echo_reference.StudyPlan((1,), 1),
                 runner=cast("Path", invalid),
@@ -3244,16 +3254,22 @@ def test_producer_hash_receipts_must_bind_exact_source_bytes(
     monkeypatch.setattr(
         target_echo_reference, "sha256", lambda _raw: ForgedHash()
     )
-    with pytest.raises(
-        target_echo_reference.TargetEchoStudyError, match="SHA-256"
-    ) as caught:
-        if site == "workload":
+    if site == "workload":
+        with pytest.raises(
+            target_echo_reference.TargetEchoStudyError, match="SHA-256"
+        ) as caught:
             target_echo_reference._case(1)
-        elif site == "rss-sidecar":
+    elif site == "rss-sidecar":
+        with pytest.raises(
+            target_echo_reference.TargetEchoStudyError, match="SHA-256"
+        ) as caught:
             _invoke_target_rss(
                 _synthetic_target_context(tmp_path, site=TARGET_RSS)
             )
-        else:
+    else:
+        with pytest.raises(
+            target_echo_reference.TargetEchoStudyError, match="SHA-256"
+        ) as caught:
             _invoke_target_attempt(
                 monkeypatch,
                 _synthetic_target_context(tmp_path, site=TARGET_RAW),
@@ -4707,16 +4723,19 @@ def test_target_echo_study_error_alias_retains_native_admission(
                 raise RuntimeError("untrusted serialization failure")
 
             patched.setattr(target_echo_reference.json, "dumps", bad_json)
-        with pytest.raises(original, match=diagnostic):
-            if scenario == "plan":
+        if scenario == "plan":
+            with pytest.raises(original, match=diagnostic):
                 target_echo_reference._validate_plan(
                     cast("target_echo_reference.StudyPlan", object())
                 )
-            elif scenario == "mode":
+        elif scenario == "mode":
+            with pytest.raises(original, match=diagnostic):
                 target_echo_reference._validate_input_mode("invalid-mode")
-            elif scenario == "executable":
+        elif scenario == "executable":
+            with pytest.raises(original, match=diagnostic):
                 target_echo_reference._admit_executable(Path("relative"))
-            else:
+        else:
+            with pytest.raises(original, match=diagnostic):
                 target_echo_reference._quote("hostile")
 
 

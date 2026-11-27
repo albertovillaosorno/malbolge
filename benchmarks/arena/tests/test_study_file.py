@@ -1889,10 +1889,11 @@ def test_study_reader_rejects_substituted_same_length_source_bytes(
     error_type = (
         study_file.StudyFileError if caller == "direct" else analyze.ArenaError
     )
-    with pytest.raises(error_type, match="source bytes differ"):
-        if caller == "direct":
+    if caller == "direct":
+        with pytest.raises(error_type, match="source bytes differ"):
             _ = study_file.read_study_bytes(path, limit=1024 * 1024)
-        else:
+    else:
+        with pytest.raises(error_type, match="source bytes differ"):
             _ = analyze.read_input(path)
 
 

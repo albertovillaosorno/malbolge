@@ -649,12 +649,15 @@ def test_retained_host_c_writer_errors_are_typed_and_preserve_causes(
         monkeypatch.setattr(reference_study.Path, "write_bytes", fail_write)
     else:
         monkeypatch.setattr(reference_study.Path, "write_text", fail_write)
-    with pytest.raises(
-        reference_study.ReferenceStudyError, match="write failed"
-    ) as caught:
-        if kind == "binary":
+    if kind == "binary":
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="write failed"
+        ) as caught:
             reference_study._write_retained_bytes(path, b"binary evidence")
-        else:
+    else:
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="write failed"
+        ) as caught:
             reference_study._write_retained_text(path, "text evidence")
     assert caught.value.__cause__ is fault
     if type(fault) is OSError and type(fault.args[0]) is str:
@@ -698,10 +701,15 @@ def test_retained_writer_does_not_trust_complete_count_without_matching_file(
         monkeypatch.setattr(type(tmp_path), "write_bytes", fake_bytes)
     else:
         monkeypatch.setattr(type(tmp_path), "write_text", fake_text)
-    with pytest.raises(reference_study.ReferenceStudyError, match="retained"):
-        if kind == "binary":
+    if kind == "binary":
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="retained"
+        ):
             reference_study._write_retained_bytes(path, cast("bytes", payload))
-        else:
+    else:
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="retained"
+        ):
             reference_study._write_retained_text(path, cast("str", payload))
 
 
