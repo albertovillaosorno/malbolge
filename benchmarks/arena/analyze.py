@@ -41,10 +41,12 @@ from fractions import Fraction
 import json
 from math import comb
 import ntpath
+from operator import itemgetter
 from pathlib import Path
 import sys
 from typing import Any
 from typing import Never
+from typing import cast
 
 from benchmarks.arena import median_intervals
 from benchmarks.arena import multiplicity
@@ -59,6 +61,7 @@ _SOURCE_HOLM_SORTED = sorted
 _SOURCE_HOLM_ENUMERATE = enumerate
 _SOURCE_HOLM_MIN = min
 _SOURCE_HOLM_MAX = max
+_SOURCE_HOLM_RANK_KEY = itemgetter(1, 0)
 
 # Inferential receipts must not use the same mutable public policy aliases
 # as a substituted producer; fixed geometry is part of the 95% contract.
@@ -90,6 +93,9 @@ _SOURCE_SCANNER_FACTORY = getattr(
 )
 
 
+_NATIVE_OS_ERRORS = (OSError, FileNotFoundError, PermissionError)
+_RATIONAL_COMPONENTS = 2
+_DIAGNOSTIC_INTEGER_BITS = 64
 SCHEMA_VERSION = 1
 SHA256_HEX_LENGTH = 64
 SHA256_ALPHABET = frozenset("0123456789abcdef")
@@ -194,20 +200,32 @@ def _fail(message: str) -> Never:
 def _native_error_detail(
     error: Exception, *trusted: type[Exception]
 ) -> str | None:
-    """Retain literal host diagnostics without formatting untrusted arguments."""
-    if type(error) in trusted:
-        arguments = error.args
-        if len(arguments) == 1 and type(arguments[0]) is str:
-            return arguments[0]
-        if (
-            type(error) in (OSError, FileNotFoundError, PermissionError)
-            and len(arguments) == 2
-            and type(arguments[0]) is int
-            and type(arguments[1]) is str
-        ):
-            return (
-                f"{type(error).__name__}: [Errno {arguments[0]}] {arguments[1]}"
-            )
+    """Retain native diagnostics without formatting foreign arguments.
+
+    Returns:
+        Exact admitted diagnostic text, or no native detail.
+
+    """
+    if type(error) not in trusted:
+        return None
+    arguments = error.args
+    if len(arguments) == 1 and type(arguments[0]) is str:
+        return arguments[0]
+    return _native_errno_detail(error, arguments)
+
+
+def _native_errno_detail(
+    error: Exception, arguments: tuple[object, ...]
+) -> str | None:
+    if type(error) not in _NATIVE_OS_ERRORS:
+        return None
+    if (
+        len(arguments) == _RATIONAL_COMPONENTS
+        and type(arguments[0]) is int
+        and type(arguments[1]) is str
+    ):
+        number, message = cast("tuple[int, str]", arguments)
+        return f"{type(error).__name__}: [Errno {number}] {message}"
     return None
 
 
@@ -468,8 +486,7 @@ def admit_document(document: object) -> dict[str, Any]:
     Returns:
         The structurally checked input mapping, not authenticated evidence.
 
-    Raises:
-        ArenaError: Reported fields or trial identities are invalid.
+    Invalid fields or trial identities raise ArenaError.
 
     """
     root = _mapping(
@@ -505,13 +522,19 @@ def _require_original_json_decoder() -> None:
         _SOURCE_JSON_DECODER.__init__ is not _SOURCE_DECODER_INIT
         or _SOURCE_JSON_DECODER.decode is not _SOURCE_DECODER_DECODE
         or _SOURCE_JSON_DECODER.raw_decode is not _SOURCE_DECODER_RAW
-        or getattr(json.decoder, _SOURCE_OBJECT_PARSER_NAME)
+    ):
+        _fail("invalid arena source JSON decoder provider changed")
+    if (
+        getattr(json.decoder, _SOURCE_OBJECT_PARSER_NAME)
         is not _SOURCE_OBJECT_PARSER
         or getattr(json.decoder, _SOURCE_ARRAY_PARSER_NAME)
         is not _SOURCE_ARRAY_PARSER
         or getattr(json.decoder, _SOURCE_STRING_PARSER_NAME)
         is not _SOURCE_STRING_PARSER
-        or getattr(json.decoder, _SOURCE_SCANNER_NAME)
+    ):
+        _fail("invalid arena source JSON decoder provider changed")
+    if (
+        getattr(json.decoder, _SOURCE_SCANNER_NAME)
         is not _SOURCE_SCANNER_MODULE
         or getattr(
             getattr(json, _SOURCE_SCANNER_NAME), _SOURCE_SCANNER_FACTORY_NAME
@@ -644,7 +667,12 @@ def _paired_outcomes(
 
 
 def _binomial_prefix_reverse(size: int, through: int) -> int:
-    """Sum binomial coefficients from an independent high-rank anchor."""
+    """Sum binomial coefficients from an independent high-rank anchor.
+
+    Returns:
+        Exact integer sum through the selected rank.
+
+    """
     coefficient = comb(size, through)
     total = 0
     for index in range(through, -1, -1):
@@ -655,7 +683,12 @@ def _binomial_prefix_reverse(size: int, through: int) -> int:
 
 
 def _exact_median_rank_reference(size: int) -> tuple[int, Fraction]:
-    """Find the largest eligible symmetric median rank independently."""
+    """Find the largest eligible symmetric median rank independently.
+
+    Returns:
+        The selected order-statistic rank and exact confidence fraction.
+
+    """
     denominator = 1 << size
     confidence = _SOURCE_MEDIAN_CONFIDENCE
     lower_rank = 0
@@ -696,58 +729,12 @@ def _median_interval_receipt(values: list[int]) -> dict[str, Any] | None:
         if receipt is not None:
             _fail("median interval receipt has unsupported sample count")
         return None
-    fields = {"lower", "upper", "coverage", "sample_count"}
-    if (
-        type(receipt) is not dict
-        or any(type(name) is not str for name in receipt)
-        or set(receipt) != fields
-        or type(receipt["sample_count"]) is not int
-        or receipt["sample_count"] != count
-        or type(receipt["lower"]) is not int
-        or type(receipt["upper"]) is not int
-    ):
-        _fail("median interval receipt has invalid native source identity")
-    lower = receipt["lower"]
-    upper = receipt["upper"]
+    admitted = _admit_median_shape(receipt, count)
+    lower, upper = admitted["lower"], admitted["upper"]
     ordered = sorted(values)
-    if (
-        lower > upper
-        or lower not in ordered
-        or upper not in ordered
-        or not lower <= ordered[(count - 1) // 2]
-        or not ordered[count // 2] <= upper
-    ):
-        _fail("median interval receipt does not bound observed sample median")
-    coverage = receipt["coverage"]
-    if (
-        type(coverage) is not list
-        or len(coverage) != 2
-        or any(type(number) is not int for number in coverage)
-    ):
-        _fail("median interval receipt requires exact native coverage")
-    numerator, denominator = coverage
-    if (
-        denominator < 1
-        or denominator > (1 << count)
-        or denominator & (denominator - 1) != 0
-        or not 0 <= numerator <= denominator
-    ):
-        _fail("median interval receipt has invalid rational coverage")
-    rational = Fraction(numerator, denominator)
-    if (
-        rational < _SOURCE_MEDIAN_CONFIDENCE
-        or [rational.numerator, rational.denominator] != coverage
-    ):
-        _fail("median interval receipt has unsupported confidence coverage")
-    rank, expected_coverage = _exact_median_rank_reference(count)
-    if (
-        lower != ordered[rank - 1]
-        or upper != ordered[-rank]
-        or rational != expected_coverage
-    ):
-        _fail(
-            "median interval receipt differs from exact order-statistic interval"
-        )
+    _require_median_endpoints(lower, upper, ordered, count=count)
+    rational = _median_coverage(admitted["coverage"], count)
+    _require_median_rank((lower, upper), rational, ordered, count=count)
     # Never publish the dependency's mutable mapping or fraction list.
     return {
         "lower": lower,
@@ -757,6 +744,85 @@ def _median_interval_receipt(values: list[int]) -> dict[str, Any] | None:
     }
 
 
+def _admit_median_shape(receipt: object, count: int) -> dict[str, Any]:
+    fields = {"lower", "upper", "coverage", "sample_count"}
+    if (
+        type(receipt) is not dict
+        or any(type(name) is not str for name in receipt)
+        or set(receipt) != fields
+    ):
+        _fail("median interval receipt has invalid native source identity")
+    if (
+        type(receipt["sample_count"]) is not int
+        or receipt["sample_count"] != count
+        or type(receipt["lower"]) is not int
+    ):
+        _fail("median interval receipt has invalid native source identity")
+    if type(receipt["upper"]) is not int:
+        _fail("median interval receipt has invalid native source identity")
+    return receipt
+
+
+def _require_median_endpoints(
+    lower: int, upper: int, ordered: list[int], *, count: int
+) -> None:
+    message = "median interval receipt does not bound observed sample median"
+    if lower > upper or lower not in ordered or upper not in ordered:
+        _fail(message)
+    if (
+        not lower <= ordered[(count - 1) // 2]
+        or not ordered[count // 2] <= upper
+    ):
+        _fail(message)
+
+
+def _median_coverage(coverage: object, count: int) -> Fraction:
+    if (
+        type(coverage) is not list
+        or len(coverage) != _RATIONAL_COMPONENTS
+        or any(type(number) is not int for number in coverage)
+    ):
+        _fail("median interval receipt requires exact native coverage")
+    numerator, denominator = coverage
+    message = "median interval receipt has invalid rational coverage"
+    if (
+        denominator < 1
+        or denominator > (1 << count)
+        or denominator & (denominator - 1) != 0
+    ):
+        _fail(message)
+    if not 0 <= numerator <= denominator:
+        _fail(message)
+    rational = Fraction(numerator, denominator)
+    if (
+        rational < _SOURCE_MEDIAN_CONFIDENCE
+        or [rational.numerator, rational.denominator] != coverage
+    ):
+        _fail("median interval receipt has unsupported confidence coverage")
+    return rational
+
+
+def _require_median_rank(
+    endpoints: tuple[int, int],
+    rational: Fraction,
+    ordered: list[int],
+    *,
+    count: int,
+) -> None:
+    lower, upper = endpoints
+    rank, expected_coverage = _exact_median_rank_reference(count)
+    if (
+        lower != ordered[rank - 1]
+        or upper != ordered[-rank]
+        or rational != expected_coverage
+    ):
+        message = (
+            "median interval receipt differs from exact "
+            "order-statistic interval"
+        )
+        _fail(message)
+
+
 def _paired_sign_reference(left: int, right: int) -> Fraction:
     """Independently reconstruct a two-sided exact null probability.
 
@@ -764,6 +830,10 @@ def _paired_sign_reference(left: int, right: int) -> Fraction:
     then sum downward using the inverse ratio. The candidate helper instead
     builds upward from the zero-discordance coefficient, so this is an
     independent integer-arithmetic receipt check, not a statistical claim.
+
+    Returns:
+        The exact bounded two-sided probability.
+
     """
     count = left + right
     smaller = min(left, right)
@@ -793,32 +863,7 @@ def _paired_sign_receipt(left: int, right: int) -> dict[str, Any] | None:
         if receipt is not None:
             _fail("paired exact receipt fabricates ineligible discordance")
         return None
-    if (
-        type(receipt) is not dict
-        or any(type(key) is not str for key in receipt)
-        or set(receipt) != {"discordant_pairs", "p_two_sided"}
-        or type(receipt["discordant_pairs"]) is not int
-        or receipt["discordant_pairs"] != count
-    ):
-        _fail("paired exact receipt has invalid source count identity")
-    pair = receipt["p_two_sided"]
-    if (
-        type(pair) is not list
-        or len(pair) != 2
-        or any(type(value) is not int for value in pair)
-    ):
-        _fail("paired exact receipt requires native rational probability")
-    numerator, denominator = pair
-    if (
-        denominator < 1
-        or denominator > (1 << count)
-        or denominator & (denominator - 1) != 0
-        or not 1 <= numerator <= denominator
-    ):
-        _fail("paired exact receipt has invalid rational probability")
-    rational = Fraction(numerator, denominator)
-    if [rational.numerator, rational.denominator] != pair:
-        _fail("paired exact receipt has noncanonical rational probability")
+    rational = _admit_paired_probability(receipt, count)
     if rational != _paired_sign_reference(left, right):
         _fail("paired exact receipt differs from exact binomial probability")
     # A dependency's retained list must not be able to rewrite published p.
@@ -826,6 +871,45 @@ def _paired_sign_receipt(left: int, right: int) -> dict[str, Any] | None:
         "discordant_pairs": count,
         "p_two_sided": [rational.numerator, rational.denominator],
     }
+
+
+def _admit_paired_probability(receipt: object, count: int) -> Fraction:
+    message = "paired exact receipt has invalid source count identity"
+    if (
+        type(receipt) is not dict
+        or any(type(key) is not str for key in receipt)
+        or set(receipt) != {"discordant_pairs", "p_two_sided"}
+    ):
+        _fail(message)
+    if (
+        type(receipt["discordant_pairs"]) is not int
+        or receipt["discordant_pairs"] != count
+    ):
+        _fail(message)
+    return _paired_probability(receipt["p_two_sided"], count)
+
+
+def _paired_probability(pair: object, count: int) -> Fraction:
+    if (
+        type(pair) is not list
+        or len(pair) != _RATIONAL_COMPONENTS
+        or any(type(value) is not int for value in pair)
+    ):
+        _fail("paired exact receipt requires native rational probability")
+    numerator, denominator = pair
+    message = "paired exact receipt has invalid rational probability"
+    if (
+        denominator < 1
+        or denominator > (1 << count)
+        or denominator & (denominator - 1) != 0
+    ):
+        _fail(message)
+    if not 1 <= numerator <= denominator:
+        _fail(message)
+    rational = Fraction(numerator, denominator)
+    if [rational.numerator, rational.denominator] != pair:
+        _fail("paired exact receipt has noncanonical rational probability")
+    return rational
 
 
 def _paired_cost(
@@ -1023,7 +1107,7 @@ def _validate_comparison(
     # to format a caller-supplied integer beyond its decimal safety limit.
     diagnostic_key = tuple(
         "<integer over 64 bits>"
-        if type(part) is int and part.bit_length() > 64
+        if type(part) is int and part.bit_length() > _DIAGNOSTIC_INTEGER_BITS
         else part
         for part in key
     )
@@ -1064,7 +1148,12 @@ def _admit_holm_receipt(
     raw: list[Fraction],
     receipt: object,
 ) -> list[Fraction]:
-    """Require one exact native Holm adjustment before report mutation."""
+    """Require one exact native Holm adjustment before report mutation.
+
+    Returns:
+        An owned list of the admitted rational adjustments.
+
+    """
     if (
         type(receipt) is not list
         or len(receipt) != len(raw)
@@ -1080,7 +1169,7 @@ def _admit_holm_receipt(
     required = Fraction(0)
     for rank, (index, probability) in _SOURCE_HOLM_ENUMERATE(
         _SOURCE_HOLM_SORTED(
-            _SOURCE_HOLM_ENUMERATE(raw), key=lambda item: (item[1], item[0])
+            _SOURCE_HOLM_ENUMERATE(raw), key=_SOURCE_HOLM_RANK_KEY
         )
     ):
         required = _SOURCE_HOLM_MAX(
@@ -1255,7 +1344,12 @@ def _exact_grid_binomial_tail(
     *,
     at_least: bool,
 ) -> int:
-    """Evaluate a bounded exact binomial tail directly at one grid point."""
+    """Evaluate a bounded exact binomial tail directly at one grid point.
+
+    Returns:
+        Exact numerator on the registered grid denominator.
+
+    """
     grid = _SOURCE_SUCCESS_GRID_DENOMINATOR
     failures = grid - grid_index
     first = successes if at_least else 0
@@ -1272,14 +1366,27 @@ def _require_exact_success_grid(
     verified: int,
     attempts: int,
     lower: Fraction,
+    *,
     upper: Fraction,
 ) -> None:
     """Check exact outward-grid roots independently of the interval helper."""
     grid = _SOURCE_SUCCESS_GRID_DENOMINATOR
     threshold = grid**attempts
-    tail_factor = _SOURCE_SUCCESS_TAIL_DENOMINATOR
     lower_index = int(lower * grid)
     upper_index = int(upper * grid)
+    _require_lower_success_grid(
+        verified, attempts, lower_index, threshold=threshold
+    )
+    _require_upper_success_grid(
+        verified, attempts, upper_index, threshold=threshold
+    )
+
+
+def _require_lower_success_grid(
+    verified: int, attempts: int, lower_index: int, *, threshold: int
+) -> None:
+    grid = _SOURCE_SUCCESS_GRID_DENOMINATOR
+    tail_factor = _SOURCE_SUCCESS_TAIL_DENOMINATOR
     if verified == 0:
         if lower_index != 0:
             _fail("success interval receipt has wrong zero-success lower bound")
@@ -1297,6 +1404,13 @@ def _require_exact_success_grid(
         <= threshold
     ):
         _fail("success interval receipt has wrong exact lower grid bound")
+
+
+def _require_upper_success_grid(
+    verified: int, attempts: int, upper_index: int, *, threshold: int
+) -> None:
+    grid = _SOURCE_SUCCESS_GRID_DENOMINATOR
+    tail_factor = _SOURCE_SUCCESS_TAIL_DENOMINATOR
     if verified == attempts:
         if upper_index != grid:
             _fail("success interval receipt has wrong all-success upper bound")
@@ -1329,43 +1443,15 @@ def _admit_success_interval_receipt(
         if receipt is not None:
             _fail("success interval receipt exceeds supported attempts")
         return None
-    fields = {"lower", "upper", "sample_count", "verified"}
-    if (
-        type(receipt) is not dict
-        or any(type(name) is not str for name in receipt)
-        or set(receipt) != fields
-        or type(receipt["sample_count"]) is not int
-        or receipt["sample_count"] != attempts
-        or type(receipt["verified"]) is not int
-        or receipt["verified"] != verified
-    ):
-        _fail("success interval receipt has invalid native count identity")
-    endpoints: list[Fraction] = []
-    for name in ("lower", "upper"):
-        pair = receipt[name]
-        if (
-            type(pair) is not list
-            or len(pair) != 2
-            or any(type(number) is not int for number in pair)
-        ):
-            _fail("success interval receipt requires native rational endpoints")
-        numerator, denominator = pair
-        if (
-            not 0
-            <= numerator
-            <= denominator
-            <= _SOURCE_SUCCESS_GRID_DENOMINATOR
-            or denominator == 0
-            or _SOURCE_SUCCESS_GRID_DENOMINATOR % denominator != 0
-        ):
-            _fail("success interval receipt has invalid rational endpoint")
-        normalized = Fraction(numerator, denominator)
-        if [normalized.numerator, normalized.denominator] != pair:
-            _fail("success interval receipt has noncanonical rational endpoint")
-        endpoints.append(normalized)
+    admitted = _admit_success_shape(receipt, verified, attempts)
+    endpoints = [
+        _success_endpoint(admitted[name]) for name in ("lower", "upper")
+    ]
     if not endpoints[0] <= Fraction(verified, attempts) <= endpoints[1]:
         _fail("success interval receipt excludes observed success fraction")
-    _require_exact_success_grid(verified, attempts, endpoints[0], endpoints[1])
+    _require_exact_success_grid(
+        verified, attempts, endpoints[0], upper=endpoints[1]
+    )
     # Do not retain borrowed mutable dictionaries or endpoint lists. The
     # supplier may still hold references after annotation has succeeded.
     return {
@@ -1376,6 +1462,48 @@ def _admit_success_interval_receipt(
     }
 
 
+def _admit_success_shape(
+    receipt: object, verified: int, attempts: int
+) -> dict[str, Any]:
+    fields = {"lower", "upper", "sample_count", "verified"}
+    message = "success interval receipt has invalid native count identity"
+    if (
+        type(receipt) is not dict
+        or any(type(name) is not str for name in receipt)
+        or set(receipt) != fields
+    ):
+        _fail(message)
+    if (
+        type(receipt["sample_count"]) is not int
+        or receipt["sample_count"] != attempts
+        or type(receipt["verified"]) is not int
+    ):
+        _fail(message)
+    if receipt["verified"] != verified:
+        _fail(message)
+    return receipt
+
+
+def _success_endpoint(pair: object) -> Fraction:
+    if (
+        type(pair) is not list
+        or len(pair) != _RATIONAL_COMPONENTS
+        or any(type(number) is not int for number in pair)
+    ):
+        _fail("success interval receipt requires native rational endpoints")
+    numerator, denominator = pair
+    if (
+        not 0 <= numerator <= denominator <= _SOURCE_SUCCESS_GRID_DENOMINATOR
+        or denominator == 0
+        or _SOURCE_SUCCESS_GRID_DENOMINATOR % denominator != 0
+    ):
+        _fail("success interval receipt has invalid rational endpoint")
+    normalized = Fraction(numerator, denominator)
+    if [normalized.numerator, normalized.denominator] != pair:
+        _fail("success interval receipt has noncanonical rational endpoint")
+    return normalized
+
+
 def annotate_success_intervals(report: dict[str, Any]) -> None:
     """Add optional confidence bounds only after all points pass admission.
 
@@ -1383,8 +1511,7 @@ def annotate_success_intervals(report: dict[str, Any]) -> None:
     pairs. Invalid late points cannot leave an earlier point annotated, and
     caller-defined container methods must never execute during annotation.
 
-    Raises:
-        ArenaError: The report has invalid shapes or verification counts.
+    Invalid shapes or verification counts raise ArenaError.
 
     """
     if type(report) is not dict or any(type(key) is not str for key in report):
@@ -1392,60 +1519,11 @@ def annotate_success_intervals(report: dict[str, Any]) -> None:
     points = report.get("capacity_curve")
     if type(points) is not list or not points:
         _fail(
-            "success interval annotation requires a nonempty native capacity list"
+            "success interval annotation requires a nonempty "
+            "native capacity list"
         )
-    counts: list[tuple[int, int]] = []
-    for point in points:
-        if type(point) is not dict or any(
-            type(key) is not str for key in point
-        ):
-            _fail("success interval annotation requires native capacity points")
-        verified = point.get("verified")
-        attempts = point.get("attempts")
-        if (
-            type(verified) is not int
-            or type(attempts) is not int
-            or attempts < 1
-            or not 0 <= verified <= attempts
-        ):
-            _fail(
-                "success interval annotation requires consistent integer counts"
-            )
-        fraction = point.get("success_fraction")
-        outcomes = point.get("outcomes")
-        if (
-            type(fraction) is not list
-            or len(fraction) != 2
-            or any(type(value) is not int for value in fraction)
-            or fraction != [verified, attempts]
-            or type(outcomes) is not dict
-            or any(type(name) is not str for name in outcomes)
-            or set(outcomes) != _SOURCE_OUTCOMES
-            or any(
-                type(value) is not int or value < 0
-                for value in outcomes.values()
-            )
-            or outcomes[_SOURCE_VERIFIED] != verified
-            or sum(outcomes.values()) != attempts
-        ):
-            _fail(
-                "success interval annotation requires consistent outcome totals"
-            )
-        counts.append((verified, attempts))
-    intervals: list[dict[str, Any] | None] = []
-    for verified, attempts in counts:
-        try:
-            raw_interval = success_intervals.success_interval_95(
-                verified, attempts
-            )
-        except Exception as error:
-            # Dependency failures cannot escape into operator output or use
-            # an untrusted exception's diagnostic formatting hooks.
-            message = "success interval computation failed"
-            raise _SOURCE_ARENA_ERROR(message) from error
-        intervals.append(
-            _admit_success_interval_receipt(raw_interval, verified, attempts)
-        )
+    counts = [_capacity_point_counts(point) for point in points]
+    intervals = _compute_success_intervals(counts)
     for point, interval in zip(points, intervals, strict=True):
         point["verification_success_probability_interval_95"] = interval
     report["verification_success_interval_policy"] = {
@@ -1465,14 +1543,77 @@ def annotate_success_intervals(report: dict[str, Any]) -> None:
     }
 
 
+def _compute_success_intervals(
+    counts: list[tuple[int, int]],
+) -> list[dict[str, Any] | None]:
+    intervals: list[dict[str, Any] | None] = []
+    for verified, attempts in counts:
+        try:
+            raw_interval = success_intervals.success_interval_95(
+                verified, attempts
+            )
+        except Exception as error:
+            # Dependency failures cannot escape into operator output or use
+            # an untrusted exception's diagnostic formatting hooks.
+            message = "success interval computation failed"
+            raise _SOURCE_ARENA_ERROR(message) from error
+        intervals.append(
+            _admit_success_interval_receipt(raw_interval, verified, attempts)
+        )
+    return intervals
+
+
+def _capacity_point_counts(point: object) -> tuple[int, int]:
+    if type(point) is not dict or any(type(key) is not str for key in point):
+        _fail("success interval annotation requires native capacity points")
+    verified = point.get("verified")
+    attempts = point.get("attempts")
+    message = "success interval annotation requires consistent integer counts"
+    if type(verified) is not int or type(attempts) is not int:
+        _fail(message)
+    if attempts < 1 or not 0 <= verified <= attempts:
+        _fail(message)
+    _require_outcome_totals(point, verified, attempts)
+    return verified, attempts
+
+
+def _require_outcome_totals(
+    point: dict[str, Any], verified: int, attempts: int
+) -> None:
+    fraction = point.get("success_fraction")
+    outcomes = point.get("outcomes")
+    message = "success interval annotation requires consistent outcome totals"
+    if (
+        type(fraction) is not list
+        or len(fraction) != _RATIONAL_COMPONENTS
+        or any(type(value) is not int for value in fraction)
+    ):
+        _fail(message)
+    if (
+        fraction != [verified, attempts]
+        or type(outcomes) is not dict
+        or any(type(name) is not str for name in outcomes)
+    ):
+        _fail(message)
+    if (
+        set(outcomes) != _SOURCE_OUTCOMES
+        or any(
+            type(value) is not int or value < 0 for value in outcomes.values()
+        )
+        or outcomes[_SOURCE_VERIFIED] != verified
+    ):
+        _fail(message)
+    if sum(outcomes.values()) != attempts:
+        _fail(message)
+
+
 def read_input(path: Path) -> str:
     """Read only a bounded ordinary source file under strict UTF-8.
 
     Returns:
         A UTF-8 study document bounded to the declared input limit.
 
-    Raises:
-        ArenaError: The input file was replaced or exceeded its limits.
+    Replacement or input-limit failures raise ArenaError.
 
     """
     try:
@@ -1502,16 +1643,28 @@ def read_input(path: Path) -> str:
 def require_unchanged_study_input(path: Path, original: str) -> None:
     """Reject an input rewritten since the first bounded admission.
 
-    Raises:
-        ArenaError: The retained path no longer has the original bytes.
+    A changed retained path raises ArenaError.
 
     """
     if type(original) is not str:
         _fail("arena late recheck requires exact native source text")
     if read_input(path) != original:
-        raise _SOURCE_ARENA_ERROR(
-            "arena study input changed after initial admission"
-        )
+        _fail("arena study input changed after initial admission")
+
+
+def _analyze_cli_input(args: argparse.Namespace) -> dict[str, Any]:
+    source = read_input(args.input)
+    document = parse_document(source)
+    report = analyze(
+        document,
+        median_intervals_95=args.median_intervals_95,
+        paired_exact_tests_enabled=args.paired_exact_tests,
+        adjust_paired_tests=args.adjust_paired_tests,
+    )
+    if args.success_intervals_95:
+        annotate_success_intervals(report)
+    require_unchanged_study_input(args.input, source)
+    return report
 
 
 def main() -> int:
@@ -1529,17 +1682,7 @@ def main() -> int:
     parser.add_argument("--success-intervals-95", action="store_true")
     args = parser.parse_args()
     try:
-        source = read_input(args.input)
-        document = parse_document(source)
-        report = analyze(
-            document,
-            median_intervals_95=args.median_intervals_95,
-            paired_exact_tests_enabled=args.paired_exact_tests,
-            adjust_paired_tests=args.adjust_paired_tests,
-        )
-        if args.success_intervals_95:
-            annotate_success_intervals(report)
-        require_unchanged_study_input(args.input, source)
+        report = _analyze_cli_input(args)
     except Exception as error:
         # Keep useful native diagnostics; never execute a foreign formatter.
         # Unexpected ordinary host faults must not escape operator status two.
