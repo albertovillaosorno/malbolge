@@ -51,22 +51,22 @@ INPUT_THEN_HALT_PROOF_KIND: Final = "input-then-halt-projection-v1"
 INPUT_OUTPUT_HALT_PROOF_KIND: Final = "input-output-halt-projection-v1"
 STRAIGHT_LINE_SAFE_PROOF_KIND: Final = "straight-line-safe-projection-v1"
 NOOP_PREFIX_HALT_PROOF_KIND: Final = "noop-prefix-halt-projection-v1"
-_CERTIFICATE_KEYS_V1: Final = frozenset(
-    {
-        "schema_version",
-        "subject_id",
-        "wide_width",
-        "narrow_width",
-        "input_ids",
-        "observation_fields",
-        "wide",
-        "narrow",
-        "relation",
-    }
-)
-_CERTIFICATE_KEYS_V2: Final = _CERTIFICATE_KEYS_V1 | frozenset(
-    {"proof_kind", "source_bytes", "inputs"}
-)
+_CERTIFICATE_KEYS_V1: Final = frozenset({
+    "schema_version",
+    "subject_id",
+    "wide_width",
+    "narrow_width",
+    "input_ids",
+    "observation_fields",
+    "wide",
+    "narrow",
+    "relation",
+})
+_CERTIFICATE_KEYS_V2: Final = _CERTIFICATE_KEYS_V1 | frozenset({
+    "proof_kind",
+    "source_bytes",
+    "inputs",
+})
 _BYTE_MAX: Final = 255
 _GRAPHICAL_MIN: Final = 33
 _GRAPHICAL_MAX: Final = 126
@@ -319,7 +319,8 @@ def _build_certificate(
         str,
         tuple[int, ...],
         Mapping[str, tuple[int, ...]],
-    ] | None = None,
+    ]
+    | None = None,
 ) -> FiniteWidthCertificate | None:
     if not _certificate_parts_valid(common):
         return None
@@ -398,8 +399,7 @@ def _byte_tuple_valid(values: tuple[int, ...], *, allow_empty: bool) -> bool:
     if not allow_empty and not values:
         return False
     return all(
-        type(value) is int and 0 <= value <= _BYTE_MAX
-        for value in values
+        type(value) is int and 0 <= value <= _BYTE_MAX for value in values
     )
 
 
@@ -627,10 +627,14 @@ def _admitted_source_decodes(
         return None
     capacity = _ternary_modulus(width)
     size_valid = _MINIMUM_SOURCE_WORDS <= len(cells) <= capacity
-    decoded = tuple(
-        _decode_source_cell(cell, position)
-        for position, cell in enumerate(cells)
-    ) if size_valid else ()
+    decoded = (
+        tuple(
+            _decode_source_cell(cell, position)
+            for position, cell in enumerate(cells)
+        )
+        if size_valid
+        else ()
+    )
     admitted = size_valid and all(opcode in _LOAD_OPCODES for opcode in decoded)
     return decoded if admitted else None
 
@@ -838,9 +842,7 @@ def straight_line_projection_certifiable(
     """
     widths_valid = MINIMUM_WIDTH <= narrow_width < wide_width
     decoded = (
-        _admitted_source_decodes(source, narrow_width)
-        if widths_valid
-        else None
+        _admitted_source_decodes(source, narrow_width) if widths_valid else None
     )
     cells = _source_cells(source)
     events = (
@@ -857,8 +859,7 @@ def straight_line_projection_certifiable(
         events is not None
         and bool(inputs)
         and all(
-            _stream_events_safe(events, stream)
-            for stream in inputs.values()
+            _stream_events_safe(events, stream) for stream in inputs.values()
         )
     )
 
@@ -878,16 +879,15 @@ def input_output_halt_projection_certifiable(
     """
     widths_valid = MINIMUM_WIDTH <= narrow_width < wide_width
     decoded = (
-        _admitted_source_decodes(source, narrow_width)
-        if widths_valid
-        else None
+        _admitted_source_decodes(source, narrow_width) if widths_valid else None
     )
     streams_safe = bool(inputs) and all(
         bool(stream) for stream in inputs.values()
     )
-    sequence_safe = (
-        decoded is not None
-        and decoded[:3] == (ord("/"), ord("<"), ord("v"))
+    sequence_safe = decoded is not None and decoded[:3] == (
+        ord("/"),
+        ord("<"),
+        ord("v"),
     )
     return sequence_safe and streams_safe
 
@@ -932,9 +932,7 @@ def noop_prefix_halt_projection_certifiable(
         if opcode != ord("o"):
             break
         prefix_length += 1
-    following = (
-        decoded[prefix_length] if prefix_length < len(decoded) else None
-    )
+    following = decoded[prefix_length] if prefix_length < len(decoded) else None
     return bool(prefix_length) and following == ord("v")
 
 
