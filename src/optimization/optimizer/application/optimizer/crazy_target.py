@@ -260,10 +260,7 @@ def _crazy_target_trit_multiplicities(
 ) -> tuple[int, ...]:
     radix = len(CRAZY_TRIT_TABLE)
     return tuple(
-        sum(
-            row[accumulator_trit] == target_trit
-            for row in CRAZY_TRIT_TABLE
-        )
+        sum(row[accumulator_trit] == target_trit for row in CRAZY_TRIT_TABLE)
         for target_trit in range(radix)
     )
 
@@ -394,8 +391,9 @@ def _preimage_pair_class_counts() -> tuple[tuple[int, int], ...]:
     return tuple(sorted(counts.items()))
 
 
-def crazy_target_full_domain_preimage_pair_classes(
-) -> tuple[CrazyPreimagePairClass, ...]:
+def crazy_target_full_domain_preimage_pair_classes() -> tuple[
+    CrazyPreimagePairClass, ...
+]:
     """Return global reachable pair classes by exact crazy preimage size.
 
     Returns:
@@ -447,8 +445,9 @@ def _accumulator_class_counts() -> tuple[int, ...]:
     return counts
 
 
-def crazy_target_full_domain_accumulator_classes(
-) -> tuple[CrazyAccumulatorClass, ...]:
+def crazy_target_full_domain_accumulator_classes() -> tuple[
+    CrazyAccumulatorClass, ...
+]:
     """Return exact classic accumulator classes for crazy-target planning.
 
     Returns:
@@ -566,8 +565,9 @@ def cpu_crazy_target_search_adapter() -> EvaluatedSearchExecutionAdapter:
     return crazy_target_search_adapter(CpuExactPrimitiveAdapter())
 
 
-def cpu_crazy_target_prepared_resume_execution(
-) -> ResumablePreparedEvaluatedSearchExecution:
+def cpu_crazy_target_prepared_resume_execution() -> (
+    ResumablePreparedEvaluatedSearchExecution
+):
     """Construct mandatory scalar crazy-target prepared resume execution.
 
     Returns:

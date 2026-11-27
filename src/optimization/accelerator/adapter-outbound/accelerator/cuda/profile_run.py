@@ -2025,10 +2025,7 @@ def _resident_footprint(
     input_buffer_bytes = max(1, len(request.input_bytes)) * _DEVICE_WORD_BYTES
     output_buffer_bytes = max(1, output_capacity) * _DEVICE_WORD_BYTES
     allocated = (
-        state_bytes
-        + memory_bytes
-        + input_buffer_bytes
-        + output_buffer_bytes
+        state_bytes + memory_bytes + input_buffer_bytes + output_buffer_bytes
     )
     planner_item_bytes = _resident_item_bytes(
         geometry,

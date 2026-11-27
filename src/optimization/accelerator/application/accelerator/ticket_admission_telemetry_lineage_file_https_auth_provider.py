@@ -36,7 +36,6 @@
 
 """Explicit bounded read-only files for HTTPS Authorization requests."""
 
-
 from __future__ import annotations
 
 from dataclasses import dataclass

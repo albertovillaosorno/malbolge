@@ -34,7 +34,6 @@
 
 """Bounded caller-owned trust for detached telemetry lineage signatures."""
 
-
 from __future__ import annotations
 
 from dataclasses import dataclass

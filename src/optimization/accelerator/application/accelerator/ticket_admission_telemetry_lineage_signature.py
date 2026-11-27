@@ -35,7 +35,6 @@
 
 """Detached caller-supplied public-key signatures for telemetry lineage."""
 
-
 from __future__ import annotations
 
 from base64 import b64decode

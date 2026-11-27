@@ -413,14 +413,19 @@ def _crazy_word_source(
     }
     return result;
 }"""
-    high = "" if word_trits == MINIMUM_RESEARCH_CRAZY_WIDTH else r"""
+    high = (
+        ""
+        if word_trits == MINIMUM_RESEARCH_CRAZY_WIDTH
+        else r"""
     unsigned int high = crazy_chunk_lookup(
         (data / (CRAZY_CHUNK_VALUES * CRAZY_CHUNK_VALUES)) % CRAZY_CHUNK_VALUES,
         (acc / (CRAZY_CHUNK_VALUES * CRAZY_CHUNK_VALUES)) % CRAZY_CHUNK_VALUES
     );
     result += high * CRAZY_CHUNK_VALUES * CRAZY_CHUNK_VALUES;
 """
-    return r"""static __device__ unsigned int crazy_word(
+    )
+    return (
+        r"""static __device__ unsigned int crazy_word(
     unsigned int data,
     unsigned int acc
 ) {
@@ -433,8 +438,11 @@ def _crazy_word_source(
         (acc / CRAZY_CHUNK_VALUES) % CRAZY_CHUNK_VALUES
     );
     unsigned int result = low + (middle * CRAZY_CHUNK_VALUES);
-""" + high + r"""    return result % WORD_MODULUS;
+"""
+        + high
+        + r"""    return result % WORD_MODULUS;
 }"""
+    )
 
 
 def _validate_crazy_geometry(

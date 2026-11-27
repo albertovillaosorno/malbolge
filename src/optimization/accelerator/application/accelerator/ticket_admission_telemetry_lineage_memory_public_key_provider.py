@@ -35,7 +35,6 @@
 
 """Bounded caller-owned in-memory public-key provider implementation."""
 
-
 from __future__ import annotations
 
 from dataclasses import dataclass

@@ -34,7 +34,6 @@
 
 """Explicit synchronous HTTPS transport for canonical public-key bundles."""
 
-
 from __future__ import annotations
 
 from dataclasses import dataclass

@@ -314,8 +314,9 @@ def cpu_rotate_target_search_adapter() -> EvaluatedSearchExecutionAdapter:
     return rotate_target_search_adapter(CpuExactPrimitiveAdapter())
 
 
-def cpu_rotate_target_prepared_resume_execution(
-) -> ResumablePreparedEvaluatedSearchExecution:
+def cpu_rotate_target_prepared_resume_execution() -> (
+    ResumablePreparedEvaluatedSearchExecution
+):
     """Construct mandatory scalar rotate-target prepared resume execution.
 
     Returns:

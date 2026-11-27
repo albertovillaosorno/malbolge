@@ -38,7 +38,6 @@
 
 """Explicit bounded environment-backed HTTPS Authorization provider."""
 
-
 from __future__ import annotations
 
 from dataclasses import dataclass
