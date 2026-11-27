@@ -435,21 +435,29 @@ def test_oversized_decimal_requirement_is_a_typed_input_error(
     base = _requirement(required_memory_words=1)
     runtime = requirements.safe_rust_classic_capability()
 
-    with pytest.raises(
-        requirements.ProfileRequirementValidationError,
-        match="decimal diagnostic",
-    ):
-        if entrypoint == "build":
+    if entrypoint == "build":
+        with pytest.raises(
+            requirements.ProfileRequirementValidationError,
+            match="decimal diagnostic",
+        ):
             _ = requirements.build_profile_requirement(
                 _document(),
                 HISTORICAL_ID,
                 required_memory_words=oversized,
             )
-        elif entrypoint == "preflight":
+    elif entrypoint == "preflight":
+        with pytest.raises(
+            requirements.ProfileRequirementValidationError,
+            match="decimal diagnostic",
+        ):
             requirements.preflight_profile_requirement(
                 replace(base, required_memory_words=oversized), runtime
             )
-        else:
+    else:
+        with pytest.raises(
+            requirements.ProfileRequirementValidationError,
+            match="decimal diagnostic",
+        ):
             _ = requirements.ProfileRequirementError(
                 requirements.ProfileRequirementErrorKind.PROFILE_CAPACITY_EXCEEDED,
                 replace(base, required_memory_words=oversized),
@@ -488,11 +496,11 @@ def test_oversized_decimal_runtime_capacity_is_a_typed_input_error(
     """A runtime geometry must remain printable by stable diagnostics."""
     oversized = _unrenderable_decimal_integer()
     runtime = _runtime(features=requirements.NORMATIVE_PROFILE_FEATURES[:-1])
-    with pytest.raises(
-        requirements.ProfileRequirementValidationError,
-        match="decimal diagnostic",
-    ):
-        if entrypoint == "build":
+    if entrypoint == "build":
+        with pytest.raises(
+            requirements.ProfileRequirementValidationError,
+            match="decimal diagnostic",
+        ):
             _ = requirements.build_runtime_capability(
                 capability_id="runtime.test",
                 features=runtime.features,
@@ -501,7 +509,11 @@ def test_oversized_decimal_runtime_capacity_is_a_typed_input_error(
                 else 1,
                 max_word_trits=oversized if field == "max_word_trits" else 1,
             )
-        else:
+    else:
+        with pytest.raises(
+            requirements.ProfileRequirementValidationError,
+            match="decimal diagnostic",
+        ):
             requirements.preflight_profile_requirement(
                 _requirement(required_memory_words=1),
                 replace(runtime, **{field: oversized}),
@@ -650,13 +662,17 @@ def test_canonical_authority_host_loader_faults_are_typed(
         raise fault
 
     monkeypatch.setattr(target_profile, "load_document", fail_load)
-    with pytest.raises(
-        requirements.ProfileRequirementValidationError,
-        match="canonical profile authority is unavailable or invalid",
-    ) as caught:
-        if entrypoint == "preflight":
+    if entrypoint == "preflight":
+        with pytest.raises(
+            requirements.ProfileRequirementValidationError,
+            match="canonical profile authority is unavailable or invalid",
+        ) as caught:
             requirements.preflight_profile_requirement(requirement, runtime)
-        else:
+    else:
+        with pytest.raises(
+            requirements.ProfileRequirementValidationError,
+            match="canonical profile authority is unavailable or invalid",
+        ) as caught:
             _ = requirements.ProfileRequirementError(
                 requirements.ProfileRequirementErrorKind.RUNTIME_CAPABILITY_MISSING,
                 requirement,
