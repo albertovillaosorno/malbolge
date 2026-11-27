@@ -35,13 +35,74 @@
 #[path = "../src/compiler/malbolge-layout/composition/lib.rs"]
 pub mod layout;
 
+use std::fmt::{Arguments, Debug};
+
 use layout::{
-    BoundedRevisitIoEffect as IoEffect, BoundedRevisitIoEvent as IoEvent,
-    LinearOpcode, LinearProfileIdentity, encode_linear_layout,
+    BoundedRevisitDataWrite, BoundedRevisitError as Error,
+    BoundedRevisitExpectation, BoundedRevisitIoEffect as IoEffect,
+    BoundedRevisitIoEvent as IoEvent, BoundedRevisitLayout, LinearOpcode,
+    LinearProfileIdentity, MAX_REVISIT_CASES, MAX_REVISIT_STEPS,
+    admit_bounded_revisit_batch, admit_bounded_revisit_layout,
+    encode_linear_layout,
 };
 use malbolge::{
-    TraceInput, current_profile, decode_profile_instruction, historical_profile,
+    ProfileDescriptor, TraceInput, current_profile, decode_profile_instruction,
+    historical_profile,
 };
+
+macro_rules! check_eq {
+    ($actual:expr, $expected:expr $(,)?) => {
+        check_equal(
+            &$actual,
+            &$expected,
+            format_args!("{}", stringify!($actual)),
+        )?
+    };
+}
+
+type CheckResult = Result<(), String>;
+
+fn check_equal<L, R>(
+    actual: &L,
+    expected: &R,
+    context: Arguments<'_>,
+) -> CheckResult
+where
+    L: Debug + PartialEq<R> + ?Sized,
+    R: Debug + ?Sized,
+{
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!("{context}: expected {expected:?}, got {actual:?}"))
+    }
+}
+
+fn at<T>(cells: &[T], position: usize) -> Result<T, String>
+where
+    T: Copy,
+{
+    cells
+        .get(position)
+        .copied()
+        .ok_or_else(|| format!("missing cell at {position}"))
+}
+
+fn write<T>(cells: &mut [T], position: usize, value: T) -> CheckResult {
+    *cells
+        .get_mut(position)
+        .ok_or_else(|| format!("missing cell at {position}"))? = value;
+    Ok(())
+}
+
+const fn identity(
+    profile: &'static ProfileDescriptor,
+) -> LinearProfileIdentity<'static> {
+    LinearProfileIdentity {
+        fingerprint: profile.fingerprint(),
+        id: profile.id(),
+    }
+}
 
 // This is deliberately separate from the forward-only layout API. The first
 // jump places D at 41; the following jump reads M[41]=76 to enter C=77. The
@@ -51,20 +112,10 @@ use malbolge::{
 // M[73]=102 to reach the halt at C=103. None of these control decisions is
 // supplied to the interpreter by a host callback.
 fn bounded_revisit_echo_fixture(
-    profile: &'static malbolge::ProfileDescriptor,
+    profile: &'static ProfileDescriptor,
 ) -> Result<Vec<u8>, String> {
-    let inverse = |decoded: u8, position: usize| -> Result<u8, String> {
-        (33u8..=126)
-            .find(|cell| {
-                decode_profile_instruction(
-                    u32::from(*cell),
-                    u32::try_from(position).unwrap_or(u32::MAX),
-                ) == Some(decoded)
-            })
-            .ok_or_else(|| format!("missing code byte for {position}"))
-    };
     let mut source = (0..104)
-        .map(|position| inverse(b'o', position))
+        .map(|position| encoded_at(position, b'o'))
         .collect::<Result<Vec<_>, _>>()?;
     for (position, decoded) in [
         (0, b'j'),
@@ -74,14 +125,63 @@ fn bounded_revisit_echo_fixture(
         (92, b'i'),
         (103, b'v'),
     ] {
-        source[position] = inverse(decoded, position)?;
+        write(&mut source, position, encoded_at(position, decoded)?)?;
     }
     // All three data bytes themselves decode as loader-admitted instructions
     // at the original source positions, despite being skipped during execution.
-    source[41] = 76;
-    source[57] = 76;
-    source[73] = 102;
+    write(&mut source, 41, 76)?;
+    write(&mut source, 57, 76)?;
+    write(&mut source, 73, 102)?;
     Ok(source)
+}
+
+fn encoded_at(position: usize, opcode: u8) -> Result<u8, String> {
+    let address = u32::try_from(position).map_err(|error| error.to_string())?;
+    (33u8..=126)
+        .find(|cell| {
+            decode_profile_instruction(u32::from(*cell), address)
+                == Some(opcode)
+        })
+        .ok_or_else(|| format!("cannot encode opcode {opcode} at {position}"))
+}
+
+const fn eof_byte(profile: &ProfileDescriptor) -> u8 {
+    let [low, _, _, _] = profile.eof_word().to_le_bytes();
+    low
+}
+
+fn admit_case(
+    profile: &'static ProfileDescriptor,
+    source: &[u8],
+    expected: BoundedRevisitExpectation<'_>,
+) -> Result<BoundedRevisitLayout, String> {
+    admit_bounded_revisit_layout(profile, source, identity(profile), expected)
+        .map_err(|error| format!("bounded guest case {expected:?}: {error:?}"))
+}
+
+fn check_io_trace(
+    admitted: &BoundedRevisitLayout,
+    expected: BoundedRevisitExpectation<'_>,
+) -> CheckResult {
+    check_eq!(admitted.code_positions(), expected.code_positions);
+    check_eq!(admitted.output(), expected.output);
+    check_eq!(admitted.input_consumed(), expected.input_consumed);
+    check_eq!(admitted.input_events(), expected.input_events);
+    check_eq!(admitted.io_events(), expected.io_events);
+    Ok(())
+}
+
+const fn echo_io(input: TraceInput, output: u8) -> [IoEvent; 2] {
+    [
+        IoEvent {
+            effect: IoEffect::Input(input),
+            step: 2,
+        },
+        IoEvent {
+            effect: IoEffect::Output(output),
+            step: 3,
+        },
+    ]
 }
 
 fn bounded_revisit_code_path() -> Vec<u32> {
@@ -95,72 +195,50 @@ fn bounded_revisit_code_path() -> Vec<u32> {
 #[test]
 fn bounded_revisiting_guest_executes_real_input_output_and_xlat2()
 -> Result<(), String> {
-    use layout::{BoundedRevisitExpectation, admit_bounded_revisit_layout};
     for profile in [current_profile(), historical_profile()] {
         let source = bounded_revisit_echo_fixture(profile)?;
         let path = bounded_revisit_code_path();
-        let mut data_path = vec![0, 41];
-        data_path.extend(42..=57);
-        data_path.extend(58..=73);
-        data_path.push(74);
-        let cases = [
-            (Vec::new(), vec![profile.eof_word().to_le_bytes()[0]], 0),
-            (vec![0], vec![0], 1),
-            (vec![0x80], vec![0x80], 1),
-            (vec![0xff], vec![0xff], 1),
-            (vec![b'A', b'B'], vec![b'A'], 1),
-        ];
-        for (input, expected_output, expected_consumption) in cases {
-            let input_events = if input.is_empty() {
-                vec![TraceInput::EndOfInput]
-            } else {
-                vec![TraceInput::Byte(input[0])]
+        let writes = expected_revisited_data_write(profile)?;
+        for (input, event, byte, consumed) in [
+            (b"".as_slice(), TraceInput::EndOfInput, eof_byte(profile), 0),
+            (&[0], TraceInput::Byte(0), 0, 1),
+            (&[0x80], TraceInput::Byte(0x80), 0x80, 1),
+            (&[0xff], TraceInput::Byte(0xff), 0xff, 1),
+            (b"AB", TraceInput::Byte(b'A'), b'A', 1),
+        ] {
+            let expected = BoundedRevisitExpectation {
+                code_positions: &path,
+                data_writes: &writes,
+                input,
+                input_consumed: consumed,
+                input_events: &[event],
+                io_events: &echo_io(event, byte),
+                output: &[byte],
             };
-            let io_events = [
-                IoEvent {
-                    step: 2,
-                    effect: IoEffect::Input(input_events[0]),
-                },
-                IoEvent {
-                    step: 3,
-                    effect: IoEffect::Output(expected_output[0]),
-                },
-            ];
-            let data_writes = expected_revisited_data_write(profile);
-            let admitted = admit_bounded_revisit_layout(
-                profile,
-                &source,
-                LinearProfileIdentity {
-                    id: profile.id(),
-                    fingerprint: profile.fingerprint(),
-                },
-                BoundedRevisitExpectation {
-                    input: &input,
-                    code_positions: &path,
-                    output: &expected_output,
-                    input_consumed: expected_consumption,
-                    input_events: &input_events,
-                    io_events: &io_events,
-                    data_writes: &data_writes,
-                },
-            )
-            .map_err(|error| {
-                format!("bounded revisiting machine: {error:?}")
-            })?;
-            assert_eq!(admitted.source(), source);
-            assert_eq!(admitted.code_positions(), path);
-            assert_eq!(admitted.data_positions(), data_path);
-            assert_eq!(admitted.code_positions().len(), 35);
-            assert_eq!(admitted.encrypted_positions()[0], Some(0));
-            assert_eq!(admitted.encrypted_positions()[1], Some(76));
-            assert_eq!(admitted.encrypted_positions()[17], Some(76));
-            assert_eq!(admitted.encrypted_positions()[33], Some(102));
-            assert_eq!(admitted.encrypted_positions()[34], None);
-            assert_eq!(admitted.output(), expected_output);
-            assert_eq!(admitted.input_consumed(), expected_consumption);
-            assert_eq!(admitted.input_events(), input_events);
-            assert_eq!(admitted.io_events(), io_events);
+            let admitted = admit_case(profile, &source, expected)?;
+            check_io_trace(&admitted, expected)?;
+            check_eq!(admitted.source(), source);
+            check_echo_positions(&admitted)?;
         }
+    }
+    Ok(())
+}
+
+fn check_echo_positions(admitted: &BoundedRevisitLayout) -> CheckResult {
+    let mut data_path = vec![0, 41];
+    data_path.extend(42..=57);
+    data_path.extend(58..=73);
+    data_path.push(74);
+    check_eq!(admitted.data_positions(), data_path);
+    check_eq!(admitted.code_positions().len(), 35);
+    for (step, address) in [
+        (0, Some(0)),
+        (1, Some(76)),
+        (17, Some(76)),
+        (33, Some(102)),
+        (34, None),
+    ] {
+        check_eq!(at(admitted.encrypted_positions(), step)?, address);
     }
     Ok(())
 }
@@ -171,563 +249,658 @@ fn bounded_revisiting_guest_executes_real_input_output_and_xlat2()
 #[test]
 fn revisiting_guest_proves_successful_reads_followed_by_real_eof()
 -> Result<(), String> {
-    use layout::{BoundedRevisitExpectation, admit_bounded_revisit_layout};
     for profile in [current_profile(), historical_profile()] {
         let mut source = bounded_revisit_echo_fixture(profile)?;
-        for (position, opcode) in [
-            (78, profile.input_instruction()),
-            (79, profile.output_instruction()),
-        ] {
-            source[position] = (33u8..=126)
-                .find(|byte| {
-                    decode_profile_instruction(
-                        u32::from(*byte),
-                        u32::try_from(position).unwrap_or(u32::MAX),
-                    ) == Some(opcode)
-                })
-                .ok_or_else(|| {
-                    format!("cannot encode input/output at {position}")
-                })?;
-        }
+        write(
+            &mut source,
+            78,
+            encoded_at(78, profile.input_instruction())?,
+        )?;
+        write(
+            &mut source,
+            79,
+            encoded_at(79, profile.output_instruction())?,
+        )?;
         let path = bounded_revisit_code_path();
-        let eof_byte = profile.eof_word().to_le_bytes()[0];
-        let cases = [
+        let writes = expected_revisited_data_write(profile)?;
+        let eof = eof_byte(profile);
+        for (input, events, byte, consumed) in [
             (
-                vec![],
-                vec![TraceInput::EndOfInput, TraceInput::EndOfInput],
-                vec![eof_byte],
+                b"".as_slice(),
+                [TraceInput::EndOfInput, TraceInput::EndOfInput],
+                eof,
                 0,
             ),
+            (&[0], [TraceInput::Byte(0), TraceInput::EndOfInput], eof, 1),
             (
-                vec![0],
-                vec![TraceInput::Byte(0), TraceInput::EndOfInput],
-                vec![eof_byte],
-                1,
-            ),
-            (
-                vec![0x80, 0xff],
-                vec![TraceInput::Byte(0x80), TraceInput::Byte(0xff)],
-                vec![0xff],
+                &[0x80, 0xff],
+                [TraceInput::Byte(0x80), TraceInput::Byte(0xff)],
+                0xff,
                 2,
             ),
             (
-                vec![b'A', b'B', b'C'],
-                vec![TraceInput::Byte(b'A'), TraceInput::Byte(b'B')],
-                vec![b'B'],
+                b"ABC",
+                [TraceInput::Byte(b'A'), TraceInput::Byte(b'B')],
+                b'B',
                 2,
             ),
-        ];
-        for (input, events, output, consumed) in cases {
-            let io_events = [
-                IoEvent {
-                    step: 2,
-                    effect: IoEffect::Input(events[0]),
-                },
-                IoEvent {
-                    step: 3,
-                    effect: IoEffect::Input(events[1]),
-                },
-                IoEvent {
-                    step: 4,
-                    effect: IoEffect::Output(output[0]),
-                },
-            ];
-            let data_writes = expected_revisited_data_write(profile);
-            let admitted = admit_bounded_revisit_layout(
-                profile,
-                &source,
-                LinearProfileIdentity {
-                    id: profile.id(),
-                    fingerprint: profile.fingerprint(),
-                },
-                BoundedRevisitExpectation {
-                    input: &input,
-                    code_positions: &path,
-                    output: &output,
-                    input_consumed: consumed,
-                    input_events: &events,
-                    io_events: &io_events,
-                    data_writes: &data_writes,
-                },
-            )
-            .map_err(|error| format!("revisiting EOF guest: {error:?}"))?;
-            assert_eq!(admitted.code_positions(), path);
-            assert_eq!(admitted.input_events(), events);
-            assert_eq!(admitted.input_consumed(), consumed);
-            assert_eq!(admitted.output(), output);
-            assert_eq!(admitted.io_events(), io_events);
+        ] {
+            let expected = BoundedRevisitExpectation {
+                code_positions: &path,
+                data_writes: &writes,
+                input,
+                input_consumed: consumed,
+                input_events: &events,
+                io_events: &two_read_io(events, byte),
+                output: &[byte],
+            };
+            let admitted = admit_case(profile, &source, expected)?;
+            check_io_trace(&admitted, expected)?;
         }
-        // Deleting the second EOF read preserves this exact input's path,
-        // output and successful byte count. The extra EOF event is the only
-        // independent witness that must refuse the altered guest source.
-        let mut missing_eof = source.clone();
-        *missing_eof
-            .get_mut(78)
-            .ok_or_else(|| String::from("missing source instruction"))? = (33u8
-            ..=126)
-            .find(|byte| {
-                decode_profile_instruction(u32::from(*byte), 78) == Some(b'o')
-            })
-            .ok_or_else(|| String::from("missing inert instruction"))?;
-        let events = [TraceInput::EndOfInput, TraceInput::EndOfInput];
-        let output = [eof_byte];
-        assert_eq!(
-            admit_bounded_revisit_layout(
-                profile,
-                &missing_eof,
-                LinearProfileIdentity {
-                    id: profile.id(),
-                    fingerprint: profile.fingerprint(),
-                },
-                BoundedRevisitExpectation {
-                    input: &[],
-                    code_positions: &path,
-                    output: &output,
-                    input_consumed: 0,
-                    input_events: &events,
-                    data_writes: &expected_revisited_data_write(profile),
-                    io_events: &[
-                        IoEvent {
-                            step: 2,
-                            effect: IoEffect::Input(events[0])
-                        },
-                        IoEvent {
-                            step: 3,
-                            effect: IoEffect::Input(events[1])
-                        },
-                        IoEvent {
-                            step: 4,
-                            effect: IoEffect::Output(output[0])
-                        },
-                    ],
-                },
-            ),
-            Err(layout::BoundedRevisitError::InputEventsMismatch),
-        );
+        reject_missing_eof(profile, source, &path, &writes)?;
     }
+    Ok(())
+}
+
+const fn two_read_io(
+    [first, second]: [TraceInput; 2],
+    output: u8,
+) -> [IoEvent; 3] {
+    [
+        IoEvent {
+            effect: IoEffect::Input(first),
+            step: 2,
+        },
+        IoEvent {
+            effect: IoEffect::Input(second),
+            step: 3,
+        },
+        IoEvent {
+            effect: IoEffect::Output(output),
+            step: 4,
+        },
+    ]
+}
+
+// Deleting the second EOF read preserves this exact input's path,
+// output and successful byte count. The extra EOF event is the only
+// independent witness that must refuse the altered guest source.
+fn reject_missing_eof(
+    profile: &'static ProfileDescriptor,
+    mut source: Vec<u8>,
+    path: &[u32],
+    writes: &[BoundedRevisitDataWrite],
+) -> CheckResult {
+    write(&mut source, 78, encoded_at(78, b'o')?)?;
+    let events = [TraceInput::EndOfInput, TraceInput::EndOfInput];
+    let byte = eof_byte(profile);
+    let expected = BoundedRevisitExpectation {
+        code_positions: path,
+        data_writes: writes,
+        input: &[],
+        input_consumed: 0,
+        input_events: &events,
+        io_events: &two_read_io(events, byte),
+        output: &[byte],
+    };
+    check_eq!(
+        admit_bounded_revisit_layout(
+            profile,
+            &source,
+            identity(profile),
+            expected
+        ),
+        Err(Error::InputEventsMismatch)
+    );
     Ok(())
 }
 
 #[test]
 fn bounded_revisiting_admission_rejects_forged_or_incomplete_evidence()
--> Result<(), String> {
-    use layout::{
-        BoundedRevisitError as Error, BoundedRevisitExpectation,
-        MAX_REVISIT_STEPS, admit_bounded_revisit_layout,
-    };
+-> CheckResult {
     let profile = current_profile();
     let source = bounded_revisit_echo_fixture(profile)?;
     let path = bounded_revisit_code_path();
-    let input = [0xe7];
-    let output = [0xe7];
-    let input_events = [TraceInput::Byte(0xe7)];
-    let io_events = [
-        IoEvent {
-            step: 2,
-            effect: IoEffect::Input(input_events[0]),
-        },
-        IoEvent {
-            step: 3,
-            effect: IoEffect::Output(output[0]),
-        },
-    ];
-    let data_writes = expected_revisited_data_write(profile);
-    let id = LinearProfileIdentity {
-        id: profile.id(),
-        fingerprint: profile.fingerprint(),
-    };
-    let witness = BoundedRevisitExpectation {
-        input: &input,
+    let writes = expected_revisited_data_write(profile)?;
+    let expected = BoundedRevisitExpectation {
         code_positions: &path,
-        output: &output,
+        data_writes: &writes,
+        input: &[0xe7],
         input_consumed: 1,
-        input_events: &input_events,
-        io_events: &io_events,
-        data_writes: &data_writes,
+        input_events: &[TraceInput::Byte(0xe7)],
+        io_events: &echo_io(TraceInput::Byte(0xe7), 0xe7),
+        output: &[0xe7],
     };
-    let admit = |candidate: &[u8], identity, expected| {
-        admit_bounded_revisit_layout(profile, candidate, identity, expected)
-    };
-    assert_eq!(
-        admit(
-            &source,
+    reject_forged_source(profile, &source, expected)?;
+    reject_forged_effects(profile, &source, expected)?;
+    reject_invalid_bounds(profile, &source, expected)
+}
+
+fn reject_forged_source(
+    profile: &'static ProfileDescriptor,
+    source: &[u8],
+    expected: BoundedRevisitExpectation<'_>,
+) -> CheckResult {
+    let id = identity(profile);
+    check_eq!(
+        admit_bounded_revisit_layout(
+            profile,
+            source,
             LinearProfileIdentity {
                 id: "malbolge-forged",
                 ..id
             },
-            witness
+            expected
         ),
-        Err(Error::ProfileMismatch),
+        Err(Error::ProfileMismatch)
     );
-    let mut corrupted = source.clone();
-    corrupted[2] = b' ';
-    assert_eq!(admit(&corrupted, id, witness), Err(Error::InvalidSource));
-    let mut changed = source.clone();
-    // A different *loader-valid* instruction at the backedge operand breaks
-    // the witnessed successor while preserving source admissibility.
-    changed[57] = 77;
-    assert_eq!(admit(&changed, id, witness), Err(Error::PathMismatch));
-    let mut wrong_path = path.clone();
-    wrong_path[18] = 78;
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            code_positions: &wrong_path,
-            ..witness
-        }),
-        Err(Error::PathMismatch),
+    let mut corrupted = source.to_vec();
+    write(&mut corrupted, 2, b' ')?;
+    check_eq!(
+        admit_bounded_revisit_layout(profile, &corrupted, id, expected),
+        Err(Error::InvalidSource)
     );
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            code_positions: &path[..34],
-            ..witness
-        }),
-        Err(Error::TerminationMismatch),
+    let mut changed = source.to_vec();
+    // A different loader-valid backedge operand changes the successor.
+    write(&mut changed, 57, 77)?;
+    check_eq!(
+        admit_bounded_revisit_layout(profile, &changed, id, expected),
+        Err(Error::PathMismatch)
     );
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            output: b"Q",
-            ..witness
-        }),
-        Err(Error::OutputMismatch),
+    let mut wrong_path = expected.code_positions.to_vec();
+    write(&mut wrong_path, 18, 78)?;
+    check_eq!(
+        admit_bounded_revisit_layout(
+            profile,
+            source,
+            id,
+            BoundedRevisitExpectation {
+                code_positions: &wrong_path,
+                ..expected
+            }
+        ),
+        Err(Error::PathMismatch)
     );
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            input_consumed: 0,
-            ..witness
-        }),
-        Err(Error::InputConsumptionMismatch),
+    let truncated = expected
+        .code_positions
+        .get(..34)
+        .ok_or("missing truncated path")?;
+    check_eq!(
+        admit_bounded_revisit_layout(
+            profile,
+            source,
+            id,
+            BoundedRevisitExpectation {
+                code_positions: truncated,
+                ..expected
+            }
+        ),
+        Err(Error::TerminationMismatch)
     );
-    let forged_events = [TraceInput::EndOfInput];
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            input_events: &forged_events,
-            ..witness
-        }),
-        Err(Error::InputEventsMismatch),
-    );
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            input_events: &[],
-            ..witness
-        }),
-        Err(Error::InputEventsMismatch),
-    );
+    Ok(())
+}
+
+fn reject_forged_effects(
+    profile: &'static ProfileDescriptor,
+    source: &[u8],
+    expected: BoundedRevisitExpectation<'_>,
+) -> CheckResult {
+    let admit = |witness| {
+        admit_bounded_revisit_layout(
+            profile,
+            source,
+            identity(profile),
+            witness,
+        )
+    };
+    for (witness, error) in [
+        (
+            BoundedRevisitExpectation { output: b"Q", ..expected },
+            Error::OutputMismatch,
+        ),
+        (
+            BoundedRevisitExpectation {
+                input_consumed: 0,
+                ..expected
+            },
+            Error::InputConsumptionMismatch,
+        ),
+        (
+            BoundedRevisitExpectation {
+                input_events: &[TraceInput::EndOfInput],
+                ..expected
+            },
+            Error::InputEventsMismatch,
+        ),
+        (
+            BoundedRevisitExpectation {
+                input_events: &[],
+                ..expected
+            },
+            Error::InputEventsMismatch,
+        ),
+    ] {
+        check_eq!(admit(witness), Err(error));
+    }
+    reject_forged_order_and_data(profile, source, expected)
+}
+
+fn reject_forged_order_and_data(
+    profile: &'static ProfileDescriptor,
+    source: &[u8],
+    expected: BoundedRevisitExpectation<'_>,
+) -> CheckResult {
     let forged_order = [
         IoEvent {
+            effect: IoEffect::Input(TraceInput::Byte(0xe7)),
             step: 2,
-            effect: IoEffect::Input(input_events[0]),
         },
         IoEvent {
+            effect: IoEffect::Output(0xe7),
             step: 4,
-            effect: IoEffect::Output(output[0]),
         },
     ];
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            io_events: &forged_order,
-            ..witness
-        }),
-        Err(Error::IoEventsMismatch),
-    );
-    let forged_data = [layout::BoundedRevisitDataWrite {
-        step: 4,
+    let forged_data = [BoundedRevisitDataWrite {
         address: 43,
-        before: 119,
         after: 42,
+        before: 119,
+        step: 4,
     }];
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            data_writes: &forged_data,
-            ..witness
-        }),
-        Err(Error::DataWritesMismatch),
-    );
+    for (witness, error) in [
+        (
+            BoundedRevisitExpectation {
+                io_events: &forged_order,
+                ..expected
+            },
+            Error::IoEventsMismatch,
+        ),
+        (
+            BoundedRevisitExpectation {
+                data_writes: &forged_data,
+                ..expected
+            },
+            Error::DataWritesMismatch,
+        ),
+    ] {
+        check_eq!(
+            admit_bounded_revisit_layout(
+                profile,
+                source,
+                identity(profile),
+                witness
+            ),
+            Err(error)
+        );
+    }
+    Ok(())
+}
+
+fn reject_invalid_bounds(
+    profile: &'static ProfileDescriptor,
+    source: &[u8],
+    expected: BoundedRevisitExpectation<'_>,
+) -> CheckResult {
+    let oversized_path = vec![0; MAX_REVISIT_STEPS + 1];
+    let oversized_events = vec![TraceInput::EndOfInput; MAX_REVISIT_STEPS + 1];
+    let oversized_input = vec![0; MAX_REVISIT_STEPS + 1];
+    for witness in [
+        BoundedRevisitExpectation {
+            code_positions: &oversized_path,
+            ..expected
+        },
+        BoundedRevisitExpectation {
+            input_events: &oversized_events,
+            ..expected
+        },
+        BoundedRevisitExpectation {
+            input: &oversized_input,
+            ..expected
+        },
+        BoundedRevisitExpectation {
+            code_positions: &[],
+            ..expected
+        },
+    ] {
+        check_eq!(
+            admit_bounded_revisit_layout(
+                profile,
+                source,
+                identity(profile),
+                witness
+            ),
+            Err(Error::InvalidExpectation)
+        );
+    }
+    reject_forward(profile)
+}
+
+fn reject_forward(profile: &'static ProfileDescriptor) -> CheckResult {
     let forward = encode_linear_layout(profile, &[
         LinearOpcode::NoOperation,
         LinearOpcode::OutputByte,
         LinearOpcode::Halt,
     ])
     .map_err(|error| format!("forward witness: {error:?}"))?;
-    assert_eq!(
-        admit(forward.source(), id, BoundedRevisitExpectation {
-            input: &[],
-            code_positions: &[0, 1, 2],
-            output: &[0],
-            input_consumed: 0,
-            input_events: &[],
-            io_events: &[IoEvent {
-                step: 1,
-                effect: IoEffect::Output(0)
-            }],
-            data_writes: &[],
-        },),
-        Err(Error::NotRevisiting),
+    let expected = BoundedRevisitExpectation {
+        code_positions: &[0, 1, 2],
+        data_writes: &[],
+        input: &[],
+        input_consumed: 0,
+        input_events: &[],
+        io_events: &[IoEvent {
+            effect: IoEffect::Output(0),
+            step: 1,
+        }],
+        output: &[0],
+    };
+    check_eq!(
+        admit_bounded_revisit_layout(
+            profile,
+            forward.source(),
+            identity(profile),
+            expected
+        ),
+        Err(Error::NotRevisiting)
     );
-    let too_many = vec![0; MAX_REVISIT_STEPS + 1];
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            code_positions: &too_many,
-            ..witness
-        }),
-        Err(Error::InvalidExpectation),
-    );
-    let oversized_events = vec![TraceInput::EndOfInput; MAX_REVISIT_STEPS + 1];
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            input_events: &oversized_events,
-            ..witness
-        }),
-        Err(Error::InvalidExpectation),
-    );
-    let oversized_input = vec![0; MAX_REVISIT_STEPS + 1];
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            input: &oversized_input,
-            ..witness
-        }),
-        Err(Error::InvalidExpectation),
-    );
-    assert_eq!(
-        admit(&source, id, BoundedRevisitExpectation {
-            code_positions: &[],
-            ..witness
-        }),
-        Err(Error::InvalidExpectation),
-    );
+    Ok(())
+}
+
+#[test]
+fn bounded_expectation_rejects_duplicate_and_reversed_steps()
+-> Result<(), String> {
+    let profile = current_profile();
+    let source = bounded_revisit_echo_fixture(profile)?;
+    let path = bounded_revisit_code_path();
+    let read = IoEvent {
+        effect: IoEffect::Input(TraceInput::Byte(0xe7)),
+        step: 2,
+    };
+    let output = IoEvent {
+        effect: IoEffect::Output(0xe7),
+        step: 3,
+    };
+    let writes = expected_revisited_data_write(profile)?;
+    let id = identity(profile);
+    let expected = BoundedRevisitExpectation {
+        code_positions: &path,
+        data_writes: &writes,
+        input: &[0xe7],
+        input_consumed: 1,
+        input_events: &[TraceInput::Byte(0xe7)],
+        io_events: &[read, output],
+        output: &[0xe7],
+    };
+    let _admitted = admit_bounded_revisit_layout(
+        profile, &source, id, expected,
+    )
+    .map_err(|error| {
+        format!("strictly ordered oracle must be admitted: {error:?}")
+    })?;
+    reject_invalid_step_oracles(profile, &source, id, expected)
+}
+
+fn reject_invalid_step_oracles(
+    profile: &'static ProfileDescriptor,
+    source: &[u8],
+    id: LinearProfileIdentity<'_>,
+    expected: BoundedRevisitExpectation<'_>,
+) -> Result<(), String> {
+    let [read, output] = expected.io_events else {
+        return Err("expected two I/O events".to_owned());
+    };
+    let [write] = expected.data_writes else {
+        return Err("expected one write event".to_owned());
+    };
+    for events in [
+        [*read, IoEvent {
+            step: read.step,
+            ..*output
+        }],
+        [*output, *read],
+    ] {
+        if admit_bounded_revisit_layout(
+            profile,
+            source,
+            id,
+            BoundedRevisitExpectation {
+                io_events: &events,
+                ..expected
+            },
+        ) != Err(Error::InvalidExpectation)
+        {
+            return Err(
+                "duplicate or reversed I/O indices must fail before replay"
+                    .to_owned(),
+            );
+        }
+    }
+    for stores in [[*write, *write], [*write, BoundedRevisitDataWrite {
+        step: 24,
+        ..*write
+    }]] {
+        if admit_bounded_revisit_layout(
+            profile,
+            source,
+            id,
+            BoundedRevisitExpectation {
+                data_writes: &stores,
+                ..expected
+            },
+        ) != Err(Error::InvalidExpectation)
+        {
+            return Err(
+                "invalid data-write order must fail before replay".to_owned()
+            );
+        }
+    }
     Ok(())
 }
 
 // This small scalar calculation is independent of the VM's generated ternary
 // table. It justifies every byte and data write in the guest arithmetic test.
-fn independent_crazy(mut data: u32, mut accumulator: u32, trits: u8) -> u32 {
+fn independent_crazy(
+    mut data: u32,
+    mut accumulator: u32,
+    trits: u8,
+) -> Result<u32, String> {
     let table = [[1u32, 0, 0], [1, 0, 2], [2, 2, 1]];
-    let mut result = 0;
-    let mut place = 1;
+    let mut result = 0u32;
+    let mut place = 1u32;
     for _ in 0..trits {
-        result +=
-            table[(data % 3) as usize][(accumulator % 3) as usize] * place;
-        data /= 3;
-        accumulator /= 3;
-        place *= 3;
+        let row = usize::try_from(data.checked_rem(3).ok_or("data trit")?)
+            .map_err(|error| error.to_string())?;
+        let column = usize::try_from(
+            accumulator.checked_rem(3).ok_or("accumulator trit")?,
+        )
+        .map_err(|error| error.to_string())?;
+        let digit = at(&at(&table, row)?, column)?;
+        result = result
+            .checked_add(digit.checked_mul(place).ok_or("trit weight")?)
+            .ok_or("crazy result")?;
+        data = data.checked_div(3).ok_or("data division")?;
+        accumulator =
+            accumulator.checked_div(3).ok_or("accumulator division")?;
+        place = place.checked_mul(3).ok_or("next trit weight")?;
     }
-    result
+    Ok(result)
 }
 
-fn independent_rotate(word: u32, modulus: u32) -> u32 {
-    word / 3 + (word % 3) * (modulus / 3)
+fn independent_rotate(word: u32, modulus: u32) -> Result<u32, String> {
+    let low = word.checked_rem(3).ok_or("rotation trit")?;
+    let tail = word.checked_div(3).ok_or("rotation tail")?;
+    let top = modulus.checked_div(3).ok_or("rotation weight")?;
+    tail.checked_add(low.checked_mul(top).ok_or("rotation product")?)
+        .ok_or_else(|| "rotation sum".to_owned())
 }
 
 fn expected_revisited_data_write(
-    profile: &malbolge::ProfileDescriptor,
-) -> [layout::BoundedRevisitDataWrite; 1] {
-    [layout::BoundedRevisitDataWrite {
-        step: 25,
+    profile: &ProfileDescriptor,
+) -> Result<[BoundedRevisitDataWrite; 1], String> {
+    Ok([BoundedRevisitDataWrite {
         address: 65,
+        after: independent_rotate(97, profile.word_modulus())?,
         before: 97,
-        after: independent_rotate(97, profile.word_modulus()),
-    }]
+        step: 25,
+    }])
 }
 
 #[test]
-fn revisiting_guest_mutates_real_data_using_live_input() -> Result<(), String> {
-    use layout::{
-        BoundedRevisitDataWrite, BoundedRevisitExpectation,
-        admit_bounded_revisit_layout,
-    };
+fn revisiting_guest_mutates_real_data_using_live_input() -> CheckResult {
     for profile in [current_profile(), historical_profile()] {
         let mut source = bounded_revisit_echo_fixture(profile)?;
-        for (position, opcode) in
-            [(78, b'p'), (79, profile.output_instruction())]
-        {
-            source[position] = (33u8..=126)
-                .find(|byte| {
-                    decode_profile_instruction(
-                        u32::from(*byte),
-                        u32::try_from(position).unwrap_or(u32::MAX),
-                    ) == Some(opcode)
-                })
-                .ok_or_else(|| {
-                    format!("cannot encode {opcode} at {position}")
-                })?;
-        }
-        assert_eq!(source[43], 119);
-        assert_eq!(source[65], 97);
-        for input in [vec![], vec![0], vec![0x80], vec![0xff], vec![b'A', b'B']]
-        {
-            let input_event = input
-                .first()
-                .copied()
-                .map_or(TraceInput::EndOfInput, TraceInput::Byte);
-            let accumulator = input
-                .first()
-                .map_or(profile.eof_word(), |value| u32::from(*value));
-            let first_word =
-                independent_crazy(119, accumulator, profile.word_trits());
-            let second_word = independent_rotate(97, profile.word_modulus());
-            let output = [u8::try_from(first_word % 256)
-                .map_err(|error| error.to_string())?];
-            let data_writes = [
-                BoundedRevisitDataWrite {
-                    step: 3,
-                    address: 43,
-                    before: 119,
-                    after: first_word,
-                },
-                BoundedRevisitDataWrite {
-                    step: 25,
-                    address: 65,
-                    before: 97,
-                    after: second_word,
-                },
-            ];
-            let io_events = [
-                IoEvent {
-                    step: 2,
-                    effect: IoEffect::Input(input_event),
-                },
-                IoEvent {
-                    step: 4,
-                    effect: IoEffect::Output(output[0]),
-                },
-            ];
-            let admitted = admit_bounded_revisit_layout(
-                profile,
-                &source,
-                LinearProfileIdentity {
-                    id: profile.id(),
-                    fingerprint: profile.fingerprint(),
-                },
-                BoundedRevisitExpectation {
-                    input: &input,
-                    code_positions: &bounded_revisit_code_path(),
-                    output: &output,
-                    input_consumed: usize::from(!input.is_empty()),
-                    input_events: &[input_event],
-                    io_events: &io_events,
-                    data_writes: &data_writes,
-                },
-            )
-            .map_err(|error| {
-                format!("input-derived guest data write: {error:?}")
-            })?;
-            assert_eq!(admitted.output(), output);
-            assert_eq!(admitted.io_events(), io_events);
-            assert_eq!(admitted.data_writes(), data_writes);
+        write(&mut source, 78, encoded_at(78, b'p')?)?;
+        write(
+            &mut source,
+            79,
+            encoded_at(79, profile.output_instruction())?,
+        )?;
+        check_eq!(at(&source, 43)?, 119);
+        check_eq!(at(&source, 65)?, 97);
+        for input in [b"".as_slice(), &[0], &[0x80], &[0xff], b"AB"] {
+            check_live_data_case(profile, &source, input)?;
         }
     }
     Ok(())
 }
 
+fn check_live_data_case(
+    profile: &'static ProfileDescriptor,
+    source: &[u8],
+    input: &[u8],
+) -> CheckResult {
+    let input_event = input
+        .first()
+        .copied()
+        .map_or(TraceInput::EndOfInput, TraceInput::Byte);
+    let accumulator = input
+        .first()
+        .map_or_else(|| profile.eof_word(), |value| u32::from(*value));
+    let first_word = independent_crazy(119, accumulator, profile.word_trits())?;
+    let second_word = independent_rotate(97, profile.word_modulus())?;
+    let output = u8::try_from(
+        first_word
+            .checked_rem(256)
+            .ok_or("invalid byte remainder")?,
+    )
+    .map_err(|error| error.to_string())?;
+    let data_writes = [
+        BoundedRevisitDataWrite {
+            address: 43,
+            after: first_word,
+            before: 119,
+            step: 3,
+        },
+        BoundedRevisitDataWrite {
+            address: 65,
+            after: second_word,
+            before: 97,
+            step: 25,
+        },
+    ];
+    let io_events = [
+        IoEvent {
+            effect: IoEffect::Input(input_event),
+            step: 2,
+        },
+        IoEvent {
+            effect: IoEffect::Output(output),
+            step: 4,
+        },
+    ];
+    let expected = BoundedRevisitExpectation {
+        code_positions: &bounded_revisit_code_path(),
+        data_writes: &data_writes,
+        input,
+        input_consumed: usize::from(!input.is_empty()),
+        input_events: &[input_event],
+        io_events: &io_events,
+        output: &[output],
+    };
+    let admitted = admit_case(profile, source, expected)?;
+    check_eq!(admitted.output(), [output]);
+    check_eq!(admitted.io_events(), io_events);
+    check_eq!(admitted.data_writes(), data_writes);
+    Ok(())
+}
+
 #[test]
 fn bounded_batch_rechecks_each_distinct_guest_input_without_inference()
--> Result<(), String> {
-    use layout::{
-        BoundedRevisitError as Error, BoundedRevisitExpectation,
-        MAX_REVISIT_CASES, admit_bounded_revisit_batch,
-    };
+-> CheckResult {
     for profile in [current_profile(), historical_profile()] {
         let source = bounded_revisit_echo_fixture(profile)?;
         let path = bounded_revisit_code_path();
-        let inputs = [vec![], vec![0xff], vec![b'A', b'B']];
-        let outputs = [[profile.eof_word().to_le_bytes()[0]], [0xff], [b'A']];
-        let reads = [[TraceInput::EndOfInput], [TraceInput::Byte(0xff)], [
-            TraceInput::Byte(b'A'),
-        ]];
-        let io = [
-            [
-                IoEvent {
-                    step: 2,
-                    effect: IoEffect::Input(reads[0][0]),
-                },
-                IoEvent {
-                    step: 3,
-                    effect: IoEffect::Output(outputs[0][0]),
-                },
-            ],
-            [
-                IoEvent {
-                    step: 2,
-                    effect: IoEffect::Input(reads[1][0]),
-                },
-                IoEvent {
-                    step: 3,
-                    effect: IoEffect::Output(outputs[1][0]),
-                },
-            ],
-            [
-                IoEvent {
-                    step: 2,
-                    effect: IoEffect::Input(reads[2][0]),
-                },
-                IoEvent {
-                    step: 3,
-                    effect: IoEffect::Output(outputs[2][0]),
-                },
-            ],
-        ];
-        let writes = expected_revisited_data_write(profile);
-        let expected = (0..inputs.len())
-            .map(|index| BoundedRevisitExpectation {
-                input: &inputs[index],
+        let writes = expected_revisited_data_write(profile)?;
+        let expected = [
+            BoundedRevisitExpectation {
                 code_positions: &path,
-                output: &outputs[index],
-                input_consumed: usize::from(index != 0),
-                input_events: &reads[index],
-                io_events: &io[index],
                 data_writes: &writes,
-            })
-            .collect::<Vec<_>>();
-        let identity = LinearProfileIdentity {
-            id: profile.id(),
-            fingerprint: profile.fingerprint(),
-        };
-        let accepted =
-            admit_bounded_revisit_batch(profile, &source, identity, &expected)
-                .map_err(|error| format!("multi-input guest: {error:?}"))?;
-        assert_eq!(accepted.len(), inputs.len());
-        for (index, trace) in accepted.iter().enumerate() {
-            assert_eq!(trace.output(), outputs[index]);
-            assert_eq!(trace.io_events(), io[index]);
-            assert_eq!(trace.data_writes(), writes);
+                input: &[],
+                input_consumed: 0,
+                input_events: &[TraceInput::EndOfInput],
+                io_events: &echo_io(TraceInput::EndOfInput, eof_byte(profile)),
+                output: &[eof_byte(profile)],
+            },
+            BoundedRevisitExpectation {
+                code_positions: &path,
+                data_writes: &writes,
+                input: &[0xff],
+                input_consumed: 1,
+                input_events: &[TraceInput::Byte(0xff)],
+                io_events: &echo_io(TraceInput::Byte(0xff), 0xff),
+                output: &[0xff],
+            },
+            BoundedRevisitExpectation {
+                code_positions: &path,
+                data_writes: &writes,
+                input: b"AB",
+                input_consumed: 1,
+                input_events: &[TraceInput::Byte(b'A')],
+                io_events: &echo_io(TraceInput::Byte(b'A'), b'A'),
+                output: b"A",
+            },
+        ];
+        let admitted = admit_bounded_revisit_batch(
+            profile,
+            &source,
+            identity(profile),
+            &expected,
+        )
+        .map_err(|error| format!("multi-input guest: {error:?}"))?;
+        check_eq!(admitted.len(), expected.len());
+        for (trace, witness) in admitted.iter().zip(expected) {
+            check_eq!(trace.output(), witness.output);
+            check_eq!(trace.io_events(), witness.io_events);
+            check_eq!(trace.data_writes(), writes);
         }
-        assert_eq!(
-            admit_bounded_revisit_batch(profile, &source, identity, &[]),
-            Err(Error::InvalidBatch),
-        );
-        assert_eq!(
+        reject_invalid_batches(profile, &source, expected)?;
+    }
+    Ok(())
+}
+
+fn reject_invalid_batches(
+    profile: &'static ProfileDescriptor,
+    source: &[u8],
+    [first, second, _]: [BoundedRevisitExpectation<'_>; 3],
+) -> CheckResult {
+    let overlong = vec![first; MAX_REVISIT_CASES + 1];
+    for batch in [[].as_slice(), &[first], &[first, second, first], &overlong] {
+        check_eq!(
             admit_bounded_revisit_batch(
                 profile,
-                &source,
-                identity,
-                &expected[..1]
+                source,
+                identity(profile),
+                batch
             ),
-            Err(Error::InvalidBatch),
-        );
-        assert_eq!(
-            admit_bounded_revisit_batch(profile, &source, identity, &[
-                expected[0],
-                expected[1],
-                expected[0]
-            ]),
-            Err(Error::InvalidBatch),
-        );
-        let overlong = vec![expected[0]; MAX_REVISIT_CASES + 1];
-        assert_eq!(
-            admit_bounded_revisit_batch(profile, &source, identity, &overlong),
-            Err(Error::InvalidBatch),
-        );
-        let incorrect_byte = [0];
-        let invalid_case = BoundedRevisitExpectation {
-            output: &incorrect_byte,
-            ..expected[1]
-        };
-        assert_eq!(
-            admit_bounded_revisit_batch(profile, &source, identity, &[
-                expected[0],
-                invalid_case
-            ]),
-            Err(Error::OutputMismatch),
+            Err(Error::InvalidBatch)
         );
     }
+    let invalid_case = BoundedRevisitExpectation { output: &[0], ..second };
+    check_eq!(
+        admit_bounded_revisit_batch(profile, source, identity(profile), &[
+            first,
+            invalid_case
+        ]),
+        Err(Error::OutputMismatch)
+    );
     Ok(())
 }

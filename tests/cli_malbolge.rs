@@ -145,11 +145,11 @@ fn explicit_guest_step_budget_preserves_exact_partial_output_and_halt_boundary()
 -> Result<(), String> {
     let source = TemporarySource::echo_pairs(6)?;
     for (budget, expected_output, completed) in [
-        (1, vec![], false),
-        (4, vec![EOF_BYTE; 2], false),
-        (12, vec![EOF_BYTE; 6], false),
-        (13, vec![EOF_BYTE; 6], true),
-        (14, vec![EOF_BYTE; 6], true),
+        (1usize, vec![], false),
+        (4usize, vec![EOF_BYTE; 2], false),
+        (12usize, vec![EOF_BYTE; 6], false),
+        (13usize, vec![EOF_BYTE; 6], true),
+        (14usize, vec![EOF_BYTE; 6], true),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_malbolge"))
             .arg(&source.path)

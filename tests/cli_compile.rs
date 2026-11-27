@@ -21,7 +21,8 @@
 // - Merge-When:
 //   - Another CLI test verifies identical compile and no-clobber behavior.
 // - Summary:
-//   - The top-level CLI delegates to the verified compiler without substitutions.
+//   - The top-level CLI delegates to the verified compiler without
+//     substitutions.
 // - Description:
 //   - Checks strict arguments, one real guest byte, and second-run no-clobber.
 // - Usage:
@@ -33,13 +34,14 @@
 
 use std::fs::{copy, create_dir_all, read, remove_dir_all, write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, id};
+use std::process::{Command, Output, id};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use malbolge as _;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-const C_SOURCE: &str = "src/interface/command-line/composition/examples/emit-plus.c";
+const C_SOURCE: &str =
+    "src/interface/command-line/composition/examples/emit-plus.c";
 
 struct FixtureDirectory {
     path: PathBuf,
@@ -54,7 +56,8 @@ impl FixtureDirectory {
         let path = Path::new(ROOT)
             .join(".temp")
             .join(format!("cli-compile-{}-{suffix}", id()));
-        create_dir_all(&path).map_err(|error| format!("create fixture directory: {error}"))?;
+        create_dir_all(&path)
+            .map_err(|error| format!("create fixture directory: {error}"))?;
         Ok(Self { path })
     }
 }
@@ -65,7 +68,38 @@ impl Drop for FixtureDirectory {
     }
 }
 
-fn run_cli(arguments: &[&str]) -> Result<std::process::Output, String> {
+fn check_malformed_source(fixture: &FixtureDirectory) -> Result<(), String> {
+    let malformed = fixture.path.join("malformed.c");
+    let rejected_target = fixture.path.join("must-not-exist.malbolge");
+    write(&malformed, b"void broken( {\n")
+        .map_err(|error| format!("write invalid C fixture: {error}"))?;
+    let rejected = run_public_compile(&malformed, &rejected_target)?;
+    if rejected.status.success() || rejected_target.exists() {
+        return Err(format!("invalid C published output: {rejected:?}"));
+    }
+    Ok(())
+}
+
+fn compiler_tools_available() -> bool {
+    let root = Path::new(ROOT);
+    let suffix = if cfg!(windows) {
+        ".exe"
+    } else {
+        ""
+    };
+    let binaries = [
+        root.join(".dependencies/compiler-c-frontend/22.1.8/bin")
+            .join(format!("malbolge-c-frontend{suffix}")),
+        root.join(".cache/rust/target/debug")
+            .join(format!("c2malbolge_json{suffix}")),
+        root.join(".cache/rust/target/debug")
+            .join(format!("malbolge_layout{suffix}")),
+    ];
+    binaries.iter().all(|binary| binary.is_file())
+        && root.join(".dependencies/llvm/22.1.8/lib/clang/22").is_dir()
+}
+
+fn run_cli(arguments: &[&str]) -> Result<Output, String> {
     Command::new(env!("CARGO_BIN_EXE_malbolge"))
         .env("MALBOLGE_ROOT", ROOT)
         .args(arguments)
@@ -73,7 +107,7 @@ fn run_cli(arguments: &[&str]) -> Result<std::process::Output, String> {
         .map_err(|error| format!("start public CLI: {error}"))
 }
 
-fn run_public_compile(source: &Path, target: &Path) -> Result<std::process::Output, String> {
+fn run_public_compile(source: &Path, target: &Path) -> Result<Output, String> {
     Command::new(env!("CARGO_BIN_EXE_malbolge"))
         .env("MALBOLGE_ROOT", ROOT)
         .arg("compile")
@@ -86,13 +120,17 @@ fn run_public_compile(source: &Path, target: &Path) -> Result<std::process::Outp
 
 #[cfg(unix)]
 #[test]
-fn installed_unix_shim_forwards_public_compile_argument_contract() -> Result<(), String> {
-    let shim = Path::new(ROOT).join("src/interface/command-line/composition/scripts/malbolge");
+fn installed_unix_shim_forwards_public_compile_argument_contract()
+-> Result<(), String> {
+    let shim = Path::new(ROOT)
+        .join("src/interface/command-line/composition/scripts/malbolge");
     let rejected = Command::new(shim)
         .arg("--repository-tools")
         .arg("compile")
         .output()
-        .map_err(|error| format!("start installed repository-tools shim: {error}"))?;
+        .map_err(|error| {
+            format!("start installed repository-tools shim: {error}")
+        })?;
     if rejected.status.success()
         || !rejected.stdout.is_empty()
         || !String::from_utf8_lossy(&rejected.stderr)
@@ -106,7 +144,8 @@ fn installed_unix_shim_forwards_public_compile_argument_contract() -> Result<(),
 }
 
 #[test]
-fn compiler_arguments_reject_ambiguous_or_unsupported_public_forms() -> Result<(), String> {
+fn compiler_arguments_reject_ambiguous_or_unsupported_public_forms()
+-> Result<(), String> {
     let help = run_cli(&["--help"])?;
     if !help.status.success()
         || !help.stderr.is_empty()
@@ -151,8 +190,7 @@ fn compiler_arguments_reject_ambiguous_or_unsupported_public_forms() -> Result<(
             || !String::from_utf8_lossy(&output.stderr).contains(diagnostic)
         {
             return Err(format!(
-                "compile arguments {:?} did not reject: {output:?}",
-                arguments
+                "compile arguments {arguments:?} did not reject: {output:?}"
             ));
         }
     }
@@ -160,39 +198,23 @@ fn compiler_arguments_reject_ambiguous_or_unsupported_public_forms() -> Result<(
 }
 
 #[test]
-fn one_command_compiles_a_real_c_byte_and_preserves_existing_output() -> Result<(), String> {
-    let root = Path::new(ROOT);
-    let suffix = if cfg!(windows) { ".exe" } else { "" };
-    let binaries = [
-        root.join(".dependencies/compiler-c-frontend/22.1.8/bin")
-            .join(format!("malbolge-c-frontend{suffix}")),
-        root.join(".cache/rust/target/debug")
-            .join(format!("c2malbolge_json{suffix}")),
-        root.join(".cache/rust/target/debug")
-            .join(format!("malbolge_layout{suffix}")),
-    ];
-    if !binaries.iter().all(|binary| binary.is_file())
-        || !root.join(".dependencies/llvm/22.1.8/lib/clang/22").is_dir()
-    {
+fn one_command_compiles_a_real_c_byte_and_preserves_existing_output()
+-> Result<(), String> {
+    if !compiler_tools_available() {
         return Ok(());
     }
+    let root = Path::new(ROOT);
     let fixture = FixtureDirectory::create()?;
     let target = fixture.path.join("output with spaces.malbolge");
     let source = fixture.path.join("source with spaces.c");
     let _copied = copy(root.join(C_SOURCE), &source)
         .map_err(|error| format!("copy real C source fixture: {error}"))?;
-    let compiled = Command::new(env!("CARGO_BIN_EXE_malbolge"))
-        .env("MALBOLGE_ROOT", ROOT)
-        .arg("compile")
-        .arg(&source)
-        .arg("-o")
-        .arg(&target)
-        .output()
-        .map_err(|error| format!("invoke public C compiler: {error}"))?;
+    let compiled = run_public_compile(&source, &target)?;
     if !compiled.status.success() || !compiled.stdout.is_empty() {
         return Err(format!("public C compiler failed: {compiled:?}"));
     }
-    let artifact = read(&target).map_err(|error| format!("read guest artifact: {error}"))?;
+    let artifact = read(&target)
+        .map_err(|error| format!("read guest artifact: {error}"))?;
     if artifact.len() < 7 {
         return Err(String::from("public compiler did not emit a capsule"));
     }
@@ -209,56 +231,24 @@ fn one_command_compiles_a_real_c_byte_and_preserves_existing_output() -> Result<
             "normative VM disagrees with C byte output: {executed:?}"
         ));
     }
-    let repeated = Command::new(env!("CARGO_BIN_EXE_malbolge"))
-        .env("MALBOLGE_ROOT", ROOT)
-        .arg("compile")
-        .arg(source)
-        .arg("-o")
-        .arg(&target)
-        .output()
-        .map_err(|error| format!("repeat public C compiler: {error}"))?;
+    let repeated = run_public_compile(&source, &target)?;
     if repeated.status.success()
         || !String::from_utf8_lossy(&repeated.stderr).contains("no-clobber")
-        || read(&target).map_err(|error| format!("reread guest artifact: {error}"))? != artifact
+        || read(&target)
+            .map_err(|error| format!("reread guest artifact: {error}"))?
+            != artifact
     {
         return Err(format!(
             "repeated compile did not preserve artifact: {repeated:?}"
         ));
     }
-    let malformed = fixture.path.join("malformed.c");
-    let rejected_target = fixture.path.join("must-not-exist.malbolge");
-    write(&malformed, b"void broken( {\n")
-        .map_err(|error| format!("write invalid C fixture: {error}"))?;
-    let rejected = Command::new(env!("CARGO_BIN_EXE_malbolge"))
-        .env("MALBOLGE_ROOT", ROOT)
-        .arg("compile")
-        .arg(&malformed)
-        .arg("-o")
-        .arg(&rejected_target)
-        .output()
-        .map_err(|error| format!("compile invalid C: {error}"))?;
-    if rejected.status.success() || rejected_target.exists() {
-        return Err(format!("invalid C published output: {rejected:?}"));
-    }
-    Ok(())
+    check_malformed_source(&fixture)
 }
 
 #[test]
-fn public_compile_executes_guest_crazy_literals_and_refuses_repeats() -> Result<(), String> {
-    let root = Path::new(ROOT);
-    let suffix = if cfg!(windows) { ".exe" } else { "" };
-    if ![
-        root.join(".dependencies/compiler-c-frontend/22.1.8/bin")
-            .join(format!("malbolge-c-frontend{suffix}")),
-        root.join(".cache/rust/target/debug")
-            .join(format!("c2malbolge_json{suffix}")),
-        root.join(".cache/rust/target/debug")
-            .join(format!("malbolge_layout{suffix}")),
-    ]
-    .iter()
-    .all(|binary| binary.is_file())
-        || !root.join(".dependencies/llvm/22.1.8/lib/clang/22").is_dir()
-    {
+fn public_compile_executes_guest_crazy_literals_and_refuses_repeats()
+-> Result<(), String> {
+    if !compiler_tools_available() {
         return Ok(());
     }
 
@@ -270,33 +260,47 @@ fn public_compile_executes_guest_crazy_literals_and_refuses_repeats() -> Result<
             "#include <stdio.h>\nvoid emit(void) {{ putchar('{}'); }}\n",
             char::from(byte)
         );
-        write(&source, call).map_err(|error| format!("write verified {label} C: {error}"))?;
+        write(&source, call)
+            .map_err(|error| format!("write verified {label} C: {error}"))?;
         let compiled = run_public_compile(&source, &target)?;
-        if !compiled.status.success() || !compiled.stdout.is_empty() || !target.is_file() {
-            return Err(format!("public {label} compiler failed: {compiled:?}"));
+        if !compiled.status.success()
+            || !compiled.stdout.is_empty()
+            || !target.is_file()
+        {
+            return Err(format!(
+                "public {label} compiler failed: {compiled:?}"
+            ));
         }
         let executed = Command::new(env!("CARGO_BIN_EXE_malbolge"))
             .arg(&target)
             .arg("--report-steps")
             .output()
-            .map_err(|error| format!("execute {label} Malbolge guest: {error}"))?;
+            .map_err(|error| {
+                format!("execute {label} Malbolge guest: {error}")
+            })?;
         if !executed.status.success()
             || executed.stdout != [byte]
-            || executed.stderr != format!("malbolge-steps-v1:{steps}\n").as_bytes()
+            || executed.stderr
+                != format!("malbolge-steps-v1:{steps}\n").as_bytes()
         {
-            return Err(format!("{label} guest output/steps diverged: {executed:?}"));
+            return Err(format!(
+                "{label} guest output/steps diverged: {executed:?}"
+            ));
         }
 
-        let unsupported = fixture.path.join(format!("unsupported-double-{label}.c"));
+        let unsupported =
+            fixture.path.join(format!("unsupported-double-{label}.c"));
         let rejected_target = fixture
             .path
             .join(format!("must-not-publish-{label}.malbolge"));
         let repeated = format!(
-            "#include <stdio.h>\nvoid emit(void) {{ putchar('{0}'); putchar('{0}'); }}\n",
+            "#include <stdio.h>\nvoid emit(void) {{ \
+             putchar('{0}'); putchar('{0}'); }}\n",
             char::from(byte)
         );
-        write(&unsupported, repeated)
-            .map_err(|error| format!("write unwitnessed two-{label}: {error}"))?;
+        write(&unsupported, repeated).map_err(|error| {
+            format!("write unwitnessed two-{label}: {error}")
+        })?;
         let rejected = run_public_compile(&unsupported, &rejected_target)?;
         if rejected.status.success() || rejected_target.exists() {
             return Err(format!(

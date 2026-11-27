@@ -34,17 +34,21 @@
 #[path = "../src/compiler/byte-echo-bridge/composition/lib.rs"]
 pub mod bridge;
 
+use std::iter::repeat_n;
+
 use bridge::ternary::{
-    InputBlock, InputFunction, InputInstruction, InputScalarType, InputSourcePosition,
-    InputSourceSpan, InputTerminator, TernaryProgram, TypedIrInput, canonical_ternary_bytes,
-    canonical_ternary_program, lower_typed_ir,
+    InputBlock, InputFunction, InputInstruction, InputScalarType,
+    InputSourcePosition, InputSourceSpan, InputTerminator, TernaryProgram,
+    TypedIrInput, canonical_ternary_bytes, canonical_ternary_program,
+    lower_typed_ir,
 };
 use bridge::{
-    ByteEchoBridgeError, encode_latest_byte_identity_trace, encode_successful_byte_echo,
-    encode_successful_latest_byte_trace,
+    ByteEchoBridgeError, encode_latest_byte_identity_trace,
+    encode_successful_byte_echo, encode_successful_latest_byte_trace,
 };
-use malbolge::{ProfileMachine, RunOutcome, current_profile, historical_profile};
-use std::iter::repeat_n;
+use malbolge::{
+    ProfileMachine, RunOutcome, current_profile, historical_profile,
+};
 
 #[derive(Clone, Copy)]
 enum Effect {
@@ -72,26 +76,28 @@ const fn span(start: u32, end: u32) -> InputSourceSpan {
     }
 }
 
-#[expect(clippy::too_many_lines, reason = "complete canonical ternary fixture")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "complete canonical ternary fixture"
+)]
 fn fixture(effects: &[Effect]) -> Result<TernaryProgram, String> {
     let mut operations = Vec::with_capacity(effects.len());
     for (i, effect) in effects.iter().enumerate() {
-        let start = u32::try_from(i).map_err(|error| format!("effect span: {error}"))?;
+        let start = u32::try_from(i)
+            .map_err(|error| format!("effect span: {error}"))?;
         operations.push(match effect {
             Effect::Input(result) => InputInstruction::ByteInput {
                 result: *result,
                 span: span(start, start.saturating_add(1)),
                 type_kind: InputScalarType::U8,
             },
-            Effect::Cast {
-                result,
-                value,
-                kind,
-            } => InputInstruction::IntegerBitcast {
-                result: *result,
-                span: span(start, start.saturating_add(1)),
-                type_kind: *kind,
-                value: *value,
+            Effect::Cast { result, value, kind } => {
+                InputInstruction::IntegerBitcast {
+                    result: *result,
+                    span: span(start, start.saturating_add(1)),
+                    type_kind: *kind,
+                    value: *value,
+                }
             },
             Effect::Output(value) => InputInstruction::ByteOutput {
                 span: span(start, start.saturating_add(1)),
@@ -127,8 +133,8 @@ fn fixture(effects: &[Effect]) -> Result<TernaryProgram, String> {
         source_sha256: [0xa9; 32],
         target_profile: String::from("malbolge-2026"),
     };
-    let lowered =
-        lower_typed_ir(&source).map_err(|error| format!("ternary bitcast lowering: {error:?}"))?;
+    let lowered = lower_typed_ir(&source)
+        .map_err(|error| format!("ternary bitcast lowering: {error:?}"))?;
     let wire = canonical_ternary_bytes(&lowered)
         .map_err(|error| format!("canonical MCTR encode: {error:?}"))?;
     let admitted = canonical_ternary_program(&wire)
@@ -180,11 +186,12 @@ fn simple() -> Vec<Effect> {
 }
 
 #[test]
-fn all_four_byte_bitcasts_preserve_actual_guest_bytes_and_consume_only_inputs() -> Result<(), String>
-{
+fn all_four_byte_bitcasts_preserve_actual_guest_bytes_and_consume_only_inputs()
+-> Result<(), String> {
     let admitted = fixture(&simple())?;
-    let layout = encode_latest_byte_identity_trace(&admitted, current_profile())
-        .map_err(|error| format!("identity trace target: {error:?}"))?;
+    let layout =
+        encode_latest_byte_identity_trace(&admitted, current_profile())
+            .map_err(|error| format!("identity trace target: {error:?}"))?;
     if layout.source().len() != 6
         || layout.profile_id() != current_profile().id()
         || layout.profile_fingerprint() != current_profile().fingerprint()
@@ -221,18 +228,15 @@ fn all_four_byte_bitcasts_preserve_actual_guest_bytes_and_consume_only_inputs() 
 }
 
 #[test]
-#[expect(clippy::too_many_lines, reason = "full invalid SSA alias matrix")]
-fn identity_byte_bridge_rejects_stale_aliases_and_unsupported_shapes() -> Result<(), String> {
+fn identity_byte_bridge_rejects_stale_aliases_and_unsupported_shapes()
+-> Result<(), String> {
     for (index, effects) in [
         vec![Effect::Input(0), Effect::Output(0)],
-        vec![
-            Effect::Input(0),
-            Effect::Cast {
-                result: 1,
-                value: 0,
-                kind: InputScalarType::I8,
-            },
-        ],
+        vec![Effect::Input(0), Effect::Cast {
+            result: 1,
+            value: 0,
+            kind: InputScalarType::I8,
+        }],
         vec![
             Effect::Input(0),
             Effect::Input(1),
@@ -253,15 +257,11 @@ fn identity_byte_bridge_rejects_stale_aliases_and_unsupported_shapes() -> Result
             Effect::Input(2),
             Effect::Output(1),
         ],
-        vec![
-            Effect::Output(0),
-            Effect::Input(1),
-            Effect::Cast {
-                result: 2,
-                value: 1,
-                kind: InputScalarType::U8,
-            },
-        ],
+        vec![Effect::Output(0), Effect::Input(1), Effect::Cast {
+            result: 2,
+            value: 1,
+            kind: InputScalarType::U8,
+        }],
     ]
     .into_iter()
     .enumerate()
@@ -269,7 +269,9 @@ fn identity_byte_bridge_rejects_stale_aliases_and_unsupported_shapes() -> Result
         let program = match fixture(&effects) {
             Ok(program) => program,
             Err(_) if index == 4 => continue,
-            Err(error) => return Err(format!("valid stale-alias fixture: {error}")),
+            Err(error) => {
+                return Err(format!("valid stale-alias fixture: {error}"));
+            },
         };
         if encode_latest_byte_identity_trace(&program, current_profile())
             != Err(ByteEchoBridgeError::UnsupportedEffectTrace)
@@ -288,14 +290,11 @@ fn identity_byte_bridge_rejects_stale_aliases_and_unsupported_shapes() -> Result
 
 #[test]
 fn bitcast_alone_does_not_consume_guest_code_capacity() -> Result<(), String> {
-    let mut effects = vec![
-        Effect::Input(0),
-        Effect::Cast {
-            result: 1,
-            value: 0,
-            kind: InputScalarType::U8,
-        },
-    ];
+    let mut effects = vec![Effect::Input(0), Effect::Cast {
+        result: 1,
+        value: 0,
+        kind: InputScalarType::U8,
+    }];
     effects.extend(repeat_n(Effect::Output(1), 4094));
     let program = fixture(&effects)?;
     let layout = encode_latest_byte_identity_trace(&program, current_profile())
@@ -303,7 +302,10 @@ fn bitcast_alone_does_not_consume_guest_code_capacity() -> Result<(), String> {
     if layout.source().len() != 4096 {
         return Err(String::from("identity trace code should be 4096 cells"));
     }
-    let mut vm = ProfileMachine::from_source(current_profile(), layout.source(), vec![255])
+    let mut vm =
+        ProfileMachine::from_source(current_profile(), layout.source(), vec![
+            255,
+        ])
         .map_err(|error| format!("max alias guest VM load: {error:?}"))?;
     if !matches!(vm.run(4096), Ok(RunOutcome::Terminated { steps: 4096, .. }))
         || vm.input_consumed() != 1
@@ -313,7 +315,9 @@ fn bitcast_alone_does_not_consume_guest_code_capacity() -> Result<(), String> {
         return Err(String::from("max identity guest output/steps drift"));
     }
     effects.push(Effect::Output(1));
-    if encode_latest_byte_identity_trace(&fixture(&effects)?, current_profile()).is_ok() {
+    if encode_latest_byte_identity_trace(&fixture(&effects)?, current_profile())
+        .is_ok()
+    {
         return Err(String::from("identity trace beyond bound admitted"));
     }
     Ok(())

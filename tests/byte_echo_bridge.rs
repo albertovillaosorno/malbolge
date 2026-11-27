@@ -9,7 +9,8 @@
 //
 // Boundary-Contract:
 // - Owns:
-//   - Executable VM evidence for the bounded ternary-to-layout byte-echo bridge.
+//   - Executable VM evidence for the bounded ternary-to-layout byte-echo
+//     bridge.
 // - Must-Not:
 //   - Claim EOF, failed I/O, arbitrary C execution or general runtime linkage.
 // - Allows:
@@ -33,24 +34,27 @@
 
 #[path = "../src/compiler/byte-echo-bridge/composition/lib.rs"]
 pub mod bridge;
-#[path = "../src/compiler/typed-ir/composition/lib.rs"]
-pub mod typed_ir;
-
+pub use bridge::layout::typed_cfg_adapter::typed as typed_ir;
 use bridge::ternary::{
-    InputBlock, InputFunction, InputInstruction, InputScalarType, InputSourcePosition,
-    InputSourceSpan, InputTerminator, TernaryOperation, TernaryProgram, TypedIrInput,
-    canonical_ternary_bytes, canonical_ternary_program, lower_typed_ir,
+    InputBlock, InputFunction, InputInstruction, InputScalarType,
+    InputSourcePosition, InputSourceSpan, InputTerminator, TernaryOperation,
+    TernaryProgram, TypedIrInput, canonical_ternary_bytes,
+    canonical_ternary_program, lower_typed_ir,
 };
 use bridge::{ByteEchoBridgeError, encode_successful_byte_echo};
 use malbolge::{
-    ProfileMachine, RunOutcome, current_profile, decode_profile_instruction, historical_profile,
+    ProfileMachine, RunOutcome, current_profile, decode_profile_instruction,
+    historical_profile,
 };
 use typed_ir::{
-    BasicBlock, BasicBlockSpec, BlockId, Function, FunctionId, FunctionSpec, Instruction,
-    LocatedInstruction, Module, ModuleSpec, SourcePosition, SourceSpan, Terminator, TypeDef,
-    TypeEntry, TypeId, ValueId, canonical_bytes as canonical_typed_bytes, canonical_module,
+    BasicBlock, BasicBlockSpec, BlockId, Function, FunctionId, FunctionSpec,
+    Instruction, LocatedInstruction, Module, ModuleSpec, SourcePosition,
+    SourceSpan, Terminator, TypeDef, TypeEntry, TypeId, ValueId,
+    canonical_bytes as canonical_typed_bytes, canonical_module,
     validate_module,
 };
+
+type TestResult = Result<(), String>;
 
 const fn position(byte: u32) -> InputSourcePosition {
     InputSourcePosition {
@@ -72,8 +76,8 @@ fn projection(pairs: usize) -> Result<TypedIrInput, String> {
     for index in 0..pairs {
         let byte = u32::try_from(index.saturating_mul(2))
             .map_err(|error| format!("fixture source offset: {error}"))?;
-        let id =
-            u32::try_from(index).map_err(|error| format!("fixture result identity: {error}"))?;
+        let id = u32::try_from(index)
+            .map_err(|error| format!("fixture result identity: {error}"))?;
         instructions.push(InputInstruction::ByteInput {
             result: id,
             span: span(byte, byte.saturating_add(1)),
@@ -131,8 +135,8 @@ fn program(pairs: usize) -> Result<TernaryProgram, String> {
 fn lowered_byte_echo_runs_as_real_malbolge() -> Result<(), String> {
     for count in [1, 2, 3, 7, 64] {
         let lowered = program(count)?;
-        let canonical =
-            canonical_ternary_bytes(&lowered).map_err(|error| format!("wire encode: {error:?}"))?;
+        let canonical = canonical_ternary_bytes(&lowered)
+            .map_err(|error| format!("wire encode: {error:?}"))?;
         let restored = canonical_ternary_program(&canonical)
             .map_err(|error| format!("wire decode: {error:?}"))?;
         assert_eq!(restored, lowered);
@@ -153,7 +157,8 @@ fn lowered_byte_echo_runs_as_real_malbolge() -> Result<(), String> {
             assert_eq!(
                 decode_profile_instruction(
                     u32::from(*byte),
-                    u32::try_from(position).map_err(|error| format!("position: {error}"))?,
+                    u32::try_from(position)
+                        .map_err(|error| format!("position: {error}"))?,
                 ),
                 Some(expected)
             );
@@ -163,8 +168,12 @@ fn lowered_byte_echo_runs_as_real_malbolge() -> Result<(), String> {
             .cycle()
             .take(count)
             .collect::<Vec<_>>();
-        let mut machine = ProfileMachine::from_source(profile, layout.source(), input.clone())
-            .map_err(|error| format!("load: {error:?}"))?;
+        let mut machine = ProfileMachine::from_source(
+            profile,
+            layout.source(),
+            input.clone(),
+        )
+        .map_err(|error| format!("load: {error:?}"))?;
         assert!(matches!(
             machine.run(count * 2 + 1),
             Ok(RunOutcome::Terminated { .. })
@@ -182,7 +191,8 @@ fn lowered_byte_echo_runs_as_real_malbolge() -> Result<(), String> {
     clippy::panic_in_result_fn,
     reason = "negative admission assertions in test"
 )]
-fn bridge_rejects_foreign_profile_and_unsupported_shapes() -> Result<(), String> {
+fn bridge_rejects_foreign_profile_and_unsupported_shapes() -> Result<(), String>
+{
     let profile = current_profile();
     let original = program(2)?;
     assert_eq!(
@@ -244,7 +254,8 @@ fn bridge_rejects_foreign_profile_and_unsupported_shapes() -> Result<(), String>
     clippy::panic_in_result_fn,
     reason = "negative admission assertions in test"
 )]
-fn bridge_rejects_non_echo_computation_and_value_returns() -> Result<(), String> {
+fn bridge_rejects_non_echo_computation_and_value_returns() -> Result<(), String>
+{
     let profile = current_profile();
     let mut changed = projection(2)?;
     let instructions = &mut changed
@@ -260,7 +271,8 @@ fn bridge_rejects_non_echo_computation_and_value_returns() -> Result<(), String>
         span: span(4, 5),
         type_kind: InputScalarType::U8,
     });
-    let extra = lower_typed_ir(&changed).map_err(|error| format!("lower value: {error:?}"))?;
+    let extra = lower_typed_ir(&changed)
+        .map_err(|error| format!("lower value: {error:?}"))?;
     assert_eq!(
         encode_successful_byte_echo(&extra, profile),
         Err(ByteEchoBridgeError::UnsupportedEffectTrace),
@@ -279,8 +291,8 @@ fn bridge_rejects_non_echo_computation_and_value_returns() -> Result<(), String>
         span: span(2, 3),
         value: Some(0),
     };
-    let return_program =
-        lower_typed_ir(&returning).map_err(|error| format!("lower value return: {error:?}"))?;
+    let return_program = lower_typed_ir(&returning)
+        .map_err(|error| format!("lower value return: {error:?}"))?;
     assert_eq!(
         encode_successful_byte_echo(&return_program, profile),
         Err(ByteEchoBridgeError::UnsupportedEffectTrace),
@@ -297,9 +309,10 @@ fn bridge_rejects_non_echo_computation_and_value_returns() -> Result<(), String>
     clippy::panic_in_result_fn,
     reason = "real typed IR canonical admission assertions"
 )]
-fn canonical_typed_ir_byte_echo_reaches_executable_layout() -> Result<(), String> {
+fn canonical_typed_ir_byte_echo_reaches_executable_layout() -> TestResult {
     let span = |start, end| {
-        let position = |byte: u32| SourcePosition::new(byte, 1, byte.saturating_add(1));
+        let position =
+            |byte: u32| SourcePosition::new(byte, 1, byte.saturating_add(1));
         SourceSpan::new(position(start), position(end))
     };
     let byte_type = TypeId::new(0);
@@ -319,9 +332,7 @@ fn canonical_typed_ir_byte_echo_reaches_executable_layout() -> Result<(), String
                         span(0, 1),
                     ),
                     LocatedInstruction::new(
-                        Instruction::ByteOutput {
-                            value: ValueId::new(0),
-                        },
+                        Instruction::ByteOutput { value: ValueId::new(0) },
                         span(1, 2),
                     ),
                 ],
@@ -344,14 +355,18 @@ fn canonical_typed_ir_byte_echo_reaches_executable_layout() -> Result<(), String
         target_profile: String::from("malbolge-2026"),
         types: vec![
             TypeEntry::new(byte_type, TypeDef::U8),
-            TypeEntry::new(signature, TypeDef::function(Vec::new(), None, false)),
+            TypeEntry::new(
+                signature,
+                TypeDef::function(Vec::new(), None, false),
+            ),
         ],
     });
-    validate_module(&module).map_err(|error| format!("typed IR admission: {error:?}"))?;
+    validate_module(&module)
+        .map_err(|error| format!("typed IR admission: {error:?}"))?;
     let bytes = canonical_typed_bytes(&module)
         .map_err(|error| format!("typed IR serialization: {error:?}"))?;
-    let restored =
-        canonical_module(&bytes).map_err(|error| format!("typed IR restoration: {error:?}"))?;
+    let restored = canonical_module(&bytes)
+        .map_err(|error| format!("typed IR restoration: {error:?}"))?;
     assert_eq!(restored, module);
     let expected = projection(1)?;
     assert_eq!(restored.abi_id(), expected.abi_id);
@@ -362,7 +377,10 @@ fn canonical_typed_ir_byte_echo_reaches_executable_layout() -> Result<(), String
     let input = lowered_verified_typed_echo(&restored, &expected)?;
     let layout = encode_successful_byte_echo(&input, current_profile())
         .map_err(|error| format!("typed-IR to Malbolge: {error:?}"))?;
-    let mut machine = ProfileMachine::from_source(current_profile(), layout.source(), vec![173])
+    let mut machine =
+        ProfileMachine::from_source(current_profile(), layout.source(), vec![
+            173,
+        ])
         .map_err(|error| format!("VM load: {error:?}"))?;
     assert!(matches!(machine.run(3), Ok(RunOutcome::Terminated { .. })));
     assert_eq!(machine.output(), &[173]);
@@ -396,10 +414,7 @@ fn lowered_verified_typed_echo(
             span: source_in,
             type_kind,
         },
-        InputInstruction::ByteOutput {
-            value,
-            span: source_out,
-        },
+        InputInstruction::ByteOutput { value, span: source_out },
     ] = projected_block.instructions.as_slice()
     else {
         return Err(String::from("wrong projected operation kinds"));
@@ -429,7 +444,8 @@ fn lowered_verified_typed_echo(
     {
         return Err(String::from("typed and projected effects diverge"));
     }
-    lower_typed_ir(projected).map_err(|error| format!("typed projection: {error:?}"))
+    lower_typed_ir(projected)
+        .map_err(|error| format!("typed projection: {error:?}"))
 }
 
 const fn span_from_typed(source: SourceSpan) -> InputSourceSpan {
@@ -450,8 +466,11 @@ const fn span_from_typed(source: SourceSpan) -> InputSourceSpan {
 }
 
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "bounds rejection assertion")]
-fn overly_large_echo_trace_rejects_before_source_emission() -> Result<(), String> {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "bounds rejection assertion"
+)]
+fn overly_large_echo_trace_rejects_before_source_emission() -> TestResult {
     let lowered = program(2048)?;
     assert_eq!(
         encode_successful_byte_echo(&lowered, current_profile()),
@@ -467,7 +486,8 @@ fn overly_large_echo_trace_rejects_before_source_emission() -> Result<(), String
     clippy::panic_in_result_fn,
     reason = "all-byte VM output comparison is the test oracle"
 )]
-fn all_256_successful_guest_byte_values_execute_exactly() -> Result<(), String> {
+fn all_256_successful_guest_byte_values_execute_exactly() -> Result<(), String>
+{
     // One execution covers every possible successful u8 byte, including
     // NUL, high-bit bytes and 0xff, without conflating 0xff with EOF.
     const BYTE_VALUES: usize = 256;
@@ -481,9 +501,12 @@ fn all_256_successful_guest_byte_values_execute_exactly() -> Result<(), String> 
         .map_err(|error| format!("all-byte target encode: {error:?}"))?;
     assert_eq!(layout.source().len(), 513);
     let bytes = (0..=u8::MAX).collect::<Vec<_>>();
-    let mut machine =
-        ProfileMachine::from_source(current_profile(), layout.source(), bytes.clone())
-            .map_err(|error| format!("all-byte VM load: {error:?}"))?;
+    let mut machine = ProfileMachine::from_source(
+        current_profile(),
+        layout.source(),
+        bytes.clone(),
+    )
+    .map_err(|error| format!("all-byte VM load: {error:?}"))?;
     assert!(matches!(
         machine.run(513),
         Ok(RunOutcome::Terminated { steps: 513, .. })
@@ -502,7 +525,8 @@ fn all_256_successful_guest_byte_values_execute_exactly() -> Result<(), String> 
     clippy::cognitive_complexity,
     reason = "complete canonical-to-VM regression"
 )]
-fn empty_void_ternary_lowers_to_real_halt_without_guest_effects() -> Result<(), String> {
+fn empty_void_ternary_lowers_to_real_halt_without_guest_effects()
+-> Result<(), String> {
     let lowered = lower_typed_ir(&projection(0)?)
         .map_err(|error| format!("empty ternary lowering: {error:?}"))?;
     let wire = canonical_ternary_bytes(&lowered)
@@ -510,13 +534,18 @@ fn empty_void_ternary_lowers_to_real_halt_without_guest_effects() -> Result<(), 
     let restored = canonical_ternary_program(&wire)
         .map_err(|error| format!("empty wire restore: {error:?}"))?;
     assert_eq!(restored, lowered);
-    let layout = bridge::encode_empty_void_function(&restored, current_profile())
-        .map_err(|error| format!("empty guest layout: {error:?}"))?;
+    let layout =
+        bridge::encode_empty_void_function(&restored, current_profile())
+            .map_err(|error| format!("empty guest layout: {error:?}"))?;
     assert_eq!(layout.source().len(), 2);
     assert_eq!(layout.executed_code_positions(), [0, 1]);
     for input in [vec![], vec![0, 255, 128]] {
-        let mut vm = ProfileMachine::from_source(current_profile(), layout.source(), input)
-            .map_err(|error| format!("empty guest load: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            current_profile(),
+            layout.source(),
+            input,
+        )
+        .map_err(|error| format!("empty guest load: {error:?}"))?;
         assert!(matches!(
             vm.run(2),
             Ok(RunOutcome::Terminated { steps: 2, .. })

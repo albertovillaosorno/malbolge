@@ -11,7 +11,8 @@
 // - Owns:
 //   - Exact distinct zero-then-printable byte effects in a real guest VM.
 // - Must-Not:
-//   - Simulate guest computation, infer unrelated byte pairs or skip wire checks.
+//   - Simulate guest computation, infer unrelated byte pairs or skip wire
+//     checks.
 // - Allows:
 //   - Inputs: canonical bounded two-constant ternary effect traces.
 //   - Outputs: exact source, output and termination evidence or rejection.
@@ -35,17 +36,19 @@
 pub mod bridge;
 
 use bridge::ternary::{
-    InputBlock, InputFunction, InputInstruction, InputScalarType, InputSourcePosition,
-    InputSourceSpan, InputTerminator, TypedIrInput, canonical_ternary_bytes,
-    canonical_ternary_program, lower_typed_ir,
+    InputBlock, InputFunction, InputInstruction, InputScalarType,
+    InputSourcePosition, InputSourceSpan, InputTerminator, TypedIrInput,
+    canonical_ternary_bytes, canonical_ternary_program, lower_typed_ir,
 };
 use bridge::{ByteEchoBridgeError, encode_zero_then_literal};
-use malbolge::{ProfileMachine, RunOutcome, current_profile, historical_profile};
+use malbolge::{
+    ProfileMachine, RunOutcome, current_profile, historical_profile,
+};
 
 const fn pos(byte: u32) -> InputSourcePosition {
     InputSourcePosition {
         byte,
-        column: byte + 1,
+        column: byte.saturating_add(1),
         line: 1,
     }
 }
@@ -57,8 +60,12 @@ const fn span(begin: u32, end: u32) -> InputSourceSpan {
     }
 }
 
-fn source(first: u8, last: u8, stale: bool) -> Result<bridge::ternary::TernaryProgram, String> {
-    let instructions = vec![
+fn literal_instructions(
+    first: u8,
+    last: u8,
+    stale: bool,
+) -> Vec<InputInstruction> {
+    vec![
         InputInstruction::ConstantInteger {
             bit_width: 8,
             little_endian: vec![first],
@@ -79,9 +86,17 @@ fn source(first: u8, last: u8, stale: bool) -> Result<bridge::ternary::TernaryPr
         },
         InputInstruction::ByteOutput {
             span: span(3, 4),
-            value: if stale { 0 } else { 1 },
+            value: u32::from(!stale),
         },
-    ];
+    ]
+}
+
+fn source(
+    first: u8,
+    last: u8,
+    stale: bool,
+) -> Result<bridge::ternary::TernaryProgram, String> {
+    let instructions = literal_instructions(first, last, stale);
     let typed = TypedIrInput {
         abi_id: String::from("malbolge-c32-v1"),
         functions: vec![InputFunction {
@@ -108,30 +123,51 @@ fn source(first: u8, last: u8, stale: bool) -> Result<bridge::ternary::TernaryPr
         source_sha256: [0x73; 32],
         target_profile: String::from("malbolge-2026"),
     };
-    let lowered = lower_typed_ir(&typed).map_err(|e| format!("lower: {e:?}"))?;
-    let bytes = canonical_ternary_bytes(&lowered).map_err(|e| format!("wire: {e:?}"))?;
-    let admitted = canonical_ternary_program(&bytes).map_err(|e| format!("read: {e:?}"))?;
+    let lowered =
+        lower_typed_ir(&typed).map_err(|error| format!("lower: {error:?}"))?;
+    let bytes = canonical_ternary_bytes(&lowered)
+        .map_err(|error| format!("wire: {error:?}"))?;
+    let admitted = canonical_ternary_program(&bytes)
+        .map_err(|error| format!("read: {error:?}"))?;
     if lowered != admitted {
-        return Err(String::from("ternary wire round trip changed effect trace"));
+        return Err(String::from(
+            "ternary wire round trip changed effect trace",
+        ));
     }
     Ok(admitted)
 }
 
 #[test]
-fn zero_then_four_printable_literals_are_real_guest_output() -> Result<(), String> {
-    for (last, padding) in [(b'Z', 0), (b'P', 2), (b'T', 6), (b'S', 17)] {
+fn zero_then_four_printable_literals_are_real_guest_output()
+-> Result<(), String> {
+    for (last, padding) in [(b'Z', 0usize), (b'P', 2), (b'T', 6), (b'S', 17)] {
         let program = source(0, last, false)?;
         let layout = encode_zero_then_literal(&program, current_profile())
-            .map_err(|e| format!("byte {last} failed: {e:?}"))?;
-        assert_eq!(layout.source().len(), padding + 5);
-        assert_eq!(layout.executed_code_positions().len(), padding + 5);
+            .map_err(|error| format!("byte {last} failed: {error:?}"))?;
+        let budget = padding.saturating_add(5);
+        if layout.source().len() != budget
+            || layout.executed_code_positions().len() != budget
+        {
+            return Err(String::from("unexpected source or execution length"));
+        }
         for input in [vec![], vec![255, 128, 0]] {
-            let mut vm = ProfileMachine::from_source(current_profile(), layout.source(), input)
-                .map_err(|e| format!("vm load: {e:?}"))?;
-            assert!(matches!(vm.run(padding + 5),
-                Ok(RunOutcome::Terminated { steps, .. }) if steps == padding + 5));
-            assert_eq!(vm.input_consumed(), 0);
-            assert_eq!(vm.output(), [0, last]);
+            let mut vm = ProfileMachine::from_source(
+                current_profile(),
+                layout.source(),
+                input,
+            )
+            .map_err(|error| format!("vm load: {error:?}"))?;
+            let outcome = vm.run(budget);
+            if !matches!(
+                outcome,
+                Ok(RunOutcome::Terminated { steps, .. }) if steps == budget
+            ) || vm.input_consumed() != 0
+                || vm.output() != [0, last]
+            {
+                return Err(String::from(
+                    "guest output or termination differs",
+                ));
+            }
         }
     }
     Ok(())
@@ -146,15 +182,19 @@ fn zero_then_literal_refuses_unproved_transitions() -> Result<(), String> {
         (0, 0, false),
     ] {
         let program = source(first, last, stale)?;
-        assert!(matches!(
+        if !matches!(
             encode_zero_then_literal(&program, current_profile()),
             Err(ByteEchoBridgeError::UnsupportedEffectTrace)
-        ));
+        ) {
+            return Err(String::from("unexpected admission result"));
+        }
     }
     let program = source(0, b'Z', false)?;
-    assert!(matches!(
+    if !matches!(
         encode_zero_then_literal(&program, historical_profile()),
         Err(ByteEchoBridgeError::ProfileMismatch)
-    ));
+    ) {
+        return Err(String::from("unexpected admission result"));
+    }
     Ok(())
 }
