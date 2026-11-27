@@ -614,7 +614,7 @@ def test_checkpoint_decoder_rejects_foreign_base64_encode_receipts(
 def test_search_checkpoint_rejects_joint_json_decoder_encoder_substitution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A forged parser and serializer cannot invent completed checkpoint work."""
+    """Forged codecs cannot invent completed checkpoint work."""
     request = _request()
     batch = _batch()
     empty_checkpoint = encode_search_checkpoint(request, batch, ())
@@ -666,7 +666,7 @@ def test_search_checkpoint_source_encoder_rejects_forged_completed_units(
 def test_search_checkpoint_rejects_substituted_json_serializer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An encoder cannot publish a checkpoint whose bytes do not fit its state."""
+    """Encoders cannot publish checkpoint bytes inconsistent with state."""
     monkeypatch.setattr(json, "dumps", lambda *_args, **_kwargs: "{}")
 
     with pytest.raises(SearchCheckpointError, match="serializer"):
@@ -743,7 +743,7 @@ def test_search_checkpoint_contains_json_serializer_faults(
 def test_search_checkpoint_rejects_serializer_mutating_document(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The public serializer cannot alter candidate evidence before admission."""
+    """Public serializers cannot alter candidate evidence before admission."""
     original_dumps = json.dumps
 
     def change_document(document: dict[str, object], **kwargs: object) -> str:

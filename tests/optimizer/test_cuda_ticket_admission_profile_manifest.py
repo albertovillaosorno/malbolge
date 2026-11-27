@@ -123,7 +123,7 @@ RUNTIME_IDENTITY = CudaRuntimeIdentity(
 def test_generated_manifest_json_writer_cannot_forge_product_profile(
     monkeypatch: pytest.MonkeyPatch, providers: str
 ) -> None:
-    """The validated retained evidence, not a public writer, owns publication."""
+    """Validated retained evidence, not public writers, owns publication."""
     native_encoder = json.JSONEncoder
 
     class ForgedEncoder:
@@ -894,7 +894,7 @@ def test_profile_loader_rejects_forged_public_json_loads(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Direct parser replacement cannot alter capability-bound product routes."""
+    """Direct parser replacement cannot alter capability-bound routes."""
     original_loads = json.loads
     source = tmp_path / "product-profile.json"
     _ = source.write_bytes(Path(MANIFEST).read_bytes())

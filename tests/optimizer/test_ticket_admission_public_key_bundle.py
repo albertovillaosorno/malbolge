@@ -833,7 +833,7 @@ def test_encode_rejects_foreign_entries_tuple() -> None:
 def test_bundle_rejects_joint_json_decoder_writer_substitution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No public codec pair can insert detached keys absent from source bytes."""
+    """Public codecs cannot insert detached keys absent from source bytes."""
     empty_payload = _encode_bundle(_bundle(entries=()))
     forged = _mapping(_encode_bundle(_bundle()))
     empty_json = empty_payload.decode("utf-8").removesuffix("\n")

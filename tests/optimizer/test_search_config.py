@@ -586,7 +586,7 @@ def test_search_configuration_rejects_deep_toml_parser_stack_exhaustion(
     tmp_path: Path,
     source_kind: str,
 ) -> None:
-    """Deeply nested untrusted TOML must fail with a typed configuration error."""
+    """Deep untrusted TOML fails with typed configuration errors."""
     deep = _config() + "nested = " + "[" * 512 + "0" + "]" * 512 + "\n"
     if source_kind == "direct":
         with pytest.raises(SearchConfigurationError, match="recursion"):
@@ -614,7 +614,7 @@ def test_search_configuration_load_rejects_unencodable_pathnames(
     tmp_path: Path,
     bad_name: str,
 ) -> None:
-    """Malformed path spellings fail typed before performing filesystem reads."""
+    """Malformed paths fail typed before filesystem reads."""
     with pytest.raises(SearchConfigurationError, match="path"):
         _ = load_search_configuration(tmp_path / bad_name)
 
@@ -639,7 +639,7 @@ def test_search_config_wraps_hostile_os_errors_without_string_hooks(
     monkeypatch: pytest.MonkeyPatch,
     phase: str,
 ) -> None:
-    """Foreign OSError subclasses cannot escape through diagnostic formatting."""
+    """Foreign OSError subclasses cannot escape via diagnostic formatting."""
     source = tmp_path / SEARCH_CONFIG_SOURCE
     _ = source.write_text(_config(), encoding="utf-8")
     real_stat = Path.stat
@@ -900,7 +900,7 @@ def test_search_config_rejects_provider_that_invents_invalid_toml(
 def test_search_config_accepts_equivalent_toml_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A distinct equivalent decoder remains compatible with source authority."""
+    """Equivalent distinct decoders remain compatible with source authority."""
     original_loads = tomllib.loads
     monkeypatch.setattr(tomllib, "loads", lambda text: original_loads(text))
 

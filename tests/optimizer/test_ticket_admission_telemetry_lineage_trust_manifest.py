@@ -790,7 +790,7 @@ def test_path_type_is_exact() -> None:
 def test_trust_manifest_rejects_joint_json_decoder_writer_substitution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No joint public codec can invent trusted key references from empty bytes."""
+    """Joint public codecs cannot invent trusted references from empty bytes."""
     from accelerator import (
         ticket_admission_telemetry_lineage_trust_manifest as codec,
     )
@@ -852,7 +852,7 @@ def test_trust_manifest_rejects_public_encoder_source_forgery(
 def test_trust_manifest_rejects_forged_json_writer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The public encoder cannot publish arbitrary bytes as trusted references."""
+    """Public encoders cannot publish arbitrary bytes as trusted references."""
     from accelerator import (
         ticket_admission_telemetry_lineage_trust_manifest as codec,
     )

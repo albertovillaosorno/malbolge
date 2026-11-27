@@ -742,7 +742,7 @@ def test_versioned_v2_rejects_joint_json_provider_substitution(
 def test_versioned_migration_rejects_public_encoder_forgery(
     monkeypatch: pytest.MonkeyPatch, providers: str
 ) -> None:
-    """An import-bound json.dumps must not inherit public JSONEncoder forgery."""
+    """Import-bound json.dumps cannot inherit public JSONEncoder forgery."""
     document = _v2(_document(populated=True))
     canonical = encode_ticket_admission_telemetry_document_versioned(document)
     assert canonical != b"{}\n"
@@ -785,7 +785,7 @@ def test_versioned_migration_rejects_public_encoder_forgery(
 def test_versioned_v2_rejects_altered_json_writer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No public encoder can publish versioned bytes unrelated to typed state."""
+    """Public encoders cannot publish versioned bytes unrelated to state."""
     original_dumps = json.dumps
 
     def bogus_writer(value: object, **kwargs: object) -> str:
