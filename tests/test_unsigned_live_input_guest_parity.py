@@ -450,7 +450,7 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
         self._check_signed_eof_refusal(HEX_STEM)
 
     def test_hex_boundary_condition_refuses_guest_publication(self) -> None:
-        """An input-dependent 255 boundary must not become a static guest arm."""
+        """Input-dependent 255 boundaries cannot become static guest arms."""
         if not all(
             path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, CLANG)
         ):

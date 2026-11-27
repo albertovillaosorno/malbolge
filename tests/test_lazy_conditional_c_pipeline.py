@@ -141,7 +141,7 @@ class LazyConditionalPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists())
 
     def test_both_ternary_arms_guard_division_and_remainder(self) -> None:
-        """Both selected paths are defined; both skipped paths divide by zero."""
+        """Both selected paths are defined; skipped paths divide by zero."""
         source = SOURCE.read_text()
         original = (
             "        unsigned selected = ((next & 1U) != 0U)\n"

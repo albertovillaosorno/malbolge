@@ -403,7 +403,7 @@ def test_windows_frontend_script_rejects_unphysical_build_cache(
     monkeypatch: pytest.MonkeyPatch,
     path_kind: str,
 ) -> None:
-    """Frontend scripts cannot write through redirected or invalid cache roots."""
+    """Frontend scripts cannot write via redirected or invalid cache roots."""
     build_root = tmp_path / "cache/build"
     monkeypatch.setattr(c_frontend_build, "BUILD_ROOT", build_root)
     selected = (
@@ -441,7 +441,7 @@ def test_windows_frontend_script_rejects_linked_existing_script(
     monkeypatch: pytest.MonkeyPatch,
     link_kind: str,
 ) -> None:
-    """An existing build.cmd cannot overwrite foreign scripts through aliases."""
+    """Existing build.cmd cannot overwrite foreign scripts via aliases."""
     build_root = tmp_path / "cache/build"
     build_root.mkdir(parents=True)
     monkeypatch.setattr(c_frontend_build, "BUILD_ROOT", build_root)

@@ -124,7 +124,7 @@ def test_sanitizer_json_provider_cannot_substitute_original_manifest(
 def test_sanitizer_public_json_decoder_cannot_forge_source_evidence(
     monkeypatch: pytest.MonkeyPatch, kind: str, providers: str
 ) -> None:
-    """Even joint or self-restoring JSON providers cannot revise checked-in bytes."""
+    """Joint or self-restoring codecs cannot revise checked-in bytes."""
     path = harness.CASES if kind == "cases" else harness.EVIDENCE
     original_decoder = json.JSONDecoder
     forged = cast(
@@ -169,7 +169,7 @@ def test_sanitizer_public_json_decoder_cannot_forge_source_evidence(
 def test_sanitizer_forged_public_decoder_cannot_sanitize_invalid_json(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Invalid original evidence syntax must fail even under a native-looking shim."""
+    """Invalid original syntax fails even under a native-looking shim."""
     invalid = tmp_path / "malformed-reviewed-evidence.json"
     _ = invalid.write_text('{"schema_version":1,,}', encoding="utf-8")
     forged = json.loads(harness.EVIDENCE.read_text(encoding="utf-8"))
@@ -242,7 +242,7 @@ def test_sanitizer_json_provider_allows_source_equivalent_delegate(
 def test_sanitizer_json_provider_rejects_self_restoring_forgery(
     monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    """A decoder that restores the module entry mid-call cannot forge evidence."""
+    """A decoder restoring its entry mid-call cannot forge evidence."""
     source_path = harness.CASES if kind == "cases" else harness.EVIDENCE
     original_loads = json.loads
     forged = cast(
@@ -336,7 +336,7 @@ def test_sanitizer_json_provider_rejects_forged_invalid_source(
 def test_sanitizer_json_provider_rejects_foreign_key_without_equality(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A colliding foreign string key cannot run equality during corroboration."""
+    """Colliding foreign string keys cannot run equality in corroboration."""
 
     class ForeignKey(str):
         @override
@@ -1871,7 +1871,7 @@ def test_sanitizer_launch_failures_are_typed_without_foreign_hooks(
     stage: str,
     fault_kind: str,
 ) -> None:
-    """Host process launch errors retain causes without invoking foreign formatting."""
+    """Host process launch faults retain causes without foreign formatting."""
 
     class ForeignHostOSError(PermissionError):
         @override
@@ -1916,7 +1916,7 @@ def test_sanitizer_cli_rejects_forged_public_json_report(
     capsys: pytest.CaptureFixture[str],
     provider: str,
 ) -> None:
-    """Verified findings cannot be replaced in successful --print-json output."""
+    """Verified findings cannot be replaced in successful --print-json."""
     trusted = {"schema_version": 1, "source_sha256": harness.SOURCE_SHA256}
     forged = '{"schema_version": 9999, "source_sha256": "forged"}'
 

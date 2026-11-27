@@ -191,7 +191,7 @@ def test_mirror_id_sets_require_exact_native_frozensets(
 def test_mirror_id_sets_reject_foreign_members_before_equality(
     side: str, kind: str
 ) -> None:
-    """Foreign members never execute their hashing, sorting or equality hooks."""
+    """Foreign members never execute hashing, sorting or equality hooks."""
 
     class ForeignId(str):
         @override
@@ -284,7 +284,7 @@ def test_mirror_rejects_redirected_evidence(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Outside aliases must not fulfill the physical research mirror contract."""
+    """Outside aliases cannot fulfill the physical research mirror contract."""
     documents = tmp_path / "docs/research/algorithms"
     document = documents / "fixture"
     executable = tmp_path / "src/research/algorithms/domain/algorithms/fixture"
@@ -650,7 +650,7 @@ def test_mirror_git_probe_requires_exact_command_receipt(
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
 ) -> None:
-    """Only the requested directory's Git verdict can certify its ignore rule."""
+    """Only the requested directory's Git verdict certifies its ignore rule."""
     entry = validator.MirrorEntry(
         document=validator.ROOT / "docs/fixture",
         executable=validator.ROOT / "algorithms/fixture",
@@ -1019,7 +1019,7 @@ def test_mirror_direct_stat_receipt_must_be_native(
     operation: str,
     receipt_kind: str,
 ) -> None:
-    """Neither direct evidence nor discovered ID status may execute host hooks."""
+    """Direct evidence and discovered ID status cannot execute host hooks."""
     monkeypatch.setattr(validator, "ROOT", tmp_path)
     documents = tmp_path / "documents"
     documents.mkdir()

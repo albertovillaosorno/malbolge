@@ -284,7 +284,7 @@ def test_preflight_tool_execution_faults_preserve_cause_without_formatting(
 def test_preflight_canonical_contract_never_formats_foreign_valueerror(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Foreign canonical ABI failures retain their cause without hook dispatch."""
+    """Foreign canonical ABI faults retain causes without hook dispatch."""
 
     class ForeignAbiFault(ValueError):
         def __str__(self) -> str:
@@ -312,7 +312,7 @@ def test_preflight_cli_policy_errors_have_safe_diagnostics(
     capsys: pytest.CaptureFixture[str],
     foreign: bool,
 ) -> None:
-    """Native validation diagnostics remain useful without foreign formatters."""
+    """Native validation diagnostics work without foreign formatters."""
 
     class ForeignPolicyFault(preflight.ValidationInputError):
         def __str__(self) -> str:
@@ -550,7 +550,7 @@ def test_preflight_main_remains_nonzero_when_stderr_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     failure: str,
 ) -> None:
-    """A failed diagnostic sink cannot turn rejected C into an exit-zero result."""
+    """Diagnostic sink failures cannot turn rejected C into exit zero."""
 
     class FailingStream:
         def write(self, message: str) -> int:

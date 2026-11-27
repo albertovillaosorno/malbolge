@@ -328,7 +328,7 @@ def test_discovery_requires_native_mode_in_stat_receipts(
     position: str,
     mode_kind: str,
 ) -> None:
-    """Neither physical parent nor manifest leaf trusts forged stat mode fields."""
+    """Physical parents and manifest leaves reject forged stat mode fields."""
     domain = _domain_root(tmp_path)
     candidate = domain / "candidate"
     candidate.mkdir(parents=True)

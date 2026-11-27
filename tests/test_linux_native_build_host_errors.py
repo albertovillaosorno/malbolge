@@ -147,7 +147,7 @@ def test_linux_native_builder_rejects_noninteger_status(
     kind: str,
     status: object,
 ) -> None:
-    """A bool or floating return code never impersonates native build success."""
+    """Bool or float return codes cannot impersonate native build success."""
     completed = sp.CompletedProcess(
         args=["cmake", "--version"], returncode=0, stdout="ok", stderr=""
     )

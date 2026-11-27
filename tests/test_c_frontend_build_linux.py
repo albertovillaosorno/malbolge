@@ -308,7 +308,7 @@ def test_linux_frontend_native_cmake_receipt_preserves_success_and_failure(
 def test_frontend_build_cli_requires_output_receipt(
     monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    """Successful build execution cannot override an incomplete output stream."""
+    """Build success cannot override an incomplete output stream."""
 
     class FakeOutput:
         def write(self, message: str) -> object:
@@ -406,7 +406,7 @@ def test_linux_frontend_rejects_mutated_cmake_launch_command(
     monkeypatch: pytest.MonkeyPatch,
     mutation: str,
 ) -> None:
-    """A launcher cannot mutate the expected argv along with its CMake receipt."""
+    """Launchers cannot mutate expected argv along with CMake receipts."""
     command = ["cmake", "--version"]
 
     def mutating_run(
@@ -444,7 +444,7 @@ def test_frontend_launcher_rejects_forged_process_receipt(
     capture: bool,
     receipt: str,
 ) -> None:
-    """Windows build and version probes require native immutable command evidence."""
+    """Windows build/version probes need native immutable command evidence."""
     command = ["frontend", "--version"]
 
     class ForeignCompletion(sp.CompletedProcess[str]):

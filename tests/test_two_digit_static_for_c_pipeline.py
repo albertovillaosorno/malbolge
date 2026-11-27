@@ -167,7 +167,7 @@ class TwoDigitStaticForCPipelineTests(unittest.TestCase):
                     self.assertFalse(target.exists())
 
     def test_forged_initial_geometry_refuses_publication(self) -> None:
-        """Every two-digit literal and declaration extent stays authenticated."""
+        """Every two-digit literal and declaration extent is authenticated."""
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "source.c"

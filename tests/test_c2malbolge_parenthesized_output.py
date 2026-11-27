@@ -30,7 +30,7 @@
 # - Defaults:
 #   - Use repository compiler tools and skip if they are not provisioned.
 
-"""Real C parentheses and signed/unsigned literals reach verified guest output."""
+"""C parentheses and signed/unsigned literals yield verified guest output."""
 
 import os
 from pathlib import Path

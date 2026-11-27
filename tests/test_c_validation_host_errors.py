@@ -104,7 +104,7 @@ def test_manual_c_probe_requires_finite_timeout(
     monkeypatch: pytest.MonkeyPatch,
     probe: str,
 ) -> None:
-    """Read-only Clang identity and plugin queries have a finite latency bound."""
+    """Read-only Clang identity and plugin probes have bounded latency."""
 
     def inspect_run(
         command: list[str], **kwargs: object
@@ -500,7 +500,7 @@ def test_manual_c_tool_resolution_requires_native_path_receipts(
     boundary: str,
     receipt_kind: str,
 ) -> None:
-    """Compiler and implicit plugin resolution cannot admit foreign path hooks."""
+    """Compiler/plugin resolution cannot admit foreign path hooks."""
     host = tmp_path / "clang-tidy"
     clang = tmp_path / "clang"
     profile = tmp_path / "profile.yaml"

@@ -30,7 +30,7 @@
 # - Defaults:
 #   - Skip when built binaries are absent; do not replace them with stubs.
 
-"""Real JSON adapter, layout, and VM validation with controlled frontend JSON."""
+"""Real adapter, layout and VM validation with controlled frontend JSON."""
 
 import os
 from pathlib import Path

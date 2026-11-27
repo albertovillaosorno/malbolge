@@ -23,7 +23,7 @@
 # - Summary:
 #   - A fresh read can overwrite any previously verified local binding.
 
-"""Reassign stale C names from actual guest input without retaining old bytes."""
+"""Reassign stale C names from actual guest input without old bytes."""
 
 from __future__ import annotations
 

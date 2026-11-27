@@ -147,7 +147,7 @@ def test_jig_alias_rejects_forged_writable_stream(
 def test_jig_alias_rejects_native_writer_on_substituted_descriptor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A native writer on a different descriptor cannot claim stage ownership."""
+    """Native writers on other descriptors cannot claim stage ownership."""
     target = _alias_target(tmp_path)
     native_fdopen = os.fdopen
     originals: list[int] = []

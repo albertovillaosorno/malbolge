@@ -168,7 +168,7 @@ def test_bibliography_rejects_nested_shadow_template(
 def test_bibliography_accepts_canonical_and_adr_templates(
     with_adr_template: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The source template and independent ADR template coexist without shadows."""
+    """Source and independent ADR templates coexist without shadows."""
     root = tmp_path / "bibliography"
     canonical = root / "provenance-and-methodology" / "template.md"
     canonical.parent.mkdir(parents=True)
@@ -183,7 +183,7 @@ def test_bibliography_accepts_canonical_and_adr_templates(
 
 
 def test_llvm_banner_url_is_covered_by_existing_clang_tidy_identity() -> None:
-    """The pinned LLVM version-banner literal needs its source identity record."""
+    """Pinned LLVM version banners require source identity records."""
     version_matcher = ROOT / (
         "src/automation/repository/composition/scripts/bootstrap/llvm_validation.py"
     )
@@ -279,7 +279,7 @@ def test_source_record_requires_dated_provenance() -> None:
 def test_source_record_requires_substantive_required_sections(
     heading: str,
 ) -> None:
-    """Mandatory provenance sections cannot be blank despite present headings."""
+    """Mandatory provenance sections cannot be blank despite headings."""
     text = _c_record()
     start = text.index(heading) + len(heading)
     end = text.index("\n## ", start)
@@ -1524,7 +1524,7 @@ def test_bibliography_rejects_forged_native_bytes_from_foreign_stream(
     monkeypatch: pytest.MonkeyPatch,
     borrowed_streams: list[BinaryIO],
 ) -> None:
-    """An fdopen stream cannot replace invalid disk bytes with valid evidence."""
+    """Fdopen streams cannot replace invalid disk bytes with valid evidence."""
     source = tmp_path / "evidence.md"
     expected = b"trusted provenance\n"
     _ = source.write_bytes(b"!" * len(expected))

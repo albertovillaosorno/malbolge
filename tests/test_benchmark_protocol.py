@@ -624,7 +624,7 @@ def test_benchmark_read_rejects_forged_native_mode_in_all_file_receipts(
     monkeypatch: pytest.MonkeyPatch,
     position: str,
 ) -> None:
-    """Physical ancestors, source leaves and descriptors share field admission."""
+    """Physical ancestors, leaves and descriptors share field admission."""
     _, protocol, _ = _isolated_benchmark_fixture(tmp_path, monkeypatch)
     admitted = validator._regular_file_status(  # pyright: ignore[reportPrivateUsage]
         protocol, "benchmark protocol"
@@ -689,7 +689,7 @@ def test_benchmark_stat_receipts_are_native_before_field_access(
     phase: str,
     receipt_kind: str,
 ) -> None:
-    """Foreign parent, leaf and opened-descriptor metadata cannot attest a file."""
+    """Foreign parent, leaf and descriptor metadata cannot attest files."""
     _, protocol, _ = _isolated_benchmark_fixture(tmp_path, monkeypatch)
     real_lstat = Path.lstat
     real_fstat = os.fstat
@@ -1431,7 +1431,7 @@ def test_benchmark_parser_owns_equivalent_source_tree(
 def test_protocol_parser_never_formats_foreign_host_errors(
     monkeypatch: pytest.MonkeyPatch, fault_type: type[Exception]
 ) -> None:
-    """Host decoder faults retain typed rejection without custom __str__ calls."""
+    """Decoder faults retain typed rejection without custom __str__ calls."""
 
     def unsafe_str(self: Exception) -> str:
         del self

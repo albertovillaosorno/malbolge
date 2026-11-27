@@ -534,7 +534,7 @@ def test_all_open_todos_have_one_finite_acceptance_witness() -> None:
 def test_later_hardware_and_cross_backend_studies_do_not_gate_early_phases() -> (
     None
 ):
-    """GPU and optional research cannot hold CPU or catalogue acceptance open."""
+    """GPU and optional research cannot delay CPU/catalogue acceptance."""
     early = (
         "accelerator/reusable-block-catalogue.mdc",
         "applications/deterministic-cross-backend-artifact-hashing.mdc",
@@ -554,7 +554,7 @@ def test_later_hardware_and_cross_backend_studies_do_not_gate_early_phases() -> 
 
 
 def test_hosted_compiler_milestones_do_not_depend_on_their_successors() -> None:
-    """Portable C, executable compiler artifact and hosted compiler are stages."""
+    """Portable C, compiler artifacts and hosted compilers are stages."""
     portable = (
         OPEN_ROOT / "self_hosting/portable-c2malbolge-implementation-in-c.mdc"
     ).read_text(encoding="utf-8")

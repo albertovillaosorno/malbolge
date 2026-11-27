@@ -172,7 +172,7 @@ def test_semantic_width_model_is_unbounded_five_trit_chunking() -> None:
 
 @pytest.mark.parametrize("mutation", ("empty", "partial", "schema-drift"))
 def test_semantic_width_view_requires_closed_document(mutation: str) -> None:
-    """A partial or schema-drifted profile cannot supply authoritative widths."""
+    """Partial or schema-drifted profiles cannot supply authoritative widths."""
     document = validator.load_document(PROFILE_PATH)
     if mutation == "empty":
         document.clear()
@@ -843,7 +843,7 @@ def test_rust_projection_matches_canonical_profile() -> None:
 def test_target_profile_json_writer_cannot_forge_identity_or_manifest(
     monkeypatch: pytest.MonkeyPatch, entrypoint: str, provider: str
 ) -> None:
-    """Neither profile hashes nor generated records trust public JSON writers."""
+    """Profile hashes and generated records distrust public JSON writers."""
     document = validator.load_document(PROFILE_PATH)
     original_encoder = json.JSONEncoder
     original_dumps = json.dumps
@@ -1053,7 +1053,7 @@ def test_profile_json_parser_allows_equivalent_delegating_decoder(
 def test_profile_parser_rejects_forged_decoder_that_restores_itself(
     monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
-    """Changing the public parser back during decoding cannot skip source check."""
+    """Restoring the public parser mid-decode cannot skip source checks."""
     native = json.loads
 
     def forged(_text: str, *, object_pairs_hook: object) -> object:
@@ -1072,7 +1072,7 @@ def test_profile_parser_rejects_forged_decoder_that_restores_itself(
 def test_profile_parser_returns_source_owned_tree_from_equivalent_decoder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Mutating a substituted decoder's result cannot rewrite admitted profile data."""
+    """Mutating substituted decoder results cannot rewrite admitted profiles."""
     source = _canonical_text()
     aliased = cast("validator.JsonObject", json.loads(source))
     original = aliased["schema_version"]
@@ -1530,7 +1530,7 @@ def test_target_profile_cli_rejects_short_success_output(
     capsys: pytest.CaptureFixture[str],
     command: str,
 ) -> None:
-    """Partial success/help responses never certify canonical target profiles."""
+    """Partial success/help cannot certify canonical target profiles."""
 
     class ShortOutput:
         def write(self, message: str) -> int:

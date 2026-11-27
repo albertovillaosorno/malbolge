@@ -29,7 +29,7 @@
 # - Defaults:
 #   - No mock case claims C-to-Malbolge semantic completeness.
 
-"""Subprocess composition tests; child stubs are not compiler implementations."""
+"""Subprocess composition tests use stubs, not compiler implementations."""
 
 from collections.abc import Callable
 import hashlib

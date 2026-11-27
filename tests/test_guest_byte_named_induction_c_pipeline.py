@@ -81,7 +81,7 @@ class GuestByteNamedInductionCPipelineTests(unittest.TestCase):
             self.skipTest("pinned Clang and normative guest VM required")
 
     def test_long_counter_runs_complete_live_byte_program(self) -> None:
-        """The original counter name is irrelevant to VM-visible byte effects."""
+        """Counter names are irrelevant to VM-visible byte effects."""
         inputs = (
             *(bytes((v, v ^ 255)) for v in (0, 1, 127, 128, 255)),
             *(hashlib.shake_256(bytes((93, i))).digest(2) for i in range(8)),

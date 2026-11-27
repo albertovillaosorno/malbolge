@@ -428,7 +428,7 @@ def test_doom_debug_build_accepts_physical_existing_or_missing_output(
 def test_doom_console_requires_complete_native_delivery(
     monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
-    """Native console receipts must prove a complete successful output record."""
+    """Native console receipts prove complete successful output records."""
 
     class ForeignCount(int):
         @override
@@ -521,7 +521,7 @@ def test_doom_build_probe_requires_exact_native_process_receipt(
     monkeypatch: pytest.MonkeyPatch,
     fault: str,
 ) -> None:
-    """A forged Clang/Zig process cannot certify successful source validation."""
+    """Forged Clang/Zig processes cannot certify source validation."""
     expected = ("clang", "-fsyntax-only", "guest.c")
 
     class ForeignZero(int):

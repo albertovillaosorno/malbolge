@@ -23,7 +23,7 @@
 # - Summary:
 #   - Cross-check both input positions and ignored suffixes in real VM runs.
 
-"""Independent seeded guest/native evidence for the published two-read C23 branch."""
+"""Independent seeded guest/native evidence for the two-read C23 branch."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ GUEST_MAX_STEPS: Final = 500
 
 
 def input_matrix() -> tuple[bytes, ...]:
-    """Freeze each semantic boundary before launching compiler or VM children."""
+    """Freeze semantic boundaries before launching compiler/VM children."""
     vectors = [b""]
     vectors.extend(bytes((first,)) for first in BOUNDARIES)
     # The same second word must not depend on the first byte's numeric value.

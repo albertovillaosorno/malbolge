@@ -178,7 +178,7 @@ def test_c_abi_parser_rejects_self_restoring_forged_decoder(
     monkeypatch: pytest.MonkeyPatch,
     entrypoint: str,
 ) -> None:
-    """The decoder bound at entry cannot restore itself to evade corroboration."""
+    """An entry-bound decoder cannot restore itself to evade corroboration."""
     canonical = _canonical_text()
     changed = canonical.replace(
         '"abi_id": "malbolge-c32-v1"', '"abi_id": "forged-abi"', 1
@@ -212,7 +212,7 @@ def test_c_abi_parser_returns_source_owned_nested_data(
     monkeypatch: pytest.MonkeyPatch,
     restore_during_call: bool,
 ) -> None:
-    """An equivalent decoder cannot retain a mutable alias to accepted ABI data."""
+    """Equivalent decoders cannot retain mutable admitted-ABI aliases."""
     canonical = _canonical_text()
     native_loads = json.loads
     forged = cast("c_abi.JsonObject", native_loads(canonical))
@@ -280,7 +280,7 @@ def test_c_abi_parser_corroborates_nested_array_values(
 def test_c_abi_json_decoder_reference_cannot_be_forged(
     monkeypatch: pytest.MonkeyPatch, providers: str
 ) -> None:
-    """A public JSONDecoder must not fabricate ABI identity for trusted bytes."""
+    """Public JSONDecoder cannot fabricate ABI identity for trusted bytes."""
     canonical = _canonical_text()
     changed = canonical.replace(
         '"abi_id": "malbolge-c32-v1"', '"abi_id": "untrusted-abi"', 1
@@ -1165,7 +1165,7 @@ def test_guest_source_clang_foreign_host_errors_never_format(
     query: str,
     fault_type: type[Exception],
 ) -> None:
-    """A foreign host exception must retain its cause without hook invocation."""
+    """Foreign host exceptions retain causes without hook invocation."""
     source = tmp_path / "input.c"
     _ = source.write_text("int value;\n", encoding="utf-8")
 
@@ -1289,7 +1289,7 @@ def test_guest_source_rejects_foreign_fdopen_stream_without_entering_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A forged stream wrapper never gains source-read authority or leaks fds."""
+    """Forged stream wrappers gain no read authority and leak no fds."""
     source = tmp_path / "input.c"
     _ = source.write_bytes(b"int value;\n")
     opened: list[int] = []

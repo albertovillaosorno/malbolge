@@ -37,7 +37,7 @@ def frontend_layout_or_explicit_refusal(
     result: subprocess.CompletedProcess[bytes],
     target: Path,
 ) -> None:
-    """Require one exact stage failure without treating either as guest success."""
+    """Require exact stage failure without claiming either guest success."""
     test.assertEqual(result.returncode, 1, result.stderr)
     if b"normalized frontend rejected: Unsupported" in result.stderr:
         test.assertIn(b"unlowered C", result.stderr)

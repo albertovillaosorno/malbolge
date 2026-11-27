@@ -171,7 +171,7 @@ def test_uv_rejects_linked_provision_parent(
 def test_uv_does_not_create_directories_through_late_parent_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A late symlink must not receive newly created provisioning directories."""
+    """Late symlinks cannot receive newly created provisioning directories."""
     _ = _mock_uv(monkeypatch)
     root = tmp_path / "checkout"
     root.mkdir()
@@ -1446,7 +1446,7 @@ def test_uv_truncated_gzip_archive_reports_typed_error() -> None:
 def test_uv_does_not_replace_competing_destination_during_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A late competing executable must retain its bytes, never be overwritten."""
+    """Late competing executables retain their bytes; never overwrite them."""
     artifact = _mock_uv(monkeypatch)
     root = tmp_path / "checkout"
     root.mkdir()
@@ -1688,7 +1688,7 @@ def test_uv_manifest_json_provider_cannot_substitute_pinned_release(
 def test_uv_manifest_public_decoder_cannot_forge_release(
     monkeypatch: pytest.MonkeyPatch, entrypoint: str, providers: str
 ) -> None:
-    """Only the pinned file bytes may supply a uv release and artifact identity."""
+    """Only pinned bytes supply uv release and artifact identity."""
     source = python_validation.UV_MANIFEST.read_text(encoding="utf-8")
     native_decoder = json.JSONDecoder
     forged = cast("dict[str, object]", native_decoder().decode(source))
@@ -1798,7 +1798,7 @@ def test_uv_manifest_json_provider_accepts_equivalent_adapter(
 def test_uv_manifest_decoder_rejects_self_restoring_forgery(
     monkeypatch: pytest.MonkeyPatch, entrypoint: str
 ) -> None:
-    """An injected decoder cannot restore itself mid-call to hide forged data."""
+    """Injected decoders cannot restore mid-call to hide forged data."""
     original_loads = json.loads
     forged = cast(
         "dict[str, object]",
@@ -1930,7 +1930,7 @@ def test_uv_manifest_json_provider_rejects_foreign_nested_key_before_equality(
 def test_uv_manifest_rejects_hardlinked_external_authority(
     tmp_path: Path,
 ) -> None:
-    """A multiply linked manifest cannot inherit authority from an outside path."""
+    """Multiply linked manifests cannot inherit outside path authority."""
     external = tmp_path / "outside-manifest.json"
     _ = external.write_bytes(python_validation.UV_MANIFEST.read_bytes())
     linked = tmp_path / "pinned-manifest.json"
@@ -2039,7 +2039,7 @@ def test_uv_manifest_uses_owned_stream_not_substituted_enter(
 def test_jig_source_rejects_suppressed_authority_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
-    """Jig must not accept partial or stale source bytes after a hidden fault."""
+    """Jig rejects partial or stale source bytes after hidden faults."""
     source = tmp_path / "ruff"
     _ = source.write_bytes(BINARY)
     native_open = python_validation._open_owned_binary_stream
@@ -2496,7 +2496,7 @@ def test_uv_types_provision_parent_close_fault(
 def test_uv_types_staging_parent_close_fault_without_leaking_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Failure after exclusive stage creation must close and discard that stage."""
+    """Failure after exclusive stage creation must close/discard that stage."""
     _ = _mock_uv(monkeypatch)
     root = tmp_path / "checkout"
     root.mkdir()
@@ -2608,7 +2608,7 @@ def test_uv_types_publication_parent_close_fault(
 def test_uv_rejects_final_executable_mutation_during_publication_parent_close(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
-    """A post-verification close callback cannot approve a different uv binary."""
+    """Post-verification close cannot approve a different uv binary."""
     artifact = _mock_uv(monkeypatch)
     root = tmp_path / "checkout"
     root.mkdir()

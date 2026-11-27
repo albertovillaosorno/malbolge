@@ -1535,7 +1535,7 @@ def test_operator_cli_rejects_non_string_argument_before_path_dispatch(
 def test_operator_cli_rejects_hostile_argument_subclasses_before_methods(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Foreign CLI list/string subclasses cannot run comparison or iteration hooks."""
+    """Foreign CLI list/string subclasses cannot run comparison/iteration."""
 
     class HostileText(str):
         @override
@@ -1832,7 +1832,7 @@ def test_checkpoint_parser_binds_substituted_json_to_source(
     monkeypatch: pytest.MonkeyPatch,
     source_kind: str,
 ) -> None:
-    """A native-looking decoder result must not replace checkpoint JSON bytes."""
+    """Native-looking decoder results cannot replace checkpoint JSON bytes."""
     checkpointed = _checkpointed(_sidecar(tmp_path), partial=None)
     checkpoint = progress.encode_portable_checkpoint(
         _resume_identity(),
@@ -2068,7 +2068,7 @@ def test_progress_source_equivalent_json_encoder_stays_admissible(
 def test_progress_writer_rejects_targeted_wire_forgery_after_valid_fingerprint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entrypoint: str
 ) -> None:
-    """A correct resume fingerprint does not authorize unrelated emitted bytes."""
+    """Resume fingerprints cannot authorize unrelated emitted bytes."""
     sidecar = _sidecar(tmp_path)
     checkpointed = _checkpointed(sidecar, partial=None)
     original_dumps = json.dumps
@@ -2611,7 +2611,7 @@ def test_raw_descriptor_cleanup_requires_native_close_receipt(
     site: str,
     receipt: object,
 ) -> None:
-    """Unproved cleanup is secondary evidence, never a replaced primary fault."""
+    """Unproved cleanup is secondary, never a replaced primary fault."""
     source = ERROR("injected raw ownership failure")
     original_close = os.close
     original_fstat = os.fstat
@@ -3192,7 +3192,7 @@ def test_progress_read_rejects_foreign_path_stat_receipts(
     source: str,
     receipt_number: int,
 ) -> None:
-    """Path metadata cannot impersonate a regular generation or pointer inode."""
+    """Path metadata cannot impersonate a regular generation/pointer inode."""
     checkpoint = b"opaque-checkpoint-state"
     sidecar = _checkpointed(
         _sidecar(tmp_path), checkpoint=checkpoint, partial=None
@@ -6010,7 +6010,7 @@ def test_checkpoint_json_host_decoder_error_does_not_invoke_foreign_formatter(
     monkeypatch: pytest.MonkeyPatch,
     kind: type[Exception],
 ) -> None:
-    """Portable checkpoint decoding retains typed errors on foreign parser faults."""
+    """Checkpoint decoding retains typed errors on foreign parser faults."""
 
     class HostileDecoderError(kind):
         @override
@@ -6052,7 +6052,7 @@ def test_json_decoder_unexpected_faults_remain_typed_and_keep_cause(
     surface: str,
     failure_type: type[Exception],
 ) -> None:
-    """Ordinary decoder dependency faults cannot escape the JSON API boundary."""
+    """Ordinary decoder faults stay within the JSON API boundary."""
     failure = failure_type("injected ordinary decoder failure")
     text = progress.encode(_sidecar(tmp_path)).decode("utf-8")
     native_decoder = json.JSONDecoder
@@ -10669,7 +10669,7 @@ def test_writer_rejects_foreign_staging_descriptor_receipts(
     kind: str,
     receipt_number: int,
 ) -> None:
-    """Staging metadata cannot substitute foreign properties for a native inode."""
+    """Staging metadata cannot substitute foreign inode properties."""
     sidecar = _sidecar(tmp_path)
     destination = (
         Path(sidecar.progress_path)
@@ -14690,7 +14690,7 @@ def test_read_descriptor_cleanup_bypasses_primary_add_note_override(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Foreign failing stream constructors retain original cause despite close."""
+    """Foreign stream construction failures retain causes despite close."""
     destination = progress.write_atomic(_sidecar(tmp_path))
     failure = _HostilePrimaryNoteError("original reader construction rejection")
     original_close = os.close
@@ -14876,7 +14876,7 @@ def test_writer_lock_rejects_noncanonical_stream_close_receipt_after_commit(
 def test_writer_lock_forged_close_receipt_stays_secondary_to_body_failure() -> (
     None
 ):
-    """A false close receipt is diagnostic, not a replacement for body failure."""
+    """False close receipts are diagnostic, not replacements for body faults."""
     helper = cast(
         "Callable[[object], None]",
         vars(progress)["_close_writer_lock_preserving_primary"],

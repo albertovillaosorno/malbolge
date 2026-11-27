@@ -1062,7 +1062,7 @@ def test_manifest_oversized_decimal_token_fails_typed() -> None:
     ),
 )
 def test_manifest_paths_reject_toml_escaped_nul(field: str, value: str) -> None:
-    """Escaped NUL path segments fail typed admission before consumers use them."""
+    """Escaped NUL path segments fail typed admission before use."""
     text = _run_manifest().replace(
         f'{field} = "{value}"', f'{field} = "algorithms/\\u0000invalid"'
     )
@@ -1110,7 +1110,7 @@ def test_manifest_rejects_windows_drive_relative_path() -> None:
 def test_manifest_rejects_windows_reserved_run_artifact_name(
     reserved: str,
 ) -> None:
-    """NTFS streams and Windows-reserved components are not portable evidence."""
+    """NTFS streams and Windows-reserved names are not portable evidence."""
     _expect_failure(_run_manifest(raw_output=reserved), "Windows-reserved")
 
 
@@ -1292,7 +1292,7 @@ def test_core_manifest_refuses_substituted_toml_provider_receipts(
 def test_core_manifest_refuses_decoder_restoring_itself_mid_call(
     monkeypatch: pytest.MonkeyPatch, tamper: str
 ) -> None:
-    """Manifest trust cannot depend on the decoder attribute after invocation."""
+    """Manifest trust cannot depend on decoder attributes after invocation."""
     source = _run_manifest()
     native_loads = validator.tomllib.loads
     fabricated = native_loads(source)

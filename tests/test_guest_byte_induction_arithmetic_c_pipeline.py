@@ -122,7 +122,7 @@ class GuestByteInductionArithmeticCPipelineTests(unittest.TestCase):
     def test_pure_arithmetic_forms_reach_layout_or_strictly_refuse(
         self,
     ) -> None:
-        """Backend admission or explicit refusal; neither proves guest control."""
+        """Backend admission or refusal does not prove guest control."""
         cases = (
             "position + 12 == 24",
             "position - 12 == 0",

@@ -402,7 +402,7 @@ def test_linux_build_rejects_mutated_launch_command(
     monkeypatch: pytest.MonkeyPatch,
     mutation: str,
 ) -> None:
-    """A subprocess hook cannot rewrite CMake expectations before receipt checks."""
+    """Subprocess hooks cannot rewrite CMake expectations before checks."""
     command = ["cmake", "--version"]
 
     def mutate_run(

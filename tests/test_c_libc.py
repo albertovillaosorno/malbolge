@@ -488,7 +488,7 @@ def test_guest_libc_json_parser_rejects_non_utf8_text() -> None:
 
 @pytest.mark.parametrize("value", [None, b"{}", ["{}"], 1])
 def test_guest_libc_json_parser_rejects_nontext_input(value: object) -> None:
-    """Direct parser calls must fail through the same typed authority boundary."""
+    """Direct parser calls fail through the same typed authority boundary."""
     with pytest.raises(c_libc.CLibcValidationError, match=r"JSON.*text"):
         _ = c_libc.loads_document(cast("str", value))
 
@@ -928,7 +928,7 @@ def test_libc_clang_ast_rejects_nontext_direct_input(value: object) -> None:
     ],
 )
 def test_libc_clang_ast_requires_real_translation_unit_shape(text: str) -> None:
-    """Empty or synthetic AST roots cannot be mistaken for clean source scans."""
+    """Empty or synthetic AST roots cannot certify clean source scans."""
     with pytest.raises(c_libc_source.LibcSourceError, match="AST root"):
         _ = c_libc_source._parse_ast(text, ACCEPTED)
 
@@ -1089,7 +1089,7 @@ def test_libc_ast_public_json_decoder_cannot_erase_clang_calls(
 def test_libc_ast_public_decoder_cannot_mask_invalid_clang_json(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The original source syntax remains authoritative after public tampering."""
+    """Original source syntax stays authoritative after public tampering."""
     original = '{"kind":"TranslationUnitDecl",,}'
     forged = {"kind": "TranslationUnitDecl", "id": "0x1", "inner": [{}]}
 
@@ -1419,7 +1419,7 @@ def test_libc_clang_process_host_faults_are_typed(
     stage: str,
     fault: type[Exception],
 ) -> None:
-    """Unavailable host process calls must not leak their implementation faults."""
+    """Unavailable host process calls cannot leak implementation faults."""
 
     def failing_run(*args: object, **kwargs: object) -> object:
         del args, kwargs
@@ -2474,7 +2474,7 @@ def test_libc_authority_cli_requires_delivered_summary(
     monkeypatch: pytest.MonkeyPatch,
     case: str,
 ) -> None:
-    """A valid contract cannot certify success with an invalid output receipt."""
+    """Valid contracts cannot certify success with invalid output receipts."""
 
     class FakeOutput:
         def write(self, message: str) -> object:
@@ -2612,7 +2612,7 @@ def test_libc_authority_stream_descriptor_must_match_owned_open(
 def test_libc_authority_does_not_format_foreign_utf8_decoder_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Direct loader faults preserve decoder cause but not subclass formatting."""
+    """Loader faults retain decoder causes, not subclass formatting."""
 
     class ForeignUnicodeFault(UnicodeDecodeError):
         @override

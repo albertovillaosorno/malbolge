@@ -45,7 +45,7 @@ def test_jig_source_rejects_masked_linked_parent(
     monkeypatch: pytest.MonkeyPatch,
     masked: object,
 ) -> None:
-    """A linked source parent cannot be admitted through a false host predicate."""
+    """Linked source parents cannot pass via false host predicates."""
     foreign = tmp_path / "foreign"
     foreign.mkdir()
     _ = (foreign / "tool.bin").write_bytes(BINARY)

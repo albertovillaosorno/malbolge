@@ -711,7 +711,7 @@ def test_frontend_contract_is_closed_and_versioned() -> None:
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux /dev/full sink")
 def test_failed_stdout_publication_returns_an_error() -> None:
-    """Neither version text nor generated JSON can succeed after write failure."""
+    """Version text and generated JSON both fail after write failure."""
     _ensure_native_frontend()
     normal_args = (
         "--source-id",

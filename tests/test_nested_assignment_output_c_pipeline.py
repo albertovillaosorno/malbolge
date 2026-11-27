@@ -157,7 +157,7 @@ class NestedAssignmentOutputCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists())
 
     def test_selected_outer_loop_keeps_rebound_source_identity(self) -> None:
-        """Every loop trip writes the current guest byte, even after continue."""
+        """Every trip writes the current guest byte, even after continue."""
         program = (
             "#include <stdio.h>\n"
             "void stream(void) {\n"

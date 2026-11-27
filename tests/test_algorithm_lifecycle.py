@@ -1168,7 +1168,7 @@ def test_lifecycle_rejects_forged_valid_bytes_from_foreign_stream(
     monkeypatch: pytest.MonkeyPatch,
     lifecycle_test_streams: ExitStack,
 ) -> None:
-    """A forged fdopen stream cannot substitute valid bytes for bad disk content."""
+    """Forged fdopen streams cannot replace bad disk bytes with valid ones."""
     path = tmp_path / "lifecycle.toml"
     source = _base(validator.EXPERIMENTAL).encode()
     _ = path.write_bytes(b"!" * len(source))
@@ -1193,7 +1193,7 @@ def test_lifecycle_rejects_native_stream_bound_to_other_descriptor(
     monkeypatch: pytest.MonkeyPatch,
     lifecycle_test_streams: ExitStack,
 ) -> None:
-    """An exact native buffered stream cannot substitute a distinct same-inode fd."""
+    """Native buffered streams cannot substitute another same-inode fd."""
     path = tmp_path / "lifecycle.toml"
     _ = path.write_text(_base(validator.EXPERIMENTAL))
     native_fdopen = os.fdopen

@@ -316,7 +316,7 @@ class GuestByteTotalIfCPipelineTests(unittest.TestCase):
                             self.assertEqual(vm.stderr, steps)
 
     def test_other_boolean_partitions_reach_layout_admission(self) -> None:
-        """More pure C tautologies survive front-end proof, without synthesis."""
+        """Pure C tautologies survive frontend proof without synthesis."""
         guards = (
             "current < 128 || current >= 128",
             "current == 0 || current != 0 && current <= 255",

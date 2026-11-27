@@ -63,7 +63,7 @@ OR_ARM = """        if (((next & 1U) == 0U) || ((next / (next & 1U)) == 0U)) {
 
 
 def oracle() -> bytes:
-    """Compute recurrence and branch results independently with unsigned C rules."""
+    """Compute recurrence and branches independently with unsigned C rules."""
     a, b = 1, 1
     output = bytearray()
     for _ in range(12):
