@@ -49,7 +49,7 @@ from accelerator.search_selection import SearchSelectionError
 SEARCH_CONFIGURATION_SCHEMA = 1
 MAX_SEARCH_CONFIGURATION_BYTES = 1024 * 1024
 _MAX_NATIVE_DESCRIPTOR = (1 << (8 * calcsize("@i") - 1)) - 1
-_NATIVE_PATH_TYPE = type(Path("."))
+_NATIVE_PATH_TYPE = type(Path())
 
 
 class SearchConfigurationError(ValueError):
@@ -166,7 +166,7 @@ def _read_config_descriptor(
         # the primary failure even if descriptor cleanup also fails.
         try:
             os.close(descriptor)
-        except Exception as cleanup_error:  # noqa: BLE001 - cleanup is secondary
+        except Exception as cleanup_error:  # ruff: ignore[blind-except] - cleanup is secondary
             BaseException.add_note(
                 failure,
                 f"configuration descriptor close also failed: {type(cleanup_error).__name__}",

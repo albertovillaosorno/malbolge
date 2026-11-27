@@ -581,7 +581,7 @@ def _read_cli_descriptor(
         # failed transfer must not leak it; cleanup cannot mask the first fault.
         try:
             os.close(descriptor)
-        except Exception as cleanup_error:  # noqa: BLE001 - cleanup is secondary
+        except Exception as cleanup_error:  # ruff: ignore[blind-except] - cleanup is secondary
             BaseException.add_note(
                 failure,
                 f"binary source descriptor close also failed: {type(cleanup_error).__name__}",
