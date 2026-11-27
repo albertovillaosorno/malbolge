@@ -14,7 +14,8 @@
 #   - Replace the pinned Clang frontend or the real guest VM with a host oracle.
 # - Allows:
 #   - Inputs: bounded literal-output C and built repository compiler binaries.
-#   - Outputs: real guest bytes and exact VM step receipts; absent rejected output.
+#   - Outputs: real guest bytes and exact VM step receipts; absent rejected
+#     output.
 #   - Side effects: isolated project-local temporary files only.
 # - Split-When:
 #   - General C byte stream code generation subsumes finite quadruple witnesses.

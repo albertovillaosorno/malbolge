@@ -17,11 +17,13 @@
 #   - Outputs: exact binary guest stdout, steps and refused publications.
 #   - Side effects: isolated project-local temporary files only.
 # - Split-When:
-#   - General guest byte-stream lowering replaces finite nineteen-byte witnesses.
+#   - General guest byte-stream lowering replaces finite nineteen-byte
+#     witnesses.
 # - Merge-When:
 #   - Public compiler tests own this same C-to-guest boundary.
 # - Summary:
-#   - Fifteen CrazyData and three RotateData write emit nineteen distinct guest bytes.
+#   - Fifteen CrazyData and three RotateData write emit nineteen distinct guest
+#     bytes.
 # - Description:
 #   - Verifies capsule/raw parity and rejects incomplete or forged C traces.
 # - Usage:

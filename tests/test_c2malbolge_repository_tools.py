@@ -9,7 +9,8 @@
 #
 # Boundary-Contract:
 # - Owns:
-#   - Explicit repository-pinned compiler tool selection and executable guest proof.
+#   - Explicit repository-pinned compiler tool selection and executable guest
+#     proof.
 # - Must-Not:
 #   - Replace pinned Clang with stub JSON or pretend to bootstrap absent tools.
 # - Allows:
@@ -21,7 +22,8 @@
 # - Merge-When:
 #   - The native source compiler CLI owns a full turnkey integration suite.
 # - Summary:
-#   - A single opt-in flag can compile C with the already built pinned toolchain.
+#   - A single opt-in flag can compile C with the already built pinned
+#     toolchain.
 # - Description:
 #   - Invalid option combinations refuse before any frontend process launch.
 # - Usage:

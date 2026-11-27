@@ -21,7 +21,8 @@
 # - Merge-When:
 #   - Public compiler tests own this same C-to-guest boundary.
 # - Summary:
-#   - Eleven CrazyData and one RotateData write emit twelve distinct guest bytes.
+#   - Eleven CrazyData and one RotateData write emit twelve distinct guest
+#     bytes.
 # - Description:
 #   - Verifies capsule/raw parity and rejects incomplete or forged C traces.
 # - Usage:

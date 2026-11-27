@@ -154,7 +154,10 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
                     self.assertEqual(actual.stderr, b"malbolge-steps-v1:14\n")
 
     def test_final_comma_output_reuses_the_rebound_byte(self) -> None:
-        expression = "current = getchar(), putchar(current = getchar()), putchar(current)"
+        expression = (
+            "current = getchar(), putchar(current = getchar()), "
+            "putchar(current)"
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path, guest_path = root / "middle.c", root / "middle.malbolge"
@@ -226,7 +229,10 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
             "current = getchar(), putchar(current = getchar() + 1), current",
             "current = getchar(), putchar(current += getchar()), current",
             "current = getchar(), putchar((current = getchar())), current",
-            "current = getchar(), putchar(current = getchar()), getchar(), current",
+            (
+                "current = getchar(), putchar(current = getchar()), getchar(), "
+                "current"
+            ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)

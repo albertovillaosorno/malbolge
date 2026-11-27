@@ -95,10 +95,12 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
         ):
             if "MALBOLGE_NATIVE_FRONTEND_BIN" in os.environ:
                 self.fail(
-                    "explicit native C test configuration has missing executables or Clang resources"
+                    "explicit native C test configuration has missing "
+                    "executables or Clang resources"
                 )
             self.skipTest(
-                "pinned native Clang frontend, resources, and Rust guest binaries required"
+                "pinned native Clang frontend, resources, and Rust guest "
+                "binaries required"
             )
         return frontend, resource, adapter, layout, vm
 

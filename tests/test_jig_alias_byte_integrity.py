@@ -11,7 +11,8 @@
 # - Owns:
 #   - Regression tests for Jig alias stage byte integrity.
 # - Must-Not:
-#   - Execute native tool payloads or modify provisioning outside temporary tests.
+#   - Execute native tool payloads or modify provisioning outside temporary
+#     tests.
 # - Allows:
 #   - Inputs: synthetic alias paths and injected stream/filesystem faults.
 #   - Outputs: fail-closed physical alias publication evidence.

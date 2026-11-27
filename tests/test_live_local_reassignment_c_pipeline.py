@@ -11,7 +11,8 @@
 # - Owns:
 #   - Source-proven live local input replacement in actual guest byte streams.
 # - Must-Not:
-#   - Substitute host input, discard assignment reads, or admit arbitrary stores.
+#   - Substitute host input, discard assignment reads, or admit arbitrary
+#     stores.
 # - Allows:
 #   - Inputs: pinned Clang C, binary stdin, and normalized-node mutations.
 #   - Outputs: normative VM byte parity or fail-closed rejection.
