@@ -263,7 +263,9 @@ fn build_loader_ops(
     let targets = encode_i32_cells(bits);
     for noops in 0..94usize {
         let mut source = Vec::with_capacity(
-            noops.saturating_add(5 + usize::from(live_input)),
+            noops
+                .saturating_add(5)
+                .saturating_add(usize::from(live_input)),
         );
         let mut admissible = true;
         for operation in repeat_n(Opcode::NoOperation, noops)
@@ -287,7 +289,8 @@ fn build_loader_ops(
         if !admissible {
             continue;
         }
-        let Some(&jump_byte) = source.get(noops + usize::from(live_input))
+        let Some(&jump_byte) =
+            source.get(noops.saturating_add(usize::from(live_input)))
         else {
             continue;
         };

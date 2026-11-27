@@ -191,12 +191,12 @@ pub struct AdjacentC32ZeroC37EofPointerSource {
 pub struct AdjacentC32ZeroC37EofCodeArmSource {
     /// Reached C66 instruction performing an actual data-dependent `i`.
     pub branch_code_address: u32,
-    /// First C34 `*` whose XLAT2 result is the EOF landing pointer.
-    pub eof_target_seed_code_address: u32,
-    /// The EOF-only C88 output instruction, unvisited on byte transfers.
-    pub eof_output_code_address: u32,
     /// The EOF-only C89 halt after the actual zero checksum output.
     pub eof_halt_code_address: u32,
+    /// The EOF-only C88 output instruction, unvisited on byte transfers.
+    pub eof_output_code_address: u32,
+    /// First C34 `*` whose XLAT2 result is the EOF landing pointer.
+    pub eof_target_seed_code_address: u32,
     /// Shared original input/byte-pair storage and C64 EOF data selection.
     pub pointer: AdjacentC32ZeroC37EofPointerSource,
 }
@@ -213,12 +213,12 @@ pub struct AdjacentC32ZeroC37EofCodeArmSource {
 pub struct AdjacentC32ZeroC37EofOperandSource {
     /// Original first-input physical EOF code arm, before its two new stores.
     pub code_arm: AdjacentC32ZeroC37EofCodeArmSource,
-    /// Reached C52 `p` that primes the all-ones accumulator.
-    pub prime_code_address: u32,
-    /// Reached C59 `p` that writes the output SSA result word.
-    pub output_store_code_address: u32,
     /// Original C23 source-typed output operand word.
     pub output_data_address: u32,
+    /// Reached C59 `p` that writes the output SSA result word.
+    pub output_store_code_address: u32,
+    /// Reached C52 `p` that primes the all-ones accumulator.
+    pub prime_code_address: u32,
 }
 
 /// A genuine read-derived low-cell fold after two adjacent zero writes.
@@ -228,10 +228,10 @@ pub struct AdjacentC32ZeroC37EofOperandSource {
 /// physical pointer reentry reaches the original low cell, not a host value.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdjacentC32ZeroC37InputFoldSource {
-    /// Reached input-dependent scratch `p` instruction.
-    pub encoded_store_code_address: u32,
     /// Virgin, source-loader-provided input scratch operand.
     pub encoded_data_address: u32,
+    /// Reached input-dependent scratch `p` instruction.
+    pub encoded_store_code_address: u32,
     /// Reached physical halt after the returned low-cell write.
     pub halt_code_address: u32,
     /// Reached input-dependent low-cell `p` instruction.
@@ -249,10 +249,10 @@ pub struct AdjacentC32ZeroC37InputFoldSource {
 /// so the EOF case is not a canonical signed 32-bit `getchar()` value.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdjacentC32ZeroC37RawInputPairSource {
-    /// First reached `p` that encodes input via the trit-wise ones seed.
-    pub encoded_store_code_address: u32,
     /// Source-loader-backed scratch at M126, after its physical primer write.
     pub encoded_data_address: u32,
+    /// First reached `p` that encodes input via the trit-wise ones seed.
+    pub encoded_store_code_address: u32,
     /// Final reached halt following the two data writes.
     pub halt_code_address: u32,
     /// Reached low-cell priming `p` before reading the input.
@@ -271,10 +271,10 @@ pub struct AdjacentC32ZeroC37RawInputPairSource {
 /// physical data-pointer split is not a code-pointer branch or C23 EOF guard.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdjacentC32ZeroC37RawPointerSource {
-    /// Reached `j` reading the physically saved N15 input word.
-    pub input_pointer_code_address: u32,
     /// Reached halt after the dynamic pointer selection.
     pub halt_code_address: u32,
+    /// Reached `j` reading the physically saved N15 input word.
+    pub input_pointer_code_address: u32,
     /// Source-loaded zero pair followed by the lossless raw N15 store.
     pub raw_pair: AdjacentC32ZeroC37RawInputPairSource,
 }
@@ -288,12 +288,12 @@ pub struct AdjacentC32ZeroC37RawPointerSource {
 /// This is a byte observation, not a conditional code jump or signed C23 EOF.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdjacentC32ZeroC37RawEofMarkerSource {
-    /// Reached input-selected rotate/data-write site.
-    pub marker_rotate_code_address: u32,
-    /// Reached output site after the selected data write.
-    pub marker_output_code_address: u32,
     /// Reached halt after emitting one class-dependent byte.
     pub halt_code_address: u32,
+    /// Reached output site after the selected data write.
+    pub marker_output_code_address: u32,
+    /// Reached input-selected rotate/data-write site.
+    pub marker_rotate_code_address: u32,
     /// Previous physical raw-input pointer source and its saved original pair.
     pub raw_pointer: AdjacentC32ZeroC37RawPointerSource,
 }
@@ -308,16 +308,16 @@ pub struct AdjacentC32ZeroC37RawEofMarkerSource {
 /// a code-pointer branch, or the complete source-C checksum.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdjacentC32ZeroC37RawEofZeroSource {
+    /// Reached halt after the predicate output.
+    pub halt_code_address: u32,
+    /// Reached output of the predicate's low byte.
+    pub output_code_address: u32,
+    /// Source-loaded original raw and adjacent high-zero word.
+    pub raw_pointer: AdjacentC32ZeroC37RawPointerSource,
     /// Reached input-selected rotation producing the class word.
     pub rotate_code_address: u32,
     /// Reached `p` writing zero exactly when input is EOF.
     pub zero_store_code_address: u32,
-    /// Reached output of the predicate's low byte.
-    pub output_code_address: u32,
-    /// Reached halt after the predicate output.
-    pub halt_code_address: u32,
-    /// Source-loaded original raw and adjacent high-zero word.
-    pub raw_pointer: AdjacentC32ZeroC37RawPointerSource,
 }
 
 /// N15 byte/EOF input written into a real adjacent two-word physical region.
@@ -379,10 +379,10 @@ pub struct GuestByteC32PairReloadSource {
     pub halt_code_address: u32,
     /// Reached output after the fourth accumulator reload.
     pub output_code_address: u32,
-    /// Reached physical rotations reading and rewriting the stored low word.
-    pub rotation_code_addresses: [u32; 4],
     /// Authenticated source-loader raw-byte pair and executable source.
     pub pair: GuestByteC32PairSource,
+    /// Reached physical rotations reading and rewriting the stored low word.
+    pub rotation_code_addresses: [u32; 4],
 }
 
 /// A physical byte/EOF-distinguishing nonlocal ternary state word.
@@ -395,12 +395,12 @@ pub struct GuestByteC32PairReloadSource {
 pub struct GuestByteC32PairEofDistinguishSource {
     /// Reached physical rotation of the original encoded word.
     pub encoded_rotation_code_address: u32,
+    /// Reached terminating instruction after the output.
+    pub halt_code_address: u32,
     /// Reached data write combining the raw and rotated-encoded words.
     pub mixed_store_code_address: u32,
     /// Reached output after the mixed physical store.
     pub output_code_address: u32,
-    /// Reached terminating instruction after the output.
-    pub halt_code_address: u32,
     /// Authentic loader-backed raw-byte source and physical locations.
     pub pair: GuestByteC32PairSource,
 }
@@ -416,18 +416,18 @@ pub struct GuestByteC32PairEofDistinguishSource {
 /// signed C23 local, or a published checksum.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GuestByteC32PairEofZeroPointerSource {
-    /// Reached second physical `p` producing zero only on raw EOF.
-    pub zero_store_code_address: u32,
-    /// Reached `j` reading the input-dependent predicate from memory.
-    pub selected_pointer_code_address: u32,
     /// Reached `*` reading the physically selected data word.
     pub data_rotation_code_address: u32,
-    /// Reached real output from the selected data word.
-    pub output_code_address: u32,
     /// Reached source halt after the selected data read and output.
     pub halt_code_address: u32,
+    /// Reached real output from the selected data word.
+    pub output_code_address: u32,
     /// Original source-loaded byte-pair layout with the new continuation.
     pub pair: GuestByteC32PairSource,
+    /// Reached `j` reading the input-dependent predicate from memory.
+    pub selected_pointer_code_address: u32,
+    /// Reached second physical `p` producing zero only on raw EOF.
+    pub zero_store_code_address: u32,
 }
 
 /// Source-loaded N15 EOF/byte selector with one output class for every byte.
@@ -443,16 +443,16 @@ pub struct GuestByteC32PairEofZeroPointerSource {
 pub struct GuestByteC32PairEofClassifySource {
     /// Reached `*` clearing the accumulator from the zero high word.
     pub accumulator_clear_code_address: u32,
-    /// Reached `j` selecting EOF or a successful-byte loader address.
-    pub selected_pointer_code_address: u32,
     /// Reached `p` writing the selected word and classified accumulator.
     pub classified_store_code_address: u32,
-    /// Reached actual output from the classified accumulator.
-    pub output_code_address: u32,
     /// Reached physical halt after output.
     pub halt_code_address: u32,
+    /// Reached actual output from the classified accumulator.
+    pub output_code_address: u32,
     /// Original N15 physical source and adjacent signed-width storage.
     pub pair: GuestByteC32PairSource,
+    /// Reached `j` selecting EOF or a successful-byte loader address.
+    pub selected_pointer_code_address: u32,
 }
 
 /// A genuine guest full-word EOF flag after source-loaded input writes.
@@ -466,10 +466,10 @@ pub struct GuestByteC32PairEofClassifySource {
 pub struct GuestByteC32PairEofFlagSource {
     /// Reached data instruction producing the full-width 0/15 flag.
     pub flag_store_code_address: u32,
-    /// Reached instruction emitting that flag as one byte.
-    pub output_code_address: u32,
     /// Reached final halt instruction.
     pub halt_code_address: u32,
+    /// Reached instruction emitting that flag as one byte.
+    pub output_code_address: u32,
     /// Real source-loaded raw input pair and its code/data state.
     pub pair: GuestByteC32PairSource,
 }
@@ -1118,9 +1118,9 @@ pub fn build_adjacent_c32_zero_c37_eof_code_arm_source(
     }
     Ok(AdjacentC32ZeroC37EofCodeArmSource {
         branch_code_address: 66,
-        eof_target_seed_code_address: 34,
-        eof_output_code_address: 88,
         eof_halt_code_address: 89,
+        eof_output_code_address: 88,
+        eof_target_seed_code_address: 34,
         pointer,
     })
 }
@@ -1169,9 +1169,9 @@ pub fn build_adjacent_c32_zero_c37_eof_operand_source(
     }
     Ok(AdjacentC32ZeroC37EofOperandSource {
         code_arm,
-        prime_code_address: 58,
-        output_store_code_address: 59,
         output_data_address: 7_174_455,
+        output_store_code_address: 59,
+        prime_code_address: 58,
     })
 }
 
@@ -1223,9 +1223,9 @@ pub fn build_adjacent_c32_zero_c37_input_low_fold_source(
                 .map_err(|_error| NoLoadableZero)?;
     }
     Ok(AdjacentC32ZeroC37InputFoldSource {
-        encoded_store_code_address: 39,
         encoded_data_address: u32::try_from(INPUT_SCRATCH)
             .map_err(|_error| NoLoadableZero)?,
+        encoded_store_code_address: 39,
         halt_code_address: 42,
         low_fold_code_address: 41,
         reentry_code_address: 40,
@@ -1257,10 +1257,10 @@ pub fn build_adjacent_c32_zero_c37_raw_input_pair_source(
     profile: &ProfileDescriptor,
 ) -> Result<AdjacentC32ZeroC37RawInputPairSource, ZeroCellSourceError> {
     use ZeroCellSourceError::NoLoadableZero;
-    let mut zero_pair = build_adjacent_c32_zero_then_c37_input_source(profile)?;
     const LOW: u32 = 7_174_417;
     const ONES: u32 = 7_174_453;
     const ENCODED: u32 = 126;
+    let mut zero_pair = build_adjacent_c32_zero_then_c37_input_source(profile)?;
     if zero_pair.source.len() != 62
         || zero_pair.input_code_address != Some(37)
         || zero_pair.zero_low_address != LOW
@@ -1304,8 +1304,8 @@ pub fn build_adjacent_c32_zero_c37_raw_input_pair_source(
                 .map_err(|_error| NoLoadableZero)?;
     }
     Ok(AdjacentC32ZeroC37RawInputPairSource {
-        encoded_store_code_address: 39,
         encoded_data_address: ENCODED,
+        encoded_store_code_address: 39,
         halt_code_address: 44,
         low_prime_code_address: 21,
         low_store_code_address: 43,
@@ -1348,8 +1348,8 @@ pub fn build_adjacent_c32_zero_c37_raw_pointer_source(
                 .map_err(|_error| NoLoadableZero)?;
     }
     Ok(AdjacentC32ZeroC37RawPointerSource {
-        input_pointer_code_address: 47,
         halt_code_address: 48,
+        input_pointer_code_address: 47,
         raw_pair,
     })
 }
@@ -1395,9 +1395,9 @@ pub fn build_adjacent_c32_zero_c37_raw_eof_marker_source(
                 .map_err(|_error| NoLoadableZero)?;
     }
     Ok(AdjacentC32ZeroC37RawEofMarkerSource {
-        marker_rotate_code_address: 53,
-        marker_output_code_address: 54,
         halt_code_address: 55,
+        marker_output_code_address: 54,
+        marker_rotate_code_address: 53,
         raw_pointer,
     })
 }
@@ -1443,11 +1443,11 @@ pub fn build_adjacent_c32_zero_c37_raw_eof_zero_source(
                 .map_err(|_error| NoLoadableZero)?;
     }
     Ok(AdjacentC32ZeroC37RawEofZeroSource {
+        halt_code_address: 56,
+        output_code_address: 55,
+        raw_pointer: marker.raw_pointer,
         rotate_code_address: 53,
         zero_store_code_address: 54,
-        output_code_address: 55,
-        halt_code_address: 56,
-        raw_pointer: marker.raw_pointer,
     })
 }
 
@@ -1554,9 +1554,9 @@ pub fn build_guest_byte_c32_pair_eof_distinguish_source(
     }
     Ok(GuestByteC32PairEofDistinguishSource {
         encoded_rotation_code_address: 14,
+        halt_code_address: 18,
         mixed_store_code_address: 16,
         output_code_address: 17,
-        halt_code_address: 18,
         pair,
     })
 }
@@ -1620,12 +1620,12 @@ pub fn build_guest_byte_c32_pair_eof_zero_pointer_source(
                 .map_err(|_error| NoLoadableZero)?;
     }
     Ok(GuestByteC32PairEofZeroPointerSource {
-        zero_store_code_address: 20,
-        selected_pointer_code_address: 24,
         data_rotation_code_address: 25,
-        output_code_address: 26,
         halt_code_address: 27,
+        output_code_address: 26,
         pair,
+        selected_pointer_code_address: 24,
+        zero_store_code_address: 20,
     })
 }
 
@@ -1665,11 +1665,11 @@ pub fn build_guest_byte_c32_pair_eof_classify_source(
     }
     Ok(GuestByteC32PairEofClassifySource {
         accumulator_clear_code_address: 21,
-        selected_pointer_code_address: 24,
         classified_store_code_address: 25,
-        output_code_address: 26,
         halt_code_address: 27,
+        output_code_address: 26,
         pair,
+        selected_pointer_code_address: 24,
     })
 }
 
@@ -1710,8 +1710,8 @@ pub fn build_guest_byte_c32_pair_eof_flag_source(
     }
     Ok(GuestByteC32PairEofFlagSource {
         flag_store_code_address: 26,
-        output_code_address: 27,
         halt_code_address: 28,
+        output_code_address: 27,
         pair,
     })
 }
@@ -1791,8 +1791,8 @@ pub fn build_guest_byte_c32_pair_reload_source(
     Ok(GuestByteC32PairReloadSource {
         halt_code_address: 30,
         output_code_address: 29,
-        rotation_code_addresses: sites,
         pair,
+        rotation_code_addresses: sites,
     })
 }
 

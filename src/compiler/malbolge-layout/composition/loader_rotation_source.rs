@@ -45,16 +45,23 @@ const MAX_ROTATIONS: u8 = 15;
 /// Failure to construct a source-valid physical rotation candidate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RepeatedLoaderRotationError {
-    /// One through fifteen rotations are independently admitted.
-    InvalidRotationCount {
-        /// Requested number of data writes.
-        rotations: u8,
-    },
     /// The fixed reset chain admits one through three sequential input folds.
     InvalidInputCount {
         /// Requested number of actual guest input attempts.
         inputs: u8,
     },
+    /// The supplied tail is unloadable or changes the exact pointer reset.
+    InvalidResetSeed {
+        /// Exact candidate source tail.
+        tail: [u8; 2],
+    },
+    /// One through fifteen rotations are independently admitted.
+    InvalidRotationCount {
+        /// Requested number of data writes.
+        rotations: u8,
+    },
+    /// A planned operation or constant is outside the allocated source.
+    InvalidSourcePosition,
     /// A source position cannot encode the requested opcode.
     MissingGraphicalEncoding {
         /// Source position.
@@ -64,11 +71,6 @@ pub enum RepeatedLoaderRotationError {
     },
     /// The fixed geometry belongs to the current 15-trit profile.
     UnsupportedProfile,
-    /// The supplied tail is unloadable or changes the exact pointer reset.
-    InvalidResetSeed {
-        /// Exact candidate source tail.
-        tail: [u8; 2],
-    },
 }
 
 fn encode(
@@ -82,7 +84,7 @@ fn encode(
                 u32::try_from(position).unwrap_or(u32::MAX),
             ) == Some(opcode)
         })
-        .ok_or(RepeatedLoaderRotationError::MissingGraphicalEncoding {
+        .ok_or_else(|| RepeatedLoaderRotationError::MissingGraphicalEncoding {
             position: u8::try_from(position).unwrap_or(u8::MAX),
             opcode,
         })
@@ -93,7 +95,56 @@ fn set(
     position: usize,
     opcode: u8,
 ) -> Result<(), RepeatedLoaderRotationError> {
-    source[position] = encode(position, opcode)?;
+    set_raw(source, position, encode(position, opcode)?)
+}
+
+fn set_raw(
+    source: &mut [u8],
+    position: usize,
+    byte: u8,
+) -> Result<(), RepeatedLoaderRotationError> {
+    *source
+        .get_mut(position)
+        .ok_or(RepeatedLoaderRotationError::InvalidSourcePosition)? = byte;
+    Ok(())
+}
+
+fn set_tail(
+    source: &mut [u8],
+    tail: [u8; 2],
+) -> Result<(), RepeatedLoaderRotationError> {
+    for (position, byte) in [89, 90].into_iter().zip(tail) {
+        set_raw(source, position, byte)?;
+    }
+    Ok(())
+}
+
+fn tail_is_decodable(profile: &ProfileDescriptor, tail: [u8; 2]) -> bool {
+    [89, 90].into_iter().zip(tail).all(|(position, byte)| {
+        unique_graphical_cell(
+            profile,
+            LinearOpcode::SkippedDataByte { byte: u32::from(byte) },
+            position,
+        ) == Ok(byte)
+    })
+}
+
+fn decode_at(source: &[u8], position: usize) -> Option<u8> {
+    let byte = u32::from(*source.get(position)?);
+    decode_profile_instruction(byte, u32::try_from(position).ok()?)
+}
+
+fn set_reset_chain(
+    source: &mut [u8],
+    position: usize,
+    count: usize,
+) -> Result<(), RepeatedLoaderRotationError> {
+    let invalid = RepeatedLoaderRotationError::InvalidSourcePosition;
+    let start = position.checked_add(1).ok_or(invalid)?;
+    let end = position.checked_add(count).ok_or(invalid)?;
+    for reset in start..=end {
+        set(source, reset, b'j')?;
+    }
     Ok(())
 }
 
@@ -142,16 +193,16 @@ pub fn build_seeded_repeated_loader_rotation_source(
     let mut source = (0..SOURCE_CELLS)
         .map(|position| encode(position, b'o'))
         .collect::<Result<Vec<_>, _>>()?;
-    source[1] = 39;
+    set_raw(&mut source, 1, 39)?;
     set(&mut source, 2, b'j')?;
-    for round in 0..usize::from(rotations) {
-        let position = 3 + round * 4;
-        set(&mut source, position, b'*')?;
-        if round + 1 < usize::from(rotations) {
-            for reset in position + 1..=position + 3 {
-                set(&mut source, reset, b'j')?;
-            }
-        }
+    let invalid =
+        RepeatedLoaderRotationError::InvalidRotationCount { rotations };
+    let normal_output = usize::from(rotations).checked_mul(4).ok_or(invalid)?;
+    let last_rotation = normal_output.checked_sub(1).ok_or(invalid)?;
+    for (position, opcode) in
+        (3..=last_rotation).zip((*b"*jjj").into_iter().cycle())
+    {
+        set(&mut source, position, opcode)?;
     }
     // C40 is a mandatory source-side pointer constant. After round ten it
     // is also a reached j, so the terminal output must move to C41.
@@ -159,21 +210,15 @@ pub fn build_seeded_repeated_loader_rotation_source(
         set(&mut source, 40, b'j')?;
         41
     } else {
-        usize::from(rotations) * 4
+        normal_output
     };
     set(&mut source, output, profile.output_instruction())?;
-    set(&mut source, output + 1, b'v')?;
-    source[40] = 94;
-    source[62] = 94;
-    source[73] = 61;
-    source[89..91].copy_from_slice(&tail);
-    let decodable = tail.iter().enumerate().all(|(offset, &byte)| {
-        unique_graphical_cell(
-            profile,
-            LinearOpcode::SkippedDataByte { byte: u32::from(byte) },
-            89 + offset,
-        ) == Ok(byte)
-    });
+    set(&mut source, output.checked_add(1).ok_or(invalid)?, b'v')?;
+    for (position, byte) in [(40, 94), (62, 94), (73, 61)] {
+        set_raw(&mut source, position, byte)?;
+    }
+    set_tail(&mut source, tail)?;
+    let decodable = tail_is_decodable(profile, tail);
     if !decodable || unwritten_loader_word(&source, 96, profile) != Ok(72) {
         return Err(RepeatedLoaderRotationError::InvalidResetSeed { tail });
     }
@@ -274,24 +319,34 @@ pub fn build_seeded_guest_input_state_fold_source(
     tail: [u8; 2],
     inputs: u8,
 ) -> Result<Vec<u8>, RepeatedLoaderRotationError> {
-    if !(1..=3).contains(&inputs) {
-        return Err(RepeatedLoaderRotationError::InvalidInputCount { inputs });
-    }
+    let (output, halt) = match inputs {
+        1 => (44, 45),
+        2 => (52, 53),
+        3 => (60, 61),
+        _ => {
+            return Err(RepeatedLoaderRotationError::InvalidInputCount {
+                inputs,
+            });
+        },
+    };
     let mut source = build_seeded_repeated_state_write_source(profile, tail)?;
-    for event in 1..usize::from(inputs) {
-        let start = 44 + (event - 1) * 8;
-        for position in start..=start + 2 {
-            set(&mut source, position, b'j')?;
-        }
-        set(&mut source, start + 3, profile.input_instruction())?;
-        for position in start + 4..=start + 6 {
-            set(&mut source, position, b'j')?;
-        }
-        set(&mut source, start + 7, b'p')?;
+    let input_pattern = [
+        b'j',
+        b'j',
+        b'j',
+        profile.input_instruction(),
+        b'j',
+        b'j',
+        b'j',
+        b'p',
+    ];
+    for (position, opcode) in
+        (44..output).zip(input_pattern.into_iter().cycle())
+    {
+        set(&mut source, position, opcode)?;
     }
-    let output = 44 + (usize::from(inputs) - 1) * 8;
     set(&mut source, output, profile.output_instruction())?;
-    set(&mut source, output + 1, b'v')?;
+    set(&mut source, halt, b'v')?;
     Ok(source)
 }
 
@@ -478,7 +533,7 @@ pub fn build_cross_fold_followed_by_third_input_source(
     profile: &ProfileDescriptor,
 ) -> Result<Vec<u8>, RepeatedLoaderRotationError> {
     let mut source = build_two_retained_inputs_cross_fold_source(profile)?;
-    if decode_profile_instruction(u32::from(source[62]), 62) != Some(b'p') {
+    if decode_at(&source, 62) != Some(b'p') {
         return Err(RepeatedLoaderRotationError::InvalidResetSeed {
             tail: *b"IH",
         });
@@ -528,8 +583,8 @@ pub fn build_three_input_cross_fold_source(
     let mut source = build_two_retained_inputs_cross_fold_source(profile)?;
     // Both data pointers are code cells below 91 but are never executed.
     // Their bytes must still decode as legal source instructions.
-    source[74] = 101;
-    source[81] = 94;
+    set_raw(&mut source, 74, 101)?;
+    set_raw(&mut source, 81, 94)?;
     for (position, opcode) in [
         (58, b'j'),
         (59, profile.input_instruction()),
@@ -548,9 +603,9 @@ pub fn build_three_input_cross_fold_source(
     ] {
         set(&mut source, position, opcode)?;
     }
-    if decode_profile_instruction(u32::from(source[62]), 62) != Some(b'p')
-        || decode_profile_instruction(u32::from(source[74]), 74) != Some(b'v')
-        || decode_profile_instruction(u32::from(source[81]), 81) != Some(b'v')
+    if decode_at(&source, 62) != Some(b'p')
+        || decode_at(&source, 74) != Some(b'v')
+        || decode_at(&source, 81) != Some(b'v')
         || unwritten_loader_word(&source, 103, profile) != Ok(7_174_453)
         || unwritten_loader_word(&source, 104, profile) != Ok(72)
     {
@@ -666,19 +721,13 @@ pub fn build_seeded_three_input_checkpoint_fold_source(
     // Relocate only its pointer reset to the alternate loader-66 chain.
     let mut source =
         build_seeded_two_input_prefix_fold_source(profile, *b",H")?;
-    source[89..91].copy_from_slice(&tail);
-    let decodable = tail.iter().enumerate().all(|(offset, &byte)| {
-        unique_graphical_cell(
-            profile,
-            LinearOpcode::SkippedDataByte { byte: u32::from(byte) },
-            89 + offset,
-        ) == Ok(byte)
-    });
+    set_tail(&mut source, tail)?;
+    let decodable = tail_is_decodable(profile, tail);
     if !decodable || unwritten_loader_word(&source, 96, profile) != Ok(66) {
         return Err(RepeatedLoaderRotationError::InvalidResetSeed { tail });
     }
-    source[67] = 67;
-    source[68] = 94;
+    set_raw(&mut source, 67, 67)?;
+    set_raw(&mut source, 68, 94)?;
     for (position, opcode) in [
         (56, b'j'),
         (57, b'j'),
@@ -738,22 +787,18 @@ pub fn build_c23_seed_rotated_input_echo_source(
     ] {
         set(&mut source, position, opcode)?;
     }
-    for round in 0..5usize {
-        let position = 12 + round * 6;
+    for position in [12, 18, 24, 30, 36] {
         set(&mut source, position, b'*')?;
-        if round != 4 {
-            for reset in position + 1..=position + 5 {
-                set(&mut source, reset, b'j')?;
-            }
+        if position != 36 {
+            set_reset_chain(&mut source, position, 5)?;
         }
     }
     // Source/data overlap is deliberate and each byte is loader-admissible.
     // M[37]=80 is also the physical `/` at C37 on this forward path.
-    source[0] = 40;
-    source[37] = 80;
-    source[41] = 93;
-    source[81] = 94;
-    source[89..91].copy_from_slice(b"Iy");
+    for (position, byte) in [(0, 40), (37, 80), (41, 93), (81, 94)] {
+        set_raw(&mut source, position, byte)?;
+    }
+    set_tail(&mut source, *b"Iy")?;
     Ok(source)
 }
 
@@ -818,17 +863,14 @@ pub fn build_c23_seed_nine_rotated_operand_source(
             } else {
                 6
             };
-            for reset in position + 1..=position + reset_count {
-                set(&mut source, reset, b'j')?;
-            }
+            set_reset_chain(&mut source, position, reset_count)?;
         }
     }
-    source[0] = 40;
-    source[37] = 80;
-    source[41] = 93;
-    source[67] = 67;
-    source[68] = 94;
-    source[81] = 94;
-    source[89..91].copy_from_slice(b"Iy");
+    for (position, byte) in
+        [(0, 40), (37, 80), (41, 93), (67, 67), (68, 94), (81, 94)]
+    {
+        set_raw(&mut source, position, byte)?;
+    }
+    set_tail(&mut source, *b"Iy")?;
     Ok(source)
 }

@@ -64,10 +64,10 @@ pub struct RelocatedRecurrentIndexedSource {
     pub capture: RelocatedRecurrentCaptureSource,
     /// Physical output of each dynamically selected table word.
     pub echo: u32,
-    /// Physical first seed store and restoring seed store.
-    pub lookup: [u32; 2],
     /// Physical store turning the captured byte into an index.
     pub load: u32,
+    /// Physical first seed store and restoring seed store.
+    pub lookup: [u32; 2],
     /// Physical complemented index pointer.
     pub pointer: u32,
     /// Initial and restored pointer mask.

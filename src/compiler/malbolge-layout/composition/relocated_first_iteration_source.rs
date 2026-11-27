@@ -366,6 +366,14 @@ impl IterationMode {
         )
     }
 
+    const fn has_odd_read(self) -> bool {
+        matches!(self, Self::SecondOddRead)
+    }
+
+    const fn has_odd_update(self) -> bool {
+        matches!(self, Self::SecondOddUpdate | Self::SecondOddRead)
+    }
+
     const fn has_odd_xor(self) -> bool {
         matches!(
             self,
@@ -374,26 +382,6 @@ impl IterationMode {
                 | Self::SecondOddUpdate
                 | Self::SecondOddRead
         )
-    }
-
-    const fn has_odd_update(self) -> bool {
-        matches!(self, Self::SecondOddUpdate | Self::SecondOddRead)
-    }
-
-    const fn has_odd_read(self) -> bool {
-        matches!(self, Self::SecondOddRead)
-    }
-
-    const fn update_entries(self) -> [usize; 3] {
-        if self.has_odd_read() {
-            [4_370_000, 4_385_000, 4_400_000]
-        } else {
-            [
-                XOR_UPDATE_STAY_ENTRY,
-                XOR_UPDATE_WRAP_ENTRY,
-                XOR_UPDATE_JOIN_ENTRY,
-            ]
-        }
     }
 
     const fn has_second_mask(self) -> bool {
@@ -423,6 +411,21 @@ impl IterationMode {
         matches!(self, Self::SecondCombinedRead | Self::SecondEvenRead)
     }
 
+    const fn header_eof_entry(self) -> usize {
+        match self {
+            Self::First => HEADER_EOF_ENTRY,
+            Self::SecondAdd => SECOND_ADD_HEADER_EOF_ENTRY,
+            Self::SecondCombinedRead => 6_040_000,
+            Self::SecondParityAdd => SECOND_PARITY_HEADER_EOF_ENTRY,
+            Self::SecondEvenMask => SECOND_MASK_HEADER_EOF_ENTRY,
+            Self::SecondEvenRead => 4_150_000,
+            Self::SecondOddHalf => 2_150_000,
+            Self::SecondOddXor
+            | Self::SecondOddUpdate
+            | Self::SecondOddRead => 4_705_000,
+        }
+    }
+
     const fn is_combined(self) -> bool {
         matches!(self, Self::SecondCombinedRead)
     }
@@ -437,31 +440,6 @@ impl IterationMode {
 
     fn mask_words<const N: usize>(self, addresses: [u32; N]) -> [u32; N] {
         addresses.map(|address| self.mask_address(address))
-    }
-
-    const fn third_layout(self) -> ThirdLayout {
-        if self.is_combined() {
-            ThirdLayout::COMBINED
-        } else if self.has_odd_read() {
-            ThirdLayout::ODD
-        } else {
-            ThirdLayout::EVEN
-        }
-    }
-
-    const fn header_eof_entry(self) -> usize {
-        match self {
-            Self::First => HEADER_EOF_ENTRY,
-            Self::SecondAdd => SECOND_ADD_HEADER_EOF_ENTRY,
-            Self::SecondCombinedRead => 6_040_000,
-            Self::SecondParityAdd => SECOND_PARITY_HEADER_EOF_ENTRY,
-            Self::SecondEvenMask => SECOND_MASK_HEADER_EOF_ENTRY,
-            Self::SecondEvenRead => 4_150_000,
-            Self::SecondOddHalf => 2_150_000,
-            Self::SecondOddXor
-            | Self::SecondOddUpdate
-            | Self::SecondOddRead => 4_705_000,
-        }
     }
 
     fn second_even_entry(self) -> Result<usize, BuildError> {
@@ -485,21 +463,42 @@ impl IterationMode {
             Ok(entry)
         }
     }
+
+    const fn third_layout(self) -> ThirdLayout {
+        if self.is_combined() {
+            ThirdLayout::COMBINED
+        } else if self.has_odd_read() {
+            ThirdLayout::ODD
+        } else {
+            ThirdLayout::EVEN
+        }
+    }
+
+    const fn update_entries(self) -> [usize; 3] {
+        if self.has_odd_read() {
+            [4_370_000, 4_385_000, 4_400_000]
+        } else {
+            [
+                XOR_UPDATE_STAY_ENTRY,
+                XOR_UPDATE_WRAP_ENTRY,
+                XOR_UPDATE_JOIN_ENTRY,
+            ]
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
 struct ThirdLayout {
-    offset: u32,
     entries: [usize; 5],
+    offset: u32,
 }
 
 impl ThirdLayout {
     const COMBINED: Self = Self {
-        offset: COMBINED_OFFSET,
         entries: [5_850_000, 5_890_000, 5_930_000, 6_000_000, 6_020_000],
+        offset: COMBINED_OFFSET,
     };
     const EVEN: Self = Self {
-        offset: 0,
         entries: [
             THIRD_BYTE_ENTRY,
             THIRD_EOF_ENTRY,
@@ -507,14 +506,15 @@ impl ThirdLayout {
             THIRD_HEADER_BYTE_ENTRY,
             THIRD_HEADER_EOF_ENTRY,
         ],
+        offset: 0,
     };
     const ODD: Self = Self {
-        offset: 76,
         entries: [4_430_000, 4_450_000, 4_480_000, 4_550_000, 4_590_000],
+        offset: 76,
     };
 
     const fn address(self, address: u32) -> u32 {
-        address + self.offset
+        address.saturating_add(self.offset)
     }
 
     fn words<const N: usize>(self, addresses: [u32; N]) -> [u32; N] {
@@ -747,38 +747,38 @@ pub struct RelocatedSecondCombinedReadSource {
 /// Physical third-read continuation for the completed odd second-byte arm.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RelocatedSecondOddReadSource {
-    /// Bounded odd checksum update and earlier input evidence.
-    pub update: RelocatedSecondOddUpdateSource,
-    /// Third input and physical normalized-class dispatch.
-    pub third_input_code_address: u32,
-    /// Actual raw input class store.
-    pub third_class_store: u32,
     /// Actual byte/EOF dispatch.
     pub third_branch_code_address: u32,
+    /// Third byte halt before arithmetic.
+    pub third_byte_halt_code_address: u32,
     /// Byte normalization dirty copies.
     pub third_byte_stores: [DirtyPhiCopySites; 2],
+    /// Actual raw input class store.
+    pub third_class_store: u32,
+    /// Third EOF halt.
+    pub third_eof_halt_code_address: u32,
+    /// Terminal EOF output instruction.
+    pub third_eof_output_code_address: u32,
+    /// Terminal output operand store.
+    pub third_eof_output_store: u32,
     /// EOF normalization resets.
     pub third_eof_resets: [[u32; 3]; 2],
     /// EOF normalization stores.
     pub third_eof_stores: [u32; 2],
-    /// Both phi transfers.
-    pub third_phi_transfers: [u32; 2],
-    /// Four dirty phi snapshots.
-    pub third_phi_snapshots: [DirtyPhiCopySites; 4],
-    /// Four dirty phi commits.
-    pub third_phi_commits: [DirtyPhiCopySites; 4],
-    /// Committed-header class store.
-    pub third_header_class_store: u32,
     /// Committed-header class dispatch.
     pub third_header_branch_code_address: u32,
-    /// Terminal output operand store.
-    pub third_eof_output_store: u32,
-    /// Terminal EOF output instruction.
-    pub third_eof_output_code_address: u32,
-    /// Third EOF halt.
-    pub third_eof_halt_code_address: u32,
-    /// Third byte halt before arithmetic.
-    pub third_byte_halt_code_address: u32,
+    /// Committed-header class store.
+    pub third_header_class_store: u32,
+    /// Third input and physical normalized-class dispatch.
+    pub third_input_code_address: u32,
+    /// Four dirty phi commits.
+    pub third_phi_commits: [DirtyPhiCopySites; 4],
+    /// Four dirty phi snapshots.
+    pub third_phi_snapshots: [DirtyPhiCopySites; 4],
+    /// Both phi transfers.
+    pub third_phi_transfers: [u32; 2],
+    /// Bounded odd checksum update and earlier input evidence.
+    pub update: RelocatedSecondOddUpdateSource,
 }
 
 struct ThirdByteSites {
@@ -838,16 +838,21 @@ pub struct RelocatedSecondOddHalfSource {
 type HalfMasks = ([u32; 4], [u32; 4]);
 type ResultCopy = (u32, u32);
 type HalfCopies = [ResultCopy; 2];
+type MaskRestoreSites = Vec<(ScratchResetSite, u32)>;
+type NibbleSites = ([u32; 2], u32);
+type ParityAndThirdSites = (SecondParitySites, Option<ThirdSites>);
+type OptionalParityAndThirdSites =
+    (Option<SecondParitySites>, Option<ThirdSites>);
 
 /// One physical division/remainder and bit-preservation stage.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OddXorStepSites {
     /// Binary XOR bit store, preserved before scratch reuse.
     pub bit_copy: DirtyPhiCopySites,
-    /// Both binary quotients copied to persistent words.
-    pub quotient_copies: [DirtyPhiCopySites; 2],
     /// Mask resets and restored constant stores before the division.
     pub mask_restores: Vec<(ScratchResetSite, u32)>,
+    /// Both binary quotients copied to persistent words.
+    pub quotient_copies: [DirtyPhiCopySites; 2],
     /// All five intermediate result addresses and reached stores.
     pub result_words: [(u32, u32); 5],
     /// Actual reset effects before this arithmetic stage.
@@ -857,62 +862,68 @@ pub struct OddXorStepSites {
 /// Full physical odd-arm XOR, prior to increment and mask.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RelocatedSecondOddXorSource {
-    /// Actual parity branch selecting the odd computation.
-    pub branch_code_address: u32,
-    /// First-iteration image including the earlier bypasses.
-    pub iteration: RelocatedFirstIterationSource,
     /// Eight persistent XOR bit words, in increasing binary significance.
     pub bit_addresses: [u32; 8],
-    /// Physical halt on the odd path, after any selected update.
-    pub odd_halt_code_address: u32,
-    /// Two lookup-site pairs (the second store restores the table word).
-    pub table_lookups: [[u32; 2]; 2],
-    /// Two physical nibble result addresses and stores.
-    pub nibble_results: [(u32, u32); 2],
+    /// Actual parity branch selecting the odd computation.
+    pub branch_code_address: u32,
     /// Reused temporary for dirty quotient and bit copies.
     pub copy_temporary_address: u32,
+    /// First-iteration image including the earlier bypasses.
+    pub iteration: RelocatedFirstIterationSource,
+    /// Two physical nibble result addresses and stores.
+    pub nibble_results: [(u32, u32); 2],
+    /// Physical halt on the odd path, after any selected update.
+    pub odd_halt_code_address: u32,
     /// Both persistent quotient words.
     pub quotient_addresses: [u32; 2],
     /// Resets for packed nibble reconstruction and the final sum.
     pub reconstruction_resets: Vec<ScratchResetSite>,
     /// Eight successive stages of real quotient/remainder computation.
     pub steps: Vec<OddXorStepSites>,
+    /// Resets before the final nibble sum.
+    pub sum_resets: Vec<ScratchResetSite>,
+    /// Two lookup-site pairs (the second store restores the table word).
+    pub table_lookups: [[u32; 2]; 2],
     /// Final reconstructed XOR word.
     pub xor_address: u32,
     /// Dirty reset/copy sites for the reconstructed XOR word.
     pub xor_copy: DirtyPhiCopySites,
-    /// Resets before the final nibble sum.
-    pub sum_resets: Vec<ScratchResetSite>,
 }
 
 /// Odd second-byte XOR, increment, and canonical masked storage.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RelocatedSecondOddUpdateSource {
-    /// The actual eight-bit XOR computation before the update.
-    pub xor: RelocatedSecondOddXorSource,
-    /// All resets before evaluating the overflow predicate.
-    pub predicate_resets: Vec<ScratchResetSite>,
-    /// All resets before adding three.
-    pub increment_resets: Vec<ScratchResetSite>,
-    /// Actual Boolean overflow address and final store.
-    pub flag: (u32, u32),
     /// Actual overflow-selected branch.
     pub branch_code_address: u32,
-    /// Candidate residual address and actual store.
-    pub residual: (u32, u32),
+    /// Actual Boolean overflow address and final store.
+    pub flag: (u32, u32),
+    /// All resets before adding three.
+    pub increment_resets: Vec<ScratchResetSite>,
     /// Incremented, still-unmasked checksum word.
     pub incremented_address: u32,
-    /// Canonical source mask pair.
-    pub result_pair: [u32; 2],
+    /// All resets before evaluating the overflow predicate.
+    pub predicate_resets: Vec<ScratchResetSite>,
+    /// Candidate residual address and actual store.
+    pub residual: (u32, u32),
     /// The actual dirty copies to the canonical low and high words.
     pub result_copies: [DirtyPhiCopySites; 2],
+    /// Canonical source mask pair.
+    pub result_pair: [u32; 2],
+    /// The actual eight-bit XOR computation before the update.
+    pub xor: RelocatedSecondOddXorSource,
+}
+
+#[derive(Clone, Copy)]
+struct XorStepPolicy {
+    prefix_count: u32,
+    restore: bool,
 }
 
 struct OddUpdateSites {
     branch: u32,
     flag: u32,
-    incremented: u32,
     increment_resets: Vec<ScratchResetSite>,
+    incremented: u32,
     predicate_resets: Vec<ScratchResetSite>,
     residual: u32,
     result_copies: [DirtyPhiCopySites; 2],
@@ -957,12 +968,12 @@ struct SecondParitySites {
     branch: u32,
     combined_odd: Option<CombinedArmSites>,
     half: Option<OddHalfSites>,
-    xor: Option<OddXorSites>,
-    update: Option<OddUpdateSites>,
     lookup: u32,
     odd_halt: Option<u32>,
     parity_store: u32,
     pointer_store: u32,
+    update: Option<OddUpdateSites>,
+    xor: Option<OddXorSites>,
 }
 
 struct SecondAddSites {
@@ -1012,6 +1023,12 @@ struct SecondSites {
 pub(super) struct IterationSites {
     mask: MaskSites,
     second: SecondSites,
+}
+
+impl IterationSites {
+    pub(super) const fn eof_halt(&self) -> u32 {
+        self.second.eof_halt
+    }
 }
 
 pub(super) struct MaskTapes(Vec<ConstantTape>);
@@ -1097,6 +1114,25 @@ impl MaskTapes {
         addresses.extend(layout.words(THIRD_HEADER_RAW));
         addresses.extend(layout.words(THIRD_HEADER_FLAG));
         addresses.extend(layout.words([THIRD_HEADER_BYTE, THIRD_HEADER_EOF]));
+    }
+
+    fn extend_xor_addresses(
+        addresses: &mut Vec<u32>,
+    ) -> Result<(), BuildError> {
+        addresses.extend(XOR_QUOTIENTS);
+        addresses.push(XOR_COPY_TEMP);
+        addresses.extend(XOR_BITS);
+        addresses.extend(XOR_TABLE_BASE_WORDS);
+        addresses.extend(XOR_NIBBLES.into_iter().flatten());
+        addresses.push(XOR_RESULT);
+        addresses.extend(XOR_MASK_RESTORE);
+        for base in XOR_TABLE_BASES {
+            for nibble in 0..16u32 {
+                addresses.push(xor_table_address(base, nibble)?);
+            }
+        }
+        addresses.sort_unstable();
+        Ok(())
     }
 
     fn first_mask_addresses() -> Vec<u32> {
@@ -1187,34 +1223,6 @@ impl MaskTapes {
         constants
     }
 
-    fn xor_constants() -> Result<Vec<ConstantSpec>, BuildError> {
-        let mut constants = XOR_MASK_COMPLEMENTS
-            .into_iter()
-            .zip(XOR_MASK_RESTORE)
-            .map(|(value, address)| (value, address, true))
-            .collect::<Vec<_>>();
-        for (index, (base, word)) in XOR_TABLE_BASES
-            .into_iter()
-            .zip(XOR_TABLE_BASE_WORDS)
-            .enumerate()
-        {
-            constants.push((base, word, true));
-            let weight = if index == 0 {
-                1
-            } else {
-                16
-            };
-            for nibble in 0..16u32 {
-                constants.push((
-                    nibble.checked_mul(weight).ok_or(LAYOUT)?,
-                    xor_table_address(base, nibble)?,
-                    true,
-                ));
-            }
-        }
-        Ok(constants)
-    }
-
     pub(super) fn prepare(
         emitter: &mut Emitter<'_>,
         mode: IterationMode,
@@ -1242,19 +1250,7 @@ impl MaskTapes {
             }
         }
         if mode.has_odd_xor() {
-            addresses.extend(XOR_QUOTIENTS);
-            addresses.push(XOR_COPY_TEMP);
-            addresses.extend(XOR_BITS);
-            addresses.extend(XOR_TABLE_BASE_WORDS);
-            addresses.extend(XOR_NIBBLES.into_iter().flatten());
-            addresses.push(XOR_RESULT);
-            addresses.extend(XOR_MASK_RESTORE);
-            for base in XOR_TABLE_BASES {
-                for nibble in 0..16u32 {
-                    addresses.push(xor_table_address(base, nibble)?);
-                }
-            }
-            addresses.sort_unstable();
+            Self::extend_xor_addresses(&mut addresses)?;
         }
         if mode.has_odd_update() {
             addresses.extend(XOR_UPDATE_FLAG);
@@ -1370,23 +1366,33 @@ impl MaskTapes {
             (before(header_eof)?, layout.address(THIRD_HEADER_EOF), true),
         ])
     }
-}
 
-fn xor_table_address(base: u32, nibble: u32) -> Result<u32, BuildError> {
-    let mut address = base.checked_add(1).ok_or(LAYOUT)?;
-    for position in 0..4u32 {
-        if nibble & (1u32 << position) != 0 {
-            address = address
-                .checked_add(2 * 3u32.pow(position + 1))
-                .ok_or(LAYOUT)?;
+    fn xor_constants() -> Result<Vec<ConstantSpec>, BuildError> {
+        let mut constants = XOR_MASK_COMPLEMENTS
+            .into_iter()
+            .zip(XOR_MASK_RESTORE)
+            .map(|(value, address)| (value, address, true))
+            .collect::<Vec<_>>();
+        for (index, (base, word)) in XOR_TABLE_BASES
+            .into_iter()
+            .zip(XOR_TABLE_BASE_WORDS)
+            .enumerate()
+        {
+            constants.push((base, word, true));
+            let weight = if index == 0 {
+                1
+            } else {
+                16
+            };
+            for nibble in 0..16u32 {
+                constants.push((
+                    nibble.checked_mul(weight).ok_or(LAYOUT)?,
+                    xor_table_address(base, nibble)?,
+                    true,
+                ));
+            }
         }
-    }
-    Ok(address)
-}
-
-impl IterationSites {
-    pub(super) const fn eof_halt(&self) -> u32 {
-        self.second.eof_halt
+        Ok(constants)
     }
 }
 
@@ -1444,7 +1450,7 @@ impl IterationEmitter<'_, '_, '_> {
         };
         let _even_resets = IterationEmitter { adder: &mut even }
             .reset_scratch(XOR_SUM_COUNT)?;
-        let sum = even.add_bounded(PHI_DEST[2], PHI_DEST[0], 6, false)?;
+        let sum = even.add_bounded((PHI_DEST[2], PHI_DEST[0]), 6, false)?;
         even.finish()?;
         let even_sites = self.combined_arm(sum)?;
         self.adder.emitter.pad_to_entry(
@@ -1463,7 +1469,7 @@ impl IterationEmitter<'_, '_, '_> {
         let _sum =
             shared
                 .adder
-                .add_bounded(COMBINED_VALUE[1], THREE, 6, true)?;
+                .add_bounded((COMBINED_VALUE[1], THREE), 6, true)?;
         let increment_store = shared.copy_to(COMBINED_INCREMENT)?;
         increment.finish()?;
         let mask = self.second_mask(COMBINED_INCREMENT[1], mode)?;
@@ -1617,7 +1623,7 @@ impl IterationEmitter<'_, '_, '_> {
         let mut prefix = self.adder.copy()?;
         for shift in PREFIX_SHIFTS
             .into_iter()
-            .take(usize::try_from(prefix_count).map_err(|_| LAYOUT)?)
+            .take(usize::try_from(prefix_count).map_err(|_error| LAYOUT)?)
         {
             let aligned = self.rotated_copy(prefix, shift)?;
             self.adder.evaluate(BOOL_XOR, prefix, aligned)?;
@@ -1667,6 +1673,24 @@ impl IterationEmitter<'_, '_, '_> {
             commits,
             snapshots,
         })
+    }
+
+    fn lookup_xor_table(
+        &mut self,
+        pointer: u32,
+    ) -> Result<[u32; 2], BuildError> {
+        let mut sites = [0; 2];
+        // Every selected table cell is odd and is followed by an untouched
+        // even loader word that jumps back to FRAME. The two all-two
+        // folds restore the table value exactly, just like Adder::load.
+        for site in &mut sites {
+            self.adder.load(TWOS)?;
+            self.adder.go(pointer)?;
+            let _: u32 = self.adder.emitter.append(RelocateDataPointer)?;
+            *site = self.adder.emitter.append(CrazyData)?;
+            self.adder.emitter.jump(FRAME)?;
+        }
+        Ok(sites)
     }
 
     fn mask(
@@ -1719,7 +1743,8 @@ impl IterationEmitter<'_, '_, '_> {
         prefix_count: u32,
     ) -> Result<OddHalfSites, BuildError> {
         let skipped = 3u32.checked_sub(prefix_count).ok_or(LAYOUT)?;
-        let count = HALF_COUNT.checked_sub(28 * skipped).ok_or(LAYOUT)?;
+        let removed = 28u32.checked_mul(skipped).ok_or(LAYOUT)?;
+        let count = HALF_COUNT.checked_sub(removed).ok_or(LAYOUT)?;
         let mut adder = Adder {
             count,
             cursor: 0,
@@ -1754,122 +1779,94 @@ impl IterationEmitter<'_, '_, '_> {
         })
     }
 
-    fn odd_xor_step(
+    fn odd_update(
         &mut self,
-        values: [u32; 2],
-        bit: u32,
-        restore: bool,
-        prefix_count: u32,
-    ) -> Result<OddXorStepSites, BuildError> {
-        let mask_restores = if restore {
-            self.restore_half_masks()?
-        } else {
-            Vec::new()
+        mode: IterationMode,
+    ) -> Result<OddUpdateSites, BuildError> {
+        let [stay, wrap, join] = mode.update_entries();
+        let mut predicate = Adder {
+            count: XOR_UPDATE_PREDICATE_COUNT,
+            cursor: 0,
+            emitter: self.adder.emitter,
+            scratch: self.adder.scratch,
         };
-        let half = self.odd_half_values(values, prefix_count)?;
-        let [left_q, right_q] = half.quotients;
-        let [left_r, right_r] = half.remainders;
-        let quotient_copies = [
-            self.copy_dirty_word(left_q, XOR_QUOTIENTS[0], XOR_COPY_TEMP)?,
-            self.copy_dirty_word(right_q, XOR_QUOTIENTS[1], XOR_COPY_TEMP)?,
+        let mut emitter = IterationEmitter { adder: &mut predicate };
+        let predicate_resets =
+            emitter.reset_scratch(XOR_UPDATE_PREDICATE_COUNT)?;
+        let (flag, residual) = emitter.odd_update_predicate()?;
+        predicate.finish()?;
+        let mut increment = Adder {
+            count: XOR_INCREMENT_COUNT,
+            cursor: 0,
+            emitter: self.adder.emitter,
+            scratch: self.adder.scratch,
+        };
+        let increment_resets = IterationEmitter { adder: &mut increment }
+            .reset_scratch(XOR_INCREMENT_COUNT)?;
+        let incremented =
+            increment.add_bounded((XOR_RESULT, THREE), 5, true)?;
+        increment.finish()?;
+        let branch = self.select(XOR_UPDATE_FLAG[1], 506)?;
+        self.selected_arm(
+            (stay, XOR_UPDATE_STAY),
+            incremented,
+            (XOR_UPDATE_SELECTED, XOR_UPDATE_JOIN),
+        )?;
+        self.selected_arm(
+            (wrap, XOR_UPDATE_WRAP),
+            XOR_UPDATE_RESIDUAL[1],
+            (XOR_UPDATE_SELECTED, XOR_UPDATE_JOIN),
+        )?;
+        self.adder.emitter.pad_to_entry(
+            join,
+            XOR_UPDATE_JOIN.checked_add(1).ok_or(LAYOUT)?,
+        )?;
+        let result_copies = [
+            self.copy_dirty_word(
+                XOR_UPDATE_SELECTED[1],
+                MASKED[0],
+                MASKED_TEMP,
+            )?,
+            self.copy_dirty_word(ZERO, MASKED[1], MASKED_TEMP)?,
         ];
-        let bit_copy =
-            self.copy_dirty_word(half.low_xor, bit, XOR_COPY_TEMP)?;
-        let [lq, lr, rq, rr, bx] = half.result_stores;
-        Ok(OddXorStepSites {
-            bit_copy,
-            quotient_copies,
-            mask_restores,
-            result_words: [
-                (left_q, lq),
-                (left_r, lr),
-                (right_q, rq),
-                (right_r, rr),
-                (half.low_xor, bx),
-            ],
-            scratch_resets: half.resets,
+        Ok(OddUpdateSites {
+            branch,
+            flag,
+            increment_resets,
+            incremented,
+            predicate_resets,
+            residual,
+            result_copies,
         })
     }
 
-    fn restore_half_masks(
-        &mut self,
-    ) -> Result<Vec<(ScratchResetSite, u32)>, BuildError> {
-        let mut restores = Vec::new();
-        let [low, high, bit_low, bit_high] = XOR_MASK_RESTORE;
-        for (low_masks, bit_masks) in
-            HALF_LOW_MASKS.into_iter().zip(HALF_BIT_MASKS)
-        {
-            for (address, complement) in
-                low_masks.into_iter().chain(bit_masks).zip([
-                    low, high, high, low, bit_low, bit_high, bit_high, bit_low,
-                ])
-            {
-                let code_addresses = self.reset_dirty_word(address)?;
-                self.adder.load(complement)?;
-                self.adder.go(address)?;
-                let store = self.adder.emitter.linear(CrazyData)?;
-                restores.push((
-                    ScratchResetSite { address, code_addresses },
-                    store,
-                ));
-            }
+    fn odd_update_predicate(&mut self) -> Result<ResultCopy, BuildError> {
+        let [b0, b1, b2, b3, b4, b5, b6, b7] = XOR_BITS;
+        // XOR >= 253 iff all six high bits are set and at least one
+        // low bit is set. The entire predicate remains a Boolean word.
+        self.adder.evaluate(BOOL_OR, b0, b1)?;
+        let mut overflow = self.adder.copy()?;
+        for bit in [b2, b3, b4, b5, b6, b7] {
+            self.adder.evaluate(BOOL_AND, overflow, bit)?;
+            overflow = self.adder.copy()?;
         }
-        Ok(restores)
-    }
-
-    fn lookup_xor_table(
-        &mut self,
-        pointer: u32,
-    ) -> Result<[u32; 2], BuildError> {
-        let mut sites = [0; 2];
-        // Every selected table cell is odd and is followed by an untouched
-        // even loader word that jumps back to FRAME. The two all-two
-        // folds restore the table value exactly, just like Adder::load.
-        for site in &mut sites {
-            self.adder.load(TWOS)?;
-            self.adder.go(pointer)?;
-            let _: u32 = self.adder.emitter.append(RelocateDataPointer)?;
-            *site = self.adder.emitter.append(CrazyData)?;
-            self.adder.emitter.jump(FRAME)?;
-        }
-        Ok(sites)
-    }
-
-    fn reconstruct_nibble(
-        &mut self,
-        bits: [u32; 4],
-        base: u32,
-        result: [u32; 2],
-    ) -> Result<([u32; 2], u32), BuildError> {
-        // Disjoint Boolean trits encode a nibble in the table's address.
-        let [b0, b1, b2, b3] = bits;
-        let mut packed = self.rotated_copy(b0, 14)?;
-        for (bit, shift) in [(b1, 13), (b2, 12), (b3, 11)] {
-            let aligned = self.rotated_copy(bit, shift)?;
-            self.adder.evaluate(BOOL_XOR, packed, aligned)?;
-            packed = self.adder.copy()?;
-        }
-        // 0/1 -> 0/2. Since base is a multiple of 3^5, there is no
-        // ternary carry and a single SUM circuit produces base+index.
-        self.adder.evaluate(b"xs2p", packed, ZERO)?;
-        let encoded = self.adder.copy()?;
-        self.adder.evaluate(super::SUM, encoded, base)?;
-        let pointer = self.adder.copy()?;
-        let sites = self.lookup_xor_table(pointer)?;
-        let store = self.copy_to(result)?;
-        Ok((sites, store))
+        let flag = self.copy_to(XOR_UPDATE_FLAG)?;
+        // For overflow values 253..255, the wrapped byte is 0, 1 or 2.
+        // The circuit on the low bits produces 0, 0, 1, 2 and clears
+        // all high trits (the unused 00 input also maps to zero).
+        self.adder.evaluate(XOR_WRAP_RESIDUAL, b1, b0)?;
+        let residual = self.copy_to(XOR_UPDATE_RESIDUAL)?;
+        Ok((flag, residual))
     }
 
     fn odd_xor(&mut self) -> Result<OddXorSites, BuildError> {
         let mut steps = Vec::new();
         let mut values = [PHI_DEST[2], PHI_DEST[0]];
         for (bit, count) in XOR_BITS.into_iter().zip(XOR_PREFIX_COUNTS) {
-            steps.push(self.odd_xor_step(
-                values,
-                bit,
-                !steps.is_empty(),
-                count,
-            )?);
+            steps.push(self.odd_xor_step(values, bit, XorStepPolicy {
+                prefix_count: count,
+                restore: !steps.is_empty(),
+            })?);
             values = XOR_QUOTIENTS;
         }
         let mut adder = Adder {
@@ -1902,7 +1899,7 @@ impl IterationEmitter<'_, '_, '_> {
         let sum_resets = IterationEmitter { adder: &mut sum }
             .reset_scratch(XOR_SUM_COUNT)?;
         let xor =
-            sum.add_bounded(XOR_NIBBLES[0][1], XOR_NIBBLES[1][1], 6, false)?;
+            sum.add_bounded((XOR_NIBBLES[0][1], XOR_NIBBLES[1][1]), 6, false)?;
         // Persist the true result at a separate traced word.
         let xor_copy = IterationEmitter { adder: &mut sum }.copy_dirty_word(
             xor,
@@ -1924,82 +1921,39 @@ impl IterationEmitter<'_, '_, '_> {
         })
     }
 
-    fn odd_update_predicate(&mut self) -> Result<(u32, u32), BuildError> {
-        let [b0, b1, b2, b3, b4, b5, b6, b7] = XOR_BITS;
-        // XOR >= 253 iff all six high bits are set and at least one
-        // low bit is set. The entire predicate remains a Boolean word.
-        self.adder.evaluate(BOOL_OR, b0, b1)?;
-        let mut overflow = self.adder.copy()?;
-        for bit in [b2, b3, b4, b5, b6, b7] {
-            self.adder.evaluate(BOOL_AND, overflow, bit)?;
-            overflow = self.adder.copy()?;
-        }
-        let flag = self.copy_to(XOR_UPDATE_FLAG)?;
-        // For overflow values 253..255, the wrapped byte is 0, 1 or 2.
-        // The circuit on the low bits produces 0, 0, 1, 2 and clears
-        // all high trits (the unused 00 input also maps to zero).
-        self.adder.evaluate(XOR_WRAP_RESIDUAL, b1, b0)?;
-        let residual = self.copy_to(XOR_UPDATE_RESIDUAL)?;
-        Ok((flag, residual))
-    }
-
-    fn odd_update(
+    fn odd_xor_step(
         &mut self,
-        mode: IterationMode,
-    ) -> Result<OddUpdateSites, BuildError> {
-        let [stay, wrap, join] = mode.update_entries();
-        let mut predicate = Adder {
-            count: XOR_UPDATE_PREDICATE_COUNT,
-            cursor: 0,
-            emitter: self.adder.emitter,
-            scratch: self.adder.scratch,
+        values: [u32; 2],
+        bit: u32,
+        policy: XorStepPolicy,
+    ) -> Result<OddXorStepSites, BuildError> {
+        let mask_restores = if policy.restore {
+            self.restore_half_masks()?
+        } else {
+            Vec::new()
         };
-        let mut emitter = IterationEmitter { adder: &mut predicate };
-        let predicate_resets =
-            emitter.reset_scratch(XOR_UPDATE_PREDICATE_COUNT)?;
-        let (flag, residual) = emitter.odd_update_predicate()?;
-        predicate.finish()?;
-        let mut increment = Adder {
-            count: XOR_INCREMENT_COUNT,
-            cursor: 0,
-            emitter: self.adder.emitter,
-            scratch: self.adder.scratch,
-        };
-        let increment_resets = IterationEmitter { adder: &mut increment }
-            .reset_scratch(XOR_INCREMENT_COUNT)?;
-        let incremented = increment.add_bounded(XOR_RESULT, THREE, 5, true)?;
-        increment.finish()?;
-        let branch = self.select(XOR_UPDATE_FLAG[1], 506)?;
-        self.selected_arm(
-            (stay, XOR_UPDATE_STAY),
-            incremented,
-            (XOR_UPDATE_SELECTED, XOR_UPDATE_JOIN),
-        )?;
-        self.selected_arm(
-            (wrap, XOR_UPDATE_WRAP),
-            XOR_UPDATE_RESIDUAL[1],
-            (XOR_UPDATE_SELECTED, XOR_UPDATE_JOIN),
-        )?;
-        self.adder.emitter.pad_to_entry(
-            join,
-            XOR_UPDATE_JOIN.checked_add(1).ok_or(LAYOUT)?,
-        )?;
-        let result_copies = [
-            self.copy_dirty_word(
-                XOR_UPDATE_SELECTED[1],
-                MASKED[0],
-                MASKED_TEMP,
-            )?,
-            self.copy_dirty_word(ZERO, MASKED[1], MASKED_TEMP)?,
+        let half = self.odd_half_values(values, policy.prefix_count)?;
+        let [left_q, right_q] = half.quotients;
+        let [left_r, right_r] = half.remainders;
+        let quotient_copies = [
+            self.copy_dirty_word(left_q, XOR_QUOTIENTS[0], XOR_COPY_TEMP)?,
+            self.copy_dirty_word(right_q, XOR_QUOTIENTS[1], XOR_COPY_TEMP)?,
         ];
-        Ok(OddUpdateSites {
-            branch,
-            flag,
-            incremented,
-            increment_resets,
-            predicate_resets,
-            residual,
-            result_copies,
+        let bit_copy =
+            self.copy_dirty_word(half.low_xor, bit, XOR_COPY_TEMP)?;
+        let [lq, lr, rq, rr, bx] = half.result_stores;
+        Ok(OddXorStepSites {
+            bit_copy,
+            mask_restores,
+            quotient_copies,
+            result_words: [
+                (left_q, lq),
+                (left_r, lr),
+                (right_q, rq),
+                (right_r, rr),
+                (half.low_xor, bx),
+            ],
+            scratch_resets: half.resets,
         })
     }
 
@@ -2052,6 +2006,21 @@ impl IterationEmitter<'_, '_, '_> {
         Ok([branch, flag_store])
     }
 
+    fn optional_second_parity(
+        &mut self,
+        mode: IterationMode,
+        eof_low: &[u32],
+        eof_high: &[u32],
+    ) -> Result<OptionalParityAndThirdSites, BuildError> {
+        if mode.has_second_parity() {
+            let (parity, third) =
+                self.second_parity(mode, eof_low, eof_high)?;
+            Ok((Some(parity), third))
+        } else {
+            Ok((None, None))
+        }
+    }
+
     fn prepare_byte_pair(&mut self, pair: [u32; 2]) -> Result<u32, BuildError> {
         // The virgin odd/even words contain only zero/one trits. A=0
         // initializes the low word to ones, then A=ones clears high.
@@ -2069,6 +2038,31 @@ impl IterationEmitter<'_, '_, '_> {
             let _: u32 = self.adder.emitter.linear(CrazyData)?;
         }
         Ok(())
+    }
+
+    fn reconstruct_nibble(
+        &mut self,
+        bits: [u32; 4],
+        base: u32,
+        result: [u32; 2],
+    ) -> Result<NibbleSites, BuildError> {
+        // Disjoint Boolean trits encode a nibble in the table's address.
+        let [b0, b1, b2, b3] = bits;
+        let mut packed = self.rotated_copy(b0, 14)?;
+        for (bit, shift) in [(b1, 13), (b2, 12), (b3, 11)] {
+            let aligned = self.rotated_copy(bit, shift)?;
+            self.adder.evaluate(BOOL_XOR, packed, aligned)?;
+            packed = self.adder.copy()?;
+        }
+        // 0/1 -> 0/2. Since base is a multiple of 3^5, there is no
+        // ternary carry and a single SUM circuit produces base+index.
+        self.adder.evaluate(b"xs2p", packed, ZERO)?;
+        let encoded = self.adder.copy()?;
+        self.adder.evaluate(super::SUM, encoded, base)?;
+        let pointer = self.adder.copy()?;
+        let sites = self.lookup_xor_table(pointer)?;
+        let store = self.copy_to(result)?;
+        Ok((sites, store))
     }
 
     fn reset_dirty_word(
@@ -2103,6 +2097,30 @@ impl IterationEmitter<'_, '_, '_> {
             });
         }
         Ok(resets)
+    }
+
+    fn restore_half_masks(&mut self) -> Result<MaskRestoreSites, BuildError> {
+        let mut restores = Vec::new();
+        let [low, high, bit_low, bit_high] = XOR_MASK_RESTORE;
+        for (low_masks, bit_masks) in
+            HALF_LOW_MASKS.into_iter().zip(HALF_BIT_MASKS)
+        {
+            for (address, complement) in
+                low_masks.into_iter().chain(bit_masks).zip([
+                    low, high, high, low, bit_low, bit_high, bit_high, bit_low,
+                ])
+            {
+                let code_addresses = self.reset_dirty_word(address)?;
+                self.adder.load(complement)?;
+                self.adder.go(address)?;
+                let store = self.adder.emitter.linear(CrazyData)?;
+                restores.push((
+                    ScratchResetSite { address, code_addresses },
+                    store,
+                ));
+            }
+        }
+        Ok(restores)
     }
 
     fn rotated_copy(
@@ -2275,27 +2293,9 @@ impl IterationEmitter<'_, '_, '_> {
         mode: IterationMode,
         eof_low: &[u32],
         eof_high: &[u32],
-    ) -> Result<(SecondParitySites, Option<ThirdSites>), BuildError> {
-        self.adder.load(PHI_DEST[0])?;
-        self.adder.go(SECOND_PARITY_ONES)?;
-        let _: u32 = self.adder.emitter.linear(CrazyData)?;
-        self.adder.go(SECOND_PARITY_POINTER)?;
-        let pointer_store = self.adder.emitter.linear(CrazyData)?;
-        self.adder.go(SECOND_PARITY_POINTER)?;
-        let _: u32 = self.adder.emitter.append(RelocateDataPointer)?;
-        let lookup = self.adder.emitter.append(RotateData)?;
-        let _: u32 = self.adder.emitter.append(RelocateDataPointer)?;
-        self.adder.emitter.append_route(b"ojojoojjjjoojoj")?;
-        self.adder.emitter.data = BOOT_RETURN;
-        self.adder.go(SECOND_PARITY_NORMALIZER)?;
-        let _: u32 = self.adder.emitter.linear(CrazyData)?;
-        self.adder.go(SECOND_PARITY_FLAG)?;
-        let parity_store = self.adder.emitter.linear(CrazyData)?;
-        let branch = self.select(SECOND_PARITY_FLAG, 330)?;
-        self.adder.emitter.pad_to_entry(
-            mode.first_entry(SECOND_PARITY_ODD_ENTRY)?,
-            SECOND_PARITY_ODD.checked_add(1).ok_or(LAYOUT)?,
-        )?;
+    ) -> Result<ParityAndThirdSites, BuildError> {
+        let [branch, lookup, parity_store, pointer_store] =
+            self.second_parity_lookup(mode)?;
         let xor = if mode.has_odd_xor() {
             Some(self.odd_xor()?)
         } else {
@@ -2337,15 +2337,42 @@ impl IterationEmitter<'_, '_, '_> {
                 branch,
                 combined_odd,
                 half,
-                xor,
-                update,
                 lookup,
                 odd_halt,
                 parity_store,
                 pointer_store,
+                update,
+                xor,
             },
             third,
         ))
+    }
+
+    fn second_parity_lookup(
+        &mut self,
+        mode: IterationMode,
+    ) -> Result<[u32; 4], BuildError> {
+        self.adder.load(PHI_DEST[0])?;
+        self.adder.go(SECOND_PARITY_ONES)?;
+        let _: u32 = self.adder.emitter.linear(CrazyData)?;
+        self.adder.go(SECOND_PARITY_POINTER)?;
+        let pointer_store = self.adder.emitter.linear(CrazyData)?;
+        self.adder.go(SECOND_PARITY_POINTER)?;
+        let _: u32 = self.adder.emitter.append(RelocateDataPointer)?;
+        let lookup = self.adder.emitter.append(RotateData)?;
+        let _: u32 = self.adder.emitter.append(RelocateDataPointer)?;
+        self.adder.emitter.append_route(b"ojojoojjjjoojoj")?;
+        self.adder.emitter.data = BOOT_RETURN;
+        self.adder.go(SECOND_PARITY_NORMALIZER)?;
+        let _: u32 = self.adder.emitter.linear(CrazyData)?;
+        self.adder.go(SECOND_PARITY_FLAG)?;
+        let parity_store = self.adder.emitter.linear(CrazyData)?;
+        let branch = self.select(SECOND_PARITY_FLAG, 330)?;
+        self.adder.emitter.pad_to_entry(
+            mode.first_entry(SECOND_PARITY_ODD_ENTRY)?,
+            SECOND_PARITY_ODD.checked_add(1).ok_or(LAYOUT)?,
+        )?;
+        Ok([branch, lookup, parity_store, pointer_store])
     }
 
     fn second_read(
@@ -2371,13 +2398,8 @@ impl IterationEmitter<'_, '_, '_> {
         self.adder
             .emitter
             .pad_to_entry(mode.first_entry(HEADER_BYTE_ENTRY)?, 7_174_774)?;
-        let (parity, odd_third) = if mode.has_second_parity() {
-            let (parity, third) =
-                self.second_parity(mode, eof_low, eof_high)?;
-            (Some(parity), third)
-        } else {
-            (None, None)
-        };
+        let (parity, odd_third) =
+            self.optional_second_parity(mode, eof_low, eof_high)?;
         let (addition, mask, combined) = if mode.is_combined() {
             let (mask, combined) = self.combined_arithmetic(mode)?;
             (None, Some(mask), Some(combined))
@@ -2590,6 +2612,16 @@ impl IterationEmitter<'_, '_, '_> {
             transfers: [byte.transfer, eof_transfer],
         })
     }
+}
+
+fn xor_table_address(base: u32, nibble: u32) -> Result<u32, BuildError> {
+    let mut address = base.checked_add(1).ok_or(LAYOUT)?;
+    for (bit, delta) in [(1, 6), (2, 18), (4, 54), (8, 162)] {
+        if nibble & bit != 0 {
+            address = address.checked_add(delta).ok_or(LAYOUT)?;
+        }
+    }
+    Ok(address)
 }
 
 /// Emit a first-byte addition, live modulo-256 selection and second read.
@@ -2948,7 +2980,6 @@ pub fn build_relocated_second_odd_read_source(
     let mut sites = candidate.ok_or(LAYOUT)?;
     let third = sites.second.third.take().ok_or(LAYOUT)?;
     Ok(RelocatedSecondOddReadSource {
-        update: odd_update_from_sites(addition, &mut sites)?,
         third_branch_code_address: third.branch,
         third_byte_halt_code_address: third.byte_halt,
         third_byte_stores: third.byte_stores,
@@ -2964,6 +2995,7 @@ pub fn build_relocated_second_odd_read_source(
         third_phi_commits: third.header.commits,
         third_phi_snapshots: third.header.snapshots,
         third_phi_transfers: third.transfers,
+        update: odd_update_from_sites(addition, &mut sites)?,
     })
 }
 
@@ -2978,15 +3010,15 @@ fn odd_update_from_sites(
         .and_then(|parity| parity.update.take())
         .ok_or(LAYOUT)?;
     Ok(RelocatedSecondOddUpdateSource {
-        xor: odd_xor_from_sites(addition, sites)?,
-        predicate_resets: update.predicate_resets,
-        increment_resets: update.increment_resets,
-        flag: (XOR_UPDATE_FLAG[1], update.flag),
         branch_code_address: update.branch,
-        residual: (XOR_UPDATE_RESIDUAL[1], update.residual),
+        flag: (XOR_UPDATE_FLAG[1], update.flag),
+        increment_resets: update.increment_resets,
         incremented_address: update.incremented,
-        result_pair: MASKED,
+        predicate_resets: update.predicate_resets,
+        residual: (XOR_UPDATE_RESIDUAL[1], update.residual),
         result_copies: update.result_copies,
+        result_pair: MASKED,
+        xor: odd_xor_from_sites(addition, sites)?,
     })
 }
 
@@ -2997,17 +3029,17 @@ fn odd_xor_from_sites(
     let mut parity = sites.second.parity.take().ok_or(LAYOUT)?;
     let xor = parity.xor.take().ok_or(LAYOUT)?;
     Ok(RelocatedSecondOddXorSource {
-        branch_code_address: parity.branch,
-        iteration: iteration_from_sites(addition, sites),
         bit_addresses: XOR_BITS,
+        branch_code_address: parity.branch,
         copy_temporary_address: XOR_COPY_TEMP,
-        odd_halt_code_address: parity.odd_halt.ok_or(LAYOUT)?,
-        table_lookups: xor.lookups,
+        iteration: iteration_from_sites(addition, sites),
         nibble_results: xor.nibbles,
+        odd_halt_code_address: parity.odd_halt.ok_or(LAYOUT)?,
         quotient_addresses: XOR_QUOTIENTS,
         reconstruction_resets: xor.reconstruction_resets,
         steps: xor.steps,
         sum_resets: xor.sum_resets,
+        table_lookups: xor.lookups,
         xor_address: xor.xor,
         xor_copy: xor.xor_copy,
     })

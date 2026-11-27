@@ -49,17 +49,17 @@ use super::typed_cfg_adapter::{
 /// Why a canonical typed frame cannot be placed alongside the admitted helper.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GuestStatePlacementError {
-    /// The typed CFG cannot allocate complete checked scalar/phi frames.
-    TypedCfg(TypedCfgAdapterError),
-    /// Requested source bytes or path-profile identity differ from evidence.
-    SourceMismatch,
-    /// The physical helper was not verified under the current N15 profile.
-    UnsupportedProfile,
-    /// The source-external helper/state intervals are not safely reservable.
-    PhysicalRegion(BoundedGuestRegionsError),
     /// The independently relocated typed data footprint differs from the
     /// actual helper-isolated state interval.
     FrameMismatch,
+    /// The source-external helper/state intervals are not safely reservable.
+    PhysicalRegion(BoundedGuestRegionsError),
+    /// Requested source bytes or path-profile identity differ from evidence.
+    SourceMismatch,
+    /// The typed CFG cannot allocate complete checked scalar/phi frames.
+    TypedCfg(TypedCfgAdapterError),
+    /// The physical helper was not verified under the current N15 profile.
+    UnsupportedProfile,
 }
 
 /// A checked state-address candidate attached to actual graphical guest code.
@@ -83,12 +83,6 @@ impl GuestStatePlacementCandidate {
         &self.admitted_inputs
     }
 
-    /// Exact original graphical source used by every admitted helper path.
-    #[must_use]
-    pub fn source(&self) -> &[u8] {
-        &self.source
-    }
-
     /// Full helper-owned scratch intervals, including unvisited words.
     #[must_use]
     pub fn helper_regions(&self) -> &[BoundedGuestDataRegion] {
@@ -99,6 +93,12 @@ impl GuestStatePlacementCandidate {
     #[must_use]
     pub const fn relocated(&self) -> &GuestRelocatedCfgPlan {
         &self.relocated
+    }
+
+    /// Exact original graphical source used by every admitted helper path.
+    #[must_use]
+    pub fn source(&self) -> &[u8] {
+        &self.source
     }
 
     /// Isolated, uninitialized C-state interval in the original N15 image.
@@ -115,10 +115,10 @@ impl GuestStatePlacementCandidate {
 /// against the original C source by the upstream compiler.
 #[derive(Clone, Copy, Debug)]
 pub struct GuestStatePlacementRequest<'evidence> {
-    /// The exact source-authenticated canonical typed IR from the frontend.
-    pub canonical: &'evidence [u8],
     /// All independently admitted, source-identical normative helper paths.
     pub admitted: &'evidence [BoundedRevisitLayout],
+    /// The exact source-authenticated canonical typed IR from the frontend.
+    pub canonical: &'evidence [u8],
     /// Full physical helper scratch, including unvisited writable words.
     pub helper_regions: &'evidence [BoundedGuestDataRegion],
     /// The exact target profile of the physical source and all its traces.
@@ -153,15 +153,7 @@ pub fn place_source_bound_guest_state(
     if profile != current_profile() {
         return Err(GuestStatePlacementError::UnsupportedProfile);
     }
-    if admitted.is_empty()
-        || admitted.iter().any(|path| {
-            path.source() != source
-                || path.profile_id() != profile.id()
-                || path.profile_fingerprint() != profile.fingerprint()
-        })
-    {
-        return Err(GuestStatePlacementError::SourceMismatch);
-    }
+    validate_admitted_paths(admitted, profile, source)?;
     let prelink = prepare_canonical_dynamic_cfg(canonical)
         .map_err(GuestStatePlacementError::TypedCfg)?;
     let required_words = prelink
@@ -208,4 +200,21 @@ pub fn place_source_bound_guest_state(
         source: source.to_vec(),
         state_region,
     })
+}
+
+fn validate_admitted_paths(
+    admitted: &[BoundedRevisitLayout],
+    profile: &ProfileDescriptor,
+    source: &[u8],
+) -> Result<(), GuestStatePlacementError> {
+    if admitted.is_empty()
+        || admitted.iter().any(|path| {
+            path.source() != source
+                || path.profile_id() != profile.id()
+                || path.profile_fingerprint() != profile.fingerprint()
+        })
+    {
+        return Err(GuestStatePlacementError::SourceMismatch);
+    }
+    Ok(())
 }

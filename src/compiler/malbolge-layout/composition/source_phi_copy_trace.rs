@@ -62,18 +62,22 @@ pub const MAX_SOURCE_PHI_TRACE_STEPS: usize = 512;
 /// artifact.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SourcePhiCopyTraceError {
-    /// Source, stream or run ceiling exceeded the finite guest study bounds.
-    InvalidBound,
+    /// A source-block visit used an incompatible physical effect opcode.
+    InvalidBlockEffect,
     /// A reached source block was entered from an unplaced site or mid-body.
     InvalidBlockEntry,
+    /// Source, stream or run ceiling exceeded the finite guest study bounds.
+    InvalidBound,
     /// A reached branch chose an arm inconsistent with its guest Boolean.
     InvalidBranchSelection,
+    /// A source-placed computed value differs from exact typed arithmetic.
+    InvalidComputationValue,
     /// A reached block escaped without a source-placed control edge.
     InvalidControlTransfer,
-    /// The actual VM halt did not occur in a source return control suffix.
-    InvalidSourceReturn,
     /// Normative VM did not execute a complete, valid bounded guest run.
     InvalidGuestExecution,
+    /// A real output is not the exact materialized typed U8 source operand.
+    InvalidOutputValue,
     /// A reached phi site did not write the declared destination/value.
     InvalidPhiCopy,
     /// A phi pad was entered without the source predecessor control path.
@@ -82,44 +86,40 @@ pub enum SourcePhiCopyTraceError {
     InvalidPhiOrder,
     /// A finished phi pad did not physically jump to its source successor.
     InvalidPhiTransfer,
-    /// Canonical source and proposed code/SSA placement do not agree.
-    InvalidSourcePlacement,
-    /// A source-block visit used an incompatible physical effect opcode.
-    InvalidBlockEffect,
-    /// A source-block visit skipped or reordered a required effect cell.
-    MissingBlockEffect,
-    /// An effect site executed twice without a new source-block visit.
-    RepeatedBlockEffect,
-    /// A reached output operand has no earlier guest-authenticated frame write.
-    MissingOutputMaterialization,
-    /// A real output is not the exact materialized typed U8 source operand.
-    InvalidOutputValue,
-    /// Output A has no guest data path from its source-authenticated SSA cell.
-    MissingOutputProvenance,
-    /// A physical phi write has no guest data path from its live source cell.
-    MissingPhiProvenance,
-    /// Strict computation mode needs earlier authenticated source operands.
-    MissingComputationOperand,
-    /// A source-placed computed value differs from exact typed arithmetic.
-    InvalidComputationValue,
-    /// A computed guest result has no physical data path from a live operand.
-    MissingComputationProvenance,
     /// Real source input failed its independent typed store and dataflow gate.
     InvalidSourceInputResult(SourceInputTraceError),
-    /// Strict computation mode cannot interpret this typed operation.
-    UnsupportedComputation,
+    /// Canonical source and proposed code/SSA placement do not agree.
+    InvalidSourcePlacement,
+    /// The actual VM halt did not occur in a source return control suffix.
+    InvalidSourceReturn,
+    /// A source-block visit skipped or reordered a required effect cell.
+    MissingBlockEffect,
     /// A reached branch did not materialize its Boolean before departure.
     MissingBranchCondition,
     /// The actual guest control target has no path from its live Boolean.
     MissingBranchControlProvenance,
+    /// Strict computation mode needs earlier authenticated source operands.
+    MissingComputationOperand,
+    /// A computed guest result has no physical data path from a live operand.
+    MissingComputationProvenance,
+    /// A reached output operand has no earlier guest-authenticated frame write.
+    MissingOutputMaterialization,
+    /// Output A has no guest data path from its source-authenticated SSA cell.
+    MissingOutputProvenance,
+    /// A physical phi write has no guest data path from its live source cell.
+    MissingPhiProvenance,
     /// A copy source had no earlier, actual source-placed guest data write.
     MissingSourceMaterialization,
     /// No physical source-placed phi snapshot or commit was reached.
     NoReachedPhiCopy,
-    /// A real guest input/output executed outside its source operation site.
-    UnexpectedSourceIo,
+    /// An effect site executed twice without a new source-block visit.
+    RepeatedBlockEffect,
     /// A frame write or code mutation had no source-placed authorization.
     UnexpectedFrameEffect,
+    /// A real guest input/output executed outside its source operation site.
+    UnexpectedSourceIo,
+    /// Strict computation mode cannot interpret this typed operation.
+    UnsupportedComputation,
 }
 
 /// One physically executed phi copy, not a host-produced state assignment.
@@ -223,6 +223,38 @@ struct SourceAccumulatorProvenance {
 }
 
 impl SourceAccumulatorProvenance {
+    fn carries_latest(&self, address: u32) -> bool {
+        self.latest_write.get(&address).is_some_and(|version| {
+            self.accumulator.contains(&(address, *version))
+        })
+    }
+
+    fn code_carries_latest(&self, address: u32) -> bool {
+        self.latest_write.get(&address).is_some_and(|version| {
+            self.code_pointer.contains(&(address, *version))
+        })
+    }
+
+    // Read the actual dependency that the reached data opcode can carry,
+    // before minting the result SSA token. A loader-seeded word is empty.
+    fn data_write_sources(
+        &self,
+        step: &ProfileStepTrace,
+    ) -> BTreeSet<SourceWriteOrigin> {
+        let data = step.before.registers.data_pointer;
+        let mut sources = self.memory.get(&data).cloned().unwrap_or_default();
+        if step.decoded == Some(b'p') {
+            sources.extend(self.accumulator.iter().copied());
+        }
+        sources
+    }
+
+    fn mark_source_write(&mut self, address: u32, trace_index: usize) {
+        _ = self.accumulator.insert((address, trace_index));
+        _ = self.latest_write.insert(address, trace_index);
+        let _previous = self.memory.insert(address, self.accumulator.clone());
+    }
+
     fn observe(
         &mut self,
         step: &ProfileStepTrace,
@@ -266,38 +298,6 @@ impl SourceAccumulatorProvenance {
         }
     }
 
-    // Read the actual dependency that the reached data opcode can carry,
-    // before minting the result SSA token. A loader-seeded word is empty.
-    fn data_write_sources(
-        &self,
-        step: &ProfileStepTrace,
-    ) -> BTreeSet<SourceWriteOrigin> {
-        let data = step.before.registers.data_pointer;
-        let mut sources = self.memory.get(&data).cloned().unwrap_or_default();
-        if step.decoded == Some(b'p') {
-            sources.extend(self.accumulator.iter().copied());
-        }
-        sources
-    }
-
-    fn mark_source_write(&mut self, address: u32, trace_index: usize) {
-        _ = self.accumulator.insert((address, trace_index));
-        _ = self.latest_write.insert(address, trace_index);
-        let _previous = self.memory.insert(address, self.accumulator.clone());
-    }
-
-    fn carries_latest(&self, address: u32) -> bool {
-        self.latest_write.get(&address).is_some_and(|version| {
-            self.accumulator.contains(&(address, *version))
-        })
-    }
-
-    fn code_carries_latest(&self, address: u32) -> bool {
-        self.latest_write.get(&address).is_some_and(|version| {
-            self.code_pointer.contains(&(address, *version))
-        })
-    }
-
     // A phi destination acquires a new SSA identity only if the physical
     // copy actually carries its source's latest guest-written provenance.
     // Equal words from an unrelated * or p may satisfy value-only copying,
@@ -306,19 +306,19 @@ impl SourceAccumulatorProvenance {
         &mut self,
         step: &ProfileStepTrace,
         trace_index: usize,
-        stores: &SourceStoreSites,
-        copies: &PhiCopySites,
+        sites: ProvenanceSites<'_>,
     ) -> Result<(), SourcePhiCopyTraceError> {
+        let ProvenanceSites { copies, stores } = sites;
         let code = step.before.registers.code_pointer;
         let data = step.before.registers.data_pointer;
         let data_write = matches!(step.decoded, Some(b'p' | b'*'));
         let source_store = data_write && stores.contains_key(&(code, data));
-        let copy = data_write.then(|| copies.get(&code)).flatten();
-        if source_store && copy.is_some() {
+        let copy_site = data_write.then(|| copies.get(&code)).flatten();
+        if source_store && copy_site.is_some() {
             return Err(SourcePhiCopyTraceError::InvalidSourcePlacement);
         }
         self.observe(step, source_store.then_some(data), trace_index);
-        if let Some(copy) = copy {
+        if let Some(copy) = copy_site {
             if copy.copy.destination != data {
                 return Err(SourcePhiCopyTraceError::InvalidPhiCopy);
             }
@@ -331,132 +331,37 @@ impl SourceAccumulatorProvenance {
     }
 }
 
-type SourceOperationId = (u32, u32, u32);
-
-struct PendingComputationProvenance {
-    required: BTreeSet<SourceWriteOrigin>,
-    observed: BTreeSet<SourceWriteOrigin>,
-    remaining_sites: BTreeSet<u32>,
-}
-
-fn computation_operands(
-    computation: GuestCodeComputation,
-) -> ([PlacedComputationOperand; 2], usize) {
-    match computation {
-        GuestCodeComputation::Binary { left, right, .. }
-        | GuestCodeComputation::Compare { left, right, .. } => {
-            ([left, right], 2)
-        },
-        GuestCodeComputation::Cast { source, .. } => ([source, source], 1),
-    }
-}
-
-// Numerical equality cannot prove that the guest computed from the source
-// operands. Require each *latest* source SSA word to reach at least one real
-// result write via p/* data flow. This deliberately does not infer control
-// dependence, prove the mathematical operation, or authorize optimizations
-// that legitimately eliminate an operand (which need a separate proof).
-fn verify_source_computation_provenance(
-    operations: &[GuestCodeOperationSite],
-    effects: &[GuestCodeOperationEffectSite],
-    edges: &[GuestCodeControlEdge],
-    steps: &[ProfileStepTrace],
-) -> Result<(), SourcePhiCopyTraceError> {
-    use SourcePhiCopyTraceError::{
-        InvalidSourcePlacement, MissingComputationOperand,
-        MissingComputationProvenance,
-    };
-    let computations: BTreeMap<SourceOperationId, GuestCodeComputation> =
-        operations
-            .iter()
-            .filter_map(|site| {
-                site.computation.map(|computation| {
-                    ((site.function, site.block, site.ordinal), computation)
-                })
-            })
-            .collect();
-    if computations.is_empty() {
-        return Ok(());
-    }
-    let stores = source_store_sites(effects)?;
-    let copies = phi_copy_sites(edges)?;
-    let sites = effects
-        .iter()
-        .filter_map(|site| {
-            matches!(site.effect, GuestCodeOperationEffect::Store { .. })
-                .then_some((site.code_address, site))
-        })
-        .collect::<BTreeMap<_, _>>();
-    let mut provenance = SourceAccumulatorProvenance::default();
-    let mut pending =
-        BTreeMap::<SourceOperationId, PendingComputationProvenance>::new();
-    for (index, step) in steps.iter().enumerate() {
-        let code = step.before.registers.code_pointer;
-        let destination = step.before.registers.data_pointer;
-        if matches!(step.decoded, Some(b'p' | b'*'))
-            && let Some(site) = sites.get(&code)
-        {
-            let key = (site.function, site.block, site.ordinal);
-            if let Some(&computation) = computations.get(&key) {
-                let carried = provenance.data_write_sources(step);
-                if let Entry::Vacant(entry) = pending.entry(key) {
-                    let (operands, count) = computation_operands(computation);
-                    let mut required = BTreeSet::new();
-                    for operand in operands.iter().take(count) {
-                        for offset in 0..operand.words {
-                            let address = operand
-                                .address
-                                .checked_add(offset)
-                                .ok_or(InvalidSourcePlacement)?;
-                            let version = *provenance
-                                .latest_write
-                                .get(&address)
-                                .ok_or(MissingComputationOperand)?;
-                            _ = required.insert((address, version));
-                        }
-                    }
-                    let remaining_sites =
-                        computation_result_sites(key, computation, effects)?;
-                    let _inserted =
-                        entry.insert(PendingComputationProvenance {
-                            required,
-                            observed: BTreeSet::new(),
-                            remaining_sites,
-                        });
-                }
-                let current =
-                    pending.get_mut(&key).ok_or(InvalidSourcePlacement)?;
-                if !current.remaining_sites.remove(&code) {
-                    return Err(SourcePhiCopyTraceError::UnexpectedFrameEffect);
-                }
-                current.observed.extend(carried);
-                if current.remaining_sites.is_empty() {
-                    if !current.required.is_subset(&current.observed) {
-                        return Err(MissingComputationProvenance);
-                    }
-                    drop(pending.remove(&key));
-                }
-            }
-            // The exact result destination was already established by
-            // the source-locked physical effect/word verifier.
-            if !stores.contains_key(&(code, destination)) {
-                return Err(SourcePhiCopyTraceError::UnexpectedFrameEffect);
-            }
-        }
-        provenance.observe_source_step(step, index, &stores, &copies)?;
-    }
-    if !pending.is_empty() {
-        return Err(SourcePhiCopyTraceError::MissingBlockEffect);
-    }
-    Ok(())
-}
-
 #[derive(Clone, Copy)]
 struct PhiTraceContext<'source> {
     edges: &'source [GuestCodeControlEdge],
     effects: &'source [GuestCodeOperationEffectSite],
     frames: &'source [GuestFramePlacement],
 }
+
+#[derive(Clone, Copy)]
+struct ProvenanceSites<'source> {
+    copies: &'source PhiCopySites,
+    stores: &'source SourceStoreSites,
+}
+
+type SourceOperationId = (u32, u32, u32);
+
+struct PendingComputationProvenance {
+    observed: BTreeSet<SourceWriteOrigin>,
+    remaining_sites: BTreeSet<u32>,
+    required: BTreeSet<SourceWriteOrigin>,
+}
+
+#[derive(Clone, Copy)]
+struct ComputationSourceTrace<'source> {
+    provenance: &'source SourceAccumulatorProvenance,
+    step: &'source ProfileStepTrace,
+}
+
+type PendingComputations =
+    BTreeMap<SourceOperationId, PendingComputationProvenance>;
+type ComputationTraceSite = (SourceOperationId, GuestCodeComputation, u32);
+type PhiStepPointers = (u32, u32);
 
 #[derive(Default)]
 struct PhiTraceProgress {
@@ -655,6 +560,37 @@ impl PhiTraceProgress {
 }
 
 impl SourcePhiCopyProbe<'_> {
+    fn admit_plan(
+        self,
+        phi_anchors: &[GuestCodePhiCopyAnchor],
+    ) -> Result<GuestAddressedCfgPlan, SourcePhiCopyTraceError> {
+        if self.physical_source.len() < 2
+            || self.physical_source.len() > MAX_SOURCE_PHI_TRACE_CELLS
+            || !self
+                .physical_source
+                .iter()
+                .all(|byte| (33..=126).contains(byte))
+            || self.input.len() > 256
+            || !(1..=MAX_SOURCE_PHI_TRACE_STEPS).contains(&self.step_budget)
+        {
+            return Err(SourcePhiCopyTraceError::InvalidBound);
+        }
+        let source_cells = u32::try_from(self.physical_source.len())
+            .map_err(|_error| SourcePhiCopyTraceError::InvalidBound)?;
+        bind_source_locked_cfg_code_targets_with_phi_copy_anchors(
+            GuestCodePhiCopyPlacement {
+                canonical: self.canonical,
+                effect_anchors: self.effect_anchors,
+                frame_base: self.frame_base,
+                operation_anchors: self.operation_anchors,
+                phi_anchors,
+                proposals: self.proposals,
+                source_cells,
+            },
+        )
+        .map_err(|_error| SourcePhiCopyTraceError::InvalidSourcePlacement)
+    }
+
     /// Independently bind source phi sites and replay a finite graphical guest.
     ///
     /// The positive result proves only reached frame-copy value and ordering
@@ -668,6 +604,70 @@ impl SourcePhiCopyProbe<'_> {
     /// unmaterialized copy operands, wrong writes and incomplete copy suffixes.
     pub fn verify(self) -> Result<SourcePhiCopyProof, SourcePhiCopyTraceError> {
         self.verify_with_phi_copy_anchors(&[])
+    }
+
+    fn verify_strict_computations(
+        self,
+        plan: &GuestAddressedCfgPlan,
+        steps: &[ProfileStepTrace],
+    ) -> Result<(), SourcePhiCopyTraceError> {
+        super::source_computation_trace::verify_source_computation_values(
+            &plan.operation_sites,
+            &plan.operation_effect_sites,
+            &plan.control_edges,
+            &plan.relocated.state_placements,
+            steps,
+        )?;
+        verify_source_computation_provenance(
+            &plan.operation_sites,
+            &plan.operation_effect_sites,
+            &plan.control_edges,
+            steps,
+        )?;
+        self.verify_strict_input_stores(plan)
+    }
+
+    fn verify_strict_input_stores(
+        self,
+        plan: &GuestAddressedCfgPlan,
+    ) -> Result<(), SourcePhiCopyTraceError> {
+        // The CFG/effect gate alone authenticates the physical `/` site,
+        // not its source-typed result. In particular, raw N15 EOF cannot
+        // stand in for unsigned-byte input, and signed C23 getchar must
+        // physically write both canonical result cells. Reuse the
+        // independent input-state/dataflow witness, source-locked by the
+        // same fully validated anchors, instead of trusting the host's
+        // trace observations or just a matching register word.
+        let input_anchors = plan
+            .operation_effect_sites
+            .iter()
+            .filter_map(|site| {
+                matches!(site.effect, GuestCodeOperationEffect::Input { .. })
+                    .then_some(GuestCodeInputAnchor {
+                        block: site.block,
+                        code_address: site.code_address,
+                        function: site.function,
+                        ordinal: site.ordinal,
+                    })
+            })
+            .collect::<Vec<_>>();
+        if !input_anchors.is_empty() {
+            let _input_proof = SourceInputProbe {
+                anchors: &input_anchors,
+                canonical: self.canonical,
+                frame_base: self.frame_base,
+                input: self.input,
+                physical_source: self.physical_source,
+                step_budget: self.step_budget,
+            }
+            .verify_stored_with_effect_anchors(
+                self.proposals,
+                self.operation_anchors,
+                self.effect_anchors,
+            )
+            .map_err(SourcePhiCopyTraceError::InvalidSourceInputResult)?;
+        }
+        Ok(())
     }
 
     /// Verify all reached source-block exits and entries, physically written
@@ -690,28 +690,6 @@ impl SourcePhiCopyProbe<'_> {
         self.verify_with_transfer_policy(
             phi_anchors,
             PhiTransferPolicy::AllEdges,
-        )
-    }
-
-    /// Apply exact typed arithmetic to earlier source-authenticated frame
-    /// cells and require each real guest result store to match its computed
-    /// word. This strict opt-in also requires a conservative guest data
-    /// path from every latest source operand write to the result effects.
-    /// Dependency plus numeric equality cannot prove that guest opcodes
-    /// performed the typed arithmetic. Unsupported operations refuse.
-    ///
-    /// # Errors
-    ///
-    /// Refuses all ordinary CFG/phi errors plus absent source operands,
-    /// unsupported computations, wrong physical result words, and input
-    /// effects without genuine source-typed, input-dependent SSA stores.
-    pub fn verify_with_source_computations(
-        self,
-        phi_anchors: &[GuestCodePhiCopyAnchor],
-    ) -> Result<SourcePhiCopyProof, SourcePhiCopyTraceError> {
-        self.verify_with_transfer_policy(
-            phi_anchors,
-            PhiTransferPolicy::AllEdgesWithComputations,
         )
     }
 
@@ -775,83 +753,40 @@ impl SourcePhiCopyProbe<'_> {
         )
     }
 
+    /// Apply exact typed arithmetic to earlier source-authenticated frame
+    /// cells and require each real guest result store to match its computed
+    /// word. This strict opt-in also requires a conservative guest data
+    /// path from every latest source operand write to the result effects.
+    /// Dependency plus numeric equality cannot prove that guest opcodes
+    /// performed the typed arithmetic. Unsupported operations refuse.
+    ///
+    /// # Errors
+    ///
+    /// Refuses all ordinary CFG/phi errors plus absent source operands,
+    /// unsupported computations, wrong physical result words, and input
+    /// effects without genuine source-typed, input-dependent SSA stores.
+    pub fn verify_with_source_computations(
+        self,
+        phi_anchors: &[GuestCodePhiCopyAnchor],
+    ) -> Result<SourcePhiCopyProof, SourcePhiCopyTraceError> {
+        self.verify_with_transfer_policy(
+            phi_anchors,
+            PhiTransferPolicy::AllEdgesWithComputations,
+        )
+    }
+
     fn verify_with_transfer_policy(
         self,
         phi_anchors: &[GuestCodePhiCopyAnchor],
         policy: PhiTransferPolicy,
     ) -> Result<SourcePhiCopyProof, SourcePhiCopyTraceError> {
-        if self.physical_source.len() < 2
-            || self.physical_source.len() > MAX_SOURCE_PHI_TRACE_CELLS
-            || !self
-                .physical_source
-                .iter()
-                .all(|byte| (33..=126).contains(byte))
-            || self.input.len() > 256
-            || !(1..=MAX_SOURCE_PHI_TRACE_STEPS).contains(&self.step_budget)
-        {
-            return Err(SourcePhiCopyTraceError::InvalidBound);
-        }
-        let source_cells = u32::try_from(self.physical_source.len())
-            .map_err(|_error| SourcePhiCopyTraceError::InvalidBound)?;
-        let plan: GuestAddressedCfgPlan =
-            bind_source_locked_cfg_code_targets_with_phi_copy_anchors(
-                GuestCodePhiCopyPlacement {
-                    canonical: self.canonical,
-                    source_cells,
-                    frame_base: self.frame_base,
-                    proposals: self.proposals,
-                    operation_anchors: self.operation_anchors,
-                    effect_anchors: self.effect_anchors,
-                    phi_anchors,
-                },
-            )
-            .map_err(|_error| {
-                SourcePhiCopyTraceError::InvalidSourcePlacement
-            })?;
+        let plan = self.admit_plan(phi_anchors)?;
         let steps = replay_phi_guest_steps(
             self.physical_source,
             self.input,
             self.step_budget,
         )?;
-        if matches!(
-            policy,
-            PhiTransferPolicy::AllEdges
-                | PhiTransferPolicy::AllEdgesWithComputations
-        ) {
-            verify_source_block_exits(
-                &plan.code_blocks,
-                &plan.control_edges,
-                &steps,
-            )?;
-            verify_source_block_entries(
-                &plan.code_blocks,
-                &plan.control_edges,
-                &plan.function_entries,
-                &steps,
-            )?;
-            verify_source_block_effect_visits(
-                &plan.code_blocks,
-                &plan.operation_effect_sites,
-                &steps,
-            )?;
-            verify_source_return_sites(
-                &plan.code_blocks,
-                &plan.return_sites,
-                &steps,
-            )?;
-        }
-        if matches!(
-            policy,
-            PhiTransferPolicy::Ingress
-                | PhiTransferPolicy::AllEdges
-                | PhiTransferPolicy::AllEdgesWithComputations
-        ) {
-            verify_predecessor_phi_entries(
-                &plan.code_blocks,
-                &plan.control_edges,
-                &steps,
-            )?;
-        }
+        verify_phi_control_before_copies(&plan, &steps, policy)?;
         let proof = verify_traced_phi_copies_with_transfer_policy(
             PhiTraceContext {
                 edges: &plan.control_edges,
@@ -878,61 +813,194 @@ impl SourcePhiCopyProbe<'_> {
             )?;
         }
         if policy == PhiTransferPolicy::AllEdgesWithComputations {
-            super::source_computation_trace::verify_source_computation_values(
-                &plan.operation_sites,
-                &plan.operation_effect_sites,
-                &plan.control_edges,
-                &plan.relocated.state_placements,
-                &steps,
-            )?;
-            verify_source_computation_provenance(
-                &plan.operation_sites,
-                &plan.operation_effect_sites,
-                &plan.control_edges,
-                &steps,
-            )?;
-            // The CFG/effect gate alone authenticates the physical `/` site,
-            // not its source-typed result. In particular, raw N15 EOF cannot
-            // stand in for unsigned-byte input, and signed C23 getchar must
-            // physically write both canonical result cells. Reuse the
-            // independent input-state/dataflow witness, source-locked by the
-            // same fully validated anchors, instead of trusting the host's
-            // trace observations or just a matching register word.
-            let input_anchors = plan
-                .operation_effect_sites
-                .iter()
-                .filter_map(|site| {
-                    matches!(
-                        site.effect,
-                        GuestCodeOperationEffect::Input { .. }
-                    )
-                    .then_some(GuestCodeInputAnchor {
-                        block: site.block,
-                        code_address: site.code_address,
-                        function: site.function,
-                        ordinal: site.ordinal,
-                    })
-                })
-                .collect::<Vec<_>>();
-            if !input_anchors.is_empty() {
-                let _input_proof = SourceInputProbe {
-                    anchors: &input_anchors,
-                    canonical: self.canonical,
-                    frame_base: self.frame_base,
-                    input: self.input,
-                    physical_source: self.physical_source,
-                    step_budget: self.step_budget,
-                }
-                .verify_stored_with_effect_anchors(
-                    self.proposals,
-                    self.operation_anchors,
-                    self.effect_anchors,
-                )
-                .map_err(SourcePhiCopyTraceError::InvalidSourceInputResult)?;
-            }
+            self.verify_strict_computations(&plan, &steps)?;
         }
         Ok(proof)
     }
+}
+
+const fn computation_operands(
+    computation: GuestCodeComputation,
+) -> ([PlacedComputationOperand; 2], usize) {
+    match computation {
+        GuestCodeComputation::Binary { left, right, .. }
+        | GuestCodeComputation::Compare { left, right, .. } => {
+            ([left, right], 2)
+        },
+        GuestCodeComputation::Cast { source, .. } => ([source, source], 1),
+    }
+}
+
+fn required_computation_origins(
+    computation: GuestCodeComputation,
+    provenance: &SourceAccumulatorProvenance,
+) -> Result<BTreeSet<SourceWriteOrigin>, SourcePhiCopyTraceError> {
+    let (operands, count) = computation_operands(computation);
+    let mut required = BTreeSet::new();
+    for operand in operands.iter().take(count) {
+        for offset in 0..operand.words {
+            let address = operand
+                .address
+                .checked_add(offset)
+                .ok_or(SourcePhiCopyTraceError::InvalidSourcePlacement)?;
+            let version = *provenance
+                .latest_write
+                .get(&address)
+                .ok_or(SourcePhiCopyTraceError::MissingComputationOperand)?;
+            _ = required.insert((address, version));
+        }
+    }
+    Ok(required)
+}
+
+fn record_computation_provenance(
+    pending: &mut PendingComputations,
+    (key, computation, code): ComputationTraceSite,
+    effects: &[GuestCodeOperationEffectSite],
+    trace: ComputationSourceTrace<'_>,
+) -> Result<(), SourcePhiCopyTraceError> {
+    let carried = trace.provenance.data_write_sources(trace.step);
+    if let Entry::Vacant(entry) = pending.entry(key) {
+        let required =
+            required_computation_origins(computation, trace.provenance)?;
+        let remaining_sites =
+            computation_result_sites(key, computation, effects)?;
+        let _inserted = entry.insert(PendingComputationProvenance {
+            observed: BTreeSet::new(),
+            remaining_sites,
+            required,
+        });
+    }
+    let current = pending
+        .get_mut(&key)
+        .ok_or(SourcePhiCopyTraceError::InvalidSourcePlacement)?;
+    if !current.remaining_sites.remove(&code) {
+        return Err(SourcePhiCopyTraceError::UnexpectedFrameEffect);
+    }
+    current.observed.extend(carried);
+    if current.remaining_sites.is_empty() {
+        if !current.required.is_subset(&current.observed) {
+            return Err(SourcePhiCopyTraceError::MissingComputationProvenance);
+        }
+        drop(pending.remove(&key));
+    }
+    Ok(())
+}
+
+// Numerical equality cannot prove that the guest computed from the source
+// operands. Require each *latest* source SSA word to reach at least one real
+// result write via p/* data flow. This deliberately does not infer control
+// dependence, prove the mathematical operation, or authorize optimizations
+// that legitimately eliminate an operand (which need a separate proof).
+fn verify_source_computation_provenance(
+    operations: &[GuestCodeOperationSite],
+    effects: &[GuestCodeOperationEffectSite],
+    edges: &[GuestCodeControlEdge],
+    steps: &[ProfileStepTrace],
+) -> Result<(), SourcePhiCopyTraceError> {
+    let computations: BTreeMap<SourceOperationId, GuestCodeComputation> =
+        operations
+            .iter()
+            .filter_map(|site| {
+                site.computation.map(|computation| {
+                    ((site.function, site.block, site.ordinal), computation)
+                })
+            })
+            .collect();
+    if computations.is_empty() {
+        return Ok(());
+    }
+    let stores = source_store_sites(effects)?;
+    let copies = phi_copy_sites(edges)?;
+    let sites = effects
+        .iter()
+        .filter_map(|site| {
+            matches!(site.effect, GuestCodeOperationEffect::Store { .. })
+                .then_some((site.code_address, site))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let mut provenance = SourceAccumulatorProvenance::default();
+    let mut pending = PendingComputations::new();
+    for (index, step) in steps.iter().enumerate() {
+        let code = step.before.registers.code_pointer;
+        let destination = step.before.registers.data_pointer;
+        if matches!(step.decoded, Some(b'p' | b'*'))
+            && let Some(site) = sites.get(&code)
+        {
+            let key = (site.function, site.block, site.ordinal);
+            if let Some(&computation) = computations.get(&key) {
+                record_computation_provenance(
+                    &mut pending,
+                    (key, computation, code),
+                    effects,
+                    ComputationSourceTrace {
+                        provenance: &provenance,
+                        step,
+                    },
+                )?;
+            }
+            // The exact result destination was already established by
+            // the source-locked physical effect/word verifier.
+            if !stores.contains_key(&(code, destination)) {
+                return Err(SourcePhiCopyTraceError::UnexpectedFrameEffect);
+            }
+        }
+        provenance.observe_source_step(step, index, ProvenanceSites {
+            copies: &copies,
+            stores: &stores,
+        })?;
+    }
+    if !pending.is_empty() {
+        return Err(SourcePhiCopyTraceError::MissingBlockEffect);
+    }
+    Ok(())
+}
+
+fn verify_phi_control_before_copies(
+    plan: &GuestAddressedCfgPlan,
+    steps: &[ProfileStepTrace],
+    policy: PhiTransferPolicy,
+) -> Result<(), SourcePhiCopyTraceError> {
+    if matches!(
+        policy,
+        PhiTransferPolicy::AllEdges
+            | PhiTransferPolicy::AllEdgesWithComputations
+    ) {
+        verify_source_block_exits(
+            &plan.code_blocks,
+            &plan.control_edges,
+            steps,
+        )?;
+        verify_source_block_entries(
+            &plan.code_blocks,
+            &plan.control_edges,
+            &plan.function_entries,
+            steps,
+        )?;
+        verify_source_block_effect_visits(
+            &plan.code_blocks,
+            &plan.operation_effect_sites,
+            steps,
+        )?;
+        verify_source_return_sites(
+            &plan.code_blocks,
+            &plan.return_sites,
+            steps,
+        )?;
+    }
+    if matches!(
+        policy,
+        PhiTransferPolicy::Ingress
+            | PhiTransferPolicy::AllEdges
+            | PhiTransferPolicy::AllEdgesWithComputations
+    ) {
+        verify_predecessor_phi_entries(
+            &plan.code_blocks,
+            &plan.control_edges,
+            steps,
+        )?;
+    }
+    Ok(())
 }
 
 fn replay_phi_guest_steps(
@@ -1097,6 +1165,51 @@ fn verify_source_block_effect_visits(
     effects: &[GuestCodeOperationEffectSite],
     steps: &[ProfileStepTrace],
 ) -> Result<(), SourcePhiCopyTraceError> {
+    verify_source_io_sites(effects, steps)?;
+    let mut index = 0;
+    while let Some(step) = steps.get(index) {
+        let code = step.before.registers.code_pointer;
+        let Some(block) = blocks
+            .iter()
+            .find(|block| (block.start..block.end_exclusive).contains(&code))
+        else {
+            index = index
+                .checked_add(1)
+                .ok_or(SourcePhiCopyTraceError::InvalidGuestExecution)?;
+            continue;
+        };
+        let visit_start = index;
+        let mut previous = code;
+        index = index
+            .checked_add(1)
+            .ok_or(SourcePhiCopyTraceError::InvalidGuestExecution)?;
+        while steps.get(index).is_some_and(|next| {
+            let next_code = next.before.registers.code_pointer;
+            (block.start..block.end_exclusive).contains(&next_code)
+                && !is_same_block_source_backedge(block, previous, next_code)
+        }) {
+            previous = steps
+                .get(index)
+                .ok_or(SourcePhiCopyTraceError::InvalidGuestExecution)?
+                .before
+                .registers
+                .code_pointer;
+            index = index
+                .checked_add(1)
+                .ok_or(SourcePhiCopyTraceError::InvalidGuestExecution)?;
+        }
+        let visit = steps
+            .get(visit_start..index)
+            .ok_or(SourcePhiCopyTraceError::InvalidGuestExecution)?;
+        verify_one_source_block_visit(block, effects, visit)?;
+    }
+    Ok(())
+}
+
+fn verify_source_io_sites(
+    effects: &[GuestCodeOperationEffectSite],
+    steps: &[ProfileStepTrace],
+) -> Result<(), SourcePhiCopyTraceError> {
     // Every physical I/O opcode is guest-observable, including instructions
     // hidden in setup gaps, phi pads or otherwise unreserved code. Checking
     // only the declared effect sites would miss such extra reads/writes.
@@ -1123,71 +1236,49 @@ fn verify_source_block_effect_visits(
             return Err(SourcePhiCopyTraceError::UnexpectedSourceIo);
         }
     }
-    let mut index = 0;
-    while let Some(step) = steps.get(index) {
-        let code = step.before.registers.code_pointer;
-        let Some(block) = blocks
-            .iter()
-            .find(|block| (block.start..block.end_exclusive).contains(&code))
-        else {
-            index += 1;
-            continue;
-        };
-        let visit_start = index;
-        let mut previous = code;
-        index += 1;
-        while steps.get(index).is_some_and(|next| {
-            let next_code = next.before.registers.code_pointer;
-            (block.start..block.end_exclusive).contains(&next_code)
-                && !is_same_block_source_backedge(block, previous, next_code)
+    Ok(())
+}
+
+fn verify_one_source_block_visit(
+    block: &GuestCodeBlockPlacement,
+    effects: &[GuestCodeOperationEffectSite],
+    visit: &[ProfileStepTrace],
+) -> Result<(), SourcePhiCopyTraceError> {
+    let mut required = effects.iter().filter(|effect| {
+        (effect.function, effect.block) == (block.function, block.block)
+    });
+    for reached in visit {
+        let site = reached.before.registers.code_pointer;
+        if !effects.iter().any(|effect| {
+            (effect.function, effect.block, effect.code_address)
+                == (block.function, block.block, site)
         }) {
-            previous = steps
-                .get(index)
-                .ok_or(SourcePhiCopyTraceError::InvalidGuestExecution)?
-                .before
-                .registers
-                .code_pointer;
-            index += 1;
+            continue;
         }
-        let visit = steps
-            .get(visit_start..index)
-            .ok_or(SourcePhiCopyTraceError::InvalidGuestExecution)?;
-        let mut required = effects.iter().filter(|effect| {
-            (effect.function, effect.block) == (block.function, block.block)
-        });
-        for reached in visit {
-            let site = reached.before.registers.code_pointer;
-            if !effects.iter().any(|effect| {
-                (effect.function, effect.block, effect.code_address)
-                    == (block.function, block.block, site)
-            }) {
-                continue;
-            }
-            let effect = required
-                .next()
-                .ok_or(SourcePhiCopyTraceError::RepeatedBlockEffect)?;
-            if site != effect.code_address {
-                return Err(SourcePhiCopyTraceError::MissingBlockEffect);
-            }
-            let correct_effect = match effect.effect {
-                GuestCodeOperationEffect::Input { .. } => {
-                    reached.decoded == Some(b'/')
-                },
-                GuestCodeOperationEffect::Output { .. } => {
-                    reached.decoded == Some(b'<')
-                },
-                GuestCodeOperationEffect::Store { destination, literal } => {
-                    source_store_effect_matches(reached, destination, literal)
-                },
-                GuestCodeOperationEffect::Compute => true,
-            };
-            if !correct_effect {
-                return Err(SourcePhiCopyTraceError::InvalidBlockEffect);
-            }
-        }
-        if required.next().is_some() {
+        let effect = required
+            .next()
+            .ok_or(SourcePhiCopyTraceError::RepeatedBlockEffect)?;
+        if site != effect.code_address {
             return Err(SourcePhiCopyTraceError::MissingBlockEffect);
         }
+        let correct_effect = match effect.effect {
+            GuestCodeOperationEffect::Input { .. } => {
+                reached.decoded == Some(b'/')
+            },
+            GuestCodeOperationEffect::Output { .. } => {
+                reached.decoded == Some(b'<')
+            },
+            GuestCodeOperationEffect::Store { destination, literal } => {
+                source_store_effect_matches(reached, destination, literal)
+            },
+            GuestCodeOperationEffect::Compute => true,
+        };
+        if !correct_effect {
+            return Err(SourcePhiCopyTraceError::InvalidBlockEffect);
+        }
+    }
+    if required.next().is_some() {
+        return Err(SourcePhiCopyTraceError::MissingBlockEffect);
     }
     Ok(())
 }
@@ -1450,7 +1541,10 @@ fn verify_source_branch_choices_with_control(
             &materialized,
             &provenance,
         )?;
-        provenance.observe_source_step(previous, index, &stores, &copies)?;
+        provenance.observe_source_step(previous, index, ProvenanceSites {
+            copies: &copies,
+            stores: &stores,
+        })?;
         let Some(next) = index.checked_add(1).and_then(|at| steps.get(at))
         else {
             continue;
@@ -1552,23 +1646,7 @@ fn verify_traced_phi_copies_with_transfer_policy(
     let mut progress = PhiTraceProgress::new(edges);
     let mut provenance = SourceAccumulatorProvenance::default();
     for (trace_index, step) in steps.iter().enumerate() {
-        if step.result.is_err() {
-            return Err(SourcePhiCopyTraceError::InvalidGuestExecution);
-        }
-        let code_address = step.before.registers.code_pointer;
-        let data_address = step.before.registers.data_pointer;
-        if in_frame(code_address, frames)
-            || step
-                .memory_reads
-                .encryption
-                .is_some_and(|read| in_frame(read.address, frames))
-            || step
-                .memory_delta
-                .encryption
-                .is_some_and(|write| in_frame(write.address, frames))
-        {
-            return Err(SourcePhiCopyTraceError::UnexpectedFrameEffect);
-        }
+        let (code_address, data_address) = checked_phi_step(step, frames)?;
         if require_transfer {
             progress.check_pending_transfers(step, edges, &copies_by_code)?;
             progress.check_pad_visit(code_address, edges)?;
@@ -1598,8 +1676,10 @@ fn verify_traced_phi_copies_with_transfer_policy(
             provenance.observe_source_step(
                 step,
                 trace_index,
-                &stores_by_site,
-                &copies_by_code,
+                ProvenanceSites {
+                    copies: &copies_by_code,
+                    stores: &stores_by_site,
+                },
             )?;
         }
     }
@@ -1623,6 +1703,30 @@ fn verify_traced_phi_copies_with_transfer_policy(
         completed_pads: progress.completed_pads,
         copies: progress.copies,
     })
+}
+
+fn checked_phi_step(
+    step: &ProfileStepTrace,
+    frames: &[GuestFramePlacement],
+) -> Result<PhiStepPointers, SourcePhiCopyTraceError> {
+    if step.result.is_err() {
+        return Err(SourcePhiCopyTraceError::InvalidGuestExecution);
+    }
+    let code_address = step.before.registers.code_pointer;
+    let data_address = step.before.registers.data_pointer;
+    if in_frame(code_address, frames)
+        || step
+            .memory_reads
+            .encryption
+            .is_some_and(|read| in_frame(read.address, frames))
+        || step
+            .memory_delta
+            .encryption
+            .is_some_and(|write| in_frame(write.address, frames))
+    {
+        return Err(SourcePhiCopyTraceError::UnexpectedFrameEffect);
+    }
+    Ok((code_address, data_address))
 }
 
 #[cfg(test)]

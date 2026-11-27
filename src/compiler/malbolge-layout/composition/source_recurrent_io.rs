@@ -34,6 +34,8 @@
 mod source_recurrent_guard;
 #[path = "source_recurrent_loop.rs"]
 mod source_recurrent_loop;
+#[path = "source_recurrent_packed_state.rs"]
+mod source_recurrent_packed_state;
 #[path = "source_recurrent_state.rs"]
 mod source_recurrent_state;
 #[path = "source_recurrent_transition.rs"]
@@ -53,6 +55,13 @@ pub use source_recurrent_guard::{
 pub use source_recurrent_loop::{
     SourceRecurrentLoopCheckpoint, SourceRecurrentLoopProbe,
     SourceRecurrentLoopProof, verify_source_recurrent_loop,
+};
+pub use source_recurrent_packed_state::{
+    SourceRecurrentPackedArithmeticCheckpoint, SourceRecurrentPackedCheckpoint,
+    SourceRecurrentPackedProbe, SourceRecurrentPackedProof,
+    SourceRecurrentPackedRouteCheckpoint, SourceRecurrentPackedRouteProbe,
+    SourceRecurrentPackedRouteProof, SourceRecurrentPackedTerminalCheckpoint,
+    verify_source_recurrent_packed_route, verify_source_recurrent_packed_state,
 };
 use source_recurrent_state::{SourceCheckpointValue, StatePlan, StateTrace};
 pub use source_recurrent_state::{
@@ -693,3 +702,6 @@ pub fn verify_source_recurrent_io(
 #[cfg(test)]
 #[path = "../../../../tests/compiler/source_recurrent_io.rs"]
 mod source_recurrent_io_tests;
+
+#[cfg(test)]
+pub(in super::super) use source_recurrent_io_tests::checksum_wire;

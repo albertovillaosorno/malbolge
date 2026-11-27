@@ -40,8 +40,8 @@
 use std::collections::BTreeSet;
 
 use malbolge::{
-    ProfileDescriptor, ProfileMachine, StepOutcome, Termination, TraceInput,
-    decode_profile_instruction,
+    ProfileDescriptor, ProfileMachine, ProfileStepTrace, StepOutcome,
+    Termination, TraceInput, decode_profile_instruction,
 };
 
 use super::LinearProfileIdentity;
@@ -69,23 +69,23 @@ pub enum BoundedRevisitIoEffect {
 /// Zero-based transition index and its committed I/O effect.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BoundedRevisitIoEvent {
-    /// Index into the exact executed code path (including the halt step).
-    pub step: u32,
     /// Guest effect observed at that transition.
     pub effect: BoundedRevisitIoEffect,
+    /// Index into the exact executed code path (including the halt step).
+    pub step: u32,
 }
 
 /// One instruction-caused guest memory write, excluding XLAT2 encryption.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BoundedRevisitDataWrite {
-    /// Zero-based transition index that committed the data write.
-    pub step: u32,
     /// Exact profile-width data memory address.
     pub address: u32,
-    /// Word present before the instruction wrote to guest memory.
-    pub before: u32,
     /// Final written word prior to post-instruction code encryption.
     pub after: u32,
+    /// Word present before the instruction wrote to guest memory.
+    pub before: u32,
+    /// Zero-based transition index that committed the data write.
+    pub step: u32,
 }
 
 /// Every committed physical `p`/`*` store, including unchanged values.
@@ -110,68 +110,44 @@ pub struct BoundedRevisitInstructionWrite {
 /// Complete, input-specific oracle: code visits, output, byte reads and EOF.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BoundedRevisitExpectation<'input> {
-    /// Exact binary guest input, including possible empty input.
-    pub input: &'input [u8],
     /// Each executed code address in guest execution order, including halt.
     pub code_positions: &'input [u32],
-    /// Independently expected bytes written by the guest.
-    pub output: &'input [u8],
+    /// Exact executed arithmetic data writes, with pre/post word witnesses.
+    pub data_writes: &'input [BoundedRevisitDataWrite],
+    /// Exact binary guest input, including possible empty input.
+    pub input: &'input [u8],
     /// Exact number of successful guest input bytes consumed before halt.
     pub input_consumed: usize,
     /// All committed input instructions, including attempts at EOF.
     pub input_events: &'input [TraceInput],
     /// Exact source-ordered guest I/O effects, anchored to executed steps.
     pub io_events: &'input [BoundedRevisitIoEvent],
-    /// Exact executed arithmetic data writes, with pre/post word witnesses.
-    pub data_writes: &'input [BoundedRevisitDataWrite],
+    /// Independently expected bytes written by the guest.
+    pub output: &'input [u8],
 }
 
 /// An admitted, input-specific complete guest path; it may revisit cells.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoundedRevisitLayout {
-    source: Vec<u8>,
-    input: Vec<u8>,
     code_positions: Vec<u32>,
     data_positions: Vec<u32>,
     data_read_positions: Vec<Option<u32>>,
+    data_writes: Vec<BoundedRevisitDataWrite>,
     encrypted_positions: Vec<Option<u32>>,
-    output: Vec<u8>,
+    input: Vec<u8>,
     input_consumed: usize,
     input_events: Vec<TraceInput>,
-    io_events: Vec<BoundedRevisitIoEvent>,
-    data_writes: Vec<BoundedRevisitDataWrite>,
     instruction_writes: Vec<BoundedRevisitInstructionWrite>,
+    io_events: Vec<BoundedRevisitIoEvent>,
     memory_words: u32,
     mutation_targets: Vec<u32>,
+    output: Vec<u8>,
     profile_fingerprint: &'static str,
     profile_id: &'static str,
+    source: Vec<u8>,
 }
 
 impl BoundedRevisitLayout {
-    /// Exact verified guest target profile ID.
-    #[must_use]
-    pub const fn profile_id(&self) -> &str {
-        self.profile_id
-    }
-
-    /// Exact versioned target-profile fingerprint of the normative path.
-    #[must_use]
-    pub const fn profile_fingerprint(&self) -> &str {
-        self.profile_fingerprint
-    }
-
-    /// Exact admitted graphical guest source, without a capsule wrapper.
-    #[must_use]
-    pub fn source(&self) -> &[u8] {
-        &self.source
-    }
-
-    /// Exact independently admitted binary input, including unread suffixes.
-    #[must_use]
-    pub fn input(&self) -> &[u8] {
-        &self.input
-    }
-
     /// Actual ordered code addresses, which may repeat.
     #[must_use]
     pub fn code_positions(&self) -> &[u32] {
@@ -192,10 +168,34 @@ impl BoundedRevisitLayout {
         &self.data_read_positions
     }
 
+    /// Actual guest data writes, distinct from automatic code encryption.
+    #[must_use]
+    pub fn data_writes(&self) -> &[BoundedRevisitDataWrite] {
+        &self.data_writes
+    }
+
     /// Actual code-encryption addresses, or none on the halting step.
     #[must_use]
     pub fn encrypted_positions(&self) -> &[Option<u32>] {
         &self.encrypted_positions
+    }
+
+    /// Exact independently admitted binary input, including unread suffixes.
+    #[must_use]
+    pub fn input(&self) -> &[u8] {
+        &self.input
+    }
+
+    /// Successful input bytes actually consumed by the guest.
+    #[must_use]
+    pub const fn input_consumed(&self) -> usize {
+        self.input_consumed
+    }
+
+    /// Exact committed guest reads, including EOF attempts without a byte.
+    #[must_use]
+    pub fn input_events(&self) -> &[TraceInput] {
+        &self.input_events
     }
 
     /// Every reached physical data-store effect, retaining the opcode,
@@ -204,6 +204,12 @@ impl BoundedRevisitLayout {
     #[must_use]
     pub fn instruction_writes(&self) -> &[BoundedRevisitInstructionWrite] {
         &self.instruction_writes
+    }
+
+    /// Exact committed I/O order, including the step of each EOF attempt.
+    #[must_use]
+    pub fn io_events(&self) -> &[BoundedRevisitIoEvent] {
+        &self.io_events
     }
 
     /// Every reached `p`/`*` destination, even when the guest writes the
@@ -219,28 +225,22 @@ impl BoundedRevisitLayout {
         &self.output
     }
 
-    /// Successful input bytes actually consumed by the guest.
+    /// Exact versioned target-profile fingerprint of the normative path.
     #[must_use]
-    pub const fn input_consumed(&self) -> usize {
-        self.input_consumed
+    pub const fn profile_fingerprint(&self) -> &str {
+        self.profile_fingerprint
     }
 
-    /// Exact committed guest reads, including EOF attempts without a byte.
+    /// Exact verified guest target profile ID.
     #[must_use]
-    pub fn input_events(&self) -> &[TraceInput] {
-        &self.input_events
+    pub const fn profile_id(&self) -> &str {
+        self.profile_id
     }
 
-    /// Exact committed I/O order, including the step of each EOF attempt.
+    /// Exact admitted graphical guest source, without a capsule wrapper.
     #[must_use]
-    pub fn io_events(&self) -> &[BoundedRevisitIoEvent] {
-        &self.io_events
-    }
-
-    /// Actual guest data writes, distinct from automatic code encryption.
-    #[must_use]
-    pub fn data_writes(&self) -> &[BoundedRevisitDataWrite] {
-        &self.data_writes
+    pub fn source(&self) -> &[u8] {
+        &self.source
     }
 }
 
@@ -264,48 +264,48 @@ pub enum BoundedGuestRegionsError {
     /// Ranges are empty, unordered, overlapping, in code, outside the target,
     /// or exceed the finite interval/word ceilings.
     InvalidRegions,
-    /// A reached mutating instruction targets an unreserved data word.
-    UnreservedWrite,
-    /// A reached helper data read or write touches a reserved state frame.
-    StateDataAccessCollision,
     /// No full isolated state frame fits the verified target address space.
     NoStateFrameSpace,
+    /// A reached helper data read or write touches a reserved state frame.
+    StateDataAccessCollision,
+    /// A reached mutating instruction targets an unreserved data word.
+    UnreservedWrite,
 }
 
 /// Stable reason a bounded, input-specific nonlinear witness was not admitted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BoundedRevisitError {
-    /// Exact canonical target-profile identity is inconsistent.
-    ProfileMismatch,
-    /// The raw graphical source is invalid or outside its finite bound.
-    InvalidSource,
-    /// The caller supplied no complete, resource-bounded path oracle.
-    InvalidExpectation,
+    /// Runtime guest data mutation differs from the independent oracle.
+    DataWritesMismatch,
     /// The normative machine refuses to load this source under the profile.
     GuestLoad,
     /// A guest transition cannot commit successfully.
     GuestStep,
-    /// The actual guest path differs from the supplied ordered path oracle.
-    PathMismatch,
-    /// Guest halts before the expected last step or fails to halt there.
-    TerminationMismatch,
-    /// The observed path has no repeated code address.
-    NotRevisiting,
-    /// Guest output differs from the independent output oracle.
-    OutputMismatch,
     /// Guest input consumption differs from the independent oracle.
     InputConsumptionMismatch,
     /// Actual byte/EOF input attempts differ from the supplied event sequence.
     InputEventsMismatch,
-    /// Guest I/O events occur in a different order or at different steps.
-    IoEventsMismatch,
-    /// Runtime guest data mutation differs from the independent oracle.
-    DataWritesMismatch,
     /// Complete physical instruction-write effects disagree with a separate
     /// source/guest operation oracle, including unchanged-value stores.
     InstructionWritesMismatch,
     /// A multi-input check needs 2..8 distinct input streams.
     InvalidBatch,
+    /// The caller supplied no complete, resource-bounded path oracle.
+    InvalidExpectation,
+    /// The raw graphical source is invalid or outside its finite bound.
+    InvalidSource,
+    /// Guest I/O events occur in a different order or at different steps.
+    IoEventsMismatch,
+    /// The observed path has no repeated code address.
+    NotRevisiting,
+    /// Guest output differs from the independent output oracle.
+    OutputMismatch,
+    /// The actual guest path differs from the supplied ordered path oracle.
+    PathMismatch,
+    /// Exact canonical target-profile identity is inconsistent.
+    ProfileMismatch,
+    /// Guest halts before the expected last step or fails to halt there.
+    TerminationMismatch,
 }
 
 /// Compare every reached `p`/`*` against a complete, independent write oracle.
@@ -429,8 +429,9 @@ pub fn verify_bounded_guest_data_regions(
     Ok(())
 }
 
-/// Check that a proposed mutable state frame is entirely untouched by this
-/// independently admitted, complete helper path. Unlike the helper's own
+/// Check that a proposed mutable state frame is untouched by an admitted path.
+///
+/// Unlike the helper's own
 /// scratch reservations, state words must not be read *or* written by helper
 /// instructions: reading an initially harmless loader word would become a
 /// mutable-state dependency once the C program updates that address.
@@ -602,8 +603,9 @@ pub fn place_bounded_guest_state_frame(
     Ok(frame)
 }
 
-/// Admits only one *complete*, exact-profile, bounded path with a genuine
-/// repeated code address. All guest effects and self-encryption run in the
+/// Admit one complete bounded path with a genuine repeated code address.
+///
+/// All guest effects and self-encryption run in the
 /// normative VM, never a host-simulated substitute. The complete path,
 /// output and consumed-input witnesses must agree exactly. A positive result
 /// is input-specific and makes no claim about arbitrary stdin, C local state,
@@ -620,7 +622,7 @@ pub fn admit_bounded_revisit_layout(
     identity: LinearProfileIdentity<'_>,
     expected: BoundedRevisitExpectation<'_>,
 ) -> Result<BoundedRevisitLayout, BoundedRevisitError> {
-    admit_bounded_guest_path_impl(profile, source, identity, expected, true)
+    admit_bounded_guest_path_impl(profile, source, identity, (expected, true))
 }
 
 /// Verify one complete finite guest path, including straight-line EOF arms.
@@ -641,16 +643,41 @@ pub fn admit_bounded_guest_path(
     identity: LinearProfileIdentity<'_>,
     expected: BoundedRevisitExpectation<'_>,
 ) -> Result<BoundedRevisitLayout, BoundedRevisitError> {
-    admit_bounded_guest_path_impl(profile, source, identity, expected, false)
+    admit_bounded_guest_path_impl(profile, source, identity, (expected, false))
 }
 
 fn admit_bounded_guest_path_impl(
     profile: &'static ProfileDescriptor,
     source: &[u8],
     identity: LinearProfileIdentity<'_>,
-    expected: BoundedRevisitExpectation<'_>,
-    require_revisit: bool,
+    request: (BoundedRevisitExpectation<'_>, bool),
 ) -> Result<BoundedRevisitLayout, BoundedRevisitError> {
+    let (expected, require_revisit) = request;
+    validate_revisit_source(profile, source, identity)?;
+    validate_revisit_expectation(expected)?;
+    let mut machine =
+        ProfileMachine::from_source(profile, source, expected.input.to_vec())
+            .map_err(|_error| BoundedRevisitError::GuestLoad)?;
+    let mut layout = empty_revisit_layout(profile, source, expected);
+    let revisited = replay_revisit_path(
+        &mut machine,
+        expected.code_positions,
+        &mut layout,
+    )?;
+    if require_revisit && !revisited {
+        return Err(BoundedRevisitError::NotRevisiting);
+    }
+    layout.output = machine.output().to_vec();
+    layout.input_consumed = machine.input_consumed();
+    verify_revisit_effects(&layout, expected)?;
+    Ok(layout)
+}
+
+fn validate_revisit_source(
+    profile: &'static ProfileDescriptor,
+    source: &[u8],
+    identity: LinearProfileIdentity<'_>,
+) -> Result<(), BoundedRevisitError> {
     if identity.id != profile.id()
         || identity.fingerprint != profile.fingerprint()
     {
@@ -669,6 +696,19 @@ fn admit_bounded_guest_path_impl(
     {
         return Err(BoundedRevisitError::InvalidSource);
     }
+    Ok(())
+}
+
+fn strict_step_order(steps: impl Iterator<Item = u32> + Clone) -> bool {
+    steps
+        .clone()
+        .zip(steps.skip(1))
+        .all(|(prior, next)| prior < next)
+}
+
+fn validate_revisit_expectation(
+    expected: BoundedRevisitExpectation<'_>,
+) -> Result<(), BoundedRevisitError> {
     if expected.input.len() > MAX_REVISIT_STEPS
         || expected.code_positions.is_empty()
         || expected.code_positions.len() > MAX_REVISIT_STEPS
@@ -677,18 +717,14 @@ fn admit_bounded_guest_path_impl(
         || expected.input_events.len() > MAX_REVISIT_STEPS
         || expected.io_events.len() > expected.code_positions.len()
         || expected.data_writes.len() > expected.code_positions.len()
-        || expected
-            .io_events
-            .windows(2)
-            .any(|pair| pair[0].step >= pair[1].step)
+        || !strict_step_order(expected.io_events.iter().map(|event| event.step))
         || expected.io_events.last().is_some_and(|event| {
             usize::try_from(event.step).unwrap_or(usize::MAX)
                 >= expected.code_positions.len()
         })
-        || expected
-            .data_writes
-            .windows(2)
-            .any(|pair| pair[0].step >= pair[1].step)
+        || !strict_step_order(
+            expected.data_writes.iter().map(|event| event.step),
+        )
         || expected.data_writes.last().is_some_and(|event| {
             usize::try_from(event.step).unwrap_or(usize::MAX)
                 >= expected.code_positions.len()
@@ -696,23 +732,43 @@ fn admit_bounded_guest_path_impl(
     {
         return Err(BoundedRevisitError::InvalidExpectation);
     }
-    let mut machine =
-        ProfileMachine::from_source(profile, source, expected.input.to_vec())
-            .map_err(|_error| BoundedRevisitError::GuestLoad)?;
+    Ok(())
+}
+
+fn empty_revisit_layout(
+    profile: &'static ProfileDescriptor,
+    source: &[u8],
+    expected: BoundedRevisitExpectation<'_>,
+) -> BoundedRevisitLayout {
+    BoundedRevisitLayout {
+        code_positions: Vec::with_capacity(expected.code_positions.len()),
+        data_positions: Vec::with_capacity(expected.code_positions.len()),
+        data_read_positions: Vec::with_capacity(expected.code_positions.len()),
+        data_writes: Vec::with_capacity(expected.data_writes.len()),
+        encrypted_positions: Vec::with_capacity(expected.code_positions.len()),
+        input: expected.input.to_vec(),
+        input_consumed: 0,
+        input_events: Vec::with_capacity(expected.input_events.len()),
+        instruction_writes: Vec::new(),
+        io_events: Vec::with_capacity(expected.io_events.len()),
+        memory_words: profile.memory_words(),
+        mutation_targets: Vec::new(),
+        output: Vec::new(),
+        profile_fingerprint: profile.fingerprint(),
+        profile_id: profile.id(),
+        source: source.to_vec(),
+    }
+}
+
+fn replay_revisit_path(
+    machine: &mut ProfileMachine,
+    path: &[u32],
+    layout: &mut BoundedRevisitLayout,
+) -> Result<bool, BoundedRevisitError> {
     let mut visited = BTreeSet::new();
     let mut revisited = false;
-    let mut code_positions = Vec::with_capacity(expected.code_positions.len());
-    let mut data_positions = Vec::with_capacity(expected.code_positions.len());
-    let mut data_read_positions =
-        Vec::with_capacity(expected.code_positions.len());
-    let mut encrypted_positions =
-        Vec::with_capacity(expected.code_positions.len());
-    let mut input_events = Vec::with_capacity(expected.input_events.len());
-    let mut io_events = Vec::with_capacity(expected.io_events.len());
-    let mut data_writes = Vec::with_capacity(expected.data_writes.len());
-    let mut instruction_writes = Vec::new();
-    let mut mutation_targets = Vec::new();
-    for (index, &code) in expected.code_positions.iter().enumerate() {
+    let mut codes = path.iter().enumerate().peekable();
+    while let Some((index, &code)) = codes.next() {
         let before = machine.registers();
         if before.code_pointer != code {
             return Err(BoundedRevisitError::PathMismatch);
@@ -731,106 +787,117 @@ fn admit_bounded_guest_path_impl(
         {
             return Err(BoundedRevisitError::GuestStep);
         }
-        if let Some(input_event) = observed.input {
-            input_events.push(input_event);
-            io_events.push(BoundedRevisitIoEvent {
-                step: u32::try_from(index).unwrap_or(u32::MAX),
-                effect: BoundedRevisitIoEffect::Input(input_event),
-            });
-        }
-        if let Some(output_byte) = observed.output {
-            io_events.push(BoundedRevisitIoEvent {
-                step: u32::try_from(index).unwrap_or(u32::MAX),
-                effect: BoundedRevisitIoEffect::Output(output_byte),
-            });
-        }
-        // Changed-memory deltas omit idempotent data stores and stores
-        // followed by encryption of the *same* target. Capture the complete
-        // committed instruction effect from the normative data read and
-        // resulting accumulator, prior to XLAT2 encryption.
-        if let Some(opcode @ (b'p' | b'*')) = observed.decoded {
-            let read = observed
-                .memory_reads
-                .data
-                .ok_or(BoundedRevisitError::GuestStep)?;
-            if read.address != before.data_pointer {
-                return Err(BoundedRevisitError::GuestStep);
-            }
-            instruction_writes.push(BoundedRevisitInstructionWrite {
-                step: u32::try_from(index).unwrap_or(u32::MAX),
-                opcode,
-                address: read.address,
-                before: read.value,
-                after: observed.after.registers.accumulator,
-            });
-            mutation_targets.push(read.address);
-        }
-        if let Some(data) = observed.memory_delta.data {
-            data_writes.push(BoundedRevisitDataWrite {
-                step: u32::try_from(index).unwrap_or(u32::MAX),
-                address: data.address,
-                before: data.before,
-                after: data.after,
-            });
-        }
-        code_positions.push(code);
-        data_positions.push(before.data_pointer);
-        data_read_positions
-            .push(observed.memory_reads.data.map(|read| read.address));
-        encrypted_positions.push(
-            observed
-                .memory_delta
-                .encryption
-                .map(|change| change.address),
-        );
-        let is_last = index + 1 == expected.code_positions.len();
+        record_revisit_step(
+            layout,
+            &observed,
+            u32::try_from(index)
+                .map_err(|_error| BoundedRevisitError::InvalidExpectation)?,
+        )?;
+        let is_last = codes.peek().is_none();
         match outcome {
             StepOutcome::Continued if !is_last => {},
             StepOutcome::Terminated(Termination::HaltInstruction)
                 if is_last => {},
-            _ => return Err(BoundedRevisitError::TerminationMismatch),
+            StepOutcome::Continued | StepOutcome::Terminated(_) => {
+                return Err(BoundedRevisitError::TerminationMismatch);
+            },
         }
     }
-    if require_revisit && !revisited {
-        return Err(BoundedRevisitError::NotRevisiting);
-    }
-    if machine.output() != expected.output {
-        return Err(BoundedRevisitError::OutputMismatch);
-    }
-    if machine.input_consumed() != expected.input_consumed {
-        return Err(BoundedRevisitError::InputConsumptionMismatch);
-    }
-    if input_events != expected.input_events {
-        return Err(BoundedRevisitError::InputEventsMismatch);
-    }
-    if io_events != expected.io_events {
-        return Err(BoundedRevisitError::IoEventsMismatch);
-    }
-    if data_writes != expected.data_writes {
-        return Err(BoundedRevisitError::DataWritesMismatch);
-    }
-    Ok(BoundedRevisitLayout {
-        source: source.to_vec(),
-        input: expected.input.to_vec(),
-        code_positions,
-        data_positions,
-        data_read_positions,
-        encrypted_positions,
-        output: machine.output().to_vec(),
-        input_consumed: machine.input_consumed(),
-        input_events,
-        io_events,
-        data_writes,
-        instruction_writes,
-        memory_words: profile.memory_words(),
-        mutation_targets,
-        profile_fingerprint: profile.fingerprint(),
-        profile_id: profile.id(),
-    })
+    Ok(revisited)
 }
 
-/// Recheck a *single* graphical guest source against several independent,
-/// distinct binary input/path/effect oracles. Each input reinitializes and
+fn record_revisit_step(
+    layout: &mut BoundedRevisitLayout,
+    observed: &ProfileStepTrace,
+    step: u32,
+) -> Result<(), BoundedRevisitError> {
+    if let Some(input_event) = observed.input {
+        layout.input_events.push(input_event);
+        layout.io_events.push(BoundedRevisitIoEvent {
+            effect: BoundedRevisitIoEffect::Input(input_event),
+            step,
+        });
+    }
+    if let Some(output_byte) = observed.output {
+        layout.io_events.push(BoundedRevisitIoEvent {
+            effect: BoundedRevisitIoEffect::Output(output_byte),
+            step,
+        });
+    }
+    // Changed-memory deltas omit idempotent data stores and stores
+    // followed by encryption of the *same* target. Capture the complete
+    // committed instruction effect from the normative data read and
+    // resulting accumulator, prior to XLAT2 encryption.
+    if let Some(opcode @ (b'p' | b'*')) = observed.decoded {
+        let read = observed
+            .memory_reads
+            .data
+            .ok_or(BoundedRevisitError::GuestStep)?;
+        if read.address != observed.before.registers.data_pointer {
+            return Err(BoundedRevisitError::GuestStep);
+        }
+        layout
+            .instruction_writes
+            .push(BoundedRevisitInstructionWrite {
+                address: read.address,
+                after: observed.after.registers.accumulator,
+                before: read.value,
+                opcode,
+                step,
+            });
+        layout.mutation_targets.push(read.address);
+    }
+    if let Some(data) = observed.memory_delta.data {
+        layout.data_writes.push(BoundedRevisitDataWrite {
+            address: data.address,
+            after: data.after,
+            before: data.before,
+            step,
+        });
+    }
+    layout
+        .code_positions
+        .push(observed.before.registers.code_pointer);
+    layout
+        .data_positions
+        .push(observed.before.registers.data_pointer);
+    layout
+        .data_read_positions
+        .push(observed.memory_reads.data.map(|read| read.address));
+    layout.encrypted_positions.push(
+        observed
+            .memory_delta
+            .encryption
+            .map(|change| change.address),
+    );
+    Ok(())
+}
+
+fn verify_revisit_effects(
+    layout: &BoundedRevisitLayout,
+    expected: BoundedRevisitExpectation<'_>,
+) -> Result<(), BoundedRevisitError> {
+    if layout.output != expected.output {
+        return Err(BoundedRevisitError::OutputMismatch);
+    }
+    if layout.input_consumed != expected.input_consumed {
+        return Err(BoundedRevisitError::InputConsumptionMismatch);
+    }
+    if layout.input_events != expected.input_events {
+        return Err(BoundedRevisitError::InputEventsMismatch);
+    }
+    if layout.io_events != expected.io_events {
+        return Err(BoundedRevisitError::IoEventsMismatch);
+    }
+    if layout.data_writes != expected.data_writes {
+        return Err(BoundedRevisitError::DataWritesMismatch);
+    }
+    Ok(())
+}
+
+/// Recheck one graphical source against distinct binary input/path oracles.
+///
+/// Each input reinitializes and
 /// executes the real profile VM. No case inherits output or control evidence
 /// from another; this finite matrix makes no claim about all possible inputs.
 ///
@@ -896,8 +963,7 @@ fn admit_bounded_batch_impl(
             profile,
             source,
             identity,
-            *case,
-            require_revisit,
+            (*case, require_revisit),
         )?);
     }
     Ok(admitted)

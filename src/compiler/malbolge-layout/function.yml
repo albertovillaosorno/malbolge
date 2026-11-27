@@ -53,6 +53,76 @@ parts:
     kind: composition
     language: rust
     responsibility: Wire one bounded machine-subset CLI executable.
+  - id: part-0004
+    path: composition/source_recurrent_access_trace.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Authenticate source-loaded memory and register access replay.
+  - id: part-0005
+    path: composition/source_recurrent_packed_access_restoration.rs
+    kind: composition
+    language: rust
+    responsibility: Authenticate source access-envelope restoration tapes.
+  - id: part-0006
+    path: composition/source_recurrent_packed_arithmetic.rs
+    kind: composition
+    language: rust
+    responsibility: Authenticate packed half-adder frame effects.
+  - id: part-0007
+    path: composition/source_recurrent_packed_arithmetic_tape.rs
+    kind: composition
+    language: rust
+    responsibility: Place packed arithmetic tapes with exact seed provenance.
+  - id: part-0008
+    path: composition/source_recurrent_packed_capture_suffix.rs
+    kind: composition
+    language: rust
+    responsibility: Authenticate capture return and selector entry.
+  - id: part-0009
+    path: composition/source_recurrent_packed_cleanup_suffix.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Authenticate cleanup restoration and recurrent input backedge.
+  - id: part-0010
+    path: composition/source_recurrent_packed_directory.rs
+    kind: composition
+    language: rust
+    responsibility: Authenticate input-directory and terminal-table words.
+  - id: part-0011
+    path: composition/source_recurrent_packed_expanded_capture.rs
+    kind: composition
+    language: rust
+    responsibility: Authenticate expanded fold envelopes and physical returns.
+  - id: part-0012
+    path: composition/source_recurrent_packed_input_prefix.rs
+    kind: composition
+    language: rust
+    responsibility: Authenticate joined input returns and restored envelopes.
+  - id: part-0013
+    path: composition/source_recurrent_packed_route.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Authenticate recurrent raw-byte and parity dispatch receipts.
+  - id: part-0014
+    path: composition/source_recurrent_packed_state.rs
+    kind: composition
+    language: rust
+    responsibility: Bind packed source-phi state to physical stores.
+  - id: part-0015
+    path: composition/source_recurrent_packed_terminal.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Authenticate factored EOF conversion and full-word output.
+  - id: part-0016
+    path: composition/source_recurrent_projected_nibble.rs
+    kind: composition
+    language: rust
+    responsibility: >-
+      Authenticate projected high-nibble selection after byte dispatch.
 projects: []
 tests: []
 graph:

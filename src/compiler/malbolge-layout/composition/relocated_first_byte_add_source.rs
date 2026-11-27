@@ -164,11 +164,11 @@ impl Adder<'_, '_> {
     // only SUM: the bounded caller proves its outgoing carry is zero.
     fn add_bounded(
         &mut self,
-        mut left: u32,
-        mut right: u32,
+        operands: (u32, u32),
         rounds: u32,
         first_boolean: bool,
     ) -> Result<u32, BuildError> {
+        let (mut left, mut right) = operands;
         for round in 0..rounds {
             let boolean = first_boolean || round > 0;
             self.evaluate(

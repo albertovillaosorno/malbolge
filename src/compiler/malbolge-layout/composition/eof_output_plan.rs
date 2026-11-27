@@ -42,10 +42,6 @@ pub const CURRENT_C23_SIGNED_OUTPUT_WORDS: [u32; 2] = [87_844, 2_551];
 /// Exact reason an algebraic output conversion proposal could not be proved.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum C23SignedOutputWordPlanError {
-    /// The proposed target does not have the exact current N15 semantics.
-    UnsupportedProfile,
-    /// A data word is outside the target's ternary memory-value range.
-    InvalidOperand,
     /// One of the 256 successful `getchar` results was changed by the plan.
     ByteMismatch {
         /// Successful C input byte being transformed.
@@ -58,6 +54,10 @@ pub enum C23SignedOutputWordPlanError {
         /// Incorrect C23 EOF output after the two crazy operations.
         actual: u8,
     },
+    /// A data word is outside the target's ternary memory-value range.
+    InvalidOperand,
+    /// The proposed target does not have the exact current N15 semantics.
+    UnsupportedProfile,
 }
 
 /// Pure operand values that pass all 257 C23 output conversion cases.
@@ -104,7 +104,8 @@ pub fn admit_c23_signed_output_word_plan(
     let mapped = |input| {
         let first = profile_crazy(operands[0], input, profile.word_trits());
         let second = profile_crazy(operands[1], first, profile.word_trits());
-        (second % 256) as u8
+        let [byte, ..] = second.to_le_bytes();
+        byte
     };
     for byte in u8::MIN..=u8::MAX {
         let actual = mapped(u32::from(byte));

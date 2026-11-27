@@ -106,10 +106,10 @@ type SignedGuardPhi<'cfg> = (&'cfg TernaryCfgPhi, u32);
 
 #[derive(Clone, Copy)]
 pub(super) struct SourceGuardValue {
-    condition: u32,
-    read_result: u32,
-    signed_bits: u32,
-    target: u32,
+    pub(super) condition: u32,
+    pub(super) read_result: u32,
+    pub(super) signed_bits: u32,
+    pub(super) target: u32,
 }
 
 pub(super) struct GuardPlan {

@@ -49,6 +49,17 @@ pub enum LoaderSeedSelectionError {
     NoLoadableSeed,
 }
 
+/// Physical source and first operand constraints for a loader-seed search.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RotatedLoaderSeedGeometry {
+    /// Address of the first expanded operand.
+    pub first_data_address: u32,
+    /// Hypothetical rotations of the first operand before its use.
+    pub first_rotations: u8,
+    /// Exact graphical source length.
+    pub source_length: usize,
+}
+
 /// Find a two-byte graphical source suffix matching one rotated data word
 /// and its untouched adjacent successor at known expanded addresses.
 ///
@@ -63,11 +74,14 @@ pub enum LoaderSeedSelectionError {
 /// or failure of the complete 94-by-94 printable-tail search.
 pub fn select_rotated_loader_seed(
     profile: &ProfileDescriptor,
-    source_length: usize,
-    first_data_address: u32,
-    first_rotations: u8,
+    geometry: RotatedLoaderSeedGeometry,
     required: [u32; 2],
 ) -> Result<[u8; 2], LoaderSeedSelectionError> {
+    let RotatedLoaderSeedGeometry {
+        first_data_address,
+        first_rotations,
+        source_length,
+    } = geometry;
     let memory_words = usize::try_from(profile.memory_words())
         .map_err(|_error| LoaderSeedSelectionError::InvalidGeometry)?;
     let first_address = usize::try_from(first_data_address)
@@ -84,15 +98,36 @@ pub fn select_rotated_loader_seed(
         return Err(LoaderSeedSelectionError::InvalidOperand);
     }
 
-    let first_position = source_length - 2;
-    let last_position = source_length - 1;
+    let first_position = source_length
+        .checked_sub(2)
+        .ok_or(LoaderSeedSelectionError::InvalidGeometry)?;
+    let last_position = source_length
+        .checked_sub(1)
+        .ok_or(LoaderSeedSelectionError::InvalidGeometry)?;
     // The two-cell virtual source has the same loader recurrence and its
     // first expanded address is virtual address two. The real source prefix
     // is irrelevant to the recurrence but still fixes decode positions.
-    let offset = first_address - source_length;
-    let virtual_address = offset
-        .checked_add(2)
+    let virtual_address = first_address
+        .checked_sub(source_length)
+        .and_then(|offset| offset.checked_add(2))
         .ok_or(LoaderSeedSelectionError::InvalidGeometry)?;
+    let adjacent_address = virtual_address
+        .checked_add(1)
+        .ok_or(LoaderSeedSelectionError::InvalidGeometry)?;
+    search_seed(
+        profile,
+        (first_position, last_position),
+        (virtual_address, adjacent_address),
+        (first_rotations, required),
+    )
+}
+
+fn search_seed(
+    profile: &ProfileDescriptor,
+    (first_position, last_position): (usize, usize),
+    (virtual_address, adjacent_address): (usize, usize),
+    (first_rotations, [required_first, required_adjacent]): (u8, [u32; 2]),
+) -> Result<[u8; 2], LoaderSeedSelectionError> {
     for first in GRAPHICAL_START..=GRAPHICAL_END {
         if unique_graphical_cell(
             profile,
@@ -118,18 +153,18 @@ pub fn select_rotated_loader_seed(
                         LoaderSeedSelectionError::InvalidGeometry
                     })?;
             let adjacent =
-                unwritten_loader_word(&seed, virtual_address + 1, profile)
+                unwritten_loader_word(&seed, adjacent_address, profile)
                     .map_err(|_error| {
                         LoaderSeedSelectionError::InvalidGeometry
                     })?;
-            if adjacent != required[1] {
+            if adjacent != required_adjacent {
                 continue;
             }
             let mut rotated = first_word;
             for _ in 0..first_rotations {
                 rotated = profile_rotate(rotated, profile.word_modulus());
             }
-            if rotated == required[0] {
+            if rotated == required_first {
                 return Ok(seed);
             }
         }

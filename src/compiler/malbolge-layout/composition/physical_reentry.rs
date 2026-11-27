@@ -89,10 +89,10 @@ pub struct PhysicalDataOperation {
 pub struct PhysicalCodeMutation {
     /// Code pointer fetched at the start of the committed instruction.
     pub execution_site: u32,
-    /// Exact changed cell, original value and final encrypted value.
-    pub write: ProfileMemoryWrite,
     /// Global zero-based guest instruction index.
     pub step: usize,
+    /// Exact changed cell, original value and final encrypted value.
+    pub write: ProfileMemoryWrite,
 }
 
 /// One actual guest I/O effect, retaining its exact source-code site.
@@ -132,19 +132,19 @@ pub struct PhysicalReentryWindow {
     pub data_write_addresses: Vec<u32>,
     /// First reached entry state.
     pub from: PhysicalEntryState,
+    /// All real input attempts, including EOF without consumption.
+    pub input_events: Vec<TraceInput>,
+    /// Actual source-site and step chronology of every reached I/O effect.
+    pub io_operations: Vec<PhysicalIoOperation>,
     /// Entry words read before any reached write, including code fetch,
     /// instruction data and XLAT2 operand reads.
     pub memory_live_ins: Vec<MemoryLiveIn>,
-    /// Register values actually read before their first committed overwrite.
-    pub register_live_ins: ProfileRegisterSet,
-    /// Actual source-site and step chronology of every reached I/O effect.
-    pub io_operations: Vec<PhysicalIoOperation>,
-    /// All real input attempts, including EOF without consumption.
-    pub input_events: Vec<TraceInput>,
     /// Final-minus-initial changes in the *whole* profile memory image.
     pub net_changed_words: Vec<PhysicalWordChange>,
     /// Exact newly committed output bytes in the interval.
     pub output_bytes: Vec<u8>,
+    /// Register values actually read before their first committed overwrite.
+    pub register_live_ins: ProfileRegisterSet,
     /// Second reached entry state.
     pub to: PhysicalEntryState,
 }
@@ -177,6 +177,13 @@ pub enum PhysicalReplayBlocker {
         /// Data pointer at the following entry.
         actual: u32,
     },
+    /// The same input bytes would be read from a different cursor position.
+    InputCursor {
+        /// Bytes consumed at the original entry.
+        required: usize,
+        /// Bytes consumed at the following entry.
+        actual: usize,
+    },
     /// A word read before any write has a different next-entry version.
     Memory {
         /// Physical address of the live-in memory word.
@@ -186,16 +193,32 @@ pub enum PhysicalReplayBlocker {
         /// Observed memory word at the following entry.
         actual: u32,
     },
-    /// The same input bytes would be read from a different cursor position.
-    InputCursor {
-        /// Bytes consumed at the original entry.
-        required: usize,
-        /// Bytes consumed at the following entry.
-        actual: usize,
-    },
 }
 
 impl PhysicalReentryWindow {
+    /// Registers and all profile memory are exactly restored at this entry.
+    ///
+    /// Input/output effects may still have advanced, so this is a necessary
+    /// *core* condition only, not an arbitrary-stream cycle certificate.
+    #[must_use]
+    pub fn core_state_restored(&self) -> bool {
+        self.from.registers == self.to.registers
+            && self.net_changed_words.is_empty()
+    }
+
+    /// The complete deterministic VM state is restored for this fixed stdin.
+    ///
+    /// The source, target profile and immutable input stay fixed across
+    /// execution. No transition terminates inside an admitted interval.
+    /// Identical registers, memory, input cursor and output state therefore
+    /// imply deterministic repetition, not progress on arbitrary live input.
+    #[must_use]
+    pub fn exact_closed_cycle(&self) -> bool {
+        self.core_state_restored()
+            && self.from.input_consumed == self.to.input_consumed
+            && self.from.output_len == self.to.output_len
+    }
+
     /// Exact live-in values blocking replay of this observed fixed-input path.
     ///
     /// Order is A, C, D, sorted memory addresses, then the stdin cursor.
@@ -249,14 +272,21 @@ impl PhysicalReentryWindow {
         blockers
     }
 
-    /// Registers and all profile memory are exactly restored at this entry.
+    /// State preconditions to replay this observed interval on fixed input.
     ///
-    /// Input/output effects may still have advanced, so this is a necessary
-    /// *core* condition only, not an arbitrary-stream cycle certificate.
+    /// The input cursor must not advance. Output and dead-memory writes may
+    /// advance without changing the following interval's read dependencies.
+    /// Independently replay any candidate before accepting it for linking.
     #[must_use]
-    pub fn core_state_restored(&self) -> bool {
-        self.from.registers == self.to.registers
-            && self.net_changed_words.is_empty()
+    pub fn fixed_input_replay_preconditions(&self) -> bool {
+        self.live_entry_restored()
+            && self.from.input_consumed == self.to.input_consumed
+    }
+
+    /// The fixed-input window's observed live entry dependencies are restored.
+    #[must_use]
+    pub fn live_entry_restored(&self) -> bool {
+        self.live_memory_restored() && self.live_registers_restored()
     }
 
     /// All memory words needed before the first reached write are restored.
@@ -277,7 +307,7 @@ impl PhysicalReentryWindow {
     /// Dead registers may differ if the verified region effect projection
     /// proves they are overwritten before any semantic use.
     #[must_use]
-    pub fn live_registers_restored(&self) -> bool {
+    pub const fn live_registers_restored(&self) -> bool {
         let required = self.register_live_ins;
         let from = self.from.registers;
         let to = self.to.registers;
@@ -285,51 +315,21 @@ impl PhysicalReentryWindow {
             && (!required.code_pointer || from.code_pointer == to.code_pointer)
             && (!required.data_pointer || from.data_pointer == to.data_pointer)
     }
-
-    /// The fixed-input window's observed live entry dependencies are restored.
-    #[must_use]
-    pub fn live_entry_restored(&self) -> bool {
-        self.live_memory_restored() && self.live_registers_restored()
-    }
-
-    /// State preconditions to replay this observed interval on fixed input.
-    ///
-    /// The input cursor must not advance. Output and dead-memory writes may
-    /// advance without changing the following interval's read dependencies.
-    /// Independently replay any candidate before accepting it for linking.
-    #[must_use]
-    pub fn fixed_input_replay_preconditions(&self) -> bool {
-        self.live_entry_restored()
-            && self.from.input_consumed == self.to.input_consumed
-    }
-
-    /// The complete deterministic VM state is restored for this fixed stdin.
-    ///
-    /// The source, target profile and immutable input stay fixed across
-    /// execution. No transition terminates inside an admitted interval.
-    /// Identical registers, memory, input cursor and output state therefore
-    /// imply deterministic repetition, not progress on arbitrary live input.
-    #[must_use]
-    pub fn exact_closed_cycle(&self) -> bool {
-        self.core_state_restored()
-            && self.from.input_consumed == self.to.input_consumed
-            && self.from.output_len == self.to.output_len
-    }
 }
 
 /// Why a proposed sequence of observed physical windows is inconsistent.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PhysicalReentryChainError {
+    /// A prior exit is not exactly the next window's entry.
+    Disconnected {
+        /// Zero-based index of the window after the broken boundary.
+        window_index: usize,
+    },
     /// No physical interval was supplied.
     Empty,
     /// A window has invalid bounds, accounting or sorted journals.
     InvalidWindow {
         /// Zero-based window index.
-        window_index: usize,
-    },
-    /// A prior exit is not exactly the next window's entry.
-    Disconnected {
-        /// Zero-based index of the window after the broken boundary.
         window_index: usize,
     },
     /// A known physical memory version does not match the later evidence.
@@ -345,10 +345,179 @@ pub enum PhysicalReentryChainError {
     },
 }
 
+/// Why an exact bounded state comparison could not be completed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PhysicalReentryError {
+    /// The canonical graphical source cannot be loaded by the profile VM.
+    GuestLoad,
+    /// A real guest transition could not commit or the trace is inconsistent.
+    GuestStep,
+    /// Source size, entry address or finite search limits are invalid.
+    InvalidRequest,
+    /// Guest halted or the fixed budget ended before enough reentries.
+    MissingReentry,
+}
+
+type PhysicalVersions = BTreeMap<u32, (u32, u32)>;
+
+/// Finite bounds for observing repeated entries to one physical code cell.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PhysicalReentryRequest {
+    /// Code pointer at each observed entry.
+    pub entry_code_pointer: u32,
+    /// Required number of genuine entries (not intervals).
+    pub required_visits: usize,
+    /// Maximum committed-instruction search budget.
+    pub step_budget: usize,
+}
+
+#[derive(Default)]
+struct PhysicalReentryRecorder {
+    code_mutations: Vec<PhysicalCodeMutation>,
+    data_operations: Vec<PhysicalDataOperation>,
+    data_read_addresses: Vec<u32>,
+    data_write_addresses: Vec<u32>,
+    input_events: Vec<TraceInput>,
+    io_operations: Vec<PhysicalIoOperation>,
+    journal: BTreeMap<u32, PhysicalWordChange>,
+    output_bytes: Vec<u8>,
+    // The independent portable v6 projection determines actual live-ins.
+    region_traces: Vec<ProfileStepTrace>,
+}
+
+impl PhysicalReentryRecorder {
+    fn finish(
+        self,
+        profile: &'static ProfileDescriptor,
+        (from, to): (PhysicalEntryState, PhysicalEntryState),
+    ) -> Result<PhysicalReentryWindow, PhysicalReentryError> {
+        let region =
+            RegisterMaskedRegionEffectProgram::from_profile_region_traces(
+                profile,
+                &self.region_traces,
+                self.region_traces.len(),
+                RunOutcome::BudgetExhausted {
+                    steps: self.region_traces.len(),
+                },
+            )
+            .map_err(|_error| PhysicalReentryError::GuestStep)?;
+        Ok(PhysicalReentryWindow {
+            code_encryption_changes: self.code_mutations.len(),
+            code_mutations: self.code_mutations,
+            data_instruction_writes: self.data_write_addresses.len(),
+            data_operations: self.data_operations,
+            data_read_addresses: self.data_read_addresses,
+            data_write_addresses: self.data_write_addresses,
+            from,
+            input_events: self.input_events,
+            io_operations: self.io_operations,
+            memory_live_ins: region.program.memory_live_ins,
+            net_changed_words: self
+                .journal
+                .into_values()
+                .filter(|word| word.before != word.after)
+                .collect(),
+            output_bytes: self.output_bytes,
+            register_live_ins: region.register_live_ins,
+            to,
+        })
+    }
+
+    fn record(
+        &mut self,
+        trace: &ProfileStepTrace,
+        step: usize,
+    ) -> Result<(), PhysicalReentryError> {
+        self.region_traces.push(*trace);
+        self.record_data(trace, step)?;
+        if let Some(write) = trace.memory_delta.data {
+            append_write(&mut self.journal, write)?;
+        }
+        if let Some(write) = trace.memory_delta.encryption {
+            self.code_mutations.push(PhysicalCodeMutation {
+                execution_site: trace.before.registers.code_pointer,
+                step,
+                write,
+            });
+            append_write(&mut self.journal, write)?;
+        }
+        self.record_io(trace, step)
+    }
+
+    fn record_data(
+        &mut self,
+        trace: &ProfileStepTrace,
+        step: usize,
+    ) -> Result<(), PhysicalReentryError> {
+        let Some(read) = trace.memory_reads.data else {
+            if matches!(trace.decoded, Some(b'i' | b'j' | b'p' | b'*')) {
+                return Err(PhysicalReentryError::GuestStep);
+            }
+            return Ok(());
+        };
+        let opcode = trace.decoded.ok_or(PhysicalReentryError::GuestStep)?;
+        if !matches!(opcode, b'i' | b'j' | b'p' | b'*')
+            || read.address != trace.before.registers.data_pointer
+        {
+            return Err(PhysicalReentryError::GuestStep);
+        }
+        let written_value = matches!(opcode, b'p' | b'*')
+            .then_some(trace.after.registers.accumulator);
+        if let Some(value) = written_value {
+            if let Some(write) = trace.memory_delta.data
+                && (write.address, write.before, write.after)
+                    != (read.address, read.value, value)
+            {
+                return Err(PhysicalReentryError::GuestStep);
+            }
+            self.data_write_addresses.push(read.address);
+        }
+        self.data_read_addresses.push(read.address);
+        self.data_operations.push(PhysicalDataOperation {
+            code_pointer: trace.before.registers.code_pointer,
+            opcode,
+            read,
+            step,
+            written_value,
+        });
+        Ok(())
+    }
+
+    fn record_io(
+        &mut self,
+        trace: &ProfileStepTrace,
+        step: usize,
+    ) -> Result<(), PhysicalReentryError> {
+        if let Some(event) = trace.input {
+            if trace.decoded != Some(b'/') {
+                return Err(PhysicalReentryError::GuestStep);
+            }
+            self.input_events.push(event);
+            self.io_operations.push(PhysicalIoOperation {
+                code_pointer: trace.before.registers.code_pointer,
+                effect: PhysicalIoEffect::Input(event),
+                step,
+            });
+        }
+        if let Some(byte) = trace.output {
+            if trace.decoded != Some(b'<') {
+                return Err(PhysicalReentryError::GuestStep);
+            }
+            self.output_bytes.push(byte);
+            self.io_operations.push(PhysicalIoOperation {
+                code_pointer: trace.before.registers.code_pointer,
+                effect: PhysicalIoEffect::Output(byte),
+                step,
+            });
+        }
+        Ok(())
+    }
+}
+
 // Track the first observed physical version and the latest replayed version.
 // An unknown word becomes known at its first read or write-before witness.
 fn check_read(
-    versions: &mut BTreeMap<u32, (u32, u32)>,
+    versions: &mut PhysicalVersions,
     address: u32,
     value: u32,
 ) -> bool {
@@ -357,7 +526,7 @@ fn check_read(
 }
 
 fn check_write(
-    versions: &mut BTreeMap<u32, (u32, u32)>,
+    versions: &mut PhysicalVersions,
     write: ProfileMemoryWrite,
 ) -> bool {
     let version = versions
@@ -391,27 +560,33 @@ fn valid_effect_step(
 /// arithmetic or proof that supplied effects originated in a real VM run.
 /// Source-loaded normative replay is still required for authenticity.
 fn physical_window_effects_consistent(window: &PhysicalReentryWindow) -> bool {
-    if window.data_instruction_writes
-        != window
+    physical_counts_consistent(window)
+        && physical_data_code_order_consistent(window)
+        && physical_io_consistent(window)
+        && physical_word_versions_consistent(window)
+}
+
+fn physical_counts_consistent(window: &PhysicalReentryWindow) -> bool {
+    window.data_instruction_writes
+        == window
             .data_operations
             .iter()
             .filter(|op| op.written_value.is_some())
             .count()
-        || window.code_encryption_changes != window.code_mutations.len()
-        || !window
+        && window.code_encryption_changes == window.code_mutations.len()
+        && window
             .data_read_addresses
             .iter()
             .copied()
             .eq(window.data_operations.iter().map(|op| op.read.address))
-        || !window.data_write_addresses.iter().copied().eq(window
+        && window.data_write_addresses.iter().copied().eq(window
             .data_operations
             .iter()
             .filter(|op| op.written_value.is_some())
             .map(|op| op.read.address))
-    {
-        return false;
-    }
+}
 
+fn physical_data_code_order_consistent(window: &PhysicalReentryWindow) -> bool {
     let mut previous = None;
     for operation in &window.data_operations {
         if !valid_effect_step(&mut previous, operation.step, window)
@@ -430,14 +605,19 @@ fn physical_window_effects_consistent(window: &PhysicalReentryWindow) -> bool {
                 .data_operations
                 .binary_search_by_key(&mutation.step, |op| op.step)
                 .is_ok_and(|index| {
-                    window.data_operations[index].code_pointer
-                        != mutation.execution_site
+                    window.data_operations.get(index).is_none_or(|op| {
+                        op.code_pointer != mutation.execution_site
+                    })
                 })
         {
             return false;
         }
     }
-    previous = None;
+    true
+}
+
+fn physical_io_consistent(window: &PhysicalReentryWindow) -> bool {
+    let mut previous = None;
     let mut inputs = window.input_events.iter();
     let mut outputs = window.output_bytes.iter();
     for operation in &window.io_operations {
@@ -446,8 +626,9 @@ fn physical_window_effects_consistent(window: &PhysicalReentryWindow) -> bool {
                 .code_mutations
                 .binary_search_by_key(&operation.step, |op| op.step)
                 .is_ok_and(|index| {
-                    window.code_mutations[index].execution_site
-                        != operation.code_pointer
+                    window.code_mutations.get(index).is_none_or(|op| {
+                        op.execution_site != operation.code_pointer
+                    })
                 })
         {
             return false;
@@ -460,11 +641,11 @@ fn physical_window_effects_consistent(window: &PhysicalReentryWindow) -> bool {
             return false;
         }
     }
-    if inputs.next().is_some() || outputs.next().is_some() {
-        return false;
-    }
+    inputs.next().is_none() && outputs.next().is_none()
+}
 
-    let mut versions: BTreeMap<u32, (u32, u32)> = window
+fn physical_word_versions_consistent(window: &PhysicalReentryWindow) -> bool {
+    let mut versions: PhysicalVersions = window
         .memory_live_ins
         .iter()
         .map(|read| (read.address, (read.value, read.value)))
@@ -521,6 +702,32 @@ fn physical_window_effects_consistent(window: &PhysicalReentryWindow) -> bool {
     derived_changes == window.net_changed_words
 }
 
+fn physical_window_bounds_consistent(window: &PhysicalReentryWindow) -> bool {
+    let input_bytes = window
+        .input_events
+        .iter()
+        .filter(|event| matches!(event, TraceInput::Byte(_)))
+        .count();
+    window.from.step < window.to.step
+        && window.from.registers.code_pointer
+            == window.to.registers.code_pointer
+        && window
+            .to
+            .input_consumed
+            .checked_sub(window.from.input_consumed)
+            == Some(input_bytes)
+        && window.to.output_len.checked_sub(window.from.output_len)
+            == Some(window.output_bytes.len())
+        && window
+            .memory_live_ins
+            .array_windows::<2>()
+            .all(|[first, second]| first.address < second.address)
+        && window
+            .net_changed_words
+            .array_windows::<2>()
+            .all(|[first, second]| first.address < second.address)
+}
+
 /// Verify exact continuity of bounded physical windows without cloning N15.
 ///
 /// The verifier propagates only known memory versions: words read at an
@@ -542,30 +749,7 @@ pub fn verify_physical_reentry_chain(
     let mut known = BTreeMap::<u32, u32>::new();
     let mut previous_exit = None;
     for (window_index, window) in windows.iter().enumerate() {
-        let input_bytes = window
-            .input_events
-            .iter()
-            .filter(|event| matches!(event, TraceInput::Byte(_)))
-            .count();
-        if window.from.step >= window.to.step
-            || window.from.registers.code_pointer
-                != window.to.registers.code_pointer
-            || window
-                .to
-                .input_consumed
-                .checked_sub(window.from.input_consumed)
-                != Some(input_bytes)
-            || window.to.output_len.checked_sub(window.from.output_len)
-                != Some(window.output_bytes.len())
-            || !window
-                .memory_live_ins
-                .windows(2)
-                .all(|pair| pair[0].address < pair[1].address)
-            || !window
-                .net_changed_words
-                .windows(2)
-                .all(|pair| pair[0].address < pair[1].address)
-        {
+        if !physical_window_bounds_consistent(window) {
             return Err(PhysicalReentryChainError::InvalidWindow {
                 window_index,
             });
@@ -609,19 +793,6 @@ pub fn verify_physical_reentry_chain(
     Ok(())
 }
 
-/// Why an exact bounded state comparison could not be completed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PhysicalReentryError {
-    /// The canonical graphical source cannot be loaded by the profile VM.
-    GuestLoad,
-    /// A real guest transition could not commit or the trace is inconsistent.
-    GuestStep,
-    /// Source size, entry address or finite search limits are invalid.
-    InvalidRequest,
-    /// Guest halted or the fixed budget ended before enough reentries.
-    MissingReentry,
-}
-
 fn append_write(
     journal: &mut BTreeMap<u32, PhysicalWordChange>,
     write: ProfileMemoryWrite,
@@ -631,8 +802,8 @@ fn append_write(
         Entry::Vacant(entry) => {
             let _entry = entry.insert(PhysicalWordChange {
                 address: write.address,
-                before: write.before,
                 after: write.after,
+                before: write.before,
             });
         },
         Entry::Occupied(mut entry) => {
@@ -660,10 +831,13 @@ pub fn observe_physical_reentries(
     profile: &'static ProfileDescriptor,
     source: &[u8],
     input: &[u8],
-    entry_code_pointer: u32,
-    required_visits: usize,
-    step_budget: usize,
+    request: PhysicalReentryRequest,
 ) -> Result<Vec<PhysicalReentryWindow>, PhysicalReentryError> {
+    let PhysicalReentryRequest {
+        entry_code_pointer,
+        required_visits,
+        step_budget,
+    } = request;
     if !(2..=MAX_PHYSICAL_REENTRY_SOURCE).contains(&source.len())
         || !(2..=MAX_PHYSICAL_REENTRY_VISITS).contains(&required_visits)
         || !(1..=MAX_PHYSICAL_REENTRY_STEPS).contains(&step_budget)
@@ -674,149 +848,36 @@ pub fn observe_physical_reentries(
     }
     let mut vm = ProfileMachine::from_source(profile, source, input.to_vec())
         .map_err(|_error| PhysicalReentryError::GuestLoad)?;
-    let mut previous: Option<PhysicalEntryState> = None;
-    let mut journal: BTreeMap<u32, PhysicalWordChange> = BTreeMap::new();
-    // Reuse the independently checked portable v6 dependency projection,
-    // rather than maintaining another interpreter for read/write dominance.
-    let mut region_traces: Vec<ProfileStepTrace> = Vec::new();
+    let mut previous = None;
+    let mut recorder = PhysicalReentryRecorder::default();
     let mut windows = Vec::with_capacity(required_visits.saturating_sub(1));
-    let mut io_operations = Vec::new();
-    let mut input_events = Vec::new();
-    let mut output_bytes = Vec::new();
-    let mut data_instruction_writes = 0usize;
-    let mut data_operations = Vec::new();
-    let mut data_read_addresses = Vec::new();
-    let mut data_write_addresses = Vec::new();
-    let mut code_encryption_changes = 0usize;
-    let mut code_mutations = Vec::new();
-
     for step in 0..step_budget {
         if vm.registers().code_pointer == entry_code_pointer {
             let boundary = PhysicalEntryState {
-                step,
-                registers: vm.registers(),
                 input_consumed: vm.input_consumed(),
                 output_len: vm.output().len(),
+                registers: vm.registers(),
+                step,
             };
             if let Some(from) = previous {
-                let region = RegisterMaskedRegionEffectProgram::
-                    from_profile_region_traces(
-                        profile,
-                        &region_traces,
-                        region_traces.len(),
-                        RunOutcome::BudgetExhausted {
-                            steps: region_traces.len(),
-                        },
-                    )
-                    .map_err(|_error| PhysicalReentryError::GuestStep)?;
-                windows.push(PhysicalReentryWindow {
-                    from,
-                    to: boundary,
-                    memory_live_ins: region.program.memory_live_ins,
-                    register_live_ins: region.register_live_ins,
-                    net_changed_words: journal
-                        .values()
-                        .copied()
-                        .filter(|word| word.before != word.after)
-                        .collect(),
-                    data_instruction_writes,
-                    data_operations: take(&mut data_operations),
-                    data_read_addresses: take(&mut data_read_addresses),
-                    data_write_addresses: take(&mut data_write_addresses),
-                    code_encryption_changes,
-                    code_mutations: take(&mut code_mutations),
-                    io_operations: take(&mut io_operations),
-                    input_events: take(&mut input_events),
-                    output_bytes: take(&mut output_bytes),
-                });
+                windows.push(
+                    take(&mut recorder).finish(profile, (from, boundary))?,
+                );
             }
             previous = Some(boundary);
-            journal.clear();
-            region_traces.clear();
-            data_instruction_writes = 0;
-            code_encryption_changes = 0;
         }
         if windows.len().saturating_add(1) == required_visits {
             verify_physical_reentry_chain(&windows)
                 .map_err(|_error| PhysicalReentryError::GuestStep)?;
             return Ok(windows);
         }
-
         let mut observed = None;
         let outcome = vm
             .step_traced(&mut |trace| observed = Some(*trace))
             .map_err(|_error| PhysicalReentryError::GuestStep)?;
         let trace = observed.ok_or(PhysicalReentryError::GuestStep)?;
         if previous.is_some() {
-            region_traces.push(trace);
-            if let Some(read) = trace.memory_reads.data {
-                let opcode =
-                    trace.decoded.ok_or(PhysicalReentryError::GuestStep)?;
-                if !matches!(opcode, b'i' | b'j' | b'p' | b'*')
-                    || read.address != trace.before.registers.data_pointer
-                {
-                    return Err(PhysicalReentryError::GuestStep);
-                }
-                let written_value = matches!(opcode, b'p' | b'*')
-                    .then_some(trace.after.registers.accumulator);
-                if let Some(value) = written_value {
-                    data_write_addresses.push(read.address);
-                    data_instruction_writes =
-                        data_instruction_writes.saturating_add(1);
-                    if let Some(write) = trace.memory_delta.data
-                        && (write.address != read.address
-                            || write.before != read.value
-                            || write.after != value)
-                    {
-                        return Err(PhysicalReentryError::GuestStep);
-                    }
-                }
-                data_read_addresses.push(read.address);
-                data_operations.push(PhysicalDataOperation {
-                    code_pointer: trace.before.registers.code_pointer,
-                    opcode,
-                    read,
-                    step,
-                    written_value,
-                });
-            } else if matches!(trace.decoded, Some(b'i' | b'j' | b'p' | b'*')) {
-                return Err(PhysicalReentryError::GuestStep);
-            }
-            if let Some(write) = trace.memory_delta.data {
-                append_write(&mut journal, write)?;
-            }
-            if let Some(write) = trace.memory_delta.encryption {
-                code_encryption_changes =
-                    code_encryption_changes.saturating_add(1);
-                code_mutations.push(PhysicalCodeMutation {
-                    execution_site: trace.before.registers.code_pointer,
-                    write,
-                    step,
-                });
-                append_write(&mut journal, write)?;
-            }
-            if let Some(event) = trace.input {
-                if trace.decoded != Some(b'/') {
-                    return Err(PhysicalReentryError::GuestStep);
-                }
-                input_events.push(event);
-                io_operations.push(PhysicalIoOperation {
-                    code_pointer: trace.before.registers.code_pointer,
-                    effect: PhysicalIoEffect::Input(event),
-                    step,
-                });
-            }
-            if let Some(byte) = trace.output {
-                if trace.decoded != Some(b'<') {
-                    return Err(PhysicalReentryError::GuestStep);
-                }
-                output_bytes.push(byte);
-                io_operations.push(PhysicalIoOperation {
-                    code_pointer: trace.before.registers.code_pointer,
-                    effect: PhysicalIoEffect::Output(byte),
-                    step,
-                });
-            }
+            recorder.record(&trace, step)?;
         }
         if outcome != StepOutcome::Continued {
             return Err(PhysicalReentryError::MissingReentry);
@@ -846,11 +907,7 @@ mod tests {
             }),
             Ok(())
         );
-        let net: Vec<_> = journal
-            .values()
-            .filter(|change| change.before != change.after)
-            .collect();
-        assert!(net.is_empty());
+        assert!(journal.values().all(|change| change.before == change.after));
         assert_eq!(
             append_write(&mut journal, ProfileMemoryWrite {
                 address: 140,

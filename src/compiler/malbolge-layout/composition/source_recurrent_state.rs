@@ -99,7 +99,7 @@ type StateSites = BTreeMap<ReadSite, u32>;
 
 #[derive(Clone, Copy)]
 pub(super) struct SourceCheckpointValue {
-    source_value: u32,
+    pub(super) source_value: u32,
     pub(super) value: u8,
 }
 
@@ -262,6 +262,55 @@ impl StatePlan {
         Ok(Some(SourceCheckpointValue { source_value, value }))
     }
 
+    pub(super) fn for_phi(
+        function: &TernaryCfgFunction,
+        header: u32,
+        result: u32,
+    ) -> Result<Self, Error> {
+        let phi = function
+            .blocks
+            .iter()
+            .find(|block| block.id == header)
+            .and_then(|block| {
+                block.phis.iter().find(|phi| phi.result == result)
+            })
+            .filter(|phi| phi.type_kind == TernaryCfgScalarKind::U32)
+            .ok_or(Error::InvalidStateBinding)?;
+        let [initial, recurrent] = phi.incoming.as_slice() else {
+            return Err(Error::InvalidStateBinding);
+        };
+        if initial.0 != function.entry || recurrent.0 == function.entry {
+            return Err(Error::InvalidStateBinding);
+        }
+        let mut sites = BTreeMap::new();
+        for incoming in phi.incoming.iter().copied() {
+            let site = read_site(function, incoming, header)?;
+            if sites.insert(site, incoming.1).is_some() {
+                return Err(Error::InvalidStateBinding);
+            }
+        }
+        let all_reads = function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.operations)
+            .filter(|operation| {
+                matches!(
+                    operation,
+                    TernaryOperation::GetcharI32 { .. }
+                        | TernaryOperation::ByteInput { .. }
+                )
+            })
+            .count();
+        if all_reads != sites.len() {
+            return Err(Error::InvalidStateBinding);
+        }
+        Ok(Self {
+            header,
+            phi: result,
+            sites,
+        })
+    }
+
     pub(super) fn merge(
         &self,
         state: &SourceInputWalkState,
@@ -284,48 +333,7 @@ impl StatePlan {
         function: &TernaryCfgFunction,
         probe: &SourceRecurrentStateProbe<'_>,
     ) -> Result<Self, Error> {
-        let phi = function
-            .blocks
-            .iter()
-            .find(|block| block.id == probe.loop_header)
-            .and_then(|block| {
-                block.phis.iter().find(|phi| phi.result == probe.phi_result)
-            })
-            .filter(|phi| phi.type_kind == TernaryCfgScalarKind::U32)
-            .ok_or(Error::InvalidStateBinding)?;
-        let [initial, recurrent] = phi.incoming.as_slice() else {
-            return Err(Error::InvalidStateBinding);
-        };
-        if initial.0 != function.entry || recurrent.0 == function.entry {
-            return Err(Error::InvalidStateBinding);
-        }
-        let mut sites = BTreeMap::new();
-        for incoming in phi.incoming.iter().copied() {
-            let site = read_site(function, incoming, probe.loop_header)?;
-            if sites.insert(site, incoming.1).is_some() {
-                return Err(Error::InvalidStateBinding);
-            }
-        }
-        let all_reads = function
-            .blocks
-            .iter()
-            .flat_map(|block| &block.operations)
-            .filter(|operation| {
-                matches!(
-                    operation,
-                    TernaryOperation::GetcharI32 { .. }
-                        | TernaryOperation::ByteInput { .. }
-                )
-            })
-            .count();
-        if all_reads != sites.len() {
-            return Err(Error::InvalidStateBinding);
-        }
-        Ok(Self {
-            header: probe.loop_header,
-            phi: probe.phi_result,
-            sites,
-        })
+        Self::for_phi(function, probe.loop_header, probe.phi_result)
     }
 }
 

@@ -32,6 +32,9 @@
 //! normalization and all following source operations. The candidate code is
 //! never published or considered to implement its source CFG.
 
+#[path = "source_recurrent_io.rs"]
+pub(super) mod source_recurrent_io;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use malbolge::{
@@ -40,22 +43,24 @@ use malbolge::{
 };
 
 use super::SourcePhysicalTraceBudget;
+use super::source_input_state_trace::{
+    SourceInputStoredProof, verify_source_input_stored_prefix,
+    verify_stored_with_effect_anchors,
+};
 use super::typed_cfg_adapter::lower_canonical_dynamic_cfg;
 use super::typed_cfg_adapter::state_relocation::{
-    GuestCodeEffectAnchor, GuestCodeInputAnchor, GuestCodeInputSemantics,
-    GuestCodeOperationAnchor, GuestCodeOperationEffect, GuestCodeProposals,
+    GuestAddressedCfgPlan, GuestCodeEffectAnchor, GuestCodeInputAnchor,
+    GuestCodeInputSemantics, GuestCodeOperationAnchor,
+    GuestCodeOperationEffect, GuestCodeProposals, GuestCodeSourcePlacement,
     GuestPlacedOperand,
     bind_source_locked_cfg_code_targets_with_effect_anchors,
     plan_source_locked_cfg_with_input_anchors,
 };
 use super::typed_cfg_adapter::state_storage::encode_i32_cells;
 use super::typed_cfg_adapter::ternary::{
-    TernaryCfgFunction, TernaryCfgPlan, TernaryCfgScalarKind, TernaryCfgTerminator,
-    TernaryOperation,
+    TernaryCfgFunction, TernaryCfgPlan, TernaryCfgScalarKind,
+    TernaryCfgTerminator, TernaryOperation,
 };
-
-#[path = "source_recurrent_io.rs"]
-pub(super) mod source_recurrent_io;
 
 /// Physical probe code is intentionally small and entirely graphical.
 pub const MAX_SOURCE_INPUT_TRACE_CELLS: usize = 4096;
@@ -66,6 +71,12 @@ const MAX_SOURCE_INPUT_CFG_SEARCH_STATES: usize = 16_384;
 /// A failure to associate a real input transition with authenticated source.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SourceInputTraceError {
+    /// Guest data writes did not reproduce the full C23 or byte input value.
+    InputResultMismatch,
+    /// Matching stores have no guest data or control dependence on the input.
+    InputResultUnrelatedToInput,
+    /// Requested source branch is not a unique bound conditional/landing.
+    InvalidBranchBinding,
     /// Current-profile VM refused to load or execute this physical program.
     InvalidGuestExecution,
     /// Real transition does not carry the expected signed/raw input word.
@@ -74,38 +85,32 @@ pub enum SourceInputTraceError {
     InvalidProbeBound,
     /// Canonical typed source, frame or anchored interval was rejected.
     InvalidSourcePlacement,
+    /// A reached input never received all real data writes for its source SSA.
+    MissingInputResultStore,
     /// A source input effect is not assigned exactly one distinct code site.
     MissingSourceAnchor,
+    /// Real guest landing disagrees with a source-known branch direction.
+    SourceBranchMismatch,
     /// Source-input path search exhausted its finite state budget.
     SourceInputSearchLimit,
     /// No source CFG walk can produce the observed input-site prefix.
     SourceInputUnreachable,
     /// No fully source-known output path matches the real guest bytes.
     SourceOutputNotProven,
-    /// A reached input never received all real data writes for its source SSA.
-    MissingInputResultStore,
-    /// Guest data writes did not reproduce the full C23 or byte input value.
-    InputResultMismatch,
-    /// Matching stores have no guest data or control dependence on the input.
-    InputResultUnrelatedToInput,
     /// Physical execution did not terminate within the declared ceiling.
     StepBudgetExhausted,
+    /// Guest made extra/missing writes, even at an authorized source site.
+    UnattributedGuestStore,
     /// An executed input instruction had no authenticated source input site.
     UnexpectedGuestInput,
     /// A physical output opcode was not at a source-placed output effect.
     UnexpectedGuestOutput,
     /// Real input-dependent frame write ran at the wrong source effect site.
     UnexpectedGuestStoreSite,
-    /// Guest made extra/missing writes, even at an authorized source site.
-    UnattributedGuestStore,
     /// Physical execution terminated without the source-required halt.
     UnexpectedGuestTermination,
     /// A skipped source input site is mandatory on every possible return path.
     UnreachedSourceInput,
-    /// Requested source branch is not a unique bound conditional/landing.
-    InvalidBranchBinding,
-    /// Real guest landing disagrees with a source-known branch direction.
-    SourceBranchMismatch,
 }
 
 /// An actual input step and its *raw* profile accumulator, before C23 casting.
@@ -172,13 +177,13 @@ pub struct SourceInputPrefixProof {
     pub guest_output: Vec<u8>,
     /// Real VM input/output effects in their actual execution order.
     pub io_events: Vec<SourceInputIoEvent>,
-    /// Reached output sites when explicit source effect anchors were required.
-    /// Empty for an unanchored probe or a guest with no output.
-    pub output_sites: Vec<SourceOutputSiteObservation>,
     /// Input effects in guest execution order, not host CFG path selection.
     pub observations: Vec<SourceInputSiteObservation>,
     /// Actual bounded physical VM termination.
     pub outcome: RunOutcome,
+    /// Reached output sites when explicit source effect anchors were required.
+    /// Empty for an unanchored probe or a guest with no output.
+    pub output_sites: Vec<SourceOutputSiteObservation>,
 }
 
 /// One exact source conditional is bound to a physical guest indirect arm.
@@ -249,7 +254,7 @@ struct SourceInputWalkState {
 }
 
 impl SourceInputWalkState {
-    fn entry(block: u32) -> Self {
+    const fn entry(block: u32) -> Self {
         Self {
             block,
             branch_match: None,
@@ -265,14 +270,16 @@ impl SourceInputWalkState {
 #[derive(Clone, Copy)]
 struct SourceBranchObligation {
     after_inputs: usize,
-    io_before_transfer: Option<usize>,
     block: u32,
     expected_true: bool,
+    io_before_transfer: Option<usize>,
 }
 
+type KnownCheckedUnsignedOperator = fn(u32, u32) -> Option<u32>;
 type KnownSourceOperator = fn(u32, u32) -> u32;
 type KnownSignedSourceOperator = fn(i32, i32) -> Option<i32>;
 type KnownSourceScalar = (u32, Option<u32>);
+type KnownSourceShift = (u32, Result<Option<u32>, ()>);
 type SourceInputSites = BTreeMap<u32, SourceInputSite>;
 
 /// Source-placed input and output code effects, never complete VM operations.
@@ -282,81 +289,203 @@ struct SourceIoSites {
 }
 #[derive(Clone, Copy)]
 struct SourceOutputExpectations<'expected> {
-    expected_output: Option<&'expected [u8]>,
     expected_io: Option<&'expected [SourceInputIoEvent]>,
+    expected_output: Option<&'expected [u8]>,
     expected_sites: Option<&'expected [SourceOutputSiteObservation]>,
     function: u32,
 }
 
-type ExplicitOperationPlacement<'source> = (
+// Source-only callers intentionally omit output or branch obligations.
+#[derive(Clone, Copy)]
+struct SourceWalkObligations<'expected> {
+    expected_branch: Option<SourceBranchObligation>,
+    expected_io: Option<&'expected [SourceInputIoEvent]>,
+    expected_output: Option<&'expected [u8]>,
+    expected_sites: Option<&'expected [SourceOutputSiteObservation]>,
+    max_states: usize,
+    require_return: bool,
+}
+
+// Keep the complete VM receipt attached to the observations it authenticates.
+#[derive(Clone, Copy)]
+struct SourceBranchInputEvidence<'source> {
+    io_before_transfer: Option<usize>,
+    observations: &'source [SourceInputSiteObservation],
+    receipt: Option<&'source SourceInputPrefixProof>,
+}
+
+pub(super) type ExplicitOperationPlacement<'source> = (
     GuestCodeProposals<'source>,
     &'source [GuestCodeOperationAnchor],
     &'source [GuestCodeEffectAnchor],
 );
+
+impl SourceInputProbe<'_> {
+    /// Require both source-compatible output at its actual guest code site
+    /// and real input-dependent SSA frame writes at their exact effect sites.
+    ///
+    /// Both obligations apply to the same physical source and byte stream;
+    /// two independent normative VM passes must agree on the complete trace
+    /// outcome and output. Each reached source output also requires an earlier
+    /// physical write to its own SSA operand. This does not prove the actual
+    /// operand read, guest arithmetic, or physical CFG linkage.
+    ///
+    /// # Errors
+    ///
+    /// Refuses unmatched source output, off-site physical output or frame
+    /// writes, missing input dependence, and every return/input error.
+    pub fn verify_output_and_stored_with_effect_anchors(
+        self,
+        proposals: GuestCodeProposals<'_>,
+        operation_anchors: &[GuestCodeOperationAnchor],
+        effect_anchors: &[GuestCodeEffectAnchor],
+    ) -> Result<SourceInputStoredProof, SourceInputTraceError> {
+        verify_stored_with_effect_anchors(
+            self,
+            (proposals, operation_anchors, effect_anchors),
+            true,
+        )
+    }
+
+    /// Require a complete source return and matching source-known output
+    /// after the physically reached, explicitly placed guest input sites.
+    /// The reached physical output address must be a source-placed output
+    /// effect. This does not prove operand storage or physical control flow.
+    /// No unproved source computation or control transition is accepted.
+    ///
+    /// # Errors
+    ///
+    /// Refuses physical input, source return or output-order disagreements.
+    pub fn verify_output_with_operation_anchors(
+        self,
+        proposals: GuestCodeProposals<'_>,
+        anchors: &[GuestCodeOperationAnchor],
+    ) -> Result<SourceInputPrefixProof, SourceInputTraceError> {
+        let proof = verify_source_input_site_trace(
+            self,
+            true,
+            Some((proposals, anchors, &[])),
+            true,
+        )?;
+        verify_source_output_path(self, proof)
+    }
+
+    /// Require a source-compatible return after individually anchored
+    /// effects. Subsequent guest stores remain unverified by this method.
+    ///
+    /// # Errors
+    ///
+    /// Refuses unsupported or reordered effect positions, physical input
+    /// mismatches, and source CFG paths without a matching return.
+    pub fn verify_return_with_effect_anchors(
+        self,
+        proposals: GuestCodeProposals<'_>,
+        operation_anchors: &[GuestCodeOperationAnchor],
+        effect_anchors: &[GuestCodeEffectAnchor],
+    ) -> Result<SourceInputPrefixProof, SourceInputTraceError> {
+        verify_source_input_site_trace(
+            self,
+            true,
+            Some((proposals, operation_anchors, effect_anchors)),
+            false,
+        )
+    }
+
+    /// Require a source CFG return after the explicitly positioned input
+    /// effects, without inventing further unread byte/EOF operations.
+    ///
+    /// # Errors
+    ///
+    /// Refuses physical input, source placement or return-path mismatches.
+    pub fn verify_return_with_operation_anchors(
+        self,
+        proposals: GuestCodeProposals<'_>,
+        anchors: &[GuestCodeOperationAnchor],
+    ) -> Result<SourceInputPrefixProof, SourceInputTraceError> {
+        verify_source_input_site_trace(
+            self,
+            true,
+            Some((proposals, anchors, &[])),
+            false,
+        )
+    }
+
+    /// Require that each physical input-result write executes at its exact
+    /// individually anchored, source-authenticated store-effect code site.
+    ///
+    /// A real input, source-compatible return, full typed value and input
+    /// dependence are prerequisites. Pointer setup between effects is legal;
+    /// a write at another code site is not proof of the placed source store.
+    /// This store-only check does not require source output operand writes;
+    /// it is not C arithmetic, phi or branch verification.
+    ///
+    /// # Errors
+    ///
+    /// Refuses all input/store prerequisites, forged or incompatible sparse
+    /// placements and a matching guest value written at a foreign code site.
+    pub fn verify_stored_with_effect_anchors(
+        self,
+        proposals: GuestCodeProposals<'_>,
+        operation_anchors: &[GuestCodeOperationAnchor],
+        effect_anchors: &[GuestCodeEffectAnchor],
+    ) -> Result<SourceInputStoredProof, SourceInputTraceError> {
+        verify_stored_with_effect_anchors(
+            self,
+            (proposals, operation_anchors, effect_anchors),
+            false,
+        )
+    }
+
+    /// Check full-width physical C23 input-result stores after source-placed
+    /// input effects and a source-compatible return. Input opcode placement
+    /// alone cannot stand in for actually written SSA frame cells.
+    ///
+    /// # Errors
+    ///
+    /// Rejects every source-return/placement refusal, missing actual p/*
+    /// writes, wrong signed C32 values or unverified data dependence.
+    pub fn verify_stored_with_operation_anchors(
+        self,
+        proposals: GuestCodeProposals<'_>,
+        anchors: &[GuestCodeOperationAnchor],
+    ) -> Result<SourceInputStoredProof, SourceInputTraceError> {
+        let prefix =
+            self.verify_return_with_operation_anchors(proposals, anchors)?;
+        verify_source_input_stored_prefix(self, prefix)
+    }
+
+    /// Verify real VM input steps at explicitly positioned source operations.
+    ///
+    /// Every input anchor must match the first effect of an authenticated
+    /// source operation. Checked in-block gaps may contain unverified
+    /// pointer/setup instructions; neither those instructions, C23 signed
+    /// conversion, later stores nor source CFG branching become proven.
+    ///
+    /// # Errors
+    ///
+    /// Refuses contradictory code reservations, missing operation anchors,
+    /// and every physical input/source-order violation.
+    pub fn verify_with_operation_anchors(
+        self,
+        proposals: GuestCodeProposals<'_>,
+        anchors: &[GuestCodeOperationAnchor],
+    ) -> Result<SourceInputPrefixProof, SourceInputTraceError> {
+        verify_source_input_site_trace(
+            self,
+            false,
+            Some((proposals, anchors, &[])),
+            false,
+        )
+    }
+}
 
 fn authenticate_io_sites(
     probe: SourceInputProbe<'_>,
     explicit: Option<ExplicitOperationPlacement<'_>>,
     budget: SourcePhysicalTraceBudget,
 ) -> Result<SourceIoSites, SourceInputTraceError> {
-    let (max_source_cells, max_steps) = match budget {
-        SourcePhysicalTraceBudget::ComposedMarkerTape
-        | SourcePhysicalTraceBudget::MarkerTape => {
-            (budget.max_source_cells(), budget.max_steps())
-        },
-        SourcePhysicalTraceBudget::Short => {
-            (MAX_SOURCE_INPUT_TRACE_CELLS, MAX_SOURCE_INPUT_TRACE_STEPS)
-        },
-    };
-    if probe.physical_source.len() < 2
-        || probe.physical_source.len() > max_source_cells
-        || !probe
-            .physical_source
-            .iter()
-            .all(|byte| (33..=126).contains(byte))
-        || probe.step_budget == 0
-        || probe.step_budget > max_steps
-        || probe.input.len() > MAX_SOURCE_INPUT_TRACE_STEPS
-    {
-        return Err(SourceInputTraceError::InvalidProbeBound);
-    }
-    let source_cells = u32::try_from(probe.physical_source.len())
-        .map_err(|_error| SourceInputTraceError::InvalidProbeBound)?;
-    let plan = if let Some((proposals, anchors, effect_anchors)) = explicit {
-        if probe.anchors.iter().any(|read| {
-            !anchors.iter().any(|anchor| {
-                (
-                    anchor.function,
-                    anchor.block,
-                    anchor.ordinal,
-                    anchor.code_address,
-                ) == (
-                    read.function,
-                    read.block,
-                    read.ordinal,
-                    read.code_address,
-                )
-            })
-        }) {
-            return Err(SourceInputTraceError::InvalidSourcePlacement);
-        }
-        bind_source_locked_cfg_code_targets_with_effect_anchors(
-            probe.canonical,
-            source_cells,
-            probe.frame_base,
-            proposals,
-            anchors,
-            effect_anchors,
-        )
-    } else {
-        plan_source_locked_cfg_with_input_anchors(
-            probe.canonical,
-            source_cells,
-            probe.frame_base,
-            probe.anchors,
-        )
-    }
-    .map_err(|_error| SourceInputTraceError::InvalidSourcePlacement)?;
+    let source_cells = validate_probe_bounds(probe, budget)?;
+    let plan = authenticate_io_plan(probe, explicit, source_cells)?;
     let mut sites = SourceInputSites::new();
     let mut outputs = BTreeMap::new();
     for effect_site in plan.operation_effect_sites {
@@ -404,6 +533,79 @@ fn authenticate_io_sites(
         return Err(SourceInputTraceError::MissingSourceAnchor);
     }
     Ok(SourceIoSites { inputs: sites, outputs })
+}
+
+fn validate_probe_bounds(
+    probe: SourceInputProbe<'_>,
+    budget: SourcePhysicalTraceBudget,
+) -> Result<u32, SourceInputTraceError> {
+    let (max_source_cells, max_steps) = match budget {
+        SourcePhysicalTraceBudget::ComposedMarkerTape
+        | SourcePhysicalTraceBudget::MarkerTape => {
+            (budget.max_source_cells(), budget.max_steps())
+        },
+        SourcePhysicalTraceBudget::Short => {
+            (MAX_SOURCE_INPUT_TRACE_CELLS, MAX_SOURCE_INPUT_TRACE_STEPS)
+        },
+    };
+    if probe.physical_source.len() < 2
+        || probe.physical_source.len() > max_source_cells
+        || !probe
+            .physical_source
+            .iter()
+            .all(|byte| (33..=126).contains(byte))
+        || probe.step_budget == 0
+        || probe.step_budget > max_steps
+        || probe.input.len() > MAX_SOURCE_INPUT_TRACE_STEPS
+    {
+        return Err(SourceInputTraceError::InvalidProbeBound);
+    }
+    u32::try_from(probe.physical_source.len())
+        .map_err(|_error| SourceInputTraceError::InvalidProbeBound)
+}
+
+fn authenticate_io_plan(
+    probe: SourceInputProbe<'_>,
+    explicit: Option<ExplicitOperationPlacement<'_>>,
+    source_cells: u32,
+) -> Result<GuestAddressedCfgPlan, SourceInputTraceError> {
+    if let Some((proposals, anchors, effect_anchors)) = explicit {
+        if probe.anchors.iter().any(|read| {
+            !anchors.iter().any(|anchor| {
+                (
+                    anchor.function,
+                    anchor.block,
+                    anchor.ordinal,
+                    anchor.code_address,
+                ) == (
+                    read.function,
+                    read.block,
+                    read.ordinal,
+                    read.code_address,
+                )
+            })
+        }) {
+            return Err(SourceInputTraceError::InvalidSourcePlacement);
+        }
+        bind_source_locked_cfg_code_targets_with_effect_anchors(
+            GuestCodeSourcePlacement::new(
+                probe.canonical,
+                source_cells,
+                probe.frame_base,
+            ),
+            proposals,
+            anchors,
+            effect_anchors,
+        )
+    } else {
+        plan_source_locked_cfg_with_input_anchors(
+            probe.canonical,
+            source_cells,
+            probe.frame_base,
+            probe.anchors,
+        )
+    }
+    .map_err(|_error| SourceInputTraceError::InvalidSourcePlacement)
 }
 
 fn observe_input_step(
@@ -638,9 +840,10 @@ fn apply_known_signed_binary(
         .get(&left)
         .zip(known.get(&right))
         .and_then(|(lhs, rhs)| {
-            let lhs = i32::from_ne_bytes(lhs.to_ne_bytes());
-            let rhs = i32::from_ne_bytes(rhs.to_ne_bytes());
-            apply(lhs, rhs).map(|value| u32::from_ne_bytes(value.to_ne_bytes()))
+            let signed_left = i32::from_be_bytes(lhs.to_be_bytes());
+            let signed_right = i32::from_be_bytes(rhs.to_be_bytes());
+            apply(signed_left, signed_right)
+                .map(|value| u32::from_be_bytes(value.to_be_bytes()))
         })
 }
 
@@ -648,16 +851,21 @@ fn known_source_binary(
     operation: &TernaryOperation,
     known: &BTreeMap<u32, u32>,
 ) -> Option<KnownSourceScalar> {
-    let (result, derived) =
+    known_source_bitwise(operation, known)
+        .or_else(|| known_source_wrapping(operation, known))
+        .or_else(|| known_source_checked_signed(operation, known))
+        .or_else(|| known_source_checked_unsigned(operation, known))
+}
+
+fn known_source_bitwise(
+    operation: &TernaryOperation,
+    known: &BTreeMap<u32, u32>,
+) -> Option<KnownSourceScalar> {
+    let (left, result, right, apply): (_, _, _, KnownSourceOperator) =
         if let TernaryOperation::EqualI32 { left, result, right, .. }
         | TernaryOperation::EqualU32 { left, result, right, .. } = *operation
         {
-            (
-                result,
-                apply_known_binary(known, left, right, |lhs, rhs| {
-                    u32::from(lhs == rhs)
-                }),
-            )
+            (left, result, right, |lhs, rhs| u32::from(lhs == rhs))
         } else if let TernaryOperation::NotEqualI32 {
             left,
             result,
@@ -671,37 +879,36 @@ fn known_source_binary(
             ..
         } = *operation
         {
-            (
-                result,
-                apply_known_binary(known, left, right, |lhs, rhs| {
-                    u32::from(lhs != rhs)
-                }),
-            )
-        } else if let TernaryOperation::AddI32 { left, result, right, .. } =
+            (left, result, right, |lhs, rhs| u32::from(lhs != rhs))
+        } else if let TernaryOperation::AndI32 { left, result, right, .. }
+        | TernaryOperation::AndU32 { left, result, right, .. } =
             *operation
         {
-            (
-                result,
-                apply_known_signed_binary(known, left, right, i32::checked_add),
-            )
-        } else if let TernaryOperation::AddU32 { left, result, right, .. } =
+            (left, result, right, |lhs, rhs| lhs & rhs)
+        } else if let TernaryOperation::OrI32 { left, result, right, .. }
+        | TernaryOperation::OrU32 { left, result, right, .. } =
             *operation
         {
-            (
-                result,
-                apply_known_binary(known, left, right, u32::wrapping_add),
-            )
-        } else if let TernaryOperation::SubtractI32 {
-            left,
-            result,
-            right,
-            ..
-        } = *operation
+            (left, result, right, |lhs, rhs| lhs | rhs)
+        } else if let TernaryOperation::XorI32 { left, result, right, .. }
+        | TernaryOperation::XorU32 { left, result, right, .. } =
+            *operation
         {
-            (
-                result,
-                apply_known_signed_binary(known, left, right, i32::checked_sub),
-            )
+            (left, result, right, |lhs, rhs| lhs ^ rhs)
+        } else {
+            return None;
+        };
+    Some((result, apply_known_binary(known, left, right, apply)))
+}
+
+fn known_source_wrapping(
+    operation: &TernaryOperation,
+    known: &BTreeMap<u32, u32>,
+) -> Option<KnownSourceScalar> {
+    let (left, result, right, apply): (_, _, _, KnownSourceOperator) =
+        if let TernaryOperation::AddU32 { left, result, right, .. } = *operation
+        {
+            (left, result, right, u32::wrapping_add)
         } else if let TernaryOperation::SubtractU32 {
             left,
             result,
@@ -709,21 +916,7 @@ fn known_source_binary(
             ..
         } = *operation
         {
-            (
-                result,
-                apply_known_binary(known, left, right, u32::wrapping_sub),
-            )
-        } else if let TernaryOperation::MultiplyI32 {
-            left,
-            result,
-            right,
-            ..
-        } = *operation
-        {
-            (
-                result,
-                apply_known_signed_binary(known, left, right, i32::checked_mul),
-            )
+            (left, result, right, u32::wrapping_sub)
         } else if let TernaryOperation::MultiplyU32 {
             left,
             result,
@@ -731,29 +924,42 @@ fn known_source_binary(
             ..
         } = *operation
         {
-            (
-                result,
-                apply_known_binary(known, left, right, u32::wrapping_mul),
-            )
+            (left, result, right, u32::wrapping_mul)
+        } else {
+            return None;
+        };
+    Some((result, apply_known_binary(known, left, right, apply)))
+}
+
+fn known_source_checked_signed(
+    operation: &TernaryOperation,
+    known: &BTreeMap<u32, u32>,
+) -> Option<KnownSourceScalar> {
+    let (left, result, right, apply): (_, _, _, KnownSignedSourceOperator) =
+        if let TernaryOperation::AddI32 { left, result, right, .. } = *operation
+        {
+            (left, result, right, i32::checked_add)
+        } else if let TernaryOperation::SubtractI32 {
+            left,
+            result,
+            right,
+            ..
+        } = *operation
+        {
+            (left, result, right, i32::checked_sub)
+        } else if let TernaryOperation::MultiplyI32 {
+            left,
+            result,
+            right,
+            ..
+        } = *operation
+        {
+            (left, result, right, i32::checked_mul)
         } else if let TernaryOperation::DivideI32 {
             left, result, right, ..
         } = *operation
         {
-            (
-                result,
-                apply_known_signed_binary(known, left, right, i32::checked_div),
-            )
-        } else if let TernaryOperation::DivideU32 {
-            left, result, right, ..
-        } = *operation
-        {
-            (
-                result,
-                known
-                    .get(&left)
-                    .zip(known.get(&right))
-                    .and_then(|(lhs, rhs)| lhs.checked_div(*rhs)),
-            )
+            (left, result, right, i32::checked_div)
         } else if let TernaryOperation::RemainderI32 {
             left,
             result,
@@ -761,10 +967,22 @@ fn known_source_binary(
             ..
         } = *operation
         {
-            (
-                result,
-                apply_known_signed_binary(known, left, right, i32::checked_rem),
-            )
+            (left, result, right, i32::checked_rem)
+        } else {
+            return None;
+        };
+    Some((result, apply_known_signed_binary(known, left, right, apply)))
+}
+
+fn known_source_checked_unsigned(
+    operation: &TernaryOperation,
+    known: &BTreeMap<u32, u32>,
+) -> Option<KnownSourceScalar> {
+    let (left, result, right, apply): (_, _, _, KnownCheckedUnsignedOperator) =
+        if let TernaryOperation::DivideU32 { left, result, right, .. } =
+            *operation
+        {
+            (left, result, right, u32::checked_div)
         } else if let TernaryOperation::RemainderU32 {
             left,
             result,
@@ -772,41 +990,17 @@ fn known_source_binary(
             ..
         } = *operation
         {
-            (
-                result,
-                known
-                    .get(&left)
-                    .zip(known.get(&right))
-                    .and_then(|(lhs, rhs)| lhs.checked_rem(*rhs)),
-            )
-        } else if let TernaryOperation::AndI32 { left, result, right, .. }
-        | TernaryOperation::AndU32 { left, result, right, .. } =
-            *operation
-        {
-            (
-                result,
-                apply_known_binary(known, left, right, |lhs, rhs| lhs & rhs),
-            )
-        } else if let TernaryOperation::OrI32 { left, result, right, .. }
-        | TernaryOperation::OrU32 { left, result, right, .. } =
-            *operation
-        {
-            (
-                result,
-                apply_known_binary(known, left, right, |lhs, rhs| lhs | rhs),
-            )
-        } else if let TernaryOperation::XorI32 { left, result, right, .. }
-        | TernaryOperation::XorU32 { left, result, right, .. } =
-            *operation
-        {
-            (
-                result,
-                apply_known_binary(known, left, right, |lhs, rhs| lhs ^ rhs),
-            )
+            (left, result, right, u32::checked_rem)
         } else {
             return None;
         };
-    Some((result, derived))
+    Some((
+        result,
+        known
+            .get(&left)
+            .zip(known.get(&right))
+            .and_then(|(lhs, rhs)| apply(*lhs, *rhs)),
+    ))
 }
 
 // A checked binary result of `None` is source-unknown when an operand is
@@ -818,20 +1012,22 @@ fn source_binary_is_undefined(
     known: &BTreeMap<u32, u32>,
     derived: Option<u32>,
 ) -> bool {
-    let (left, right, division) = match *operation {
-        TernaryOperation::AddI32 { left, right, .. }
+    let (left, right, division) =
+        if let TernaryOperation::AddI32 { left, right, .. }
         | TernaryOperation::SubtractI32 { left, right, .. }
-        | TernaryOperation::MultiplyI32 { left, right, .. } => {
+        | TernaryOperation::MultiplyI32 { left, right, .. } = *operation
+        {
             (left, right, false)
-        },
-        TernaryOperation::DivideI32 { left, right, .. }
+        } else if let TernaryOperation::DivideI32 { left, right, .. }
         | TernaryOperation::DivideU32 { left, right, .. }
         | TernaryOperation::RemainderI32 { left, right, .. }
-        | TernaryOperation::RemainderU32 { left, right, .. } => {
+        | TernaryOperation::RemainderU32 { left, right, .. } =
+            *operation
+        {
             (left, right, true)
-        },
-        _ => return false,
-    };
+        } else {
+            return false;
+        };
     (division && known.get(&right) == Some(&0))
         || (derived.is_none()
             && known.contains_key(&left)
@@ -861,20 +1057,17 @@ fn known_signed_right_shift(left: i32, count: u32) -> Option<i32> {
 fn known_source_shift(
     operation: &TernaryOperation,
     known: &BTreeMap<u32, u32>,
-) -> Option<(u32, Result<Option<u32>, ()>)> {
-    let (left, result, right) = match *operation {
-        TernaryOperation::ShiftLeftU32 { left, result, right, .. }
-        | TernaryOperation::ShiftRightLogicalU32 {
-            left, result, right, ..
-        }
-        | TernaryOperation::ShiftLeftI32 { left, result, right, .. }
-        | TernaryOperation::ShiftRightArithmeticI32 {
-            left,
-            result,
-            right,
-            ..
-        } => (left, result, right),
-        _ => return None,
+) -> Option<KnownSourceShift> {
+    let (TernaryOperation::ShiftLeftU32 { left, result, right, .. }
+    | TernaryOperation::ShiftRightLogicalU32 {
+        left, result, right, ..
+    }
+    | TernaryOperation::ShiftLeftI32 { left, result, right, .. }
+    | TernaryOperation::ShiftRightArithmeticI32 {
+        left, result, right, ..
+    }) = *operation
+    else {
+        return None;
     };
     let left_bits = known.get(&left).copied();
     let count = known.get(&right).copied();
@@ -883,38 +1076,49 @@ fn known_source_shift(
     if count.is_some_and(|value| value >= 32) {
         return Some((result, Err(())));
     }
-    let derived = match *operation {
-        TernaryOperation::ShiftLeftU32 { .. } => {
-            Ok(left_bits.zip(count).map(|(lhs, rhs)| lhs << rhs))
-        },
-        TernaryOperation::ShiftRightLogicalU32 { .. } => {
-            Ok(left_bits.zip(count).map(|(lhs, rhs)| lhs >> rhs))
-        },
-        TernaryOperation::ShiftLeftI32 { .. } => {
-            let signed =
-                left_bits.map(|bits| i32::from_ne_bytes(bits.to_ne_bytes()));
-            if signed.is_some_and(|value| value < 0) {
-                Err(())
-            } else if let Some((lhs, rhs)) = signed.zip(count) {
-                known_signed_left_shift(lhs, rhs)
-                    .map(|value| u32::from_ne_bytes(value.to_ne_bytes()))
-                    .map(Some)
-                    .ok_or(())
-            } else {
-                Ok(None)
-            }
-        },
-        TernaryOperation::ShiftRightArithmeticI32 { .. } => {
-            let signed =
-                left_bits.map(|bits| i32::from_ne_bytes(bits.to_ne_bytes()));
-            Ok(signed.zip(count).and_then(|(lhs, rhs)| {
-                known_signed_right_shift(lhs, rhs)
-                    .map(|value| u32::from_ne_bytes(value.to_ne_bytes()))
-            }))
-        },
-        _ => unreachable!("recognized shift variant"),
+    let derived = if matches!(operation, TernaryOperation::ShiftLeftU32 { .. })
+    {
+        Ok(left_bits
+            .zip(count)
+            .and_then(|(lhs, rhs)| lhs.checked_shl(rhs)))
+    } else if matches!(operation, TernaryOperation::ShiftRightLogicalU32 { .. })
+    {
+        Ok(left_bits
+            .zip(count)
+            .and_then(|(lhs, rhs)| lhs.checked_shr(rhs)))
+    } else if matches!(operation, TernaryOperation::ShiftLeftI32 { .. }) {
+        signed_left_shift_result(left_bits, count)
+    } else if matches!(
+        operation,
+        TernaryOperation::ShiftRightArithmeticI32 { .. }
+    ) {
+        let signed =
+            left_bits.map(|bits| i32::from_be_bytes(bits.to_be_bytes()));
+        Ok(signed.zip(count).and_then(|(lhs, rhs)| {
+            known_signed_right_shift(lhs, rhs)
+                .map(|value| u32::from_be_bytes(value.to_be_bytes()))
+        }))
+    } else {
+        return None;
     };
     Some((result, derived))
+}
+
+fn signed_left_shift_result(
+    left_bits: Option<u32>,
+    count: Option<u32>,
+) -> Result<Option<u32>, ()> {
+    let signed = left_bits.map(|bits| i32::from_be_bytes(bits.to_be_bytes()));
+    if signed.is_some_and(|value| value < 0i32) {
+        Err(())
+    } else if let Some((lhs, rhs)) = signed.zip(count) {
+        known_signed_left_shift(lhs, rhs)
+            .map(|value| u32::from_be_bytes(value.to_be_bytes()))
+            .map(Some)
+            .ok_or(())
+    } else {
+        Ok(None)
+    }
 }
 
 fn known_source_threshold(
@@ -1045,12 +1249,12 @@ fn source_successor_state(
     }
     Some(SourceInputWalkState {
         block: target,
+        branch_match: current.branch_match,
         consumed: current.consumed,
-        known,
         io_count: current.io_count,
+        known,
         operation: 0,
         output_count: current.output_count,
-        branch_match: current.branch_match,
     })
 }
 
@@ -1103,37 +1307,17 @@ fn advance_source_input_operation(
     expected: SourceOutputExpectations<'_>,
 ) -> Option<SourceInputWalkState> {
     let mut next = current.clone();
-    next.operation = next.operation.saturating_add(1);
-    if let TernaryOperation::GetcharI32 { result, .. }
-    | TernaryOperation::ByteInput { result, .. } = *operation
-    {
-        let observed = observations.get(current.consumed)?;
-        if observed.block != current.block
-            || usize::try_from(observed.ordinal).ok() != Some(current.operation)
-        {
-            return None;
-        }
-        let input_value = match observed.input {
-            TraceInput::Byte(byte) => u32::from(byte),
-            TraceInput::EndOfInput
-                if matches!(operation, TernaryOperation::GetcharI32 { .. }) =>
-            {
-                u32::MAX
-            },
-            TraceInput::EndOfInput => return None,
-        };
-        let _old = next.known.insert(result, input_value);
-        if let Some(events) = expected.expected_io {
-            if events.get(next.io_count)
-                != Some(&SourceInputIoEvent::Input {
-                    observation_index: u16::try_from(next.consumed).ok()?,
-                })
-            {
-                return None;
-            }
-            next.io_count = next.io_count.saturating_add(1);
-        }
-        next.consumed = next.consumed.saturating_add(1);
+    if matches!(
+        operation,
+        TernaryOperation::GetcharI32 { .. }
+            | TernaryOperation::ByteInput { .. }
+    ) {
+        advance_source_read_operation(
+            &mut next,
+            operation,
+            observations,
+            expected,
+        )?;
     } else if let TernaryOperation::ByteOutput { value, .. } = *operation {
         if expected.expected_output.is_some() {
             advance_source_output_operation(
@@ -1143,7 +1327,49 @@ fn advance_source_input_operation(
     } else if !advance_known_source_scalar(operation, &mut next.known) {
         return None;
     }
+    next.operation = next.operation.saturating_add(1);
     Some(next)
+}
+
+fn advance_source_read_operation(
+    next: &mut SourceInputWalkState,
+    operation: &TernaryOperation,
+    observations: &[&SourceInputSiteObservation],
+    expected: SourceOutputExpectations<'_>,
+) -> Option<()> {
+    let (TernaryOperation::GetcharI32 { result, .. }
+    | TernaryOperation::ByteInput { result, .. }) = *operation
+    else {
+        return None;
+    };
+    let observed = observations.get(next.consumed)?;
+    if observed.block != next.block
+        || usize::try_from(observed.ordinal).ok() != Some(next.operation)
+    {
+        return None;
+    }
+    let input_value = match observed.input {
+        TraceInput::Byte(byte) => u32::from(byte),
+        TraceInput::EndOfInput
+            if matches!(operation, TernaryOperation::GetcharI32 { .. }) =>
+        {
+            u32::MAX
+        },
+        TraceInput::EndOfInput => return None,
+    };
+    let _old = next.known.insert(result, input_value);
+    if let Some(events) = expected.expected_io {
+        if events.get(next.io_count)
+            != Some(&SourceInputIoEvent::Input {
+                observation_index: u16::try_from(next.consumed).ok()?,
+            })
+        {
+            return None;
+        }
+        next.io_count = next.io_count.saturating_add(1);
+    }
+    next.consumed = next.consumed.saturating_add(1);
+    Some(())
 }
 
 // Track one exact source branch occurrence in the same CFG walk that must
@@ -1225,11 +1451,14 @@ fn source_path_matches_input_trace(
     source_path_matches_input_walk(
         function,
         observations,
-        max_states,
-        require_return,
-        None,
-        None,
-        None,
+        SourceWalkObligations {
+            expected_branch: None,
+            expected_io: None,
+            expected_output: None,
+            expected_sites: None,
+            max_states,
+            require_return,
+        },
     )
 }
 
@@ -1246,59 +1475,31 @@ fn source_path_matches_input_observables(
     source_path_matches_input_walk(
         function,
         observations,
-        max_states,
-        true,
-        Some(expected_output),
-        None,
-        None,
+        SourceWalkObligations {
+            expected_branch: None,
+            expected_io: None,
+            expected_output: Some(expected_output),
+            expected_sites: None,
+            max_states,
+            require_return: true,
+        },
     )
 }
 
 fn source_path_matches_input_walk(
     function: &TernaryCfgFunction,
     observations: &[&SourceInputSiteObservation],
-    max_states: usize,
-    require_return: bool,
-    expected_output: Option<&[u8]>,
-    expected_io: Option<&[SourceInputIoEvent]>,
-    expected_sites: Option<&[SourceOutputSiteObservation]>,
-) -> Result<bool, SourceInputTraceError> {
-    source_path_matches_input_walk_with_branch(
-        function,
-        observations,
-        max_states,
-        require_return,
-        expected_output,
-        expected_io,
-        expected_sites,
-        None,
-    )
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "finite source path includes separate I/O and branch obligations"
-)]
-fn source_path_matches_input_walk_with_branch(
-    function: &TernaryCfgFunction,
-    observations: &[&SourceInputSiteObservation],
-    max_states: usize,
-    require_return: bool,
-    expected_output: Option<&[u8]>,
-    expected_io: Option<&[SourceInputIoEvent]>,
-    expected_sites: Option<&[SourceOutputSiteObservation]>,
-    expected_branch: Option<SourceBranchObligation>,
+    obligations: SourceWalkObligations<'_>,
 ) -> Result<bool, SourceInputTraceError> {
     let mut pending =
         VecDeque::from([SourceInputWalkState::entry(function.entry)]);
     let mut visited = BTreeSet::new();
-    let mut matching_return = false;
-    let mut incompatible_return = false;
+    let (mut matching_return, mut incompatible_return) = (false, false);
     while let Some(state) = pending.pop_front() {
-        if !require_return && state.consumed == observations.len() {
+        if !obligations.require_return && state.consumed == observations.len() {
             return Ok(true);
         }
-        if visited.len() >= max_states {
+        if visited.len() >= obligations.max_states {
             return Err(SourceInputTraceError::SourceInputSearchLimit);
         }
         if !visited.insert(state.clone()) {
@@ -1317,23 +1518,22 @@ fn source_path_matches_input_walk_with_branch(
                 operation,
                 observations,
                 SourceOutputExpectations {
-                    expected_output,
-                    expected_io,
-                    expected_sites,
+                    expected_io: obligations.expected_io,
+                    expected_output: obligations.expected_output,
+                    expected_sites: obligations.expected_sites,
                     function: function.id,
                 },
             ) {
                 pending.push_back(next);
             }
         } else {
-            let completed_return =
-                matches!(block.terminator, TernaryCfgTerminator::Return(_))
-                    && state.consumed == observations.len()
-                    && expected_output
-                        .is_none_or(|bytes| state.output_count == bytes.len())
-                    && expected_io
-                        .is_none_or(|events| state.io_count == events.len());
-            if completed_return && expected_branch.is_none() {
+            let completed_return = completed_source_return(
+                &state,
+                block.terminator,
+                observations.len(),
+                obligations,
+            );
+            if completed_return && obligations.expected_branch.is_none() {
                 return Ok(true);
             }
             if completed_return {
@@ -1344,11 +1544,29 @@ fn source_path_matches_input_walk_with_branch(
                 function,
                 &state,
                 block.terminator,
-                expected_branch,
+                obligations.expected_branch,
             ));
         }
     }
-    Ok(expected_branch.is_some() && matching_return && !incompatible_return)
+    Ok(obligations.expected_branch.is_some()
+        && matching_return
+        && !incompatible_return)
+}
+
+fn completed_source_return(
+    state: &SourceInputWalkState,
+    terminator: TernaryCfgTerminator,
+    observation_count: usize,
+    obligations: SourceWalkObligations<'_>,
+) -> bool {
+    matches!(terminator, TernaryCfgTerminator::Return(_))
+        && state.consumed == observation_count
+        && obligations
+            .expected_output
+            .is_none_or(|bytes| state.output_count == bytes.len())
+        && obligations
+            .expected_io
+            .is_none_or(|events| state.io_count == events.len())
 }
 
 // Re-derive the exact C conditional from the canonical typed IR. Accept a
@@ -1365,9 +1583,9 @@ pub(super) fn verify_source_branch_landing(
     verify_source_branch_landing_with_io(
         canonical,
         SourceBranchInputEvidence {
+            io_before_transfer: None,
             observations,
             receipt: None,
-            io_before_transfer: None,
         },
         binding,
         physical_landing,
@@ -1381,27 +1599,18 @@ pub(super) fn verify_source_branch_io_landing(
     canonical: &[u8],
     proof: &SourceInputPrefixProof,
     binding: SourceBranchLanding,
-    physical_landing: u32,
-    io_before_transfer: usize,
+    (physical_landing, io_before_transfer): (u32, usize),
 ) -> Result<(), SourceInputTraceError> {
     verify_source_branch_landing_with_io(
         canonical,
         SourceBranchInputEvidence {
+            io_before_transfer: Some(io_before_transfer),
             observations: &proof.observations,
             receipt: Some(proof),
-            io_before_transfer: Some(io_before_transfer),
         },
         binding,
         physical_landing,
     )
-}
-
-// Keep the complete VM receipt attached to the observations it authenticates;
-// source-only branch callers intentionally leave I/O obligations absent.
-struct SourceBranchInputEvidence<'source> {
-    observations: &'source [SourceInputSiteObservation],
-    receipt: Option<&'source SourceInputPrefixProof>,
-    io_before_transfer: Option<usize>,
 }
 
 fn verify_source_branch_landing_with_io(
@@ -1410,26 +1619,19 @@ fn verify_source_branch_landing_with_io(
     binding: SourceBranchLanding,
     physical_landing: u32,
 ) -> Result<(), SourceInputTraceError> {
-    let SourceBranchInputEvidence {
-        observations,
-        receipt,
-        io_before_transfer,
-    } = evidence;
     use SourceInputTraceError::{
         InvalidBranchBinding, InvalidSourcePlacement, SourceBranchMismatch,
     };
-    if binding.after_inputs > observations.len()
-        || binding.false_landing == binding.true_landing
-    {
-        return Err(InvalidBranchBinding);
-    }
-    let expected_true = if physical_landing == binding.false_landing {
-        false
-    } else if physical_landing == binding.true_landing {
-        true
-    } else {
-        return Err(SourceBranchMismatch);
-    };
+    let SourceBranchInputEvidence {
+        io_before_transfer,
+        observations,
+        receipt,
+    } = evidence;
+    let expected_true = source_branch_expected_true(
+        binding,
+        physical_landing,
+        observations.len(),
+    )?;
     let cfg = lower_canonical_dynamic_cfg(canonical)
         .map_err(|_error| InvalidSourcePlacement)?;
     let function = cfg
@@ -1447,29 +1649,50 @@ fn verify_source_branch_landing_with_io(
         return Err(InvalidBranchBinding);
     }
     let observed = observations.iter().collect::<Vec<_>>();
-    if source_path_matches_input_walk_with_branch(
+    if source_path_matches_input_walk(
         function,
         &observed,
-        MAX_SOURCE_INPUT_CFG_SEARCH_STATES,
-        true,
-        receipt.map(|receipt| receipt.guest_output.as_slice()),
-        receipt.map(|receipt| receipt.io_events.as_slice()),
-        receipt.and_then(|receipt| {
-            (!receipt.output_sites.is_empty())
-                .then_some(receipt.output_sites.as_slice())
-        }),
-        Some(SourceBranchObligation {
-            after_inputs: binding.after_inputs,
-            io_before_transfer,
-            block: binding.block,
-            expected_true,
-        }),
+        SourceWalkObligations {
+            expected_branch: Some(SourceBranchObligation {
+                after_inputs: binding.after_inputs,
+                block: binding.block,
+                expected_true,
+                io_before_transfer,
+            }),
+            expected_io: receipt.map(|proof| proof.io_events.as_slice()),
+            expected_output: receipt.map(|proof| proof.guest_output.as_slice()),
+            expected_sites: receipt.and_then(|proof| {
+                (!proof.output_sites.is_empty())
+                    .then_some(proof.output_sites.as_slice())
+            }),
+            max_states: MAX_SOURCE_INPUT_CFG_SEARCH_STATES,
+            require_return: true,
+        },
     )? {
         Ok(())
     } else if receipt.is_some() {
         Err(SourceInputTraceError::SourceOutputNotProven)
     } else {
         Err(SourceBranchMismatch)
+    }
+}
+
+const fn source_branch_expected_true(
+    binding: SourceBranchLanding,
+    physical_landing: u32,
+    observation_count: usize,
+) -> Result<bool, SourceInputTraceError> {
+    if binding.after_inputs > observation_count
+        || binding.false_landing == binding.true_landing
+    {
+        return Err(SourceInputTraceError::InvalidBranchBinding);
+    }
+    if physical_landing == binding.false_landing {
+        Ok(false)
+    } else if physical_landing == binding.true_landing {
+        Ok(true)
+    } else {
+        Err(SourceInputTraceError::SourceBranchMismatch)
     }
 }
 
@@ -1563,95 +1786,6 @@ pub fn verify_source_input_site_prefix(
     probe: SourceInputProbe<'_>,
 ) -> Result<SourceInputPrefixProof, SourceInputTraceError> {
     verify_source_input_site_trace(probe, false, None, false)
-}
-
-impl SourceInputProbe<'_> {
-    /// Verify real VM input steps at explicitly positioned source operations.
-    ///
-    /// Every input anchor must match the first effect of an authenticated
-    /// source operation. Checked in-block gaps may contain unverified
-    /// pointer/setup instructions; neither those instructions, C23 signed
-    /// conversion, later stores nor source CFG branching become proven.
-    ///
-    /// # Errors
-    ///
-    /// Refuses contradictory code reservations, missing operation anchors,
-    /// and every physical input/source-order violation.
-    pub fn verify_with_operation_anchors(
-        self,
-        proposals: GuestCodeProposals<'_>,
-        anchors: &[GuestCodeOperationAnchor],
-    ) -> Result<SourceInputPrefixProof, SourceInputTraceError> {
-        verify_source_input_site_trace(
-            self,
-            false,
-            Some((proposals, anchors, &[])),
-            false,
-        )
-    }
-
-    /// Require a source CFG return after the explicitly positioned input
-    /// effects, without inventing further unread byte/EOF operations.
-    ///
-    /// # Errors
-    ///
-    /// Refuses physical input, source placement or return-path mismatches.
-    pub fn verify_return_with_operation_anchors(
-        self,
-        proposals: GuestCodeProposals<'_>,
-        anchors: &[GuestCodeOperationAnchor],
-    ) -> Result<SourceInputPrefixProof, SourceInputTraceError> {
-        verify_source_input_site_trace(
-            self,
-            true,
-            Some((proposals, anchors, &[])),
-            false,
-        )
-    }
-
-    /// Require a source-compatible return after individually anchored
-    /// effects. Subsequent guest stores remain unverified by this method.
-    ///
-    /// # Errors
-    ///
-    /// Refuses unsupported or reordered effect positions, physical input
-    /// mismatches, and source CFG paths without a matching return.
-    pub fn verify_return_with_effect_anchors(
-        self,
-        proposals: GuestCodeProposals<'_>,
-        operation_anchors: &[GuestCodeOperationAnchor],
-        effect_anchors: &[GuestCodeEffectAnchor],
-    ) -> Result<SourceInputPrefixProof, SourceInputTraceError> {
-        verify_source_input_site_trace(
-            self,
-            true,
-            Some((proposals, operation_anchors, effect_anchors)),
-            false,
-        )
-    }
-
-    /// Require a complete source return and matching source-known output
-    /// after the physically reached, explicitly placed guest input sites.
-    /// The reached physical output address must be a source-placed output
-    /// effect. This does not prove operand storage or physical control flow.
-    /// No unproved source computation or control transition is accepted.
-    ///
-    /// # Errors
-    ///
-    /// Refuses physical input, source return or output-order disagreements.
-    pub fn verify_output_with_operation_anchors(
-        self,
-        proposals: GuestCodeProposals<'_>,
-        anchors: &[GuestCodeOperationAnchor],
-    ) -> Result<SourceInputPrefixProof, SourceInputTraceError> {
-        let proof = verify_source_input_site_trace(
-            self,
-            true,
-            Some((proposals, anchors, &[])),
-            true,
-        )?;
-        verify_source_output_path(self, proof)
-    }
 }
 
 // Preserve both source output/value and exact guest output-site checks
@@ -1768,12 +1902,15 @@ fn verify_source_output_path(
     if !source_path_matches_input_walk(
         function,
         &observed,
-        MAX_SOURCE_INPUT_CFG_SEARCH_STATES,
-        true,
-        Some(&proof.guest_output),
-        Some(&proof.io_events),
-        (!proof.output_sites.is_empty())
-            .then_some(proof.output_sites.as_slice()),
+        SourceWalkObligations {
+            expected_branch: None,
+            expected_io: Some(&proof.io_events),
+            expected_output: Some(&proof.guest_output),
+            expected_sites: (!proof.output_sites.is_empty())
+                .then_some(proof.output_sites.as_slice()),
+            max_states: MAX_SOURCE_INPUT_CFG_SEARCH_STATES,
+            require_return: true,
+        },
     )? {
         return Err(SourceInputTraceError::SourceOutputNotProven);
     }
@@ -1919,9 +2056,9 @@ fn verify_source_input_site_trace_with_budget(
         bytes_consumed: machine.input_consumed(),
         guest_output: machine.output().to_vec(),
         io_events,
-        output_sites,
         observations,
         outcome,
+        output_sites,
     })
 }
 

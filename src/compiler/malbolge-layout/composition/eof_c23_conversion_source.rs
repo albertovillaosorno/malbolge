@@ -49,12 +49,12 @@ pub enum C23OperandProbeSourceError {
         /// Number of provided source words.
         cells: usize,
     },
-    /// Source words must fit the current profile's memory domain.
-    SourceExceedsMemory {
-        /// Number of provided source words.
-        cells: usize,
-        /// Maximum loaded word count.
-        limit: u32,
+    /// A generated graphical cell cannot pass the strict VM loader.
+    InvalidGraphicalSourceCell {
+        /// Invalid exact source position.
+        position: usize,
+        /// Source byte the loader would reject.
+        byte: u8,
     },
     /// An operation escaped the frozen source length.
     InvalidPosition {
@@ -73,12 +73,12 @@ pub enum C23OperandProbeSourceError {
         /// Exact failure in the source-locked rotation stage.
         error: RepeatedLoaderRotationError,
     },
-    /// A generated graphical cell cannot pass the strict VM loader.
-    InvalidGraphicalSourceCell {
-        /// Invalid exact source position.
-        position: usize,
-        /// Source byte the loader would reject.
-        byte: u8,
+    /// Source words must fit the current profile's memory domain.
+    SourceExceedsMemory {
+        /// Number of provided source words.
+        cells: usize,
+        /// Maximum loaded word count.
+        limit: u32,
     },
     /// Current 15-trit profile is the only supported loader geometry.
     UnsupportedProfile,

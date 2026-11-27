@@ -33,24 +33,17 @@
 
 //! Explicit-profile source emitter for the bounded verified machine subset.
 
-#[expect(
-    clippy::duplicate_mod,
-    reason = "existing independently validated bridge includes ternary decoder and layout"
-)]
-#[path = "../../byte-echo-bridge/composition/lib.rs"]
-pub mod bridge;
 #[path = "cli.rs"]
 pub mod cli;
-#[path = "lib.rs"]
-pub mod layout;
-#[expect(
-    clippy::duplicate_mod,
-    reason = "typed adapter and standalone ternary checker independently reuse proven layout"
-)]
 #[path = "../../typed-echo-adapter/composition/lib.rs"]
 pub mod typed_adapter;
 
 use std::process::ExitCode;
+
+// Keep the CLI's public module paths but use a single canonical layout,
+// ternary decoder and typed-IR implementation in this composition.
+pub use bridge::layout;
+pub use typed_adapter::bridge;
 
 fn main() -> ExitCode {
     cli::run()

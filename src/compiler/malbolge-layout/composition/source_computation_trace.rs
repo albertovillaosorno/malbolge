@@ -49,6 +49,11 @@ use super::typed_cfg_adapter::typed::{BinaryOp, CastOp, CompareOp};
 
 type OperationId = (u32, u32, u32);
 
+struct PendingComputationResult {
+    remaining_sites: BTreeSet<u32>,
+    value: u32,
+}
+
 const fn scalar_bits(kind: TernaryCfgScalarKind) -> u32 {
     match kind {
         TernaryCfgScalarKind::Bool => 1,
@@ -532,11 +537,6 @@ const fn result_operand(
     }
 }
 
-struct PendingComputationResult {
-    value: u32,
-    remaining_sites: BTreeSet<u32>,
-}
-
 // A two-word computation may execute its high-word code first. Complete
 // result publication requires both original code sites, regardless of their
 // physical order: a skipped low-word site cannot pass merely because the last
@@ -664,8 +664,8 @@ pub(super) fn verify_source_computation_values(
                 let remaining_sites =
                     computation_result_sites(key, computation, effects)?;
                 let _inserted = entry.insert(PendingComputationResult {
-                    value,
                     remaining_sites,
+                    value,
                 });
             }
             let current = pending

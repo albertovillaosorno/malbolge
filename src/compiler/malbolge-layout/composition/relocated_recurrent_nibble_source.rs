@@ -24,7 +24,7 @@
 
 use malbolge::{ProfileDescriptor, profile_crazy};
 
-use super::super::super::{BuildError, LAYOUT, TapeBounds};
+use super::super::super::{BuildError, Emitter, LAYOUT, TapeBounds};
 use super::super::relocated_recurrent_access::AccessBlock;
 use super::relocated_recurrent_mod4_source::{
     BYTE_ROUTE, LOAD_CONSTANT, LOOP_RETURN, Mod4Blocks, RELOAD_CONSTANTS,
@@ -43,39 +43,27 @@ const BOUNDS: TapeBounds = TapeBounds {
     limit: 7_280_001,
     start: 7_201_001,
 };
-#[derive(Clone, Copy)]
-struct Projection {
-    code_base: u32,
-    terminal: u32,
-    source_cells: usize,
-    count: u32,
-    row: u32,
-    state_table: u32,
-    state_seeds: u32,
-    rotations: u32,
-    tape_start: u32,
-}
 const NIBBLE: Projection = Projection {
     code_base: 4_002_044,
-    terminal: 4_012_044,
-    source_cells: 4_012_170,
     count: 16,
-    row: 27,
-    state_table: 7_199_010,
-    state_seeds: 7_200_000,
     rotations: 3,
+    row: 27,
+    source_cells: 4_012_170,
+    state_seeds: 7_200_000,
+    state_table: 7_199_010,
     tape_start: BOUNDS.start,
+    terminal: 4_012_044,
 };
 const MOD32: Projection = Projection {
     code_base: 5_600_044,
-    terminal: 5_610_044,
-    source_cells: 5_610_170,
     count: 32,
-    row: 81,
-    state_table: 7_207_056,
-    state_seeds: 7_209_700,
     rotations: 4,
+    row: 81,
+    source_cells: 5_610_170,
+    state_seeds: 7_209_700,
+    state_table: 7_207_056,
     tape_start: 7_211_001,
+    terminal: 5_610_044,
 };
 // Six complemented low trits select a raw-byte table entry.
 // The selected seed transforms the projected byte into complemented trits.
@@ -89,6 +77,33 @@ const RAW_MASK_SEED: u32 = 7_175_160;
 const RAW_MASK_PREFIX: u32 = 7_175_164;
 const RAW_LOOKUP_CONSTANT: u32 = 7_175_058;
 const STATE_LOOKUP_CONSTANT: u32 = 7_175_176;
+
+#[derive(Clone, Copy)]
+struct Projection {
+    code_base: u32,
+    count: u32,
+    rotations: u32,
+    row: u32,
+    source_cells: usize,
+    state_seeds: u32,
+    state_table: u32,
+    tape_start: u32,
+    terminal: u32,
+}
+
+#[derive(Clone, Copy)]
+struct RecordLocation<'block> {
+    lookup: &'block AccessBlock,
+    pointer: u32,
+    seed_base: u32,
+}
+
+#[derive(Clone, Copy)]
+struct ProjectionAccess<'block> {
+    blocks: &'block Mod4Blocks,
+    raw_lookup: &'block AccessBlock,
+    state_lookup: &'block AccessBlock,
+}
 
 /// Recurrent bounded checksum projection through two indexed lookups.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -178,15 +193,21 @@ fn words(
 fn immutable_records(
     profile: &ProfileDescriptor,
     route: &mut Route<'_>,
-    lookup: &AccessBlock,
-    (pointer, base): (u32, u32),
+    location: RecordLocation<'_>,
     values: &[u32],
 ) -> Result<(), BuildError> {
+    let RecordLocation {
+        lookup,
+        pointer,
+        seed_base,
+    } = location;
     route.enter_ready(lookup, pointer)?;
     let continuation = previous(route.cursor)?;
     for (index, &value) in values.iter().enumerate() {
-        let seed =
-            seed_address(base, u32::try_from(index).map_err(|_error| LAYOUT)?)?;
+        let seed = seed_address(
+            seed_base,
+            u32::try_from(index).map_err(|_error| LAYOUT)?,
+        )?;
         let prefix = immutable_seed_prefix(value, profile.word_trits())?;
         for (offset, word) in [(0, prefix), (1, value), (2, continuation)] {
             insert(route.words, seed.checked_add(offset).ok_or(LAYOUT)?, word)?;
@@ -210,8 +231,11 @@ fn raw_records(
     immutable_records(
         profile,
         route,
-        raw_lookup,
-        (POINTER, RAW_SEEDS),
+        RecordLocation {
+            lookup: raw_lookup,
+            pointer: POINTER,
+            seed_base: RAW_SEEDS,
+        },
         &masks,
     )?;
     for byte in 0..=255u32 {
@@ -243,8 +267,11 @@ fn state_records(
     immutable_records(
         profile,
         route,
-        lookup,
-        (STATE, projection.state_seeds),
+        RecordLocation {
+            lookup,
+            pointer: STATE,
+            seed_base: projection.state_seeds,
+        },
         &masks,
     )?;
     for state in 0..projection.count {
@@ -306,12 +333,15 @@ fn restore(
 
 fn byte_route(
     profile: &ProfileDescriptor,
-    blocks: &Mod4Blocks,
-    lookups: [&AccessBlock; 2],
+    access: ProjectionAccess<'_>,
     words: &mut Words,
     projection: Projection,
 ) -> Result<(), BuildError> {
-    let [raw_lookup, state_lookup] = lookups;
+    let ProjectionAccess {
+        blocks,
+        raw_lookup,
+        state_lookup,
+    } = access;
     let mut bridge = Route {
         cursor: BYTE.checked_add(1).ok_or(LAYOUT)?,
         words,
@@ -402,13 +432,12 @@ fn build_projection(
     )?;
     let mut words = words(profile, projection)?;
     let entry = main_route(&blocks.capture, &mut words)?;
-    byte_route(
-        profile,
-        &blocks,
-        [&raw_lookup, &state_lookup],
-        &mut words,
-        projection,
-    )?;
+    let access = ProjectionAccess {
+        blocks: &blocks,
+        raw_lookup: &raw_lookup,
+        state_lookup: &state_lookup,
+    };
+    byte_route(profile, access, &mut words, projection)?;
     let anchors = spaced_anchors(&words, 224)?;
     initialize_with_extra_seeds(
         &mut emitter,
@@ -418,12 +447,25 @@ fn build_projection(
     )?;
     go_anchored(&mut emitter, entry, &anchors)?;
     let _: u32 = emitter.append_indirect()?;
+    finish_projection(emitter, access, projection)
+}
+
+fn finish_projection(
+    mut emitter: Emitter<'_>,
+    access: ProjectionAccess<'_>,
+    projection: Projection,
+) -> Result<RelocatedRecurrentProjectionSource, BuildError> {
+    let ProjectionAccess {
+        blocks,
+        raw_lookup,
+        state_lookup,
+    } = access;
     for block in blocks
         .capture
         .ordered()
         .into_iter()
         .chain(&blocks.load)
-        .chain([&state_lookup, &raw_lookup])
+        .chain([state_lookup, raw_lookup])
     {
         block.emit(&mut emitter)?;
     }
@@ -449,9 +491,9 @@ fn build_projection(
             states: STATES,
         },
         load: [load_first.operation_site()?, load_second.operation_site()?],
-        lookup: lookup_sites(&state_lookup)?,
+        lookup: lookup_sites(state_lookup)?,
         pointer: POINTER,
-        raw_lookup: lookup_sites(&raw_lookup)?,
+        raw_lookup: lookup_sites(raw_lookup)?,
         scratch: SCRATCH,
         state: STATE,
         terminal: projection.terminal,

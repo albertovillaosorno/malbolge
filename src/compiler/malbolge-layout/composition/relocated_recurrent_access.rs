@@ -161,6 +161,19 @@ impl AccessBlock {
         })
     }
 
+    #[cfg(test)]
+    pub(super) fn immutable_pair_return(
+        profile: &ProfileDescriptor,
+        base: u32,
+    ) -> Result<Self, BuildError> {
+        use LinearOpcode::{CrazyData, RelocateDataPointer};
+        Self::best_phase(profile, base, &[
+            CrazyData,
+            CrazyData,
+            RelocateDataPointer,
+        ])
+    }
+
     // The selected record has a pointer to a second immutable pair,
     // followed by the first pair and its continuation. The second
     // envelope follows that pointer instead of skipping it.
@@ -231,6 +244,39 @@ impl AccessBlock {
         ])
     }
 
+    #[cfg(test)]
+    pub(super) fn indexed_selection(
+        profile: &ProfileDescriptor,
+        base: u32,
+        field: Option<bool>,
+    ) -> Result<Self, BuildError> {
+        use LinearOpcode::{NoOperation, RelocateDataPointer};
+        let mut operations = vec![RelocateDataPointer; 3];
+        if let Some(second) = field {
+            operations.push(if second {
+                RelocateDataPointer
+            } else {
+                NoOperation
+            });
+        }
+        Self::best_phase(profile, base, &operations)
+    }
+
+    #[cfg(test)]
+    pub(super) fn indexed_selection_tail(
+        profile: &ProfileDescriptor,
+        base: u32,
+        follow_field: bool,
+    ) -> Result<Self, BuildError> {
+        use LinearOpcode::RelocateDataPointer;
+        let length = if follow_field {
+            3
+        } else {
+            2
+        };
+        Self::best_phase(profile, base, &vec![RelocateDataPointer; length])
+    }
+
     pub(super) fn new(
         profile: &ProfileDescriptor,
         start: u32,
@@ -264,6 +310,28 @@ impl AccessBlock {
         Self::from_operations(profile, start, (before, after), &operations)
     }
 
+    // Each distinct trailing displacement owns a different continuation
+    // cell after a shared mutable operand. Choose the cheapest exact
+    // encryption orbit for the full envelope.
+    #[cfg(test)]
+    pub(super) fn offset_return(
+        profile: &ProfileDescriptor,
+        base: u32,
+        opcode: LinearOpcode,
+        after: u32,
+    ) -> Result<Self, BuildError> {
+        use LinearOpcode::{NoOperation, RelocateDataPointer};
+        let mut operations = vec![RelocateDataPointer, opcode];
+        for _ in 0..after {
+            operations.push(NoOperation);
+        }
+        operations.push(RelocateDataPointer);
+        Self::best_phase(profile, base, &operations).map(|mut block| {
+            block.after = after;
+            block
+        })
+    }
+
     pub(super) fn operation_site(&self) -> Result<u32, BuildError> {
         self.start
             .checked_add(self.before)
@@ -271,8 +339,35 @@ impl AccessBlock {
             .ok_or(LAYOUT)
     }
 
+    // A=0 reads a packed one/two-trit word without changing it.
+    #[cfg(test)]
+    pub(super) fn packed_immutable_load(
+        profile: &ProfileDescriptor,
+        base: u32,
+    ) -> Result<Self, BuildError> {
+        use LinearOpcode::{CrazyData, RelocateDataPointer};
+        Self::best_phase(profile, base, &[CrazyData, RelocateDataPointer])
+    }
+
     // Start with the state after exactly one execution of every active
     // and inert cell. Restore the entire envelope, not merely its p.
+    #[cfg(test)]
+    pub(super) fn paired_return(
+        profile: &ProfileDescriptor,
+        base: u32,
+        after: u32,
+    ) -> Result<Self, BuildError> {
+        use LinearOpcode::{CrazyData, NoOperation, RelocateDataPointer};
+        let mut operations = vec![RelocateDataPointer, CrazyData];
+        for _ in 0..after {
+            operations.push(NoOperation);
+        }
+        Self::best_phase(profile, base, &operations).map(|mut block| {
+            block.after = after;
+            block
+        })
+    }
+
     pub(super) fn preparation(
         &self,
         bootstrap: bool,

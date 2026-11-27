@@ -73,6 +73,8 @@ pub struct RelocatedRecurrentParitySource {
     pub state: u32,
 }
 
+type TerminalSites = (u32, u32);
+
 struct ParityBlocks {
     capture: Blocks,
     load: AccessBlock,
@@ -265,7 +267,9 @@ pub fn build_relocated_recurrent_parity_source(
     })
 }
 
-fn emit_terminal(emitter: &mut Emitter<'_>) -> Result<(u32, u32), BuildError> {
+fn emit_terminal(
+    emitter: &mut Emitter<'_>,
+) -> Result<TerminalSites, BuildError> {
     emitter
         .pad_to_entry(usize::try_from(TERMINAL).map_err(|_error| LAYOUT)?, 0)?;
     let _: u32 = emitter.append(LinearOpcode::RelocateDataPointer)?;

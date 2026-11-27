@@ -46,6 +46,12 @@ const LOWER_FIVE_ONES: u32 = 121;
 const FIVE_TRIT_MODULUS: u32 = 243;
 const SIXTH_TRIT_RADIX: u32 = 3;
 
+const LONG_BOOTSTRAP_SOURCE_CELLS: usize = 261;
+const LONG_BOOTSTRAP_TEMPORARY: usize = 41;
+const LONG_BOOTSTRAP_RETURN: usize = 58;
+const LONG_BOOTSTRAP_INPUT: usize = 37;
+const LONG_BOOTSTRAP_STORE: usize = LONG_BOOTSTRAP_INPUT + 1;
+
 /// Strictly physical N15 input-state search failure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LiveInputEncodedStoreError {
@@ -168,10 +174,10 @@ pub struct LiveInputReentrySource {
 pub struct LongSourceInputBootstrapSource {
     /// Expanded data word physically written by C38.
     pub data_address: u32,
-    /// Genuine `p` operand loaded by the normative memory recurrence.
-    pub initial_data_word: u32,
     /// High pointer written into a source cell by C1.
     pub high_pointer_word: u32,
+    /// Genuine `p` operand loaded by the normative memory recurrence.
+    pub initial_data_word: u32,
     /// Actual `/` guest code address.
     pub input_code_address: u32,
     /// Source cell overwritten by C1 and reread by C19.
@@ -213,6 +219,89 @@ pub struct LiveTwoInputFoldSource {
     pub source: Vec<u8>,
 }
 
+/// Long-source N15 bootstrap retaining two disjoint input observations.
+///
+/// C39 i consumes untouched expanded loader operand 62, jumping over C41,
+/// which was overwritten with a non-graphical data pointer by the first p.
+/// C63 resumes code after the source mutation, with a second input and p.
+/// This is finite physical continuation, not signed C23 or a reusable loop.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LongSourceTwoInputBootstrapSource {
+    /// Expanded first store address.
+    pub first_data_address: u32,
+    /// Loader seed used by the first input encoding.
+    pub first_initial_data_word: u32,
+    /// Reached first input code position.
+    pub first_input_code_address: u32,
+    /// Reached first store code position.
+    pub first_store_code_address: u32,
+    /// Reached final halt code position.
+    pub halt_code_address: u32,
+    /// Forward-jump code position.
+    pub jump_code_address: u32,
+    /// Source cell changed to the high pointer, never fetched.
+    pub modified_source_address: u32,
+    /// Destination code cell after the forward jump.
+    pub resume_code_address: u32,
+    /// Expanded, disjoint second store address.
+    pub second_data_address: u32,
+    /// Loader seed used by the second input encoding.
+    pub second_initial_data_word: u32,
+    /// Reached second input code position.
+    pub second_input_code_address: u32,
+    /// Reached second store code position.
+    pub second_store_code_address: u32,
+    /// Full 261-cell graphical source, including skipped cell C41.
+    pub source: Vec<u8>,
+}
+
+/// One finite, source-loaded N15 self-modifying input loop.
+///
+/// The C68 indirect code jump reenters C63 twelve times while its physical
+/// data pointer advances through untouched loader words. After the twelfth
+/// backedge, C65 has self-encrypted to `v` and halts on step 115. Subsequent
+/// graphical code bytes are not rewritten by the host, and this fixed
+/// self-modifying schedule is not a reusable source-C/EOF loop.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LongSourceFiniteInputLoopSource {
+    /// Backedge source-cell address C68.
+    pub backedge_code_address: u32,
+    /// Final, self-encrypted halt at C65, not at the backedge.
+    pub final_halt_code_address: u32,
+    /// Preserved first input encoding written at C38.
+    pub first_data_address: u32,
+    /// Original loader seed at each of those two physical store addresses.
+    pub initial_data_word: u32,
+    /// Reentered code-cell address C63.
+    pub loop_entry_code_address: u32,
+    /// Preserved second input encoding written at C67.
+    pub second_data_address: u32,
+    /// One canonical graphical source including its source-tail loader seeds.
+    pub source: Vec<u8>,
+}
+
+/// One raw input emitted after eight genuine physical code backedges.
+///
+/// This variation replaces the original second `p` at C67 with a self-
+/// encrypting no-op that decodes as `<` only on its ninth visit. The third
+/// actual `/` at C66 supplies the accumulator that C67 later outputs. The
+/// first input still has a real encoded store at C38; the original second
+/// input store is deliberately absent. Twelve code backedges and the final
+/// C65 `v` remain independent of input/EOF and do not model a C23 loop.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LongSourceDelayedInputEchoSource {
+    /// Source-backed first raw-input store at C38.
+    pub first_data_address: u32,
+    /// Loader-derived operand for the first raw-input store.
+    pub initial_data_word: u32,
+    /// Source cell C67, which outputs on its ninth visit.
+    pub output_code_address: u32,
+    /// Source cell C66, where the third raw input is read on a later visit.
+    pub repeated_input_code_address: u32,
+    /// Full loader-admitted graphical guest source.
+    pub source: Vec<u8>,
+}
+
 /// Construct a real 261-cell source-backed high-pointer bootstrap.
 ///
 /// C0 relocates D to M41. C1 writes a full-width pointer there using its
@@ -235,57 +324,19 @@ pub fn build_long_source_input_bootstrap_source(
     if profile != current_profile() {
         return Err(UnsupportedProfile);
     }
-    const SOURCE_CELLS: usize = 261;
-    const TEMPORARY: usize = 41;
-    const RETURN: usize = 58;
-    const INPUT: usize = 37;
-    const STORE: usize = INPUT + 1;
-    let mut source = Vec::with_capacity(SOURCE_CELLS);
-    for code in 0..SOURCE_CELLS {
-        let opcode = match code {
-            0 | 18 | 19 => LinearOpcode::RelocateDataPointer,
-            1 | STORE => LinearOpcode::CrazyData,
-            INPUT => LinearOpcode::InputWord,
-            39 => LinearOpcode::Halt,
-            _ => LinearOpcode::NoOperation,
-        };
-        source.push(
-            unique_graphical_cell(profile, opcode, code)
-                .map_err(|_error| NoLoadableSeed)?,
-        );
-    }
-    source[TEMPORARY] = 92;
-    source[RETURN] = 40;
-    source[259] = 62;
-    source[260] = 62;
-    // The first pointer must select the exact source cell that C1 writes;
-    // the second pointer must return there before the third `j` executes.
-    if usize::from(source[0]).saturating_add(1) != TEMPORARY
-        || usize::from(source[RETURN]).saturating_add(1) != TEMPORARY
-        || [(TEMPORARY, 92), (RETURN, 40), (259, 62), (260, 62)]
-            .iter()
-            .any(|&(address, byte)| {
-                unique_graphical_cell(
-                    profile,
-                    LinearOpcode::SkippedDataByte { byte },
-                    address,
-                ) != Ok(u8::try_from(byte).unwrap_or_default())
-            })
-    {
-        return Err(NoLoadableSeed);
-    }
+    let source = long_bootstrap_graphical_source(profile)?;
     let high_pointer_word = malbolge::profile_crazy(
-        u32::from(source[TEMPORARY]),
+        u32::from(*source.get(LONG_BOOTSTRAP_TEMPORARY).ok_or(NoLoadableSeed)?),
         0,
         profile.word_trits(),
     );
     let data_address = high_pointer_word
         .checked_add(
-            u32::try_from(STORE.saturating_sub(19))
+            u32::try_from(LONG_BOOTSTRAP_STORE.saturating_sub(19))
                 .map_err(|_error| NoLoadableSeed)?,
         )
         .ok_or(NoLoadableSeed)?;
-    if usize::try_from(data_address).unwrap_or(0) < SOURCE_CELLS
+    if usize::try_from(data_address).unwrap_or(0) < LONG_BOOTSTRAP_SOURCE_CELLS
         || data_address >= profile.memory_words()
     {
         return Err(NoLoadableSeed);
@@ -304,52 +355,71 @@ pub fn build_long_source_input_bootstrap_source(
         data_address,
         high_pointer_word,
         initial_data_word,
-        input_code_address: u32::try_from(INPUT)
+        input_code_address: u32::try_from(LONG_BOOTSTRAP_INPUT)
             .map_err(|_error| NoLoadableSeed)?,
-        modified_source_address: u32::try_from(TEMPORARY)
+        modified_source_address: u32::try_from(LONG_BOOTSTRAP_TEMPORARY)
             .map_err(|_error| NoLoadableSeed)?,
-        return_source_address: u32::try_from(RETURN)
+        return_source_address: u32::try_from(LONG_BOOTSTRAP_RETURN)
             .map_err(|_error| NoLoadableSeed)?,
         source,
-        store_code_address: u32::try_from(STORE)
+        store_code_address: u32::try_from(LONG_BOOTSTRAP_STORE)
             .map_err(|_error| NoLoadableSeed)?,
     })
 }
 
-/// Long-source N15 bootstrap retaining two disjoint input observations.
-///
-/// C39 i consumes untouched expanded loader operand 62, jumping over C41,
-/// which was overwritten with a non-graphical data pointer by the first p.
-/// C63 resumes code after the source mutation, with a second input and p.
-/// This is finite physical continuation, not signed C23 or a reusable loop.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LongSourceTwoInputBootstrapSource {
-    /// Expanded first store address.
-    pub first_data_address: u32,
-    /// Loader seed used by the first input encoding.
-    pub first_initial_data_word: u32,
-    /// Reached first input code position.
-    pub first_input_code_address: u32,
-    /// Reached first store code position.
-    pub first_store_code_address: u32,
-    /// Forward-jump code position.
-    pub jump_code_address: u32,
-    /// Source cell changed to the high pointer, never fetched.
-    pub modified_source_address: u32,
-    /// Destination code cell after the forward jump.
-    pub resume_code_address: u32,
-    /// Expanded, disjoint second store address.
-    pub second_data_address: u32,
-    /// Loader seed used by the second input encoding.
-    pub second_initial_data_word: u32,
-    /// Reached second input code position.
-    pub second_input_code_address: u32,
-    /// Reached second store code position.
-    pub second_store_code_address: u32,
-    /// Reached final halt code position.
-    pub halt_code_address: u32,
-    /// Full 261-cell graphical source, including skipped cell C41.
-    pub source: Vec<u8>,
+fn long_bootstrap_graphical_source(
+    profile: &ProfileDescriptor,
+) -> Result<Vec<u8>, LiveInputEncodedStoreError> {
+    use LiveInputEncodedStoreError::NoLoadableSeed;
+    let mut source = Vec::with_capacity(LONG_BOOTSTRAP_SOURCE_CELLS);
+    for code in 0..LONG_BOOTSTRAP_SOURCE_CELLS {
+        let opcode = match code {
+            0 | 18 | 19 => LinearOpcode::RelocateDataPointer,
+            1 | LONG_BOOTSTRAP_STORE => LinearOpcode::CrazyData,
+            LONG_BOOTSTRAP_INPUT => LinearOpcode::InputWord,
+            39 => LinearOpcode::Halt,
+            _ => LinearOpcode::NoOperation,
+        };
+        source.push(
+            unique_graphical_cell(profile, opcode, code)
+                .map_err(|_error| NoLoadableSeed)?,
+        );
+    }
+    for (address, byte) in [
+        (LONG_BOOTSTRAP_TEMPORARY, 92),
+        (LONG_BOOTSTRAP_RETURN, 40),
+        (259, 62),
+        (260, 62),
+    ] {
+        *source.get_mut(address).ok_or(NoLoadableSeed)? = byte;
+    }
+    // The first pointer must select the exact source cell that C1 writes;
+    // the second pointer must return there before the third `j` executes.
+    if usize::from(*source.first().ok_or(NoLoadableSeed)?).saturating_add(1)
+        != LONG_BOOTSTRAP_TEMPORARY
+        || usize::from(
+            *source.get(LONG_BOOTSTRAP_RETURN).ok_or(NoLoadableSeed)?,
+        )
+        .saturating_add(1)
+            != LONG_BOOTSTRAP_TEMPORARY
+        || [
+            (LONG_BOOTSTRAP_TEMPORARY, 92),
+            (LONG_BOOTSTRAP_RETURN, 40),
+            (259, 62),
+            (260, 62),
+        ]
+        .iter()
+        .any(|&(address, byte)| {
+            unique_graphical_cell(
+                profile,
+                LinearOpcode::SkippedDataByte { byte },
+                address,
+            ) != Ok(u8::try_from(byte).unwrap_or_default())
+        })
+    {
+        return Err(NoLoadableSeed);
+    }
+    Ok(source)
 }
 
 /// Build source-backed expanded memory writes from two real input reads.
@@ -372,15 +442,12 @@ pub fn build_long_source_two_input_bootstrap_source(
     const HALT: usize = 68;
     let first = build_long_source_input_bootstrap_source(profile)?;
     let mut source = first.source;
-    for (address, opcode) in [
-        (JUMP, LinearOpcode::JumpForward { target: 63 }),
-        (SECOND_INPUT, LinearOpcode::InputWord),
-        (SECOND_STORE, LinearOpcode::CrazyData),
-        (HALT, LinearOpcode::Halt),
-    ] {
-        source[address] = unique_graphical_cell(profile, opcode, address)
-            .map_err(|_error| NoLoadableSeed)?;
-    }
+    write_bootstrap_continuation(profile, &mut source, [
+        JUMP,
+        SECOND_INPUT,
+        SECOND_STORE,
+        HALT,
+    ])?;
     let operand_address =
         first.data_address.checked_add(1).ok_or(NoLoadableSeed)?;
     let operand = unwritten_loader_word(
@@ -412,6 +479,8 @@ pub fn build_long_source_two_input_bootstrap_source(
         first_initial_data_word: first.initial_data_word,
         first_input_code_address: first.input_code_address,
         first_store_code_address: first.store_code_address,
+        halt_code_address: u32::try_from(HALT)
+            .map_err(|_error| NoLoadableSeed)?,
         jump_code_address: u32::try_from(JUMP)
             .map_err(|_error| NoLoadableSeed)?,
         modified_source_address: first.modified_source_address,
@@ -423,35 +492,28 @@ pub fn build_long_source_two_input_bootstrap_source(
             .map_err(|_error| NoLoadableSeed)?,
         second_store_code_address: u32::try_from(SECOND_STORE)
             .map_err(|_error| NoLoadableSeed)?,
-        halt_code_address: u32::try_from(HALT)
-            .map_err(|_error| NoLoadableSeed)?,
         source,
     })
 }
 
-/// One finite, source-loaded N15 self-modifying input loop.
-///
-/// The C68 indirect code jump reenters C63 twelve times while its physical
-/// data pointer advances through untouched loader words. After the twelfth
-/// backedge, C65 has self-encrypted to `v` and halts on step 115. Subsequent
-/// graphical code bytes are not rewritten by the host, and this fixed
-/// self-modifying schedule is not a reusable source-C/EOF loop.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LongSourceFiniteInputLoopSource {
-    /// One canonical graphical source including its source-tail loader seeds.
-    pub source: Vec<u8>,
-    /// Preserved first input encoding written at C38.
-    pub first_data_address: u32,
-    /// Preserved second input encoding written at C67.
-    pub second_data_address: u32,
-    /// Original loader seed at each of those two physical store addresses.
-    pub initial_data_word: u32,
-    /// Reentered code-cell address C63.
-    pub loop_entry_code_address: u32,
-    /// Backedge source-cell address C68.
-    pub backedge_code_address: u32,
-    /// Final, self-encrypted halt at C65, not at the backedge.
-    pub final_halt_code_address: u32,
+fn write_bootstrap_continuation(
+    profile: &ProfileDescriptor,
+    source: &mut [u8],
+    sites: [usize; 4],
+) -> Result<(), LiveInputEncodedStoreError> {
+    use LiveInputEncodedStoreError::NoLoadableSeed;
+    let [jump, second_input, second_store, halt] = sites;
+    for (address, opcode) in [
+        (jump, LinearOpcode::JumpForward { target: 63 }),
+        (second_input, LinearOpcode::InputWord),
+        (second_store, LinearOpcode::CrazyData),
+        (halt, LinearOpcode::Halt),
+    ] {
+        *source.get_mut(address).ok_or(NoLoadableSeed)? =
+            unique_graphical_cell(profile, opcode, address)
+                .map_err(|_error| NoLoadableSeed)?;
+    }
+    Ok(())
 }
 
 /// Build a genuine bounded backward `i` path over mutable source instructions.
@@ -502,36 +564,14 @@ pub fn build_long_source_finite_input_loop_source(
         }
     }
     Ok(LongSourceFiniteInputLoopSource {
-        source,
-        first_data_address: plan.first_data_address,
-        second_data_address: plan.second_data_address,
-        initial_data_word: plan.first_initial_data_word,
-        loop_entry_code_address: ENTRY,
         backedge_code_address: BACKEDGE,
         final_halt_code_address: 65,
+        first_data_address: plan.first_data_address,
+        initial_data_word: plan.first_initial_data_word,
+        loop_entry_code_address: ENTRY,
+        second_data_address: plan.second_data_address,
+        source,
     })
-}
-
-/// One raw input emitted after eight genuine physical code backedges.
-///
-/// This variation replaces the original second `p` at C67 with a self-
-/// encrypting no-op that decodes as `<` only on its ninth visit. The third
-/// actual `/` at C66 supplies the accumulator that C67 later outputs. The
-/// first input still has a real encoded store at C38; the original second
-/// input store is deliberately absent. Twelve code backedges and the final
-/// C65 `v` remain independent of input/EOF and do not model a C23 loop.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LongSourceDelayedInputEchoSource {
-    /// Source-backed first raw-input store at C38.
-    pub first_data_address: u32,
-    /// Loader-derived operand for the first raw-input store.
-    pub initial_data_word: u32,
-    /// Source cell C67, which outputs on its ninth visit.
-    pub output_code_address: u32,
-    /// Source cell C66, where the third raw input is read on a later visit.
-    pub repeated_input_code_address: u32,
-    /// Full loader-admitted graphical guest source.
-    pub source: Vec<u8>,
 }
 
 /// Emit a delayed third raw input word through authentic mutable guest code.

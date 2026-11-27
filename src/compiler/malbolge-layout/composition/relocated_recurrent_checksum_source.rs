@@ -30,7 +30,7 @@ use super::super::super::super::LinearOpcode;
 use super::super::super::{BuildError, Emitter, LAYOUT, TapeBounds};
 use super::super::relocated_recurrent_access::AccessBlock;
 use super::relocated_recurrent_chunk_bootstrap::{
-    TargetAnchors, go_target, initialize_chunk_seeds, target_slots,
+    TargetAnchors, TargetSlot, go_target, initialize_chunk_seeds, target_slots,
 };
 use super::relocated_recurrent_mod4_source::{
     LOOP_RETURN, Mod4Blocks, seed_address,
@@ -608,6 +608,51 @@ fn route_anchors(
     profile: &ProfileDescriptor,
     words: &Words,
 ) -> Result<TargetAnchors, BuildError> {
+    route_anchors_bounded(profile, words, usize::MAX)
+}
+
+fn route_anchors_bounded(
+    profile: &ProfileDescriptor,
+    words: &Words,
+    capacity: usize,
+) -> Result<TargetAnchors, BuildError> {
+    route_anchors_with_slots(profile, words, capacity, target_slots()?)
+}
+
+#[cfg(test)]
+fn route_anchors_dense_bounded(
+    profile: &ProfileDescriptor,
+    words: &Words,
+    capacity: usize,
+) -> Result<TargetAnchors, BuildError> {
+    route_anchors_with_slots(
+        profile,
+        words,
+        capacity,
+        super::relocated_recurrent_chunk_bootstrap::target_slots_dense()?,
+    )
+}
+
+#[cfg(test)]
+fn route_anchors_dense_roots_bounded(
+    profile: &ProfileDescriptor,
+    words: &Words,
+    capacity: usize,
+) -> Result<TargetAnchors, BuildError> {
+    route_anchors_with_slots(
+        profile,
+        words,
+        capacity,
+        super::relocated_recurrent_chunk_bootstrap::target_slots_dense_roots()?,
+    )
+}
+
+fn route_anchors_with_slots(
+    profile: &ProfileDescriptor,
+    words: &Words,
+    capacity: usize,
+    mut slots: Vec<TargetSlot>,
+) -> Result<TargetAnchors, BuildError> {
     let addresses = words
         .iter()
         .map(|(&address, &value)| {
@@ -624,9 +669,11 @@ fn route_anchors(
         })
         .collect::<Vec<_>>();
     let mut cuts = vec![0usize, addresses.len()];
-    let slots = target_slots()?;
-    let count = slots.len();
-    for _ in 1..count {
+    slots.truncate(capacity);
+    if slots.is_empty() {
+        return Err(LAYOUT);
+    }
+    for _ in 1..slots.len() {
         let mut best = (0u64, 0usize);
         for endpoints in cuts.windows(2) {
             let [start, end] = endpoints else {
@@ -811,13 +858,16 @@ fn best_anchor_split(
     Ok(best)
 }
 
-fn terminal(emitter: &mut Emitter<'_>) -> Result<[u32; 2], BuildError> {
+fn terminal(
+    emitter: &mut Emitter<'_>,
+    entry: u32,
+) -> Result<[u32; 2], BuildError> {
     use LinearOpcode::{
         CrazyData, Halt, NoOperation, OutputByte, RelocateDataPointer,
         RotateData,
     };
     emitter
-        .pad_to_entry(usize::try_from(TERMINAL).map_err(|_error| LAYOUT)?, 0)?;
+        .pad_to_entry(usize::try_from(entry).map_err(|_error| LAYOUT)?, 0)?;
     // Select the high output word using the same split-state index.
     for op in [
         RotateData,
@@ -934,7 +984,7 @@ pub fn build_relocated_recurrent_checksum_source(
     {
         block.emit(&mut emitter)?;
     }
-    let [output, halt] = terminal(&mut emitter)?;
+    let [output, halt] = terminal(&mut emitter, TERMINAL)?;
     let [first, second, third] = &blocks.capture.reset;
     let [load_first, load_second] = &blocks.load;
     let sites = checksum_lookup_sites(&lookups)?;
@@ -964,3 +1014,26 @@ pub fn build_relocated_recurrent_checksum_source(
         terminal: TERMINAL,
     })
 }
+
+#[cfg(test)]
+use super::super::super::super::{
+    SourceRecurrentIoEffect, SourceRecurrentIoError, SourceRecurrentIoProbe,
+    SourceRecurrentIoProof, SourceRecurrentPackedCheckpoint,
+    SourceRecurrentPackedProbe, SourceRecurrentPackedProof,
+    SourceRecurrentPackedRouteCheckpoint, SourceRecurrentPackedRouteProbe,
+    source_input_trace::source_recurrent_io::checksum_wire,
+    source_recurrent_access_trace::SourceAccessTrace,
+    typed_cfg_adapter::{
+        lower_canonical_dynamic_cfg, ternary::TernaryCfgScalarKind,
+    },
+    verify_source_recurrent_io, verify_source_recurrent_packed_route,
+    verify_source_recurrent_packed_state,
+};
+
+#[cfg(test)]
+#[path = "../../../../tests/compiler/relocated_recurrent_factored_carry.rs"]
+mod factored_carry;
+
+#[cfg(test)]
+#[path = "../../../../tests/compiler/recurrent_bitplane.rs"]
+mod bitplane;

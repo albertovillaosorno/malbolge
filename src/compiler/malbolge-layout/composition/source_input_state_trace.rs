@@ -33,17 +33,20 @@
 //! unrelated C arithmetic and CFG operations remain unchecked.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem::take;
 
 use malbolge::{ProfileMachine, ProfileStepTrace, TraceInput, current_profile};
 
 use super::source_input_trace::{
-    SourceInputPrefixProof, SourceInputProbe, SourceInputSiteObservation,
-    SourceInputTraceError, verify_source_input_site_output_with_effect_anchors,
+    ExplicitOperationPlacement, SourceInputPrefixProof, SourceInputProbe,
+    SourceInputSiteObservation, SourceInputTraceError,
+    verify_source_input_site_output_with_effect_anchors,
     verify_source_input_site_return_compatible,
 };
 use super::typed_cfg_adapter::state_relocation::{
-    GuestCodeEffectAnchor, GuestCodeInputSemantics, GuestCodeOperationAnchor,
-    GuestCodeOperationEffect, GuestCodeProposals,
+    GuestAddressedCfgPlan, GuestCodeEffectAnchor, GuestCodeInputSemantics,
+    GuestCodeOperationAnchor, GuestCodeOperationEffect, GuestCodeProposals,
+    GuestCodeSourcePlacement,
     bind_source_locked_cfg_code_targets_with_effect_anchors,
 };
 use super::typed_cfg_adapter::state_storage::{
@@ -51,13 +54,18 @@ use super::typed_cfg_adapter::state_storage::{
 };
 use super::typed_cfg_adapter::ternary::TernaryCfgScalarKind;
 
+// Source-placed physical code/destination pair and optional exact literal.
+type SourceFrameWriteSites = BTreeMap<(u32, u32), Option<u32>>;
+type InputStoreMoment = (usize, u32);
+type TracedStoredProof = (SourceInputStoredProof, Vec<ProfileStepTrace>);
+
 struct PendingInputStore {
     completed: Option<SourceInputStoreObservation>,
     expected: Vec<u32>,
     input: SourceInputSiteObservation,
     saw_matching_unrelated: bool,
     write_dependent: Vec<bool>,
-    writes: Vec<Option<(usize, u32)>>,
+    writes: Vec<Option<InputStoreMoment>>,
 }
 
 // A conservative dynamic dependency shadow for an authentic profile trace.
@@ -159,10 +167,10 @@ impl GuestInfluence {
 /// One actual guest data write that completed a source input word.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SourceInputStoreCell {
-    /// Actual code cell where the normative VM executed the p/* write.
-    pub code_address: u32,
     /// Exact absolute source-reserved guest word.
     pub address: u32,
+    /// Actual code cell where the normative VM executed the p/* write.
+    pub code_address: u32,
     /// Zero-based physical VM step that wrote this cell.
     pub trace_index: usize,
     /// Exact VM-observed word, not a host-simulated write.
@@ -181,42 +189,23 @@ pub struct SourceInputStoreObservation {
 /// Bounded physical input/return evidence and exact state-write moments.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceInputStoredProof {
+    /// Every actual p/* write to any reserved input-result frame word,
+    /// including repeated, idempotent, and subsequently overwritten writes.
+    pub frame_writes: Vec<SourceInputStoreCell>,
     /// The independently accepted actual VM input/return path.
     pub prefix: SourceInputPrefixProof,
     /// One completed word-store observation per physical input event.
     pub stores: Vec<SourceInputStoreObservation>,
-    /// Every actual p/* write to any reserved input-result frame word,
-    /// including repeated, idempotent, and subsequently overwritten writes.
-    pub frame_writes: Vec<SourceInputStoreCell>,
-}
-
-// Reconcile the most recent source definition of each reserved frame word.
-// Keep width/address validation separate from the completion-state loop.
-fn record_expected_cells(
-    words: &mut BTreeMap<u32, u32>,
-    pending: &PendingInputStore,
-) -> Result<(), SourceInputTraceError> {
-    for (offset, expected) in pending.expected.iter().enumerate() {
-        let offset = u32::try_from(offset)
-            .map_err(|_error| SourceInputTraceError::InputResultMismatch)?;
-        let address = pending
-            .input
-            .destination
-            .cell_address(offset)
-            .ok_or(SourceInputTraceError::InputResultMismatch)?;
-        let _previous = words.insert(address, *expected);
-    }
-    Ok(())
 }
 
 struct StoreTracker {
     error: Option<SourceInputTraceError>,
+    frame_writes: Vec<SourceInputStoreCell>,
     influence: GuestInfluence,
     next_input: usize,
     pending: Vec<PendingInputStore>,
     trace_index: usize,
     words: BTreeMap<u32, u32>,
-    frame_writes: Vec<SourceInputStoreCell>,
 }
 
 impl StoreTracker {
@@ -279,32 +268,28 @@ impl StoreTracker {
         }
         Ok(Self {
             error: None,
+            frame_writes: Vec::new(),
             influence: GuestInfluence::default(),
             next_input: 0,
             pending,
             trace_index: 0,
             words,
-            frame_writes: Vec::new(),
         })
     }
 
     // Only actual guest data instructions can complete source-typed values.
     // The observed frame words are always read from normative VM deltas.
-    #[expect(
-        clippy::excessive_nesting,
-        reason = "keep the final data-write and C32 cell obligations explicit"
-    )]
     fn observe_data_write(
         &mut self,
         address: u32,
-        step_index: usize,
-        code_address: u32,
+        moment: InputStoreMoment,
         dependencies: &BTreeSet<usize>,
     ) {
+        let (step_index, code_address) = moment;
         if let Some(&value) = self.words.get(&address) {
             self.frame_writes.push(SourceInputStoreCell {
-                code_address,
                 address,
+                code_address,
                 trace_index: step_index,
                 value,
             });
@@ -331,52 +316,7 @@ impl StoreTracker {
             if let Some(dependent) = store.write_dependent.get_mut(cell_index) {
                 *dependent = dependencies.contains(&input_index);
             }
-            if store.writes.iter().any(Option::is_none) {
-                continue;
-            }
-            let completed_cells = store
-                .expected
-                .iter()
-                .enumerate()
-                .map(|(cell_offset, expected_word)| {
-                    let offset = u32::try_from(cell_offset).ok()?;
-                    let cell_address =
-                        store.input.destination.cell_address(offset)?;
-                    let actual_word = *self.words.get(&cell_address)?;
-                    let (write_index, write_code_address) =
-                        store.writes.get(cell_offset).copied().flatten()?;
-                    (actual_word == *expected_word).then_some(
-                        SourceInputStoreCell {
-                            code_address: write_code_address,
-                            address: cell_address,
-                            trace_index: write_index,
-                            value: actual_word,
-                        },
-                    )
-                })
-                .collect::<Option<Vec<_>>>();
-            if let Some(cells) = completed_cells {
-                // For successful getchar, the low byte must depend on the
-                // input even when the high C23 word is constant zero.
-                // At signed EOF both words must depend on the real read;
-                // an unrelated constant is not input materialization.
-                let dependent = match store.input.input {
-                    TraceInput::Byte(_) => {
-                        store.write_dependent.first().copied().unwrap_or(false)
-                    },
-                    TraceInput::EndOfInput => {
-                        store.write_dependent.iter().all(|value| *value)
-                    },
-                };
-                if dependent {
-                    store.completed = Some(SourceInputStoreObservation {
-                        cells,
-                        input: store.input,
-                    });
-                } else {
-                    store.saw_matching_unrelated = true;
-                }
-            }
+            complete_pending_store(store, &self.words);
         }
     }
 
@@ -444,12 +384,117 @@ impl StoreTracker {
         if matches!(step.decoded, Some(b'p' | b'*')) && step.result.is_ok() {
             self.observe_data_write(
                 step.before.registers.data_pointer,
-                index,
-                step.before.registers.code_pointer,
+                (index, step.before.registers.code_pointer),
                 &dependencies,
             );
         }
     }
+}
+
+pub(super) fn verify_stored_with_effect_anchors(
+    probe: SourceInputProbe<'_>,
+    (proposals, operation_anchors, effect_anchors): ExplicitOperationPlacement<
+        '_,
+    >,
+    require_output: bool,
+) -> Result<SourceInputStoredProof, SourceInputTraceError> {
+    let prefix = if require_output {
+        verify_source_input_site_output_with_effect_anchors(
+            probe,
+            proposals,
+            operation_anchors,
+            effect_anchors,
+        )?
+    } else {
+        probe.verify_return_with_effect_anchors(
+            proposals,
+            operation_anchors,
+            effect_anchors,
+        )?
+    };
+    let (proof, steps) =
+        verify_source_input_stored_prefix_with_steps(probe, prefix)?;
+    let plan = source_input_store_plan(
+        probe,
+        proposals,
+        operation_anchors,
+        effect_anchors,
+    )?;
+    verify_source_input_store_effect_sites(
+        &plan,
+        &proof,
+        &steps,
+        require_output,
+    )?;
+    Ok(proof)
+}
+
+fn complete_pending_store(
+    store: &mut PendingInputStore,
+    words: &BTreeMap<u32, u32>,
+) {
+    if store.writes.iter().any(Option::is_none) {
+        return;
+    }
+    let completed_cells = store
+        .expected
+        .iter()
+        .enumerate()
+        .map(|(cell_offset, expected_word)| {
+            let offset = u32::try_from(cell_offset).ok()?;
+            let cell_address = store.input.destination.cell_address(offset)?;
+            let actual_word = *words.get(&cell_address)?;
+            let (write_index, write_code_address) =
+                store.writes.get(cell_offset).copied().flatten()?;
+            (actual_word == *expected_word).then_some(SourceInputStoreCell {
+                address: cell_address,
+                code_address: write_code_address,
+                trace_index: write_index,
+                value: actual_word,
+            })
+        })
+        .collect::<Option<Vec<_>>>();
+    if let Some(cells) = completed_cells {
+        // For successful getchar, the low byte must depend on the
+        // input even when the high C23 word is constant zero.
+        // At signed EOF both words must depend on the real read;
+        // an unrelated constant is not input materialization.
+        let dependent = match store.input.input {
+            TraceInput::Byte(_) => {
+                store.write_dependent.first().copied().unwrap_or(false)
+            },
+            TraceInput::EndOfInput => {
+                store.write_dependent.iter().all(|value| *value)
+            },
+        };
+        if dependent {
+            store.completed = Some(SourceInputStoreObservation {
+                cells,
+                input: store.input,
+            });
+        } else {
+            store.saw_matching_unrelated = true;
+        }
+    }
+}
+
+// Reconcile the most recent source definition of each reserved frame word.
+// Keep width/address validation separate from the completion-state loop.
+fn record_expected_cells(
+    words: &mut BTreeMap<u32, u32>,
+    pending: &PendingInputStore,
+) -> Result<(), SourceInputTraceError> {
+    for (cell_offset, expected) in pending.expected.iter().enumerate() {
+        let offset = u32::try_from(cell_offset)
+            .map_err(|_error| SourceInputTraceError::InputResultMismatch)?;
+        let address = pending
+            .input
+            .destination
+            .cell_address(offset)
+            .ok_or(SourceInputTraceError::InputResultMismatch)?;
+        let _previous = words.insert(address, *expected);
+    }
+    Ok(())
 }
 
 fn pending_store(
@@ -531,126 +576,36 @@ pub fn verify_source_input_site_stored_results(
     verify_source_input_stored_prefix(probe, prefix)
 }
 
-impl SourceInputProbe<'_> {
-    /// Check full-width physical C23 input-result stores after source-placed
-    /// input effects and a source-compatible return. Input opcode placement
-    /// alone cannot stand in for actually written SSA frame cells.
-    ///
-    /// # Errors
-    ///
-    /// Rejects every source-return/placement refusal, missing actual p/*
-    /// writes, wrong signed C32 values or unverified data dependence.
-    pub fn verify_stored_with_operation_anchors(
-        self,
-        proposals: GuestCodeProposals<'_>,
-        anchors: &[GuestCodeOperationAnchor],
-    ) -> Result<SourceInputStoredProof, SourceInputTraceError> {
-        let prefix =
-            self.verify_return_with_operation_anchors(proposals, anchors)?;
-        verify_source_input_stored_prefix(self, prefix)
-    }
-
-    /// Require both source-compatible output at its actual guest code site
-    /// and real input-dependent SSA frame writes at their exact effect sites.
-    ///
-    /// Both obligations apply to the same physical source and byte stream;
-    /// two independent normative VM passes must agree on the complete trace
-    /// outcome and output. Each reached source output also requires an earlier
-    /// physical write to its own SSA operand. This does not prove the actual
-    /// operand read, guest arithmetic, or physical CFG linkage.
-    ///
-    /// # Errors
-    ///
-    /// Refuses unmatched source output, off-site physical output or frame
-    /// writes, missing input dependence, and every return/input error.
-    pub fn verify_output_and_stored_with_effect_anchors(
-        self,
-        proposals: GuestCodeProposals<'_>,
-        operation_anchors: &[GuestCodeOperationAnchor],
-        effect_anchors: &[GuestCodeEffectAnchor],
-    ) -> Result<SourceInputStoredProof, SourceInputTraceError> {
-        let prefix = verify_source_input_site_output_with_effect_anchors(
-            self,
-            proposals,
-            operation_anchors,
-            effect_anchors,
-        )?;
-        let (proof, steps) =
-            verify_source_input_stored_prefix_with_steps(self, prefix)?;
-        verify_source_input_store_effect_sites(
-            self,
-            proposals,
-            operation_anchors,
-            effect_anchors,
-            &proof,
-            &steps,
-            true,
-        )?;
-        Ok(proof)
-    }
-
-    /// Require that each physical input-result write executes at its exact
-    /// individually anchored, source-authenticated store-effect code site.
-    ///
-    /// A real input, source-compatible return, full typed value and input
-    /// dependence are prerequisites. Pointer setup between effects is legal;
-    /// a write at another code site is not proof of the placed source store.
-    /// This store-only check does not require source output operand writes;
-    /// it is not C arithmetic, phi or branch verification.
-    ///
-    /// # Errors
-    ///
-    /// Refuses all input/store prerequisites, forged or incompatible sparse
-    /// placements and a matching guest value written at a foreign code site.
-    pub fn verify_stored_with_effect_anchors(
-        self,
-        proposals: GuestCodeProposals<'_>,
-        operation_anchors: &[GuestCodeOperationAnchor],
-        effect_anchors: &[GuestCodeEffectAnchor],
-    ) -> Result<SourceInputStoredProof, SourceInputTraceError> {
-        let prefix = self.verify_return_with_effect_anchors(
-            proposals,
-            operation_anchors,
-            effect_anchors,
-        )?;
-        let (proof, steps) =
-            verify_source_input_stored_prefix_with_steps(self, prefix)?;
-        verify_source_input_store_effect_sites(
-            self,
-            proposals,
-            operation_anchors,
-            effect_anchors,
-            &proof,
-            &steps,
-            false,
-        )?;
-        Ok(proof)
-    }
-}
-
-// Recompute store obligations from the same canonical source and bounded
-// block placements. Only the traced real VM, never the layout proposal,
-// supplies the code address and written word for each completed input store.
-fn verify_source_input_store_effect_sites(
+// Recompute the same canonical source and bounded block placements.
+fn source_input_store_plan(
     probe: SourceInputProbe<'_>,
     proposals: GuestCodeProposals<'_>,
     operation_anchors: &[GuestCodeOperationAnchor],
     effect_anchors: &[GuestCodeEffectAnchor],
-    proof: &SourceInputStoredProof,
-    steps: &[ProfileStepTrace],
-    require_output_operand: bool,
-) -> Result<(), SourceInputTraceError> {
+) -> Result<GuestAddressedCfgPlan, SourceInputTraceError> {
     let source_cells = u32::try_from(probe.physical_source.len())
         .map_err(|_error| SourceInputTraceError::InvalidProbeBound)?;
-    let plan = bind_source_locked_cfg_code_targets_with_effect_anchors(
-        probe.canonical,
-        source_cells,
-        probe.frame_base,
+    bind_source_locked_cfg_code_targets_with_effect_anchors(
+        GuestCodeSourcePlacement::new(
+            probe.canonical,
+            source_cells,
+            probe.frame_base,
+        ),
         proposals,
         operation_anchors,
         effect_anchors,
     )
-    .map_err(|_error| SourceInputTraceError::InvalidSourcePlacement)?;
+    .map_err(|_error| SourceInputTraceError::InvalidSourcePlacement)
+}
+
+// Only the traced real VM, never the layout proposal, supplies the code
+// address and written word for each completed input store.
+fn verify_source_input_store_effect_sites(
+    plan: &GuestAddressedCfgPlan,
+    proof: &SourceInputStoredProof,
+    steps: &[ProfileStepTrace],
+    require_output_operand: bool,
+) -> Result<(), SourceInputTraceError> {
     let mut effects = BTreeMap::new();
     let mut allowed_frame_writes = BTreeSet::new();
     for site in &plan.operation_effect_sites {
@@ -693,11 +648,8 @@ fn verify_source_input_store_effect_sites(
     // source effect, even when that second write leaves the word unchanged.
     // Keep the more specific wrong-site diagnostic above for foreign writes.
     verify_complete_frame_write_journal(proof)?;
-    verify_source_frame_write_sites(&plan, steps, require_output_operand)
+    verify_source_frame_write_sites(plan, steps, require_output_operand)
 }
-
-// Source-placed physical code/destination pair and optional exact literal.
-type SourceFrameWriteSites = BTreeMap<(u32, u32), Option<u32>>;
 
 // Only the physically reached p/* site can perform a source-frame store.
 // Include all SSA and phi scratch cells, not merely input-result destinations.
@@ -770,7 +722,7 @@ fn verify_source_output_operand_step(
 // Phi copies are authorized only at the edge-local source placement, never
 // by a matching value written from another guest code location.
 fn authorize_source_phi_writes(
-    plan: &super::typed_cfg_adapter::state_relocation::GuestAddressedCfgPlan,
+    plan: &GuestAddressedCfgPlan,
     allowed: &mut SourceFrameWriteSites,
 ) -> Result<(), SourceInputTraceError> {
     for edge in &plan.control_edges {
@@ -790,7 +742,7 @@ fn authorize_source_phi_writes(
 // phi copy cells. It cannot add a new permission for a setup instruction to
 // overwrite an unrelated local, even when the final I/O still looks right.
 fn verify_source_frame_write_sites(
-    plan: &super::typed_cfg_adapter::state_relocation::GuestAddressedCfgPlan,
+    plan: &GuestAddressedCfgPlan,
     steps: &[ProfileStepTrace],
     require_output_operand: bool,
 ) -> Result<(), SourceInputTraceError> {
@@ -872,7 +824,7 @@ fn verify_complete_frame_write_journal(
     Ok(())
 }
 
-fn verify_source_input_stored_prefix(
+pub(super) fn verify_source_input_stored_prefix(
     probe: SourceInputProbe<'_>,
     prefix: SourceInputPrefixProof,
 ) -> Result<SourceInputStoredProof, SourceInputTraceError> {
@@ -883,10 +835,7 @@ fn verify_source_input_stored_prefix(
 fn verify_source_input_stored_prefix_with_steps(
     probe: SourceInputProbe<'_>,
     prefix: SourceInputPrefixProof,
-) -> Result<
-    (SourceInputStoredProof, Vec<ProfileStepTrace>),
-    SourceInputTraceError,
-> {
+) -> Result<TracedStoredProof, SourceInputTraceError> {
     let mut machine = ProfileMachine::from_source(
         current_profile(),
         probe.physical_source,
@@ -907,12 +856,12 @@ fn verify_source_input_stored_prefix_with_steps(
     {
         return Err(SourceInputTraceError::InvalidGuestExecution);
     }
-    let frame_writes = std::mem::take(&mut tracker.frame_writes);
+    let frame_writes = take(&mut tracker.frame_writes);
     Ok((
         SourceInputStoredProof {
+            frame_writes,
             prefix,
             stores: tracker.complete()?,
-            frame_writes,
         },
         physical_steps,
     ))

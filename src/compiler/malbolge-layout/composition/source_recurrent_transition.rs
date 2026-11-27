@@ -202,14 +202,14 @@ type BranchTargets = (u32, u32);
 pub(super) struct SourceTransitionValue {
     arm_checked: bool,
     arm_result: u32,
-    arm_value: u32,
-    condition: u32,
-    next_state: u8,
-    parity: u32,
-    prior_state: u8,
-    raw_byte: u8,
+    pub(super) arm_value: u32,
+    pub(super) condition: u32,
+    pub(super) next_state: u8,
+    pub(super) parity: u32,
+    pub(super) prior_state: u8,
+    pub(super) raw_byte: u8,
     source_block: u32,
-    source_target: u32,
+    pub(super) source_target: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -272,17 +272,17 @@ impl ParityPlan {
         validate_terminal_events(events)
     }
 
-    fn new(
+    pub(super) fn for_phi(
         function: &TernaryCfgFunction,
-        loop_probe: &SourceRecurrentLoopProbe<'_>,
+        source_header: u32,
         signed_phi: u32,
+        unsigned_phi: u32,
     ) -> Result<Self, Error> {
-        let header = block(function, loop_probe.guard.source_header)?;
+        let header = block(function, source_header)?;
         let (exit, true_target) = branch_targets(header)?;
         let parity = block(function, true_target)?;
         let condition = parity_condition(function, parity, signed_phi)?;
         let (false_target, odd) = branch_targets(parity)?;
-        let unsigned_phi = loop_probe.state.phi_result;
         let add = source_arm(
             block(function, false_target)?,
             signed_phi,
@@ -301,6 +301,19 @@ impl ParityPlan {
             unsigned_phi,
             xor,
         })
+    }
+
+    fn new(
+        function: &TernaryCfgFunction,
+        loop_probe: &SourceRecurrentLoopProbe<'_>,
+        signed_phi: u32,
+    ) -> Result<Self, Error> {
+        Self::for_phi(
+            function,
+            loop_probe.guard.source_header,
+            signed_phi,
+            loop_probe.state.phi_result,
+        )
     }
 
     fn select(

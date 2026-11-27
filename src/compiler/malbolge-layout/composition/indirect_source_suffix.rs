@@ -138,8 +138,8 @@ pub struct IndirectSourceSuffixGuestProof {
     output: Vec<u8>,
     return_address: Option<u32>,
     steps: usize,
-    transfer_step: usize,
     trace: Vec<ProfileStepTrace>,
+    transfer_step: usize,
 }
 
 impl IndirectSourceSuffixGuestProof {
@@ -167,18 +167,18 @@ impl IndirectSourceSuffixGuestProof {
         self.steps
     }
 
-    /// VM transition index of the genuine `i` that enters the suffix.
-    #[must_use]
-    pub const fn transfer_step(&self) -> usize {
-        self.transfer_step
-    }
-
     /// Every normative transition, including prefix writes, actual indirect
     /// reads, suffix state changes, encrypted-code return, and the real halt.
     /// This finite, input-specific evidence is not a source-C oracle.
     #[must_use]
     pub fn trace(&self) -> &[ProfileStepTrace] {
         &self.trace
+    }
+
+    /// VM transition index of the genuine `i` that enters the suffix.
+    #[must_use]
+    pub const fn transfer_step(&self) -> usize {
+        self.transfer_step
     }
 }
 
@@ -374,23 +374,26 @@ pub struct SourceBoundIndirectGuestProbe<'source> {
     pub source_input: SourceInputProbe<'source>,
 }
 
+/// Exact physical input transition identities, including repeated read sites.
+type PointerInputOrigins = BTreeSet<(usize, u32)>;
+
 /// Why source-typed `getchar` ancestry and a reached guest pointer disagree.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SourceBoundIndirectGuestError {
-    /// The source-bound input and guest pointer use different source images.
-    SourceMismatch,
-    /// No source operation was requested or its identities were duplicated.
-    InvalidOriginSelection,
-    /// A required typed source operation did not execute a matching input.
-    MissingSourceInputOrigin,
-    /// Source-typed input sites, CFG prefix or physical input did not validate.
-    SourceInput(SourceInputTraceError),
     /// Guest-written pointer, reached indirect control or lineage is invalid.
     GuestPointer(SourceWrittenIndirectGuestError),
     /// Two independent normative VM replays do not describe the same run.
     InconsistentGuestTrace,
+    /// No source operation was requested or its identities were duplicated.
+    InvalidOriginSelection,
+    /// A required typed source operation did not execute a matching input.
+    MissingSourceInputOrigin,
     /// The reached guest transfer crosses an extra physical input read.
     OutOfOrderGuestBranch,
+    /// Source-typed input sites, CFG prefix or physical input did not validate.
+    SourceInput(SourceInputTraceError),
+    /// The source-bound input and guest pointer use different source images.
+    SourceMismatch,
 }
 
 /// Opaque joined proof of source-identified inputs and a guest-written branch.
@@ -399,21 +402,21 @@ pub enum SourceBoundIndirectGuestError {
 /// fabricated source-input proof to authenticate a different guest pointer.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceBoundIndirectGuestProof {
-    source_input: SourceInputPrefixProof,
     guest_pointer: SourceWrittenIndirectGuestProof,
+    source_input: SourceInputPrefixProof,
 }
 
 impl SourceBoundIndirectGuestProof {
-    /// Real input events authenticated against the canonical source CFG.
-    #[must_use]
-    pub const fn source_input(&self) -> &SourceInputPrefixProof {
-        &self.source_input
-    }
-
     /// Real guest pointer write, input ancestry, transfer and output trace.
     #[must_use]
     pub const fn guest_pointer(&self) -> &SourceWrittenIndirectGuestProof {
         &self.guest_pointer
+    }
+
+    /// Real input events authenticated against the canonical source CFG.
+    #[must_use]
+    pub const fn source_input(&self) -> &SourceInputPrefixProof {
+        &self.source_input
     }
 }
 
@@ -509,325 +512,6 @@ impl SourceWrittenIndirectGuestVerifier {
             },
             vm,
         )
-    }
-
-    /// Require the entire input ancestry of a physical `i` pointer to come
-    /// from specifically authenticated canonical C source input operations.
-    ///
-    /// The source-input verifier checks every reached `/` against its typed
-    /// C operation and source CFG prefix, while the separate guest verifier
-    /// proves the actual pointer write and selected `i` successor. Both
-    /// execute the *same source bytes and input* independently and must agree
-    /// on the halted trace and output. Extra or skipped source reads may be
-    /// valid but cannot be silently credited as pointer ancestors.
-    /// This never claims C predicate truth, arithmetic, phi or loop linkage.
-    ///
-    /// # Errors
-    ///
-    /// Rejects forged source operation identities, mismatched guest images,
-    /// source input failures, missing pointer origin and divergent VM replay.
-    pub fn verify_source_bound(
-        &self,
-        probe: &SourceBoundIndirectGuestProbe<'_>,
-    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
-    {
-        self.verify_source_bound_with_return(probe, false)
-    }
-
-    /// Additionally require a complete source-CFG return path after the
-    /// source-typed physical input events feeding a reached guest pointer.
-    ///
-    /// This refuses a real guest that halts after reading only a valid
-    /// prefix of the C EOF loop. It still does not prove source values,
-    /// guest arithmetic, physical branch-predicate parity or source output.
-    ///
-    /// # Errors
-    ///
-    /// Refuses every source-bound failure, including a source path that
-    /// cannot return after exactly the physical guest input observations.
-    pub fn verify_source_return_bound(
-        &self,
-        probe: &SourceBoundIndirectGuestProbe<'_>,
-    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
-    {
-        self.verify_source_bound_with_return(probe, true)
-    }
-
-    /// Bind one known source-C conditional to the actually selected guest
-    /// indirect destination, following an exact source input/return path.
-    ///
-    /// The typed source predicate is recomputed only from source-known scalar
-    /// operations in the same finite CFG walk as the real input sequence.
-    /// Unknown or conflicting return paths refuse. Pointer input ancestry,
-    /// the source return path and the physical guest transition are verified
-    /// separately before comparing arms. This does not prove that the guest
-    /// computed the typed predicate or executed the other source operations.
-    ///
-    /// # Errors
-    ///
-    /// Refuses invalid branch identity, source-unknown predicate, incorrect
-    /// physical arm, or any source-return or guest pointer proof failure.
-    pub fn verify_source_return_branch_bound(
-        &self,
-        probe: &SourceBoundIndirectGuestProbe<'_>,
-        branch: SourceBranchLanding,
-    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
-    {
-        // A source branch binds both physical successors. The caller's
-        // admitted landing domain must contain both, even though this one
-        // finite replay can actually witness only its selected arm.
-        if ![branch.false_landing, branch.true_landing]
-            .iter()
-            .all(|landing| probe.allowed_landings.contains(landing))
-        {
-            return Err(SourceBoundIndirectGuestError::SourceInput(
-                SourceInputTraceError::InvalidBranchBinding,
-            ));
-        }
-        let joined = self.verify_source_return_bound(probe)?;
-        verify_source_branch_landing(
-            probe.source_input.canonical,
-            &joined.source_input.observations,
-            branch,
-            joined.guest_pointer.landing_address(),
-        )
-        .map_err(SourceBoundIndirectGuestError::SourceInput)?;
-        Ok(joined)
-    }
-
-    /// Additionally place the actual guest `i` **between** the input reads
-    /// before and after the nominated source conditional.
-    ///
-    /// The direction-only binding above deliberately does not infer guest
-    /// execution ordering. For a branch after `N` source input operations,
-    /// exactly `N` authenticated `/` transitions must precede the physical
-    /// indirect transfer. A later read before the guest branch fails even
-    /// when its pointer selects the direction predicted by source C. This is
-    /// necessary physical input/control ordering, not proof that the guest
-    /// computes the signed predicate or implements the full source CFG.
-    ///
-    /// # Errors
-    ///
-    /// Refuses the direction/source-return verifier's failures, or a reached
-    /// physical `i` separated from its source branch by another input read.
-    pub fn verify_source_return_branch_ordered(
-        &self,
-        probe: &SourceBoundIndirectGuestProbe<'_>,
-        branch: SourceBranchLanding,
-    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
-    {
-        let joined = self.verify_source_return_branch_bound(probe, branch)?;
-        let read_count = source_read_count_before_guest_transfer(
-            joined
-                .source_input
-                .observations
-                .iter()
-                .map(|read| read.trace_index),
-            joined.guest_pointer.transfer_step(),
-        );
-        if read_count != branch.after_inputs {
-            return Err(SourceBoundIndirectGuestError::OutOfOrderGuestBranch);
-        }
-        Ok(joined)
-    }
-
-    /// Require the source-known conditional *and* the actual complete I/O
-    /// stream to coexist on one bounded source-C return path, alongside the
-    /// reached guest pointer and its input/control chronology.
-    ///
-    /// The previous ordered method intentionally admits prefix experiments
-    /// whose marker output is unrelated to the C program. This stricter
-    /// verifier cannot: source-known output values and effect order must
-    /// agree with the very same path that selects the physical branch arm.
-    /// It still does not prove full-width guest locals or source arithmetic
-    /// was executed by the target, and it must not publish a program alone.
-    ///
-    /// # Errors
-    ///
-    /// Refuses each source/guest direction and chronology failure, plus
-    /// unknown, reordered or mismatched source-visible output effects.
-    pub fn verify_source_return_branch_io_ordered(
-        &self,
-        probe: &SourceBoundIndirectGuestProbe<'_>,
-        branch: SourceBranchLanding,
-    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
-    {
-        let joined = self.verify_source_return_branch_ordered(probe, branch)?;
-        // The source conditional and physical `i` must occupy the same
-        // cut in the *complete* I/O stream, not just the input subsequence.
-        // An output emitted early by the guest cannot borrow a later source
-        // ByteOutput even when the final bytes happen to match.
-        let before_transfer = joined
-            .guest_pointer
-            .trace()
-            .get(..joined.guest_pointer.transfer_step())
-            .ok_or(SourceBoundIndirectGuestError::InconsistentGuestTrace)?;
-        let io_before_transfer = before_transfer
-            .iter()
-            .filter(|step| step.input.is_some() || step.output.is_some())
-            .count();
-        verify_source_branch_io_landing(
-            probe.source_input.canonical,
-            &joined.source_input,
-            branch,
-            joined.guest_pointer.landing_address(),
-            io_before_transfer,
-        )
-        .map_err(SourceBoundIndirectGuestError::SourceInput)?;
-        Ok(joined)
-    }
-
-    /// Additionally authenticate every physical output as the exact source
-    /// output effect at its reached code address, not only as a matching byte.
-    ///
-    /// This opt-in strengthening binds named output effects and one physical
-    /// branch to the same finite source return path. A matching output from
-    /// an unplaced guest code cell refuses, even if its byte, read order and
-    /// source-known branch direction are correct. It remains a necessary
-    /// output/control condition, not guest arithmetic or complete C linking.
-    ///
-    /// # Errors
-    ///
-    /// Refuses missing, forged or reordered source output effect anchors,
-    /// or any physical pointer, source CFG or return-path discrepancy.
-    pub fn verify_source_return_branch_io_effect_anchored(
-        &self,
-        probe: &SourceBoundIndirectGuestProbe<'_>,
-        branch: SourceBranchLanding,
-        effect_anchors: &[GuestCodeEffectAnchor],
-    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
-    {
-        use SourceBoundIndirectGuestError::{
-            InconsistentGuestTrace, SourceInput,
-        };
-        // The output-site verifier independently replays the actual VM and
-        // authenticates *every* reached output opcode against source effects.
-        // It also checks the complete source-known output and input sequence.
-        let anchored = verify_source_input_site_output_with_effect_anchors(
-            probe.source_input,
-            probe.proposals,
-            probe.operation_anchors,
-            effect_anchors,
-        )
-        .map_err(SourceInput)?;
-        let joined =
-            self.verify_source_return_branch_io_ordered(probe, branch)?;
-        if anchored.observations != joined.source_input.observations
-            || anchored.io_events != joined.source_input.io_events
-            || anchored.guest_output != joined.source_input.guest_output
-            || anchored.bytes_consumed != joined.source_input.bytes_consumed
-            || anchored.outcome != joined.source_input.outcome
-        {
-            return Err(InconsistentGuestTrace);
-        }
-        let before_transfer = joined
-            .guest_pointer
-            .trace()
-            .get(..joined.guest_pointer.transfer_step())
-            .ok_or(InconsistentGuestTrace)?;
-        let io_before_transfer = before_transfer
-            .iter()
-            .filter(|step| step.input.is_some() || step.output.is_some())
-            .count();
-        // A distinct source path might explain the correct physical output
-        // sites without selecting the same branch arm. Re-check them *jointly*
-        // with the known source condition and the actual guest I/O cut.
-        verify_source_branch_io_landing(
-            probe.source_input.canonical,
-            &anchored,
-            branch,
-            joined.guest_pointer.landing_address(),
-            io_before_transfer,
-        )
-        .map_err(SourceInput)?;
-        Ok(SourceBoundIndirectGuestProof {
-            source_input: anchored,
-            guest_pointer: joined.guest_pointer,
-        })
-    }
-
-    #[expect(
-        clippy::too_many_lines,
-        reason = "source and guest checks retain both complete trace receipts"
-    )]
-    fn verify_source_bound_with_return(
-        &self,
-        probe: &SourceBoundIndirectGuestProbe<'_>,
-        require_source_return: bool,
-    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
-    {
-        use SourceBoundIndirectGuestError::{
-            GuestPointer, InconsistentGuestTrace, InvalidOriginSelection,
-            MissingSourceInputOrigin, SourceInput, SourceMismatch,
-        };
-        if probe.source_input.physical_source != self.source {
-            return Err(SourceMismatch);
-        }
-        let expected = probe.origins.iter().copied().collect::<BTreeSet<_>>();
-        if expected.is_empty()
-            || expected.len() != probe.origins.len()
-            || expected.len() > MAX_INDIRECT_SUFFIX_PROOF_STEPS
-        {
-            return Err(InvalidOriginSelection);
-        }
-        let source_input = if require_source_return {
-            probe.source_input.verify_return_with_operation_anchors(
-                probe.proposals,
-                probe.operation_anchors,
-            )
-        } else {
-            probe.source_input.verify_with_operation_anchors(
-                probe.proposals,
-                probe.operation_anchors,
-            )
-        }
-        .map_err(SourceInput)?;
-        let mut observed = BTreeSet::new();
-        let input_transitions = source_input
-            .observations
-            .iter()
-            .filter_map(|input| {
-                let identity = SourceInputPointerOrigin {
-                    block: input.block,
-                    function: input.function,
-                    ordinal: input.ordinal,
-                };
-                expected.contains(&identity).then(|| {
-                    let _new = observed.insert(identity);
-                    (input.trace_index, input.code_address)
-                })
-            })
-            .collect::<Vec<_>>();
-        if observed != expected {
-            return Err(MissingSourceInputOrigin);
-        }
-        let guest_pointer = self
-            .verify_from_input_transitions(
-                probe.source_input.input,
-                &input_transitions,
-                probe.indirect_code_cell,
-                probe.pointer_cell,
-                probe.allowed_landings,
-                probe.source_input.step_budget,
-            )
-            .map_err(GuestPointer)?;
-        let RunOutcome::Terminated {
-            reason: Termination::HaltInstruction,
-            steps,
-        } = source_input.outcome
-        else {
-            return Err(InconsistentGuestTrace);
-        };
-        if steps != guest_pointer.steps()
-            || source_input.bytes_consumed != guest_pointer.input_consumed()
-            || source_input.guest_output != guest_pointer.output()
-        {
-            return Err(InconsistentGuestTrace);
-        }
-        Ok(SourceBoundIndirectGuestProof {
-            source_input,
-            guest_pointer,
-        })
     }
 
     /// Prove that precisely one guest input site supplies the branch pointer.
@@ -971,6 +655,323 @@ impl SourceWrittenIndirectGuestVerifier {
         }
         Ok(proof)
     }
+
+    /// Require the entire input ancestry of a physical `i` pointer to come
+    /// from specifically authenticated canonical C source input operations.
+    ///
+    /// The source-input verifier checks every reached `/` against its typed
+    /// C operation and source CFG prefix, while the separate guest verifier
+    /// proves the actual pointer write and selected `i` successor. Both
+    /// execute the *same source bytes and input* independently and must agree
+    /// on the halted trace and output. Extra or skipped source reads may be
+    /// valid but cannot be silently credited as pointer ancestors.
+    /// This never claims C predicate truth, arithmetic, phi or loop linkage.
+    ///
+    /// # Errors
+    ///
+    /// Rejects forged source operation identities, mismatched guest images,
+    /// source input failures, missing pointer origin and divergent VM replay.
+    pub fn verify_source_bound(
+        &self,
+        probe: &SourceBoundIndirectGuestProbe<'_>,
+    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
+    {
+        self.verify_source_bound_with_return(probe, false)
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "source and guest checks retain both complete trace receipts"
+    )]
+    fn verify_source_bound_with_return(
+        &self,
+        probe: &SourceBoundIndirectGuestProbe<'_>,
+        require_source_return: bool,
+    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
+    {
+        use SourceBoundIndirectGuestError::{
+            GuestPointer, InconsistentGuestTrace, InvalidOriginSelection,
+            MissingSourceInputOrigin, SourceInput, SourceMismatch,
+        };
+        if probe.source_input.physical_source != self.source {
+            return Err(SourceMismatch);
+        }
+        let expected = probe.origins.iter().copied().collect::<BTreeSet<_>>();
+        if expected.is_empty()
+            || expected.len() != probe.origins.len()
+            || expected.len() > MAX_INDIRECT_SUFFIX_PROOF_STEPS
+        {
+            return Err(InvalidOriginSelection);
+        }
+        let source_input = if require_source_return {
+            probe.source_input.verify_return_with_operation_anchors(
+                probe.proposals,
+                probe.operation_anchors,
+            )
+        } else {
+            probe.source_input.verify_with_operation_anchors(
+                probe.proposals,
+                probe.operation_anchors,
+            )
+        }
+        .map_err(SourceInput)?;
+        let mut observed = BTreeSet::new();
+        let input_transitions = source_input
+            .observations
+            .iter()
+            .filter_map(|input| {
+                let identity = SourceInputPointerOrigin {
+                    block: input.block,
+                    function: input.function,
+                    ordinal: input.ordinal,
+                };
+                expected.contains(&identity).then(|| {
+                    let _new = observed.insert(identity);
+                    (input.trace_index, input.code_address)
+                })
+            })
+            .collect::<Vec<_>>();
+        if observed != expected {
+            return Err(MissingSourceInputOrigin);
+        }
+        let guest_pointer = self
+            .verify_from_input_transitions(
+                probe.source_input.input,
+                &input_transitions,
+                probe.indirect_code_cell,
+                probe.pointer_cell,
+                probe.allowed_landings,
+                probe.source_input.step_budget,
+            )
+            .map_err(GuestPointer)?;
+        let RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps,
+        } = source_input.outcome
+        else {
+            return Err(InconsistentGuestTrace);
+        };
+        if steps != guest_pointer.steps()
+            || source_input.bytes_consumed != guest_pointer.input_consumed()
+            || source_input.guest_output != guest_pointer.output()
+        {
+            return Err(InconsistentGuestTrace);
+        }
+        Ok(SourceBoundIndirectGuestProof {
+            guest_pointer,
+            source_input,
+        })
+    }
+
+    /// Additionally require a complete source-CFG return path after the
+    /// source-typed physical input events feeding a reached guest pointer.
+    ///
+    /// This refuses a real guest that halts after reading only a valid
+    /// prefix of the C EOF loop. It still does not prove source values,
+    /// guest arithmetic, physical branch-predicate parity or source output.
+    ///
+    /// # Errors
+    ///
+    /// Refuses every source-bound failure, including a source path that
+    /// cannot return after exactly the physical guest input observations.
+    pub fn verify_source_return_bound(
+        &self,
+        probe: &SourceBoundIndirectGuestProbe<'_>,
+    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
+    {
+        self.verify_source_bound_with_return(probe, true)
+    }
+
+    /// Bind one known source-C conditional to the actually selected guest
+    /// indirect destination, following an exact source input/return path.
+    ///
+    /// The typed source predicate is recomputed only from source-known scalar
+    /// operations in the same finite CFG walk as the real input sequence.
+    /// Unknown or conflicting return paths refuse. Pointer input ancestry,
+    /// the source return path and the physical guest transition are verified
+    /// separately before comparing arms. This does not prove that the guest
+    /// computed the typed predicate or executed the other source operations.
+    ///
+    /// # Errors
+    ///
+    /// Refuses invalid branch identity, source-unknown predicate, incorrect
+    /// physical arm, or any source-return or guest pointer proof failure.
+    pub fn verify_source_return_branch_bound(
+        &self,
+        probe: &SourceBoundIndirectGuestProbe<'_>,
+        branch: SourceBranchLanding,
+    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
+    {
+        // A source branch binds both physical successors. The caller's
+        // admitted landing domain must contain both, even though this one
+        // finite replay can actually witness only its selected arm.
+        if ![branch.false_landing, branch.true_landing]
+            .iter()
+            .all(|landing| probe.allowed_landings.contains(landing))
+        {
+            return Err(SourceBoundIndirectGuestError::SourceInput(
+                SourceInputTraceError::InvalidBranchBinding,
+            ));
+        }
+        let joined = self.verify_source_return_bound(probe)?;
+        verify_source_branch_landing(
+            probe.source_input.canonical,
+            &joined.source_input.observations,
+            branch,
+            joined.guest_pointer.landing_address(),
+        )
+        .map_err(SourceBoundIndirectGuestError::SourceInput)?;
+        Ok(joined)
+    }
+
+    /// Additionally authenticate every physical output as the exact source
+    /// output effect at its reached code address, not only as a matching byte.
+    ///
+    /// This opt-in strengthening binds named output effects and one physical
+    /// branch to the same finite source return path. A matching output from
+    /// an unplaced guest code cell refuses, even if its byte, read order and
+    /// source-known branch direction are correct. It remains a necessary
+    /// output/control condition, not guest arithmetic or complete C linking.
+    ///
+    /// # Errors
+    ///
+    /// Refuses missing, forged or reordered source output effect anchors,
+    /// or any physical pointer, source CFG or return-path discrepancy.
+    pub fn verify_source_return_branch_io_effect_anchored(
+        &self,
+        probe: &SourceBoundIndirectGuestProbe<'_>,
+        branch: SourceBranchLanding,
+        effect_anchors: &[GuestCodeEffectAnchor],
+    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
+    {
+        use SourceBoundIndirectGuestError::{
+            InconsistentGuestTrace, SourceInput,
+        };
+        // The output-site verifier independently replays the actual VM and
+        // authenticates *every* reached output opcode against source effects.
+        // It also checks the complete source-known output and input sequence.
+        let anchored = verify_source_input_site_output_with_effect_anchors(
+            probe.source_input,
+            probe.proposals,
+            probe.operation_anchors,
+            effect_anchors,
+        )
+        .map_err(SourceInput)?;
+        let joined =
+            self.verify_source_return_branch_io_ordered(probe, branch)?;
+        if anchored.observations != joined.source_input.observations
+            || anchored.io_events != joined.source_input.io_events
+            || anchored.guest_output != joined.source_input.guest_output
+            || anchored.bytes_consumed != joined.source_input.bytes_consumed
+            || anchored.outcome != joined.source_input.outcome
+        {
+            return Err(InconsistentGuestTrace);
+        }
+        let before_transfer = joined
+            .guest_pointer
+            .trace()
+            .get(..joined.guest_pointer.transfer_step())
+            .ok_or(InconsistentGuestTrace)?;
+        let io_before_transfer = before_transfer
+            .iter()
+            .filter(|step| step.input.is_some() || step.output.is_some())
+            .count();
+        // A distinct source path might explain the correct physical output
+        // sites without selecting the same branch arm. Re-check them *jointly*
+        // with the known source condition and the actual guest I/O cut.
+        verify_source_branch_io_landing(
+            probe.source_input.canonical,
+            &anchored,
+            branch,
+            (joined.guest_pointer.landing_address(), io_before_transfer),
+        )
+        .map_err(SourceInput)?;
+        Ok(SourceBoundIndirectGuestProof {
+            guest_pointer: joined.guest_pointer,
+            source_input: anchored,
+        })
+    }
+
+    /// Require the source-known conditional *and* the actual complete I/O
+    /// stream to coexist on one bounded source-C return path, alongside the
+    /// reached guest pointer and its input/control chronology.
+    ///
+    /// The previous ordered method intentionally admits prefix experiments
+    /// whose marker output is unrelated to the C program. This stricter
+    /// verifier cannot: source-known output values and effect order must
+    /// agree with the very same path that selects the physical branch arm.
+    /// It still does not prove full-width guest locals or source arithmetic
+    /// was executed by the target, and it must not publish a program alone.
+    ///
+    /// # Errors
+    ///
+    /// Refuses each source/guest direction and chronology failure, plus
+    /// unknown, reordered or mismatched source-visible output effects.
+    pub fn verify_source_return_branch_io_ordered(
+        &self,
+        probe: &SourceBoundIndirectGuestProbe<'_>,
+        branch: SourceBranchLanding,
+    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
+    {
+        let joined = self.verify_source_return_branch_ordered(probe, branch)?;
+        // The source conditional and physical `i` must occupy the same
+        // cut in the *complete* I/O stream, not just the input subsequence.
+        // An output emitted early by the guest cannot borrow a later source
+        // ByteOutput even when the final bytes happen to match.
+        let before_transfer = joined
+            .guest_pointer
+            .trace()
+            .get(..joined.guest_pointer.transfer_step())
+            .ok_or(SourceBoundIndirectGuestError::InconsistentGuestTrace)?;
+        let io_before_transfer = before_transfer
+            .iter()
+            .filter(|step| step.input.is_some() || step.output.is_some())
+            .count();
+        verify_source_branch_io_landing(
+            probe.source_input.canonical,
+            &joined.source_input,
+            branch,
+            (joined.guest_pointer.landing_address(), io_before_transfer),
+        )
+        .map_err(SourceBoundIndirectGuestError::SourceInput)?;
+        Ok(joined)
+    }
+
+    /// Additionally place the actual guest `i` **between** the input reads
+    /// before and after the nominated source conditional.
+    ///
+    /// The direction-only binding above deliberately does not infer guest
+    /// execution ordering. For a branch after `N` source input operations,
+    /// exactly `N` authenticated `/` transitions must precede the physical
+    /// indirect transfer. A later read before the guest branch fails even
+    /// when its pointer selects the direction predicted by source C. This is
+    /// necessary physical input/control ordering, not proof that the guest
+    /// computes the signed predicate or implements the full source CFG.
+    ///
+    /// # Errors
+    ///
+    /// Refuses the direction/source-return verifier's failures, or a reached
+    /// physical `i` separated from its source branch by another input read.
+    pub fn verify_source_return_branch_ordered(
+        &self,
+        probe: &SourceBoundIndirectGuestProbe<'_>,
+        branch: SourceBranchLanding,
+    ) -> Result<SourceBoundIndirectGuestProof, SourceBoundIndirectGuestError>
+    {
+        let joined = self.verify_source_return_branch_bound(probe, branch)?;
+        let read_count = source_read_count_before_guest_transfer(
+            joined
+                .source_input
+                .observations
+                .iter()
+                .map(|read| read.trace_index),
+            joined.guest_pointer.transfer_step(),
+        );
+        if read_count != branch.after_inputs {
+            return Err(SourceBoundIndirectGuestError::OutOfOrderGuestBranch);
+        }
+        Ok(joined)
+    }
 }
 
 // Count actual normative VM input transitions before (not at or after)
@@ -990,7 +991,7 @@ pub(super) fn source_read_count_before_guest_transfer(
 /// A boolean taint or a code address alone cannot identify repeated reads.
 fn authenticated_pointer_input_origins(
     proof: &SourceWrittenIndirectGuestProof,
-) -> Result<BTreeSet<(usize, u32)>, SourceWrittenIndirectGuestError> {
+) -> Result<PointerInputOrigins, SourceWrittenIndirectGuestError> {
     proof
         .pointer_input_steps()
         .iter()
@@ -1323,8 +1324,8 @@ pub fn verify_source_loaded_indirect_suffix_guest(
         output: vm.output().to_vec(),
         return_address,
         steps,
-        transfer_step: *transfer_step,
         trace,
+        transfer_step: *transfer_step,
     })
 }
 

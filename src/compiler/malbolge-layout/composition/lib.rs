@@ -70,6 +70,7 @@ mod source_computation_trace;
 mod source_input_state_trace;
 mod source_input_trace;
 mod source_phi_copy_trace;
+mod source_recurrent_access_trace;
 mod zero_cell_source;
 
 pub use address_selected_indirect_source::{
@@ -209,15 +210,18 @@ pub use loader_rotation_source::{
     build_two_retained_inputs_cross_fold_source,
     build_two_retained_signed_inputs_source,
 };
-pub use loader_seed::{LoaderSeedSelectionError, select_rotated_loader_seed};
+pub use loader_seed::{
+    LoaderSeedSelectionError, RotatedLoaderSeedGeometry,
+    select_rotated_loader_seed,
+};
 use malbolge::{ProfileDescriptor, decode_profile_instruction};
 pub use physical_reentry::{
     MAX_PHYSICAL_REENTRY_SOURCE, MAX_PHYSICAL_REENTRY_STEPS,
     MAX_PHYSICAL_REENTRY_VISITS, PhysicalCodeMutation, PhysicalDataOperation,
     PhysicalEntryState, PhysicalIoEffect, PhysicalIoOperation,
-    PhysicalReentryChainError, PhysicalReentryError, PhysicalReentryWindow,
-    PhysicalReplayBlocker, PhysicalWordChange, observe_physical_reentries,
-    verify_physical_reentry_chain,
+    PhysicalReentryChainError, PhysicalReentryError, PhysicalReentryRequest,
+    PhysicalReentryWindow, PhysicalReplayBlocker, PhysicalWordChange,
+    observe_physical_reentries, verify_physical_reentry_chain,
 };
 pub use relocated_eof_branch_source::{
     RelocatedEofBranchSource, build_relocated_eof_branch_source,
@@ -290,12 +294,17 @@ pub use source_input_trace::source_recurrent_io::{
     SourceRecurrentIoObservation, SourceRecurrentIoProbe,
     SourceRecurrentIoProof, SourceRecurrentLoopCheckpoint,
     SourceRecurrentLoopProbe, SourceRecurrentLoopProof,
+    SourceRecurrentPackedArithmeticCheckpoint, SourceRecurrentPackedCheckpoint,
+    SourceRecurrentPackedProbe, SourceRecurrentPackedProof,
+    SourceRecurrentPackedRouteCheckpoint, SourceRecurrentPackedRouteProbe,
+    SourceRecurrentPackedRouteProof, SourceRecurrentPackedTerminalCheckpoint,
     SourceRecurrentRouteProbe, SourceRecurrentStateCheckpoint,
     SourceRecurrentStateProbe, SourceRecurrentStateProof,
     SourceRecurrentTerminalCheckpoint, SourceRecurrentTransitionCheckpoint,
     SourceRecurrentTransitionProbe, SourceRecurrentTransitionProof,
     verify_source_recurrent_guard, verify_source_recurrent_io,
-    verify_source_recurrent_loop, verify_source_recurrent_state,
+    verify_source_recurrent_loop, verify_source_recurrent_packed_route,
+    verify_source_recurrent_packed_state, verify_source_recurrent_state,
     verify_source_recurrent_transition,
 };
 pub use source_input_trace::{
@@ -343,6 +352,15 @@ pub use zero_cell_source::{
     build_guest_byte_c32_pair_reload_source, build_guest_byte_c32_pair_source,
     build_input_then_zero_cell_source, build_zero_cell_source,
 };
+
+// This optional finite search handles a single future `Jump` when earlier
+// expanded-memory arithmetic cannot be proven until its final source length
+// is known. Every tentative gap is separately encoded and independently
+// admitted with the *complete* final loader image. Unknown input effects,
+// pending-code aliases and mismatched control words still fail closed.
+// Keep this expensive fallback bounded; the ordinary online planner handles
+// larger plans and multiple jumps without speculative whole-source checks.
+const MAX_FIXED_TAIL_SEARCH_CELLS: usize = 256;
 
 const GRAPHICAL_START: u8 = 33;
 const GRAPHICAL_END: u8 = 126;
@@ -399,6 +417,12 @@ pub enum LinearOpcode {
     },
     /// The canonical explicit `o` no-operation instruction.
     NoOperation,
+    /// Emit one byte using the profile's output instruction.
+    OutputByte,
+    /// Redirect the data pointer from the original graphical code cell.
+    RelocateDataPointer,
+    /// Rotate the data-pointer word one trit to the right.
+    RotateData,
     /// A graphical data byte in an unreachable forward-jump gap or in the
     /// exact two-cell loader seed after a reached terminal halt.
     ///
@@ -408,12 +432,6 @@ pub enum LinearOpcode {
         /// reachability.
         byte: u32,
     },
-    /// Emit one byte using the profile's output instruction.
-    OutputByte,
-    /// Redirect the data pointer from the original graphical code cell.
-    RelocateDataPointer,
-    /// Rotate the data-pointer word one trit to the right.
-    RotateData,
 }
 
 impl LinearOpcode {
@@ -571,12 +589,12 @@ pub enum PaddedForwardStep {
 pub enum PaddedCellOrigin {
     /// An inserted no-op that is actually executed on the admitted VM path.
     ExecutedPadding,
+    /// One unreachable graphical byte of a two-cell loader seed.
+    LoaderSeed,
     /// One requested logical instruction, identified by its zero-based index.
     Logical(u32),
     /// An inserted no-op skipped by an unconditional forward code jump.
     SkippedPadding,
-    /// One unreachable graphical byte of a two-cell loader seed.
-    LoaderSeed,
 }
 
 /// Executable automatically padded source, plus bidirectional source maps.
@@ -618,21 +636,41 @@ impl PaddedForwardLayout {
     }
 }
 
+type ExpandedWordWrite = (usize, Option<u32>);
+
+#[derive(Clone, Copy)]
+struct ControlOperandMemory<'memory> {
+    expanded_shadow: &'memory [ExpandedWordWrite],
+    profile: &'memory ProfileDescriptor,
+    source: &'memory [u8],
+    source_shadow: &'memory [Option<u32>],
+}
+
+type FixedTailJumpSteps = (usize, Vec<LinearOpcode>);
+
 type FixedGraphicalTail = [u8; 2];
 
 struct ForwardPaddingBuilder<'profile> {
     accumulator: Option<u32>,
     data_pointer: usize,
+    expanded_writes: Vec<ExpandedWordWrite>,
     operations: Vec<LinearOpcode>,
     positions: Vec<u32>,
     profile: &'profile ProfileDescriptor,
     relocated: bool,
     shadow: Vec<u32>,
-    expanded_writes: Vec<ExpandedWordWrite>,
     unproven_source_writes: Vec<usize>,
 }
 
 impl ForwardPaddingBuilder<'_> {
+    fn advance_data_pointer(&mut self) -> Result<(), LinearLayoutError> {
+        let memory_words = usize::try_from(self.profile.memory_words())
+            .map_err(|_error| LinearLayoutError::TooLong)?;
+        self.data_pointer =
+            self.data_pointer.saturating_add(1).rem_euclid(memory_words);
+        Ok(())
+    }
+
     fn auto_relocate(
         &mut self,
         remaining: &[PaddedForwardStep],
@@ -682,12 +720,11 @@ impl ForwardPaddingBuilder<'_> {
         Err(LinearLayoutError::UnsafeDataPlacement)
     }
 
-    fn advance_data_pointer(&mut self) -> Result<(), LinearLayoutError> {
-        let memory_words = usize::try_from(self.profile.memory_words())
-            .map_err(|_error| LinearLayoutError::TooLong)?;
-        self.data_pointer =
-            self.data_pointer.saturating_add(1).rem_euclid(memory_words);
-        Ok(())
+    fn expanded_write_at_data_pointer(&self) -> Option<&ExpandedWordWrite> {
+        self.expanded_writes
+            .iter()
+            .rev()
+            .find(|(address, _)| *address == self.data_pointer)
     }
 
     fn fixed_source_tail(
@@ -702,14 +739,15 @@ impl ForwardPaddingBuilder<'_> {
             || (remaining
                 .iter()
                 .any(|step| matches!(step, PaddedForwardStep::AutoRelocate))
-                && !remaining[remaining.len() - 2..].iter().all(|step| {
-                    matches!(
-                        step,
-                        PaddedForwardStep::Instruction(
-                            LinearOpcode::SkippedDataByte { .. }
-                        )
+                && !matches!(remaining, [
+                    ..,
+                    PaddedForwardStep::Instruction(
+                        LinearOpcode::SkippedDataByte { .. }
+                    ),
+                    PaddedForwardStep::Instruction(
+                        LinearOpcode::SkippedDataByte { .. }
                     )
-                }))
+                ]))
         {
             return Ok(None);
         }
@@ -860,6 +898,16 @@ impl ForwardPaddingBuilder<'_> {
         Ok(code_position)
     }
 
+    fn prove_past_source_operand(&self) -> Result<(), LinearLayoutError> {
+        if self.data_pointer >= self.operations.len()
+            || self.unproven_source_writes.contains(&self.data_pointer)
+            || self.shadow.get(self.data_pointer).is_none()
+        {
+            return Err(LinearLayoutError::UnsafeDataPlacement);
+        }
+        Ok(())
+    }
+
     fn proven_expanded_loader_jump_target(
         &self,
         remaining: &[PaddedForwardStep],
@@ -897,55 +945,6 @@ impl ForwardPaddingBuilder<'_> {
             }
         }
         Ok(None)
-    }
-
-    fn proven_relocation_operand(
-        &self,
-        position: usize,
-        planned_length: usize,
-        terminal: bool,
-    ) -> Result<bool, LinearLayoutError> {
-        if self.unproven_source_writes.contains(&self.data_pointer) {
-            return Ok(false);
-        }
-        let data_word = if self.data_pointer == position && !self.relocated {
-            Some(u32::from(unique_graphical_cell(
-                self.profile,
-                LinearOpcode::RelocateDataPointer,
-                position,
-            )?))
-        } else {
-            self.shadow.get(self.data_pointer).copied()
-        };
-        let Some(word) = data_word else {
-            return Ok(false);
-        };
-        let operand_address = usize::try_from(word)
-            .map_err(|_error| LinearLayoutError::UnsafeDataPlacement)?;
-        let expanded_data = operand_address >= planned_length;
-        let past_source_scratch = self.data_pointer < position
-            && operand_address.saturating_add(1) < position;
-        // A known operand can select any valid D destination when the next
-        // reached instruction is Halt: there is no subsequent guest data
-        // operation to alias pending source or the physical loader seed.
-        Ok(terminal || expanded_data || past_source_scratch)
-    }
-
-    fn prove_past_source_operand(&self) -> Result<(), LinearLayoutError> {
-        if self.data_pointer >= self.operations.len()
-            || self.unproven_source_writes.contains(&self.data_pointer)
-            || self.shadow.get(self.data_pointer).is_none()
-        {
-            return Err(LinearLayoutError::UnsafeDataPlacement);
-        }
-        Ok(())
-    }
-
-    fn expanded_write_at_data_pointer(&self) -> Option<&ExpandedWordWrite> {
-        self.expanded_writes
-            .iter()
-            .rev()
-            .find(|(address, _)| *address == self.data_pointer)
     }
 
     fn proven_expanded_relocation_operand(
@@ -990,25 +989,36 @@ impl ForwardPaddingBuilder<'_> {
         Ok(Some(word))
     }
 
-    fn unwritten_expanded_operand(
+    fn proven_relocation_operand(
         &self,
-        length: usize,
-        remaining: &[PaddedForwardStep],
-    ) -> Result<Option<u32>, LinearLayoutError> {
-        if self.data_pointer < length || remaining.len() < 2 {
-            return Ok(None);
+        position: usize,
+        planned_length: usize,
+        terminal: bool,
+    ) -> Result<bool, LinearLayoutError> {
+        if self.unproven_source_writes.contains(&self.data_pointer) {
+            return Ok(false);
         }
-        let Some(tail) = self.fixed_source_tail(length, remaining)? else {
-            return Ok(None);
+        let data_word = if self.data_pointer == position && !self.relocated {
+            Some(u32::from(unique_graphical_cell(
+                self.profile,
+                LinearOpcode::RelocateDataPointer,
+                position,
+            )?))
+        } else {
+            self.shadow.get(self.data_pointer).copied()
         };
-        // The two-cell virtual tail shares the exact six-phase recurrence.
-        let offset = self.data_pointer.saturating_sub(length).rem_euclid(6);
-        unwritten_loader_word(
-            &tail,
-            2usize.saturating_add(offset),
-            self.profile,
-        )
-        .map(Some)
+        let Some(word) = data_word else {
+            return Ok(false);
+        };
+        let operand_address = usize::try_from(word)
+            .map_err(|_error| LinearLayoutError::UnsafeDataPlacement)?;
+        let expanded_data = operand_address >= planned_length;
+        let past_source_scratch = self.data_pointer < position
+            && operand_address.saturating_add(1) < position;
+        // A known operand can select any valid D destination when the next
+        // reached instruction is Halt: there is no subsequent guest data
+        // operation to alias pending source or the physical loader seed.
+        Ok(terminal || expanded_data || past_source_scratch)
     }
 
     fn record_arithmetic_result(
@@ -1053,6 +1063,27 @@ impl ForwardPaddingBuilder<'_> {
         self.accumulator = result;
         Ok(())
     }
+
+    fn unwritten_expanded_operand(
+        &self,
+        length: usize,
+        remaining: &[PaddedForwardStep],
+    ) -> Result<Option<u32>, LinearLayoutError> {
+        if self.data_pointer < length || remaining.len() < 2 {
+            return Ok(None);
+        }
+        let Some(tail) = self.fixed_source_tail(length, remaining)? else {
+            return Ok(None);
+        };
+        // The two-cell virtual tail shares the exact six-phase recurrence.
+        let offset = self.data_pointer.saturating_sub(length).rem_euclid(6);
+        unwritten_loader_word(
+            &tail,
+            2usize.saturating_add(offset),
+            self.profile,
+        )
+        .map(Some)
+    }
 }
 
 struct DerivedExecutionPositions {
@@ -1065,6 +1096,181 @@ struct DerivedExecutionPositions {
 struct JumpSuccessor {
     encryption: usize,
     position: usize,
+}
+
+// Control reads use exact source/expanded memory shadows. Unknown input-derived
+// writes never fall back to the loader value.
+struct LinearExecutionShadow<'source> {
+    accumulator: Option<u32>,
+    code_cells: Vec<Option<u32>>,
+    expanded_shadow: Vec<ExpandedWordWrite>,
+    profile: &'source ProfileDescriptor,
+    source: &'source [u8],
+}
+
+impl<'source> LinearExecutionShadow<'source> {
+    fn apply_data_effect(
+        &mut self,
+        operation: LinearOpcode,
+        data_pointer: usize,
+    ) -> Result<(), LinearLayoutError> {
+        match operation {
+            LinearOpcode::CrazyData | LinearOpcode::RotateData
+                if data_pointer < self.source.len() =>
+            {
+                let data_word = *self
+                    .code_cells
+                    .get(data_pointer)
+                    .ok_or(LinearLayoutError::UnsafeDataPlacement)?;
+                let result = proven_arithmetic_result(
+                    operation,
+                    data_word,
+                    self.accumulator,
+                    self.profile,
+                );
+                *self
+                    .code_cells
+                    .get_mut(data_pointer)
+                    .ok_or(LinearLayoutError::UnsafeDataPlacement)? = result;
+                self.accumulator = result;
+            },
+            LinearOpcode::CrazyData | LinearOpcode::RotateData => {
+                let operand = self
+                    .operand(
+                        data_pointer,
+                        LinearLayoutError::UnsafeDataPlacement,
+                    )
+                    .ok();
+                let result = proven_arithmetic_result(
+                    operation,
+                    operand,
+                    self.accumulator,
+                    self.profile,
+                );
+                self.expanded_shadow.push((data_pointer, result));
+                self.accumulator = result;
+            },
+            LinearOpcode::InputWord => self.accumulator = None,
+            LinearOpcode::Halt
+            | LinearOpcode::JumpForward { .. }
+            | LinearOpcode::NoOperation
+            | LinearOpcode::SkippedDataByte { .. }
+            | LinearOpcode::OutputByte
+            | LinearOpcode::RelocateDataPointer => {},
+        }
+        Ok(())
+    }
+
+    fn encrypt(&mut self, address: usize) -> Result<u32, LinearLayoutError> {
+        let code_cell = self
+            .code_cells
+            .get_mut(address)
+            .ok_or(LinearLayoutError::JumpPathUnsupported)?;
+        *code_cell = Some(
+            malbolge::encrypt_profile_cell(
+                code_cell.ok_or(LinearLayoutError::JumpPathUnsupported)?,
+            )
+            .ok_or(LinearLayoutError::JumpPathUnsupported)?,
+        );
+        u32::try_from(address).map_err(|_error| LinearLayoutError::TooLong)
+    }
+
+    fn new(profile: &'source ProfileDescriptor, source: &'source [u8]) -> Self {
+        Self {
+            accumulator: Some(0),
+            code_cells: source
+                .iter()
+                .copied()
+                .map(|byte| Some(u32::from(byte)))
+                .collect(),
+            expanded_shadow: Vec::new(),
+            profile,
+            source,
+        }
+    }
+
+    fn next_data_pointer(
+        &self,
+        operations: &[LinearOpcode],
+        operation: LinearOpcode,
+        pointers: (usize, usize),
+    ) -> Result<usize, LinearLayoutError> {
+        let (position, data_pointer) = pointers;
+        let memory_words = usize::try_from(self.profile.memory_words())
+            .map_err(|_error| LinearLayoutError::UnsafeDataPlacement)?;
+        if operation != LinearOpcode::RelocateDataPointer {
+            return Ok(data_pointer.saturating_add(1).rem_euclid(memory_words));
+        }
+        let expanded_operand = data_pointer >= self.source.len();
+        let data_word = usize::try_from(
+            self.operand(data_pointer, LinearLayoutError::UnsafeDataPlacement)?,
+        )
+        .map_err(|_error| LinearLayoutError::UnsafeDataPlacement)?;
+        let next = data_word.saturating_add(1).rem_euclid(memory_words);
+        // Proven expanded operands can select scratch behind C; source-backed
+        // operands must themselves also lie behind C. The post-increment D
+        // must not alias pending source, except when a halt is next.
+        let past_source_scratch =
+            next < position && (expanded_operand || data_pointer < position);
+        if !matches!(
+            operations.get(position.saturating_add(1)),
+            Some(LinearOpcode::Halt)
+        ) && next < self.source.len()
+            && !past_source_scratch
+        {
+            return Err(LinearLayoutError::UnsafeDataPlacement);
+        }
+        Ok(next)
+    }
+
+    fn operand(
+        &self,
+        data_pointer: usize,
+        unproven: LinearLayoutError,
+    ) -> Result<u32, LinearLayoutError> {
+        known_control_operand(
+            ControlOperandMemory {
+                expanded_shadow: &self.expanded_shadow,
+                profile: self.profile,
+                source: self.source,
+                source_shadow: &self.code_cells,
+            },
+            data_pointer,
+            unproven,
+        )
+    }
+
+    fn successor(
+        &self,
+        operation: LinearOpcode,
+        position: usize,
+        data_pointer: usize,
+    ) -> Result<JumpSuccessor, LinearLayoutError> {
+        match operation {
+            LinearOpcode::JumpForward { target } => {
+                let operand = self.operand(
+                    data_pointer,
+                    LinearLayoutError::JumpPathUnsupported,
+                )?;
+                jump_successor(operand, position, target)
+            },
+            LinearOpcode::CrazyData
+            | LinearOpcode::InputWord
+            | LinearOpcode::NoOperation
+            | LinearOpcode::OutputByte
+            | LinearOpcode::RelocateDataPointer
+            | LinearOpcode::RotateData => Ok(JumpSuccessor {
+                encryption: position,
+                position: position.saturating_add(1),
+            }),
+            LinearOpcode::SkippedDataByte { .. } => {
+                Err(LinearLayoutError::JumpPathUnsupported)
+            },
+            LinearOpcode::Halt => {
+                Err(LinearLayoutError::EarlyHalt { position })
+            },
+        }
+    }
 }
 
 fn validate_shape(
@@ -1089,12 +1295,14 @@ fn validate_shape(
     // Two unreachable but graphical source bytes may follow a reached
     // halt. The loader still consumes them as the recurrence seed for all
     // expanded memory; no other dead code or partial seed is accepted.
-    let suffix = &operations[halt_position + 1..];
-    if !suffix.is_empty()
-        && !(suffix.len() == 2
-            && suffix.iter().all(|operation| {
-                matches!(operation, LinearOpcode::SkippedDataByte { .. })
-            }))
+    let suffix = operations
+        .get(halt_position.saturating_add(1)..)
+        .ok_or(LinearLayoutError::EarlyHalt { position: halt_position })?;
+    if !(suffix.is_empty()
+        || matches!(suffix, [
+            LinearOpcode::SkippedDataByte { .. },
+            LinearOpcode::SkippedDataByte { .. }
+        ]))
     {
         return Err(LinearLayoutError::EarlyHalt { position: halt_position });
     }
@@ -1122,13 +1330,27 @@ fn validate_jump_shape(
             return Err(LinearLayoutError::JumpPathUnsupported);
         }
         let skip_begin = position.saturating_add(1);
-        for address in skip_begin..target_position {
-            match operations[address] {
+        let skipped = operations
+            .get(skip_begin..target_position)
+            .ok_or(LinearLayoutError::JumpPathUnsupported)?;
+        let flags = skipped_data
+            .get_mut(skip_begin..target_position)
+            .ok_or(LinearLayoutError::JumpPathUnsupported)?;
+        for (skipped_operation, flag) in skipped.iter().zip(flags) {
+            match skipped_operation {
                 LinearOpcode::NoOperation => {},
                 LinearOpcode::SkippedDataByte { .. } => {
-                    skipped_data[address] = true
+                    *flag = true;
                 },
-                _ => return Err(LinearLayoutError::JumpPathUnsupported),
+                LinearOpcode::CrazyData
+                | LinearOpcode::Halt
+                | LinearOpcode::InputWord
+                | LinearOpcode::JumpForward { .. }
+                | LinearOpcode::OutputByte
+                | LinearOpcode::RelocateDataPointer
+                | LinearOpcode::RotateData => {
+                    return Err(LinearLayoutError::JumpPathUnsupported);
+                },
             }
         }
     }
@@ -1139,7 +1361,7 @@ fn validate_jump_shape(
     if operations.iter().enumerate().any(|(position, operation)| {
         matches!(operation, LinearOpcode::SkippedDataByte { .. })
             && position < seed_start
-            && !skipped_data[position]
+            && !skipped_data.get(position).copied().unwrap_or(false)
     }) {
         return Err(LinearLayoutError::JumpPathUnsupported);
     }
@@ -1226,16 +1448,6 @@ fn planned_data_write(
     Ok(Some(data_address))
 }
 
-type ExpandedWordWrite = (usize, Option<u32>);
-
-#[derive(Clone, Copy)]
-struct ControlOperandMemory<'memory> {
-    profile: &'memory ProfileDescriptor,
-    source: &'memory [u8],
-    source_shadow: &'memory [Option<u32>],
-    expanded_shadow: &'memory [ExpandedWordWrite],
-}
-
 /// A later i or j reads an as-yet-unwritten loader-expanded word. The loader
 /// expands the original graphical source before any guest mutation; only its
 /// final two cells determine an untouched data word beyond the source.
@@ -1261,7 +1473,7 @@ pub(crate) fn unwritten_loader_word(
     };
     let mut previous = u32::from(*previous_cell);
     let mut latest = u32::from(*latest_cell);
-    for _ in 0..=((address - source.len()) % 6) {
+    for _ in 0..=(address.saturating_sub(source.len()).rem_euclid(6)) {
         let next =
             malbolge::profile_crazy(previous, latest, profile.word_trits());
         previous = latest;
@@ -1322,187 +1534,42 @@ fn derive_execution_positions(
     source: &[u8],
     profile: &ProfileDescriptor,
 ) -> Result<DerivedExecutionPositions, LinearLayoutError> {
-    let mut data = Vec::new();
-    let mut executed = Vec::new();
-    let mut encrypted = Vec::new();
-    let mut writes = Vec::new();
-    // Control reads use exact source/expanded memory shadows. Arithmetic
-    // writes may depend on input, so unresolved values remain unknown and
-    // cannot later supply a guessed jump or relocation operand.
-    let mut code_cells: Vec<Option<u32>> = source
-        .iter()
-        .copied()
-        .map(|byte| Some(u32::from(byte)))
-        .collect();
-    // The full source tail determines untouched loader cells; retain every
-    // expanded write separately so proven arithmetic can later drive i/j.
-    // Unknown input-dependent writes never fall back to the loader value.
-    let mut expanded_shadow: Vec<ExpandedWordWrite> = Vec::new();
+    let mut path = DerivedExecutionPositions {
+        data: Vec::new(),
+        encrypted: Vec::new(),
+        executed: Vec::new(),
+        writes: Vec::new(),
+    };
+    let mut shadow = LinearExecutionShadow::new(profile, source);
     let mut data_pointer = 0usize;
     let mut position = 0usize;
-    let mut accumulator = Some(0u32);
-    while let Some(operation) = operations.get(position) {
+    while let Some(&operation) = operations.get(position) {
         let code = u32::try_from(position)
             .map_err(|_error| LinearLayoutError::TooLong)?;
-        executed.push(code);
+        path.executed.push(code);
         let data_address = u32::try_from(data_pointer)
             .map_err(|_error| LinearLayoutError::TooLong)?;
-        data.push(data_address);
-        writes.push(planned_data_write(
-            *operation,
+        path.data.push(data_address);
+        path.writes.push(planned_data_write(
+            operation,
             code,
             data_address,
             source.len(),
         )?);
-        if *operation == LinearOpcode::Halt {
+        if operation == LinearOpcode::Halt {
             break;
         }
-        // Every source/expanded write preserves exact values when proven;
-        // input-derived values remain unresolved for later control reads.
-        match operation {
-            LinearOpcode::CrazyData | LinearOpcode::RotateData
-                if data_pointer < source.len() =>
-            {
-                let data_word = *code_cells
-                    .get(data_pointer)
-                    .ok_or(LinearLayoutError::UnsafeDataPlacement)?;
-                let new_accumulator = proven_arithmetic_result(
-                    *operation,
-                    data_word,
-                    accumulator,
-                    profile,
-                );
-                *code_cells
-                    .get_mut(data_pointer)
-                    .ok_or(LinearLayoutError::UnsafeDataPlacement)? =
-                    new_accumulator;
-                accumulator = new_accumulator;
-            },
-            LinearOpcode::CrazyData | LinearOpcode::RotateData => {
-                let operand = known_control_operand(
-                    ControlOperandMemory {
-                        profile,
-                        source,
-                        source_shadow: &code_cells,
-                        expanded_shadow: &expanded_shadow,
-                    },
-                    data_pointer,
-                    LinearLayoutError::UnsafeDataPlacement,
-                )
-                .ok();
-                let result = proven_arithmetic_result(
-                    *operation,
-                    operand,
-                    accumulator,
-                    profile,
-                );
-                expanded_shadow.push((data_pointer, result));
-                accumulator = result;
-            },
-            LinearOpcode::InputWord => accumulator = None,
-            LinearOpcode::Halt
-            | LinearOpcode::JumpForward { .. }
-            | LinearOpcode::NoOperation
-            | LinearOpcode::SkippedDataByte { .. }
-            | LinearOpcode::OutputByte
-            | LinearOpcode::RelocateDataPointer => {},
-        }
-        let (encryption_address, next_position) = match operation {
-            LinearOpcode::JumpForward { target } => {
-                let operand = known_control_operand(
-                    ControlOperandMemory {
-                        profile,
-                        source,
-                        source_shadow: &code_cells,
-                        expanded_shadow: &expanded_shadow,
-                    },
-                    data_pointer,
-                    LinearLayoutError::JumpPathUnsupported,
-                )?;
-                let next = jump_successor(operand, position, *target)?;
-                (next.encryption, next.position)
-            },
-            LinearOpcode::CrazyData
-            | LinearOpcode::InputWord
-            | LinearOpcode::NoOperation
-            | LinearOpcode::OutputByte
-            | LinearOpcode::RelocateDataPointer
-            | LinearOpcode::RotateData => {
-                (position, position.saturating_add(1))
-            },
-            LinearOpcode::SkippedDataByte { .. } => {
-                return Err(LinearLayoutError::JumpPathUnsupported);
-            },
-            LinearOpcode::Halt => {
-                return Err(LinearLayoutError::EarlyHalt { position });
-            },
-        };
-        let memory_words = usize::try_from(profile.memory_words())
-            .map_err(|_error| LinearLayoutError::UnsafeDataPlacement)?;
-        let next_data_pointer =
-            if *operation == LinearOpcode::RelocateDataPointer {
-                let expanded_operand = data_pointer >= source.len();
-                let data_word = usize::try_from(known_control_operand(
-                    ControlOperandMemory {
-                        profile,
-                        source,
-                        source_shadow: &code_cells,
-                        expanded_shadow: &expanded_shadow,
-                    },
-                    data_pointer,
-                    LinearLayoutError::UnsafeDataPlacement,
-                )?)
-                .map_err(|_error| LinearLayoutError::UnsafeDataPlacement)?;
-                let next = data_word.saturating_add(1) % memory_words;
-                // A proven expanded control operand can also select graphical
-                // scratch behind C: only a source-backed operand must itself
-                // lie behind C. Later arithmetic is checked against pending
-                // source code separately, regardless of the operand's origin.
-                let past_source_scratch = next < position
-                    && (expanded_operand || data_pointer < position);
-                // A j reads the operand and then increments D. The pointer
-                // *after* that increment, not the raw operand, must avoid
-                // pending source code (unless scratch is already behind C).
-                // In particular, operand == source.len() - 1 safely selects
-                // the first loader-expanded word at D == source.len().
-                // A j immediately before a reached halt cannot affect
-                // output, even when two unreachable loader-seed cells follow
-                // the halt in the physical source. Earlier relocations into
-                // source must be proven scratch strictly behind C.
-                if !matches!(
-                    operations.get(position.saturating_add(1)),
-                    Some(LinearOpcode::Halt)
-                ) && next < source.len()
-                    && !past_source_scratch
-                {
-                    return Err(LinearLayoutError::UnsafeDataPlacement);
-                }
-                next
-            } else {
-                data_pointer.saturating_add(1) % memory_words
-            };
-        let code_cell = code_cells
-            .get_mut(encryption_address)
-            .ok_or(LinearLayoutError::JumpPathUnsupported)?;
-        *code_cell = Some(
-            malbolge::encrypt_profile_cell(
-                code_cell.ok_or(LinearLayoutError::JumpPathUnsupported)?,
-            )
-            .ok_or(LinearLayoutError::JumpPathUnsupported)?,
-        );
-        encrypted.push(
-            u32::try_from(encryption_address)
-                .map_err(|_error| LinearLayoutError::TooLong)?,
-        );
-        position = next_position;
-        data_pointer = next_data_pointer;
+        shadow.apply_data_effect(operation, data_pointer)?;
+        let next = shadow.successor(operation, position, data_pointer)?;
+        data_pointer = shadow.next_data_pointer(
+            operations,
+            operation,
+            (position, data_pointer),
+        )?;
+        path.encrypted.push(shadow.encrypt(next.encryption)?);
+        position = next.position;
     }
-    Ok(DerivedExecutionPositions {
-        data,
-        encrypted,
-        executed,
-        writes,
-    })
+    Ok(path)
 }
 
 /// Re-admits independently supplied code against an exact linear instruction
@@ -1628,20 +1695,18 @@ fn proven_source_origins(
         }
         if let Some(seed_offset) =
             seed_start.and_then(|start| address.checked_sub(start))
+            && seed_offset < 2
+            && matches!(
+                operations.get(address),
+                Some(LinearOpcode::SkippedDataByte { .. })
+            )
+            && layout
+                .executed_code_positions()
+                .binary_search(&code)
+                .is_err()
         {
-            if seed_offset < 2
-                && matches!(
-                    operations[address],
-                    LinearOpcode::SkippedDataByte { .. }
-                )
-                && layout
-                    .executed_code_positions()
-                    .binary_search(&code)
-                    .is_err()
-            {
-                *slot = PaddedCellOrigin::LoaderSeed;
-                continue;
-            }
+            *slot = PaddedCellOrigin::LoaderSeed;
+            continue;
         }
         if layout
             .executed_code_positions()
@@ -1671,19 +1736,9 @@ fn proven_source_origins(
     Ok(origins)
 }
 
-// This optional finite search handles a single future `Jump` when earlier
-// expanded-memory arithmetic cannot be proven until its final source length
-// is known. Every tentative gap is separately encoded and independently
-// admitted with the *complete* final loader image. Unknown input effects,
-// pending-code aliases and mismatched control words still fail closed.
-// Keep this expensive fallback bounded; the ordinary online planner handles
-// larger plans and multiple jumps without speculative whole-source checks.
-const MAX_FIXED_TAIL_SEARCH_CELLS: usize = 256;
-
-fn prove_single_fixed_tail_jump(
-    profile: &'static ProfileDescriptor,
+fn fixed_tail_jump_steps(
     logical: &[PaddedForwardStep],
-) -> Result<Option<PaddedForwardLayout>, LinearLayoutError> {
+) -> Option<FixedTailJumpSteps> {
     let mut jump_at = None;
     let mut fixed = Vec::with_capacity(logical.len());
     for (index, step) in logical.iter().enumerate() {
@@ -1696,16 +1751,16 @@ fn prove_single_fixed_tail_jump(
             PaddedForwardStep::Jump if jump_at.is_none() => {
                 jump_at = Some(index);
             },
-            _ => return Ok(None),
+            PaddedForwardStep::Instruction(_)
+            | PaddedForwardStep::AutoRelocate
+            | PaddedForwardStep::Jump => return None,
         }
     }
-    let Some(jump_at) = jump_at else {
-        return Ok(None);
-    };
+    let jump_index = jump_at?;
     // Input may precede the jump: a later rotate can reset the accumulator
     // to a proven value. The independent full-source checker tracks tainted
     // accumulator/memory and must reject input-dependent control operands.
-    let prefix = &fixed[..jump_at];
+    let (prefix, _) = fixed.split_at_checked(jump_index)?;
     if logical.len() > MAX_FIXED_TAIL_SEARCH_CELLS
         || !prefix.iter().any(|operation| {
             matches!(
@@ -1715,15 +1770,27 @@ fn prove_single_fixed_tail_jump(
         })
         || !prefix.contains(&LinearOpcode::RelocateDataPointer)
     {
-        return Ok(None);
+        return None;
     }
-    let suffix = &fixed[jump_at..];
-    let first_target = jump_at.saturating_add(2);
+    Some((jump_index, fixed))
+}
+
+fn prove_single_fixed_tail_jump(
+    profile: &'static ProfileDescriptor,
+    logical: &[PaddedForwardStep],
+) -> Result<Option<PaddedForwardLayout>, LinearLayoutError> {
+    let Some((jump_index, fixed)) = fixed_tail_jump_steps(logical) else {
+        return Ok(None);
+    };
+    let Some((prefix, suffix)) = fixed.split_at_checked(jump_index) else {
+        return Ok(None);
+    };
+    let first_target = jump_index.saturating_add(2);
     let final_target = MAX_FIXED_TAIL_SEARCH_CELLS
         .min(MAX_LINEAR_CELLS)
         .saturating_sub(suffix.len());
     for target in first_target..=final_target {
-        let mut operations = fixed[..jump_at].to_vec();
+        let mut operations = prefix.to_vec();
         operations.push(LinearOpcode::JumpForward {
             target: u32::try_from(target)
                 .map_err(|_error| LinearLayoutError::TooLong)?,
@@ -1733,7 +1800,7 @@ fn prove_single_fixed_tail_jump(
         let Ok(layout) = encode_linear_layout(profile, &operations) else {
             continue;
         };
-        let mut positions: Vec<u32> = (0..=jump_at)
+        let mut positions: Vec<u32> = (0..=jump_index)
             .map(|index| {
                 u32::try_from(index)
                     .map_err(|_error| LinearLayoutError::TooLong)
@@ -1802,8 +1869,10 @@ pub fn encode_auto_padded_forward_layout(
 
 /// Appends two loadable graphical data cells *after* the reached final halt.
 /// The suffix contributes to loader memory but never enters logical step
-/// maps or source execution. All resulting code, data and provenance are
-/// independently checked by the ordinary linear admission boundary.
+/// maps or source execution.
+///
+/// All resulting code, data and provenance are independently checked by the
+/// ordinary linear admission boundary.
 ///
 /// This remains a forward-only layout; it cannot synthesize operand revisits
 /// or general signed-EOF input conversion.
@@ -1860,31 +1929,25 @@ fn encode_auto_padded_forward_layout_impl(
     let mut builder = ForwardPaddingBuilder {
         accumulator: Some(0),
         data_pointer: 0,
+        expanded_writes: Vec::new(),
         operations: Vec::with_capacity(logical.len()),
         positions: Vec::with_capacity(logical.len()),
         profile,
         relocated: false,
         shadow: Vec::with_capacity(logical.len()),
-        expanded_writes: Vec::new(),
         unproven_source_writes: Vec::new(),
     };
     for (logical_index, step) in logical.iter().enumerate() {
-        let position = match step {
-            PaddedForwardStep::AutoRelocate => {
-                let remaining = &logical[logical_index + 1..];
-                builder.auto_relocate(remaining)
-            },
-            PaddedForwardStep::Jump => {
-                builder.jump(&logical[logical_index + 1..])
-            },
+        let remaining = logical
+            .get(logical_index.saturating_add(1)..)
+            .ok_or(LinearLayoutError::TooLong)?;
+        let candidate = match step {
+            PaddedForwardStep::AutoRelocate => builder.auto_relocate(remaining),
+            PaddedForwardStep::Jump => builder.jump(remaining),
             PaddedForwardStep::Instruction(operation) => builder
-                .instruction_with_expanded_operand(
-                    *operation,
-                    None,
-                    &logical[logical_index + 1..],
-                ),
+                .instruction_with_expanded_operand(*operation, None, remaining),
         };
-        let position = match position {
+        let position = match candidate {
             Ok(position) => position,
             Err(
                 error @ (LinearLayoutError::UnsafeDataPlacement
@@ -1917,6 +1980,46 @@ fn encode_auto_padded_forward_layout_impl(
     })
 }
 
+const fn visit_opcode_admitted(
+    profile: &ProfileDescriptor,
+    opcode: u8,
+) -> bool {
+    matches!(opcode, b'o' | b'i' | b'j' | b'p' | b'*' | b'v')
+        || opcode == profile.input_instruction()
+        || opcode == profile.output_instruction()
+}
+
+fn candidate_matches_visits(
+    profile: &ProfileDescriptor,
+    position: u32,
+    visits: &[CodeVisitRequirement],
+    candidate: u8,
+) -> bool {
+    let mut cell = u32::from(candidate);
+    let nonfinal_visits = visits.len().saturating_sub(1);
+    for (index, requirement) in visits.iter().enumerate() {
+        let Some(decoded) = decode_profile_instruction(cell, position) else {
+            return false;
+        };
+        let matches = match requirement {
+            CodeVisitRequirement::Decoded(opcode) => decoded == *opcode,
+            CodeVisitRequirement::Inert => {
+                decoded == b'o' || !visit_opcode_admitted(profile, decoded)
+            },
+        };
+        if !matches {
+            return false;
+        }
+        if index < nonfinal_visits {
+            let Some(encrypted) = malbolge::encrypt_profile_cell(cell) else {
+                return false;
+            };
+            cell = encrypted;
+        }
+    }
+    true
+}
+
 /// Encode one graphical source byte for an exact sequence of XLAT2 revisits.
 ///
 /// Each nonfinal execution must self-encrypt this cell exactly once, with
@@ -1930,10 +2033,6 @@ fn encode_auto_padded_forward_layout_impl(
 ///
 /// Rejects invalid addresses, lengths, initial opcodes, non-self-encrypting
 /// transitions, and unencodable multi-visit requests.
-#[expect(
-    clippy::excessive_nesting,
-    reason = "bounded XLAT2 candidate, visit, and failure guards"
-)]
 pub fn encode_code_visits(
     profile: &ProfileDescriptor,
     position: u32,
@@ -1951,12 +2050,7 @@ pub fn encode_code_visits(
     let Some(CodeVisitRequirement::Decoded(first)) = visits.first() else {
         return Err(CodeVisitEncodingError::InvalidInitialOpcode);
     };
-    let admitted = |opcode: u8| {
-        matches!(opcode, b'o' | b'i' | b'j' | b'p' | b'*' | b'v')
-            || opcode == profile.input_instruction()
-            || opcode == profile.output_instruction()
-    };
-    if !admitted(*first) {
+    if !visit_opcode_admitted(profile, *first) {
         return Err(CodeVisitEncodingError::InvalidInitialOpcode);
     }
     let nonfinal_visits = visits.len().saturating_sub(1);
@@ -1967,37 +2061,9 @@ pub fn encode_code_visits(
             });
         }
     }
-    for candidate in GRAPHICAL_START..=GRAPHICAL_END {
-        let mut cell = u32::from(candidate);
-        let mut valid = true;
-        for (index, requirement) in visits.iter().enumerate() {
-            let Some(decoded) = decode_profile_instruction(cell, position)
-            else {
-                valid = false;
-                break;
-            };
-            let matches = match requirement {
-                CodeVisitRequirement::Decoded(opcode) => decoded == *opcode,
-                CodeVisitRequirement::Inert => {
-                    decoded == b'o' || !admitted(decoded)
-                },
-            };
-            if !matches {
-                valid = false;
-                break;
-            }
-            if index < nonfinal_visits {
-                let Some(encrypted) = malbolge::encrypt_profile_cell(cell)
-                else {
-                    valid = false;
-                    break;
-                };
-                cell = encrypted;
-            }
-        }
-        if valid {
-            return Ok(candidate);
-        }
-    }
-    Err(CodeVisitEncodingError::NoEncoding { position })
+    (GRAPHICAL_START..=GRAPHICAL_END)
+        .find(|&candidate| {
+            candidate_matches_visits(profile, position, visits, candidate)
+        })
+        .ok_or(CodeVisitEncodingError::NoEncoding { position })
 }

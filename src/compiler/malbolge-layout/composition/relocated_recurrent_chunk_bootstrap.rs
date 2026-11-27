@@ -80,8 +80,9 @@ const DIRECTORY_STRIDE: u32 = 48;
 // Eight short direct entries into the paired seed bank. The even roots
 // are installed last, after the neighboring odd roots stop using them as
 // resets.
+const FIRST_HOT_SEED_ROOT: u32 = 7_174_475;
 const HOT_SEED_ROOTS: [(u32, u32); 8] = [
-    (7_174_475, SEEDS + 36),
+    (FIRST_HOT_SEED_ROOT, SEEDS + 36),
     (7_174_476, SEEDS + 72),
     (7_174_477, SEEDS + 108),
     (7_174_478, SEEDS + 144),
@@ -123,6 +124,115 @@ type ChunkMasks = Vec<(u32, u32)>;
 type ChunkPage = (u32, u32);
 type SeedDirectory = Vec<(u32, u32)>;
 type SeedPathCost = (SeedPath, u32);
+type ChunkBankBuilder =
+    fn(&mut Emitter<'_>, &[(u32, u32)]) -> Result<(), BuildError>;
+type SeedPairBudget = ((u32, u32), usize);
+type ElementaryMaskPlan = (fn(u32) -> bool, BootWordBuilder, EarlyBootMode);
+type DirectProtection<'targets> =
+    (&'targets BTreeSet<u32>, &'targets BTreeSet<u32>, (u32, u32));
+type BootWordBuilder = fn(
+    &mut Emitter<'_>,
+    Option<u32>,
+    u32,
+    EarlyBootMode,
+) -> Result<(), BuildError>;
+type ScratchPatchBuilder =
+    fn(&mut Emitter<'_>, u32, u32) -> Result<(), BuildError>;
+type ChunkColumnBuilder =
+    fn(&mut Emitter<'_>, u32, bool) -> Result<(), BuildError>;
+type ScratchFreshBuilder =
+    fn(&mut Emitter<'_>, u32, bool) -> Result<(), BuildError>;
+type MaterializationOrder = fn(
+    &mut [MaterializationEntry],
+    &ChunkWord,
+    &Emitter<'_>,
+) -> Result<(), BuildError>;
+type BootOrder = fn(
+    &ChunkWord,
+    &Emitter<'_>,
+    &[(u32, u32)],
+    bool,
+) -> Result<SeedDirectory, BuildError>;
+type ScratchSetup =
+    fn(&mut Emitter<'_>, &mut ChunkWord) -> Result<(), BuildError>;
+type TimedScratchSetup = (ScratchSetup, bool);
+type ScratchBuilders = (
+    ScratchPatchBuilder,
+    ScratchFreshBuilder,
+    Option<MaterializationOrder>,
+    bool,
+    Option<TimedScratchSetup>,
+);
+type ChunkBankPlan =
+    (SeedPairBudget, ChunkBankBuilder, Option<ScratchBuilders>);
+type ChunkPatchPlanner = fn(u32, u32) -> [u32; 2];
+type PatchCost = fn([u32; 2]) -> (u32, [u32; 2]);
+
+// The local constant lifetime is an isolated, test-only extension of the
+// deferred bootstrap. Older frozen geometry remains independently replayable.
+#[derive(Clone, Copy)]
+enum EarlyBootMode {
+    #[cfg(test)]
+    Deferred,
+    #[cfg(test)]
+    LocalConstants,
+    Original,
+}
+
+impl EarlyBootMode {
+    const fn deferred(self) -> bool {
+        match self {
+            Self::Original => false,
+            #[cfg(test)]
+            Self::Deferred | Self::LocalConstants => true,
+        }
+    }
+
+    const fn local_constants(self) -> bool {
+        match self {
+            #[cfg(test)]
+            Self::LocalConstants => true,
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScratchTargetEntry {
+    Local,
+    LocalAndSeed,
+    Ordinary,
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UniformSeedLoads {
+    Default,
+    FixedPoint,
+    FixedPointRanked,
+    FixedPointRankedSlots,
+    FixedPointResetShortcut,
+}
+
+#[cfg(test)]
+impl ScratchTargetEntry {
+    fn enter_seed_directory(
+        self,
+        emitter: &mut Emitter<'_>,
+        root: u32,
+    ) -> Result<(), BuildError> {
+        if self == Self::LocalAndSeed
+            && root >= FIRST_HOT_SEED_ROOT
+            && (CHUNK_NEXT..=local_mask_bank::SEED_ENTRY)
+                .contains(&emitter.data)
+        {
+            emitter.walk(local_mask_bank::SEED_ENTRY)?;
+            emitter.jump(FIRST_HOT_SEED_ROOT)?;
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Copy)]
 enum SeedPath {
@@ -140,7 +250,7 @@ impl TargetSlot {
     pub(super) fn cost(self) -> u64 {
         match self {
             Self::Direct(anchor) => u64::from(anchor),
-            Self::Page { bank, root, slot } => u64::from(root)
+            Self::Page { bank, root, slot, .. } => u64::from(root)
                 .saturating_add(u64::from(slot.saturating_sub(bank)))
                 .saturating_add(1),
         }
@@ -149,10 +259,18 @@ impl TargetSlot {
 
 pub(super) type TargetAnchors = Vec<(TargetSlot, u32)>;
 
+#[cfg_attr(test, derive(Clone, Copy))]
 struct SeedRouting<'directory> {
+    cluster_limits: (u32, usize),
     directory: &'directory [(u32, u32)],
     extra: (u32, u32),
     late_directory: bool,
+    #[cfg(test)]
+    repeat_cluster: Option<local_mask_bank::RepeatMode>,
+    #[cfg(test)]
+    scratch_entry: ScratchTargetEntry,
+    #[cfg(test)]
+    uniform_seed_loads: UniformSeedLoads,
 }
 
 #[derive(Clone, Copy)]
@@ -164,9 +282,12 @@ enum ChunkSeedAccess {
 
 type ChunkSeedMap = BTreeMap<u32, ChunkSeedAccess>;
 type ChunkSeedPlan = (ChunkSeedMap, Vec<(u32, u32)>);
+#[cfg(test)]
+type UniformSeedRequest = ((u32, Option<u32>), u32);
 type ClusterPlan = (BTreeSet<u32>, BTreeSet<u32>);
 type ClusterSweep<'targets> = (&'targets [u32], &'targets mut BTreeSet<u32>);
-type ClusterProtection<'targets> = (&'targets BTreeSet<u32>, (u32, u32));
+type ClusterProtection<'targets> = (&'targets BTreeSet<u32>, (u32, u32), bool);
+type ClusterSchedule<'targets> = (ClusterProtection<'targets>, (u32, usize));
 type ChunkMaterialization<'seeds> = (
     &'seeds ChunkSeedMap,
     SeedRouting<'seeds>,
@@ -178,17 +299,62 @@ type InitialMaterialization<'plan, 'scratch> = (
     &'plan SeedRouting<'plan>,
     Vec<(u32, u32)>,
     &'scratch mut ChunkWord,
+    bool,
 );
 
 // (address, final word, inverse word). Cache inverses once rather than
 // recalculating their fifteen-trit transforms at every selection.
 type MaterializationEntry = (u32, u32, u32);
 
+#[derive(Clone, Copy)]
 struct ChunkWord {
+    batch_roots: bool,
+    batch_shared: bool,
+    cluster_limits: (u32, usize),
+    fresh: ScratchFreshBuilder,
+    order: Option<MaterializationOrder>,
+    patch: ScratchPatchBuilder,
+    rank_boot_order: Option<BootOrder>,
+    #[cfg(test)]
+    repeat_cluster: Option<local_mask_bank::RepeatMode>,
+    #[cfg(test)]
+    target_entry: ScratchTargetEntry,
+    #[cfg(test)]
+    uniform_seed_loads: UniformSeedLoads,
     value: u32,
 }
 
 impl ChunkWord {
+    #[cfg(test)]
+    fn enter_target_directory(
+        &self,
+        emitter: &mut Emitter<'_>,
+        root: u32,
+    ) -> Result<(), BuildError> {
+        if self.target_entry != ScratchTargetEntry::Ordinary
+            && root >= TARGET_RETURN
+            && (CHUNK_NEXT..=local_mask_bank::TARGET_ENTRY)
+                .contains(&emitter.data)
+        {
+            emitter.walk(local_mask_bank::TARGET_ENTRY)?;
+            emitter.jump(TARGET_RETURN)?;
+        }
+        Ok(())
+    }
+
+    fn order_entries(
+        &self,
+        entries: &mut [MaterializationEntry],
+        emitter: &Emitter<'_>,
+    ) -> Result<(), BuildError> {
+        if let Some(order) = self.order {
+            order(entries, self, emitter)
+        } else {
+            order_materialization(entries, self.value);
+            Ok(())
+        }
+    }
+
     fn synthesize(
         &mut self,
         emitter: &mut Emitter<'_>,
@@ -199,11 +365,11 @@ impl ChunkWord {
         // walks, not just the number of masks.
         let start = emitter.source.len();
         let data = emitter.data;
-        let patch_result = patch_word(emitter, self.value, value);
+        let patch_result = (self.patch)(emitter, self.value, value);
         let patch_end = emitter.data;
         let patch = emitter.source.split_off(start);
         emitter.data = data;
-        let fresh_result = chunk_word(emitter, value, true);
+        let fresh_result = (self.fresh)(emitter, value, true);
         if patch_result.is_ok()
             && (fresh_result.is_err()
                 || patch.len() < emitter.source.len().saturating_sub(start))
@@ -220,19 +386,49 @@ impl ChunkWord {
 }
 
 pub(super) fn target_slots() -> Result<Vec<TargetSlot>, BuildError> {
-    let mut slots = Vec::new();
-    for root in (TARGET_DIRECT_START..ANCHOR_END).step_by(2) {
-        slots.push(TargetSlot::Direct(root));
-    }
-    for (root, bank) in TARGET_ROOTS.into_iter().zip(TARGET_BANKS) {
+    target_slots_with_stride(2)
+}
+
+#[cfg(test)]
+pub(super) fn target_slots_dense() -> Result<Vec<TargetSlot>, BuildError> {
+    target_slots_with_stride(1)
+}
+
+#[cfg(test)]
+pub(super) fn target_slots_dense_roots() -> Result<Vec<TargetSlot>, BuildError>
+{
+    let roots = [
+        7_174_491, 7_174_492, 7_174_493, 7_174_494, 7_174_495, 7_174_496,
+        7_174_497, 7_174_499, 7_174_500, 7_174_501, 7_174_502, 7_174_503,
+    ];
+    // Leave periodic even loader cells untouched for near-root resets.
+    let direct = (7_174_505u32..7_174_600)
+        .filter(|root| !root.saturating_sub(7_174_490).is_multiple_of(8));
+    target_slots_with_roots(1, roots, direct)
+}
+
+fn target_slots_with_stride(
+    stride: u32,
+) -> Result<Vec<TargetSlot>, BuildError> {
+    target_slots_with_roots(
+        stride,
+        TARGET_ROOTS,
+        (TARGET_DIRECT_START..ANCHOR_END).step_by(2),
+    )
+}
+
+fn target_slots_with_roots(
+    stride: u32,
+    roots: [u32; 12],
+    direct: impl Iterator<Item = u32>,
+) -> Result<Vec<TargetSlot>, BuildError> {
+    let mut slots = direct.map(TargetSlot::Direct).collect::<Vec<_>>();
+    for (root, bank) in roots.into_iter().zip(TARGET_BANKS) {
         for offset in 0..TARGET_PAGE_COUNT {
-            slots.push(TargetSlot::Page {
-                bank,
-                root,
-                slot: bank
-                    .checked_add(offset.checked_mul(2).ok_or(LAYOUT)?)
-                    .ok_or(LAYOUT)?,
-            });
+            let slot = bank
+                .checked_add(offset.checked_mul(stride).ok_or(LAYOUT)?)
+                .ok_or(LAYOUT)?;
+            slots.push(TargetSlot::Page { bank, root, slot });
         }
     }
     slots.sort_by_key(|slot| slot.cost());
@@ -310,17 +506,7 @@ fn apply_chunk_column(
     // After their second fold, a short forward walk reaches the scratch
     // directly rather than taking a page lookup and an indirect return.
     if fast && matches!(column, 24 | 25) {
-        let prefix = if column == 24 {
-            BOOT_ZERO_PREFIX
-        } else {
-            BOOT_ONE_PREFIX
-        };
-        fast_rotate(emitter, NEAR_ONES)?;
-        emitter.go(prefix)?;
-        let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
-        emitter.walk(prefix.checked_add(2).ok_or(LAYOUT)?)?;
-        let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
-        emitter.walk(CHUNK_SCRATCH)?;
+        read_local_column(emitter, column, true)?;
     } else {
         read_chunk_mask(emitter, column, fast)?;
         if fast {
@@ -329,6 +515,28 @@ fn apply_chunk_column(
             emitter.go(CHUNK_SCRATCH)?;
         }
     }
+    finish_chunk_column(emitter)
+}
+
+fn read_local_column(
+    emitter: &mut Emitter<'_>,
+    column: u32,
+    fast: bool,
+) -> Result<(), BuildError> {
+    let prefix = if column == 24 {
+        BOOT_ZERO_PREFIX
+    } else {
+        BOOT_ONE_PREFIX
+    };
+    chunk_rotate(emitter, NEAR_ONES, fast)?;
+    emitter.go(prefix)?;
+    let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
+    emitter.walk(prefix.checked_add(2).ok_or(LAYOUT)?)?;
+    let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
+    emitter.walk(CHUNK_SCRATCH)
+}
+
+fn finish_chunk_column(emitter: &mut Emitter<'_>) -> Result<(), BuildError> {
     let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
     emitter.walk(CHUNK_TWOS)?;
     let _: u32 = emitter.linear(LinearOpcode::RotateData)?;
@@ -351,8 +559,17 @@ fn advance_chunk(emitter: &mut Emitter<'_>) -> Result<(), BuildError> {
 
 fn chunk_word(
     emitter: &mut Emitter<'_>,
+    value: u32,
+    fast: bool,
+) -> Result<(), BuildError> {
+    chunk_word_with_columns(emitter, value, fast, (apply_chunk_column, false))
+}
+
+fn chunk_word_with_columns(
+    emitter: &mut Emitter<'_>,
     mut value: u32,
     fast: bool,
+    (apply, short_end): (ChunkColumnBuilder, bool),
 ) -> Result<(), BuildError> {
     reset_chunk_word(emitter, CHUNK_SCRATCH, fast)?;
     let mut uniform = true;
@@ -366,7 +583,7 @@ fn chunk_word(
             let column =
                 profile_crazy(ALL_ONES, profile_crazy(part, ALL_TWOS, 15), 15)
                     .rem_euclid(27);
-            apply_chunk_column(emitter, column, fast)?;
+            apply(emitter, column, fast)?;
             uniform = false;
         }
         if uniform {
@@ -376,7 +593,7 @@ fn chunk_word(
         // initial uniform scratch would have no effect.
         advance_chunk(emitter)?;
     }
-    emitter.walk(CHUNK_RESET)?;
+    finish_scratch(emitter, short_end && fast)?;
     if value != 0 {
         return Err(LAYOUT);
     }
@@ -438,23 +655,32 @@ fn apply_low_column(value: u32, column: u32) -> u32 {
     profile_crazy(profile_crazy(value, column, 3), 26, 3)
 }
 
-fn record_patch_choices(choices: &mut PatchChoices, before: u32, first: u32) {
+fn record_patch_choices(
+    choices: &mut PatchChoices,
+    before: u32,
+    first: u32,
+    cost: PatchCost,
+) {
     let middle = apply_low_column(before, first);
     for second in 0..27u32 {
         let after = apply_low_column(middle, second);
         let pair = [first, second];
         let old = choices.entry((before, after)).or_insert(pair);
-        if pair_cost(pair) < pair_cost(*old) {
+        if cost(pair) < cost(*old) {
             *old = pair;
         }
     }
 }
 
 fn fast_patch_choices() -> PatchChoices {
+    patch_choices_with_cost(pair_cost)
+}
+
+fn patch_choices_with_cost(cost: PatchCost) -> PatchChoices {
     let mut choices = BTreeMap::new();
     for before in 0..27u32 {
         for first in 0..27u32 {
-            record_patch_choices(&mut choices, before, first);
+            record_patch_choices(&mut choices, before, first, cost);
         }
     }
     choices
@@ -472,18 +698,34 @@ fn patch_chunk(
     emitter: &mut Emitter<'_>,
     before: u32,
     after: u32,
+    (apply, plan): (ChunkColumnBuilder, ChunkPatchPlanner),
 ) -> Result<(), BuildError> {
-    for column in
-        fast_patch_columns(before.rem_euclid(27), after.rem_euclid(27))
-    {
+    for column in plan(before.rem_euclid(27), after.rem_euclid(27)) {
         if column != 26 {
-            apply_chunk_column(emitter, column, true)?;
+            apply(emitter, column, true)?;
         }
     }
     Ok(())
 }
 
+fn finish_scratch(
+    emitter: &mut Emitter<'_>,
+    short_end: bool,
+) -> Result<(), BuildError> {
+    if short_end && emitter.data == CHUNK_NEXT {
+        return Ok(());
+    }
+    emitter.walk(CHUNK_RESET)
+}
+
 fn reload_chunk(emitter: &mut Emitter<'_>) -> Result<(), BuildError> {
+    reload_chunk_with_end(emitter, false)
+}
+
+fn reload_chunk_with_end(
+    emitter: &mut Emitter<'_>,
+    short_end: bool,
+) -> Result<(), BuildError> {
     // Read and restore the unchanged scratch with two local all-two folds.
     for _ in 0..2u32 {
         emitter.go(CHUNK_TWOS)?;
@@ -492,32 +734,55 @@ fn reload_chunk(emitter: &mut Emitter<'_>) -> Result<(), BuildError> {
         emitter.jump(CHUNK_SCRATCH)?;
         let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
     }
-    emitter.walk(CHUNK_RESET)
+    finish_scratch(emitter, short_end)
 }
 
 fn patch_word(
     emitter: &mut Emitter<'_>,
+    before: u32,
+    after: u32,
+) -> Result<(), BuildError> {
+    patch_word_with_columns(emitter, before, after, apply_chunk_column)
+}
+
+fn patch_word_with_columns(
+    emitter: &mut Emitter<'_>,
+    before: u32,
+    after: u32,
+    apply: ChunkColumnBuilder,
+) -> Result<(), BuildError> {
+    patch_word_with_planner(
+        emitter,
+        before,
+        after,
+        (apply, fast_patch_columns, false),
+    )
+}
+
+fn patch_word_with_planner(
+    emitter: &mut Emitter<'_>,
     mut before: u32,
     mut after: u32,
+    (apply, plan, short_end): (ChunkColumnBuilder, ChunkPatchPlanner, bool),
 ) -> Result<(), BuildError> {
     // A low-only change already leaves the scratch in its canonical
     // orientation. The final mask fold produces the desired accumulator,
     // so rotating through all fifteen trits would merely reload it.
     if before.div_euclid(27) == after.div_euclid(27) {
         if before == after {
-            return reload_chunk(emitter);
+            return reload_chunk_with_end(emitter, short_end);
         }
-        patch_chunk(emitter, before, after)?;
-        emitter.walk(CHUNK_RESET)?;
+        patch_chunk(emitter, before, after, (apply, plan))?;
+        finish_scratch(emitter, short_end)?;
         return Ok(());
     }
     for _ in 0..5u32 {
-        patch_chunk(emitter, before, after)?;
+        patch_chunk(emitter, before, after, (apply, plan))?;
         before = before.div_euclid(27);
         after = after.div_euclid(27);
         advance_chunk(emitter)?;
     }
-    emitter.walk(CHUNK_RESET)?;
+    finish_scratch(emitter, short_end)?;
     if before != 0 || after != 0 {
         return Err(LAYOUT);
     }
@@ -598,7 +863,7 @@ fn go_target_in_phase(
         .ok_or(LAYOUT)?;
     match path {
         TargetSlot::Direct(anchor) => fast_go(emitter, anchor)?,
-        TargetSlot::Page { bank, root, slot } => {
+        TargetSlot::Page { bank, root, slot, .. } => {
             fast_go(emitter, root)?;
             emitter.jump(bank)?;
             emitter.walk(slot)?;
@@ -727,14 +992,73 @@ fn seed_path(
     }
 }
 
+// The late directory is installed only after the seed-return bank. A
+// high virgin reset cell can return through the same shortcut used after
+// a uniform constant load, rather than walking from the frame to the root.
+#[cfg(test)]
+fn enter_late_seed_from_reset(
+    emitter: &mut Emitter<'_>,
+    root: u32,
+    routing: &SeedRouting<'_>,
+) -> Result<(), BuildError> {
+    if routing.late_directory
+        && matches!(
+            routing.uniform_seed_loads,
+            UniformSeedLoads::FixedPointResetShortcut
+                | UniformSeedLoads::FixedPointRanked
+                | UniformSeedLoads::FixedPointRankedSlots
+        )
+        && (emitter.data > root || emitter.data == FRAME)
+        && root >= LATE_HOT_LANDING
+    {
+        if emitter.data > root {
+            emitter.reset()?;
+        }
+        emitter.jump(NEAR_ONES)?;
+        if root == SEED_DIRECTORY {
+            emitter.walk(LATE_SEED_DIRECTORY)?;
+            emitter.jump(SEED_DIRECTORY)?;
+        } else {
+            emitter.walk(LATE_HOT_SEED)?;
+            emitter.jump(LATE_HOT_LANDING)?;
+        }
+    }
+    Ok(())
+}
+
 fn go_seed(
     emitter: &mut Emitter<'_>,
     address: u32,
     routing: &SeedRouting<'_>,
 ) -> Result<(), BuildError> {
     let (path, _) = seed_path(address, routing)?;
+    #[cfg(test)]
+    if routing.late_directory
+        && matches!(
+            routing.uniform_seed_loads,
+            UniformSeedLoads::FixedPointRanked
+                | UniformSeedLoads::FixedPointRankedSlots
+        )
+    {
+        return rank_late_seed_paths(emitter, address, path, routing);
+    }
+    emit_seed_path(emitter, address, path, routing)
+}
+
+fn emit_seed_path(
+    emitter: &mut Emitter<'_>,
+    address: u32,
+    path: SeedPath,
+    routing: &SeedRouting<'_>,
+) -> Result<(), BuildError> {
     match path {
         SeedPath::Page { slot, page } => {
+            #[cfg(test)]
+            enter_late_seed_from_reset(emitter, SEED_DIRECTORY, routing)?;
+            #[cfg(test)]
+            routing
+                .scratch_entry
+                .enter_seed_directory(emitter, SEED_DIRECTORY)?;
             if routing.late_directory
                 && (NEAR_ONES + 1..=LATE_SEED_DIRECTORY).contains(&emitter.data)
             {
@@ -748,6 +1072,10 @@ fn go_seed(
             emitter.jump(page)?;
         },
         SeedPath::Direct { root, base } => {
+            #[cfg(test)]
+            enter_late_seed_from_reset(emitter, root, routing)?;
+            #[cfg(test)]
+            routing.scratch_entry.enter_seed_directory(emitter, root)?;
             if routing.late_directory
                 && emitter.data == LATE_HOT_SEED
                 && root >= LATE_HOT_LANDING
@@ -761,9 +1089,104 @@ fn go_seed(
     emitter.walk(address)
 }
 
-fn reorder_seed_group(
-    entries: &mut [(u32, u32)],
+// Compare complete emitted paths from the actual data pointer. Restrict
+// the search to the installed roots of the selected bank, plus its
+// nearest installed page. Equal cost preserves the established route.
+#[cfg(test)]
+fn rank_late_seed_paths(
+    emitter: &mut Emitter<'_>,
+    address: u32,
+    baseline: SeedPath,
     routing: &SeedRouting<'_>,
+) -> Result<(), BuildError> {
+    let mut candidates = Vec::new();
+    if (routing.extra.0..routing.extra.1).contains(&address) {
+        candidates.push(SeedPath::Direct {
+            root: EXTRA_SEED_ANCHOR,
+            base: routing.extra.0,
+        });
+    } else {
+        candidates.push(SeedPath::Direct {
+            root: SEED_ANCHOR,
+            base: SEEDS,
+        });
+        candidates.extend(
+            HOT_SEED_ROOTS
+                .into_iter()
+                .filter(|&(_, base)| base <= address)
+                .map(|(root, base)| SeedPath::Direct { root, base }),
+        );
+    }
+    if let Some((slot, page)) = routing
+        .directory
+        .iter()
+        .copied()
+        .rev()
+        .find(|&(_, page)| page <= address)
+    {
+        candidates.push(SeedPath::Page { slot, page });
+    }
+    let start = emitter.source.len();
+    let data = emitter.data;
+    emit_seed_path(emitter, address, baseline, routing)?;
+    let mut best = emitter.source.split_off(start);
+    for path in candidates {
+        emitter.data = data;
+        let result = emit_seed_path(emitter, address, path, routing);
+        let candidate = emitter.source.split_off(start);
+        if result.is_ok() && candidate.len() < best.len() {
+            best = candidate;
+        }
+    }
+    emitter.source.extend(best);
+    emitter.data = address;
+    Ok(())
+}
+
+// Score an existing slot by its shortest encoded late route from a
+// protected high reset. The paired inverse is two cells after its prefix.
+#[cfg(test)]
+fn measured_slot_cost(
+    emitter: &Emitter<'_>,
+    routing: &SeedRouting<'_>,
+    (address, paired): (u32, bool),
+) -> Result<u32, BuildError> {
+    let late = SeedRouting {
+        late_directory: true,
+        ..*routing
+    };
+    let operand = if paired {
+        address.checked_add(2).ok_or(LAYOUT)?
+    } else {
+        address
+    };
+    let mut probe = Emitter {
+        data: CAPTURE,
+        profile: emitter.profile,
+        source: Vec::new(),
+        source_cells: emitter.source_cells,
+        tape_bounds: emitter.tape_bounds,
+    };
+    go_seed(&mut probe, operand, &late)?;
+    u32::try_from(probe.source.len()).map_err(|_error| LAYOUT)
+}
+
+fn slot_cost(
+    emitter: &Emitter<'_>,
+    routing: &SeedRouting<'_>,
+    (address, paired): (u32, bool),
+) -> Result<u32, BuildError> {
+    #[cfg(test)]
+    if routing.uniform_seed_loads == UniformSeedLoads::FixedPointRankedSlots {
+        return measured_slot_cost(emitter, routing, (address, paired));
+    }
+    let _: (&Emitter<'_>, bool) = (emitter, paired);
+    seed_path(address, routing).map(|(_, cost)| cost)
+}
+
+fn reorder_seed_group(
+    (emitter, routing): (&Emitter<'_>, &SeedRouting<'_>),
+    entries: &mut [(u32, u32)],
     plan: &mut ChunkSeedPlan,
     (paired, single_use): (bool, &BTreeSet<u32>),
 ) -> Result<(), BuildError> {
@@ -771,7 +1194,8 @@ fn reorder_seed_group(
     let mut slots = entries
         .iter()
         .map(|&(address, _)| {
-            seed_path(address, routing).map(|(_, cost)| (cost, address))
+            slot_cost(emitter, routing, (address, paired))
+                .map(|cost| (cost, address))
         })
         .collect::<Result<Vec<_>, _>>()?;
     slots.sort_unstable();
@@ -793,10 +1217,12 @@ fn reorder_seed_group(
     Ok(())
 }
 
-// The original planner ranks values by frequency, assigning the first
-// 80 to pairs and the remainder to single-word slots. Preserve that
+// The original planner ranks values by frequency, assigning the
+// configured leading values to pairs and the remainder to single-word
+// slots. Preserve that
 // partition but reorder each group by actual minimum route cost.
 fn reorder_seed_slots(
+    emitter: &Emitter<'_>,
     (addresses, _): SeedPlan,
     routing: &SeedRouting<'_>,
     single_use: &BTreeSet<u32>,
@@ -810,8 +1236,21 @@ fn reorder_seed_slots(
         }
     }
     let mut plan = (BTreeMap::new(), Vec::new());
-    reorder_seed_group(&mut pairs, routing, &mut plan, (true, single_use))?;
-    reorder_seed_group(&mut singles, routing, &mut plan, (false, single_use))?;
+    reorder_seed_group(
+        (emitter, routing),
+        &mut pairs,
+        &mut plan,
+        (true, single_use),
+    )?;
+    reorder_seed_group(
+        (emitter, routing),
+        &mut singles,
+        &mut plan,
+        (false, single_use),
+    )?;
+    for &value in single_use {
+        let _entry = plan.0.entry(value).or_insert(ChunkSeedAccess::Direct);
+    }
     Ok(plan)
 }
 
@@ -826,6 +1265,86 @@ fn store_seed(
 }
 
 fn fast_load(
+    emitter: &mut Emitter<'_>,
+    seed: ChunkSeedAccess,
+    (inverse, accumulator): (u32, Option<u32>),
+    routing: &SeedRouting<'_>,
+) -> Result<(), BuildError> {
+    #[cfg(test)]
+    if routing.uniform_seed_loads != UniformSeedLoads::Default
+        && accumulator
+            .is_none_or(|acc| profile_crazy(inverse, acc, 15) != inverse)
+        && let Some((_, constant)) = [(0, NEAR_ZERO), (ALL_ONES, NEAR_ONES)]
+            .into_iter()
+            .find(|&(value, _)| profile_crazy(inverse, value, 15) == inverse)
+    {
+        return prefer_uniform_seed_load(
+            emitter,
+            seed,
+            ((inverse, accumulator), constant),
+            routing,
+        );
+    }
+    fast_load_default(emitter, seed, (inverse, accumulator), routing)
+}
+
+#[cfg(test)]
+fn uniform_seed_load(
+    emitter: &mut Emitter<'_>,
+    seed: ChunkSeedAccess,
+    routing: &SeedRouting<'_>,
+    constant: u32,
+) -> Result<(), BuildError> {
+    let (address, paired) = match seed {
+        ChunkSeedAccess::Shared(SeedAccess::ImmutablePair(prefix)) => {
+            (prefix.checked_add(2).ok_or(LAYOUT)?, true)
+        },
+        ChunkSeedAccess::Shared(SeedAccess::Reversible(address)) => {
+            (address, false)
+        },
+        ChunkSeedAccess::Direct => return Err(LAYOUT),
+    };
+    fast_rotate(emitter, constant)?;
+    go_seed(emitter, address, routing)?;
+    let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
+    if paired {
+        emitter.jump(TARGET_RETURN)
+    } else {
+        after_store(emitter)
+    }
+}
+
+// Compare complete emitted walks. If the existing accumulator already
+// preserves the paired prefix, loading it can still be cheaper than a
+// uniform rotation. Both alternatives restore the seed and end with A=inverse.
+#[cfg(test)]
+fn prefer_uniform_seed_load(
+    emitter: &mut Emitter<'_>,
+    seed: ChunkSeedAccess,
+    (state, constant): UniformSeedRequest,
+    routing: &SeedRouting<'_>,
+) -> Result<(), BuildError> {
+    let start = emitter.source.len();
+    let data = emitter.data;
+    let baseline = fast_load_default(emitter, seed, state, routing);
+    let baseline_end = emitter.data;
+    let baseline_source = emitter.source.split_off(start);
+    emitter.data = data;
+    let alternative = uniform_seed_load(emitter, seed, routing, constant);
+    if alternative.is_ok()
+        && (baseline.is_err()
+            || emitter.source.len().saturating_sub(start)
+                < baseline_source.len())
+    {
+        return Ok(());
+    }
+    emitter.source.truncate(start);
+    emitter.source.extend(baseline_source);
+    emitter.data = baseline_end;
+    baseline
+}
+
+fn fast_load_default(
     emitter: &mut Emitter<'_>,
     seed: ChunkSeedAccess,
     (inverse, accumulator): (u32, Option<u32>),
@@ -987,6 +1506,20 @@ fn initialize_chunk_returns(
     Ok(())
 }
 
+// Experimental ranking is opt-in only; ordinary bootstrap keeps its input
+// order.
+fn ranked_boot_installation(
+    scratch: &ChunkWord,
+    emitter: &Emitter<'_>,
+    entries: &[(u32, u32)],
+    predecessor: bool,
+) -> Result<Option<SeedDirectory>, BuildError> {
+    scratch
+        .rank_boot_order
+        .map(|rank| rank(scratch, emitter, entries, predecessor))
+        .transpose()
+}
+
 fn initialize_seed_directory(
     emitter: &mut Emitter<'_>,
     extra: (u32, u32),
@@ -994,13 +1527,29 @@ fn initialize_seed_directory(
 ) -> Result<SeedDirectory, BuildError> {
     let directory = seed_directory(extra)?;
     let directory_anchor = (SEED_DIRECTORY, DIRECTORY_BANK);
-    for &(address, base) in &directory {
-        fast_rotate(emitter, NEAR_ZERO)?;
-        fast_store_anchored(emitter, address, directory_anchor)?;
+    if scratch.batch_shared {
+        normalize_page_bank(
+            emitter,
+            directory_anchor,
+            directory.iter().map(|&(address, _)| address).collect(),
+            None,
+        )?;
+    }
+    let ranked = ranked_boot_installation(scratch, emitter, &directory, true)?;
+    let installation = ranked.as_deref().unwrap_or(&directory);
+    for &(address, base) in installation {
+        if !scratch.batch_shared {
+            fast_rotate(emitter, NEAR_ZERO)?;
+            fast_store_anchored(emitter, address, directory_anchor)?;
+        }
         scratch.synthesize(
             emitter,
             profile_crazy(ALL_ONES, previous(base)?, 15),
         )?;
+        #[cfg(test)]
+        scratch
+            .target_entry
+            .enter_seed_directory(emitter, SEED_DIRECTORY)?;
         fast_store_anchored(emitter, address, directory_anchor)?;
     }
     Ok(directory)
@@ -1031,6 +1580,15 @@ fn initialize_seed_returns(
         !address.is_multiple_of(2) || !(SEEDS..7_174_970).contains(&address)
     }) {
         return Err(LAYOUT);
+    }
+    #[cfg(test)]
+    if matches!(
+        routing.repeat_cluster,
+        Some(local_mask_bank::RepeatMode::BatchedReturns)
+    ) {
+        return local_mask_bank::initialize_batched_seed_returns(
+            emitter, returns, routing, scratch,
+        );
     }
     if profile_crazy(7_174_416, inverse, 15) != value {
         normalize_seed_returns(emitter, &returns, routing)?;
@@ -1066,6 +1624,24 @@ fn normalize_seed_returns(
     Ok(())
 }
 
+fn page_reset(
+    bank: u32,
+    slot: u32,
+    anchors: &[(TargetSlot, u32)],
+) -> Result<u32, BuildError> {
+    let dense = anchors.iter().any(|&(path, _)| {
+        matches!(path, TargetSlot::Page { bank: page, slot: occupied, .. }
+            if page == bank && occupied.is_multiple_of(2))
+    });
+    if dense {
+        bank.checked_add(TARGET_PAGE_COUNT)
+            .and_then(|end| end.checked_add(1))
+            .ok_or(LAYOUT)
+    } else {
+        slot.checked_add(1).ok_or(LAYOUT)
+    }
+}
+
 fn initialize_target_pages(
     emitter: &mut Emitter<'_>,
     anchors: &[(TargetSlot, u32)],
@@ -1075,30 +1651,57 @@ fn initialize_target_pages(
         .iter()
         .filter_map(|&(path, base)| {
             if let TargetSlot::Page { bank, root, slot } = path {
-                Some((slot, bank, root, base))
+                Some(
+                    page_reset(bank, slot, anchors)
+                        .map(|reset| (slot, bank, root, base, reset)),
+                )
             } else {
                 None
             }
         })
-        .collect::<Vec<_>>();
-    // Each bank consists of odd virgin cells separated by untouched
-    // even reset cells. Alternating stores from A=0 normalize every
-    // other slot, leaving zeros for a strictly smaller next sweep.
-    for (root, bank) in TARGET_ROOTS.into_iter().zip(TARGET_BANKS) {
+        .collect::<Result<Vec<_>, _>>()?;
+    let active_pages = pages
+        .iter()
+        .map(|&(_, bank, root, _, _)| (bank, root))
+        .collect::<BTreeMap<_, _>>();
+    for (bank, root) in active_pages {
         let mut pending = pages
             .iter()
-            .filter_map(|&(slot, page, _, _)| (page == bank).then_some(slot))
+            .filter_map(|&(slot, page, _, _, reset)| {
+                (page == bank).then_some((slot, reset))
+            })
             .collect::<Vec<_>>();
         pending.sort_unstable();
-        normalize_page_bank(emitter, (root, bank), pending)?;
+        let fixed_reset = pending.iter().find_map(|&(slot, reset)| {
+            (reset != slot.saturating_add(1)).then_some(reset)
+        });
+        normalize_page_bank(
+            emitter,
+            (root, bank),
+            pending.into_iter().map(|(slot, _)| slot).collect(),
+            fixed_reset,
+        )?;
     }
-    pages.sort_unstable_by_key(|&(_, _, _, base)| base);
-    for (slot, bank, root, base) in pages {
+    pages.sort_unstable_by_key(|&(_, _, _, base, _)| base);
+    #[cfg(test)]
+    if matches!(
+        scratch.repeat_cluster,
+        Some(local_mask_bank::RepeatMode::BatchedReturns)
+    ) {
+        pages = local_mask_bank::order_target_pages(pages, scratch, emitter)?;
+    }
+    for (slot, bank, root, base, reset) in pages {
         scratch.synthesize(
             emitter,
             profile_crazy(ALL_ONES, previous(base)?, 15),
         )?;
-        fast_store_anchored(emitter, slot, (root, bank))?;
+        #[cfg(test)]
+        scratch.enter_target_directory(emitter, root)?;
+        fast_go(emitter, root)?;
+        emitter.jump(bank)?;
+        emitter.walk(slot)?;
+        let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
+        emitter.walk(reset)?;
     }
     Ok(())
 }
@@ -1107,6 +1710,7 @@ fn normalize_page_bank(
     emitter: &mut Emitter<'_>,
     (root, bank): (u32, u32),
     mut pending: Vec<u32>,
+    fixed_reset: Option<u32>,
 ) -> Result<(), BuildError> {
     while !pending.is_empty() {
         fast_rotate(emitter, NEAR_ZERO)?;
@@ -1116,7 +1720,11 @@ fn normalize_page_bank(
             emitter.walk(slot)?;
             let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
         }
-        after_store(emitter)?;
+        if let Some(reset) = fixed_reset {
+            emitter.walk(reset)?;
+        } else {
+            after_store(emitter)?;
+        }
         pending = pending.into_iter().skip(1).step_by(2).collect();
     }
     Ok(())
@@ -1135,11 +1743,19 @@ fn target_roots(
         let (root, landing) = match path {
             TargetSlot::Direct(root) => (root, base),
             TargetSlot::Page { bank, root, slot } => {
-                let reset = slot.checked_add(1).ok_or(LAYOUT)?;
+                let reset = page_reset(bank, slot, anchors)?;
                 if reset >= limit
-                    || slot.is_multiple_of(2)
+                    || slot < bank
+                    || reset <= slot
+                    || !reset.is_multiple_of(2)
                     || words.contains_key(&slot)
                     || words.contains_key(&reset)
+                    || anchors.iter().any(|&(other, _)| match other {
+                        TargetSlot::Page { slot: occupied, .. } => {
+                            occupied == reset
+                        },
+                        TargetSlot::Direct(_) => false,
+                    })
                 {
                     return Err(LAYOUT);
                 }
@@ -1158,30 +1774,74 @@ fn target_roots(
     Ok(roots.into_iter().collect())
 }
 
+// The six early boot scratch cells are odd loader words, each followed
+// by an even virgin reset word. Deferred access preserves a short forward
+// path and jumps to FRAME only when the next local address is lower.
+fn boot_go(
+    emitter: &mut Emitter<'_>,
+    address: u32,
+    deferred: bool,
+) -> Result<(), BuildError> {
+    if deferred
+        && emitter.data > address
+        && (BOOT_SPIKE + 1..=BOOT_WORD + 1).contains(&emitter.data)
+        && emitter.data.is_multiple_of(2)
+    {
+        emitter.jump(FRAME)?;
+    }
+    emitter.go(address)
+}
+
+fn boot_access(
+    emitter: &mut Emitter<'_>,
+    address: u32,
+    operation: LinearOpcode,
+    deferred: bool,
+) -> Result<(), BuildError> {
+    if !deferred {
+        return chunk_access(emitter, address, operation);
+    }
+    if !(BOOT_SPIKE..=BOOT_WORD).contains(&address) || address.is_multiple_of(2)
+    {
+        return Err(LAYOUT);
+    }
+    boot_go(emitter, address, true)?;
+    let _: u32 = emitter.linear(operation)?;
+    Ok(())
+}
+
 // The prefix finishes with A=0 and a virgin odd loader cell at BOOT_SPIKE.
 // One source marker makes a single ternary two; it is never used as code.
-fn bootstrap_spike(emitter: &mut Emitter<'_>) -> Result<(), BuildError> {
-    chunk_access(emitter, BOOT_SPIKE, LinearOpcode::CrazyData)?;
-    rotate(emitter, FRAME)?;
+fn bootstrap_spike(
+    emitter: &mut Emitter<'_>,
+    deferred: bool,
+) -> Result<(), BuildError> {
+    boot_access(emitter, BOOT_SPIKE, LinearOpcode::CrazyData, deferred)?;
+    boot_go(emitter, FRAME, deferred)?;
+    let _: u32 = emitter.linear(LinearOpcode::RotateData)?;
     emitter.source_marker(LinearOpcode::CrazyData)?;
-    chunk_access(emitter, BOOT_SPIKE, LinearOpcode::CrazyData)?;
+    boot_access(emitter, BOOT_SPIKE, LinearOpcode::CrazyData, deferred)?;
     // Alternating folds of the two virgin loader phases establish
     // all ones, all zeroes, and an initial all-one target for the spikes.
-    rotate(emitter, FRAME)?;
+    boot_go(emitter, FRAME, deferred)?;
+    let _: u32 = emitter.linear(LinearOpcode::RotateData)?;
     for target in [NEAR_ONES, NEAR_ZERO, NEAR_TWOS] {
         crazy(emitter, target)?;
     }
     // With zeroes elsewhere, each rotated spike leaves the previously
     // written twos invariant and changes one more one to two.
     for _ in 0..15u32 {
-        chunk_access(emitter, BOOT_SPIKE, LinearOpcode::RotateData)?;
+        boot_access(emitter, BOOT_SPIKE, LinearOpcode::RotateData, deferred)?;
         crazy(emitter, NEAR_TWOS)?;
     }
     Ok(())
 }
 
-fn bootstrap_columns(emitter: &mut Emitter<'_>) -> Result<(), BuildError> {
-    bootstrap_spike(emitter)?;
+fn bootstrap_columns(
+    emitter: &mut Emitter<'_>,
+    deferred: bool,
+) -> Result<(), BuildError> {
+    bootstrap_spike(emitter, deferred)?;
     for address in [
         BOOT_ZERO_PREFIX,
         BOOT_ZERO_COLUMN,
@@ -1189,44 +1849,67 @@ fn bootstrap_columns(emitter: &mut Emitter<'_>) -> Result<(), BuildError> {
         BOOT_WORD,
     ] {
         rotate(emitter, NEAR_ZERO)?;
-        chunk_access(emitter, address, LinearOpcode::CrazyData)?;
+        boot_access(emitter, address, LinearOpcode::CrazyData, deferred)?;
     }
     rotate(emitter, NEAR_ONES)?;
-    chunk_access(emitter, BOOT_ONE_PREFIX, LinearOpcode::CrazyData)?;
+    boot_access(emitter, BOOT_ONE_PREFIX, LinearOpcode::CrazyData, deferred)?;
     rotate(emitter, NEAR_TWOS)?;
-    chunk_access(emitter, BOOT_ONE_COLUMN, LinearOpcode::CrazyData)?;
+    boot_access(emitter, BOOT_ONE_COLUMN, LinearOpcode::CrazyData, deferred)?;
     // The source marker started in digit three. Move the two to digit zero
     // and turn an all-two word into the all-two-except-one column. Its
     // inverse under the all-one target is the all-two-except-zero column.
     for _ in 0..3u32 {
-        chunk_access(emitter, BOOT_SPIKE, LinearOpcode::RotateData)?;
+        boot_access(emitter, BOOT_SPIKE, LinearOpcode::RotateData, deferred)?;
     }
-    chunk_access(emitter, BOOT_ONE_COLUMN, LinearOpcode::CrazyData)?;
-    chunk_access(emitter, BOOT_ZERO_COLUMN, LinearOpcode::CrazyData)?;
+    boot_access(emitter, BOOT_ONE_COLUMN, LinearOpcode::CrazyData, deferred)?;
+    boot_access(emitter, BOOT_ZERO_COLUMN, LinearOpcode::CrazyData, deferred)?;
     // The zero column needs a two only in its zero position. Copy the
     // spike through the all-one scratch into its all-one prefix.
     for _ in 0..15u32 {
-        chunk_access(emitter, BOOT_SPIKE, LinearOpcode::RotateData)?;
+        boot_access(emitter, BOOT_SPIKE, LinearOpcode::RotateData, deferred)?;
     }
-    chunk_access(emitter, BOOT_WORD, LinearOpcode::CrazyData)?;
-    chunk_access(emitter, BOOT_ZERO_PREFIX, LinearOpcode::CrazyData)?;
+    boot_access(emitter, BOOT_WORD, LinearOpcode::CrazyData, deferred)?;
+    boot_access(emitter, BOOT_ZERO_PREFIX, LinearOpcode::CrazyData, deferred)?;
+    Ok(())
+}
+
+fn boot_constant(
+    emitter: &mut Emitter<'_>,
+    address: u32,
+    mode: EarlyBootMode,
+) -> Result<(), BuildError> {
+    let target = if mode.local_constants() {
+        match address {
+            NEAR_ONES => FRAME + 2,
+            NEAR_TWOS => FRAME + 4,
+            _ => address,
+        }
+    } else {
+        address
+    };
+    boot_go(emitter, target, mode.deferred())?;
+    let _: u32 = emitter.linear(LinearOpcode::RotateData)?;
     Ok(())
 }
 
 fn boot_read_column(
     emitter: &mut Emitter<'_>,
     digit: u32,
+    mode: EarlyBootMode,
 ) -> Result<(), BuildError> {
     let (prefix, column) = match digit {
         0 => (BOOT_ONE_PREFIX, BOOT_ONE_COLUMN),
         2 => (BOOT_ZERO_PREFIX, BOOT_ZERO_COLUMN),
         _ => return Err(LAYOUT),
     };
-    rotate(emitter, NEAR_ONES)?;
+    boot_constant(emitter, NEAR_ONES, mode)?;
     emitter.go(prefix)?;
     let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
     emitter.walk(column)?;
     let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
+    if mode.deferred() {
+        return Ok(());
+    }
     emitter.walk(CHUNK_RESET)
 }
 
@@ -1235,18 +1918,36 @@ fn boot_read_column(
 fn boot_word(
     emitter: &mut Emitter<'_>,
     mut value: u32,
+    mode: EarlyBootMode,
 ) -> Result<(), BuildError> {
-    reset_chunk_word(emitter, BOOT_WORD, false)?;
+    boot_constant(emitter, NEAR_ONES, mode)?;
+    boot_access(emitter, BOOT_WORD, LinearOpcode::CrazyData, mode.deferred())?;
+    boot_access(emitter, BOOT_WORD, LinearOpcode::CrazyData, mode.deferred())?;
     for _ in 0..15u32 {
         let digit = value.rem_euclid(3);
         value = value.div_euclid(3);
         if digit != 1 {
-            boot_read_column(emitter, digit)?;
-            chunk_access(emitter, BOOT_WORD, LinearOpcode::CrazyData)?;
-            rotate(emitter, NEAR_TWOS)?;
-            chunk_access(emitter, BOOT_WORD, LinearOpcode::CrazyData)?;
+            boot_read_column(emitter, digit, mode)?;
+            boot_access(
+                emitter,
+                BOOT_WORD,
+                LinearOpcode::CrazyData,
+                mode.deferred(),
+            )?;
+            boot_constant(emitter, NEAR_TWOS, mode)?;
+            boot_access(
+                emitter,
+                BOOT_WORD,
+                LinearOpcode::CrazyData,
+                mode.deferred(),
+            )?;
         }
-        chunk_access(emitter, BOOT_WORD, LinearOpcode::RotateData)?;
+        boot_access(
+            emitter,
+            BOOT_WORD,
+            LinearOpcode::RotateData,
+            mode.deferred(),
+        )?;
     }
     if value != 0 {
         return Err(LAYOUT);
@@ -1258,8 +1959,39 @@ fn prepare_elementary_masks(
     emitter: &mut Emitter<'_>,
     near: &[(u32, u32)],
     masks: &[(u32, u32)],
+    seed_mask: fn(u32) -> bool,
 ) -> Result<(), BuildError> {
-    bootstrap_columns(emitter)?;
+    prepare_elementary_masks_with(
+        emitter,
+        near,
+        masks,
+        (seed_mask, fresh_boot_word, EarlyBootMode::Original),
+    )
+}
+
+fn fresh_boot_word(
+    emitter: &mut Emitter<'_>,
+    _prior: Option<u32>,
+    value: u32,
+    mode: EarlyBootMode,
+) -> Result<(), BuildError> {
+    boot_word(emitter, value, mode)
+}
+
+fn prepare_elementary_masks_with(
+    emitter: &mut Emitter<'_>,
+    near: &[(u32, u32)],
+    masks: &[(u32, u32)],
+    (seed_mask, synthesize, mode): ElementaryMaskPlan,
+) -> Result<(), BuildError> {
+    bootstrap_columns(emitter, mode.deferred())?;
+    if mode.local_constants() {
+        reset_chunk_word(emitter, FRAME + 2, false)?;
+        reset_chunk_word(emitter, FRAME + 4, false)?;
+        rotate(emitter, NEAR_TWOS)?;
+        chunk_access(emitter, FRAME + 4, LinearOpcode::CrazyData)?;
+    }
+    let mut prior = None;
     for &(address, value) in near {
         rotate(emitter, NEAR_ZERO)?;
         crazy(emitter, address)?;
@@ -1267,7 +1999,9 @@ fn prepare_elementary_masks(
             // The composed prefix writes both following even reset cells.
             emitter.walk(7_174_492)?;
         }
-        boot_word(emitter, profile_crazy(ALL_ONES, value, 15))?;
+        let inverse = profile_crazy(ALL_ONES, value, 15);
+        synthesize(emitter, prior, inverse, mode)?;
+        prior = Some(inverse);
         crazy(emitter, address)?;
         if address >= CHUNK_ANCHOR {
             // The composed prefix writes both following even reset cells.
@@ -1276,12 +2010,14 @@ fn prepare_elementary_masks(
     }
     let anchors = [(CHUNK_ANCHOR, CHUNK_PAGE_BANK)];
     for &(address, value) in masks {
-        if !elementary_mask(address) {
+        if !seed_mask(address) {
             continue;
         }
         rotate(emitter, NEAR_ZERO)?;
         store_anchored(emitter, address, &anchors)?;
-        boot_word(emitter, profile_crazy(ALL_ONES, value, 15))?;
+        let inverse = profile_crazy(ALL_ONES, value, 15);
+        synthesize(emitter, prior, inverse, mode)?;
+        prior = Some(inverse);
         store_anchored(emitter, address, &anchors)?;
     }
     Ok(())
@@ -1292,7 +2028,15 @@ fn prepare_chunk_bank(
     near: &[(u32, u32)],
 ) -> Result<(), BuildError> {
     let masks = chunk_masks()?;
-    prepare_elementary_masks(emitter, near, &masks)?;
+    prepare_elementary_masks(emitter, near, &masks, elementary_mask)?;
+    initialize_chunk_controls(emitter)?;
+    initialize_chunk_masks(emitter, &masks)?;
+    initialize_chunk_pages(emitter)
+}
+
+fn initialize_chunk_controls(
+    emitter: &mut Emitter<'_>,
+) -> Result<(), BuildError> {
     reset_chunk_word(emitter, CHUNK_TWOS, false)?;
     rotate(emitter, NEAR_TWOS)?;
     chunk_access(emitter, CHUNK_TWOS, LinearOpcode::CrazyData)?;
@@ -1305,8 +2049,7 @@ fn prepare_chunk_bank(
     chunk_access(emitter, CHUNK_NEXT, LinearOpcode::CrazyData)?;
     read_chunk_mask(emitter, 27, false)?;
     chunk_access(emitter, CHUNK_NEXT, LinearOpcode::CrazyData)?;
-    initialize_chunk_masks(emitter, &masks)?;
-    initialize_chunk_pages(emitter)
+    Ok(())
 }
 
 fn initialize_chunk_pages(emitter: &mut Emitter<'_>) -> Result<(), BuildError> {
@@ -1325,9 +2068,39 @@ fn initialize_chunk_pages(emitter: &mut Emitter<'_>) -> Result<(), BuildError> {
     Ok(())
 }
 
+fn near_root_reset(
+    address: u32,
+    occupied: &BTreeSet<u32>,
+) -> Result<u32, BuildError> {
+    let mut reset = address.checked_add(1).ok_or(LAYOUT)?;
+    if !reset.is_multiple_of(2) {
+        reset = reset.checked_add(1).ok_or(LAYOUT)?;
+    }
+    while occupied.contains(&reset) {
+        reset = reset.checked_add(2).ok_or(LAYOUT)?;
+    }
+    if reset >= ANCHOR_END {
+        return Err(LAYOUT);
+    }
+    Ok(reset)
+}
+
+fn initialize_selected_chunk_returns(
+    emitter: &mut Emitter<'_>,
+    setup: Option<TimedScratchSetup>,
+) -> Result<(), BuildError> {
+    #[cfg(test)]
+    if setup.is_some_and(|(_, early)| early) {
+        return local_mask_bank::initialize_batched_chunk_returns(emitter);
+    }
+    let _: Option<TimedScratchSetup> = setup;
+    initialize_chunk_returns(emitter)
+}
+
 fn initialize_chunk_roots(
     emitter: &mut Emitter<'_>,
     roots: SeedDirectory,
+    (patch, fresh, order, batch_shared, setup): ScratchBuilders,
 ) -> Result<ChunkWord, BuildError> {
     reset_chunk_word(emitter, FRAME, false)?;
     let frame_seed = profile_crazy(ALL_ONES, previous(NEAR_ONES)?, 15);
@@ -1348,19 +2121,66 @@ fn initialize_chunk_roots(
     let directory_seed = profile_crazy(ALL_ONES, previous(TARGET_RETURN)?, 15);
     chunk_word(emitter, directory_seed, false)?;
     chunk_access(emitter, FRAME_DIRECTORY, LinearOpcode::CrazyData)?;
-    initialize_chunk_returns(emitter)?;
-    let mut scratch = ChunkWord { value: directory_seed };
-    for (address, value) in roots {
-        fast_rotate(emitter, NEAR_ZERO)?;
-        fast_go(emitter, address)?;
-        let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
-        after_store(emitter)?;
-        scratch.synthesize(emitter, profile_crazy(ALL_ONES, value, 15))?;
-        fast_go(emitter, address)?;
-        let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
-        after_store(emitter)?;
+    initialize_selected_chunk_returns(emitter, setup)?;
+    let mut scratch = ChunkWord {
+        batch_roots: false,
+        batch_shared,
+        cluster_limits: (64, 3),
+        fresh,
+        order,
+        patch,
+        rank_boot_order: None,
+        #[cfg(test)]
+        repeat_cluster: None,
+        #[cfg(test)]
+        target_entry: ScratchTargetEntry::Ordinary,
+        #[cfg(test)]
+        uniform_seed_loads: UniformSeedLoads::Default,
+        value: directory_seed,
+    };
+    if let Some((install, true)) = setup {
+        install(emitter, &mut scratch)?;
+    }
+    let batch_roots = scratch.batch_roots;
+    #[cfg(test)]
+    if batch_roots {
+        local_mask_bank::normalize_near_roots(emitter, &roots)?;
+    }
+    materialize_near_roots(emitter, roots, &mut scratch, batch_roots)?;
+    if let Some((install, false)) = setup {
+        install(emitter, &mut scratch)?;
     }
     Ok(scratch)
+}
+
+fn materialize_near_roots(
+    emitter: &mut Emitter<'_>,
+    roots: SeedDirectory,
+    scratch: &mut ChunkWord,
+    batch_roots: bool,
+) -> Result<(), BuildError> {
+    let occupied = roots
+        .iter()
+        .map(|&(address, _)| address)
+        .collect::<BTreeSet<_>>();
+    let installation =
+        ranked_boot_installation(scratch, emitter, &roots, false)?
+            .unwrap_or(roots);
+    for (address, value) in installation {
+        if !batch_roots {
+            fast_rotate(emitter, NEAR_ZERO)?;
+            fast_go(emitter, address)?;
+            let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
+            emitter.walk(near_root_reset(address, &occupied)?)?;
+        }
+        scratch.synthesize(emitter, profile_crazy(ALL_ONES, value, 15))?;
+        #[cfg(test)]
+        scratch.enter_target_directory(emitter, address)?;
+        fast_go(emitter, address)?;
+        let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
+        emitter.walk(near_root_reset(address, &occupied)?)?;
+    }
+    Ok(())
 }
 
 // Retire the even cells following the uniform operands only after all
@@ -1427,16 +2247,48 @@ fn initialize_late_seed_roots(
 fn plan_nonuniform_seeds(
     emitter: &Emitter<'_>,
     words: &Words,
-    extra: (u32, u32),
+    (extra, paired_count): SeedPairBudget,
+    single_use: &BTreeSet<u32>,
 ) -> Result<SeedPlan, BuildError> {
     // Uniform inverses already have immutable rotate operands near the
     // frame. Reserve paired and reversible seed slots for other values.
-    let seed_words = words
+    let mut seed_words: Words = words
         .iter()
         .filter(|(_, value)| !matches!(**value, 0 | ALL_ONES | ALL_TWOS))
         .map(|(&address, &value)| (address, value))
         .collect();
-    plan_seeds_with_pairs(emitter, &seed_words, (2, &[]), (Some(extra), 80))
+    let plan = plan_seeds_with_pairs(
+        emitter,
+        &seed_words,
+        (2, &[]),
+        (Some(extra), paired_count),
+    );
+    if plan.is_ok() {
+        return plan;
+    }
+    // One-use values can go straight from scratch to their sole target.
+    // Retry with only repeated values before allocating any guest cells.
+    seed_words.retain(|_, value| !single_use.contains(value));
+    plan_seeds_with_pairs(
+        emitter,
+        &seed_words,
+        (2, &[]),
+        (Some(extra), paired_count),
+    )
+}
+
+fn single_use_values(words: &Words) -> BTreeSet<u32> {
+    let mut seen = BTreeSet::new();
+    let mut repeated = BTreeSet::new();
+    for &value in words.values() {
+        if !seen.insert(value) {
+            let _inserted = repeated.insert(value);
+        }
+    }
+    seen.difference(&repeated)
+        .copied()
+        .filter(|value| !matches!(*value, 0 | ALL_ONES | ALL_TWOS))
+        .collect()
 }
 
 pub(super) fn initialize_chunk_seeds(
@@ -1445,12 +2297,638 @@ pub(super) fn initialize_chunk_seeds(
     anchors: &[(TargetSlot, u32)],
     extra: (u32, u32),
 ) -> Result<(), BuildError> {
-    let near = [
-        (SEED_ANCHOR, previous(SEEDS)?),
-        (EXTRA_SEED_ANCHOR, previous(extra.0)?),
-        (CHUNK_ANCHOR, previous(CHUNK_PAGE_BANK)?),
-        (SEED_DIRECTORY, previous(DIRECTORY_BANK)?),
-    ];
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        ((extra, 80), prepare_chunk_bank, None),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_local_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_chunk_bank, None),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_batched_local_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            local_mask_bank::prepare_batched_chunk_bank,
+            Some((
+                local_mask_bank::patch_rotated_scratch,
+                chunk_word,
+                None,
+                false,
+                None,
+            )),
+        ),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_shortcut_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            local_mask_bank::prepare_shortcut_chunk_bank,
+            Some((
+                local_mask_bank::patch_shortcut_scratch,
+                chunk_word,
+                None,
+                false,
+                None,
+            )),
+        ),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_ranked_shortcut_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            local_mask_bank::prepare_shortcut_chunk_bank,
+            Some((
+                local_mask_bank::patch_ranked_scratch,
+                local_mask_bank::fresh_shortcut_word,
+                None,
+                false,
+                None,
+            )),
+        ),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_shortlist_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            local_mask_bank::prepare_shortcut_chunk_bank,
+            Some((
+                local_mask_bank::patch_ranked_scratch,
+                local_mask_bank::fresh_shortcut_word,
+                Some(local_mask_bank::order_shortlist),
+                true,
+                None,
+            )),
+        ),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_frame_shortcut_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            local_mask_bank::prepare_frame_shortcut_chunk_bank,
+            Some((
+                local_mask_bank::patch_frame_shortcut_scratch,
+                local_mask_bank::fresh_frame_shortcut_word,
+                Some(local_mask_bank::order_shortlist),
+                true,
+                None,
+            )),
+        ),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_hot_mask_chunk_seeds<
+    const N: usize,
+    const UNIFORM: bool,
+>(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            local_mask_bank::prepare_frame_shortcut_chunk_bank,
+            Some((
+                local_mask_bank::patch_frame_shortcut_scratch,
+                local_mask_bank::fresh_frame_shortcut_word,
+                Some(local_mask_bank::order_shortlist),
+                true,
+                Some((
+                    if UNIFORM {
+                        local_mask_bank::initialize_uniform_mask_roots::<N>
+                    } else {
+                        local_mask_bank::initialize_hot_mask_roots::<N>
+                    },
+                    false,
+                )),
+            )),
+        ),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_repeated_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_repeat_chunk_seeds(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            (local_mask_bank::initialize_repeated_mask_roots, false),
+        ),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_clustered_chunk_seeds<const EARLY: bool>(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_repeat_chunk_seeds(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            (
+                local_mask_bank::initialize_clustered_mask_roots::<EARLY>,
+                EARLY,
+            ),
+        ),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_reused_page_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            local_mask_bank::prepare_reused_page_chunk_bank,
+            Some((
+                local_mask_bank::patch_frame_shortcut_scratch,
+                local_mask_bank::fresh_frame_shortcut_word,
+                Some(local_mask_bank::order_shortlist),
+                true,
+                Some((
+                    local_mask_bank::initialize_batched_root_mask_roots,
+                    true,
+                )),
+            )),
+        ),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_ranked_boot_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    fn setup(
+        emitter: &mut Emitter<'_>,
+        scratch: &mut ChunkWord,
+    ) -> Result<(), BuildError> {
+        local_mask_bank::initialize_batched_root_mask_roots(emitter, scratch)?;
+        scratch.rank_boot_order = Some(local_mask_bank::rank_boot_entries);
+        Ok(())
+    }
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            local_mask_bank::prepare_reused_page_chunk_bank,
+            Some((
+                local_mask_bank::patch_frame_shortcut_scratch,
+                local_mask_bank::fresh_frame_shortcut_word,
+                Some(local_mask_bank::order_shortlist),
+                true,
+                Some((setup, true)),
+            )),
+        ),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_adjacent_target_entry_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<false, false, 0>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_reused_page_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_local_constant_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<false, false, 0>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_combined_uniform_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, false, 0>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_local_seed_entry_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 0>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_shifted_alignment_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 1>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_variable_group_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 2>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_transformed_variable_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 3>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_frontier_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 4>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_uniform_seed_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 5>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_reset_shortcut_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 6>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_ranked_seed_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 7>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_ranked_slots_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 8>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_compact_sweep_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 9>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_parity_frontier_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 10>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_partial_parity_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 11>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+pub(super) fn initialize_uniform_parity_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 12>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+fn initialize_adjacent_entry_with_bank<
+    const COMBINED: bool,
+    const SEED: bool,
+    const ALIGNMENT: u8,
+>(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    (budget, prepare_bank): (SeedPairBudget, ChunkBankBuilder),
+) -> Result<(), BuildError> {
+    fn setup<const COMBINED: bool, const SEED: bool, const ALIGNMENT: u8>(
+        emitter: &mut Emitter<'_>,
+        scratch: &mut ChunkWord,
+    ) -> Result<(), BuildError> {
+        local_mask_bank::initialize_batched_root_mask_roots(emitter, scratch)?;
+        scratch.rank_boot_order = Some(local_mask_bank::rank_boot_entries);
+        local_mask_bank::initialize_adjacent_return(emitter, scratch)?;
+        local_mask_bank::initialize_target_entry(emitter, scratch)?;
+        if COMBINED {
+            scratch.patch = local_mask_bank::patch_combined_uniform_scratch;
+        }
+        if SEED {
+            local_mask_bank::initialize_seed_entry(emitter, scratch)?;
+        }
+        match ALIGNMENT {
+            0 => (),
+            1 => scratch.patch = local_mask_bank::patch_shifted_scratch,
+            2 => scratch.patch = local_mask_bank::patch_variable_scratch,
+            3 => {
+                scratch.patch =
+                    local_mask_bank::patch_transformed_variable_scratch;
+            },
+            4..=12 => {
+                scratch.patch = match ALIGNMENT {
+                    10 => local_mask_bank::patch_parity_scratch,
+                    11 => local_mask_bank::patch_partial_parity_scratch,
+                    12 => local_mask_bank::patch_uniform_parity_scratch,
+                    _ => local_mask_bank::patch_frontier_scratch,
+                };
+                scratch.uniform_seed_loads = match ALIGNMENT {
+                    5 => UniformSeedLoads::FixedPoint,
+                    6 => UniformSeedLoads::FixedPointResetShortcut,
+                    7 => UniformSeedLoads::FixedPointRanked,
+                    8..=12 => UniformSeedLoads::FixedPointRankedSlots,
+                    _ => UniformSeedLoads::Default,
+                };
+                if ALIGNMENT >= 9 {
+                    scratch.cluster_limits = (16, 2);
+                }
+            },
+            _ => return Err(LAYOUT),
+        }
+        Ok(())
+    }
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            prepare_bank,
+            Some((
+                local_mask_bank::patch_frame_shortcut_scratch,
+                local_mask_bank::fresh_frame_shortcut_word,
+                Some(local_mask_bank::order_shortlist),
+                true,
+                Some((setup::<COMBINED, SEED, ALIGNMENT>, true)),
+            )),
+        ),
+    )
+}
+
+#[cfg(test)]
+fn initialize_repeat_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    (budget, setup): (SeedPairBudget, TimedScratchSetup),
+) -> Result<(), BuildError> {
+    initialize_chunk_seeds_with_bank(
+        emitter,
+        words,
+        anchors,
+        (
+            budget,
+            local_mask_bank::prepare_frame_shortcut_chunk_bank,
+            Some((
+                local_mask_bank::patch_frame_shortcut_scratch,
+                local_mask_bank::fresh_frame_shortcut_word,
+                Some(local_mask_bank::order_shortlist),
+                true,
+                Some(setup),
+            )),
+        ),
+    )
+}
+
+#[cfg(test)]
+pub(super) const fn shortcut_words() -> [(u32, u32); 2] {
+    local_mask_bank::shortcut_words()
+}
+
+fn validated_roots(
+    emitter: &Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    extra: (u32, u32),
+) -> Result<SeedDirectory, BuildError> {
     let mut roots = target_roots(words, anchors, emitter.tape_bounds.limit)?;
     for (address, landing) in HOT_SEED_ROOTS {
         if !address.is_multiple_of(2) {
@@ -1469,32 +2947,64 @@ pub(super) fn initialize_chunk_seeds(
     {
         return Err(LAYOUT);
     }
-    let seed_plan = plan_nonuniform_seeds(emitter, words, extra)?;
-    prepare_chunk_bank(emitter, &near)?;
-    let mut scratch = initialize_chunk_roots(emitter, roots)?;
+    Ok(roots)
+}
+
+fn initialize_chunk_seeds_with_bank(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    ((extra, paired_count), prepare_bank, experimental_scratch): ChunkBankPlan,
+) -> Result<(), BuildError> {
+    let near = [
+        (SEED_ANCHOR, previous(SEEDS)?),
+        (EXTRA_SEED_ANCHOR, previous(extra.0)?),
+        (CHUNK_ANCHOR, previous(CHUNK_PAGE_BANK)?),
+        (SEED_DIRECTORY, previous(DIRECTORY_BANK)?),
+    ];
+    let roots = validated_roots(emitter, words, anchors, extra)?;
+    let single_use = single_use_values(words);
+    let seed_plan = plan_nonuniform_seeds(
+        emitter,
+        words,
+        (extra, paired_count),
+        &single_use,
+    )?;
+    prepare_bank(emitter, &near)?;
+    let mut scratch = initialize_chunk_roots(
+        emitter,
+        roots,
+        experimental_scratch
+            .unwrap_or((patch_word, chunk_word, None, false, None)),
+    )?;
     initialize_late_seed_roots(emitter, &mut scratch)?;
     let directory = initialize_seed_directory(emitter, extra, &mut scratch)?;
-    let mut seen = BTreeSet::new();
-    let mut repeated = BTreeSet::new();
-    for &value in words.values() {
-        if !seen.insert(value) {
-            let _inserted = repeated.insert(value);
-        }
-    }
-    let single_use = seen.difference(&repeated).copied().collect();
     let mut routing = SeedRouting {
+        cluster_limits: scratch.cluster_limits,
         directory: &directory,
         extra,
         late_directory: false,
+        #[cfg(test)]
+        repeat_cluster: scratch.repeat_cluster,
+        #[cfg(test)]
+        scratch_entry: scratch.target_entry,
+        #[cfg(test)]
+        uniform_seed_loads: scratch.uniform_seed_loads,
     };
     let (seed_addresses, seeds) =
-        reorder_seed_slots(seed_plan, &routing, &single_use)?;
+        reorder_seed_slots(emitter, seed_plan, &routing, &single_use)?;
     initialize_target_pages(emitter, anchors, &mut scratch)?;
     let direct = initialize_materialization(
         emitter,
         words,
         anchors,
-        (&seed_addresses, &routing, seeds, &mut scratch),
+        (
+            &seed_addresses,
+            &routing,
+            seeds,
+            &mut scratch,
+            experimental_scratch.is_some(),
+        ),
     )?;
     initialize_seed_returns(emitter, &seed_addresses, &routing, &mut scratch)?;
     initialize_late_directories(emitter, &mut scratch)?;
@@ -1549,11 +3059,89 @@ fn order_materialization(
     }
 }
 
+// Before installing late seed returns, every shared seed slot is odd
+// and each adjacent even word remains an untouched frame reset.
+fn normalize_shared_seeds(
+    emitter: &mut Emitter<'_>,
+    seeds: &[(u32, u32)],
+    routing: &SeedRouting<'_>,
+) -> Result<BTreeSet<u32>, BuildError> {
+    if seeds.iter().any(|&(address, _)| {
+        address.is_multiple_of(2)
+            || !((SEEDS..7_174_970).contains(&address)
+                || (routing.extra.0..routing.extra.1).contains(&address))
+    }) {
+        return Err(LAYOUT);
+    }
+    let mut pending = seeds
+        .iter()
+        .filter_map(|&(address, value)| {
+            needs_normalization(
+                address,
+                profile_crazy(ALL_ONES, value, 15),
+                value,
+            )
+            .then_some(address)
+        })
+        .collect::<Vec<_>>();
+    pending.sort_unstable();
+    let normalized = pending.iter().copied().collect();
+    while !pending.is_empty() {
+        pending = normalize_shared_sweep(emitter, &pending, routing)?;
+    }
+    Ok(normalized)
+}
+
+fn normalize_shared_sweep(
+    emitter: &mut Emitter<'_>,
+    pending: &[u32],
+    routing: &SeedRouting<'_>,
+) -> Result<Vec<u32>, BuildError> {
+    let mut next = Vec::new();
+    for cluster in
+        pending.chunk_by(|&left, &right| right.saturating_sub(left) <= 64)
+    {
+        fast_rotate(emitter, NEAR_ZERO)?;
+        go_seed(emitter, *cluster.first().ok_or(LAYOUT)?, routing)?;
+        for (index, &address) in cluster.iter().enumerate() {
+            emitter.walk(address)?;
+            let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
+            if !index.is_multiple_of(2) {
+                next.push(address);
+            }
+        }
+        after_store(emitter)?;
+    }
+    Ok(next)
+}
+
+fn materialization_entries(
+    mut schedule: Vec<(u32, u32)>,
+    words: &Words,
+    direct: &BTreeSet<u32>,
+) -> Vec<MaterializationEntry> {
+    schedule.extend(
+        words
+            .iter()
+            .filter(|(address, _)| direct.contains(address))
+            .map(|(&address, &value)| (address, value)),
+    );
+    schedule
+        .into_iter()
+        .map(|(address, value)| {
+            (address, value, profile_crazy(ALL_ONES, value, 15))
+        })
+        .collect()
+}
+
 fn initialize_materialization(
     emitter: &mut Emitter<'_>,
     words: &Words,
     anchors: &[(TargetSlot, u32)],
-    (seed_addresses, routing, seeds, scratch): InitialMaterialization<'_, '_>,
+    (seed_addresses, routing, seeds, scratch, batch): InitialMaterialization<
+        '_,
+        '_,
+    >,
 ) -> Result<BTreeSet<u32>, BuildError> {
     let protected = words.keys().copied().collect::<BTreeSet<_>>();
     let direct = words
@@ -1563,20 +3151,21 @@ fn initialize_materialization(
                 .then_some(address)
         })
         .collect::<BTreeSet<_>>();
-    let mut schedule = seeds;
-    schedule.extend(
-        words
-            .iter()
-            .filter(|(address, _)| direct.contains(address))
-            .map(|(&address, &value)| (address, value)),
-    );
-    let mut entries = schedule
-        .into_iter()
-        .map(|(address, value)| {
-            (address, value, profile_crazy(ALL_ONES, value, 15))
-        })
-        .collect::<Vec<_>>();
-    order_materialization(&mut entries, scratch.value);
+    let mut normalized = if batch {
+        normalize_direct_targets(
+            emitter,
+            words,
+            anchors,
+            (&direct, &protected, routing.extra),
+        )?
+    } else {
+        BTreeSet::new()
+    };
+    if scratch.batch_shared {
+        normalized.extend(normalize_shared_seeds(emitter, &seeds, routing)?);
+    }
+    let mut entries = materialization_entries(seeds, words, &direct);
+    scratch.order_entries(&mut entries, emitter)?;
     for (address, value, inverse) in entries {
         if direct.contains(&address) {
             let reset = target_reset(
@@ -1585,14 +3174,20 @@ fn initialize_materialization(
                 routing.extra,
                 emitter.tape_bounds.limit,
             )?;
-            if needs_normalization(address, inverse, value) {
+            if needs_normalization(address, inverse, value)
+                && !normalized.contains(&address)
+            {
                 fast_rotate(emitter, NEAR_ZERO)?;
                 fast_store(emitter, address, anchors, (reset, false))?;
             }
             scratch.synthesize(emitter, inverse)?;
+            #[cfg(test)]
+            scratch.enter_target_directory(emitter, TARGET_RETURN)?;
             fast_store(emitter, address, anchors, (reset, false))?;
         } else {
-            if needs_normalization(address, inverse, value) {
+            if needs_normalization(address, inverse, value)
+                && !normalized.contains(&address)
+            {
                 fast_rotate(emitter, NEAR_ZERO)?;
                 store_seed(emitter, address, routing)?;
             }
@@ -1601,6 +3196,49 @@ fn initialize_materialization(
         }
     }
     Ok(direct)
+}
+
+// Direct targets have no shared inverse seed and are initialized before
+// the late return directory. Normalize their dense groups while every
+// proposed target is protected from use as a reset cell.
+fn normalize_direct_targets(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    (direct, protected, extra): DirectProtection<'_>,
+) -> Result<BTreeSet<u32>, BuildError> {
+    let mut pending = direct
+        .iter()
+        .copied()
+        .filter(|address| {
+            words.get(address).is_some_and(|&value| {
+                needs_normalization(
+                    *address,
+                    profile_crazy(ALL_ONES, value, 15),
+                    value,
+                )
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut normalized = BTreeSet::new();
+    for _ in 0..5u32 {
+        pending = normalize_target_sweep(
+            emitter,
+            anchors,
+            ((protected, extra, false), (64, 3)),
+            (&pending, &mut normalized),
+        )?;
+    }
+    // A sweep can leave the last zeroed cells behind. Restore those
+    // cells to all ones before any single-store materialization.
+    for address in pending {
+        fast_rotate(emitter, NEAR_ZERO)?;
+        let reset =
+            target_reset(address, protected, extra, emitter.tape_bounds.limit)?;
+        fast_store(emitter, address, anchors, (reset, false))?;
+        let _inserted = normalized.insert(address);
+    }
+    Ok(normalized)
 }
 
 fn needs_normalization(address: u32, inverse: u32, value: u32) -> bool {
@@ -1623,7 +3261,7 @@ fn normalize_target_clusters(
     emitter: &mut Emitter<'_>,
     words: &Words,
     anchors: &[(TargetSlot, u32)],
-    protection: ClusterProtection<'_>,
+    (protection, limits): ClusterSchedule<'_>,
 ) -> Result<ClusterPlan, BuildError> {
     let mut candidates = words
         .iter()
@@ -1658,7 +3296,7 @@ fn normalize_target_clusters(
         candidates = normalize_target_sweep(
             emitter,
             anchors,
-            (&protected, protection.1),
+            ((&protected, protection.1, protection.2), limits),
             (&candidates, &mut normalized),
         )?;
     }
@@ -1668,20 +3306,20 @@ fn normalize_target_clusters(
 fn normalize_target_sweep(
     emitter: &mut Emitter<'_>,
     anchors: &[(TargetSlot, u32)],
-    (protected, extra): ClusterProtection<'_>,
+    ((protected, extra, late), (gap, minimum)): ClusterSchedule<'_>,
     (candidates, normalized): ClusterSweep<'_>,
 ) -> Result<Vec<u32>, BuildError> {
     let mut zeroed = Vec::new();
     for cluster in
-        candidates.chunk_by(|&left, &right| right.saturating_sub(left) <= 64)
+        candidates.chunk_by(|&left, &right| right.saturating_sub(left) <= gap)
     {
-        if cluster.len() < 3 {
+        if cluster.len() < minimum {
             continue;
         }
         let first = *cluster.first().ok_or(LAYOUT)?;
         let last = *cluster.last().ok_or(LAYOUT)?;
         fast_rotate(emitter, NEAR_ZERO)?;
-        go_target(emitter, first, anchors)?;
+        go_target_in_phase(emitter, first, anchors, late)?;
         for (index, &address) in cluster.iter().enumerate() {
             emitter.walk(address)?;
             let _: u32 = emitter.linear(LinearOpcode::CrazyData)?;
@@ -1704,11 +3342,42 @@ fn materialize_chunk_words(
     anchors: &[(TargetSlot, u32)],
     (seed_addresses, routing, direct): ChunkMaterialization<'_>,
 ) -> Result<(), BuildError> {
+    #[cfg(test)]
+    if let Some(cluster) = routing.repeat_cluster {
+        let mut completed = direct.clone();
+        local_mask_bank::materialize_repeated_words(
+            emitter,
+            words,
+            anchors,
+            ((seed_addresses, &routing, &mut completed), cluster),
+        )?;
+        return materialize_ordered_words(
+            emitter,
+            words,
+            anchors,
+            (seed_addresses, routing, &completed),
+        );
+    }
+    materialize_ordered_words(
+        emitter,
+        words,
+        anchors,
+        (seed_addresses, routing, direct),
+    )
+}
+
+fn materialize_ordered_words(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    (seed_addresses, routing, direct): ChunkMaterialization<'_>,
+) -> Result<(), BuildError> {
+    let limits = routing.cluster_limits;
     let (pre_normalized, protected) = normalize_target_clusters(
         emitter,
         words,
         anchors,
-        (direct, routing.extra),
+        ((direct, routing.extra, true), limits),
     )?;
     // The preceding cluster sweep need not leave a known accumulator.
     // Each subsequent normalization or final store establishes it again.
@@ -1757,3 +3426,7 @@ fn materialize_chunk_words(
 #[cfg(test)]
 #[path = "../../../../tests/compiler/recurrent_chunk_patch.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../tests/compiler/recurrent_local_mask_bank.rs"]
+mod local_mask_bank;

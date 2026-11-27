@@ -48,6 +48,7 @@ use source_recurrent_control_trace::{ControlReceipt, ControlTrace};
 use source_recurrent_route_trace::{RouteGeometry, RouteTrace};
 use source_recurrent_terminal_trace::TerminalTrace;
 
+use super::super::super::super::source_recurrent_access_trace as access;
 use super::super::{Effect, Error, ProjectedIo};
 use super::{
     SourceRecurrentTransitionCheckpoint, SourceRecurrentTransitionProbe,
@@ -446,6 +447,7 @@ impl PendingTransition {
 }
 
 pub(in super::super) struct TransitionTrace {
+    access_trace: Option<access::SourceAccessTrace>,
     bootstrap: Option<BootstrapTableTrace>,
     pub(super) checkpoints: Vec<SourceRecurrentTransitionCheckpoint>,
     control: ControlTrace,
@@ -479,6 +481,9 @@ impl TransitionTrace {
         if self.pending.is_some() {
             return Err(Error::GuestTransitionMismatch);
         }
+        if let Some(access) = self.access_trace.as_ref() {
+            access.finish(vm)?;
+        }
         let _control = self.control.receipt()?;
         if let Some(bootstrap) = self.bootstrap.as_mut() {
             let route = self.control.bootstrap_route(
@@ -498,6 +503,7 @@ impl TransitionTrace {
         probe: &SourceRecurrentTransitionProbe<'_>,
     ) -> Result<Self, Error> {
         Ok(Self {
+            access_trace: None,
             bootstrap: None,
             checkpoints: Vec::new(),
             control: ControlTrace::new(probe)?,
@@ -520,6 +526,13 @@ impl TransitionTrace {
     ) -> Result<(), Error> {
         let input = projected_event
             .is_some_and(|event| matches!(event.effect, Effect::Input(_)));
+        if let Some(access) = self.access_trace.as_mut() {
+            access.observe(
+                trace,
+                index,
+                projected_event.map(|event| event.effect),
+            )?;
+        }
         if let Some(bootstrap) = self.bootstrap.as_mut() {
             bootstrap.observe(trace, index, input && !self.started)?;
         }
@@ -572,6 +585,10 @@ impl TransitionTrace {
         vm: &ProfileMachine,
     ) -> Result<Self, Error> {
         let mut audit = Self::new(probe)?;
+        audit.access_trace = Some(access::SourceAccessTrace::new(
+            probe.loop_probe.guard.io.physical_source,
+            probe.loop_probe.guard.io.input,
+        )?);
         audit.bootstrap = Some(BootstrapTableTrace::new(
             &audit.geometry,
             vm,

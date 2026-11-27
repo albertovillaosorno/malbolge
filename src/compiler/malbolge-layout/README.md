@@ -1070,7 +1070,9 @@ branch-enabling result, not a change in the linear emitter's supported API.
 
 ### Position-constrained loader seed selection
 
-`select_rotated_loader_seed(profile, length, data_address, rotations, pair)`
+`select_rotated_loader_seed(profile, geometry, pair)` (with named source
+length, first data address, and rotation constraints in
+`RotatedLoaderSeedGeometry`)
 searches at most 8,836 printable final-source-byte pairs. It requires that
 both bytes decode as loader-valid instructions at their *actual* physical
 source positions, and that the normative loader recurrence produces the

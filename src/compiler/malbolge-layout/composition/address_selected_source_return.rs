@@ -32,7 +32,7 @@ use super::source_input_trace::{
 };
 use super::typed_cfg_adapter::state_relocation::{
     GuestCodeEdgeKind, GuestCodeEffectAnchor, GuestCodeOperationAnchor,
-    GuestCodeProposals,
+    GuestCodeProposals, GuestCodeSourcePlacement,
     bind_source_locked_cfg_code_targets_with_effect_anchors,
 };
 use super::{
@@ -123,8 +123,7 @@ pub fn verify_address_selected_source_return(
         probe.source_input.canonical,
         &receipt,
         probe.branch,
-        case.landing_address(),
-        io_before_transfer,
+        (case.landing_address(), io_before_transfer),
     )
     .map_err(Error::SourceInput)?;
     Ok(receipt)
@@ -139,9 +138,11 @@ fn verify_branch_reservations(
     let source_cells = u32::try_from(source.physical_source.len())
         .map_err(|_error| Error::InvalidBinding)?;
     let plan = bind_source_locked_cfg_code_targets_with_effect_anchors(
-        source.canonical,
-        source_cells,
-        source.frame_base,
+        GuestCodeSourcePlacement::new(
+            source.canonical,
+            source_cells,
+            source.frame_base,
+        ),
         probe.proposals,
         probe.operation_anchors,
         probe.effect_anchors,
