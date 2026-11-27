@@ -32,8 +32,7 @@ use std::collections::BTreeSet;
 
 use malbolge::{
     ProfileMachine, ProfileRegisters, RunOutcome, Termination, TraceInput,
-    current_profile,
-    decode_profile_instruction, historical_profile,
+    current_profile, decode_profile_instruction, historical_profile,
 };
 
 const PREFIX_BOUND: usize = 94;
@@ -303,7 +302,7 @@ fn unknown_entry_accumulator_cannot_use_the_initial_zero_contract()
     clippy::integer_division,
     reason = "independent exact 15-trit rotation oracle"
 )]
-fn independent_rotate(word: u32) -> u32 {
+const fn independent_rotate(word: u32) -> u32 {
     let modulus = 3u32.pow(15);
     word / 3 + (word % 3) * (modulus / 3)
 }
@@ -409,7 +408,8 @@ fn real_guest_zero_write_survives_unknown_incoming_accumulator()
     for offset in 0..3u32 {
         assert_eq!(
             prepared.memory_word(plan.first_data_address + offset),
-            Ok(plan.initial_words[usize::try_from(offset).map_err(|error| error.to_string())?]),
+            Ok(plan.initial_words
+                [usize::try_from(offset).map_err(|error| error.to_string())?]),
         );
     }
     for entry in [0, 1, 2, 3, 255, profile.eof_word(), 14_348_906] {
@@ -545,7 +545,9 @@ fn real_input_before_zero_preserves_physical_input_and_zero_effects()
         );
         assert_eq!(
             trace[1].after.registers.accumulator,
-            bytes.first().map_or_else(|| profile.eof_word(), |byte| u32::from(*byte)),
+            bytes
+                .first()
+                .map_or_else(|| profile.eof_word(), |byte| u32::from(*byte)),
         );
         assert_eq!(trace[2].decoded, Some(b'j'));
         assert_eq!(trace[2].after.registers.data_pointer, 39);
@@ -560,8 +562,14 @@ fn real_input_before_zero_preserves_physical_input_and_zero_effects()
                     .map(|read| (read.address, read.value)),
                 Some((address, plan.initial_words[offset])),
             );
-            assert_eq!(step.after.registers.accumulator, plan.written_words[offset]);
-            assert_eq!(guest.memory_word(address), Ok(plan.written_words[offset]));
+            assert_eq!(
+                step.after.registers.accumulator,
+                plan.written_words[offset]
+            );
+            assert_eq!(
+                guest.memory_word(address),
+                Ok(plan.written_words[offset])
+            );
             assert!(step.memory_delta.encryption.is_some());
         }
         assert_eq!(trace[6].decoded, Some(b'v'));

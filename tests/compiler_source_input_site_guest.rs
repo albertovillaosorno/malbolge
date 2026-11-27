@@ -93,10 +93,6 @@ const fn input_anchors() -> [GuestCodeInputAnchor; 2] {
     ]
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "exact guest input observations are test assertions"
-)]
 fn assert_source_input(
     proof: &SourceInputPrefixProof,
     address: u32,
@@ -108,28 +104,28 @@ fn assert_source_input(
         .iter()
         .find(|item| item.code_address == address)
         .ok_or_else(|| format!("missing guest read at {address}"))?;
-    assert_eq!((observation.block, observation.ordinal), (block, ordinal));
-    assert_eq!(observation.function, 0);
-    assert_eq!(
-        observation.trace_index,
-        usize::try_from(address).map_err(|error| error.to_string())?
-    );
-    assert_eq!(observation.destination.words, 2);
-    assert_eq!(
-        observation.input,
-        byte.map_or(TraceInput::EndOfInput, TraceInput::Byte)
-    );
-    assert_eq!(
-        observation.raw_accumulator,
-        byte.map_or(current_profile().eof_word(), u32::from)
-    );
-    assert!(matches!(
-        observation.semantics,
-        GuestCodeInputSemantics::SignedC23 {
-            raw_eof_word: 14_348_906,
-            c23_eof_cells: [4_644_102, 299],
-        }
-    ));
+    let trace_index =
+        usize::try_from(address).map_err(|error| error.to_string())?;
+    if (observation.block, observation.ordinal) != (block, ordinal)
+        || observation.function != 0
+        || observation.trace_index != trace_index
+        || observation.destination.words != 2
+        || observation.input
+            != byte.map_or(TraceInput::EndOfInput, TraceInput::Byte)
+        || observation.raw_accumulator
+            != byte.map_or(current_profile().eof_word(), u32::from)
+        || !matches!(
+            observation.semantics,
+            GuestCodeInputSemantics::SignedC23 {
+                raw_eof_word: 14_348_906,
+                c23_eof_cells: [4_644_102, 299],
+            }
+        )
+    {
+        return Err(format!(
+            "incorrect source input at {address}: {observation:?}"
+        ));
+    }
     Ok(())
 }
 
@@ -411,38 +407,34 @@ fn repeated_input_vectors() -> [RevisitedInputVector; 4] {
     ]
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "finite physical guest read trace assertions"
-)]
 fn assert_revisited_input_path(
     probe: SourceInputProbe<'_>,
     input: &[u8],
-    expected: [TraceInput; 3],
+    [first, second, third]: [TraceInput; 3],
 ) -> Result<(), String> {
     let result =
         verify_source_input_site_prefix(SourceInputProbe { input, ..probe })
             .map_err(|error| {
                 format!("repeated physical source input: {error:?}")
             })?;
-    assert_eq!(result.outcome, RunOutcome::Terminated {
-        reason: Termination::HaltInstruction,
-        steps: 60,
-    });
-    assert_eq!(result.bytes_consumed, input.len().min(3));
-    assert_eq!(result.guest_output, []);
-    assert_eq!(
-        result
-            .observations
-            .iter()
-            .map(|item| (item.code_address, item.trace_index, item.input))
-            .collect::<Vec<_>>(),
-        vec![
-            (3, 3, expected[0]),
-            (47, 47, expected[1]),
-            (47, 56, expected[2]),
-        ],
-    );
+    let actual = result
+        .observations
+        .iter()
+        .map(|item| (item.code_address, item.trace_index, item.input))
+        .collect::<Vec<_>>();
+    if result.outcome
+        != (RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps: 60,
+        })
+        || result.bytes_consumed != input.len().min(3)
+        || !result.guest_output.is_empty()
+        || actual != [(3, 3, first), (47, 47, second), (47, 56, third)]
+    {
+        return Err(format!(
+            "wrong repeated input path for {input:?}: {result:?}"
+        ));
+    }
     Ok(())
 }
 
@@ -502,7 +494,6 @@ fn physical_loop_read_site_can_repeat_after_source_cfg_backedge()
 }
 
 #[expect(
-    clippy::panic_in_result_fn,
     clippy::too_many_arguments,
     reason = "frozen physical source, two source anchors and one bounded stream"
 )]
@@ -526,31 +517,40 @@ fn assert_two_read_branch_overlap(
             }
         })
         .map_err(|error| error.to_string())?;
-    assert_eq!(outcome, RunOutcome::Terminated {
-        reason: Termination::HaltInstruction,
-        steps,
+    if outcome
+        != (RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps,
+        })
+        || inputs
+            != [
+                (
+                    53,
+                    input
+                        .first()
+                        .copied()
+                        .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+                ),
+                (63, second),
+            ]
+    {
+        return Err(format!(
+            "wrong physical overlap path: {outcome:?}, {inputs:?}"
+        ));
+    }
+    let checked = verify_source_input_site_prefix(SourceInputProbe {
+        anchors,
+        canonical: wire,
+        frame_base: 256,
+        input,
+        physical_source: physical,
+        step_budget: 175,
     });
-    assert_eq!(inputs, vec![
-        (
-            53,
-            input
-                .first()
-                .copied()
-                .map_or(TraceInput::EndOfInput, TraceInput::Byte,)
-        ),
-        (63, second),
-    ]);
-    assert_eq!(
-        verify_source_input_site_prefix(SourceInputProbe {
-            anchors,
-            canonical: wire,
-            frame_base: 256,
-            input,
-            physical_source: physical,
-            step_budget: 175,
-        }),
-        Err(SourceInputTraceError::InvalidSourcePlacement),
-    );
+    if checked != Err(SourceInputTraceError::InvalidSourcePlacement) {
+        return Err(format!(
+            "overlapping source path not refused: {checked:?}"
+        ));
+    }
     Ok(())
 }
 
@@ -623,6 +623,52 @@ fn physical_second_eof_branch_refuses_overlapping_checksum_blocks()
     Ok(())
 }
 
+const fn guarded_input_anchors() -> [GuestCodeInputAnchor; 2] {
+    [
+        GuestCodeInputAnchor {
+            block: 0,
+            code_address: 53,
+            function: 0,
+            ordinal: 1,
+        },
+        GuestCodeInputAnchor {
+            block: 5,
+            code_address: 101,
+            function: 0,
+            ordinal: 2,
+        },
+    ]
+}
+
+fn check_disjoint_guarded_input_anchors(
+    wire: &[u8],
+    physical: &[u8],
+    anchors: &[GuestCodeInputAnchor],
+) -> Result<(), String> {
+    let plan = layout::typed_cfg_adapter::state_relocation::
+        plan_source_locked_cfg_with_input_anchors(
+            wire,
+            u32::try_from(physical.len()).map_err(|error| error.to_string())?,
+            256,
+            anchors,
+        )
+        .map_err(|error| format!("disjoint source plan: {error:?}"))?;
+    let first = plan
+        .code_blocks
+        .iter()
+        .find(|block| block.block == 0)
+        .ok_or("missing source entry block")?;
+    let loop_read = plan
+        .code_blocks
+        .iter()
+        .find(|block| block.block == 5)
+        .ok_or("missing source loop-read block")?;
+    if first.end_exclusive > loop_read.start {
+        return Err("guarded source input blocks overlap".to_owned());
+    }
+    Ok(())
+}
+
 // The first-read EOF branch is a stronger physical candidate than the
 // second-read EOF classifier: its two sites are 48 cells apart, so the
 // checksum's full-width block-0 reservations need not overlap block 5.
@@ -638,39 +684,8 @@ fn guarded_first_eof_branch_admits_disjoint_checksum_input_anchors()
         build_guarded_signed_eof_second_read_source(current_profile())
             .map_err(|error| format!("{error:?}"))?;
     let wire = checksum_wire()?;
-    let anchors = [
-        GuestCodeInputAnchor {
-            block: 0,
-            code_address: 53,
-            function: 0,
-            ordinal: 1,
-        },
-        GuestCodeInputAnchor {
-            block: 5,
-            code_address: 101,
-            function: 0,
-            ordinal: 2,
-        },
-    ];
-    let plan = layout::typed_cfg_adapter::state_relocation::
-        plan_source_locked_cfg_with_input_anchors(
-            &wire,
-            u32::try_from(physical.len()).map_err(|error| error.to_string())?,
-            256,
-            &anchors,
-        )
-        .map_err(|error| format!("disjoint source plan: {error:?}"))?;
-    let first = plan
-        .code_blocks
-        .iter()
-        .find(|block| block.block == 0)
-        .ok_or("missing source entry block")?;
-    let loop_read = plan
-        .code_blocks
-        .iter()
-        .find(|block| block.block == 5)
-        .ok_or("missing source loop-read block")?;
-    assert!(first.end_exclusive <= loop_read.start);
+    let anchors = guarded_input_anchors();
+    check_disjoint_guarded_input_anchors(&wire, &physical, &anchors)?;
     for (input, expected, steps) in [
         (&[][..], vec![(53, TraceInput::EndOfInput)], 119),
         (
@@ -737,20 +752,7 @@ fn guarded_guest_halt_requires_source_eof_compatible_return_path()
         build_guarded_signed_eof_second_read_source(current_profile())
             .map_err(|error| format!("{error:?}"))?;
     let wire = checksum_wire()?;
-    let anchors = [
-        GuestCodeInputAnchor {
-            block: 0,
-            code_address: 53,
-            function: 0,
-            ordinal: 1,
-        },
-        GuestCodeInputAnchor {
-            block: 5,
-            code_address: 101,
-            function: 0,
-            ordinal: 2,
-        },
-    ];
+    let anchors = guarded_input_anchors();
     let probe = SourceInputProbe {
         anchors: &anchors,
         canonical: &wire,
@@ -813,20 +815,7 @@ fn guarded_guest_refuses_checksum_output_parity() -> Result<(), String> {
         build_guarded_signed_eof_second_read_source(current_profile())
             .map_err(|error| format!("{error:?}"))?;
     let canonical = checksum_wire()?;
-    let anchors = [
-        GuestCodeInputAnchor {
-            block: 0,
-            code_address: 53,
-            function: 0,
-            ordinal: 1,
-        },
-        GuestCodeInputAnchor {
-            block: 5,
-            code_address: 101,
-            function: 0,
-            ordinal: 2,
-        },
-    ];
+    let anchors = guarded_input_anchors();
     for input in [&[][..], &[0][..], &[1][..], &[0xff][..]] {
         assert_eq!(
             verify_source_input_site_output_compatible(SourceInputProbe {
@@ -867,20 +856,7 @@ fn unwritten_c23_input_result_refused() -> Result<(), String> {
         build_guarded_signed_eof_second_read_source(current_profile())
             .map_err(|error| format!("{error:?}"))?;
     let canonical = checksum_wire()?;
-    let anchors = [
-        GuestCodeInputAnchor {
-            block: 0,
-            code_address: 53,
-            function: 0,
-            ordinal: 1,
-        },
-        GuestCodeInputAnchor {
-            block: 5,
-            code_address: 101,
-            function: 0,
-            ordinal: 2,
-        },
-    ];
+    let anchors = guarded_input_anchors();
     for input in [&[][..], &[0][..], &[0xff][..]] {
         let probe = SourceInputProbe {
             anchors: &anchors,

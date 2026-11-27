@@ -26,41 +26,22 @@
 //! The first two live signed guest words cross-fold before an independent
 //! third word updates a separate cell; neither a C sum nor EOF loop exists.
 
-use std::collections::BTreeMap;
-
 #[path = "../src/compiler/malbolge-layout/composition/lib.rs"]
 pub mod layout;
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Debug;
+
 use malbolge::{
-    ProfileMachine, ProfileRegisters, RunOutcome, Termination, TraceInput,
-    current_profile, historical_profile,
+    ProfileMachine, ProfileRegisters, ProfileStepTrace, RunOutcome,
+    Termination, TraceInput, current_profile, historical_profile,
 };
 
 const FIRST_SEED: u32 = 7_200_697;
 const SECOND_SEED: u32 = 7_174_453;
 
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::integer_division,
-    clippy::integer_division_remainder_used,
-    reason = "independent finite 15-trit truth table"
-)]
-fn independent_crazy(mut data: u32, mut accumulator: u32) -> u32 {
-    let mut result = 0;
-    let mut place = 1;
-    for _ in 0..15 {
-        let trit = match (data % 3, accumulator % 3) {
-            (0 | 1, 0) | (2, 2) => 1,
-            (1, 2) | (2, 0 | 1) => 2,
-            _ => 0,
-        };
-        result += trit * place;
-        data /= 3;
-        accumulator /= 3;
-        place *= 3;
-    }
-    result
-}
+type WriteVisit = (u32, Option<u8>, u32, u32);
+type RouteVisit = (u32, Option<u8>, u32);
 
 // Feed the exact source and independently calculated full-width state
 // transitions into the compiler's separate bounded guest-path verifier.
@@ -74,16 +55,56 @@ struct ThreeInputOracle {
     output: [u8; 1],
 }
 
+#[derive(Default)]
+struct PhysicalObservations {
+    outputs: Vec<(u32, u8)>,
+    reads: Vec<(u32, TraceInput)>,
+    routes: Vec<RouteVisit>,
+    writes: Vec<WriteVisit>,
+}
+
+impl PhysicalObservations {
+    fn observe(
+        &mut self,
+        step: &ProfileStepTrace,
+        write_sites: &[u32],
+        route_sites: &[u32],
+    ) {
+        let position = step.before.registers.code_pointer;
+        if let Some(value) = step.input {
+            self.reads.push((position, value));
+        }
+        if let Some(value) = step.output {
+            self.outputs.push((position, value));
+        }
+        if write_sites.contains(&position) {
+            self.writes.push((
+                position,
+                step.decoded,
+                step.before.registers.data_pointer,
+                step.after.registers.accumulator,
+            ));
+        }
+        if route_sites.contains(&position) {
+            self.routes.push((
+                position,
+                step.decoded,
+                step.after.registers.data_pointer,
+            ));
+        }
+    }
+}
+
 impl ThreeInputOracle {
     fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
         layout::BoundedRevisitExpectation {
-            input: &self.input,
             code_positions: &self.code_positions,
-            output: &self.output,
+            data_writes: &self.data_writes,
+            input: &self.input,
             input_consumed: self.input.len().min(3),
             input_events: &self.input_events,
             io_events: &self.io_events,
-            data_writes: &self.data_writes,
+            output: &self.output,
         }
     }
 
@@ -143,10 +164,10 @@ impl ThreeInputOracle {
             .iter()
             .filter(|write| write.before != write.after)
             .map(|write| layout::BoundedRevisitDataWrite {
-                step: write.step,
                 address: write.address,
-                before: write.before,
                 after: write.after,
+                before: write.before,
+                step: write.step,
             })
             .collect();
         let input_events = [
@@ -155,25 +176,23 @@ impl ThreeInputOracle {
             input.get(2).copied(),
         ]
         .map(|byte| byte.map_or(TraceInput::EndOfInput, TraceInput::Byte));
-        let output = [
-            u8::try_from(triple % 256).map_err(|error| error.to_string())?
-        ];
+        let output = [output_byte(triple)?];
         let io_events = [
             layout::BoundedRevisitIoEvent {
-                step: 39,
                 effect: layout::BoundedRevisitIoEffect::Input(input_events[0]),
+                step: 39,
             },
             layout::BoundedRevisitIoEvent {
-                step: 47,
                 effect: layout::BoundedRevisitIoEffect::Input(input_events[1]),
+                step: 47,
             },
             layout::BoundedRevisitIoEvent {
-                step: 59,
                 effect: layout::BoundedRevisitIoEffect::Input(input_events[2]),
+                step: 59,
             },
             layout::BoundedRevisitIoEvent {
-                step: 70,
                 effect: layout::BoundedRevisitIoEffect::Output(output[0]),
+                step: 70,
             },
         ];
         Ok(Self {
@@ -188,10 +207,49 @@ impl ThreeInputOracle {
     }
 }
 
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::integer_division_remainder_used,
+    reason = "independent finite 15-trit truth table"
+)]
+fn independent_crazy(mut data: u32, mut accumulator: u32) -> u32 {
+    let mut result = 0;
+    let mut place = 1;
+    for _ in 0u32..15 {
+        let trit = match (data % 3, accumulator % 3) {
+            (0 | 1, 0) | (2, 2) => 1,
+            (1, 2) | (2, 0 | 1) => 2,
+            _ => 0,
+        };
+        result += trit * place;
+        data /= 3;
+        accumulator /= 3;
+        place *= 3;
+    }
+    result
+}
+
+fn check_equal<L, R>(actual: &L, expected: &R) -> Result<(), String>
+where
+    L: Debug + PartialEq<R> + ?Sized,
+    R: Debug + ?Sized,
+{
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "physical witness: expected {expected:?}, got {actual:?}"
+        ))
+    }
+}
+
+fn output_byte(word: u32) -> Result<u8, String> {
+    u8::try_from(word.rem_euclid(256)).map_err(|error| error.to_string())
+}
+
 #[test]
 #[expect(
     clippy::too_many_lines,
-    clippy::cognitive_complexity,
     reason = "full source-identical guest verifier and forged-state controls"
 )]
 fn bounded_verifier_admits_lossless_three_input_arithmetic()
@@ -225,37 +283,37 @@ fn bounded_verifier_admits_lossless_three_input_arithmetic()
         &expectations,
     )
     .map_err(|error| format!("three-word verifier: {error:?}"))?;
-    assert_eq!(verified.len(), cases.len());
+    check_equal(&verified.len(), &cases.len())?;
     for (path, oracle) in verified.iter().zip(cases.iter()) {
-        assert_eq!(path.source(), source);
-        assert_eq!(path.input_events(), oracle.input_events);
-        assert_eq!(path.io_events(), oracle.io_events);
-        assert_eq!(path.data_writes(), oracle.data_writes);
-        assert_eq!(path.output(), oracle.output);
-        assert_eq!(path.code_positions(), oracle.code_positions);
-        assert_eq!(
-            layout::verify_bounded_guest_instruction_writes(
+        check_equal(&path.source(), &source)?;
+        check_equal(&path.input_events(), &oracle.input_events)?;
+        check_equal(&path.io_events(), &oracle.io_events)?;
+        check_equal(&path.data_writes(), &oracle.data_writes)?;
+        check_equal(&path.output(), &oracle.output)?;
+        check_equal(&path.code_positions(), &oracle.code_positions)?;
+        check_equal(
+            &layout::verify_bounded_guest_instruction_writes(
                 path,
                 &oracle.instruction_writes,
             ),
-            Ok(())
-        );
-        assert_eq!(path.mutation_targets().len(), 14);
+            &Ok(()),
+        )?;
+        check_equal(&path.mutation_targets().len(), &14)?;
     }
     let first_path = verified.first().ok_or("missing accepted path")?;
     let first_case = cases.first().ok_or("missing oracle")?;
     let mut forged = first_case.instruction_writes.clone();
     let final_write = forged.last_mut().ok_or("missing third input fold")?;
     final_write.after ^= 1;
-    assert_eq!(
-        layout::verify_bounded_guest_instruction_writes(first_path, &forged),
-        Err(layout::BoundedRevisitError::InstructionWritesMismatch),
-    );
+    check_equal(
+        &layout::verify_bounded_guest_instruction_writes(first_path, &forged),
+        &Err(layout::BoundedRevisitError::InstructionWritesMismatch),
+    )?;
     let second_case = cases.get(1).ok_or("missing second oracle")?;
     let mut forged_output = second_case.output;
     forged_output[0] ^= 1;
-    assert_eq!(
-        layout::admit_bounded_guest_path(
+    check_equal(
+        &layout::admit_bounded_guest_path(
             profile,
             &source,
             identity,
@@ -264,8 +322,8 @@ fn bounded_verifier_admits_lossless_three_input_arithmetic()
                 ..second_case.expectation()
             },
         ),
-        Err(layout::BoundedRevisitError::OutputMismatch),
-    );
+        &Err(layout::BoundedRevisitError::OutputMismatch),
+    )?;
     Ok(())
 }
 
@@ -317,18 +375,17 @@ fn bounded_verifier_admits_exact_raw_third_word_recovery() -> Result<(), String>
             .iter()
             .filter(|write| write.before != write.after)
             .map(|write| layout::BoundedRevisitDataWrite {
-                step: write.step,
                 address: write.address,
-                before: write.before,
                 after: write.after,
+                before: write.before,
+                step: write.step,
             })
             .collect();
         oracle.code_positions = (0u32..71).collect();
-        oracle.output = [u8::try_from(third_word % 256)
-            .map_err(|error| error.to_string())?];
+        oracle.output = [output_byte(third_word)?];
         oracle.io_events[3] = layout::BoundedRevisitIoEvent {
-            step: 69,
             effect: layout::BoundedRevisitIoEffect::Output(oracle.output[0]),
+            step: 69,
         };
         Ok(oracle)
     })
@@ -344,21 +401,21 @@ fn bounded_verifier_admits_exact_raw_third_word_recovery() -> Result<(), String>
         &expectations,
     )
     .map_err(|error| format!("roundtrip verifier: {error:?}"))?;
-    assert_eq!(admitted.len(), cases.len());
+    check_equal(&admitted.len(), &cases.len())?;
     for (path, oracle) in admitted.iter().zip(cases.iter()) {
-        assert_eq!(path.source(), source);
-        assert_eq!(path.input_events(), oracle.input_events);
-        assert_eq!(path.io_events(), oracle.io_events);
-        assert_eq!(path.data_writes(), oracle.data_writes);
-        assert_eq!(path.output(), oracle.output);
-        assert_eq!(path.code_positions(), oracle.code_positions);
-        assert_eq!(
-            layout::verify_bounded_guest_instruction_writes(
+        check_equal(&path.source(), &source)?;
+        check_equal(&path.input_events(), &oracle.input_events)?;
+        check_equal(&path.io_events(), &oracle.io_events)?;
+        check_equal(&path.data_writes(), &oracle.data_writes)?;
+        check_equal(&path.output(), &oracle.output)?;
+        check_equal(&path.code_positions(), &oracle.code_positions)?;
+        check_equal(
+            &layout::verify_bounded_guest_instruction_writes(
                 path,
                 &oracle.instruction_writes,
             ),
-            Ok(())
-        );
+            &Ok(()),
+        )?;
     }
     let original = cases.first().ok_or("no roundtrip oracle")?;
     let first_path = admitted.first().ok_or("no roundtrip path")?;
@@ -367,23 +424,23 @@ fn bounded_verifier_admits_exact_raw_third_word_recovery() -> Result<(), String>
     // Raw signed EOF is the maximum N15 word. XOR with one produces an
     // out-of-range candidate: reject its invalid claim *before* comparison.
     final_write.after ^= 1;
-    assert_eq!(
-        layout::verify_bounded_guest_instruction_writes(first_path, &forged),
-        Err(layout::BoundedRevisitError::InvalidExpectation),
-    );
+    check_equal(
+        &layout::verify_bounded_guest_instruction_writes(first_path, &forged),
+        &Err(layout::BoundedRevisitError::InvalidExpectation),
+    )?;
     // A separate in-range forge must reach the exact instruction mismatch.
     forged
         .last_mut()
         .ok_or("missing forged final instruction")?
         .after ^= 3;
-    assert_eq!(
-        layout::verify_bounded_guest_instruction_writes(first_path, &forged),
-        Err(layout::BoundedRevisitError::InstructionWritesMismatch),
-    );
+    check_equal(
+        &layout::verify_bounded_guest_instruction_writes(first_path, &forged),
+        &Err(layout::BoundedRevisitError::InstructionWritesMismatch),
+    )?;
     let mut wrong_output = original.output;
     wrong_output[0] ^= 1;
-    assert_eq!(
-        layout::admit_bounded_guest_path(
+    check_equal(
+        &layout::admit_bounded_guest_path(
             profile,
             &source,
             identity,
@@ -392,8 +449,8 @@ fn bounded_verifier_admits_exact_raw_third_word_recovery() -> Result<(), String>
                 ..original.expectation()
             },
         ),
-        Err(layout::BoundedRevisitError::OutputMismatch),
-    );
+        &Err(layout::BoundedRevisitError::OutputMismatch),
+    )?;
     Ok(())
 }
 
@@ -410,7 +467,6 @@ fn triple_signed_read_rejects_historical_profile() {
 #[test]
 #[expect(
     clippy::too_many_lines,
-    clippy::cognitive_complexity,
     reason = "each real VM path has independent physical state assertions"
 )]
 fn third_read_preserves_cross_fold_and_updates_separate_word()
@@ -419,12 +475,12 @@ fn third_read_preserves_cross_fold_and_updates_separate_word()
     let source =
         layout::build_cross_fold_followed_by_third_input_source(profile)
             .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(source.len(), 91);
-    assert_eq!(source.get(89..), Some(b"IH".as_slice()));
+    check_equal(&source.len(), &91)?;
+    check_equal(&source.get(89..), &Some(b"IH".as_slice()))?;
     let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
         .map_err(|error| error.to_string())?;
-    assert_eq!(loaded.memory_word(96), Ok(72));
-    assert_eq!(loaded.memory_word(97), Ok(SECOND_SEED));
+    check_equal(&loaded.memory_word(96), &Ok(72))?;
+    check_equal(&loaded.memory_word(97), &Ok(SECOND_SEED))?;
     let cases: &[&[u8]] = &[
         b"",
         b"\x00",
@@ -446,8 +502,7 @@ fn third_read_preserves_cross_fold_and_updates_separate_word()
         let second = independent_crazy(SECOND_SEED, words[1]);
         let cross = independent_crazy(first, second);
         let third = independent_crazy(72, words[2]);
-        let output =
-            u8::try_from(third % 256).map_err(|error| error.to_string())?;
+        let output = output_byte(third)?;
         let mut vm = ProfileMachine::from_state(
             profile,
             loaded.memory().to_vec(),
@@ -455,82 +510,60 @@ fn third_read_preserves_cross_fold_and_updates_separate_word()
             ProfileRegisters::default(),
         )
         .map_err(|error| error.to_string())?;
-        let mut reads = Vec::new();
-        let mut writes = Vec::new();
-        let mut outputs = Vec::new();
+        let mut observed = PhysicalObservations::default();
         let outcome = vm
             .run_traced(65, &mut |step| {
-                let position = step.before.registers.code_pointer;
-                if let Some(value) = step.input {
-                    reads.push((position, value));
-                }
-                if let Some(value) = step.output {
-                    outputs.push((position, value));
-                }
-                if [43, 53, 57, 62].contains(&position) {
-                    assert_eq!(step.decoded, Some(b'p'));
-                    writes.push((
-                        position,
-                        step.before.registers.data_pointer,
-                        step.after.registers.accumulator,
-                    ));
-                }
-                if (58..=60).contains(&position) {
-                    assert_eq!(step.decoded, Some(b'j'));
-                    assert_eq!(
-                        step.after.registers.data_pointer,
-                        match position {
-                            58 => 73,
-                            59 => 62,
-                            _ => 95,
-                        }
-                    );
-                }
+                observed.observe(step, &[43, 53, 57, 62], &[58, 59, 60]);
             })
             .map_err(|error| error.to_string())?;
-        assert_eq!(outcome, RunOutcome::Terminated {
+        check_equal(&outcome, &RunOutcome::Terminated {
             reason: Termination::HaltInstruction,
             steps: 65,
-        });
-        assert_eq!(vm.memory_word(95), Ok(cross));
-        assert_eq!(vm.memory_word(96), Ok(third));
-        assert_eq!(vm.memory_word(97), Ok(second));
-        assert_eq!(writes, [
-            (43, 95, first),
-            (53, 97, second),
-            (57, 95, cross),
-            (62, 96, third),
-        ]);
-        assert_eq!(reads, [
+        })?;
+        check_equal(&vm.memory_word(95), &Ok(cross))?;
+        check_equal(&vm.memory_word(96), &Ok(third))?;
+        check_equal(&vm.memory_word(97), &Ok(second))?;
+        check_equal(&observed.writes, &[
+            (43, Some(b'p'), 95, first),
+            (53, Some(b'p'), 97, second),
+            (57, Some(b'p'), 95, cross),
+            (62, Some(b'p'), 96, third),
+        ])?;
+        check_equal(&observed.routes, &[
+            (58, Some(b'j'), 73),
+            (59, Some(b'j'), 62),
+            (60, Some(b'j'), 95),
+        ])?;
+        check_equal(&observed.reads, &[
             (
                 39,
                 stream
                     .first()
                     .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
             ),
             (
                 47,
                 stream
                     .get(1)
                     .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
             ),
             (
                 61,
                 stream
                     .get(2)
                     .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
             ),
-        ]);
-        assert_eq!(outputs, [(63, output)]);
-        assert_eq!(vm.output(), &[output]);
-        assert_eq!(vm.input_consumed(), stream.len().min(3));
+        ])?;
+        check_equal(&observed.outputs, &[(63, output)])?;
+        check_equal(&vm.output(), &&[output])?;
+        check_equal(&vm.input_consumed(), &stream.len().min(3))?;
     }
     // The third 72-seeded cell cannot represent C23 signed input losslessly;
     // these are distinct real input values, but their encoded states alias.
-    assert_eq!(independent_crazy(72, 1), independent_crazy(72, 2));
+    check_equal(&independent_crazy(72, 1), &independent_crazy(72, 2))?;
     Ok(())
 }
 
@@ -552,10 +585,12 @@ fn third_state_classes_and_true_eof_have_complete_guest_paths()
     }
     // With this exact M96 seed the ternary map is not C23 storage: 256
     // bytes merge into 36 classes. The real EOF word is a separate class.
-    assert_eq!(classes.len(), 36);
+    check_equal(&classes.len(), &36)?;
     let eof = independent_crazy(72, profile.eof_word());
-    assert!(!classes.contains_key(&eof));
-    assert_eq!(independent_crazy(72, 1), independent_crazy(72, 2));
+    if classes.contains_key(&eof) {
+        return Err("EOF aliases a byte class".to_owned());
+    }
+    check_equal(&independent_crazy(72, 1), &independent_crazy(72, 2))?;
 
     let source =
         layout::build_cross_fold_followed_by_third_input_source(profile)
@@ -589,29 +624,27 @@ fn third_state_classes_and_true_eof_have_complete_guest_paths()
                 }
             })
             .map_err(|error| error.to_string())?;
-        assert_eq!(outcome, RunOutcome::Terminated {
+        check_equal(&outcome, &RunOutcome::Terminated {
             reason: Termination::HaltInstruction,
             steps: 65,
-        });
-        assert_eq!(reads, [
+        })?;
+        check_equal(&reads, &[
             (39, TraceInput::Byte(42)),
             (47, TraceInput::Byte(53)),
-            (61, third.map_or(TraceInput::EndOfInput, TraceInput::Byte),),
-        ]);
-        assert_eq!(vm.memory_word(95), Ok(cross));
-        assert_eq!(vm.memory_word(96), Ok(state));
-        assert_eq!(vm.memory_word(97), Ok(second));
-        assert_eq!(vm.output(), &[
-            u8::try_from(state % 256).map_err(|error| error.to_string())?
-        ]);
-        assert_eq!(
-            vm.input_consumed(),
-            if third.is_some() {
+            (61, third.map_or(TraceInput::EndOfInput, TraceInput::Byte)),
+        ])?;
+        check_equal(&vm.memory_word(95), &Ok(cross))?;
+        check_equal(&vm.memory_word(96), &Ok(state))?;
+        check_equal(&vm.memory_word(97), &Ok(second))?;
+        check_equal(&vm.output(), &&[output_byte(state)?])?;
+        check_equal(
+            &vm.input_consumed(),
+            &if third.is_some() {
                 3
             } else {
                 2
-            }
-        );
+            },
+        )?;
     }
     Ok(())
 }
@@ -629,31 +662,31 @@ fn three_way_fold_restores_pointer_after_self_encryption() -> Result<(), String>
     let profile = current_profile();
     let source = layout::build_three_input_cross_fold_source(profile)
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(source.len(), 91);
-    assert_eq!(source[74], 101);
-    assert_eq!(source[81], 94);
-    assert_eq!(source.get(89..), Some(b"IH".as_slice()));
+    check_equal(&source.len(), &91)?;
+    check_equal(&source.get(74), &Some(&101))?;
+    check_equal(&source.get(81), &Some(&94))?;
+    check_equal(&source.get(89..), &Some(b"IH".as_slice()))?;
     let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
         .map_err(|error| error.to_string())?;
-    assert_eq!(loaded.memory_word(74), Ok(101));
-    assert_eq!(loaded.memory_word(81), Ok(94));
-    assert_eq!(loaded.memory_word(103), Ok(SECOND_SEED));
-    assert_eq!(loaded.memory_word(104), Ok(72));
+    check_equal(&loaded.memory_word(74), &Ok(101))?;
+    check_equal(&loaded.memory_word(81), &Ok(94))?;
+    check_equal(&loaded.memory_word(103), &Ok(SECOND_SEED))?;
+    check_equal(&loaded.memory_word(104), &Ok(72))?;
 
     // The third *stored* full word distinguishes every byte and EOF;
     // unlike the old M96=72 fold, values 1 and 2 do not alias.
     let distinct = (u8::MIN..=u8::MAX)
         .map(|byte| independent_crazy(SECOND_SEED, u32::from(byte)))
-        .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(distinct.len(), 256);
-    assert!(
-        !distinct
-            .contains(&independent_crazy(SECOND_SEED, profile.eof_word(),))
-    );
-    assert_ne!(
-        independent_crazy(SECOND_SEED, 1),
-        independent_crazy(SECOND_SEED, 2),
-    );
+        .collect::<BTreeSet<_>>();
+    check_equal(&distinct.len(), &256)?;
+    check_equal(
+        &!distinct
+            .contains(&independent_crazy(SECOND_SEED, profile.eof_word())),
+        &true,
+    )?;
+    if independent_crazy(SECOND_SEED, 1) == independent_crazy(SECOND_SEED, 2) {
+        return Err("distinct third bytes alias".to_owned());
+    }
     let cases: &[&[u8]] = &[
         b"",
         b"\x00",
@@ -678,8 +711,7 @@ fn three_way_fold_restores_pointer_after_self_encryption() -> Result<(), String>
         let cross = independent_crazy(first, second);
         let third = independent_crazy(SECOND_SEED, words[2]);
         let triple = independent_crazy(cross, third);
-        let output =
-            u8::try_from(triple % 256).map_err(|error| error.to_string())?;
+        let output = output_byte(triple)?;
         let mut vm = ProfileMachine::from_state(
             profile,
             loaded.memory().to_vec(),
@@ -687,96 +719,68 @@ fn three_way_fold_restores_pointer_after_self_encryption() -> Result<(), String>
             ProfileRegisters::default(),
         )
         .map_err(|error| error.to_string())?;
-        let mut reads = Vec::new();
-        let mut writes = Vec::new();
-        let mut outputs = Vec::new();
-        let mut jumps = Vec::new();
+        let mut observed = PhysicalObservations::default();
         let outcome = vm
             .run_traced(72, &mut |step| {
-                let position = step.before.registers.code_pointer;
-                if let Some(value) = step.input {
-                    reads.push((position, value));
-                }
-                if let Some(value) = step.output {
-                    outputs.push((position, value));
-                }
-                if [43, 53, 57, 62, 69].contains(&position) {
-                    assert_eq!(step.decoded, Some(b'p'));
-                    writes.push((
-                        position,
-                        step.before.registers.data_pointer,
-                        step.after.registers.accumulator,
-                    ));
-                }
-                if [58, 60, 63, 64, 65, 66, 68].contains(&position) {
-                    assert_eq!(step.decoded, Some(b'j'));
-                    jumps.push((position, step.after.registers.data_pointer));
-                }
-                if [61, 67].contains(&position) {
-                    assert_eq!(step.decoded, Some(b'o'));
-                    assert_eq!(
-                        step.after.registers.data_pointer,
-                        if position == 61 {
-                            103
-                        } else {
-                            81
-                        }
-                    );
-                }
+                observed.observe(step, &[43, 53, 57, 62, 69], &[
+                    58, 60, 61, 63, 64, 65, 66, 67, 68,
+                ]);
             })
             .map_err(|error| error.to_string())?;
-        assert_eq!(outcome, RunOutcome::Terminated {
+        check_equal(&outcome, &RunOutcome::Terminated {
             reason: Termination::HaltInstruction,
             steps: 72,
-        });
-        assert_eq!(vm.memory_word(95), Ok(triple));
-        assert_eq!(vm.memory_word(96), Ok(72));
-        assert_eq!(vm.memory_word(97), Ok(second));
-        assert_eq!(vm.memory_word(103), Ok(third));
-        assert_eq!(vm.memory_word(74), Ok(101));
-        assert_eq!(vm.memory_word(81), Ok(94));
-        assert_eq!(writes, [
-            (43, 95, first),
-            (53, 97, second),
-            (57, 95, cross),
-            (62, 103, third),
-            (69, 95, triple),
-        ]);
-        assert_eq!(jumps, [
-            (58, 73),
-            (60, 102),
-            (63, 73),
-            (64, 62),
-            (65, 58),
-            (66, 80),
-            (68, 95),
-        ]);
-        assert_eq!(reads, [
+        })?;
+        check_equal(&vm.memory_word(95), &Ok(triple))?;
+        check_equal(&vm.memory_word(96), &Ok(72))?;
+        check_equal(&vm.memory_word(97), &Ok(second))?;
+        check_equal(&vm.memory_word(103), &Ok(third))?;
+        check_equal(&vm.memory_word(74), &Ok(101))?;
+        check_equal(&vm.memory_word(81), &Ok(94))?;
+        check_equal(&observed.writes, &[
+            (43, Some(b'p'), 95, first),
+            (53, Some(b'p'), 97, second),
+            (57, Some(b'p'), 95, cross),
+            (62, Some(b'p'), 103, third),
+            (69, Some(b'p'), 95, triple),
+        ])?;
+        check_equal(&observed.routes, &[
+            (58, Some(b'j'), 73),
+            (60, Some(b'j'), 102),
+            (61, Some(b'o'), 103),
+            (63, Some(b'j'), 73),
+            (64, Some(b'j'), 62),
+            (65, Some(b'j'), 58),
+            (66, Some(b'j'), 80),
+            (67, Some(b'o'), 81),
+            (68, Some(b'j'), 95),
+        ])?;
+        check_equal(&observed.reads, &[
             (
                 39,
                 stream
                     .first()
                     .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
             ),
             (
                 47,
                 stream
                     .get(1)
                     .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
             ),
             (
                 59,
                 stream
                     .get(2)
                     .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
             ),
-        ]);
-        assert_eq!(outputs, [(70, output)]);
-        assert_eq!(vm.output(), &[output]);
-        assert_eq!(vm.input_consumed(), stream.len().min(3));
+        ])?;
+        check_equal(&observed.outputs, &[(70, output)])?;
+        check_equal(&vm.output(), &&[output])?;
+        check_equal(&vm.input_consumed(), &stream.len().min(3))?;
     }
     Ok(())
 }
@@ -793,22 +797,22 @@ fn encoded_third_signed_input_roundtrips_to_original_full_guest_word()
     let profile = current_profile();
     let source = layout::build_three_input_signed_roundtrip_source(profile)
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(source.len(), 91);
+    check_equal(&source.len(), &91)?;
     let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
         .map_err(|error| error.to_string())?;
-    assert_eq!(loaded.memory_word(103), Ok(SECOND_SEED));
-    assert_eq!(loaded.memory_word(109), Ok(SECOND_SEED));
+    check_equal(&loaded.memory_word(103), &Ok(SECOND_SEED))?;
+    check_equal(&loaded.memory_word(109), &Ok(SECOND_SEED))?;
     for value in (u8::MIN..=u8::MAX)
         .map(u32::from)
         .chain([profile.eof_word()])
     {
-        assert_eq!(
-            independent_crazy(
+        check_equal(
+            &independent_crazy(
                 SECOND_SEED,
                 independent_crazy(SECOND_SEED, value),
             ),
-            value,
-        );
+            &value,
+        )?;
     }
     let cases: &[&[u8]] = &[
         b"",
@@ -833,8 +837,7 @@ fn encoded_third_signed_input_roundtrips_to_original_full_guest_word()
         let second = independent_crazy(SECOND_SEED, words[1]);
         let cross = independent_crazy(first, second);
         let third_encoded = independent_crazy(SECOND_SEED, words[2]);
-        let expected_output =
-            u8::try_from(words[2] % 256).map_err(|error| error.to_string())?;
+        let expected_output = output_byte(words[2])?;
         let mut vm = ProfileMachine::from_state(
             profile,
             loaded.memory().to_vec(),
@@ -842,64 +845,52 @@ fn encoded_third_signed_input_roundtrips_to_original_full_guest_word()
             ProfileRegisters::default(),
         )
         .map_err(|error| error.to_string())?;
-        let mut reads = Vec::new();
-        let mut writes = Vec::new();
+        let mut observed = PhysicalObservations::default();
         let outcome = vm
             .run_traced(71, &mut |step| {
-                let position = step.before.registers.code_pointer;
-                if let Some(input) = step.input {
-                    reads.push((position, input));
-                }
-                if [43, 53, 57, 62, 68].contains(&position) {
-                    assert_eq!(step.decoded, Some(b'p'));
-                    writes.push((
-                        position,
-                        step.before.registers.data_pointer,
-                        step.after.registers.accumulator,
-                    ));
-                }
+                observed.observe(step, &[43, 53, 57, 62, 68], &[]);
             })
             .map_err(|error| error.to_string())?;
-        assert_eq!(outcome, RunOutcome::Terminated {
+        check_equal(&outcome, &RunOutcome::Terminated {
             reason: Termination::HaltInstruction,
             steps: 71,
-        });
-        assert_eq!(reads, [
+        })?;
+        check_equal(&observed.reads, &[
             (
                 39,
                 stream
                     .first()
                     .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
             ),
             (
                 47,
                 stream
                     .get(1)
                     .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
             ),
             (
                 59,
                 stream
                     .get(2)
                     .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
             ),
-        ]);
-        assert_eq!(writes, [
-            (43, 95, first),
-            (53, 97, second),
-            (57, 95, cross),
-            (62, 103, third_encoded),
-            (68, 109, words[2]),
-        ]);
-        assert_eq!(vm.memory_word(95), Ok(cross));
-        assert_eq!(vm.memory_word(97), Ok(second));
-        assert_eq!(vm.memory_word(103), Ok(third_encoded));
-        assert_eq!(vm.memory_word(109), Ok(words[2]));
-        assert_eq!(vm.output(), &[expected_output]);
-        assert_eq!(vm.input_consumed(), stream.len().min(3));
+        ])?;
+        check_equal(&observed.writes, &[
+            (43, Some(b'p'), 95, first),
+            (53, Some(b'p'), 97, second),
+            (57, Some(b'p'), 95, cross),
+            (62, Some(b'p'), 103, third_encoded),
+            (68, Some(b'p'), 109, words[2]),
+        ])?;
+        check_equal(&vm.memory_word(95), &Ok(cross))?;
+        check_equal(&vm.memory_word(97), &Ok(second))?;
+        check_equal(&vm.memory_word(103), &Ok(third_encoded))?;
+        check_equal(&vm.memory_word(109), &Ok(words[2]))?;
+        check_equal(&vm.output(), &&[expected_output])?;
+        check_equal(&vm.input_consumed(), &stream.len().min(3))?;
     }
     Ok(())
 }

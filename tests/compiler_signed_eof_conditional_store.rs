@@ -39,6 +39,10 @@ const EOF_SCRATCH_ADDRESS: u32 = 145;
 const EOF_SCRATCH_BEFORE: u32 = 134;
 const EOF_CLASS_WORD: u32 = 2_391_450;
 const EOF_SCRATCH_AFTER: u32 = 4_783_019;
+const FIRST_FOLD_ADDRESS: u32 = 132;
+const FIRST_FOLD_BEFORE: u32 = 7_174_350;
+const SECOND_CLASS_ADDRESS: u32 = 7_174_355;
+const SECOND_CLASS_BEFORE: u32 = 125;
 
 #[expect(
     clippy::arithmetic_side_effects,
@@ -479,11 +483,6 @@ fn composing_guard_and_store_has_independent_negative_controls()
     Ok(())
 }
 
-const FIRST_FOLD_ADDRESS: u32 = 132;
-const FIRST_FOLD_BEFORE: u32 = 7_174_350;
-const SECOND_CLASS_ADDRESS: u32 = 7_174_355;
-const SECOND_CLASS_BEFORE: u32 = 125;
-
 #[test]
 #[expect(
     clippy::cognitive_complexity,
@@ -517,14 +516,16 @@ fn two_input_class_writes_survive_the_guarded_third_read() -> Result<(), String>
     for position in [62usize, 103] {
         assert_eq!(
             decode_profile_instruction(
-                u32::from(source[position]),
-                position as u32
+                u32::from(*source.get(position).ok_or("missing store opcode")?),
+                u32::try_from(position).map_err(|error| error.to_string())?
             ),
             Some(b'p'),
         );
     }
-    let second_pass = malbolge::encrypt_profile_cell(u32::from(source[103]))
-        .and_then(|word| decode_profile_instruction(word, 103));
+    let second_pass = malbolge::encrypt_profile_cell(u32::from(
+        *source.get(103).ok_or("missing C103")?,
+    ))
+    .and_then(|word| decode_profile_instruction(word, 103));
     assert_eq!(second_pass, Some(b'#'));
 
     let loaded = ProfileMachine::from_source(profile, &source, vec![])
@@ -556,7 +557,7 @@ fn two_input_class_writes_survive_the_guarded_third_read() -> Result<(), String>
         let second_eof = input.len() < 2;
         let first_raw = input
             .first()
-            .map_or(profile.eof_word(), |byte| u32::from(*byte));
+            .map_or_else(|| profile.eof_word(), |byte| u32::from(*byte));
         let expected_first = input.first().copied().unwrap_or(106);
         let class_accumulator = if second_eof {
             7_174_354
@@ -663,7 +664,7 @@ fn two_input_class_writes_survive_the_guarded_third_read() -> Result<(), String>
                 },
                 "input {input:?}"
             );
-            let store = reached[0];
+            let store = reached.first().ok_or("missing initial store")?;
             assert_eq!(store.decoded, Some(b'p'));
             assert_eq!(store.before.registers.accumulator, accumulator);
             assert_eq!(
@@ -685,7 +686,10 @@ fn two_input_class_writes_survive_the_guarded_third_read() -> Result<(), String>
             );
             assert_eq!(vm.memory_word(address), Ok(expected));
             if !second_eof {
-                assert_ne!(reached[1].decoded, Some(b'p'));
+                assert_ne!(
+                    reached.get(1).ok_or("missing revisited store")?.decoded,
+                    Some(b'p')
+                );
             }
         }
         let branch = trace
@@ -707,7 +711,7 @@ fn two_input_class_writes_survive_the_guarded_third_read() -> Result<(), String>
             .collect::<Vec<_>>();
         assert_eq!(eof_writes.len(), usize::from(second_eof));
         if second_eof {
-            let store = eof_writes[0];
+            let store = eof_writes.first().ok_or("missing EOF store")?;
             assert_eq!(store.decoded, Some(b'p'));
             assert_eq!(store.before.registers.accumulator, EOF_CLASS_WORD);
             assert_eq!(
@@ -753,26 +757,41 @@ fn independent_mutations_detect_each_new_guest_state_write()
         (103, vec![7], SECOND_CLASS_ADDRESS),
     ] {
         let mut altered = source.clone();
-        altered[position] = baseline[position];
+        *altered.get_mut(position).ok_or("missing altered opcode")? =
+            *baseline.get(position).ok_or("missing baseline opcode")?;
         let mut vm = ProfileMachine::from_source(profile, &altered, input)
             .map_err(|error| error.to_string())?;
         let result = vm.run(176).map_err(|error| error.to_string())?;
-        assert!(matches!(result, RunOutcome::Terminated {
+        if !matches!(result, RunOutcome::Terminated {
             reason: Termination::HaltInstruction,
             ..
-        }));
+        }) {
+            return Err(format!(
+                "omitted store at C{position} did not halt: {result:?}"
+            ));
+        }
         let expected = if changed_address == FIRST_FOLD_ADDRESS {
             FIRST_FOLD_BEFORE
         } else {
             SECOND_CLASS_BEFORE
         };
-        assert_eq!(vm.memory_word(changed_address), Ok(expected));
+        let actual = vm.memory_word(changed_address);
+        if actual != Ok(expected) {
+            return Err(format!(
+                "omitted C{position}: M{changed_address} is {actual:?}, \
+                 expected {expected}"
+            ));
+        }
     }
-    assert_eq!(
+    let historical =
         layout::build_two_input_class_state_with_guarded_third_read_source(
             malbolge::historical_profile(),
-        ),
-        Err(layout::SignedEofBranchSourceError::UnsupportedProfile),
-    );
+        );
+    if historical != Err(layout::SignedEofBranchSourceError::UnsupportedProfile)
+    {
+        return Err(String::from(
+            "historical profile did not refuse class-state source",
+        ));
+    }
     Ok(())
 }

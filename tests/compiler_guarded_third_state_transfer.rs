@@ -20,6 +20,17 @@ use malbolge::{
     current_profile, decode_profile_instruction,
 };
 
+type ReturnVisit = (Option<u8>, u32);
+type TransferOutcome = Result<RunOutcome, malbolge::ProfileMachineError>;
+type TransferTrace = (TransferOutcome, TransferObservations);
+
+#[derive(Default)]
+struct TransferObservations {
+    reads: Vec<(u32, TraceInput)>,
+    returns: Vec<ReturnVisit>,
+    second_j: Vec<(u32, u32)>,
+}
+
 fn graphical(position: u32, opcode: u8) -> Result<u8, String> {
     (33u8..=126)
         .find(|byte| {
@@ -38,7 +49,7 @@ fn independent_crazy(mut left: u32, mut right: u32) -> u32 {
     const TABLE: [[u32; 3]; 3] = [[1, 0, 0], [1, 0, 2], [2, 2, 1]];
     let mut result = 0u32;
     let mut factor = 1u32;
-    for _ in 0..15 {
+    for _ in 0u32..15 {
         let row = usize::try_from(left % 3).unwrap_or_default();
         let column = usize::try_from(right % 3).unwrap_or_default();
         result += TABLE
@@ -81,21 +92,35 @@ fn source_valid_tail_pairs_never_load_a_graphical_third_return_word()
             // six-period source-loader recurrence at M132. Even permitting
             // all 64 valid tail pairs, that code-transfer word is never
             // graphical before a reached data instruction changes it.
-            assert!(generated[4] > 126, "tail={first},{second}");
+            if generated[4] <= 126 {
+                return Err(format!(
+                    "graphical return for tail={first},{second}"
+                ));
+            }
             examined += 1;
         }
     }
-    assert_eq!(examined, 64);
+    if examined != 64 {
+        return Err(format!("expected 64 source tails, examined {examined}"));
+    }
     for (tail, expected) in [([45u8, 125], 7_174_350), ([97, 125], 7_174_339)] {
         let mut source =
             layout::build_two_input_class_state_with_guarded_third_read_source(
                 profile,
             )
             .map_err(|error| format!("{error:?}"))?;
-        source[130..].copy_from_slice(&tail);
+        source
+            .get_mut(130..)
+            .ok_or("missing source tail")?
+            .copy_from_slice(&tail);
         let machine = ProfileMachine::from_source(profile, &source, Vec::new())
             .map_err(|error| error.to_string())?;
-        assert_eq!(machine.memory_word(7_174_402), Ok(expected));
+        let actual = machine.memory_word(7_174_402);
+        if actual != Ok(expected) {
+            return Err(format!(
+                "tail={tail:?}: expected {expected}, found {actual:?}"
+            ));
+        }
     }
     Ok(())
 }
@@ -117,8 +142,9 @@ fn graphical_second_pass_j_preserves_reads_but_fails_third_return()
     // its second visit executes j. C104 o avoids the ordinary second-pass
     // v halt; C112 p avoids its second-pass i, revealing C114's return.
     for (position, first) in [(71u32, b'<'), (104, b'o'), (112, b'p')] {
-        source
-            [usize::try_from(position).map_err(|error| error.to_string())?] =
+        let index =
+            usize::try_from(position).map_err(|error| error.to_string())?;
+        *source.get_mut(index).ok_or("missing transfer site")? =
             graphical(position, first)?;
     }
     let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
@@ -146,49 +172,82 @@ fn graphical_second_pass_j_preserves_reads_but_fails_third_return()
             ProfileRegisters::default(),
         )
         .map_err(|error| error.to_string())?;
-        let mut reads = Vec::new();
-        let mut second_j = Vec::new();
-        let mut returns = Vec::new();
-        let outcome = vm.run_traced(190, &mut |step| {
-            if let Some(value) = step.input {
-                reads.push((step.before.registers.code_pointer, value));
-            }
-            if step.before.registers.code_pointer == 71
-                && step.decoded == Some(b'j')
-            {
-                second_j.push((
-                    step.before.registers.data_pointer,
-                    step.after.registers.data_pointer,
-                ));
-            }
-            if step.before.registers.code_pointer == 114 {
-                returns.push((step.decoded, step.before.registers.accumulator));
-            }
-        });
+        let (outcome, observations) = trace_transfer(&mut vm);
+        let TransferObservations { reads, returns, second_j } = observations;
         assert_eq!(reads, expected_reads);
         assert_eq!(vm.output(), expected_output);
-        if input.len() == 3 {
-            assert_eq!(second_j, [(7_174_359, 135)]);
-            assert_eq!(returns.len(), 2);
-            assert_eq!(returns[1], (Some(b'i'), 5));
-            assert!(matches!(
+        verify_return(input.len() == 3, &second_j, &returns, outcome);
+    }
+    Ok(())
+}
+
+fn trace_transfer(vm: &mut ProfileMachine) -> TransferTrace {
+    let mut observations = TransferObservations::default();
+    let outcome = vm.run_traced(190, &mut |step| {
+        if let Some(value) = step.input {
+            observations
+                .reads
+                .push((step.before.registers.code_pointer, value));
+        }
+        if step.before.registers.code_pointer == 71
+            && step.decoded == Some(b'j')
+        {
+            observations.second_j.push((
+                step.before.registers.data_pointer,
+                step.after.registers.data_pointer,
+            ));
+        }
+        if step.before.registers.code_pointer == 114 {
+            observations
+                .returns
+                .push((step.decoded, step.before.registers.accumulator));
+        }
+    });
+    (outcome, observations)
+}
+
+fn verify_return(
+    third_read: bool,
+    second_j: &[(u32, u32)],
+    returns: &[ReturnVisit],
+    outcome: TransferOutcome,
+) {
+    if third_read {
+        assert_eq!(
+            second_j,
+            [(7_174_359, 135)],
+            "second j must relocate D exactly once"
+        );
+        assert_eq!(returns.len(), 2, "both return visits must be reached");
+        assert_eq!(
+            returns.get(1),
+            Some(&(Some(b'i'), 5)),
+            "third read must reach the invalid i with A=5"
+        );
+        assert!(
+            matches!(
                 outcome,
                 Err(malbolge::ProfileMachineError::InvalidEncryptionTarget {
                     pointer: 134,
                     value: 7_174_449,
                 })
-            ));
-        } else {
-            assert!(second_j.is_empty());
-            assert_eq!(returns, [(Some(b'i'), 7_174_345)]);
-            assert_eq!(
-                outcome,
-                Ok(RunOutcome::Terminated {
-                    reason: Termination::HaltInstruction,
-                    steps: 119,
-                })
-            );
-        }
+            ),
+            "third-read transfer must fail at the exact encryption target"
+        );
+    } else {
+        assert!(second_j.is_empty(), "EOF must bypass the second j");
+        assert_eq!(
+            returns,
+            [(Some(b'i'), 7_174_345)],
+            "EOF return must retain its original accumulator"
+        );
+        assert_eq!(
+            outcome,
+            Ok(RunOutcome::Terminated {
+                reason: Termination::HaltInstruction,
+                steps: 119,
+            }),
+            "early EOF must halt normally",
+        );
     }
-    Ok(())
 }

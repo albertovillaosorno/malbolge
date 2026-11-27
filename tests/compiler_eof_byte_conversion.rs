@@ -28,11 +28,18 @@
 #[path = "../src/compiler/malbolge-layout/composition/lib.rs"]
 pub mod layout;
 
+use std::array::from_fn;
+
 use layout::{
     C23SignedOutputWordPlanError, CURRENT_C23_SIGNED_OUTPUT_WORDS,
     admit_c23_signed_output_word_plan,
 };
-use malbolge::{current_profile, historical_profile, profile_crazy};
+use malbolge::{
+    ProfileDescriptor, ProfileMachine, ProfileRegisters, ProfileStepTrace,
+    RunOutcome, Termination, TraceInput, current_profile,
+    decode_profile_instruction, historical_profile, profile_crazy,
+    profile_rotate,
+};
 
 fn scalar_crazy(data: u32, accumulator: u32, trits: u8) -> u32 {
     let mut accumulator_word = accumulator;
@@ -40,35 +47,44 @@ fn scalar_crazy(data: u32, accumulator: u32, trits: u8) -> u32 {
     let mut place = 1u32;
     let mut output = 0u32;
     for _ in 0..trits {
-        let value = match (data_word % 3, accumulator_word % 3) {
-            (0 | 1, 0) | (2, 2) => 1,
-            (1, 2) | (2, 0 | 1) => 2,
-            _ => 0,
-        };
-        output += value * place;
-        place *= 3;
-        data_word /= 3;
-        accumulator_word /= 3;
+        let value =
+            match (data_word.rem_euclid(3), accumulator_word.rem_euclid(3)) {
+                (0 | 1, 0) | (2, 2) => 1,
+                (1, 2) | (2, 0 | 1) => 2,
+                _ => 0,
+            };
+        output = output.saturating_add(place.saturating_mul(value));
+        place = place.saturating_mul(3);
+        data_word = data_word.div_euclid(3);
+        accumulator_word = accumulator_word.div_euclid(3);
     }
     output
 }
 
 #[test]
-fn two_real_crazy_operand_words_cover_every_c23_getchar_outcome() {
+fn two_real_crazy_operand_words_cover_every_c23_getchar_outcome()
+-> Result<(), String> {
     let profile = current_profile();
     let plan = admit_c23_signed_output_word_plan(
         profile,
         CURRENT_C23_SIGNED_OUTPUT_WORDS,
     )
-    .expect("the complete C23 signed byte conversion must be verified");
-    assert_eq!(plan.operands(), [87_844, 2_551]);
+    .map_err(|error| {
+        format!("complete C23 signed byte conversion: {error:?}")
+    })?;
+    check_complete_conversion(plan.operands(), profile);
+    Ok(())
+}
+
+fn check_complete_conversion(operands: [u32; 2], profile: &ProfileDescriptor) {
+    assert_eq!(operands, [87_844, 2_551], "fixed operand pair changed");
     for input in 0..=256u32 {
         let (machine_input, expected) = if input == 256 {
-            (profile.eof_word(), 255u8)
+            (profile.eof_word(), 255u32)
         } else {
-            (input, input as u8)
+            (input, input)
         };
-        let [first, second] = plan.operands();
+        let [first, second] = operands;
         let intermediate = scalar_crazy(first, machine_input, 15);
         let result = scalar_crazy(second, intermediate, 15);
         assert_eq!(
@@ -82,12 +98,16 @@ fn two_real_crazy_operand_words_cover_every_c23_getchar_outcome() {
             "final VM primitive disagrees with scalar C23 oracle"
         );
         assert_eq!(
-            (result % 256) as u8,
+            result.rem_euclid(256),
             expected,
             "wrong C23 unsigned-char conversion for input {input}"
         );
     }
-    assert_ne!(profile.eof_word() % 256, 255);
+    assert_ne!(
+        profile.eof_word().rem_euclid(256),
+        255,
+        "raw EOF must require conversion"
+    );
 }
 
 #[test]
@@ -132,7 +152,7 @@ fn converts_c23_getchar_to_putchar(
         let result = operands.iter().fold(word, |accumulator, &data| {
             scalar_crazy(data, accumulator, trits)
         });
-        result % 256
+        result.rem_euclid(256)
             == if input == 256 {
                 255
             } else {
@@ -155,32 +175,51 @@ fn passive_loader_candidate_counts(
     let expected = [0, 1, 255, 255];
     // Every expanded-word phase repeats every 12 transitions. The first
     // phase begins at address 2, and the 12-word witness stays in bounds.
-    for start in 2..14 {
-        let mut observed = samples;
-        for length in 1..=12usize {
-            let operand = memory[start + length - 1];
+    for window in memory.windows(12).skip(2).take(12) {
+        let Some((&first, tail)) = window.split_first() else {
+            continue;
+        };
+        let mut observed = samples.map(|acc| scalar_crazy(first, acc, trits));
+        for ((length, count), &operand) in
+            (2..=12usize).zip(&mut sample_counts).zip(tail)
+        {
             for accumulator in &mut observed {
                 *accumulator = scalar_crazy(operand, *accumulator, trits);
             }
-            if length < 2
-                || observed
-                    .iter()
-                    .zip(expected)
-                    .any(|(&value, expected)| value % 256 != expected)
+            let Some(prefix) = window.get(..length) else {
+                continue;
+            };
+            if observed
+                .iter()
+                .zip(expected)
+                .any(|(&value, wanted)| value.rem_euclid(256) != wanted)
             {
                 continue;
             }
-            sample_counts[length - 2] += 1;
-            if converts_c23_getchar_to_putchar(
-                &memory[start..start + length],
-                trits,
-                eof,
-            ) {
-                complete_count += 1;
+            *count = count.saturating_add(1);
+            if converts_c23_getchar_to_putchar(prefix, trits, eof) {
+                complete_count = complete_count.saturating_add(1);
             }
         }
     }
     (sample_counts, complete_count)
+}
+
+fn scalar_loader_words<const N: usize>(
+    [first, second]: [u32; 2],
+    trits: u8,
+) -> [u32; N] {
+    let mut previous = [first, second];
+    from_fn(|index| match index {
+        0 => first,
+        1 => second,
+        _ => {
+            let [left, right] = previous;
+            let next = scalar_crazy(left, right, trits);
+            previous = [right, next];
+            next
+        },
+    })
 }
 
 // The loader's ternary recurrence operates independently on each trit.
@@ -199,19 +238,13 @@ fn passive_loader_words_cannot_convert_signed_eof_in_twelve_crazy_steps() {
         for second in 33..=126u32 {
             // Positions zero and one are the two graphical source-tail
             // words; all later cells follow the real loader recurrence.
-            let mut memory = [0u32; 26];
-            memory[0] = first;
-            memory[1] = second;
-            for index in 2..memory.len() {
-                memory[index] = scalar_crazy(
-                    memory[index - 2],
-                    memory[index - 1],
-                    profile.word_trits(),
-                );
-            }
+            let memory = scalar_loader_words::<26>(
+                [first, second],
+                profile.word_trits(),
+            );
             assert_eq!(
-                &memory[1..14],
-                &memory[13..26],
+                memory.get(1..14),
+                memory.get(13..26),
                 "graphical tail ({first},{second}) violated the 12-cycle"
             );
             let (sample_counts, complete_count) =
@@ -223,9 +256,9 @@ fn passive_loader_words_cannot_convert_signed_eof_in_twelve_crazy_steps() {
             for (count, subtotal) in
                 four_sample_matches.iter_mut().zip(sample_counts)
             {
-                *count += subtotal;
+                *count = count.saturating_add(subtotal);
             }
-            complete_matches += complete_count;
+            complete_matches = complete_matches.saturating_add(complete_count);
         }
     }
     assert_eq!(
@@ -244,99 +277,99 @@ fn passive_loader_words_cannot_convert_signed_eof_in_twelve_crazy_steps() {
 // generated those nine writes or restored D for a subsequent p/p/output.
 // This is a constructive pre-layout witness, not a compiled C guest.
 #[test]
-fn source_loaded_rotated_operands_admit_signed_eof_conversion() {
+fn source_loaded_rotated_operands_admit_signed_eof_conversion()
+-> Result<(), String> {
     let profile = current_profile();
+    let source = graphical_conversion_source()?;
+    let machine = ProfileMachine::from_source(profile, &source, Vec::new())
+        .map_err(|error| format!("91 source cells: {error:?}"))?;
+    let words = scalar_loader_words::<8>([73, 121], profile.word_trits());
+    let [_, _, repeated, _, _, _, first_word, second] = words;
+    check_loaded_words(&machine, words);
+    if first_word != repeated || second != 121 {
+        return Err("the loader phase recurrence changed".to_owned());
+    }
+    let first = rotate_nine(first_word, profile);
+    if [first, second] != [7_138_732, 121] {
+        return Err("source-derived rotation changed".to_owned());
+    }
+    let plan = admit_c23_signed_output_word_plan(profile, [first, second])
+        .map_err(|error| format!("source-derived C23 operands: {error:?}"))?;
+    if plan.operands() != [first, second]
+        || !converts_c23_getchar_to_putchar(
+            &[first, second],
+            profile.word_trits(),
+            profile.eof_word(),
+        )
+    {
+        return Err(
+            "source-derived pair failed all-outcome conversion".to_owned()
+        );
+    }
+    let extra_rotation = scalar_rotate(first, profile);
+    if extra_rotation == first
+        || admit_c23_signed_output_word_plan(profile, [extra_rotation, second])
+            .is_ok()
+    {
+        return Err("extra rotation preserved exact C23 conversion".to_owned());
+    }
+    Ok(())
+}
+
+fn graphical_conversion_source() -> Result<Vec<u8>, String> {
     // Position-dependent XLAT1 admits the tail "Iy" at C=89 and 90.
     // Prepend 89 independently encoded no-ops rather than claiming the
     // graphical loader can start with the invalid source bytes at C=0.
     let mut source = Vec::with_capacity(91);
     for position in 0..89u32 {
-        source.push(
-            (33..=126u8)
-                .find(|cell| {
-                    malbolge::decode_profile_instruction(
-                        u32::from(*cell),
-                        position,
-                    ) == Some(b'o')
-                })
-                .expect("every decode phase has one graphical nop"),
-        );
+        let byte = (33..=126u8)
+            .find(|cell| {
+                decode_profile_instruction(u32::from(*cell), position)
+                    == Some(b'o')
+            })
+            .ok_or_else(|| format!("missing graphical nop at {position}"))?;
+        source.push(byte);
     }
     source.extend_from_slice(b"Iy");
-    assert_eq!(malbolge::decode_profile_instruction(73, 89), Some(b'o'),);
-    assert_eq!(
-        malbolge::decode_profile_instruction(121, 90),
-        Some(profile.input_instruction()),
-    );
-    let machine =
-        malbolge::ProfileMachine::from_source(profile, &source, Vec::new())
-            .expect("all 91 source cells must load into N15 memory");
-    let mut words = [0u32; 8];
-    words[0] = 73;
-    words[1] = 121;
-    for index in 2..words.len() {
-        words[index] = scalar_crazy(
-            words[index - 2],
-            words[index - 1],
-            profile.word_trits(),
-        );
+    if decode_profile_instruction(73, 89) != Some(b'o')
+        || decode_profile_instruction(121, 90)
+            != Some(current_profile().input_instruction())
+    {
+        return Err("graphical conversion tail changed".to_owned());
     }
-    for (address, word) in words.iter().copied().enumerate() {
+    Ok(source)
+}
+
+fn check_loaded_words(machine: &ProfileMachine, words: [u32; 8]) {
+    // The same loader word recurs at phase four, immediately before
+    // phase five. Addresses 95 and 96 can be consumed consecutively.
+    for (address, word) in (89..=96u32).zip(words) {
         assert_eq!(
-            machine.memory_word(
-                u32::try_from(source.len() - 2 + address).unwrap()
-            ),
+            machine.memory_word(address),
             Ok(word),
             "the normative loader disagrees at address {address}"
         );
     }
-    // The same loader word recurs at phase four, immediately before
-    // phase five. Thus addresses 95 and 96, unlike 91 and 96, can be
-    // consumed by consecutive p steps once the nine writes are realized.
-    assert_eq!(words[6], words[2]);
-    assert_eq!(words[7], 121);
-    assert_eq!(machine.memory_word(95), Ok(words[6]));
-    assert_eq!(machine.memory_word(96), Ok(words[7]));
-    let mut first = words[6];
-    for _ in 0..9 {
-        let independently_rotated = first.div_euclid(3)
-            + first.rem_euclid(3) * profile.word_modulus().div_euclid(3);
+}
+
+const fn scalar_rotate(word: u32, profile: &ProfileDescriptor) -> u32 {
+    word.div_euclid(3).saturating_add(
+        word.rem_euclid(3)
+            .saturating_mul(profile.word_modulus().div_euclid(3)),
+    )
+}
+
+fn rotate_nine(mut word: u32, profile: &ProfileDescriptor) -> u32 {
+    for _ in 0..9u32 {
+        let independently_rotated = scalar_rotate(word, profile);
         assert_eq!(
-            malbolge::profile_rotate(first, profile.word_modulus()),
+            profile_rotate(word, profile.word_modulus()),
             independently_rotated,
+            "normative rotation disagrees with independent scalar rotation",
         );
-        first = independently_rotated;
+        word = independently_rotated;
     }
-    let second = words[7];
-    assert_eq!([first, second], [7_138_732, 121]);
-    let plan = admit_c23_signed_output_word_plan(profile, [first, second])
-        .expect("source-derived operands must pass all 257 C23 outcomes");
-    assert_eq!(plan.operands(), [first, second]);
-    for input in 0..=256u32 {
-        let word = if input == 256 {
-            profile.eof_word()
-        } else {
-            input
-        };
-        let result = scalar_crazy(second, scalar_crazy(first, word, 15), 15);
-        let expected = if input == 256 {
-            255
-        } else {
-            u8::try_from(input).expect("input is a successful byte")
-        };
-        assert_eq!(
-            u8::try_from(result.rem_euclid(256)).expect("result is one byte"),
-            expected,
-        );
-    }
-    let extra_rotation = first.div_euclid(3)
-        + first.rem_euclid(3) * profile.word_modulus().div_euclid(3);
-    assert_ne!(extra_rotation, first);
-    assert!(
-        admit_c23_signed_output_word_plan(profile, [extra_rotation, second])
-            .is_err(),
-        "an extra rotation must invalidate the exact C23 conversion"
-    );
+    word
 }
 
 // An algebraically proven pair of p operands is not itself a code image.
@@ -348,41 +381,14 @@ fn source_loaded_rotated_operands_admit_signed_eof_conversion() {
 #[test]
 fn seeded_one_read_c23_output_executes_real_crazy_writes_for_byte_and_eof()
 -> Result<(), String> {
-    use malbolge::{
-        ProfileMachine, ProfileRegisters, RunOutcome, Termination, TraceInput,
-        decode_profile_instruction,
-    };
-
     let profile = current_profile();
-    let [first, second] = admit_c23_signed_output_word_plan(
+    let operands = admit_c23_signed_output_word_plan(
         profile,
         CURRENT_C23_SIGNED_OUTPUT_WORDS,
     )
     .map_err(|error| format!("unproved C23 operands: {error:?}"))?
     .operands();
-    let operations = [b'/', b'p', b'p', b'<', b'v'];
-    let source = operations
-        .iter()
-        .enumerate()
-        .map(|(at, &opcode)| {
-            (33..=126u8)
-                .find(|byte| {
-                    decode_profile_instruction(
-                        u32::from(*byte),
-                        u32::try_from(at).unwrap_or(u32::MAX),
-                    ) == Some(opcode)
-                })
-                .ok_or_else(|| format!("missing graphical opcode at {at}"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
-        .map_err(|error| format!("graphical source: {error:?}"))?;
-    // No data operand is a graphical byte or derived from the actual loader.
-    // A future source-linked emitter must build and place BOTH of these words.
-    assert!(first > 126 && second > 126);
-    let mut seeded = loaded.memory().to_vec();
-    *seeded.get_mut(100).ok_or("missing first target word")? = first;
-    *seeded.get_mut(101).ok_or("missing second target word")? = second;
+    let seeded = seeded_conversion_memory(profile, operands)?;
     let registers = ProfileRegisters {
         accumulator: profile.eof_word(),
         code_pointer: 0,
@@ -392,7 +398,8 @@ fn seeded_one_read_c23_output_executes_real_crazy_writes_for_byte_and_eof()
         let (input, expected, observed_input) = if value == 256 {
             (Vec::new(), 255u8, TraceInput::EndOfInput)
         } else {
-            let byte = u8::try_from(value).map_err(|e| e.to_string())?;
+            let byte =
+                u8::try_from(value).map_err(|error| error.to_string())?;
             (vec![byte], byte, TraceInput::Byte(byte))
         };
         let mut machine = ProfileMachine::from_state(
@@ -406,57 +413,144 @@ fn seeded_one_read_c23_output_executes_real_crazy_writes_for_byte_and_eof()
         let outcome = machine
             .run_traced(5, &mut |step| trace.push(*step))
             .map_err(|error| format!("VM transition: {error:?}"))?;
-        assert_eq!(
+        let [read, first, second, output, halt] = trace.as_slice() else {
+            return Err(format!("expected five steps for input class {value}"));
+        };
+        check_conversion_outcome(
+            &machine,
             outcome,
-            RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps: 5,
-            },
-            "input class {value}"
+            (value, expected),
+            input.len(),
         );
-        assert_eq!(trace.len(), 5);
-        assert_eq!(trace[0].input, Some(observed_input));
-        assert_eq!(trace[0].before.registers.data_pointer, 99);
-        assert_eq!(
-            trace[0].after.registers.accumulator,
-            if value == 256 {
-                profile.eof_word()
-            } else {
-                value
-            }
+        check_conversion_trace(
+            &machine,
+            [read, first, second, output, halt],
+            operands,
+            (value, expected, observed_input),
         );
-        assert_eq!(trace[1].decoded, Some(b'p'));
-        assert_eq!(trace[1].before.registers.data_pointer, 100);
-        assert_eq!(
-            trace[1].memory_reads.data.map(|read| read.value),
-            Some(first)
-        );
-        let intermediate = scalar_crazy(
-            first,
-            if value == 256 {
-                profile.eof_word()
-            } else {
-                value
-            },
-            profile.word_trits(),
-        );
-        assert_eq!(trace[1].after.registers.accumulator, intermediate);
-        assert_eq!(machine.memory_word(100), Ok(intermediate));
-        assert_eq!(trace[2].decoded, Some(b'p'));
-        assert_eq!(trace[2].before.registers.data_pointer, 101);
-        assert_eq!(
-            trace[2].memory_reads.data.map(|read| read.value),
-            Some(second)
-        );
-        let converted =
-            scalar_crazy(second, intermediate, profile.word_trits());
-        assert_eq!(trace[2].after.registers.accumulator, converted);
-        assert_eq!(machine.memory_word(101), Ok(converted));
-        assert_eq!(trace[3].decoded, Some(b'<'));
-        assert_eq!(trace[3].output, Some(expected));
-        assert_eq!(trace[4].decoded, Some(b'v'));
-        assert_eq!(machine.output(), &[expected], "input class {value}");
-        assert_eq!(machine.input_consumed(), input.len(), "one real read");
     }
     Ok(())
+}
+
+fn seeded_conversion_memory(
+    profile: &'static ProfileDescriptor,
+    [first, second]: [u32; 2],
+) -> Result<Vec<u32>, String> {
+    let source = b"/pp<v"
+        .iter()
+        .enumerate()
+        .map(|(at, &opcode)| {
+            let position =
+                u32::try_from(at).map_err(|error| error.to_string())?;
+            (33..=126u8)
+                .find(|byte| {
+                    decode_profile_instruction(u32::from(*byte), position)
+                        == Some(opcode)
+                })
+                .ok_or_else(|| format!("missing graphical opcode at {at}"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
+        .map_err(|error| format!("graphical source: {error:?}"))?;
+    // No data operand is graphical or derived from the actual loader.
+    if first <= 126 || second <= 126 {
+        return Err(
+            "expected explicitly seeded non-graphical operands".to_owned()
+        );
+    }
+    let mut seeded = loaded.memory().to_vec();
+    *seeded.get_mut(100).ok_or("missing first target word")? = first;
+    *seeded.get_mut(101).ok_or("missing second target word")? = second;
+    Ok(seeded)
+}
+
+fn check_conversion_outcome(
+    machine: &ProfileMachine,
+    outcome: RunOutcome,
+    (value, expected): (u32, u8),
+    input_len: usize,
+) {
+    assert_eq!(
+        outcome,
+        RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps: 5,
+        },
+        "input class {value}"
+    );
+    assert_eq!(machine.output(), &[expected], "input class {value}");
+    assert_eq!(machine.input_consumed(), input_len, "one real read");
+}
+
+fn check_conversion_trace(
+    machine: &ProfileMachine,
+    [read, first_step, second_step, output, halt]: [&ProfileStepTrace; 5],
+    [first, second]: [u32; 2],
+    (value, expected, observed_input): (u32, u8, TraceInput),
+) {
+    let profile = current_profile();
+    let input_word = if value == 256 {
+        profile.eof_word()
+    } else {
+        value
+    };
+    assert_eq!(
+        read.input,
+        Some(observed_input),
+        "wrong input class {value}"
+    );
+    assert_eq!(
+        read.before.registers.data_pointer, 99,
+        "read pointer changed"
+    );
+    assert_eq!(
+        read.after.registers.accumulator, input_word,
+        "read word changed"
+    );
+    let intermediate = scalar_crazy(first, input_word, profile.word_trits());
+    check_crazy_step(machine, first_step, (100, first, intermediate));
+    let converted = scalar_crazy(second, intermediate, profile.word_trits());
+    check_crazy_step(machine, second_step, (101, second, converted));
+    assert_eq!(output.decoded, Some(b'<'), "output instruction absent");
+    assert_eq!(
+        output.output,
+        Some(expected),
+        "wrong guest output for {value}"
+    );
+    assert_eq!(halt.decoded, Some(b'v'), "explicit halt absent");
+}
+
+fn check_crazy_step(
+    machine: &ProfileMachine,
+    step: &ProfileStepTrace,
+    (address, operand, result): (u32, u32, u32),
+) {
+    assert_eq!(step.decoded, Some(b'p'), "crazy instruction absent");
+    assert_eq!(
+        step.before.registers.data_pointer, address,
+        "crazy pointer changed"
+    );
+    assert_eq!(
+        step.memory_reads.data.map(|read| read.value),
+        Some(operand),
+        "wrong crazy operand at {address}"
+    );
+    assert_eq!(
+        step.after.registers.accumulator, result,
+        "wrong crazy result at {address}"
+    );
+    assert_eq!(
+        machine.memory_word(address),
+        Ok(result),
+        "wrong final data word at {address}"
+    );
+    assert_eq!(
+        step.memory_delta.data.map(|write| (
+            write.address,
+            write.before,
+            write.after
+        )),
+        Some((address, operand, result)),
+        "wrong physical crazy write at {address}"
+    );
 }

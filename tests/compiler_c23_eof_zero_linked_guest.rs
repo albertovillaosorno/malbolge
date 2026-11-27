@@ -219,8 +219,8 @@ fn eof_and_nul_pointer_chain_transfers_but_later_encryption_blocks_loop()
         );
         assert_eq!(vm.memory_word(RAW_LOW), Ok(raw));
         assert_eq!(vm.memory_word(RAW_LOW + 1), Ok(0));
-        for index in 55..=58 {
-            assert_eq!(trace[index].decoded, Some(b'j'));
+        for step in &trace[55..=58] {
+            assert_eq!(step.decoded, Some(b'j'));
         }
         assert_eq!(trace[59].decoded, Some(b'i'));
         assert_eq!(trace[59].after.registers.code_pointer, jump);

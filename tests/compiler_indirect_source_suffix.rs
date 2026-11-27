@@ -30,12 +30,13 @@ pub mod layout;
 use std::iter::once;
 
 use layout::{
-    IndirectSourceSuffixError, IndirectSourceSuffixPlan,
+    IndirectSourceSuffixError, IndirectSourceSuffixGuestProof,
+    IndirectSourceSuffixPlan, SourceWrittenIndirectGuestVerifier,
     plan_source_loaded_indirect_suffix,
 };
 use malbolge::{
-    ProfileMachine, RunOutcome, Termination, TraceInput, current_profile,
-    decode_profile_instruction, historical_profile,
+    ProfileMachine, ProfileStepTrace, RunOutcome, Termination, TraceInput,
+    current_profile, decode_profile_instruction, historical_profile,
 };
 
 // The suffix is a 12-cell linear source window, but it is not a pure I/O
@@ -115,7 +116,11 @@ fn saved_fold_source() -> Vec<u8> {
     ] {
         source[at] = word;
     }
-    assert_eq!(layout::admit_c23_probe_graphical_source(&source), Ok(()));
+    assert_eq!(
+        layout::admit_c23_probe_graphical_source(&source),
+        Ok(()),
+        "frozen fold source must load"
+    );
     source
 }
 
@@ -141,6 +146,10 @@ fn scalar_crazy(mut data: u32, mut accumulator: u32) -> u32 {
     result
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "frozen source-valid indirect leaf"
+)]
 fn open_suffix(source: &[u8], suffix: &[u8]) -> IndirectSourceSuffixPlan {
     // C0..C111 are already executed or are physically read operands when
     // C94 i is reached. The source value at C111 is the sole changed read;
@@ -155,7 +164,7 @@ fn open_suffix(source: &[u8], suffix: &[u8]) -> IndirectSourceSuffixPlan {
         suffix,
         &protected,
     )
-    .unwrap_or_else(|error| panic!("source-valid indirect leaf: {error:?}"))
+    .expect("source-valid indirect leaf")
 }
 
 #[test]
@@ -341,9 +350,25 @@ fn same_planner_places_output_only_leaf_without_an_extra_input() {
     ]);
 }
 
+fn place_saved_fold_suffix(
+    input_source: &[u8],
+    bounds: (usize, usize),
+    leaf: &[u8],
+    protected: &[usize],
+) -> Result<IndirectSourceSuffixPlan, IndirectSourceSuffixError> {
+    plan_source_loaded_indirect_suffix(
+        current_profile(),
+        input_source,
+        111,
+        bounds.0,
+        bounds.1,
+        leaf,
+        protected,
+    )
+}
+
 #[test]
 #[expect(
-    clippy::expect_used,
     clippy::indexing_slicing,
     clippy::cognitive_complexity,
     reason = "finite explicit rejected geometry and source mutations"
@@ -354,42 +379,45 @@ fn placement_refuses_unsafe_pointer_words_and_overlapping_code() {
         NoSourceLoadablePointer, UnsupportedProfile,
     };
     let source = saved_fold_source();
-    let call = |input_source: &[u8],
-                from,
-                through,
-                leaf: &[u8],
-                protected: &[usize]| {
-        plan_source_loaded_indirect_suffix(
-            current_profile(),
-            input_source,
-            111,
-            from,
-            through,
-            leaf,
-            protected,
-        )
-    };
     assert_eq!(
-        call(&source, 112, 112, b"/<v", &[]),
+        place_saved_fold_suffix(&source, (112, 112), b"/<v", &[]),
         Err(NoSourceLoadablePointer),
         "M111=111 would jump to C112 but is invalid source at C111"
     );
-    assert_eq!(call(&source, 112, 123, b"", &[]), Err(InvalidSuffix));
-    assert_eq!(call(&source, 112, 123, b"/<", &[]), Err(InvalidSuffix));
-    assert_eq!(call(&source, 112, 123, b"v<", &[]), Err(InvalidSuffix));
-    assert_eq!(call(&source, 111, 123, b"v", &[]), Err(InvalidPlacement));
-    assert_eq!(call(&source, 133, 134, b"/<v", &[]), Err(InvalidPlacement));
     assert_eq!(
-        call(&source, 117, 118, b"/<v", &[117, 118]),
+        place_saved_fold_suffix(&source, (112, 123), b"", &[]),
+        Err(InvalidSuffix)
+    );
+    assert_eq!(
+        place_saved_fold_suffix(&source, (112, 123), b"/<", &[]),
+        Err(InvalidSuffix)
+    );
+    assert_eq!(
+        place_saved_fold_suffix(&source, (112, 123), b"v<", &[]),
+        Err(InvalidSuffix)
+    );
+    assert_eq!(
+        place_saved_fold_suffix(&source, (111, 123), b"v", &[]),
+        Err(InvalidPlacement)
+    );
+    assert_eq!(
+        place_saved_fold_suffix(&source, (133, 134), b"/<v", &[]),
+        Err(InvalidPlacement)
+    );
+    assert_eq!(
+        place_saved_fold_suffix(&source, (117, 118), b"/<v", &[117, 118]),
         Err(NoSourceLoadablePointer)
     );
     assert_eq!(
-        call(&source, 117, 118, b"/<v", &[111]),
+        place_saved_fold_suffix(&source, (117, 118), b"/<v", &[111]),
         Err(InvalidPlacement)
     );
     let mut corrupted = source.clone();
     corrupted[5] = b' ';
-    assert_eq!(call(&corrupted, 112, 123, b"/<v", &[]), Err(InvalidSource));
+    assert_eq!(
+        place_saved_fold_suffix(&corrupted, (112, 123), b"/<v", &[]),
+        Err(InvalidSource)
+    );
     assert_eq!(
         plan_source_loaded_indirect_suffix(
             historical_profile(),
@@ -402,8 +430,18 @@ fn placement_refuses_unsafe_pointer_words_and_overlapping_code() {
         ),
         Err(UnsupportedProfile)
     );
-    let alternate = call(&source, 117, 118, b"/<v", &[117])
-        .expect("next source-valid pointer word");
+}
+
+#[test]
+#[expect(
+    clippy::expect_used,
+    reason = "next loadable alternate pointer"
+)]
+fn placement_uses_alternate_source_pointer_when_first_is_protected() {
+    let source = saved_fold_source();
+    let alternate =
+        place_saved_fold_suffix(&source, (117, 118), b"/<v", &[117])
+            .expect("next source-valid pointer word");
     assert_eq!(
         (alternate.pointer_word, alternate.landing_address),
         (117, 118)
@@ -735,7 +773,6 @@ fn three_input_fold_requires_encrypted_pointer_and_two_real_data_writes() {
 #[expect(
     clippy::expect_used,
     clippy::indexing_slicing,
-    clippy::integer_division_remainder_used,
     reason = "independent 257-class fourth-input source-code write oracle"
 )]
 fn all_fourth_input_classes_rewrite_only_the_finished_code_alias() {
@@ -756,12 +793,27 @@ fn all_fourth_input_classes_rewrite_only_the_finished_code_alias() {
     for position in [40usize, 54, 110, 124, 127, 134] {
         assert_eq!(plan.source[position], original[position]);
     }
+    check_fourth_input_alias_census(&plan);
+}
+
+#[expect(
+    clippy::expect_used,
+    clippy::integer_division_remainder_used,
+    reason = "independent complete fourth-input/EOF census"
+)]
+fn check_fourth_input_alias_census(plan: &IndirectSourceSuffixPlan) {
     let profile = current_profile();
     let pristine = ProfileMachine::from_source(profile, &plan.source, vec![])
         .expect("strict N15 source loader");
-    assert_eq!(pristine.memory_word(40), Ok(122));
-    assert_eq!(pristine.memory_word(54), Ok(108));
-    assert_eq!(pristine.memory_word(110), Ok(52));
+    assert_eq!(
+        [
+            pristine.memory_word(40),
+            pristine.memory_word(54),
+            pristine.memory_word(110)
+        ],
+        [Ok(122), Ok(108), Ok(52)],
+        "virgin operands must match the frozen physical route"
+    );
     let twice = scalar_crazy(scalar_crazy(121, 3), 4);
     let thrice = scalar_crazy(twice, scalar_crazy(57, 5));
     for fourth in (0..=255u32).chain(once(profile.eof_word())) {
@@ -778,15 +830,24 @@ fn all_fourth_input_classes_rewrite_only_the_finished_code_alias() {
             }),
             "fourth={fourth}"
         );
-        assert_eq!(vm.input_consumed(), input.len());
-        assert_eq!(vm.output(), &[
-            3,
-            u8::try_from(twice % 256).expect("low fold"),
-            5,
-            u8::try_from(thrice % 256).expect("low fold"),
-        ]);
-        assert_eq!(vm.memory_word(105), Ok(scalar_crazy(57, 5)));
-        assert_eq!(vm.memory_word(106), Ok(thrice));
+        assert_eq!(
+            (vm.input_consumed(), vm.output()),
+            (
+                input.len(),
+                &[
+                    3,
+                    u8::try_from(twice % 256).expect("low fold"),
+                    5,
+                    u8::try_from(thrice % 256).expect("low fold"),
+                ][..]
+            ),
+            "fourth={fourth}: all earlier I/O must remain unchanged"
+        );
+        assert_eq!(
+            [vm.memory_word(105), vm.memory_word(106)],
+            [Ok(scalar_crazy(57, 5)), Ok(thrice)],
+            "fourth={fourth}: earlier saved state must remain unchanged"
+        );
         assert_eq!(
             vm.memory_word(40),
             Ok(scalar_crazy(63, fourth)),
@@ -798,12 +859,9 @@ fn all_fourth_input_classes_rewrite_only_the_finished_code_alias() {
 #[test]
 #[expect(
     clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::integer_division_remainder_used,
-    reason = "encrypted-code data provenance and negative mutations"
+    reason = "encrypted-code data provenance"
 )]
 fn fourth_input_code_rewrite_follows_real_encrypted_operands() {
-    use malbolge::encrypt_profile_cell;
     let original = saved_fold_source();
     let protected = (0..111).chain([124, 127, 134]).collect::<Vec<_>>();
     let plan = plan_source_loaded_indirect_suffix(
@@ -829,54 +887,99 @@ fn fourth_input_code_rewrite_follows_real_encrypted_operands() {
             steps: 112,
         })
     );
-    assert_eq!(encrypt_profile_cell(122), Some(63));
-    assert_eq!(encrypt_profile_cell(108), Some(39));
+    check_fourth_input_encrypted_routes(&trace);
+    check_fourth_input_alias_write(&vm, &trace);
+    reject_fourth_input_alias_mutations(&plan);
+}
+
+#[expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "fixed reached code and encrypted operand trace positions"
+)]
+fn check_fourth_input_encrypted_routes(trace: &[ProfileStepTrace]) {
+    use malbolge::encrypt_profile_cell;
+    assert_eq!(
+        [encrypt_profile_cell(122), encrypt_profile_cell(108)],
+        [Some(63), Some(39)],
+        "the operands must be the normative encryption values"
+    );
     for (step, after) in [(40, 63), (54, 39)] {
+        let transition = &trace[usize::try_from(step).expect("step")];
         assert_eq!(
-            trace[usize::try_from(step).expect("step")]
-                .before
-                .registers
-                .code_pointer,
-            step
-        );
-        assert_eq!(
-            trace[usize::try_from(step).expect("step")]
-                .memory_delta
-                .encryption
-                .map(|write| write.after),
-            Some(after),
+            (
+                transition.before.registers.code_pointer,
+                transition.memory_delta.encryption.map(|write| write.after)
+            ),
+            (step, Some(after)),
+            "encryption of reached C{step}"
         );
     }
-    assert_eq!(trace[106].decoded, Some(b'/'));
-    assert_eq!(trace[106].input, Some(TraceInput::Byte(6)));
+    let input = &trace[106];
+    assert_eq!(
+        (input.decoded, input.input),
+        (Some(b'/'), Some(TraceInput::Byte(6))),
+        "real fourth input must supply the data rewrite"
+    );
     for (index, code, address, value, new_data_pointer) in
         [(107, 129, 110, 52, 53), (109, 131, 54, 39, 40)]
     {
-        assert_eq!(trace[index].before.registers.code_pointer, code);
-        assert_eq!(trace[index].decoded, Some(b'j'));
+        let transition = &trace[index];
         assert_eq!(
-            trace[index]
+            (
+                transition.before.registers.code_pointer,
+                transition.decoded,
+                transition
+                    .memory_reads
+                    .data
+                    .map(|read| (read.address, read.value)),
+                transition.after.registers.data_pointer
+            ),
+            (code, Some(b'j'), Some((address, value)), new_data_pointer),
+            "C{code} must follow the physically encrypted pointer"
+        );
+    }
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "fixed trace positions of physical fourth-input write"
+)]
+fn check_fourth_input_alias_write(
+    vm: &ProfileMachine,
+    trace: &[ProfileStepTrace],
+) {
+    assert_eq!(trace.len(), 112, "complete fourth-input trace");
+    let write = &trace[110];
+    assert_eq!(
+        (
+            write.decoded,
+            write
                 .memory_reads
                 .data
                 .map(|read| (read.address, read.value)),
-            Some((address, value))
-        );
-        assert_eq!(trace[index].after.registers.data_pointer, new_data_pointer);
-    }
-    assert_eq!(trace[110].decoded, Some(b'p'));
-    assert_eq!(
-        trace[110]
-            .memory_reads
-            .data
-            .map(|read| (read.address, read.value)),
-        Some((40, 63))
+            write.after.registers.accumulator
+        ),
+        (Some(b'p'), Some((40, 63)), scalar_crazy(63, 6)),
+        "the reached crazy operation must consume the encrypted source operand"
     );
-    assert_eq!(trace[110].after.registers.accumulator, scalar_crazy(63, 6));
-    assert_eq!(vm.memory_word(40), Ok(scalar_crazy(63, 6)));
-    assert_eq!(trace[111].decoded, Some(b'v'));
+    assert_eq!(
+        vm.memory_word(40),
+        Ok(scalar_crazy(63, 6)),
+        "physical alias store"
+    );
+    assert_eq!(trace[111].decoded, Some(b'v'), "physical halt");
     // The prior M106 fold is not extended to four words; this separate
     // source-code scratch write is intentionally not a C23 checksum.
-    assert_eq!(vm.memory_word(106), Ok(58));
+    assert_eq!(vm.memory_word(106), Ok(58), "prior fold must not change");
+}
+
+#[expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "frozen graphical source mutation sites"
+)]
+fn reject_fourth_input_alias_mutations(plan: &IndirectSourceSuffixPlan) {
     for altered_code in [128usize, 131, 132] {
         let mut changed = plan.source.clone();
         changed[altered_code] =
@@ -1208,6 +1311,15 @@ fn terminal_return_pointer_census_identifies_noncomputing_fourth_reads() {
         }
     }
     assert_eq!((admissible, fourth_read, halts), (8, 3, 6));
+    check_noncomputing_fourth_reads(&baseline);
+}
+
+#[expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "fixed return pointer and fourth-input trace positions"
+)]
+fn check_noncomputing_fourth_reads(baseline: &IndirectSourceSuffixPlan) {
     // These two source-valid indirect paths reach another real / and v,
     // but the fourth input is overwritten before any dependent output.
     for (word, steps, expected) in [
@@ -1242,11 +1354,22 @@ fn terminal_return_pointer_census_identifies_noncomputing_fourth_reads() {
                 .iter()
                 .filter(|step| step.input.is_some())
                 .collect::<Vec<_>>();
-            assert_eq!(reads.len(), 4);
-            assert_eq!(reads[3].before.registers.code_pointer, 126);
-            assert_eq!(vm.input_consumed(), input.len().min(4));
+            assert_eq!(reads.len(), 4, "operand={word}: four input attempts");
+            assert_eq!(
+                reads[3].before.registers.code_pointer, 126,
+                "operand={word}: real fourth read location"
+            );
+            assert_eq!(
+                vm.input_consumed(),
+                input.len().min(4),
+                "operand={word}: consumed bytes"
+            );
             assert_eq!(vm.output(), expected, "operand={word} stdin={input:?}");
-            assert_eq!(vm.memory_word(106), Ok(58));
+            assert_eq!(
+                vm.memory_word(106),
+                Ok(58),
+                "operand={word}: earlier fold invariant"
+            );
         }
     }
 }
@@ -1830,7 +1953,11 @@ fn fourth_cumulative_output_original() -> Vec<u8> {
             graphical(at, instruction).expect("graphical encoded instruction");
     }
     original[110] = 117;
-    assert_eq!(layout::admit_c23_probe_graphical_source(&original), Ok(()));
+    assert_eq!(
+        layout::admit_c23_probe_graphical_source(&original),
+        Ok(()),
+        "repaired fourth-fold source must load"
+    );
     original
 }
 
@@ -2413,12 +2540,33 @@ fn physical_indirect_suffix_proof_checks_terminal_indirect_return() {
     assert_eq!(proof.return_address(), Some(67));
     assert_eq!(proof.steps(), 123);
     assert_eq!(proof.trace().len(), proof.steps());
-    assert_eq!(proof.trace()[106].decoded, Some(b'i'));
-    assert_eq!(proof.trace()[107].before.registers.code_pointer, 67);
-    assert_eq!(proof.trace()[122].before.registers.code_pointer, 82);
-    assert_eq!(proof.trace()[122].decoded, Some(b'v'));
-    assert_eq!(proof.input_consumed(), 3);
-    assert_eq!(proof.output(), [3, 49, 5, 58]);
+    check_terminal_indirect_return_trace(&proof);
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "fixed physical return trace positions"
+)]
+fn check_terminal_indirect_return_trace(
+    proof: &IndirectSourceSuffixGuestProof,
+) {
+    let trace = proof.trace();
+    let final_step = &trace[122];
+    assert_eq!(
+        (
+            trace[106].decoded,
+            trace[107].before.registers.code_pointer,
+            final_step.before.registers.code_pointer,
+            final_step.decoded
+        ),
+        (Some(b'i'), 67, 82, Some(b'v')),
+        "return must enter the earlier encrypted control route and halt"
+    );
+    assert_eq!(
+        (proof.input_consumed(), proof.output()),
+        (3, &[3, 49, 5, 58][..]),
+        "return preserves the actual three-input physical I/O"
+    );
 }
 
 #[test]
@@ -2608,9 +2756,8 @@ fn source_written_indirect_branch_proves_guest_input_pointer_for_all_classes() {
     let source = layout::build_signed_eof_branch_source(profile)
         .expect("original 132-cell strict graphical signed-EOF branch");
     assert_eq!(source.len(), 132);
-    let verifier =
-        layout::SourceWrittenIndirectGuestVerifier::new(profile, &source)
-            .expect("one authenticated source and expanded N15 memory image");
+    let verifier = SourceWrittenIndirectGuestVerifier::new(profile, &source)
+        .expect("one authenticated source and expanded N15 memory image");
     assert_eq!(verifier.source(), source);
     let inputs = once(vec![])
         .chain((0..=255u8).map(|byte| vec![byte]))
@@ -2701,9 +2848,8 @@ fn source_written_indirect_branch_reports_actual_second_input_lineage() {
     let source =
         layout::build_second_input_eof_classified_first_echo_source(profile)
             .expect("source-loaded two-read EOF classifier");
-    let verifier =
-        layout::SourceWrittenIndirectGuestVerifier::new(profile, &source)
-            .expect("single pristine source-expanded image");
+    let verifier = SourceWrittenIndirectGuestVerifier::new(profile, &source)
+        .expect("single pristine source-expanded image");
     let cases = [
         vec![],
         vec![0],
@@ -2766,9 +2912,8 @@ fn source_written_indirect_branch_refuses_wrong_input_origin() {
     let source =
         layout::build_second_input_eof_classified_first_echo_source(profile)
             .expect("source-loaded two-read EOF classifier");
-    let verifier =
-        layout::SourceWrittenIndirectGuestVerifier::new(profile, &source)
-            .expect("one source image for positive and negative controls");
+    let verifier = SourceWrittenIndirectGuestVerifier::new(profile, &source)
+        .expect("one source image for positive and negative controls");
     assert_eq!(
         verifier.verify_from_input_site(
             &[0xa7, 0xff],
@@ -2906,9 +3051,8 @@ fn source_written_indirect_branch_refuses_unwritten_and_wrong_targets() {
         ),
         Err(Refusal::InvalidBound)
     );
-    let verifier =
-        layout::SourceWrittenIndirectGuestVerifier::new(profile, &source)
-            .expect("source validity checked once");
+    let verifier = SourceWrittenIndirectGuestVerifier::new(profile, &source)
+        .expect("source validity checked once");
     assert_eq!(
         verifier.verify(
             &vec![0; layout::MAX_INDIRECT_SUFFIX_PROOF_INPUT + 1],
@@ -2952,12 +3096,11 @@ fn source_written_indirect_branch_refuses_unwritten_and_wrong_targets() {
     reason = "real guest EOF controls and forged transition claims"
 )]
 fn source_written_indirect_branch_requires_exact_input_transition_origins() {
-    use layout::SourceWrittenIndirectGuestError as Refusal;
     let profile = current_profile();
     let first = layout::build_signed_eof_branch_source(profile)
         .expect("source-loaded first-read classifier");
     let first_verifier =
-        layout::SourceWrittenIndirectGuestVerifier::new(profile, &first)
+        SourceWrittenIndirectGuestVerifier::new(profile, &first)
             .expect("authenticated graphical source");
     for input in [&[][..], &[0][..], &[255, 0][..]] {
         let proof = first_verifier
@@ -2973,12 +3116,21 @@ fn source_written_indirect_branch_requires_exact_input_transition_origins() {
         assert_eq!(proof.pointer_input_steps(), &[53]);
         assert_eq!(proof.trace()[53].before.registers.code_pointer, 53);
     }
+}
 
+#[test]
+#[expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "second-read real guest EOF controls and forged transition claims"
+)]
+fn second_input_branch_requires_exact_input_transition_origins() {
+    let profile = current_profile();
     let second =
         layout::build_second_input_eof_classified_first_echo_source(profile)
             .expect("source-loaded two-read classifier");
     let second_verifier =
-        layout::SourceWrittenIndirectGuestVerifier::new(profile, &second)
+        SourceWrittenIndirectGuestVerifier::new(profile, &second)
             .expect("authenticated graphical source");
     for input in [&[][..], &[0][..], &[0, 255, 3][..]] {
         let proof = second_verifier
@@ -2994,6 +3146,13 @@ fn source_written_indirect_branch_requires_exact_input_transition_origins() {
         assert_eq!(proof.pointer_input_steps(), &[63]);
         assert_eq!(proof.trace()[63].before.registers.code_pointer, 63);
     }
+    reject_forged_input_transition_origins(&second_verifier);
+}
+
+fn reject_forged_input_transition_origins(
+    second_verifier: &SourceWrittenIndirectGuestVerifier,
+) {
+    use layout::SourceWrittenIndirectGuestError as Refusal;
     for origins in [
         &[(53, 53)][..],
         &[(63, 53)][..],
@@ -3010,6 +3169,7 @@ fn source_written_indirect_branch_requires_exact_input_transition_origins() {
                 180,
             ),
             Err(Refusal::MissingRequiredInputProvenance),
+            "wrong or incomplete origin set {origins:?}",
         );
     }
     for origins in [
@@ -3028,6 +3188,7 @@ fn source_written_indirect_branch_requires_exact_input_transition_origins() {
                 180,
             ),
             Err(Refusal::InvalidBound),
+            "invalid origin set {origins:?}",
         );
     }
 }

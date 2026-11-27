@@ -34,6 +34,9 @@ use layout::{
 };
 use malbolge::{current_profile, historical_profile, profile_crazy};
 
+const MODULUS: u32 = 14_348_907;
+const SECOND_OPERAND: u32 = 728;
+
 // Independent mathematical truth table, without invoking the VM helper.
 #[expect(
     clippy::arithmetic_side_effects,
@@ -178,57 +181,67 @@ fn changed_words_or_targets_are_rejected_before_layout() {
 
 // Independent digitwise recurrence for the 3^5 plane of graphical source
 // loader seeds. This is not a substituted VM trace or a guest layout.
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::integer_division_remainder_used,
-    reason = "small exhaustive arithmetic proof of the graphical seed plane"
-)]
+const fn independent_trit(data: u32, accumulator: u32) -> u32 {
+    match (data, accumulator) {
+        (0 | 1, 0) | (2, 2) => 1,
+        (1, 2) | (2, 0 | 1) => 2,
+        _ => 0,
+    }
+}
+
 #[test]
-fn a_complete_eof_discriminator_requires_guest_operand_synthesis() {
-    let trit = |data: u32, accumulator: u32| -> u32 {
-        match (data, accumulator) {
-            (0 | 1, 0) | (2, 2) => 1,
-            (1, 2) | (2, 0 | 1) => 2,
-            _ => 0,
-        }
-    };
+fn unmodified_loader_digits_cannot_collapse_two_successful_bytes() {
     // Both 0 and 243 are successful C23 getchar bytes. At exactly trit 5
     // they are 0 and 1; at every other trit they are identical. A two-p
     // cascade without operand trit 2 in this plane cannot collapse them.
     for first in 0..=1 {
         for second in 0..=1 {
             assert_ne!(
-                trit(second, trit(first, 0)),
-                trit(second, trit(first, 1)),
+                independent_trit(second, independent_trit(first, 0)),
+                independent_trit(second, independent_trit(first, 1)),
                 "unmodified loader digits cannot collapse bytes 0 and 243"
             );
         }
     }
+}
+
+#[test]
+fn graphical_loader_recurrence_cannot_create_the_fifth_two_trit() {
     // Source cells are graphical ASCII. All 94^2 initial seed pairs have
     // fifth trit zero; the independent recurrence keeps that trit 0 or 1.
     // This checked finite prefix illustrates the inductive closure
     // (0,0)->(0,1)->(1,0)->(0,1)... for arbitrarily long expansion.
     for left in 33u32..=126 {
         for right in 33u32..=126 {
-            assert_eq!((left / 243) % 3, 0);
-            assert_eq!((right / 243) % 3, 0);
-            let (mut a, mut b) = ((left / 243) % 3, (right / 243) % 3);
-            for _ in 0..32 {
-                let next = trit(a, b);
+            let mut older = left.div_euclid(243).rem_euclid(3);
+            let mut newer = right.div_euclid(243).rem_euclid(3);
+            assert_eq!((older, newer), (0, 0), "graphical source trit");
+            for _ in 0..32usize {
+                let next = independent_trit(older, newer);
                 assert_ne!(next, 2, "loader cannot create trit 2 from 0/1");
-                (a, b) = (b, next);
+                (older, newer) = (newer, next);
             }
         }
     }
+}
+
+#[test]
+fn a_complete_eof_discriminator_requires_guest_operand_synthesis()
+-> Result<(), String> {
     let profile = current_profile();
     let plan = admit_c23_eof_control_word_plan(
         profile,
         CURRENT_C23_EOF_CONTROL_WORDS,
         CURRENT_C23_EOF_TARGET_WORDS,
     )
-    .expect("existing exhaustive EOF discriminator");
-    assert!(plan.mandatory_runtime_operand_writes().iter().any(|v| *v));
-    assert_eq!(plan.mandatory_runtime_operand_writes(), [true, true]);
+    .map_err(|error| {
+        format!("existing exhaustive EOF discriminator: {error:?}")
+    })?;
+    if plan.mandatory_runtime_operand_writes() != [true, true] {
+        return Err(
+            "existing discriminator must synthesize both operands".to_owned()
+        );
+    }
     // An independently chosen lower-magnitude first operand also proves
     // the same 257-case targets, but cannot bypass operand synthesis.
     let alternative = admit_c23_eof_control_word_plan(
@@ -236,56 +249,69 @@ fn a_complete_eof_discriminator_requires_guest_operand_synthesis() {
         [7_174_817, 486],
         CURRENT_C23_EOF_TARGET_WORDS,
     )
-    .expect("alternative two-p discriminator");
-    assert_eq!(alternative.mandatory_runtime_operand_writes(), [true, true]);
+    .map_err(|error| format!("alternative two-p discriminator: {error:?}"))?;
+    if alternative.mandatory_runtime_operand_writes() != [true, true] {
+        return Err("alternative discriminator must synthesize both operands"
+            .to_owned());
+    }
+    Ok(())
+}
+
+fn two_count(mut word: u32) -> u32 {
+    let mut count = 0u32;
+    for _ in 0..15usize {
+        count = count.saturating_add(u32::from(word.rem_euclid(3) == 2));
+        word = word.div_euclid(3);
+    }
+    count
+}
+
+const fn independent_rotate(word: u32) -> u32 {
+    word.div_euclid(3).saturating_add(
+        word.rem_euclid(3).saturating_mul(MODULUS.div_euclid(3)),
+    )
+}
+
+fn check_rotation_orbit(word: u32) {
+    let count = two_count(word);
+    assert!(count <= 4, "loader word {word} exceeds four two-trits");
+    let mut rotated = word;
+    for _ in 0..15usize {
+        assert_eq!(two_count(rotated), count, "rotation preserves two-trits");
+        assert_ne!(
+            rotated, SECOND_OPERAND,
+            "rotation unexpectedly reaches 728"
+        );
+        rotated = independent_rotate(rotated);
+    }
+    assert_eq!(rotated, word, "full N15 rotation cycle");
+}
+
+fn check_high_trits(word: u32) {
+    let mut high = word.div_euclid(81);
+    for _ in 4..15usize {
+        assert_ne!(high.rem_euclid(3), 2, "loader creates a high two-trit");
+        high = high.div_euclid(3);
+    }
 }
 
 // Strengthens the one-write candidate's lower bound: the required 728
 // contains six 2-trits. Every graphical source word has at most four, and
 // the loader cannot create another in any place >= 3^4. Rotation permutes
 // trits without changing that population, even after repeated rotations.
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::integer_division_remainder_used,
-    reason = "independent fixed-width base-three digit and recurrence oracle"
-)]
 #[test]
 fn rotations_of_virgin_loader_words_cannot_supply_728() {
-    const SECOND_OPERAND: u32 = 728;
-    const MODULUS: u32 = 14_348_907;
-    let two_count = |mut word: u32| {
-        let mut count = 0;
-        for _ in 0..15 {
-            count += u32::from(word % 3 == 2);
-            word /= 3;
-        }
-        count
-    };
-    let rotate = |word: u32| word / 3 + (word % 3) * (MODULUS / 3);
-    assert_eq!(two_count(SECOND_OPERAND), 6);
+    assert_eq!(two_count(SECOND_OPERAND), 6, "six two-trits in 728");
     for left in 33..=126u32 {
         for right in 33..=126u32 {
             let (mut older, mut newer) = (left, right);
             // All loader addresses begin with these two graphical source
             // cells. For each trit >= 4, their 0/1-only state is inductive:
             // independent_crazy(0/1, 0/1) is again 0/1.
-            for _ in 0..8 {
-                assert!(two_count(older) <= 4);
-                let mut rotated = older;
-                for _ in 0..15 {
-                    assert_eq!(two_count(rotated), two_count(older));
-                    assert_ne!(rotated, SECOND_OPERAND);
-                    rotated = rotate(rotated);
-                }
-                assert_eq!(rotated, older);
+            for _ in 0..8usize {
+                check_rotation_orbit(older);
                 let next = independent_crazy(older, newer);
-                // In addition to the finite phases, this is a complete
-                // recurrence invariant: no 2 trit at positions 4..14.
-                let mut high = next / 81;
-                for _ in 4..15 {
-                    assert_ne!(high % 3, 2);
-                    high /= 3;
-                }
+                check_high_trits(next);
                 (older, newer) = (newer, next);
             }
         }
@@ -297,19 +323,17 @@ fn rotations_of_virgin_loader_words_cannot_supply_728() {
 // cannot place *both* continuations in a short graphical source: at trit 14,
 // its accumulator inputs are 1 and 0, and no crazy data digit maps both to
 // zero. This is a necessary extra-control-synthesis lower bound, not a guest.
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::integer_division_remainder_used,
-    reason = "independent N15 top-trit proof and scalar spot checks"
-)]
 #[test]
 fn one_more_crazy_cannot_turn_physical_eof_outputs_into_near_jumps() {
     const TRIT_14: u32 = 4_782_969;
     const SUCCESS: u32 = 7_174_223;
     const EOF: u32 = 377;
-    assert_eq!((SUCCESS / TRIT_14, EOF / TRIT_14), (1, 0));
-    for trit in 0..3_u32 {
-        let candidate = trit * TRIT_14;
+    assert_eq!(
+        (SUCCESS.div_euclid(TRIT_14), EOF.div_euclid(TRIT_14)),
+        (1, 0)
+    );
+    for trit in 0..3u32 {
+        let candidate = trit.saturating_mul(TRIT_14);
         let success = independent_crazy(candidate, SUCCESS);
         let eof = independent_crazy(candidate, EOF);
         assert!(
@@ -331,16 +355,10 @@ fn one_more_crazy_cannot_turn_physical_eof_outputs_into_near_jumps() {
 // required first EOF operand 7,174,332. None of these operations have been
 // scheduled together with the real 728-producing guest: no branch is proved.
 #[test]
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::integer_division_remainder_used,
-    reason = "independent fixed-width loader and rotation arithmetic"
-)]
 fn physical_728_seed_also_has_an_algebraic_first_operand_path() {
-    const MODULUS: u32 = 14_348_907;
-    let mut first = 7_174_493_u32;
-    for _ in 0..14 {
-        first = first / 3 + (first % 3) * (MODULUS / 3);
+    let mut first = 7_174_493u32;
+    for _ in 0..14usize {
+        first = independent_rotate(first);
     }
     assert_eq!(first, 7_174_573);
     let intermediate = independent_crazy(7_174_493, first);

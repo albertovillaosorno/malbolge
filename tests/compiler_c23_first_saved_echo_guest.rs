@@ -46,7 +46,7 @@ fn scalar_crazy(mut data: u32, mut accumulator: u32) -> u32 {
     const TABLE: [[u32; 3]; 3] = [[1, 0, 0], [1, 0, 2], [2, 2, 1]];
     let mut word = 0;
     let mut place = 1;
-    for _ in 0..15 {
+    for _ in 0..15u32 {
         word += TABLE[(data % 3) as usize][(accumulator % 3) as usize] * place;
         data /= 3;
         accumulator /= 3;
@@ -70,7 +70,6 @@ fn opcode(position: u32, decoded: u8) -> u8 {
 
 #[test]
 #[expect(
-    clippy::as_conversions,
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::too_many_lines,
@@ -92,17 +91,27 @@ fn first_saved_input_reaches_second_fold_and_guest_output() {
     assert_eq!(source.get(89..), Some(b"Iy".as_slice()));
     layout::admit_c23_probe_graphical_source(&source)
         .expect("every graphical source cell must be source-loadable");
-    for (code, decoded) in
-        [(37, b'/'), (43, b'p'), (49, b'p'), (50, b'<'), (51, b'v')]
-    {
+    for (code, decoded) in [
+        (37u32, b'/'),
+        (43, b'p'),
+        (49, b'p'),
+        (50, b'<'),
+        (51, b'v'),
+    ] {
         assert_eq!(
-            decode_profile_instruction(u32::from(source[code]), code as u32),
+            decode_profile_instruction(
+                u32::from(
+                    source[usize::try_from(code).expect("code fits index")]
+                ),
+                code,
+            ),
             Some(decoded),
         );
     }
-    for code in 44..49 {
+    let continuation = source.get(44..49).expect("five continuation cells");
+    for (code, byte) in (44..49u32).zip(continuation.iter().copied()) {
         assert_eq!(
-            decode_profile_instruction(u32::from(source[code]), code as u32),
+            decode_profile_instruction(u32::from(byte), code),
             Some(b'o')
         );
     }
@@ -165,7 +174,7 @@ fn first_saved_input_reaches_second_fold_and_guest_output() {
         assert_eq!(vm.input_consumed(), usize::from(!input.is_empty()));
         let raw = input
             .first()
-            .map_or(profile.eof_word(), |byte| u32::from(*byte));
+            .map_or_else(|| profile.eof_word(), |byte| u32::from(*byte));
         let saved = scalar_crazy(121, raw);
         let restored = scalar_crazy(121, saved);
         assert_eq!(
@@ -192,9 +201,9 @@ fn first_saved_input_reaches_second_fold_and_guest_output() {
             Some((126, 121, saved))
         );
         assert_eq!(vm.memory_word(126), Ok(saved));
-        for position in 44..=48 {
-            assert_eq!(trace[position].decoded, Some(b'o'));
-            assert_eq!(trace[position].memory_delta.data, None);
+        for step in trace.get(44..=48).expect("five continuation visits") {
+            assert_eq!(step.decoded, Some(b'o'));
+            assert_eq!(step.memory_delta.data, None);
         }
         assert_eq!(trace[49].decoded, Some(b'p'));
         assert_eq!(
@@ -214,8 +223,9 @@ fn first_saved_input_reaches_second_fold_and_guest_output() {
         );
         assert_eq!(vm.memory_word(132), Ok(restored));
         assert_eq!(trace[50].decoded, Some(b'<'));
-        assert_eq!(trace[50].output, Some((restored % 256) as u8));
-        assert_eq!(vm.output(), [(restored % 256) as u8]);
+        let expected = u8::try_from(restored % 256).expect("byte remainder");
+        assert_eq!(trace[50].output, Some(expected));
+        assert_eq!(vm.output(), [expected]);
         assert_eq!(trace[51].decoded, Some(b'v'));
         assert_eq!(trace[51].memory_delta.encryption, None);
     }
@@ -224,7 +234,8 @@ fn first_saved_input_reaches_second_fold_and_guest_output() {
     // to no-op leaves a source-loadable guest but changes its byte result.
     for missing_code in [43u32, 49] {
         let mut mutated = source.clone();
-        mutated[missing_code as usize] = opcode(missing_code, b'o');
+        let index = usize::try_from(missing_code).expect("code fits index");
+        mutated[index] = opcode(missing_code, b'o');
         let mut vm = ProfileMachine::from_source(profile, &mutated, vec![255])
             .expect("mutated graphical source still passes load admission");
         assert_eq!(
@@ -258,7 +269,6 @@ fn first_saved_input_reaches_second_fold_and_guest_output() {
 // the M132=121 loader operand in the physical guest above.
 #[test]
 #[expect(
-    clippy::arithmetic_side_effects,
     clippy::integer_division_remainder_used,
     reason = "finite exact N15 ternary seed census"
 )]

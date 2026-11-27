@@ -29,14 +29,26 @@
 pub mod layout;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Debug;
 
 use malbolge::{
-    ProfileMachine, RunOutcome, Termination, current_profile,
-    decode_profile_instruction, historical_profile,
+    ProfileMachine, ProfileRegisters, ProfileStepTrace, RunOutcome,
+    Termination, TraceInput, current_profile, decode_profile_instruction,
+    historical_profile,
 };
 
 const MODULUS: u32 = 14_348_907;
 const PREFIX_BOUND: usize = 94;
+
+type LiteralSources = BTreeMap<u32, Vec<u8>>;
+
+#[derive(Clone, Copy)]
+struct AdjacentWritePlan {
+    data_base: u32,
+    operations: [u8; 2],
+    seeds: [u32; 2],
+    targets: [u32; 2],
+}
 
 #[expect(
     clippy::arithmetic_side_effects,
@@ -81,21 +93,43 @@ fn encoded(position: usize, opcode: u8) -> Result<u8, String> {
 
 // Independently derive expanded words without asking production layout for
 // loader memory. The recurrence after two source-tail words has period six.
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    clippy::integer_division_remainder_used,
-    reason = "finite six-phase independent source-tail memory oracle"
-)]
-fn original_seed_pair(source: &[u8], data_base: usize) -> [u32; 2] {
-    let mut older = u32::from(source[source.len() - 2]);
-    let mut newer = u32::from(source[source.len() - 1]);
-    for _ in 0..=(data_base - source.len()) % 6 {
+fn original_seed_pair(
+    source: &[u8],
+    data_base: usize,
+) -> Result<[u32; 2], String> {
+    let [.., older_seed, newer_seed] = source else {
+        return Err("missing two graphical loader seeds".to_owned());
+    };
+    let offset = data_base
+        .checked_sub(source.len())
+        .ok_or("data base overlaps graphical source")?;
+    let (mut older, mut newer) =
+        (u32::from(*older_seed), u32::from(*newer_seed));
+    for _ in 0..=offset.rem_euclid(6) {
         let next = scalar_crazy(older, newer);
         older = newer;
         newer = next;
     }
-    [newer, scalar_crazy(older, newer)]
+    Ok([newer, scalar_crazy(older, newer)])
+}
+
+#[test]
+fn loader_seed_oracle_rejects_missing_and_overlapping_source_tails()
+-> Result<(), String> {
+    check_equal(&original_seed_pair(b"", 0).is_err(), &true, "empty source")?;
+    check_equal(&original_seed_pair(b"a", 1).is_err(), &true, "one seed")?;
+    check_equal(
+        &original_seed_pair(b"ab", 1).is_err(),
+        &true,
+        "overlapping data",
+    )?;
+    let first = scalar_crazy(u32::from(b'a'), u32::from(b'b'));
+    let expected = [first, scalar_crazy(u32::from(b'b'), first)];
+    check_equal(
+        &original_seed_pair(b"ab", 2)?,
+        &expected,
+        "first expanded pair",
+    )
 }
 
 fn graphical_tail(last: u8, position: usize) -> bool {
@@ -148,7 +182,7 @@ fn source_loaded_c32_emitter_matches_all_bounded_loader_candidates()
             }
             allowed_suffixes += 1;
             source.push(last);
-            let seeds = original_seed_pair(&source, data_base);
+            let seeds = original_seed_pair(&source, data_base)?;
             let target = seeds.map(scalar_rotate);
             let value = u64::from(target[0])
                 + u64::from(target[1]) * u64::from(MODULUS);
@@ -208,7 +242,7 @@ fn real_vm_stores_selected_c32_constants_after_variable_noop_prefixes()
         let seeded = original_seed_pair(
             &source,
             usize::try_from(data_base).map_err(|error| error.to_string())?,
-        );
+        )?;
         let targets = seeded.map(scalar_rotate);
         let plan = layout::plan_c32_literal_rotate_writes(profile, bits)
             .map_err(|error| format!("{error:?}"))?;
@@ -356,7 +390,7 @@ fn mixed_source_loaded_c32_emitter_matches_independent_four_template_oracle()
                     continue;
                 }
                 source.push(tail);
-                let seeds = original_seed_pair(&source, data_base);
+                let seeds = original_seed_pair(&source, data_base)?;
                 let low = if operations[0] == b'*' {
                     scalar_rotate(seeds[0])
                 } else {
@@ -426,7 +460,7 @@ fn vm_stores_three_mixed_c32_literals() -> Result<(), String> {
         let seeds = original_seed_pair(
             &source,
             usize::try_from(data_base).map_err(|error| error.to_string())?,
-        );
+        )?;
         let low = if operations[0] == b'*' {
             scalar_rotate(seeds[0])
         } else {
@@ -474,30 +508,107 @@ fn vm_stores_three_mixed_c32_literals() -> Result<(), String> {
     Ok(())
 }
 
+fn check_equal<L, R>(
+    actual: &L,
+    expected: &R,
+    context: &str,
+) -> Result<(), String>
+where
+    L: Debug + PartialEq<R> + ?Sized,
+    R: Debug + ?Sized,
+{
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!("{context}: expected {expected:?}, got {actual:?}"))
+    }
+}
+
+fn input_data_base(source: &[u8], jump_index: usize) -> Result<u32, String> {
+    source
+        .get(jump_index)
+        .map(|&byte| u32::from(byte).saturating_add(1))
+        .ok_or_else(|| format!("missing relocation at C{jump_index}"))
+}
+
+fn verify_adjacent_writes(
+    vm: &ProfileMachine,
+    steps: [&ProfileStepTrace; 2],
+    plan: AdjacentWritePlan,
+) -> Result<(), String> {
+    let AdjacentWritePlan {
+        data_base,
+        operations,
+        seeds,
+        targets,
+    } = plan;
+    let addresses = [
+        data_base,
+        data_base
+            .checked_add(1)
+            .ok_or("adjacent address overflow")?,
+    ];
+    for ((((step, address), seed), target), opcode) in steps
+        .into_iter()
+        .zip(addresses)
+        .zip(seeds)
+        .zip(targets)
+        .zip(operations)
+    {
+        check_equal(&step.decoded, &Some(opcode), "executed write opcode")?;
+        check_equal(
+            &step.before.registers.data_pointer,
+            &address,
+            "write data pointer",
+        )?;
+        check_equal(
+            &step
+                .memory_reads
+                .data
+                .map(|read| (read.address, read.value)),
+            &Some((address, seed)),
+            "authentic loader operand read",
+        )?;
+        check_equal(
+            &step.after.registers.accumulator,
+            &target,
+            "write accumulator",
+        )?;
+        check_equal(&vm.memory_word(address), &Ok(target), "final data word")?;
+        check_equal(
+            &step.memory_delta.encryption.is_some(),
+            &true,
+            "write instruction self-encryption",
+        )?;
+    }
+    Ok(())
+}
+
 // A real `/` makes A unknown, so only a first `*` may erase it before
 // source-loaded adjacent C32 writes. This oracle is independent of the
 // production graphical encoder, recurrence and ternary arithmetic.
 #[expect(
-    clippy::indexing_slicing,
-    clippy::panic_in_result_fn,
-    clippy::cognitive_complexity,
     clippy::excessive_nesting,
     reason = "bounded independent N15 decoder/loader/trit oracle"
 )]
-fn input_then_c32_oracle() -> Result<BTreeMap<u32, Vec<u8>>, String> {
+fn input_then_c32_oracle() -> Result<LiteralSources, String> {
     let profile = current_profile();
-    let mut expected = BTreeMap::<u32, Vec<u8>>::new();
+    let mut expected = LiteralSources::new();
     let mut per_template = Vec::new();
-    for operations in [b"**", b"*p"] {
+    for [first, second] in [*b"**", *b"*p"] {
         let mut distinct = BTreeSet::new();
         for noops in 0..PREFIX_BOUND {
             let mut source = (0..noops)
                 .map(|position| encoded(position, b'o'))
                 .collect::<Result<Vec<_>, _>>()?;
-            for opcode in [b'/', b'j', operations[0], operations[1], b'v'] {
+            for opcode in [b'/', b'j', first, second, b'v'] {
                 source.push(encoded(source.len(), opcode)?);
             }
-            let data_base = usize::from(source[noops + 1]) + 1;
+            let data_base = usize::try_from(input_data_base(
+                &source,
+                noops.saturating_add(1),
+            )?)
+            .map_err(|error| error.to_string())?;
             if data_base <= source.len()
                 || data_base.saturating_add(1)
                     >= usize::try_from(profile.memory_words())
@@ -510,15 +621,19 @@ fn input_then_c32_oracle() -> Result<BTreeMap<u32, Vec<u8>>, String> {
                     continue;
                 }
                 source.push(tail);
-                let seeds = original_seed_pair(&source, data_base);
-                let low = scalar_rotate(seeds[0]);
-                let high = if operations[1] == b'*' {
-                    scalar_rotate(seeds[1])
+                let [low_seed, high_seed] =
+                    original_seed_pair(&source, data_base)?;
+                let low = scalar_rotate(low_seed);
+                let high = if second == b'*' {
+                    scalar_rotate(high_seed)
                 } else {
-                    scalar_crazy(seeds[1], low)
+                    scalar_crazy(high_seed, low)
                 };
-                let combined =
-                    u64::from(low) + u64::from(high) * u64::from(MODULUS);
+                // The two bounded N15 words fit exactly in this u64 sum.
+                let combined = u64::from(high)
+                    .checked_mul(u64::from(MODULUS))
+                    .and_then(|upper| upper.checked_add(u64::from(low)))
+                    .ok_or("independent C32 combination overflow")?;
                 if let Ok(bits) = u32::try_from(combined) {
                     _ = distinct.insert(bits);
                     _ = expected.entry(bits).or_insert_with(|| source.clone());
@@ -528,33 +643,111 @@ fn input_then_c32_oracle() -> Result<BTreeMap<u32, Vec<u8>>, String> {
         }
         per_template.push(distinct.len());
     }
-    assert_eq!(per_template, [163, 297]);
-    assert_eq!(expected.len(), 409);
+    check_equal(&per_template, &[163, 297], "input-template census")?;
+    check_equal(&expected.len(), &409, "distinct live-input literals")?;
     for unsupported in [0, 255, u32::MAX] {
-        assert!(!expected.contains_key(&unsupported));
+        check_equal(
+            &expected.contains_key(&unsupported),
+            &false,
+            "unsupported live-input literal",
+        )?;
     }
     Ok(expected)
 }
 
-#[expect(
-    clippy::indexing_slicing,
-    clippy::panic_in_result_fn,
-    clippy::cognitive_complexity,
-    reason = "physical VM input, code and adjacent data write effects"
-)]
+fn verify_input_trace(
+    vm: &mut ProfileMachine,
+    noops: usize,
+    input: &[u8],
+    plan: AdjacentWritePlan,
+) -> Result<(), String> {
+    let steps = noops.checked_add(5).ok_or("trace budget overflow")?;
+    let mut trace = Vec::new();
+    let outcome = vm
+        .run_traced(steps, &mut |step| trace.push(*step))
+        .map_err(|error| error.to_string())?;
+    check_equal(
+        &outcome,
+        &RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps,
+        },
+        "live-input termination",
+    )?;
+    for step in trace.iter().take(noops) {
+        check_equal(&step.decoded, &Some(b'o'), "prefix no-op")?;
+        check_equal(
+            &step.memory_delta.encryption.is_some(),
+            &true,
+            "prefix self-encryption",
+        )?;
+    }
+    let [read, jump, low, high, halt] =
+        trace.get(noops..).ok_or("missing trace suffix")?
+    else {
+        return Err("wrong live-input trace suffix length".to_owned());
+    };
+    check_equal(&read.decoded, &Some(b'/'), "live input opcode")?;
+    check_equal(
+        &read.input,
+        &Some(
+            input
+                .first()
+                .copied()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+        ),
+        "live input event",
+    )?;
+    check_equal(
+        &read.after.registers.accumulator,
+        &input
+            .first()
+            .copied()
+            .map_or_else(|| current_profile().eof_word(), u32::from),
+        "raw live input word",
+    )?;
+    check_equal(&jump.decoded, &Some(b'j'), "live relocation")?;
+    check_equal(
+        &jump.after.registers.data_pointer,
+        &plan.data_base,
+        "relocated data base",
+    )?;
+    verify_adjacent_writes(vm, [low, high], plan)?;
+    check_equal(&halt.decoded, &Some(b'v'), "halt opcode")?;
+    check_equal(
+        &vm.input_consumed(),
+        &usize::from(!input.is_empty()),
+        "input consumption",
+    )?;
+    check_equal(vm.output(), &[], "no output")
+}
+
 fn verify_live_input_c32_source(
     bits: u32,
     source: &[u8],
 ) -> Result<(), String> {
     let profile = current_profile();
-    let noops = source.len() - 6;
-    let data_base = u32::from(source[noops + 1]) + 1;
+    let noops = source.len().checked_sub(6).ok_or("short input source")?;
+    let data_base = input_data_base(source, noops.saturating_add(1))?;
     let seeds = original_seed_pair(
         source,
         usize::try_from(data_base).map_err(|error| error.to_string())?,
-    );
-    let target =
-        layout::typed_cfg_adapter::state_storage::encode_i32_cells(bits);
+    )?;
+    let second_position = noops.saturating_add(3);
+    let second = decode_profile_instruction(
+        u32::from(*source.get(second_position).ok_or("missing second write")?),
+        u32::try_from(second_position).map_err(|error| error.to_string())?,
+    )
+    .filter(|opcode| b"*p".contains(opcode))
+    .ok_or("unsupported second write")?;
+    let plan = AdjacentWritePlan {
+        data_base,
+        operations: [b'*', second],
+        seeds,
+        targets: layout::typed_cfg_adapter::state_storage::encode_i32_cells(
+            bits,
+        ),
+    };
     // Load authentic graphical memory once; each case receives its own
     // independent validated copy rather than retaining guest mutations.
     let prepared = ProfileMachine::from_source(profile, source, vec![])
@@ -564,46 +757,10 @@ fn verify_live_input_c32_source(
             profile,
             prepared.memory().to_vec(),
             input.clone(),
-            malbolge::ProfileRegisters::default(),
+            ProfileRegisters::default(),
         )
         .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
-        let outcome = vm
-            .run_traced(noops + 5, &mut |step| trace.push(*step))
-            .map_err(|error| error.to_string())?;
-        assert_eq!(outcome, RunOutcome::Terminated {
-            reason: Termination::HaltInstruction,
-            steps: noops + 5,
-        });
-        assert_eq!(trace[noops].decoded, Some(b'/'));
-        assert_eq!(
-            trace[noops].input,
-            Some(
-                input
-                    .first()
-                    .map_or(malbolge::TraceInput::EndOfInput, |&byte| {
-                        malbolge::TraceInput::Byte(byte)
-                    })
-            )
-        );
-        assert_eq!(trace[noops + 1].decoded, Some(b'j'));
-        assert_eq!(trace[noops + 1].after.registers.data_pointer, data_base);
-        for index in 0..2 {
-            let step = &trace[noops + 2 + index];
-            let address = data_base
-                + u32::try_from(index).map_err(|error| error.to_string())?;
-            assert_eq!(step.before.registers.data_pointer, address);
-            assert_eq!(
-                step.memory_reads.data.map(|read| read.value),
-                Some(seeds[index])
-            );
-            assert_eq!(step.after.registers.accumulator, target[index]);
-            assert_eq!(vm.memory_word(address), Ok(target[index]));
-            assert!(step.memory_delta.encryption.is_some());
-        }
-        assert_eq!(trace[noops + 4].decoded, Some(b'v'));
-        assert_eq!(vm.input_consumed(), usize::from(!input.is_empty()));
-        assert_eq!(vm.output(), &[]);
+        verify_input_trace(&mut vm, noops, &input, plan)?;
     }
     Ok(())
 }
@@ -643,12 +800,6 @@ fn source_loaded_c32_writes_after_real_input_match_bounded_oracle()
     Ok(())
 }
 
-#[expect(
-    clippy::indexing_slicing,
-    clippy::panic_in_result_fn,
-    clippy::cognitive_complexity,
-    reason = "independent scalar result and every reached N15 guest effect"
-)]
 fn verify_raw_first_write(
     source: &[u8],
     loaded: &ProfileMachine,
@@ -656,59 +807,35 @@ fn verify_raw_first_write(
     input: &[u8],
 ) -> Result<u32, String> {
     let profile = current_profile();
-    let data_base = u32::from(source[1]) + 1;
+    let data_base = input_data_base(source, 1)?;
     let seeds = original_seed_pair(
         source,
         usize::try_from(data_base).map_err(|error| error.to_string())?,
-    );
+    )?;
     let raw = input
         .first()
         .map_or_else(|| profile.eof_word(), |&byte| u32::from(byte));
+    let [low_seed, high_seed] = seeds;
     let expected_low = if first == b'p' {
-        scalar_crazy(seeds[0], raw)
+        scalar_crazy(low_seed, raw)
     } else {
-        scalar_rotate(seeds[0])
+        scalar_rotate(low_seed)
     };
-    let expected_high = scalar_crazy(seeds[1], expected_low);
+    let expected_high = scalar_crazy(high_seed, expected_low);
     let mut vm = ProfileMachine::from_state(
         profile,
         loaded.memory().to_vec(),
         input.to_vec(),
-        malbolge::ProfileRegisters::default(),
+        ProfileRegisters::default(),
     )
     .map_err(|error| error.to_string())?;
-    let mut trace = Vec::new();
-    let outcome = vm
-        .run_traced(5, &mut |step| trace.push(*step))
-        .map_err(|error| error.to_string())?;
-    assert_eq!(outcome, RunOutcome::Terminated {
-        reason: Termination::HaltInstruction,
-        steps: 5,
-    });
-    assert_eq!(trace[0].decoded, Some(b'/'));
-    assert_eq!(trace[0].after.registers.accumulator, raw);
-    assert_eq!(trace[1].decoded, Some(b'j'));
-    assert_eq!(trace[1].after.registers.data_pointer, data_base);
-    for (index, (&opcode, &word)) in [first, b'p']
-        .iter()
-        .zip([expected_low, expected_high].iter())
-        .enumerate()
-    {
-        let step = &trace[2 + index];
-        let address = data_base
-            + u32::try_from(index).map_err(|error| error.to_string())?;
-        assert_eq!(step.decoded, Some(opcode));
-        assert_eq!(step.before.registers.data_pointer, address);
-        assert_eq!(
-            step.memory_reads.data.map(|read| read.value),
-            Some(seeds[index])
-        );
-        assert_eq!(step.after.registers.accumulator, word);
-        assert_eq!(vm.memory_word(address), Ok(word));
-        assert!(step.memory_delta.encryption.is_some());
-    }
-    assert_eq!(trace[4].decoded, Some(b'v'));
-    assert_eq!(vm.output(), &[]);
+    let plan = AdjacentWritePlan {
+        data_base,
+        operations: [first, b'p'],
+        seeds,
+        targets: [expected_low, expected_high],
+    };
+    verify_input_trace(&mut vm, 0, input, plan)?;
     Ok(expected_low)
 }
 
@@ -719,7 +846,6 @@ fn verify_raw_first_write(
 #[expect(
     clippy::indexing_slicing,
     clippy::panic_in_result_fn,
-    clippy::arithmetic_side_effects,
     clippy::integer_division_remainder_used,
     reason = "two physical input cases and independent one-trit obstruction"
 )]
@@ -732,7 +858,7 @@ fn raw_input_first_c32_word_needs_nonlocal_trit_routing() -> Result<(), String>
         layout::typed_cfg_adapter::state_storage::encode_i32_cells(u32::MAX);
     assert_eq!(c32_byte, [2, 0]);
     assert_eq!(c32_eof, [4_644_102, 299]);
-    assert_eq!(2 % 3, profile.eof_word() % 3);
+    assert_eq!(2, profile.eof_word() % 3);
     assert_ne!(c32_byte[0] % 3, c32_eof[0] % 3);
 
     // Both zero-prefix sources physically reach `/; j; first; p; v`.

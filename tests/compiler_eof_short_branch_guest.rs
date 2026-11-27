@@ -29,12 +29,34 @@
 #[path = "../src/compiler/malbolge-layout/composition/lib.rs"]
 pub mod layout;
 
+use std::fmt::{Arguments, Debug};
 use std::iter::once;
+use std::str::from_utf8;
 
+use layout::typed_cfg_adapter::state_relocation::GuestPlacedOperand;
 use malbolge::{
-    ProfileMachine, ProfileRegisters, RunOutcome, Termination, TraceInput,
-    current_profile, decode_profile_instruction,
+    ProfileMachine, ProfileRegisters, ProfileStepTrace, RunOutcome,
+    Termination, TraceInput, current_profile, decode_profile_instruction,
 };
+
+macro_rules! check_eq {
+    ($actual:expr, $expected:expr $(,)?) => {
+        check_equal(
+            &$actual,
+            &$expected,
+            format_args!("{}", stringify!($actual)),
+        )?
+    };
+    ($actual:expr, $expected:expr, $($context:tt)+) => {
+        check_equal(&$actual, &$expected, format_args!($($context)+))?
+    };
+}
+
+macro_rules! check {
+    ($condition:expr $(,)?) => {
+        check_eq!($condition, true)
+    };
+}
 
 const LENGTH: usize = 132;
 const FIRST_OPERAND: u32 = 7_174_341;
@@ -49,29 +71,31 @@ const EOF_CONTROL: u32 = 368;
 const CHECKSUM_FRAME_START: u32 = 153;
 const CHECKSUM_FRAME_END: u32 = 196;
 
+type HaltedReplay = (ProfileMachine, Vec<ProfileStepTrace>);
+
 // A physical EOF arm is forward-only, while every byte arm revisits code.
 // Batch admission must verify both complete paths for the SAME source, rather
 // than silently applying the revisiting-only restriction to the EOF case.
 struct OwnedBranchPath {
     input: Vec<u8>,
     input_events: [TraceInput; 1],
+    instruction_writes: Vec<layout::BoundedRevisitInstructionWrite>,
     io_events: [layout::BoundedRevisitIoEvent; 2],
     output: [u8; 1],
     path: Vec<u32>,
     writes: Vec<layout::BoundedRevisitDataWrite>,
-    instruction_writes: Vec<layout::BoundedRevisitInstructionWrite>,
 }
 
 impl OwnedBranchPath {
     fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
         layout::BoundedRevisitExpectation {
-            input: &self.input,
             code_positions: &self.path,
-            output: &self.output,
+            data_writes: &self.writes,
+            input: &self.input,
             input_consumed: usize::from(!self.input.is_empty()),
             input_events: &self.input_events,
             io_events: &self.io_events,
-            data_writes: &self.writes,
+            output: &self.output,
         }
     }
 
@@ -101,34 +125,615 @@ impl OwnedBranchPath {
             .iter()
             .filter(|write| write.before != write.after)
             .map(|write| layout::BoundedRevisitDataWrite {
-                step: write.step,
                 address: write.address,
-                before: write.before,
                 after: write.after,
+                before: write.before,
+                step: write.step,
             })
             .collect();
         Self {
             input,
             input_events: [read],
+            instruction_writes,
             io_events: [
                 layout::BoundedRevisitIoEvent {
-                    step: 53,
                     effect: layout::BoundedRevisitIoEffect::Input(read),
+                    step: 53,
                 },
                 layout::BoundedRevisitIoEvent {
+                    effect: layout::BoundedRevisitIoEffect::Output(output_byte),
                     step: if eof {
                         117
                     } else {
                         127
                     },
-                    effect: layout::BoundedRevisitIoEffect::Output(output_byte),
                 },
             ],
             output: [output_byte],
             path,
             writes,
-            instruction_writes,
         }
+    }
+}
+
+// Independent of the VM trace: the extra first-pass p at C=101 writes
+// one exact helper word and encrypts into / for the successful-byte revisit.
+// The second input occurs AFTER the byte-arm marker has already been output.
+struct OwnedGuardedBranchPath {
+    base: OwnedBranchPath,
+    input_events: Vec<TraceInput>,
+    io_events: Vec<layout::BoundedRevisitIoEvent>,
+}
+
+impl OwnedGuardedBranchPath {
+    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
+        let mut expectation = self.base.expectation();
+        expectation.input_events = &self.input_events;
+        expectation.io_events = &self.io_events;
+        expectation.input_consumed = self.base.input.len().min(2);
+        expectation
+    }
+
+    fn new(input: Vec<u8>) -> Result<Self, String> {
+        let eof = input.is_empty();
+        let first_input = input.first().copied();
+        let second_input = input.get(1).copied();
+        let mut base = OwnedBranchPath::new(input);
+        let prior_accumulator = base
+            .instruction_writes
+            .iter()
+            .find(|write| write.step == 82)
+            .ok_or("independent first-pass crazy oracle missing C=82")?
+            .after;
+        let next_accumulator = scalar_crazy(134, prior_accumulator);
+        let extra = layout::BoundedRevisitInstructionWrite {
+            address: 7_174_353,
+            after: next_accumulator,
+            before: 134,
+            opcode: b'p',
+            step: 101,
+        };
+        let insertion = base
+            .instruction_writes
+            .partition_point(|write| write.step < 101);
+        base.instruction_writes.insert(insertion, extra);
+        let data_insertion =
+            base.writes.partition_point(|write| write.step < 101);
+        base.writes
+            .insert(data_insertion, layout::BoundedRevisitDataWrite {
+                address: extra.address,
+                after: extra.after,
+                before: extra.before,
+                step: extra.step,
+            });
+        let input_events = if eof {
+            vec![TraceInput::EndOfInput]
+        } else {
+            vec![
+                TraceInput::Byte(first_input.ok_or("missing initial byte")?),
+                second_input.map_or(TraceInput::EndOfInput, TraceInput::Byte),
+            ]
+        };
+        let mut io_events = base.io_events.to_vec();
+        if let Some(second) = input_events.get(1) {
+            io_events.push(layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Input(*second),
+                step: 171,
+            });
+        }
+        Ok(Self {
+            base,
+            input_events,
+            io_events,
+        })
+    }
+}
+
+// Emit the first actual signed input word before the branch computes its
+// two-way control. On the successful-byte revisit C=54 must be a no-op,
+// rather than a second echo of the stale control or marker accumulator.
+struct OwnedGuardedEchoPath {
+    base: OwnedGuardedBranchPath,
+    io_events: Vec<layout::BoundedRevisitIoEvent>,
+    output: Vec<u8>,
+}
+
+impl OwnedGuardedEchoPath {
+    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
+        layout::BoundedRevisitExpectation {
+            io_events: &self.io_events,
+            output: &self.output,
+            ..self.base.expectation()
+        }
+    }
+
+    fn new(input: Vec<u8>) -> Result<Self, String> {
+        let base = OwnedGuardedBranchPath::new(input)?;
+        let first = base.base.input.first().copied().unwrap_or_else(|| {
+            u8::try_from(current_profile().eof_word() & 255).unwrap_or_default()
+        });
+        let marker =
+            *base.base.output.first().ok_or("missing branch marker")?;
+        let output = vec![first, marker];
+        let mut io_events = base.io_events.clone();
+        io_events.insert(1, layout::BoundedRevisitIoEvent {
+            effect: layout::BoundedRevisitIoEffect::Output(first),
+            step: 54,
+        });
+        Ok(Self { base, io_events, output })
+    }
+}
+
+// The first and second outputs here are actual input accumulator values, not
+// test-authored markers. This independent control deliberately expects the
+// N15 EOF low byte, not C23's signed -1 / unsigned-char 0xff conversion.
+struct OwnedTwoSignedEchoPath {
+    data_writes: Vec<layout::BoundedRevisitDataWrite>,
+    input: Vec<u8>,
+    input_events: [TraceInput; 2],
+    instruction_writes: Vec<layout::BoundedRevisitInstructionWrite>,
+    io_events: [layout::BoundedRevisitIoEvent; 4],
+    output: [u8; 2],
+    path: Vec<u32>,
+}
+
+impl OwnedTwoSignedEchoPath {
+    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
+        layout::BoundedRevisitExpectation {
+            code_positions: &self.path,
+            data_writes: &self.data_writes,
+            input: &self.input,
+            input_consumed: self.input.len().min(2),
+            input_events: &self.input_events,
+            io_events: &self.io_events,
+            output: &self.output,
+        }
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "independent complete fixed-width trit and I/O oracle"
+    )]
+    fn new(input: Vec<u8>) -> Result<Self, String> {
+        let profile = current_profile();
+        let get_word = |index: usize| {
+            input
+                .get(index)
+                .map_or_else(|| profile.eof_word(), |byte| u32::from(*byte))
+        };
+        let get_event = |index: usize| {
+            input
+                .get(index)
+                .copied()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte)
+        };
+        let first = get_word(0);
+        let second = get_word(1);
+        let output = [
+            u8::try_from(first & 255).map_err(|error| error.to_string())?,
+            u8::try_from(second & 255).map_err(|error| error.to_string())?,
+        ];
+        let input_events = [get_event(0), get_event(1)];
+        let io_events = [
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Input(input_events[0]),
+                step: 53,
+            },
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Output(output[0]),
+                step: 54,
+            },
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Input(input_events[1]),
+                step: 104,
+            },
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Output(output[1]),
+                step: 114,
+            },
+        ];
+        // The existing arithmetic classifier writes its real data cells
+        // before C104. The forward continuation replaces C104's rotate with
+        // a second input and writes the exact loader-derived M[156] at C127.
+        let mut instruction_writes =
+            independent_branch_instruction_writes(first, input.is_empty())
+                .into_iter()
+                .filter(|write| write.step < 104)
+                .collect::<Vec<_>>();
+        instruction_writes.push(layout::BoundedRevisitInstructionWrite {
+            address: 156,
+            after: scalar_rotate(THIRD_OPERAND),
+            before: THIRD_OPERAND,
+            opcode: b'*',
+            step: 127,
+        });
+        let data_writes = instruction_writes
+            .iter()
+            .filter(|write| write.before != write.after)
+            .map(|write| layout::BoundedRevisitDataWrite {
+                address: write.address,
+                after: write.after,
+                before: write.before,
+                step: write.step,
+            })
+            .collect();
+        Ok(Self {
+            data_writes,
+            input,
+            input_events,
+            instruction_writes,
+            io_events,
+            output,
+            path: (0..=129u32).collect(),
+        })
+    }
+}
+
+// Two physically executed reads and echoes precede a first-input-dependent
+// EOF/byte marker. The independent oracle knows the source-control arm from
+// the first byte only, never from a host reconstruction of the guest trace.
+struct OwnedTwoInputClassifiedEchoPath {
+    base: OwnedBranchPath,
+    input_events: [TraceInput; 2],
+    io_events: [layout::BoundedRevisitIoEvent; 5],
+    output: [u8; 3],
+}
+
+impl OwnedTwoInputClassifiedEchoPath {
+    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
+        layout::BoundedRevisitExpectation {
+            code_positions: &self.base.path,
+            data_writes: &self.base.writes,
+            input: &self.base.input,
+            input_consumed: self.base.input.len().min(2),
+            input_events: &self.input_events,
+            io_events: &self.io_events,
+            output: &self.output,
+        }
+    }
+
+    fn new(input: Vec<u8>) -> Self {
+        let base = OwnedBranchPath::new(input);
+        let [eof_low, ..] = current_profile().eof_word().to_le_bytes();
+        let first = base.input.first().copied().unwrap_or(eof_low);
+        let second = base.input.get(1).copied().unwrap_or(eof_low);
+        let input_events = [
+            base.input
+                .first()
+                .copied()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+            base.input
+                .get(1)
+                .copied()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+        ];
+        let marker = base.output[0];
+        let io_events = [
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Input(input_events[0]),
+                step: 53,
+            },
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Output(first),
+                step: 54,
+            },
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Input(input_events[1]),
+                step: 99,
+            },
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Output(second),
+                step: 100,
+            },
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Output(marker),
+                step: if base.input.is_empty() {
+                    117
+                } else {
+                    127
+                },
+            },
+        ];
+        Self {
+            base,
+            input_events,
+            io_events,
+            output: [first, second, marker],
+        }
+    }
+}
+
+// The real C63 input (not the earlier C53 input) selects the guest arm.
+// This oracle derives all physical data writes from the independent trit
+// truth table and all code addresses from the frozen branch geometry.
+struct OwnedSecondInputClassifiedFirstEchoPath {
+    base: OwnedBranchPath,
+    input: Vec<u8>,
+    input_events: [TraceInput; 2],
+    io_events: [layout::BoundedRevisitIoEvent; 4],
+    output: [u8; 2],
+}
+
+impl OwnedSecondInputClassifiedFirstEchoPath {
+    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
+        layout::BoundedRevisitExpectation {
+            code_positions: &self.base.path,
+            data_writes: &self.base.writes,
+            input: &self.input,
+            input_consumed: self.input.len().min(2),
+            input_events: &self.input_events,
+            io_events: &self.io_events,
+            output: &self.output,
+        }
+    }
+
+    fn new(input: Vec<u8>) -> Self {
+        let base = OwnedBranchPath::new(input.get(1..).unwrap_or(&[]).to_vec());
+        let [eof_low, ..] = current_profile().eof_word().to_le_bytes();
+        let first = input.first().copied().unwrap_or(eof_low);
+        let marker = base.output[0];
+        let input_events = [
+            input
+                .first()
+                .copied()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+            input
+                .get(1)
+                .copied()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+        ];
+        let io_events = [
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Input(input_events[0]),
+                step: 53,
+            },
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Output(first),
+                step: 54,
+            },
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Input(input_events[1]),
+                step: 63,
+            },
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Output(marker),
+                step: if input.len() < 2 {
+                    117
+                } else {
+                    127
+                },
+            },
+        ];
+        Self {
+            base,
+            input,
+            input_events,
+            io_events,
+            output: [first, marker],
+        }
+    }
+}
+
+// Physical signed second-byte classification is source-independent from the
+// third input payload. The first-pass C101 data store occurs on BOTH arms;
+// only the successful second-input arm executes its encrypted `/` revisit.
+// Re-derive all arithmetic from the literal trit table, not from VM traces.
+struct OwnedGuardedThirdReadPath {
+    base: OwnedSecondInputClassifiedFirstEchoPath,
+    input_events: Vec<TraceInput>,
+    instruction_writes: Vec<layout::BoundedRevisitInstructionWrite>,
+    io_events: Vec<layout::BoundedRevisitIoEvent>,
+    writes: Vec<layout::BoundedRevisitDataWrite>,
+}
+
+impl OwnedGuardedThirdReadPath {
+    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
+        layout::BoundedRevisitExpectation {
+            code_positions: &self.base.base.path,
+            data_writes: &self.writes,
+            input: &self.base.input,
+            input_consumed: self.base.input.len().min(
+                if self.base.input.len() < 2 {
+                    2
+                } else {
+                    3
+                },
+            ),
+            input_events: &self.input_events,
+            io_events: &self.io_events,
+            output: &self.base.output,
+        }
+    }
+
+    fn new(input: Vec<u8>) -> Result<Self, String> {
+        let base = OwnedSecondInputClassifiedFirstEchoPath::new(input);
+        let mut input_events = base.input_events.to_vec();
+        let mut io_events = base.io_events.to_vec();
+        if base.input.len() >= 2 {
+            let third = base
+                .input
+                .get(2)
+                .copied()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte);
+            input_events.push(third);
+            io_events.push(layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Input(third),
+                step: 171,
+            });
+        }
+        // C82 is the final classifier arithmetic before the newly added
+        // C101 `p`. The existing independently computed C82 result is the
+        // exact accumulator entering C101, on BOTH branch outcomes.
+        let accumulator = base
+            .base
+            .instruction_writes
+            .iter()
+            .find(|write| write.step == 82)
+            .ok_or("missing independent C82 classifier arithmetic")?
+            .after;
+        let new_write = layout::BoundedRevisitInstructionWrite {
+            address: 7_174_353,
+            after: scalar_crazy(134, accumulator),
+            before: 134,
+            opcode: b'p',
+            step: 101,
+        };
+        let mut instruction_writes = base.base.instruction_writes.clone();
+        let at = instruction_writes.partition_point(|write| write.step < 101);
+        instruction_writes.insert(at, new_write);
+        let writes = instruction_writes
+            .iter()
+            .filter(|write| write.before != write.after)
+            .map(|write| layout::BoundedRevisitDataWrite {
+                address: write.address,
+                after: write.after,
+                before: write.before,
+                step: write.step,
+            })
+            .collect();
+        Ok(Self {
+            base,
+            input_events,
+            instruction_writes,
+            io_events,
+            writes,
+        })
+    }
+}
+
+// Independently derive the complete two-echo branch's path, input words,
+// output bytes, and nonlinear stores from the preexisting scalar trit oracle.
+// This is separate from the normative VM and from the candidate builder.
+struct OwnedSecondInputTwoEchoPath {
+    base: OwnedSecondInputClassifiedFirstEchoPath,
+    io_events: [layout::BoundedRevisitIoEvent; 5],
+    output: [u8; 3],
+}
+
+impl OwnedSecondInputTwoEchoPath {
+    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
+        layout::BoundedRevisitExpectation {
+            code_positions: &self.base.base.path,
+            data_writes: &self.base.base.writes,
+            input: &self.base.input,
+            input_consumed: self.base.input.len().min(2),
+            input_events: &self.base.input_events,
+            io_events: &self.io_events,
+            output: &self.output,
+        }
+    }
+
+    fn new(input: Vec<u8>) -> Self {
+        let base = OwnedSecondInputClassifiedFirstEchoPath::new(input);
+        let second_word = base.input.get(1).copied().unwrap_or(106);
+        let io_events = [
+            base.io_events[0],
+            base.io_events[1],
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Input(
+                    base.input_events[1],
+                ),
+                step: 62,
+            },
+            layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Output(second_word),
+                step: 63,
+            },
+            base.io_events[3],
+        ];
+        let output = [base.output[0], second_word, base.output[1]];
+        Self { base, io_events, output }
+    }
+}
+
+struct OwnedTwoEchoThirdReadPath {
+    base: OwnedSecondInputTwoEchoPath,
+    input_events: Vec<TraceInput>,
+    instruction_writes: Vec<layout::BoundedRevisitInstructionWrite>,
+    io_events: Vec<layout::BoundedRevisitIoEvent>,
+    writes: Vec<layout::BoundedRevisitDataWrite>,
+}
+
+impl OwnedTwoEchoThirdReadPath {
+    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
+        layout::BoundedRevisitExpectation {
+            code_positions: &self.base.base.base.path,
+            data_writes: &self.writes,
+            input: &self.base.base.input,
+            input_consumed: self.base.base.input.len().min(3),
+            input_events: &self.input_events,
+            io_events: &self.io_events,
+            output: &self.base.output,
+        }
+    }
+
+    fn new(input: Vec<u8>) -> Result<Self, String> {
+        let base = OwnedSecondInputTwoEchoPath::new(input);
+        let mut input_events = base.base.input_events.to_vec();
+        let mut io_events = base.io_events.to_vec();
+        if base.base.input.len() >= 2 {
+            let third = base
+                .base
+                .input
+                .get(2)
+                .copied()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte);
+            input_events.push(third);
+            io_events.push(layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Input(third),
+                step: 171,
+            });
+        }
+        let accumulator = base
+            .base
+            .base
+            .instruction_writes
+            .iter()
+            .find(|write| write.step == 82)
+            .ok_or("missing independent C82 nonlinear word")?
+            .after;
+        let mut instruction_writes = base.base.base.instruction_writes.clone();
+        let at = instruction_writes.partition_point(|write| write.step < 101);
+        instruction_writes.insert(at, layout::BoundedRevisitInstructionWrite {
+            address: 7_174_353,
+            after: scalar_crazy(134, accumulator),
+            before: 134,
+            opcode: b'p',
+            step: 101,
+        });
+        let writes = instruction_writes
+            .iter()
+            .filter(|write| write.before != write.after)
+            .map(|write| layout::BoundedRevisitDataWrite {
+                address: write.address,
+                after: write.after,
+                before: write.before,
+                step: write.step,
+            })
+            .collect();
+        Ok(Self {
+            base,
+            input_events,
+            instruction_writes,
+            io_events,
+            writes,
+        })
+    }
+}
+
+fn check_equal<L, R>(
+    actual: &L,
+    expected: &R,
+    context: Arguments<'_>,
+) -> Result<(), String>
+where
+    L: Debug + PartialEq<R> + ?Sized,
+    R: Debug + ?Sized,
+{
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!("{context}: expected {expected:?}, got {actual:?}"))
     }
 }
 
@@ -525,39 +1130,39 @@ fn physical_instruction_write_keeps_pre_encryption_code_alias()
         .collect::<Result<Vec<_>, _>>()?;
     *source.get_mut(34).ok_or("missing alias store cell")? = encode(b'*', 34)?;
     *source.get_mut(35).ok_or("missing alias halt cell")? = encode(b'v', 35)?;
-    assert_eq!(source.get(34), Some(&99));
+    check_eq!(source.get(34), Some(&99));
     let identity = layout::LinearProfileIdentity {
-        id: profile.id(),
         fingerprint: profile.fingerprint(),
+        id: profile.id(),
     };
     let expected = layout::BoundedRevisitInstructionWrite {
-        step: 34,
-        opcode: b'*',
         address: 34,
-        before: 99,
         after: scalar_rotate(99),
+        before: 99,
+        opcode: b'*',
+        step: 34,
     };
-    assert_eq!(expected.after, 33);
+    check_eq!(expected.after, 33);
     let code_positions = (0..=35).collect::<Vec<u32>>();
     let path = layout::admit_bounded_guest_path(
         profile,
         &source,
         identity,
         layout::BoundedRevisitExpectation {
-            input: &[],
             code_positions: &code_positions,
-            output: &[],
+            data_writes: &[],
+            input: &[],
             input_consumed: 0,
             input_events: &[],
             io_events: &[],
-            data_writes: &[],
+            output: &[],
         },
     )
     .map_err(|error| format!("source-code alias: {error:?}"))?;
-    assert_eq!(path.mutation_targets(), &[34]);
-    assert!(path.data_writes().is_empty());
-    assert_eq!(path.instruction_writes(), &[expected]);
-    assert_eq!(
+    check_eq!(path.mutation_targets(), &[34]);
+    check!(path.data_writes().is_empty());
+    check_eq!(path.instruction_writes(), &[expected]);
+    check_eq!(
         layout::verify_bounded_guest_instruction_writes(&path, &[expected]),
         Ok(()),
     );
@@ -566,12 +1171,12 @@ fn physical_instruction_write_keeps_pre_encryption_code_alias()
     let mut vm = ProfileMachine::from_source(profile, &source, vec![])
         .map_err(|error| error.to_string())?;
     let result = vm.run(36).map_err(|error| error.to_string())?;
-    assert_eq!(result, RunOutcome::Terminated {
+    check_eq!(result, RunOutcome::Terminated {
         reason: Termination::HaltInstruction,
         steps: 36,
     });
-    assert_eq!(vm.memory_word(34), Ok(encrypted));
-    assert_ne!(vm.memory_word(34), Ok(expected.after));
+    check_eq!(vm.memory_word(34), Ok(encrypted));
+    check!(vm.memory_word(34) != Ok(expected.after));
     Ok(())
 }
 
@@ -684,23 +1289,23 @@ fn all_257_signed_inputs_reach_both_arms_with_one_read() -> Result<(), String> {
         };
         for step in &trace {
             assert!(
-                !step
+                !(step
                     .memory_reads
                     .fetch
                     .is_some_and(|read| in_frame(read.address))
-                    && !step
+                    || step
                         .memory_reads
                         .data
                         .is_some_and(|read| in_frame(read.address))
-                    && !step
+                    || step
                         .memory_delta
                         .encryption
                         .is_some_and(|write| in_frame(write.address))
-                    && !step
+                    || step
                         .memory_delta
                         .data
                         .is_some_and(|write| in_frame(write.address))
-                    && !(matches!(step.decoded, Some(b'p' | b'*'))
+                    || matches!(step.decoded, Some(b'p' | b'*'))
                         && in_frame(step.before.registers.data_pointer)),
                 "helper accessed isolated C frame on input {input:?} at C={}",
                 step.before.registers.code_pointer
@@ -881,7 +1486,13 @@ fn physical_two_signed_reads_echo_second_word_and_halt() -> Result<(), String> {
         let second_low = u8::try_from(second_word & 255)
             .map_err(|error| error.to_string())?;
         assert_eq!(
-            trace[104].after.registers.accumulator, second_word,
+            trace
+                .get(104)
+                .ok_or("missing trace step 104")?
+                .after
+                .registers
+                .accumulator,
+            second_word,
             "second input register on {input:?}"
         );
         let outputs = trace
@@ -1128,11 +1739,11 @@ fn independent_branch_instruction_writes(
     let mut writes = Vec::new();
     let mut add = |step, opcode, address, before, after| {
         writes.push(layout::BoundedRevisitInstructionWrite {
-            step,
-            opcode,
             address,
-            before,
             after,
+            before,
+            opcode,
+            step,
         });
     };
     let mut rotated_seed = 134;
@@ -1147,7 +1758,7 @@ fn independent_branch_instruction_writes(
         );
         rotated_seed = after;
     }
-    assert_eq!(rotated_seed, ROTATED_OPERAND);
+    assert_eq!(rotated_seed, ROTATED_OPERAND, "independent rotated seed");
     let first = scalar_crazy(FIRST_OPERAND, input_word);
     let second = scalar_crazy(rotated_seed, first);
     let third = scalar_crazy(THIRD_OPERAND, second);
@@ -1195,10 +1806,10 @@ fn independent_branch_writes(
         .into_iter()
         .filter(|write| write.before != write.after)
         .map(|write| layout::BoundedRevisitDataWrite {
-            step: write.step,
             address: write.address,
-            before: write.before,
             after: write.after,
+            before: write.before,
+            step: write.step,
         })
         .collect()
 }
@@ -1215,8 +1826,8 @@ fn assembled_eof_branch_passes_independent_nonlinear_admission()
     let profile = current_profile();
     let source = post_rotation_physical_branch_source()?;
     let identity = layout::LinearProfileIdentity {
-        id: profile.id(),
         fingerprint: profile.fingerprint(),
+        id: profile.id(),
     };
     for input in [vec![], vec![0], vec![3, 4, 5], vec![0xff]] {
         let eof = input.is_empty();
@@ -1232,16 +1843,16 @@ fn assembled_eof_branch_passes_independent_nonlinear_admission()
         let input_events = [input_event];
         let io_events = [
             layout::BoundedRevisitIoEvent {
-                step: 53,
                 effect: layout::BoundedRevisitIoEffect::Input(input_event),
+                step: 53,
             },
             layout::BoundedRevisitIoEvent {
+                effect: layout::BoundedRevisitIoEffect::Output(output_byte),
                 step: if eof {
                     117
                 } else {
                     127
                 },
-                effect: layout::BoundedRevisitIoEffect::Output(output_byte),
             },
         ];
         let mut path = (0..=114u32).collect::<Vec<_>>();
@@ -1259,13 +1870,13 @@ fn assembled_eof_branch_passes_independent_nonlinear_admission()
             &source,
             identity,
             layout::BoundedRevisitExpectation {
-                input: &input,
                 code_positions: &path,
-                output: &output,
+                data_writes: &data_writes,
+                input: &input,
                 input_consumed: usize::from(!eof),
                 input_events: &input_events,
                 io_events: &io_events,
-                data_writes: &data_writes,
+                output: &output,
             },
         )
         .map_err(|error| {
@@ -1284,13 +1895,13 @@ fn assembled_eof_branch_passes_independent_nonlinear_admission()
                     &source,
                     identity,
                     layout::BoundedRevisitExpectation {
-                        input: &input,
                         code_positions: &path,
-                        output: &forged_output,
+                        data_writes: &data_writes,
+                        input: &input,
                         input_consumed: 0,
                         input_events: &input_events,
                         io_events: &io_events,
-                        data_writes: &data_writes,
+                        output: &forged_output,
                     },
                 ),
                 Err(layout::BoundedRevisitError::OutputMismatch),
@@ -1305,13 +1916,13 @@ fn assembled_eof_branch_passes_independent_nonlinear_admission()
                     &source,
                     identity,
                     layout::BoundedRevisitExpectation {
-                        input: &input,
                         code_positions: &forged_path,
-                        output: &output,
+                        data_writes: &data_writes,
+                        input: &input,
                         input_consumed: 0,
                         input_events: &input_events,
                         io_events: &io_events,
-                        data_writes: &data_writes,
+                        output: &output,
                     },
                 ),
                 Err(layout::BoundedRevisitError::PathMismatch),
@@ -1322,13 +1933,13 @@ fn assembled_eof_branch_passes_independent_nonlinear_admission()
                     &source,
                     identity,
                     layout::BoundedRevisitExpectation {
-                        input: &input,
                         code_positions: &path,
-                        output: &output,
+                        data_writes: &data_writes,
+                        input: &input,
                         input_consumed: 0,
                         input_events: &input_events,
                         io_events: &io_events,
-                        data_writes: &data_writes,
+                        output: &output,
                     },
                 ),
                 Err(layout::BoundedRevisitError::NotRevisiting),
@@ -1526,8 +2137,8 @@ fn source_bound_mixed_eof_and_byte_batch_requires_exact_path_oracles()
         // The 43-word checksum SSA frame is a separate future writable bank.
         // Prove the *physical* helper cannot read, write or execute that bank.
         let checksum_frame = Region {
-            start: 4096,
             end_exclusive: 4139,
+            start: 4096,
         };
         assert_eq!(
             layout::verify_bounded_guest_state_isolation(path, &[
@@ -1541,15 +2152,15 @@ fn source_bound_mixed_eof_and_byte_batch_requires_exact_path_oracles()
         assert!(!path.mutation_targets().contains(&148));
         assert_eq!(
             layout::verify_bounded_guest_state_isolation(path, &[Region {
-                start: 148,
                 end_exclusive: 191,
+                start: 148,
             }]),
             Err(RegionsError::StateDataAccessCollision),
         );
         assert_eq!(
             layout::verify_bounded_guest_state_isolation(path, &[Region {
-                start: 139,
                 end_exclusive: 182,
+                start: 139,
             }]),
             Err(RegionsError::StateDataAccessCollision),
         );
@@ -1563,8 +2174,8 @@ fn source_bound_mixed_eof_and_byte_batch_requires_exact_path_oracles()
         assert_eq!(
             layout::verify_bounded_guest_data_regions(path, &[
                 Region {
-                    start: 0,
-                    end_exclusive: 132
+                    end_exclusive: 132,
+                    start: 0
                 },
                 helper_regions[0],
             ]),
@@ -1574,8 +2185,8 @@ fn source_bound_mixed_eof_and_byte_batch_requires_exact_path_oracles()
             layout::verify_bounded_guest_data_regions(path, &[
                 helper_regions[0],
                 Region {
-                    start: 145,
-                    end_exclusive: 148
+                    end_exclusive: 148,
+                    start: 145
                 },
             ]),
             Err(RegionsError::InvalidRegions),
@@ -1584,8 +2195,8 @@ fn source_bound_mixed_eof_and_byte_batch_requires_exact_path_oracles()
             layout::verify_bounded_guest_data_regions(path, &[
                 helper_regions[0],
                 Region {
-                    start: profile.memory_words() - 1,
-                    end_exclusive: profile.memory_words() + 1
+                    end_exclusive: profile.memory_words() + 1,
+                    start: profile.memory_words() - 1
                 },
             ]),
             Err(RegionsError::InvalidRegions),
@@ -1594,16 +2205,16 @@ fn source_bound_mixed_eof_and_byte_batch_requires_exact_path_oracles()
             layout::verify_bounded_guest_data_regions(path, &[
                 helper_regions[0],
                 Region {
-                    start: helper_regions[1].start,
-                    end_exclusive: helper_regions[1].start
+                    end_exclusive: helper_regions[1].start,
+                    start: helper_regions[1].start
                 },
             ]),
             Err(RegionsError::InvalidRegions),
         );
         assert_eq!(
             layout::verify_bounded_guest_data_regions(path, &[Region {
-                start: 132,
-                end_exclusive: 132 + layout::MAX_GUEST_RESERVED_WORDS + 1
+                end_exclusive: 132 + layout::MAX_GUEST_RESERVED_WORDS + 1,
+                start: 132
             },]),
             Err(RegionsError::InvalidRegions),
         );
@@ -1702,15 +2313,13 @@ fn source_bound_mixed_eof_and_byte_batch_requires_exact_path_oracles()
 fn original_checksum_state_placement_uses_real_guest_source_and_paths()
 -> Result<(), String> {
     use layout::{
-        BoundedGuestDataRegion as Region,
-        GuestStatePlacementError as PlacementError,
-        GuestStatePlacementRequest as Request,
+        BoundedGuestDataRegion as Region, GuestStatePlacementRequest as Request,
     };
     let profile = current_profile();
     let source = post_rotation_physical_branch_source()?;
     let identity = layout::LinearProfileIdentity {
-        id: profile.id(),
         fingerprint: profile.fingerprint(),
+        id: profile.id(),
     };
     let cases = [vec![], vec![0], vec![255], vec![3, 4, 5], vec![128]]
         .into_iter()
@@ -1724,88 +2333,139 @@ fn original_checksum_state_placement_uses_real_guest_source_and_paths()
         profile, &source, identity, &expected,
     )
     .map_err(|error| format!("normative paths: {error:?}"))?;
-    for (path, case) in admitted.iter().zip(&cases) {
-        assert_eq!(path.input(), case.input);
-        assert_eq!(
-            layout::verify_bounded_guest_instruction_writes(
-                path,
-                &case.instruction_writes,
-            ),
-            Ok(())
-        );
-        assert_eq!(path.instruction_writes(), case.instruction_writes);
-        assert_eq!(
-            path.mutation_targets().len(),
-            case.instruction_writes.len()
-        );
-    }
     let helper_regions = [
         Region {
-            start: 132,
             end_exclusive: 146,
+            start: 132,
         },
         Region {
-            start: 7_174_344,
             end_exclusive: 7_174_386,
+            start: 7_174_344,
         },
     ];
-    let frozen =
-        include_str!("compiler/typed-ir/golden/mutable-eof-checksum.hex");
-    let hex = frozen
-        .trim_end()
-        .strip_prefix("malbolge-typed-ir-v1:")
-        .ok_or("missing source-authenticated typed snapshot")?;
-    let wire = hex
-        .as_bytes()
-        .chunks_exact(2)
-        .map(|pair| {
-            u8::from_str_radix(
-                std::str::from_utf8(pair).map_err(|error| error.to_string())?,
-                16,
-            )
-            .map_err(|error| error.to_string())
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let wire = checksum_fixture_wire()?;
     let request = Request {
-        canonical: &wire,
         admitted: &admitted,
+        canonical: &wire,
         helper_regions: &helper_regions,
         profile,
         source: &source,
     };
     let candidate = layout::place_source_bound_guest_state(request)
         .map_err(|error| format!("real-source state reservation: {error:?}"))?;
+    verify_placement_paths(&admitted, &cases)?;
+    verify_placement_metadata(&candidate, request)?;
+    verify_placed_operands(&candidate, &admitted)?;
+    let eof_path = admitted.first().ok_or("missing EOF guest path")?;
+    let eof_case = cases.first().ok_or("missing EOF oracle")?;
+    verify_eof_idempotent_write(eof_path, eof_case, profile.memory_words())?;
+    verify_placement_identity_forgeries(request, &candidate)?;
+    verify_placement_path_forgeries(request, &candidate)?;
+    // A successfully relocated SSA slot is still *uninitialized*: the
+    // physical helper only emits class markers, not the checksum byte.
+    check_eq!(eof_path.output(), &[30]);
+    check!(!eof_path.mutation_targets().iter().any(|address| {
+        candidate.state_region().start <= *address
+            && *address < candidate.state_region().end_exclusive
+    }));
+    Ok(())
+}
+
+fn verify_placement_paths(
+    admitted: &[layout::BoundedRevisitLayout],
+    cases: &[OwnedBranchPath],
+) -> Result<(), String> {
+    check_eq!(admitted.len(), cases.len());
+    for (path, case) in admitted.iter().zip(cases) {
+        check_eq!(path.input(), case.input);
+        check_eq!(
+            layout::verify_bounded_guest_instruction_writes(
+                path,
+                &case.instruction_writes,
+            ),
+            Ok(())
+        );
+        check_eq!(path.instruction_writes(), case.instruction_writes);
+        check_eq!(path.mutation_targets().len(), case.instruction_writes.len());
+    }
+    Ok(())
+}
+
+fn checksum_fixture_wire() -> Result<Vec<u8>, String> {
+    let frozen =
+        include_str!("compiler/typed-ir/golden/mutable-eof-checksum.hex");
+    let hex = frozen
+        .trim_end()
+        .strip_prefix("malbolge-typed-ir-v1:")
+        .ok_or("missing source-authenticated typed snapshot")?;
+    let (pairs, tail) = hex.as_bytes().as_chunks::<2>();
+    if !tail.is_empty() {
+        return Err("odd-length typed snapshot hex".to_owned());
+    }
+    pairs
+        .iter()
+        .map(|pair| {
+            u8::from_str_radix(
+                from_utf8(pair).map_err(|error| error.to_string())?,
+                16,
+            )
+            .map_err(|error| error.to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()
+}
+
+fn verify_placement_metadata(
+    candidate: &layout::GuestStatePlacementCandidate,
+    request: layout::GuestStatePlacementRequest<'_>,
+) -> Result<(), String> {
+    use layout::BoundedGuestDataRegion as Region;
     let [frame] = candidate.relocated().state_placements.as_slice() else {
         return Err("source checksum must use one checked frame".to_owned());
     };
-    assert_eq!(
-        candidate.relocated().prelink.state_frames[0].total_words,
+    check_eq!(
+        candidate
+            .relocated()
+            .prelink
+            .state_frames
+            .first()
+            .ok_or("missing prelink frame")?
+            .total_words,
         43
     );
-    assert_eq!(candidate.state_region().start, frame.base);
-    assert_eq!(candidate.state_region().end_exclusive, frame.end_exclusive);
-    assert_eq!(candidate.state_region(), Region {
-        start: CHECKSUM_FRAME_START,
+    check_eq!(candidate.state_region().start, frame.base);
+    check_eq!(candidate.state_region().end_exclusive, frame.end_exclusive);
+    check_eq!(candidate.state_region(), Region {
         end_exclusive: CHECKSUM_FRAME_END,
+        start: CHECKSUM_FRAME_START,
     });
-    assert_eq!(candidate.source(), source);
-    assert_eq!(candidate.admitted_inputs(), &[
+    check_eq!(candidate.source(), request.source);
+    check_eq!(candidate.admitted_inputs(), &[
         vec![],
         vec![0],
         vec![3, 4, 5],
         vec![128],
         vec![255],
     ]);
-    assert_eq!(candidate.relocated().operation_blocks.len(), 7);
-    assert_eq!(candidate.relocated().phi_edges.len(), 4);
-    assert_eq!(candidate.helper_regions(), helper_regions);
-    assert_eq!(frame.source_cells, u32::try_from(source.len()).unwrap());
+    check_eq!(candidate.relocated().operation_blocks.len(), 7);
+    check_eq!(candidate.relocated().phi_edges.len(), 4);
+    check_eq!(candidate.helper_regions(), request.helper_regions);
+    check_eq!(
+        frame.source_cells,
+        u32::try_from(request.source.len())
+            .map_err(|error| error.to_string())?
+    );
+    Ok(())
+}
+
+fn verify_placed_operands(
+    candidate: &layout::GuestStatePlacementCandidate,
+    admitted: &[layout::BoundedRevisitLayout],
+) -> Result<(), String> {
     // Every typed operand, literal and two-phase phi transfer is physically
     // inside the isolated state frame, rather than the helper scratch.
     let state = candidate.state_region();
     let in_state =
         |address| state.start <= address && address < state.end_exclusive;
-    use layout::typed_cfg_adapter::state_relocation::GuestPlacedOperand;
     let placed_scalar_is_reserved = |scalar: GuestPlacedOperand| {
         scalar.words > 0
             && (0..scalar.words)
@@ -1814,64 +2474,70 @@ fn original_checksum_state_placement_uses_real_guest_source_and_paths()
     let mut instruction_count = 0usize;
     for block in &candidate.relocated().operation_blocks {
         for instruction in &block.instructions {
-            instruction_count += 1;
-            assert!(
+            instruction_count = instruction_count
+                .checked_add(1)
+                .ok_or("instruction count overflow")?;
+            check!(
                 instruction
                     .reads
                     .iter()
                     .copied()
                     .all(placed_scalar_is_reserved)
             );
-            assert!(instruction.write.is_none_or(placed_scalar_is_reserved));
-            assert!(
+            check!(instruction.write.is_none_or(placed_scalar_is_reserved));
+            check!(
                 instruction
                     .constant_cells
                     .iter()
                     .all(|cell| in_state(cell.address))
             );
         }
-        assert!(block.condition.is_none_or(placed_scalar_is_reserved));
-        assert!(block.return_value.is_none_or(placed_scalar_is_reserved));
+        check!(block.condition.is_none_or(placed_scalar_is_reserved));
+        check!(block.return_value.is_none_or(placed_scalar_is_reserved));
     }
-    assert_eq!(instruction_count, 19);
+    check_eq!(instruction_count, 19);
     for edge in &candidate.relocated().phi_edges {
         for copy in edge.snapshots.iter().chain(&edge.commits) {
-            assert!(in_state(copy.source));
-            assert!(in_state(copy.destination));
+            check!(in_state(copy.source));
+            check!(in_state(copy.destination));
         }
     }
-    for path in &admitted {
-        assert_eq!(
+    for path in admitted {
+        check_eq!(
             layout::verify_bounded_guest_state_isolation(path, &[
                 candidate.state_region()
             ],),
             Ok(())
         );
     }
+    Ok(())
+}
+
+fn verify_eof_idempotent_write(
+    eof_path: &layout::BoundedRevisitLayout,
+    eof_case: &OwnedBranchPath,
+    memory_words: u32,
+) -> Result<(), String> {
     // An unchanged p still writes guest memory: it must be visible to the
     // future typed-state effect linker, not hidden by changed-cell deltas.
-    let eof_path = admitted.first().ok_or("missing EOF guest path")?;
-    let eof_case = cases.first().ok_or("missing EOF oracle")?;
     let eof_store = layout::BoundedRevisitInstructionWrite {
-        step: 82,
-        opcode: b'p',
         address: 143,
-        before: 125,
         after: 125,
+        before: 125,
+        opcode: b'p',
+        step: 82,
     };
-    assert!(eof_path.instruction_writes().contains(&eof_store));
-    assert!(!eof_path.data_writes().iter().any(|write| write.step == 82));
-    assert_eq!(
-        layout::verify_bounded_guest_instruction_writes(&eof_path, &[
-            eof_store
-        ]),
+    check!(eof_path.instruction_writes().contains(&eof_store));
+    check!(!eof_path.data_writes().iter().any(|write| write.step == 82));
+    check_eq!(
+        layout::verify_bounded_guest_instruction_writes(eof_path, &[eof_store]),
         Err(layout::BoundedRevisitError::InstructionWritesMismatch),
     );
     let mut missing_idempotent = eof_case.instruction_writes.clone();
     missing_idempotent.retain(|write| write.step != eof_store.step);
-    assert_eq!(
+    check_eq!(
         layout::verify_bounded_guest_instruction_writes(
-            &eof_path,
+            eof_path,
             &missing_idempotent,
         ),
         Err(layout::BoundedRevisitError::InstructionWritesMismatch),
@@ -1881,14 +2547,23 @@ fn original_checksum_state_placement_uses_real_guest_source_and_paths()
         .iter()
         .position(|write| *write == eof_store)
         .ok_or("independent EOF oracle lost idempotent p")?;
+    verify_eof_forged_writes(eof_path, eof_case, step_index, memory_words)
+}
+
+fn verify_eof_forged_writes(
+    eof_path: &layout::BoundedRevisitLayout,
+    eof_case: &OwnedBranchPath,
+    step_index: usize,
+    memory_words: u32,
+) -> Result<(), String> {
     let mut bad_result = eof_case.instruction_writes.clone();
     bad_result
         .get_mut(step_index)
         .ok_or("missing checksum write result")?
         .after ^= 1;
     let actual_bad_result =
-        layout::verify_bounded_guest_instruction_writes(&eof_path, &bad_result);
-    assert_eq!(
+        layout::verify_bounded_guest_instruction_writes(eof_path, &bad_result);
+    check_eq!(
         actual_bad_result,
         Err(layout::BoundedRevisitError::InstructionWritesMismatch),
     );
@@ -1898,8 +2573,8 @@ fn original_checksum_state_placement_uses_real_guest_source_and_paths()
         .ok_or("missing checksum write opcode")?
         .opcode = b'*';
     let actual_bad_opcode =
-        layout::verify_bounded_guest_instruction_writes(&eof_path, &bad_opcode);
-    assert_eq!(
+        layout::verify_bounded_guest_instruction_writes(eof_path, &bad_opcode);
+    check_eq!(
         actual_bad_opcode,
         Err(layout::BoundedRevisitError::InstructionWritesMismatch),
     );
@@ -1908,55 +2583,93 @@ fn original_checksum_state_placement_uses_real_guest_source_and_paths()
         step_index.checked_sub(1).ok_or("missing preceding write")?,
         step_index,
     );
-    assert_eq!(
-        layout::verify_bounded_guest_instruction_writes(&eof_path, &reordered,),
+    check_eq!(
+        layout::verify_bounded_guest_instruction_writes(eof_path, &reordered,),
         Err(layout::BoundedRevisitError::InvalidExpectation),
     );
     let mut out_of_range = eof_case.instruction_writes.clone();
     out_of_range
         .get_mut(step_index)
         .ok_or("missing checksum write address")?
-        .address = profile.memory_words();
-    assert_eq!(
+        .address = memory_words;
+    check_eq!(
         layout::verify_bounded_guest_instruction_writes(
-            &eof_path,
+            eof_path,
             &out_of_range,
         ),
         Err(layout::BoundedRevisitError::InvalidExpectation),
     );
-    assert_eq!(
+    Ok(())
+}
+
+fn verify_placement_identity_forgeries(
+    request: layout::GuestStatePlacementRequest<'_>,
+    candidate: &layout::GuestStatePlacementCandidate,
+) -> Result<(), String> {
+    use layout::{
+        GuestStatePlacementError as PlacementError,
+        GuestStatePlacementRequest as Request,
+    };
+    check_eq!(
         layout::place_source_bound_guest_state(request),
-        Ok(candidate.clone())
+        Ok(candidate.to_owned())
     );
-    let mut other_source = source.clone();
-    other_source[9] ^= 1;
-    assert_eq!(
+    let mut other_source = request.source.to_vec();
+    *other_source
+        .get_mut(9)
+        .ok_or("missing source forgery cell")? ^= 1;
+    check_eq!(
         layout::place_source_bound_guest_state(Request {
             source: &other_source,
             ..request
         }),
         Err(PlacementError::SourceMismatch)
     );
-    assert_eq!(
+    check_eq!(
         layout::place_source_bound_guest_state(Request {
             profile: malbolge::historical_profile(),
             ..request
         }),
         Err(PlacementError::UnsupportedProfile)
     );
-    assert_eq!(
+    check_eq!(
         layout::place_source_bound_guest_state(Request {
-            helper_regions: &helper_regions[..1],
+            helper_regions: request
+                .helper_regions
+                .get(..1)
+                .ok_or("missing first helper region")?,
             ..request
         }),
         Err(PlacementError::PhysicalRegion(
             layout::BoundedGuestRegionsError::UnreservedWrite,
         ))
     );
+    Ok(())
+}
+
+fn verify_placement_path_forgeries(
+    request: layout::GuestStatePlacementRequest<'_>,
+    candidate: &layout::GuestStatePlacementCandidate,
+) -> Result<(), String> {
+    use layout::{
+        GuestStatePlacementError as PlacementError,
+        GuestStatePlacementRequest as Request,
+    };
     // Distinct guest-input evidence is essential: repeating the same
     // accepted path must not masquerade as two independent input cases.
-    let duplicate = vec![admitted[0].clone(), admitted[0].clone()];
-    assert_eq!(
+    let duplicate = vec![
+        request
+            .admitted
+            .first()
+            .ok_or("missing first admitted path")?
+            .clone(),
+        request
+            .admitted
+            .first()
+            .ok_or("missing first admitted path")?
+            .clone(),
+    ];
+    check_eq!(
         layout::place_source_bound_guest_state(Request {
             admitted: &duplicate,
             ..request
@@ -1965,148 +2678,31 @@ fn original_checksum_state_placement_uses_real_guest_source_and_paths()
             layout::BoundedGuestRegionsError::InvalidRegions,
         ))
     );
-    let reversed = admitted.iter().rev().cloned().collect::<Vec<_>>();
-    assert_eq!(
+    let reversed = request.admitted.iter().rev().cloned().collect::<Vec<_>>();
+    check_eq!(
         layout::place_source_bound_guest_state(Request {
             admitted: &reversed,
             ..request
         }),
-        Ok(candidate.clone())
+        Ok(candidate.to_owned())
     );
-    assert_eq!(
+    check_eq!(
         layout::place_source_bound_guest_state(Request {
             admitted: &[],
             ..request
         }),
         Err(PlacementError::SourceMismatch)
     );
-    let mut forged_wire = wire.clone();
-    forged_wire[0] ^= 1;
-    assert!(matches!(
+    let mut forged_wire = request.canonical.to_vec();
+    *forged_wire.first_mut().ok_or("missing wire byte")? ^= 1;
+    check!(matches!(
         layout::place_source_bound_guest_state(Request {
             canonical: &forged_wire,
             ..request
         }),
         Err(PlacementError::TypedCfg(_))
     ));
-    // A successfully relocated SSA slot is still *uninitialized*: the
-    // physical helper only emits class markers, not the checksum byte.
-    assert_eq!(admitted[0].output(), &[30]);
-    assert!(!admitted[0].mutation_targets().iter().any(|address| {
-        candidate.state_region().start <= *address
-            && *address < candidate.state_region().end_exclusive
-    }));
     Ok(())
-}
-
-// Independent of the VM trace: the extra first-pass p at C=101 writes
-// one exact helper word and encrypts into / for the successful-byte revisit.
-// The second input occurs AFTER the byte-arm marker has already been output.
-struct OwnedGuardedBranchPath {
-    base: OwnedBranchPath,
-    input_events: Vec<TraceInput>,
-    io_events: Vec<layout::BoundedRevisitIoEvent>,
-}
-
-impl OwnedGuardedBranchPath {
-    fn new(input: Vec<u8>) -> Result<Self, String> {
-        let mut base = OwnedBranchPath::new(input.clone());
-        let eof = input.is_empty();
-        let prior_accumulator = base
-            .instruction_writes
-            .iter()
-            .find(|write| write.step == 82)
-            .ok_or("independent first-pass crazy oracle missing C=82")?
-            .after;
-        let next_accumulator = scalar_crazy(134, prior_accumulator);
-        let extra = layout::BoundedRevisitInstructionWrite {
-            step: 101,
-            opcode: b'p',
-            address: 7_174_353,
-            before: 134,
-            after: next_accumulator,
-        };
-        let insertion = base
-            .instruction_writes
-            .partition_point(|write| write.step < 101);
-        base.instruction_writes.insert(insertion, extra);
-        let insertion = base.writes.partition_point(|write| write.step < 101);
-        base.writes
-            .insert(insertion, layout::BoundedRevisitDataWrite {
-                step: extra.step,
-                address: extra.address,
-                before: extra.before,
-                after: extra.after,
-            });
-        let input_events = if eof {
-            vec![TraceInput::EndOfInput]
-        } else {
-            vec![
-                TraceInput::Byte(
-                    input.first().copied().ok_or("missing initial byte")?,
-                ),
-                input
-                    .get(1)
-                    .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
-            ]
-        };
-        let mut io_events = base.io_events.to_vec();
-        if let Some(second) = input_events.get(1) {
-            io_events.push(layout::BoundedRevisitIoEvent {
-                step: 171,
-                effect: layout::BoundedRevisitIoEffect::Input(*second),
-            });
-        }
-        Ok(Self {
-            base,
-            input_events,
-            io_events,
-        })
-    }
-
-    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
-        let mut expectation = self.base.expectation();
-        expectation.input_events = &self.input_events;
-        expectation.io_events = &self.io_events;
-        expectation.input_consumed = self.base.input.len().min(2);
-        expectation
-    }
-}
-
-// Emit the first actual signed input word before the branch computes its
-// two-way control. On the successful-byte revisit C=54 must be a no-op,
-// rather than a second echo of the stale control or marker accumulator.
-struct OwnedGuardedEchoPath {
-    base: OwnedGuardedBranchPath,
-    io_events: Vec<layout::BoundedRevisitIoEvent>,
-    output: Vec<u8>,
-}
-
-impl OwnedGuardedEchoPath {
-    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
-        layout::BoundedRevisitExpectation {
-            output: &self.output,
-            io_events: &self.io_events,
-            ..self.base.expectation()
-        }
-    }
-
-    fn new(input: Vec<u8>) -> Result<Self, String> {
-        let base = OwnedGuardedBranchPath::new(input)?;
-        let first = base.base.input.first().copied().unwrap_or_else(|| {
-            u8::try_from(current_profile().eof_word() & 255).unwrap_or_default()
-        });
-        let marker =
-            *base.base.output.first().ok_or("missing branch marker")?;
-        let output = vec![first, marker];
-        let mut io_events = base.io_events.clone();
-        io_events.insert(1, layout::BoundedRevisitIoEvent {
-            step: 54,
-            effect: layout::BoundedRevisitIoEffect::Output(first),
-        });
-        Ok(Self { base, io_events, output })
-    }
 }
 
 #[test]
@@ -2162,8 +2758,8 @@ fn guarded_two_read_paths_match_independent_write_and_io_oracles()
         assert_eq!(
             layout::verify_bounded_guest_state_isolation(path, &[
                 layout::BoundedGuestDataRegion {
-                    start: CHECKSUM_FRAME_START,
                     end_exclusive: CHECKSUM_FRAME_END,
+                    start: CHECKSUM_FRAME_START,
                 }
             ],),
             Ok(())
@@ -2215,7 +2811,10 @@ fn guarded_two_read_paths_match_independent_write_and_io_oracles()
         actual_forged_io,
         Err(layout::BoundedRevisitError::IoEventsMismatch),
     );
-    let truncated_io = &mixed.io_events[..2];
+    let truncated_io = mixed
+        .io_events
+        .get(..2)
+        .ok_or("missing initial I/O events")?;
     let forged_missing_read = layout::BoundedRevisitExpectation {
         io_events: truncated_io,
         ..*mixed_expect
@@ -2251,11 +2850,25 @@ fn guarded_two_read_paths_match_independent_write_and_io_oracles()
     // The EOF arm has one and only one signed input attempt.
     assert_eq!(eof.input_events, [TraceInput::EndOfInput]);
     assert_eq!(high.input_events.len(), 2);
-    assert_eq!(admitted[0].code_positions().last(), Some(&129));
-    assert_eq!(admitted[3].code_positions().last(), Some(&104));
+    assert_eq!(
+        admitted
+            .first()
+            .ok_or("missing first admitted path")?
+            .code_positions()
+            .last(),
+        Some(&129)
+    );
+    assert_eq!(
+        admitted
+            .get(3)
+            .ok_or("missing fourth admitted path")?
+            .code_positions()
+            .last(),
+        Some(&104)
+    );
     // A claimed impossible second-pass echo cell is not a valid source:
     // C=103 would need a first-pass unknown opcode before XLAT2 yields <.
-    let impossible_pair = (33..=126_u8).any(|byte| {
+    let impossible_pair = (33..=126u8).any(|byte| {
         decode_profile_instruction(u32::from(byte), 103)
             .is_some_and(|first| b"oijp*/<v".contains(&first))
             && malbolge::encrypt_profile_cell(u32::from(byte)).and_then(
@@ -2335,17 +2948,17 @@ fn guarded_echo_executes_data_dependent_output_and_real_second_read()
                 event
                     .input
                     .map(|read_event| layout::BoundedRevisitIoEvent {
-                        step,
                         effect: layout::BoundedRevisitIoEffect::Input(
                             read_event,
                         ),
+                        step,
                     })
                     .or_else(|| {
                         event.output.map(|byte| layout::BoundedRevisitIoEvent {
-                            step,
                             effect: layout::BoundedRevisitIoEffect::Output(
                                 byte,
                             ),
+                            step,
                         })
                     })
             })
@@ -2503,111 +3116,6 @@ fn guarded_echo_preserves_all_256_first_bytes_and_second_input_events()
         assert_eq!(trace.get(174).and_then(|step| step.decoded), Some(b'v'),);
     }
     Ok(())
-}
-
-// The first and second outputs here are actual input accumulator values, not
-// test-authored markers. This independent control deliberately expects the
-// N15 EOF low byte, not C23's signed -1 / unsigned-char 0xff conversion.
-struct OwnedTwoSignedEchoPath {
-    data_writes: Vec<layout::BoundedRevisitDataWrite>,
-    input: Vec<u8>,
-    input_events: [TraceInput; 2],
-    instruction_writes: Vec<layout::BoundedRevisitInstructionWrite>,
-    io_events: [layout::BoundedRevisitIoEvent; 4],
-    output: [u8; 2],
-    path: Vec<u32>,
-}
-
-impl OwnedTwoSignedEchoPath {
-    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
-        layout::BoundedRevisitExpectation {
-            input: &self.input,
-            code_positions: &self.path,
-            output: &self.output,
-            input_consumed: self.input.len().min(2),
-            input_events: &self.input_events,
-            io_events: &self.io_events,
-            data_writes: &self.data_writes,
-        }
-    }
-
-    #[expect(
-        clippy::too_many_lines,
-        reason = "independent complete fixed-width trit and I/O oracle"
-    )]
-    fn new(input: Vec<u8>) -> Result<Self, String> {
-        let profile = current_profile();
-        let get_word = |index: usize| {
-            input
-                .get(index)
-                .map_or_else(|| profile.eof_word(), |byte| u32::from(*byte))
-        };
-        let get_event = |index: usize| {
-            input
-                .get(index)
-                .copied()
-                .map_or(TraceInput::EndOfInput, TraceInput::Byte)
-        };
-        let first = get_word(0);
-        let second = get_word(1);
-        let output = [
-            u8::try_from(first & 255).map_err(|error| error.to_string())?,
-            u8::try_from(second & 255).map_err(|error| error.to_string())?,
-        ];
-        let input_events = [get_event(0), get_event(1)];
-        let io_events = [
-            layout::BoundedRevisitIoEvent {
-                step: 53,
-                effect: layout::BoundedRevisitIoEffect::Input(input_events[0]),
-            },
-            layout::BoundedRevisitIoEvent {
-                step: 54,
-                effect: layout::BoundedRevisitIoEffect::Output(output[0]),
-            },
-            layout::BoundedRevisitIoEvent {
-                step: 104,
-                effect: layout::BoundedRevisitIoEffect::Input(input_events[1]),
-            },
-            layout::BoundedRevisitIoEvent {
-                step: 114,
-                effect: layout::BoundedRevisitIoEffect::Output(output[1]),
-            },
-        ];
-        // The existing arithmetic classifier writes its real data cells
-        // before C104. The forward continuation replaces C104's rotate with
-        // a second input and writes the exact loader-derived M[156] at C127.
-        let mut instruction_writes =
-            independent_branch_instruction_writes(first, input.is_empty())
-                .into_iter()
-                .filter(|write| write.step < 104)
-                .collect::<Vec<_>>();
-        instruction_writes.push(layout::BoundedRevisitInstructionWrite {
-            address: 156,
-            after: scalar_rotate(THIRD_OPERAND),
-            before: THIRD_OPERAND,
-            opcode: b'*',
-            step: 127,
-        });
-        let data_writes = instruction_writes
-            .iter()
-            .filter(|write| write.before != write.after)
-            .map(|write| layout::BoundedRevisitDataWrite {
-                step: write.step,
-                address: write.address,
-                before: write.before,
-                after: write.after,
-            })
-            .collect();
-        Ok(Self {
-            data_writes,
-            input,
-            input_events,
-            instruction_writes,
-            io_events,
-            output,
-            path: (0..=129u32).collect(),
-        })
-    }
 }
 
 #[test]
@@ -2796,84 +3304,8 @@ fn two_echo_guest_preserves_all_256_byte_classes() -> Result<(), String> {
     Ok(())
 }
 
-// Two physically executed reads and echoes precede a first-input-dependent
-// EOF/byte marker. The independent oracle knows the source-control arm from
-// the first byte only, never from a host reconstruction of the guest trace.
-struct OwnedTwoInputClassifiedEchoPath {
-    base: OwnedBranchPath,
-    input_events: [TraceInput; 2],
-    io_events: [layout::BoundedRevisitIoEvent; 5],
-    output: [u8; 3],
-}
-
-impl OwnedTwoInputClassifiedEchoPath {
-    fn new(input: Vec<u8>) -> Self {
-        let base = OwnedBranchPath::new(input);
-        let eof_low = u8::try_from(current_profile().eof_word() & 255)
-            .expect("masked N15 EOF word must be a byte");
-        let first = base.input.first().copied().unwrap_or(eof_low);
-        let second = base.input.get(1).copied().unwrap_or(eof_low);
-        let input_events = [
-            base.input
-                .first()
-                .copied()
-                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
-            base.input
-                .get(1)
-                .copied()
-                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
-        ];
-        let marker = base.output[0];
-        let io_events = [
-            layout::BoundedRevisitIoEvent {
-                step: 53,
-                effect: layout::BoundedRevisitIoEffect::Input(input_events[0]),
-            },
-            layout::BoundedRevisitIoEvent {
-                step: 54,
-                effect: layout::BoundedRevisitIoEffect::Output(first),
-            },
-            layout::BoundedRevisitIoEvent {
-                step: 99,
-                effect: layout::BoundedRevisitIoEffect::Input(input_events[1]),
-            },
-            layout::BoundedRevisitIoEvent {
-                step: 100,
-                effect: layout::BoundedRevisitIoEffect::Output(second),
-            },
-            layout::BoundedRevisitIoEvent {
-                step: if base.input.is_empty() {
-                    117
-                } else {
-                    127
-                },
-                effect: layout::BoundedRevisitIoEffect::Output(marker),
-            },
-        ];
-        Self {
-            base,
-            input_events,
-            io_events,
-            output: [first, second, marker],
-        }
-    }
-
-    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
-        layout::BoundedRevisitExpectation {
-            input: &self.base.input,
-            code_positions: &self.base.path,
-            output: &self.output,
-            input_consumed: self.base.input.len().min(2),
-            input_events: &self.input_events,
-            io_events: &self.io_events,
-            data_writes: &self.base.writes,
-        }
-    }
-}
-
 #[test]
 #[expect(
-    clippy::panic_in_result_fn,
     clippy::too_many_lines,
     reason = "independent source/profile-bound byte/EOF path admission"
 )]
@@ -2882,9 +3314,9 @@ fn two_input_eof_classified_echo_admits_both_guest_control_arms()
     let profile = current_profile();
     let source = layout::build_two_input_eof_classified_echo_source(profile)
         .map_err(|error| format!("classified source: {error:?}"))?;
-    assert_eq!(source.len(), LENGTH);
-    assert_eq!(source.get(130..), Some(b"-}".as_slice()));
-    assert_eq!(
+    check_eq!(source.len(), LENGTH);
+    check_eq!(source.get(130..), Some(b"-}".as_slice()));
+    check_eq!(
         layout::build_two_input_eof_classified_echo_source(
             malbolge::historical_profile(),
         ),
@@ -2914,25 +3346,25 @@ fn two_input_eof_classified_echo_admits_both_guest_control_arms()
         profile, &source, identity, &expected,
     )
     .map_err(|error| format!("complete two-read path: {error:?}"))?;
-    assert_eq!(accepted.len(), cases.len());
+    check_eq!(accepted.len(), cases.len());
     for (actual, case) in accepted.iter().zip(&cases) {
-        assert_eq!(actual.output(), case.output);
-        assert_eq!(actual.input_events(), case.input_events);
-        assert_eq!(actual.io_events(), case.io_events);
-        assert_eq!(actual.code_positions(), case.base.path);
-        assert_eq!(actual.data_writes(), case.base.writes);
-        assert_eq!(
+        check_eq!(actual.output(), case.output);
+        check_eq!(actual.input_events(), case.input_events);
+        check_eq!(actual.io_events(), case.io_events);
+        check_eq!(actual.code_positions(), case.base.path);
+        check_eq!(actual.data_writes(), case.base.writes);
+        check_eq!(
             layout::verify_bounded_guest_instruction_writes(
                 actual,
                 &case.base.instruction_writes,
             ),
             Ok(())
         );
-        assert_eq!(
+        check_eq!(
             layout::verify_bounded_guest_state_isolation(actual, &[
                 layout::BoundedGuestDataRegion {
-                    start: CHECKSUM_FRAME_START,
                     end_exclusive: CHECKSUM_FRAME_END,
+                    start: CHECKSUM_FRAME_START,
                 },
             ]),
             Ok(())
@@ -2940,7 +3372,7 @@ fn two_input_eof_classified_echo_admits_both_guest_control_arms()
     }
     let first = expected.get(3).ok_or("no binary-input oracle")?;
     let forged_output = [0u8, 254, 154];
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
             profile,
             &source,
@@ -2953,7 +3385,7 @@ fn two_input_eof_classified_echo_admits_both_guest_control_arms()
         Err(layout::BoundedRevisitError::OutputMismatch)
     );
     let forged_inputs = [TraceInput::Byte(0), TraceInput::EndOfInput];
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
             profile,
             &source,
@@ -2967,7 +3399,7 @@ fn two_input_eof_classified_echo_admits_both_guest_control_arms()
     );
     let mut forged_io = cases.get(3).ok_or("no case")?.io_events;
     forged_io[2].step = 98;
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
             profile,
             &source,
@@ -3029,88 +3461,24 @@ fn two_input_eof_classified_echo_preserves_every_first_byte()
                 .collect::<Vec<_>>(),
             [first, second, 154],
         );
-        assert_eq!(trace[54].output, Some(first));
-        assert_eq!(trace[99].input, Some(TraceInput::Byte(second)));
-        assert_eq!(trace[100].output, Some(second));
+        assert_eq!(
+            trace.get(54).ok_or("missing trace step 54")?.output,
+            Some(first)
+        );
+        assert_eq!(
+            trace.get(99).ok_or("missing trace step 99")?.input,
+            Some(TraceInput::Byte(second))
+        );
+        assert_eq!(
+            trace.get(100).ok_or("missing trace step 100")?.output,
+            Some(second)
+        );
     }
     Ok(())
 }
 
-// The real C63 input (not the earlier C53 input) selects the guest arm.
-// This oracle derives all physical data writes from the independent trit
-// truth table and all code addresses from the frozen branch geometry.
-struct OwnedSecondInputClassifiedFirstEchoPath {
-    input: Vec<u8>,
-    base: OwnedBranchPath,
-    input_events: [TraceInput; 2],
-    io_events: [layout::BoundedRevisitIoEvent; 4],
-    output: [u8; 2],
-}
-
-impl OwnedSecondInputClassifiedFirstEchoPath {
-    fn new(input: Vec<u8>) -> Self {
-        let base = OwnedBranchPath::new(input.get(1..).unwrap_or(&[]).to_vec());
-        let eof_low = u8::try_from(current_profile().eof_word() & 255)
-            .expect("masked N15 EOF is one byte");
-        let first = input.first().copied().unwrap_or(eof_low);
-        let marker = base.output[0];
-        let input_events = [
-            input
-                .first()
-                .copied()
-                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
-            input
-                .get(1)
-                .copied()
-                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
-        ];
-        let io_events = [
-            layout::BoundedRevisitIoEvent {
-                step: 53,
-                effect: layout::BoundedRevisitIoEffect::Input(input_events[0]),
-            },
-            layout::BoundedRevisitIoEvent {
-                step: 54,
-                effect: layout::BoundedRevisitIoEffect::Output(first),
-            },
-            layout::BoundedRevisitIoEvent {
-                step: 63,
-                effect: layout::BoundedRevisitIoEffect::Input(input_events[1]),
-            },
-            layout::BoundedRevisitIoEvent {
-                step: if input.len() < 2 {
-                    117
-                } else {
-                    127
-                },
-                effect: layout::BoundedRevisitIoEffect::Output(marker),
-            },
-        ];
-        Self {
-            input,
-            base,
-            input_events,
-            io_events,
-            output: [first, marker],
-        }
-    }
-
-    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
-        layout::BoundedRevisitExpectation {
-            input: &self.input,
-            code_positions: &self.base.path,
-            output: &self.output,
-            input_consumed: self.input.len().min(2),
-            input_events: &self.input_events,
-            io_events: &self.io_events,
-            data_writes: &self.base.writes,
-        }
-    }
-}
-
 #[test]
 #[expect(
-    clippy::panic_in_result_fn,
     clippy::too_many_lines,
     reason = "independent full-path guest source admission and forgery refusal"
 )]
@@ -3120,9 +3488,9 @@ fn second_input_eof_branch_has_independent_full_path_proofs()
     let source =
         layout::build_second_input_eof_classified_first_echo_source(profile)
             .map_err(|error| format!("second classifier: {error:?}"))?;
-    assert_eq!(source.len(), LENGTH);
-    assert_eq!(source.get(130..), Some(b"-}".as_slice()));
-    assert_eq!(
+    check_eq!(source.len(), LENGTH);
+    check_eq!(source.get(130..), Some(b"-}".as_slice()));
+    check_eq!(
         layout::build_second_input_eof_classified_first_echo_source(
             malbolge::historical_profile()
         ),
@@ -3154,25 +3522,25 @@ fn second_input_eof_branch_has_independent_full_path_proofs()
         profile, &source, identity, &expected,
     )
     .map_err(|error| format!("second guest control: {error:?}"))?;
-    assert_eq!(accepted.len(), cases.len());
+    check_eq!(accepted.len(), cases.len());
     for (actual, case) in accepted.iter().zip(&cases) {
-        assert_eq!(actual.output(), case.output);
-        assert_eq!(actual.input_events(), case.input_events);
-        assert_eq!(actual.io_events(), case.io_events);
-        assert_eq!(actual.code_positions(), case.base.path);
-        assert_eq!(actual.data_writes(), case.base.writes);
-        assert_eq!(
+        check_eq!(actual.output(), case.output);
+        check_eq!(actual.input_events(), case.input_events);
+        check_eq!(actual.io_events(), case.io_events);
+        check_eq!(actual.code_positions(), case.base.path);
+        check_eq!(actual.data_writes(), case.base.writes);
+        check_eq!(
             layout::verify_bounded_guest_instruction_writes(
                 actual,
                 &case.base.instruction_writes,
             ),
             Ok(()),
         );
-        assert_eq!(
+        check_eq!(
             layout::verify_bounded_guest_state_isolation(actual, &[
                 layout::BoundedGuestDataRegion {
-                    start: CHECKSUM_FRAME_START,
                     end_exclusive: CHECKSUM_FRAME_END,
+                    start: CHECKSUM_FRAME_START,
                 },
             ]),
             Ok(()),
@@ -3180,7 +3548,7 @@ fn second_input_eof_branch_has_independent_full_path_proofs()
     }
     let first = expected.get(3).ok_or("no successful second input")?;
     let forged_marker = [0u8, 30];
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
             profile,
             &source,
@@ -3193,7 +3561,7 @@ fn second_input_eof_branch_has_independent_full_path_proofs()
         Err(layout::BoundedRevisitError::OutputMismatch),
     );
     let forged_reads = [TraceInput::Byte(0), TraceInput::EndOfInput];
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
             profile,
             &source,
@@ -3207,7 +3575,7 @@ fn second_input_eof_branch_has_independent_full_path_proofs()
     );
     let mut forged_io = cases.get(3).ok_or("no successful case")?.io_events;
     forged_io[2].step = 99;
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
             profile,
             &source,
@@ -3222,6 +3590,31 @@ fn second_input_eof_branch_has_independent_full_path_proofs()
     Ok(())
 }
 
+fn replay_halted(
+    loaded: &ProfileMachine,
+    input: &[u8],
+    steps: usize,
+) -> Result<HaltedReplay, String> {
+    let mut vm = ProfileMachine::from_state(
+        current_profile(),
+        loaded.memory().to_vec(),
+        input.to_vec(),
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let mut trace = Vec::new();
+    check_eq!(
+        vm.run_traced(steps, &mut |event| trace.push(*event))
+            .map_err(|error| error.to_string())?,
+        RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps
+        },
+        "input={input:?}",
+    );
+    Ok((vm, trace))
+}
+
 #[test]
 fn second_input_controls_actual_eof_branch_after_first_echo()
 -> Result<(), String> {
@@ -3229,7 +3622,7 @@ fn second_input_controls_actual_eof_branch_after_first_echo()
     let source =
         layout::build_second_input_eof_classified_first_echo_source(profile)
             .map_err(|error| format!("second classifier: {error:?}"))?;
-    assert_eq!(source.len(), LENGTH);
+    check_eq!(source.len(), LENGTH);
     let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
         .map_err(|error| error.to_string())?;
     for input in [
@@ -3247,69 +3640,56 @@ fn second_input_controls_actual_eof_branch_after_first_echo()
         } else {
             154
         };
-        let mut vm = ProfileMachine::from_state(
-            profile,
-            loaded.memory().to_vec(),
-            input.clone(),
-            ProfileRegisters::default(),
-        )
-        .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
         let steps = if second_eof {
             119
         } else {
             175
         };
-        assert_eq!(
-            vm.run_traced(steps, &mut |event| trace.push(*event))
-                .map_err(|error| error.to_string())?,
-            RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps,
-            },
-            "input={input:?}",
+        let (vm, trace) = replay_halted(&loaded, &input, steps)?;
+        check_eq!(vm.output(), &[first, marker], "input={input:?}");
+        check_eq!(vm.input_consumed(), input.len().min(2));
+        check_eq!(
+            trace.get(53).ok_or("missing trace step 53")?.input,
+            Some(input_event_at(&input, 0))
         );
-        assert_eq!(vm.output(), &[first, marker], "input={input:?}");
-        assert_eq!(vm.input_consumed(), input.len().min(2));
-        assert_eq!(
-            trace[53].input,
-            Some(
-                input
-                    .first()
-                    .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
-            )
+        check_eq!(
+            trace.get(54).ok_or("missing trace step 54")?.output,
+            Some(first)
         );
-        assert_eq!(trace[54].output, Some(first));
-        assert_eq!(
-            trace[63].input,
-            Some(
-                input
-                    .get(1)
-                    .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
-            )
+        check_eq!(
+            trace.get(63).ok_or("missing trace step 63")?.input,
+            Some(input_event_at(&input, 1))
         );
-        assert_eq!(
+        check_eq!(
             trace.iter().filter_map(|event| event.input).count(),
             2,
             "input={input:?}",
         );
         if !second_eof {
-            let revisit = &trace[133];
-            assert_eq!(revisit.before.registers.code_pointer, 63);
-            assert_eq!(revisit.decoded, Some(b'x'));
-            assert_eq!(revisit.input, None);
+            verify_second_input_revisit(&trace)?;
         }
     }
     Ok(())
 }
 
+fn input_event_at(input: &[u8], index: usize) -> TraceInput {
+    input
+        .get(index)
+        .copied()
+        .map_or(TraceInput::EndOfInput, TraceInput::Byte)
+}
+
+fn verify_second_input_revisit(
+    trace: &[ProfileStepTrace],
+) -> Result<(), String> {
+    let revisit = trace.get(133).ok_or("missing trace step 133")?;
+    check_eq!(revisit.before.registers.code_pointer, 63);
+    check_eq!(revisit.decoded, Some(b'x'));
+    check_eq!(revisit.input, None);
+    Ok(())
+}
+
 #[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "independent deterministic second-byte and truncated-EOF paths"
-)]
 fn second_input_classifier_handles_binary_boundaries_and_unread_suffix()
 -> Result<(), String> {
     let profile = current_profile();
@@ -3335,153 +3715,45 @@ fn second_input_classifier_handles_binary_boundaries_and_unread_suffix()
             } else {
                 154
             };
-            let mut vm = ProfileMachine::from_state(
-                profile,
-                loaded.memory().to_vec(),
-                input.clone(),
-                ProfileRegisters::default(),
-            )
-            .map_err(|error| error.to_string())?;
-            let mut trace = Vec::new();
-            assert_eq!(
-                vm.run_traced(steps, &mut |event| trace.push(*event))
-                    .map_err(|error| error.to_string())?,
-                RunOutcome::Terminated {
-                    reason: Termination::HaltInstruction,
-                    steps,
-                },
-                "input={input:?}",
-            );
-            assert_eq!(vm.output(), &[first, marker], "input={input:?}");
-            assert_eq!(vm.input_consumed(), input.len().min(2));
-            assert_eq!(
+            let (vm, trace) = replay_halted(&loaded, &input, steps)?;
+            check_eq!(vm.output(), &[first, marker], "input={input:?}");
+            check_eq!(vm.input_consumed(), input.len().min(2));
+            check_eq!(
                 trace
                     .iter()
                     .filter_map(|event| event.input)
                     .collect::<Vec<_>>(),
-                if second_eof {
-                    vec![TraceInput::Byte(first), TraceInput::EndOfInput]
-                } else {
-                    vec![TraceInput::Byte(first), TraceInput::Byte(second)]
-                },
+                [TraceInput::Byte(first), input_event_at(&input, 1)],
             );
-            assert_eq!(trace[54].output, Some(first));
-            assert_eq!(
-                trace[63].input,
-                Some(if second_eof {
-                    TraceInput::EndOfInput
-                } else {
-                    TraceInput::Byte(second)
-                })
+            check_eq!(
+                trace.get(54).ok_or("missing trace step 54")?.output,
+                Some(first)
             );
-            assert_eq!(
-                trace[if second_eof {
-                    117
-                } else {
-                    127
-                }]
-                .output,
+            check_eq!(
+                trace.get(63).ok_or("missing trace step 63")?.input,
+                Some(input_event_at(&input, 1))
+            );
+            check_eq!(
+                trace
+                    .get(if second_eof {
+                        117
+                    } else {
+                        127
+                    })
+                    .ok_or("missing marker trace step")?
+                    .output,
                 Some(marker),
             );
             if !second_eof {
-                assert_eq!(trace[133].decoded, Some(b'x'));
-                assert_eq!(trace[133].input, None);
+                verify_second_input_revisit(&trace)?;
             }
         }
     }
     Ok(())
 }
 
-// Physical signed second-byte classification is source-independent from the
-// third input payload. The first-pass C101 data store occurs on BOTH arms;
-// only the successful second-input arm executes its encrypted `/` revisit.
-// Re-derive all arithmetic from the literal trit table, not from VM traces.
-struct OwnedGuardedThirdReadPath {
-    base: OwnedSecondInputClassifiedFirstEchoPath,
-    input_events: Vec<TraceInput>,
-    io_events: Vec<layout::BoundedRevisitIoEvent>,
-    writes: Vec<layout::BoundedRevisitDataWrite>,
-    instruction_writes: Vec<layout::BoundedRevisitInstructionWrite>,
-}
-
-impl OwnedGuardedThirdReadPath {
-    fn new(input: Vec<u8>) -> Self {
-        let base = OwnedSecondInputClassifiedFirstEchoPath::new(input);
-        let mut input_events = base.input_events.to_vec();
-        let mut io_events = base.io_events.to_vec();
-        if base.input.len() >= 2 {
-            let third = base
-                .input
-                .get(2)
-                .copied()
-                .map_or(TraceInput::EndOfInput, TraceInput::Byte);
-            input_events.push(third);
-            io_events.push(layout::BoundedRevisitIoEvent {
-                step: 171,
-                effect: layout::BoundedRevisitIoEffect::Input(third),
-            });
-        }
-        // C82 is the final classifier arithmetic before the newly added
-        // C101 `p`. The existing independently computed C82 result is the
-        // exact accumulator entering C101, on BOTH branch outcomes.
-        let accumulator = base
-            .base
-            .instruction_writes
-            .iter()
-            .find(|write| write.step == 82)
-            .expect("independent C82 classifier arithmetic")
-            .after;
-        let new_write = layout::BoundedRevisitInstructionWrite {
-            step: 101,
-            opcode: b'p',
-            address: 7_174_353,
-            before: 134,
-            after: scalar_crazy(134, accumulator),
-        };
-        let mut instruction_writes = base.base.instruction_writes.clone();
-        let at = instruction_writes.partition_point(|write| write.step < 101);
-        instruction_writes.insert(at, new_write);
-        let writes = instruction_writes
-            .iter()
-            .filter(|write| write.before != write.after)
-            .map(|write| layout::BoundedRevisitDataWrite {
-                step: write.step,
-                address: write.address,
-                before: write.before,
-                after: write.after,
-            })
-            .collect();
-        Self {
-            base,
-            input_events,
-            io_events,
-            writes,
-            instruction_writes,
-        }
-    }
-
-    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
-        layout::BoundedRevisitExpectation {
-            input: &self.base.input,
-            code_positions: &self.base.base.path,
-            output: &self.base.output,
-            input_consumed: self.base.input.len().min(
-                if self.base.input.len() < 2 {
-                    2
-                } else {
-                    3
-                },
-            ),
-            input_events: &self.input_events,
-            io_events: &self.io_events,
-            data_writes: &self.writes,
-        }
-    }
-}
-
 #[test]
 #[expect(
-    clippy::panic_in_result_fn,
     clippy::too_many_lines,
     reason = "finite independent control, IO and arithmetic path admission"
 )]
@@ -3493,9 +3765,9 @@ fn conditional_third_read_has_independent_guest_path_and_forgery_proofs()
     let original =
         layout::build_second_input_eof_classified_first_echo_source(profile)
             .map_err(|error| format!("second branch: {error:?}"))?;
-    assert_eq!(source.len(), LENGTH);
-    assert_eq!(source.get(130..), Some(b"-}".as_slice()));
-    assert_eq!(
+    check_eq!(source.len(), LENGTH);
+    check_eq!(source.get(130..), Some(b"-}".as_slice()));
+    check_eq!(
         source
             .iter()
             .zip(&original)
@@ -3505,7 +3777,7 @@ fn conditional_third_read_has_independent_guest_path_and_forgery_proofs()
             .collect::<Vec<_>>(),
         [101],
     );
-    assert_eq!(
+    check_eq!(
         layout::build_second_input_guarded_third_read_source(
             malbolge::historical_profile(),
         ),
@@ -3513,7 +3785,7 @@ fn conditional_third_read_has_independent_guest_path_and_forgery_proofs()
     );
     let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
         .map_err(|error| error.to_string())?;
-    assert_eq!(loaded.memory_word(7_174_353), Ok(134));
+    check_eq!(loaded.memory_word(7_174_353), Ok(134));
     let cases = [
         vec![],
         vec![0],
@@ -3525,7 +3797,7 @@ fn conditional_third_read_has_independent_guest_path_and_forgery_proofs()
     ]
     .into_iter()
     .map(OwnedGuardedThirdReadPath::new)
-    .collect::<Vec<_>>();
+    .collect::<Result<Vec<_>, _>>()?;
     let expected = cases
         .iter()
         .map(OwnedGuardedThirdReadPath::expectation)
@@ -3538,30 +3810,30 @@ fn conditional_third_read_has_independent_guest_path_and_forgery_proofs()
         profile, &source, identity, &expected,
     )
     .map_err(|error| format!("independent third-read proof: {error:?}"))?;
-    assert_eq!(admitted.len(), cases.len());
+    check_eq!(admitted.len(), cases.len());
     for (actual, case) in admitted.iter().zip(&cases) {
-        assert_eq!(actual.input_events(), case.input_events);
-        assert_eq!(actual.io_events(), case.io_events);
-        assert_eq!(actual.data_writes(), case.writes);
-        assert_eq!(actual.code_positions(), case.base.base.path);
-        assert_eq!(actual.output(), case.base.output);
-        assert_eq!(
+        check_eq!(actual.input_events(), case.input_events);
+        check_eq!(actual.io_events(), case.io_events);
+        check_eq!(actual.data_writes(), case.writes);
+        check_eq!(actual.code_positions(), case.base.base.path);
+        check_eq!(actual.output(), case.base.output);
+        check_eq!(
             layout::verify_bounded_guest_instruction_writes(
                 actual,
                 &case.instruction_writes,
             ),
             Ok(()),
         );
-        assert_eq!(
+        check_eq!(
             layout::verify_bounded_guest_state_isolation(actual, &[
                 layout::BoundedGuestDataRegion {
-                    start: CHECKSUM_FRAME_START,
                     end_exclusive: CHECKSUM_FRAME_END,
+                    start: CHECKSUM_FRAME_START,
                 },
             ]),
             Ok(()),
         );
-        assert!(
+        check!(
             case.instruction_writes
                 .iter()
                 .any(|write| write.step == 101 && write.address == 7_174_353)
@@ -3575,7 +3847,7 @@ fn conditional_third_read_has_independent_guest_path_and_forgery_proofs()
         .clone();
     let last = forged_io.last_mut().ok_or("missing third input event")?;
     last.step = 170;
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
             profile,
             &source,
@@ -3589,8 +3861,10 @@ fn conditional_third_read_has_independent_guest_path_and_forgery_proofs()
     );
     let mut forged_reads =
         cases.get(3).ok_or("missing success")?.input_events.clone();
-    forged_reads[2] = TraceInput::Byte(7);
-    assert_eq!(
+    *forged_reads
+        .get_mut(2)
+        .ok_or("missing third input forgery")? = TraceInput::Byte(7);
+    check_eq!(
         layout::admit_bounded_guest_path(
             profile,
             &source,
@@ -3609,7 +3883,7 @@ fn conditional_third_read_has_independent_guest_path_and_forgery_proofs()
         .find(|write| write.step == 101)
         .ok_or("missing physical classifier write")?;
     new_write.after ^= 1;
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
             profile,
             &source,
@@ -3627,10 +3901,6 @@ fn conditional_third_read_has_independent_guest_path_and_forgery_proofs()
 // A fixed bounded input matrix checks the new conditional input effect
 // independently of the exact seven witnesses used for nonlinear admission.
 #[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "finite binary, EOF and unread-suffix VM path matrix"
-)]
 fn second_eof_controls_third_read_across_binary_guest_streams()
 -> Result<(), String> {
     let profile = current_profile();
@@ -3653,24 +3923,8 @@ fn second_eof_controls_third_read_across_binary_guest_streams()
             } else {
                 175
             };
-            let mut vm = ProfileMachine::from_state(
-                profile,
-                loaded.memory().to_vec(),
-                input.clone(),
-                ProfileRegisters::default(),
-            )
-            .map_err(|error| error.to_string())?;
-            let mut trace = Vec::new();
-            assert_eq!(
-                vm.run_traced(steps, &mut |step| trace.push(*step))
-                    .map_err(|error| error.to_string())?,
-                RunOutcome::Terminated {
-                    reason: Termination::HaltInstruction,
-                    steps,
-                },
-                "input={input:?}",
-            );
-            assert_eq!(vm.output(), &[
+            let (vm, trace) = replay_halted(&loaded, &input, steps)?;
+            check_eq!(vm.output(), &[
                 first,
                 if second_eof {
                     30
@@ -3678,38 +3932,58 @@ fn second_eof_controls_third_read_across_binary_guest_streams()
                     154
                 }
             ]);
-            assert_eq!(vm.input_consumed(), input.len().min(3));
-            assert_eq!(trace[53].input, Some(TraceInput::Byte(first)));
-            assert_eq!(
-                trace[63].input,
+            check_eq!(vm.input_consumed(), input.len().min(3));
+            check_eq!(
+                trace.get(53).ok_or("missing trace step 53")?.input,
+                Some(TraceInput::Byte(first))
+            );
+            check_eq!(
+                trace.get(63).ok_or("missing trace step 63")?.input,
                 Some(if second_eof {
                     TraceInput::EndOfInput
                 } else {
                     TraceInput::Byte(second)
                 }),
             );
-            let reads = trace
-                .iter()
-                .filter_map(|step| step.input)
-                .collect::<Vec<_>>();
-            if second_eof {
-                assert_eq!(reads.len(), 2);
-                assert_eq!(trace.len(), 119);
-            } else {
-                assert_eq!(reads.len(), 3);
-                assert_eq!(
-                    trace[171].input,
-                    Some(
-                        input
-                            .get(2)
-                            .copied()
-                            .map_or(TraceInput::EndOfInput, TraceInput::Byte,)
-                    ),
-                );
-                assert_eq!(trace[171].before.registers.code_pointer, 101);
-                assert_eq!(trace.len(), 175);
-            }
+            verify_guarded_third_trace(&trace, &input)?;
         }
+    }
+    Ok(())
+}
+
+fn verify_guarded_third_trace(
+    trace: &[ProfileStepTrace],
+    input: &[u8],
+) -> Result<(), String> {
+    let second_eof = input.len() < 2;
+    let reads = trace
+        .iter()
+        .filter_map(|step| step.input)
+        .collect::<Vec<_>>();
+    if second_eof {
+        check_eq!(reads.len(), 2);
+        check_eq!(trace.len(), 119);
+    } else {
+        check_eq!(reads.len(), 3);
+        check_eq!(
+            trace.get(171).ok_or("missing trace step 171")?.input,
+            Some(
+                input
+                    .get(2)
+                    .copied()
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte,)
+            ),
+        );
+        check_eq!(
+            trace
+                .get(171)
+                .ok_or("missing trace step 171")?
+                .before
+                .registers
+                .code_pointer,
+            101
+        );
+        check_eq!(trace.len(), 175);
     }
     Ok(())
 }
@@ -3718,10 +3992,6 @@ fn second_eof_controls_third_read_across_binary_guest_streams()
 // second-EOF arm. Keep this minimal counterexample until a general physical
 // source linker can restore the original branch and halt transitions.
 #[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "finite source-negative VM witness"
-)]
 fn third_byte_echo_shortcut_cannot_publish_a_complete_eof_branch()
 -> Result<(), String> {
     use malbolge::encrypt_profile_cell;
@@ -3738,49 +4008,26 @@ fn third_byte_echo_shortcut_cannot_publish_a_complete_eof_branch()
     {
         let code_pointer =
             u32::try_from(address).map_err(|error| error.to_string())?;
-        assert_eq!(
+        check_eq!(
             decode_profile_instruction(u32::from(graphical), code_pointer),
             Some(first),
         );
-        assert_eq!(
+        check_eq!(
             encrypt_profile_cell(u32::from(graphical)).and_then(|encrypted| {
                 decode_profile_instruction(encrypted, code_pointer)
             }),
             Some(second),
         );
-        source[address] = graphical;
+        *source
+            .get_mut(address)
+            .ok_or("missing edited source cell")? = graphical;
     }
-    assert_eq!(source.len(), LENGTH);
-    assert_eq!(source.get(130..), Some(b"-}".as_slice()));
+    check_eq!(source.len(), LENGTH);
+    check_eq!(source.get(130..), Some(b"-}".as_slice()));
     let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
         .map_err(|error| error.to_string())?;
 
-    // The successful arm truly reads and outputs a third guest word, so
-    // the rejected shortcut is more than a host-side byte replay.
-    for third in [0, 5, 128, 255] {
-        let mut vm = ProfileMachine::from_state(
-            profile,
-            loaded.memory().to_vec(),
-            vec![3, 4, third],
-            ProfileRegisters::default(),
-        )
-        .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
-        assert_eq!(
-            vm.run_traced(200, &mut |step| trace.push(*step))
-                .map_err(|error| error.to_string())?,
-            RunOutcome::Terminated {
-                reason: Termination::NonGraphicalCell,
-                steps: 170,
-            },
-        );
-        assert_eq!(vm.output(), &[3, 157, third]);
-        assert_eq!(vm.input_consumed(), 3);
-        assert_eq!(trace[131].input, Some(TraceInput::Byte(third)));
-        assert_eq!(trace[135].output, Some(third));
-        assert_eq!(trace[131].before.registers.code_pointer, 62);
-        assert_eq!(trace[135].before.registers.code_pointer, 66);
-    }
+    verify_third_echo_shortcut_success_arm(&loaded)?;
     // Second EOF must not enter the byte arm. This mutation does, and its
     // indirect branch attempts to encrypt an invalid high-memory target.
     let mut eof = ProfileMachine::from_state(
@@ -3790,9 +4037,63 @@ fn third_byte_echo_shortcut_cannot_publish_a_complete_eof_branch()
         ProfileRegisters::default(),
     )
     .map_err(|error| error.to_string())?;
-    assert!(eof.run(200).is_err());
-    assert_eq!(eof.output(), &[3]);
-    assert_eq!(eof.input_consumed(), 1);
+    check!(eof.run(200).is_err());
+    check_eq!(eof.output(), &[3]);
+    check_eq!(eof.input_consumed(), 1);
+    Ok(())
+}
+
+fn verify_third_echo_shortcut_success_arm(
+    loaded: &ProfileMachine,
+) -> Result<(), String> {
+    // The successful arm truly reads and outputs a third guest word, so
+    // the rejected shortcut is more than a host-side byte replay.
+    for third in [0, 5, 128, 255] {
+        let mut vm = ProfileMachine::from_state(
+            current_profile(),
+            loaded.memory().to_vec(),
+            vec![3, 4, third],
+            ProfileRegisters::default(),
+        )
+        .map_err(|error| error.to_string())?;
+        let mut trace = Vec::new();
+        check_eq!(
+            vm.run_traced(200, &mut |step| trace.push(*step))
+                .map_err(|error| error.to_string())?,
+            RunOutcome::Terminated {
+                reason: Termination::NonGraphicalCell,
+                steps: 170,
+            },
+        );
+        check_eq!(vm.output(), &[3, 157, third]);
+        check_eq!(vm.input_consumed(), 3);
+        check_eq!(
+            trace.get(131).ok_or("missing trace step 131")?.input,
+            Some(TraceInput::Byte(third))
+        );
+        check_eq!(
+            trace.get(135).ok_or("missing trace step 135")?.output,
+            Some(third)
+        );
+        check_eq!(
+            trace
+                .get(131)
+                .ok_or("missing trace step 131")?
+                .before
+                .registers
+                .code_pointer,
+            62
+        );
+        check_eq!(
+            trace
+                .get(135)
+                .ok_or("missing trace step 135")?
+                .before
+                .registers
+                .code_pointer,
+            66
+        );
+    }
     Ok(())
 }
 
@@ -3801,10 +4102,6 @@ fn third_byte_echo_shortcut_cannot_publish_a_complete_eof_branch()
 // never read or emit it again. Native C23 can express this as an explicit
 // EOF-to-106 conversion, not as an implicit unsigned conversion of -1.
 #[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "bounded real VM binary/EOF conditional two-input dataflow proof"
-)]
 fn second_signed_input_is_echoed_before_it_selects_real_eof_control()
 -> Result<(), String> {
     let profile = current_profile();
@@ -3814,42 +4111,7 @@ fn second_signed_input_is_echoed_before_it_selects_real_eof_control()
     let original =
         layout::build_second_input_eof_classified_first_echo_source(profile)
             .map_err(|error| format!("original physical source: {error:?}"))?;
-    assert_eq!(source.len(), LENGTH);
-    assert_eq!(source.get(130..), Some(b"-}".as_slice()));
-    assert_eq!(
-        source
-            .iter()
-            .zip(&original)
-            .enumerate()
-            .filter(|(_, (left, right))| left != right)
-            .map(|(index, _)| index)
-            .collect::<Vec<_>>(),
-        [62, 63],
-    );
-    for (position, original_opcode, revisit_opcode) in
-        [(62usize, b'/', b'l'), (63, b'<', b'Z')]
-    {
-        let byte = source[position];
-        assert_eq!(
-            decode_profile_instruction(u32::from(byte), position as u32),
-            Some(original_opcode),
-        );
-        assert_eq!(
-            malbolge::encrypt_profile_cell(u32::from(byte)).and_then(
-                |encrypted| decode_profile_instruction(
-                    encrypted,
-                    position as u32
-                )
-            ),
-            Some(revisit_opcode),
-        );
-    }
-    assert_eq!(
-        layout::build_second_input_eof_classified_two_echo_source(
-            malbolge::historical_profile(),
-        ),
-        Err(layout::SignedEofBranchSourceError::UnsupportedProfile),
-    );
+    verify_two_echo_source_identity(&source, &original)?;
     let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
         .map_err(|error| error.to_string())?;
     let binary_cases: [u8; 16] = [
@@ -3862,134 +4124,134 @@ fn second_signed_input_is_echoed_before_it_selects_real_eof_control()
         cases.push(vec![first, second, second ^ 0x5a]);
     }
     for input in cases {
-        let eof = input.len() < 2;
-        let first_word = input.first().copied().unwrap_or(106);
-        let second_word = input.get(1).copied().unwrap_or(106);
-        let steps = if eof {
-            119
-        } else {
-            175
-        };
-        let mut vm = ProfileMachine::from_state(
-            profile,
-            loaded.memory().to_vec(),
-            input.clone(),
-            ProfileRegisters::default(),
-        )
-        .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
-        assert_eq!(
-            vm.run_traced(steps, &mut |step| trace.push(*step))
-                .map_err(|error| error.to_string())?,
-            RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps,
-            },
-            "input={input:?}",
-        );
-        assert_eq!(
-            vm.output(),
-            &[
-                first_word,
-                second_word,
-                if eof {
-                    30
-                } else {
-                    154
-                }
-            ],
-            "input={input:?}",
-        );
-        assert_eq!(vm.input_consumed(), input.len().min(2));
-        assert_eq!(trace[53].output, None);
-        assert_eq!(trace[54].output, Some(first_word));
-        assert_eq!(
-            trace[62].input,
-            Some(
-                input
-                    .get(1)
-                    .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte,)
-            ),
-        );
-        assert_eq!(trace[63].output, Some(second_word));
-        let input_effects =
-            trace.iter().filter(|step| step.input.is_some()).count();
-        assert_eq!(input_effects, 2);
-        assert_eq!(
-            trace.iter().filter(|step| step.output.is_some()).count(),
-            3,
-        );
-        if !eof {
-            // The byte branch revisits these exact cells after encryption.
-            // Neither may repeat its original input/output side effect.
-            let second_visits = trace
-                .iter()
-                .filter(|step| {
-                    matches!(step.before.registers.code_pointer, 62 | 63)
-                })
-                .collect::<Vec<_>>();
-            assert_eq!(second_visits.len(), 4);
-            assert!(second_visits[2].input.is_none());
-            assert!(second_visits[3].output.is_none());
-        }
+        verify_two_echo_stream(&loaded, &input)?;
     }
     Ok(())
 }
 
-// Independently derive the complete two-echo branch's path, input words,
-// output bytes, and nonlinear stores from the preexisting scalar trit oracle.
-// This is separate from the normative VM and from the candidate builder.
-struct OwnedSecondInputTwoEchoPath {
-    base: OwnedSecondInputClassifiedFirstEchoPath,
-    io_events: [layout::BoundedRevisitIoEvent; 5],
-    output: [u8; 3],
+fn verify_two_echo_source_identity(
+    source: &[u8],
+    original: &[u8],
+) -> Result<(), String> {
+    check_eq!(source.len(), LENGTH);
+    check_eq!(source.get(130..), Some(b"-}".as_slice()));
+    check_eq!(
+        source
+            .iter()
+            .zip(original)
+            .enumerate()
+            .filter(|(_, (left, right))| left != right)
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>(),
+        [62, 63],
+    );
+    for (position, original_opcode, revisit_opcode) in
+        [(62usize, b'/', b'l'), (63, b'<', b'Z')]
+    {
+        let byte = *source.get(position).ok_or("missing source opcode")?;
+        let code_pointer =
+            u32::try_from(position).map_err(|error| error.to_string())?;
+        check_eq!(
+            decode_profile_instruction(u32::from(byte), code_pointer),
+            Some(original_opcode),
+        );
+        check_eq!(
+            malbolge::encrypt_profile_cell(u32::from(byte)).and_then(
+                |encrypted| decode_profile_instruction(encrypted, code_pointer)
+            ),
+            Some(revisit_opcode),
+        );
+    }
+    check_eq!(
+        layout::build_second_input_eof_classified_two_echo_source(
+            malbolge::historical_profile(),
+        ),
+        Err(layout::SignedEofBranchSourceError::UnsupportedProfile),
+    );
+    Ok(())
 }
 
-impl OwnedSecondInputTwoEchoPath {
-    fn new(input: Vec<u8>) -> Self {
-        let base = OwnedSecondInputClassifiedFirstEchoPath::new(input);
-        let second_word = base.input.get(1).copied().unwrap_or(106);
-        let io_events = [
-            base.io_events[0],
-            base.io_events[1],
-            layout::BoundedRevisitIoEvent {
-                step: 62,
-                effect: layout::BoundedRevisitIoEffect::Input(
-                    base.input_events[1],
-                ),
-            },
-            layout::BoundedRevisitIoEvent {
-                step: 63,
-                effect: layout::BoundedRevisitIoEffect::Output(second_word),
-            },
-            base.io_events[3],
-        ];
-        Self {
-            output: [base.output[0], second_word, base.output[1]],
-            base,
-            io_events,
-        }
+fn verify_two_echo_stream(
+    loaded: &ProfileMachine,
+    input: &[u8],
+) -> Result<(), String> {
+    let eof = input.len() < 2;
+    let first_word = input.first().copied().unwrap_or(106);
+    let second_word = input.get(1).copied().unwrap_or(106);
+    let steps = if eof {
+        119
+    } else {
+        175
+    };
+    let (vm, trace) = replay_halted(loaded, input, steps)?;
+    check_eq!(
+        vm.output(),
+        &[
+            first_word,
+            second_word,
+            if eof {
+                30
+            } else {
+                154
+            }
+        ],
+        "input={input:?}",
+    );
+    check_eq!(vm.input_consumed(), input.len().min(2));
+    check_eq!(trace.get(53).ok_or("missing trace step 53")?.output, None);
+    check_eq!(
+        trace.get(54).ok_or("missing trace step 54")?.output,
+        Some(first_word)
+    );
+    check_eq!(
+        trace.get(62).ok_or("missing trace step 62")?.input,
+        Some(
+            input
+                .get(1)
+                .copied()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte,)
+        ),
+    );
+    check_eq!(
+        trace.get(63).ok_or("missing trace step 63")?.output,
+        Some(second_word)
+    );
+    let input_effects =
+        trace.iter().filter(|step| step.input.is_some()).count();
+    check_eq!(input_effects, 2);
+    check_eq!(trace.iter().filter(|step| step.output.is_some()).count(), 3,);
+    if !eof {
+        verify_two_echo_revisits(&trace)?;
     }
+    Ok(())
+}
 
-    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
-        layout::BoundedRevisitExpectation {
-            input: &self.base.input,
-            code_positions: &self.base.base.path,
-            output: &self.output,
-            input_consumed: self.base.input.len().min(2),
-            input_events: &self.base.input_events,
-            io_events: &self.io_events,
-            data_writes: &self.base.base.writes,
-        }
-    }
+fn verify_two_echo_revisits(trace: &[ProfileStepTrace]) -> Result<(), String> {
+    // The byte branch revisits these exact cells after encryption.
+    // Neither may repeat its original input/output side effect.
+    let second_visits = trace
+        .iter()
+        .filter(|step| matches!(step.before.registers.code_pointer, 62 | 63))
+        .collect::<Vec<_>>();
+    check_eq!(second_visits.len(), 4);
+    check!(
+        second_visits
+            .get(2)
+            .ok_or("missing second input visit")?
+            .input
+            .is_none()
+    );
+    check!(
+        second_visits
+            .get(3)
+            .ok_or("missing second output visit")?
+            .output
+            .is_none()
+    );
+    Ok(())
 }
 
 #[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "independent complete two-echo physical admission and negatives"
-)]
 fn second_signed_echo_branch_has_independent_guest_path_proofs()
 -> Result<(), String> {
     let profile = current_profile();
@@ -4023,35 +4285,57 @@ fn second_signed_echo_branch_has_independent_guest_path_proofs()
         &expectations,
     )
     .map_err(|error| format!("two-echo guest admission: {error:?}"))?;
-    for (actual, case) in admitted.iter().zip(&cases) {
-        assert_eq!(actual.output(), case.output);
-        assert_eq!(actual.input_events(), case.base.input_events);
-        assert_eq!(actual.io_events(), case.io_events);
-        assert_eq!(actual.code_positions(), case.base.base.path);
-        assert_eq!(actual.data_writes(), case.base.base.writes);
-        assert_eq!(
+    verify_two_echo_admitted(&admitted, &cases)?;
+    verify_two_echo_forgeries(
+        &source,
+        identity,
+        expectations.get(3).ok_or("missing byte arm")?,
+        cases.get(3).ok_or("missing fourth oracle case")?,
+    )
+}
+
+fn verify_two_echo_admitted(
+    admitted: &[layout::BoundedRevisitLayout],
+    cases: &[OwnedSecondInputTwoEchoPath],
+) -> Result<(), String> {
+    check_eq!(admitted.len(), cases.len());
+    for (actual, case) in admitted.iter().zip(cases) {
+        check_eq!(actual.output(), case.output);
+        check_eq!(actual.input_events(), case.base.input_events);
+        check_eq!(actual.io_events(), case.io_events);
+        check_eq!(actual.code_positions(), case.base.base.path);
+        check_eq!(actual.data_writes(), case.base.base.writes);
+        check_eq!(
             layout::verify_bounded_guest_instruction_writes(
                 actual,
                 &case.base.base.instruction_writes,
             ),
             Ok(()),
         );
-        assert_eq!(
+        check_eq!(
             layout::verify_bounded_guest_state_isolation(actual, &[
                 layout::BoundedGuestDataRegion {
-                    start: CHECKSUM_FRAME_START,
                     end_exclusive: CHECKSUM_FRAME_END,
+                    start: CHECKSUM_FRAME_START,
                 },
             ]),
             Ok(()),
         );
     }
-    let witness = expectations.get(3).ok_or("missing byte arm")?;
+    Ok(())
+}
+
+fn verify_two_echo_forgeries(
+    source: &[u8],
+    identity: layout::LinearProfileIdentity<'_>,
+    witness: &layout::BoundedRevisitExpectation<'_>,
+    case: &OwnedSecondInputTwoEchoPath,
+) -> Result<(), String> {
     let output_forgery = [0, 255, 155];
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
-            profile,
-            &source,
+            current_profile(),
+            source,
             identity,
             layout::BoundedRevisitExpectation {
                 output: &output_forgery,
@@ -4060,12 +4344,12 @@ fn second_signed_echo_branch_has_independent_guest_path_proofs()
         ),
         Err(layout::BoundedRevisitError::OutputMismatch),
     );
-    let mut io_forgery = cases[3].io_events;
+    let mut io_forgery = case.io_events;
     io_forgery[3].step = 64;
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
-            profile,
-            &source,
+            current_profile(),
+            source,
             identity,
             layout::BoundedRevisitExpectation {
                 io_events: &io_forgery,
@@ -4075,10 +4359,10 @@ fn second_signed_echo_branch_has_independent_guest_path_proofs()
         Err(layout::BoundedRevisitError::IoEventsMismatch),
     );
     let input_forgery = [TraceInput::Byte(0), TraceInput::EndOfInput];
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
-            profile,
-            &source,
+            current_profile(),
+            source,
             identity,
             layout::BoundedRevisitExpectation {
                 input_events: &input_forgery,
@@ -4091,10 +4375,6 @@ fn second_signed_echo_branch_has_independent_guest_path_proofs()
 }
 
 #[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "small physical composition experiment with real guest input"
-)]
 fn two_echo_second_eof_branch_also_guards_third_guest_read()
 -> Result<(), String> {
     let profile = current_profile();
@@ -4103,9 +4383,9 @@ fn two_echo_second_eof_branch_also_guards_third_guest_read()
     let original =
         layout::build_second_input_eof_classified_two_echo_source(profile)
             .map_err(|error| format!("two echo source: {error:?}"))?;
-    assert_eq!(source.len(), LENGTH);
-    assert_eq!(source.get(130..), Some(b"-}".as_slice()));
-    assert_eq!(
+    check_eq!(source.len(), LENGTH);
+    check_eq!(source.get(130..), Some(b"-}".as_slice()));
+    check_eq!(
         source
             .iter()
             .zip(&original)
@@ -4126,149 +4406,70 @@ fn two_echo_second_eof_branch_also_guards_third_guest_read()
         vec![128, 128, 7],
         vec![3, 4, 5, 6],
     ] {
-        let eof = input.len() < 2;
-        let first = input.first().copied().unwrap_or(106);
-        let second = input.get(1).copied().unwrap_or(106);
-        let steps = if eof {
-            119
-        } else {
-            175
-        };
-        let mut vm = ProfileMachine::from_state(
-            profile,
-            loaded.memory().to_vec(),
-            input.clone(),
-            ProfileRegisters::default(),
-        )
-        .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
-        assert_eq!(
-            vm.run_traced(steps, &mut |step| trace.push(*step))
-                .map_err(|error| error.to_string())?,
-            RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps,
-            },
-            "input={input:?}",
-        );
-        assert_eq!(vm.output(), &[
-            first,
-            second,
-            if eof {
-                30
-            } else {
-                154
-            }
-        ]);
-        assert_eq!(vm.input_consumed(), input.len().min(3));
-        let observed = trace
-            .iter()
-            .filter_map(|step| step.input)
-            .collect::<Vec<_>>();
-        let mut expected = vec![
-            input
-                .first()
-                .copied()
-                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
-            input
-                .get(1)
-                .copied()
-                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
-        ];
-        if !eof {
-            expected.push(
-                input
-                    .get(2)
-                    .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
-            );
-            assert_eq!(trace[171].before.registers.code_pointer, 101);
-        }
-        assert_eq!(observed, expected);
+        verify_guarded_two_echo_stream(&loaded, &input)?;
     }
     Ok(())
 }
 
-struct OwnedTwoEchoThirdReadPath {
-    base: OwnedSecondInputTwoEchoPath,
-    input_events: Vec<TraceInput>,
-    io_events: Vec<layout::BoundedRevisitIoEvent>,
-    writes: Vec<layout::BoundedRevisitDataWrite>,
-    instruction_writes: Vec<layout::BoundedRevisitInstructionWrite>,
-}
-
-impl OwnedTwoEchoThirdReadPath {
-    fn new(input: Vec<u8>) -> Self {
-        let base = OwnedSecondInputTwoEchoPath::new(input);
-        let mut input_events = base.base.input_events.to_vec();
-        let mut io_events = base.io_events.to_vec();
-        if base.base.input.len() >= 2 {
-            let third = base
-                .base
-                .input
+fn verify_guarded_two_echo_stream(
+    loaded: &ProfileMachine,
+    input: &[u8],
+) -> Result<(), String> {
+    let eof = input.len() < 2;
+    let first = input.first().copied().unwrap_or(106);
+    let second = input.get(1).copied().unwrap_or(106);
+    let steps = if eof {
+        119
+    } else {
+        175
+    };
+    let (vm, trace) = replay_halted(loaded, input, steps)?;
+    check_eq!(vm.output(), &[
+        first,
+        second,
+        if eof {
+            30
+        } else {
+            154
+        }
+    ]);
+    check_eq!(vm.input_consumed(), input.len().min(3));
+    let observed = trace
+        .iter()
+        .filter_map(|step| step.input)
+        .collect::<Vec<_>>();
+    let mut expected = vec![
+        input
+            .first()
+            .copied()
+            .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+        input
+            .get(1)
+            .copied()
+            .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+    ];
+    if !eof {
+        expected.push(
+            input
                 .get(2)
                 .copied()
-                .map_or(TraceInput::EndOfInput, TraceInput::Byte);
-            input_events.push(third);
-            io_events.push(layout::BoundedRevisitIoEvent {
-                step: 171,
-                effect: layout::BoundedRevisitIoEffect::Input(third),
-            });
-        }
-        let accumulator = base
-            .base
-            .base
-            .instruction_writes
-            .iter()
-            .find(|write| write.step == 82)
-            .expect("independent C82 nonlinear word")
-            .after;
-        let mut instruction_writes = base.base.base.instruction_writes.clone();
-        let at = instruction_writes.partition_point(|write| write.step < 101);
-        instruction_writes.insert(at, layout::BoundedRevisitInstructionWrite {
-            step: 101,
-            opcode: b'p',
-            address: 7_174_353,
-            before: 134,
-            after: scalar_crazy(134, accumulator),
-        });
-        let writes = instruction_writes
-            .iter()
-            .filter(|write| write.before != write.after)
-            .map(|write| layout::BoundedRevisitDataWrite {
-                step: write.step,
-                address: write.address,
-                before: write.before,
-                after: write.after,
-            })
-            .collect();
-        Self {
-            base,
-            input_events,
-            io_events,
-            writes,
-            instruction_writes,
-        }
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+        );
+        check_eq!(
+            trace
+                .get(171)
+                .ok_or("missing trace step 171")?
+                .before
+                .registers
+                .code_pointer,
+            101
+        );
     }
-
-    fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
-        layout::BoundedRevisitExpectation {
-            input: &self.base.base.input,
-            code_positions: &self.base.base.base.path,
-            output: &self.base.output,
-            input_consumed: self.base.base.input.len().min(3),
-            input_events: &self.input_events,
-            io_events: &self.io_events,
-            data_writes: &self.writes,
-        }
-    }
+    check_eq!(observed, expected);
+    Ok(())
 }
 
 #[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "independent guarded input, nonlinear writes, and forgery"
-)]
 fn two_echo_guarded_third_read_has_independent_full_path_proofs()
 -> Result<(), String> {
     let profile = current_profile();
@@ -4285,7 +4486,7 @@ fn two_echo_guarded_third_read_has_independent_full_path_proofs()
     ]
     .into_iter()
     .map(OwnedTwoEchoThirdReadPath::new)
-    .collect::<Vec<_>>();
+    .collect::<Result<Vec<_>, _>>()?;
     let expected = cases
         .iter()
         .map(OwnedTwoEchoThirdReadPath::expectation)
@@ -4298,36 +4499,60 @@ fn two_echo_guarded_third_read_has_independent_full_path_proofs()
         profile, &source, identity, &expected,
     )
     .map_err(|error| format!("guarded two-echo proof: {error:?}"))?;
-    for (actual, case) in admitted.iter().zip(&cases) {
-        assert_eq!(actual.input_events(), case.input_events);
-        assert_eq!(actual.io_events(), case.io_events);
-        assert_eq!(actual.output(), case.base.output);
-        assert_eq!(actual.code_positions(), case.base.base.base.path);
-        assert_eq!(actual.data_writes(), case.writes);
-        assert_eq!(
+    verify_guarded_two_echo_admitted(&admitted, &cases)?;
+    verify_guarded_two_echo_forgeries(
+        &source,
+        identity,
+        expected.get(3).ok_or("missing byte arm")?,
+        cases.get(3).ok_or("missing fourth oracle case")?,
+    )
+}
+
+fn verify_guarded_two_echo_admitted(
+    admitted: &[layout::BoundedRevisitLayout],
+    cases: &[OwnedTwoEchoThirdReadPath],
+) -> Result<(), String> {
+    check_eq!(admitted.len(), cases.len());
+    for (actual, case) in admitted.iter().zip(cases) {
+        check_eq!(actual.input_events(), case.input_events);
+        check_eq!(actual.io_events(), case.io_events);
+        check_eq!(actual.output(), case.base.output);
+        check_eq!(actual.code_positions(), case.base.base.base.path);
+        check_eq!(actual.data_writes(), case.writes);
+        check_eq!(
             layout::verify_bounded_guest_instruction_writes(
                 actual,
                 &case.instruction_writes,
             ),
             Ok(()),
         );
-        assert_eq!(
+        check_eq!(
             layout::verify_bounded_guest_state_isolation(actual, &[
                 layout::BoundedGuestDataRegion {
-                    start: CHECKSUM_FRAME_START,
                     end_exclusive: CHECKSUM_FRAME_END,
+                    start: CHECKSUM_FRAME_START,
                 },
             ]),
             Ok(()),
         );
     }
-    let witness = expected.get(3).ok_or("missing success arm")?;
-    let mut forged_reads = cases[3].input_events.clone();
-    forged_reads[2] = TraceInput::Byte(7);
-    assert_eq!(
+    Ok(())
+}
+
+fn verify_guarded_two_echo_forgeries(
+    source: &[u8],
+    identity: layout::LinearProfileIdentity<'_>,
+    witness: &layout::BoundedRevisitExpectation<'_>,
+    case: &OwnedTwoEchoThirdReadPath,
+) -> Result<(), String> {
+    let mut forged_reads = case.input_events.clone();
+    *forged_reads
+        .get_mut(2)
+        .ok_or("missing third input forgery")? = TraceInput::Byte(7);
+    check_eq!(
         layout::admit_bounded_guest_path(
-            profile,
-            &source,
+            current_profile(),
+            source,
             identity,
             layout::BoundedRevisitExpectation {
                 input_events: &forged_reads,
@@ -4336,12 +4561,12 @@ fn two_echo_guarded_third_read_has_independent_full_path_proofs()
         ),
         Err(layout::BoundedRevisitError::InputEventsMismatch),
     );
-    let mut forged_io = cases[3].io_events.clone();
+    let mut forged_io = case.io_events.clone();
     forged_io.last_mut().ok_or("no third read")?.step = 170;
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
-            profile,
-            &source,
+            current_profile(),
+            source,
             identity,
             layout::BoundedRevisitExpectation {
                 io_events: &forged_io,
@@ -4350,16 +4575,16 @@ fn two_echo_guarded_third_read_has_independent_full_path_proofs()
         ),
         Err(layout::BoundedRevisitError::IoEventsMismatch),
     );
-    let mut forged_writes = cases[3].writes.clone();
+    let mut forged_writes = case.writes.clone();
     forged_writes
         .iter_mut()
         .find(|write| write.step == 101)
         .ok_or("no C101 write")?
         .after ^= 1;
-    assert_eq!(
+    check_eq!(
         layout::admit_bounded_guest_path(
-            profile,
-            &source,
+            current_profile(),
+            source,
             identity,
             layout::BoundedRevisitExpectation {
                 data_writes: &forged_writes,

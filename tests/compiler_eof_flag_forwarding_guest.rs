@@ -78,7 +78,7 @@ fn independent_crazy(mut data: u32, mut accumulator: u32) -> u32 {
     clippy::integer_division,
     reason = "independent fixed-width trit rotation"
 )]
-fn independent_rotate(word: u32) -> u32 {
+const fn independent_rotate(word: u32) -> u32 {
     const MODULUS: u32 = 14_348_907;
     word / 3 + (word % 3) * (MODULUS / 3)
 }

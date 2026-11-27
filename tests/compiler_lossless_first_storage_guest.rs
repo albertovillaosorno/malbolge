@@ -42,6 +42,15 @@ const ROTATED: u32 = 7_177_369;
 const FIRST_TARGET: u32 = 95;
 const STEPS: usize = 54;
 
+type ReloadTrace = (RunOutcome, ReloadObservations);
+
+#[derive(Default)]
+struct ReloadObservations {
+    outputs: Vec<(u32, u8)>,
+    read_sites: Vec<(u32, TraceInput)>,
+    saved_before_reload: Option<u32>,
+}
+
 // The physical proof uses a separately transcribed truth table, not VM crazy.
 #[expect(
     clippy::arithmetic_side_effects,
@@ -52,10 +61,15 @@ fn independent_crazy(mut data: u32, mut accumulator: u32) -> u32 {
     const DIGITS: [[u32; 3]; 3] = [[1, 0, 0], [1, 0, 2], [2, 2, 1]];
     let mut word = 0;
     let mut place = 1;
-    for _ in 0..15 {
+    for _ in 0u32..15 {
         let row = usize::try_from(data % 3).unwrap_or_default();
         let column = usize::try_from(accumulator % 3).unwrap_or_default();
-        word += DIGITS[row][column] * place;
+        word += DIGITS
+            .get(row)
+            .and_then(|values| values.get(column))
+            .copied()
+            .unwrap_or_default()
+            * place;
         data /= 3;
         accumulator /= 3;
         place *= 3;
@@ -69,17 +83,17 @@ fn independent_crazy(mut data: u32, mut accumulator: u32) -> u32 {
     clippy::integer_division,
     reason = "exact single-trit right rotation of one N15 guest word"
 )]
-fn rotate(value: u32) -> u32 {
+const fn rotate(value: u32) -> u32 {
     value / 3 + value % 3 * (MODULUS / 3)
 }
 
 #[test]
 fn rotated_seed_is_injective_for_every_byte_and_signed_eof() {
-    let seed = (0..9).fold(INITIAL, |word, _| rotate(word));
+    let seed = (0u32..9).fold(INITIAL, |word, _| rotate(word));
     assert_eq!(seed, ROTATED);
     let mut low_trits = seed;
-    for _ in 0..6 {
-        assert_eq!(low_trits % 3, 1);
+    for _ in 0u32..6 {
+        assert_eq!(low_trits.rem_euclid(3), 1);
         low_trits /= 3;
     }
     let words = (u8::MIN..=u8::MAX)
@@ -245,11 +259,6 @@ fn first_word_survives_second_real_input_without_aliases() -> Result<(), String>
 }
 
 #[test]
-#[expect(
-    clippy::cognitive_complexity,
-    clippy::panic_in_result_fn,
-    reason = "physical two-read delayed-first-output control vectors"
-)]
 fn first_word_is_reloaded_after_second_read_and_output() -> Result<(), String> {
     let profile = current_profile();
     let source =
@@ -275,83 +284,7 @@ fn first_word_is_reloaded_after_second_read_and_output() -> Result<(), String> {
         &[255, 31, 0, 128],
     ];
     for &stream in streams {
-        let first = stream
-            .first()
-            .copied()
-            .map_or_else(|| profile.eof_word(), u32::from);
-        let second = stream
-            .get(1)
-            .copied()
-            .map_or_else(|| profile.eof_word(), u32::from);
-        let saved = independent_crazy(ROTATED, first);
-        let reloaded = rotate(saved);
-        let derived_first =
-            u8::try_from(reloaded % 256).map_err(|error| error.to_string())?;
-        let second_low =
-            u8::try_from(second % 256).map_err(|error| error.to_string())?;
-        let mut vm = ProfileMachine::from_state(
-            profile,
-            loaded.memory().to_vec(),
-            stream.to_vec(),
-            ProfileRegisters::default(),
-        )
-        .map_err(|error| error.to_string())?;
-        let mut read_sites = Vec::new();
-        let mut outputs = Vec::new();
-        let mut saved_before_reload = None;
-        let outcome = vm
-            .run_traced(58, &mut |trace| {
-                let code = trace.before.registers.code_pointer;
-                if let Some(read) = trace.input {
-                    read_sites.push((code, read));
-                }
-                if code == 43 {
-                    assert_eq!(trace.decoded, Some(b'p'));
-                    assert_eq!(trace.after.registers.accumulator, saved);
-                }
-                if code == 55 {
-                    assert_eq!(trace.decoded, Some(b'*'));
-                    assert_eq!(
-                        trace.before.registers.data_pointer,
-                        FIRST_TARGET
-                    );
-                    assert_eq!(
-                        trace.memory_reads.data.map(|read| read.value),
-                        Some(saved)
-                    );
-                    assert_eq!(trace.after.registers.accumulator, reloaded);
-                    saved_before_reload = Some(saved);
-                }
-                if let Some(byte) = trace.output {
-                    outputs.push((code, byte));
-                }
-            })
-            .map_err(|error| error.to_string())?;
-        assert_eq!(outcome, RunOutcome::Terminated {
-            reason: Termination::HaltInstruction,
-            steps: 58,
-        });
-        assert_eq!(saved_before_reload, Some(saved));
-        assert_eq!(vm.memory_word(FIRST_TARGET), Ok(reloaded));
-        assert_eq!(read_sites, [
-            (
-                39,
-                stream
-                    .first()
-                    .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
-            ),
-            (
-                47,
-                stream
-                    .get(1)
-                    .copied()
-                    .map_or(TraceInput::EndOfInput, TraceInput::Byte)
-            ),
-        ]);
-        assert_eq!(outputs, [(51, second_low), (56, derived_first)]);
-        assert_eq!(vm.output(), &[second_low, derived_first]);
-        assert_eq!(vm.input_consumed(), stream.len().min(2));
+        check_reloaded_stream(&loaded, stream)?;
     }
     Ok(())
 }
@@ -376,7 +309,7 @@ fn both_signed_input_words_are_physically_saved_without_aliases()
         .map_err(|error| error.to_string())?;
     assert_eq!(loaded.memory_word(FIRST_TARGET), Ok(7_174_489));
     assert_eq!(loaded.memory_word(SECOND_TARGET), Ok(SECOND_SEED));
-    let rotated = (0..9).fold(7_174_489, |word, _| rotate(word));
+    let rotated = (0u32..9).fold(7_174_489, |word, _| rotate(word));
     assert_eq!(rotated, FIRST_SEED);
     let first_classes = (0u8..=255)
         .map(|value| independent_crazy(FIRST_SEED, u32::from(value)))
@@ -416,8 +349,7 @@ fn both_signed_input_words_are_physically_saved_without_aliases()
             .map_or_else(|| profile.eof_word(), u32::from);
         let saved_first = independent_crazy(FIRST_SEED, first_word);
         let saved_second = independent_crazy(SECOND_SEED, second_word);
-        let low_second = u8::try_from(saved_second % 256)
-            .map_err(|error| error.to_string())?;
+        let [low_second, ..] = saved_second.to_le_bytes();
         let mut vm = ProfileMachine::from_state(
             profile,
             loaded.memory().to_vec(),
@@ -498,4 +430,149 @@ fn both_signed_input_words_are_physically_saved_without_aliases()
     assert_eq!(checked, 268);
     assert_eq!(second_observed.len(), 256);
     Ok(())
+}
+
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "physical two-read delayed-first-output control vectors"
+)]
+fn trace_reload(
+    vm: &mut ProfileMachine,
+    saved: u32,
+    reloaded: u32,
+) -> Result<ReloadTrace, String> {
+    let mut observed = ReloadObservations::default();
+    let outcome = vm
+        .run_traced(58, &mut |trace| {
+            let code = trace.before.registers.code_pointer;
+            if let Some(read) = trace.input {
+                observed.read_sites.push((code, read));
+            }
+            match code {
+                43 => {
+                    assert_eq!(
+                        trace.decoded,
+                        Some(b'p'),
+                        "C43 must store the first input"
+                    );
+                    assert_eq!(
+                        trace.after.registers.accumulator, saved,
+                        "C43 must retain the independently derived first word"
+                    );
+                },
+                55 => {
+                    assert_eq!(
+                        trace.decoded,
+                        Some(b'*'),
+                        "C55 must rotate the saved word"
+                    );
+                    assert_eq!(
+                        trace.before.registers.data_pointer, FIRST_TARGET,
+                        "reload must address the original cell"
+                    );
+                    assert_eq!(
+                        trace.memory_reads.data.map(|read| read.value),
+                        Some(saved),
+                        "reload must read the saved word before mutation"
+                    );
+                    assert_eq!(
+                        trace.after.registers.accumulator, reloaded,
+                        "reload must compute the exact rotation"
+                    );
+                    observed.saved_before_reload = Some(saved);
+                },
+                _ => {},
+            }
+            if let Some(byte) = trace.output {
+                observed.outputs.push((code, byte));
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    Ok((outcome, observed))
+}
+
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "verify exact observed two-read and delayed-output state"
+)]
+fn check_reloaded_stream(
+    loaded: &ProfileMachine,
+    stream: &[u8],
+) -> Result<(), String> {
+    let profile = current_profile();
+    let first = stream
+        .first()
+        .copied()
+        .map_or_else(|| profile.eof_word(), u32::from);
+    let second = stream
+        .get(1)
+        .copied()
+        .map_or_else(|| profile.eof_word(), u32::from);
+    let saved = independent_crazy(ROTATED, first);
+    let reloaded = rotate(saved);
+    let [derived_first, ..] = reloaded.to_le_bytes();
+    let [second_low, ..] = second.to_le_bytes();
+    let mut vm = ProfileMachine::from_state(
+        profile,
+        loaded.memory().to_vec(),
+        stream.to_vec(),
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let (outcome, observed) = trace_reload(&mut vm, saved, reloaded)?;
+    let ReloadObservations {
+        outputs,
+        read_sites,
+        saved_before_reload,
+    } = observed;
+    assert_eq!(
+        outcome,
+        RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps: 58,
+        },
+        "delayed-first guest must halt in exactly 58 steps"
+    );
+    assert_eq!(saved_before_reload, Some(saved), "saved word before reload");
+    assert_eq!(
+        vm.memory_word(FIRST_TARGET),
+        Ok(reloaded),
+        "rotated storage"
+    );
+    assert_eq!(read_sites, expected_read_sites(stream), "read sites");
+    assert_eq!(
+        outputs,
+        [(51, second_low), (56, derived_first)],
+        "ordered output sites"
+    );
+    assert_eq!(
+        vm.output(),
+        &[second_low, derived_first],
+        "independent low bytes"
+    );
+    assert_eq!(
+        vm.input_consumed(),
+        stream.len().min(2),
+        "unread trailing input"
+    );
+    Ok(())
+}
+
+fn expected_read_sites(stream: &[u8]) -> [(u32, TraceInput); 2] {
+    [
+        (
+            39,
+            stream
+                .first()
+                .copied()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+        ),
+        (
+            47,
+            stream
+                .get(1)
+                .copied()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+        ),
+    ]
 }

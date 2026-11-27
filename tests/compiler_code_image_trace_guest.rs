@@ -29,11 +29,11 @@
 pub mod layout;
 
 use layout::{
-    CodeCellEvent, CodeVisitRequirement, SourceCodeImageTraceError,
-    SourcePhysicalCodeFetch, SourcePhysicalDataRead, SourcePhysicalDataWrite,
-    SourcePhysicalEncryptionWrite,
-    SourcePhysicalImageTraceError, SourcePhysicalIoEvent,
-    SourcePhysicalWordEffect,
+    CodeCellEvent, CodeVisitRequirement, SourceCodeImageTrace,
+    SourceCodeImageTraceError, SourcePhysicalCodeFetch, SourcePhysicalDataRead,
+    SourcePhysicalDataWrite, SourcePhysicalEncryptionWrite,
+    SourcePhysicalImageTrace, SourcePhysicalImageTraceError,
+    SourcePhysicalIoEvent, SourcePhysicalWordEffect,
     build_byte_exact_input_store_source, verify_source_code_cell_trace,
     verify_source_code_image_trace, verify_source_expanded_code_cells_trace,
     verify_source_physical_image_trace,
@@ -90,6 +90,42 @@ const INDIRECT_DATA_READS: [SourcePhysicalDataRead; 4] = [
     },
 ];
 
+struct OffsiteFixture {
+    encrypted_target: u32,
+    jump_site: u32,
+    original_target: u8,
+    source: Vec<u8>,
+    target: u32,
+}
+
+fn encode(site: u32, opcode: u8) -> Result<u8, String> {
+    (33..=126u8)
+        .find(|byte| {
+            decode_profile_instruction(u32::from(*byte), site) == Some(opcode)
+        })
+        .ok_or_else(|| format!("cannot encode {opcode} at C{site}"))
+}
+
+fn patched_source(
+    length: u32,
+    opcodes: &[(usize, u8)],
+    operands: &[(usize, u8)],
+) -> Result<Vec<u8>, String> {
+    let mut source = (0..length)
+        .map(|site| encode(site, b'o'))
+        .collect::<Result<Vec<_>, _>>()?;
+    for &(site, opcode) in opcodes {
+        *source.get_mut(site).ok_or("missing opcode site")? = encode(
+            u32::try_from(site).map_err(|error| error.to_string())?,
+            opcode,
+        )?;
+    }
+    for &(site, byte) in operands {
+        *source.get_mut(site).ok_or("missing operand site")? = byte;
+    }
+    Ok(source)
+}
+
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
@@ -107,12 +143,9 @@ fn original_code_mutation_and_all_untouched_sites_have_exact_journals()
         reason: malbolge::Termination::HaltInstruction,
         steps: 81,
     });
-    assert!(
-        image
-            .touched
-            .windows(2)
-            .all(|pair| pair[0].site < pair[1].site)
-    );
+    assert!(image.touched.windows(2).all(
+        |pair| matches!(pair, [first, second] if first.site < second.site)
+    ));
     assert_eq!(image.touched.len(), image.source_cells);
     let alias = image
         .touched
@@ -128,13 +161,34 @@ fn original_code_mutation_and_all_untouched_sites_have_exact_journals()
     let isolated =
         verify_source_code_cell_trace(profile, DYNAMIC_INPUT, &input, 81, 79)
             .map_err(|error| format!("isolated source site: {error:?}"))?;
-    assert_eq!(alias.events, isolated.events);
-    assert_eq!(alias.schedule, isolated.schedule);
-    assert_eq!(alias.final_word, isolated.final_word);
-    assert_eq!(image.outcome, isolated.outcome);
-    let mut vm =
-        ProfileMachine::from_source(profile, DYNAMIC_INPUT, input.to_vec())
-            .map_err(|error| error.to_string())?;
+    assert_eq!(
+        (
+            &alias.events,
+            &alias.schedule,
+            alias.final_word,
+            image.outcome
+        ),
+        (
+            &isolated.events,
+            &isolated.schedule,
+            isolated.final_word,
+            isolated.outcome
+        ),
+        "isolated C79 replay must agree with complete image"
+    );
+    verify_direct_image(&image, &input)
+}
+
+fn verify_direct_image(
+    image: &SourceCodeImageTrace,
+    input: &[u8],
+) -> Result<(), String> {
+    let mut vm = ProfileMachine::from_source(
+        current_profile(),
+        DYNAMIC_INPUT,
+        input.to_vec(),
+    )
+    .map_err(|error| error.to_string())?;
     let mut input_events = Vec::new();
     let outcome = vm
         .run_traced(81, &mut |step| {
@@ -143,22 +197,19 @@ fn original_code_mutation_and_all_untouched_sites_have_exact_journals()
             }
         })
         .map_err(|error| error.to_string())?;
-    assert_eq!(image.outcome, outcome);
-    assert_eq!(input_events, [TraceInput::Byte(0)]);
-    for site in 0..DYNAMIC_INPUT.len() {
-        let site = u32::try_from(site).map_err(|error| error.to_string())?;
+    if image.outcome != outcome || input_events != [TraceInput::Byte(0)] {
+        return Err(String::from("direct VM outcome or input journal differs"));
+    }
+    for (index, &original) in DYNAMIC_INPUT.iter().enumerate() {
+        let site = u32::try_from(index).map_err(|error| error.to_string())?;
         let actual = vm.memory_word(site).map_err(|error| error.to_string())?;
         let journaled = image.touched.iter().find(|cell| cell.site == site);
-        assert_eq!(
-            actual,
-            journaled.map_or(
-                u32::from(
-                    DYNAMIC_INPUT[usize::try_from(site)
-                        .map_err(|error| error.to_string())?]
-                ),
-                |cell| cell.final_word
-            )
-        );
+        if actual
+            != journaled
+                .map_or_else(|| u32::from(original), |cell| cell.final_word)
+        {
+            return Err(format!("C{site} differs from direct VM replay"));
+        }
     }
     Ok(())
 }
@@ -192,33 +243,7 @@ fn full_four_input_code_image_has_repeated_fetches_and_offsite_xlat2()
                 jump_encryption
             );
         }
-        let actual_input = if input.is_empty() {
-            TraceInput::EndOfInput
-        } else {
-            TraceInput::Byte(input[0])
-        };
-        let io_reads = &full.io_events;
-        assert_eq!(io_reads.len(), 5);
-        assert_eq!(
-            io_reads.iter().filter(|event| matches!(
-                event, SourcePhysicalIoEvent::Input { code_address: 47, .. }
-            )).count(),
-            4,
-        );
-        assert!(matches!(io_reads[3], SourcePhysicalIoEvent::Output {
-            code_address: 46,
-            trace_index: 73,
-            ..
-        }));
-        assert_eq!(io_reads[0], SourcePhysicalIoEvent::Input {
-            code_address: 47,
-            raw_word: match actual_input {
-                TraceInput::Byte(byte) => u32::from(byte),
-                TraceInput::EndOfInput => profile.eof_word(),
-            },
-            read: actual_input,
-            trace_index: 47,
-        });
+        assert_four_read_io(&full, input);
         let input_site = image
             .touched
             .iter()
@@ -242,12 +267,59 @@ fn full_four_input_code_image_has_repeated_fetches_and_offsite_xlat2()
             .iter()
             .find(|cell| cell.site == 49)
             .ok_or("missing repeated jump site")?;
-        assert_eq!(jump_site.final_word, u32::from(FOUR_READS[49]));
+        assert_eq!(
+            jump_site.final_word,
+            u32::from(*FOUR_READS.get(49).ok_or("missing original C49")?)
+        );
         assert!(jump_site.events.iter().all(|event| {
             *event == CodeCellEvent::Fetch(CodeVisitRequirement::Decoded(b'i'))
         }));
     }
     Ok(())
+}
+
+fn assert_four_read_io(full: &SourcePhysicalImageTrace, input: &[u8]) {
+    let actual_input = input
+        .first()
+        .copied()
+        .map_or(TraceInput::EndOfInput, TraceInput::Byte);
+    let io_reads = &full.io_events;
+    assert_eq!(io_reads.len(), 5, "four input attempts and one output");
+    assert_eq!(
+        io_reads
+            .iter()
+            .filter(|event| matches!(event, SourcePhysicalIoEvent::Input {
+                code_address: 47,
+                ..
+            }))
+            .count(),
+        4,
+        "four reached input operations at C47",
+    );
+    assert!(
+        matches!(
+            io_reads.get(3),
+            Some(SourcePhysicalIoEvent::Output {
+                code_address: 46,
+                trace_index: 73,
+                ..
+            })
+        ),
+        "output at C46 on step 73"
+    );
+    assert_eq!(
+        io_reads.first(),
+        Some(&SourcePhysicalIoEvent::Input {
+            code_address: 47,
+            raw_word: match actual_input {
+                TraceInput::Byte(byte) => u32::from(byte),
+                TraceInput::EndOfInput => current_profile().eof_word(),
+            },
+            read: actual_input,
+            trace_index: 47,
+        }),
+        "raw first input event must match",
+    );
 }
 
 #[test]
@@ -299,38 +371,30 @@ fn image_source_uses_loaded_positions_and_rejects_invalid_bounds()
         verify_source_code_image_trace(profile, &[invalid_byte], &[], 1),
         Err(SourceCodeImageTraceError::InvalidSource),
     );
+    let historical = historical_tail_image()?;
+    assert_eq!((historical.source_cells, historical.touched.len()), (4, 2));
+    assert_eq!(
+        historical
+            .touched
+            .iter()
+            .map(|cell| cell.site)
+            .collect::<Vec<_>>(),
+        [0, 1]
+    );
+    Ok(())
+}
+
+fn historical_tail_image() -> Result<SourceCodeImageTrace, String> {
     // Historical C0..C1 loader-valid inert code still has a complete image.
     // A subsequent untouched C2/C3 tail must remain byte-identical.
     let source = [
-        (33u8..=126u8)
-            .find(|byte| {
-                decode_profile_instruction(u32::from(*byte), 0) == Some(b'o')
-            })
-            .ok_or("missing historical inert byte")?,
-        (33u8..=126u8)
-            .find(|byte| {
-                decode_profile_instruction(u32::from(*byte), 1) == Some(b'v')
-            })
-            .ok_or("missing historical halt byte")?,
-        (33u8..=126u8)
-            .find(|byte| {
-                decode_profile_instruction(u32::from(*byte), 2) == Some(b'o')
-            })
-            .ok_or("missing historical tail byte")?,
-        (33u8..=126u8)
-            .find(|byte| {
-                decode_profile_instruction(u32::from(*byte), 3) == Some(b'o')
-            })
-            .ok_or("missing historical tail byte")?,
+        encode(0, b'o')?,
+        encode(1, b'v')?,
+        encode(2, b'o')?,
+        encode(3, b'o')?,
     ];
-    let historical =
-        verify_source_code_image_trace(historical_profile(), &source, &[], 2)
-            .map_err(|error| format!("historical image: {error:?}"))?;
-    assert_eq!(historical.source_cells, 4);
-    assert_eq!(historical.touched.len(), 2);
-    assert_eq!(historical.touched[0].site, 0);
-    assert_eq!(historical.touched[1].site, 1);
-    Ok(())
+    verify_source_code_image_trace(historical_profile(), &source, &[], 2)
+        .map_err(|error| format!("historical image: {error:?}"))
 }
 
 #[test]
@@ -341,28 +405,10 @@ fn image_source_uses_loaded_positions_and_rejects_invalid_bounds()
 fn terminal_non_graphical_code_fetch_is_reconciled_in_whole_image()
 -> Result<(), String> {
     let profile = current_profile();
-    let mut source = (0..43u32)
-        .map(|site| {
-            (33..=126u8)
-                .find(|byte| {
-                    decode_profile_instruction(u32::from(*byte), site)
-                        == Some(b'o')
-                })
-                .ok_or_else(|| format!("missing C{site} inert source byte"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    for (site, opcode) in [(0, b'j'), (1, b'p'), (2, b'i'), (41, b'i')] {
-        *source.get_mut(site).ok_or("missing expected code site")? = (33
-            ..=126u8)
-            .find(|byte| {
-                decode_profile_instruction(
-                    u32::from(*byte),
-                    u32::try_from(site).unwrap_or_default(),
-                ) == Some(opcode)
-            })
-            .ok_or("unencodable source opcode")?;
-    }
-    *source.get_mut(42).ok_or("missing jump operand")? = 39;
+    let source =
+        patched_source(43, &[(0, b'j'), (1, b'p'), (2, b'i'), (41, b'i')], &[
+            (42, 39),
+        ])?;
     let image = verify_source_code_image_trace(profile, &source, &[], 8)
         .map_err(|error| format!("non-graphical terminal image: {error:?}"))?;
     assert_eq!(image.outcome, RunOutcome::Terminated {
@@ -375,18 +421,15 @@ fn terminal_non_graphical_code_fetch_is_reconciled_in_whole_image()
         .iter()
         .find(|cell| cell.site == 41)
         .ok_or("missing source site 41")?;
-    assert_eq!(terminal.schedule.fetches, 1);
-    assert_eq!(terminal.schedule.data_writes, 1);
-    assert!(terminal.final_word > 126);
-    assert_eq!(terminal.events.len(), 2);
-    assert!(matches!(
-        terminal.events.first(),
-        Some(CodeCellEvent::DataWrite { .. })
-    ));
     assert_eq!(
-        terminal.events.get(1),
-        Some(&CodeCellEvent::FetchNonGraphicalHalt)
+        (terminal.schedule.fetches, terminal.schedule.data_writes),
+        (1, 1)
     );
+    assert!(terminal.final_word > 126);
+    assert!(matches!(terminal.events.as_slice(), [
+        CodeCellEvent::DataWrite { .. },
+        CodeCellEvent::FetchNonGraphicalHalt
+    ]));
     assert!(image.touched.iter().all(|cell| cell.site <= 42));
     Ok(())
 }
@@ -473,44 +516,7 @@ fn physical_image_discovers_indirect_jump_and_unexecutable_expanded_cell()
         reason: malbolge::Termination::NonGraphicalCell,
         steps: 5,
     });
-    assert_eq!(
-        complete
-            .expanded
-            .iter()
-            .map(|cell| cell.site)
-            .collect::<Vec<_>>(),
-        [41, 7_174_480, 7_174_481]
-    );
-    assert_eq!(
-        complete.expanded.first().map(|cell| cell.events.as_slice()),
-        Some(
-            [CodeCellEvent::DataWrite {
-                before: 7_174_467,
-                after: 7_174_480,
-            }]
-            .as_slice()
-        )
-    );
-    assert_eq!(
-        complete.expanded.get(1).map(|cell| cell.events.as_slice()),
-        Some([CodeCellEvent::JumpTargetEncryption].as_slice())
-    );
-    assert_eq!(
-        complete.expanded.get(2).map(|cell| cell.events.as_slice()),
-        Some([CodeCellEvent::FetchNonGraphicalHalt].as_slice())
-    );
-    // Prove one actually reached guest p write precedes the later i operand
-    // read of the *new* value, without inferring a C source branch.
-    assert_eq!(complete.data_reads, INDIRECT_DATA_READS);
-    assert_eq!(complete.data_writes, [SourcePhysicalDataWrite {
-        code_address: 1,
-        data_address: 41,
-        before: 7_174_467,
-        after: 7_174_480,
-        last_word_effect: None,
-        opcode: b'p',
-        trace_index: 1,
-    }]);
+    assert_indirect_effects(&complete);
     assert_eq!(
         complete.expanded,
         verify_source_expanded_code_cells_trace(profile, source, &[], 5, &[
@@ -524,6 +530,58 @@ fn physical_image_discovers_indirect_jump_and_unexecutable_expanded_cell()
             .map_err(|error| format!("indirect jump source: {error:?}"))?
     );
     Ok(())
+}
+
+fn assert_indirect_effects(complete: &SourcePhysicalImageTrace) {
+    assert_eq!(
+        complete
+            .expanded
+            .iter()
+            .map(|cell| cell.site)
+            .collect::<Vec<_>>(),
+        [41, 7_174_480, 7_174_481],
+        "three reached expanded sites"
+    );
+    assert_eq!(
+        complete.expanded.first().map(|cell| cell.events.as_slice()),
+        Some(
+            [CodeCellEvent::DataWrite {
+                before: 7_174_467,
+                after: 7_174_480,
+            }]
+            .as_slice()
+        ),
+        "first expanded site is actual p write"
+    );
+    assert_eq!(
+        complete.expanded.get(1).map(|cell| cell.events.as_slice()),
+        Some([CodeCellEvent::JumpTargetEncryption].as_slice()),
+        "jump target encryption"
+    );
+    assert_eq!(
+        complete.expanded.get(2).map(|cell| cell.events.as_slice()),
+        Some([CodeCellEvent::FetchNonGraphicalHalt].as_slice()),
+        "terminal expanded fetch"
+    );
+    // Prove one actually reached guest p write precedes the later i operand
+    // read of the *new* value, without inferring a C source branch.
+    assert_eq!(
+        complete.data_reads, INDIRECT_DATA_READS,
+        "exact operand journal"
+    );
+    assert_eq!(
+        complete.data_writes,
+        [SourcePhysicalDataWrite {
+            after: 7_174_480,
+            before: 7_174_467,
+            code_address: 1,
+            data_address: 41,
+            last_word_effect: None,
+            opcode: b'p',
+            trace_index: 1,
+        }],
+        "exact store journal"
+    );
 }
 
 #[test]
@@ -547,7 +605,9 @@ fn physical_fetches_retain_data_write_and_xlat2_provenance()
             && write.last_word_effect.is_none()
             && write.trace_index == 57
     }));
-    assert_eq!(alias.code_fetches[79], SourcePhysicalCodeFetch {
+    let changed_fetch =
+        alias.code_fetches.get(79).ok_or("missing C79 fetch")?;
+    assert_eq!(*changed_fetch, SourcePhysicalCodeFetch {
         code_address: 79,
         last_data_write_step: Some(57),
         last_word_effect: Some(SourcePhysicalWordEffect::DataWrite {
@@ -557,7 +617,7 @@ fn physical_fetches_retain_data_write_and_xlat2_provenance()
         value: 38,
     });
     assert_eq!(
-        decode_profile_instruction(alias.code_fetches[79].value, 79),
+        decode_profile_instruction(changed_fetch.value, 79),
         Some(b'/'),
         "later instruction must decode physically changed source word",
     );
@@ -565,25 +625,41 @@ fn physical_fetches_retain_data_write_and_xlat2_provenance()
     let repeated =
         verify_source_physical_image_trace(profile, FOUR_READS, &[], 83)
             .map_err(|error| format!("repeated code-fetch image: {error:?}"))?;
-    assert_eq!(repeated.code_fetches.len(), 83);
+    let original_jump =
+        u32::from(*FOUR_READS.get(49).ok_or("missing original C49")?);
+    assert_repeated_fetches(&repeated, original_jump);
+    Ok(())
+}
+
+fn assert_repeated_fetches(
+    repeated: &SourcePhysicalImageTrace,
+    original_jump: u32,
+) {
+    assert_eq!(repeated.code_fetches.len(), 83, "bounded prefix size");
     assert!(
         repeated
             .code_fetches
             .iter()
             .enumerate()
-            .all(|(step, fetch)| { fetch.trace_index == step })
+            .all(|(step, fetch)| { fetch.trace_index == step }),
+        "trace index order"
     );
     let reads = repeated
         .code_fetches
         .iter()
         .filter(|fetch| fetch.code_address == 47)
         .collect::<Vec<_>>();
-    assert_eq!(reads.len(), 7);
-    assert_eq!(reads[0].last_word_effect, None);
-    for pair in reads.windows(2) {
-        let before = pair[0];
-        let after = pair[1];
-        assert_eq!(after.last_data_write_step, None);
+    assert_eq!(reads.len(), 7, "C47 fetch count");
+    assert_eq!(
+        reads.first().map(|read| read.last_word_effect),
+        Some(None),
+        "first read has no earlier effect"
+    );
+    for (before, after) in reads.iter().zip(reads.iter().skip(1)) {
+        assert_eq!(
+            after.last_data_write_step, None,
+            "no data write on repeated input code"
+        );
         assert_eq!(
             after.last_word_effect,
             Some(SourcePhysicalWordEffect::Encryption {
@@ -597,15 +673,14 @@ fn physical_fetches_retain_data_write_and_xlat2_provenance()
         .iter()
         .filter(|fetch| fetch.code_address == 49)
         .collect::<Vec<_>>();
-    assert_eq!(jumps.len(), 7);
+    assert_eq!(jumps.len(), 7, "C49 fetch count");
+
     assert!(
         jumps.iter().all(|fetch| {
-            fetch.last_word_effect.is_none()
-                && fetch.value == u32::from(FOUR_READS[49])
+            fetch.last_word_effect.is_none() && fetch.value == original_jump
         }),
         "repeated i never encrypts its fetched C49 instruction"
     );
-    Ok(())
 }
 
 #[test]
@@ -621,14 +696,14 @@ fn physical_fetches_include_terminal_non_graphical_read_after_data_write()
     let mut non_graphical = DYNAMIC_INPUT.to_vec();
     let original = (33..=126u8)
         .find(|byte| {
-            byte % 3 != 0
+            !byte.is_multiple_of(3)
                 && b"oijp*/<v".contains(
                     &decode_profile_instruction(u32::from(*byte), 79)
                         .unwrap_or_default(),
                 )
         })
         .ok_or("no source-valid non-graphical rotation at C79")?;
-    non_graphical[79] = original;
+    *non_graphical.get_mut(79).ok_or("missing C79 source word")? = original;
     let rewritten =
         verify_source_physical_image_trace(profile, &non_graphical, &[], 81)
             .map_err(|error| format!("code/data terminal alias: {error:?}"))?;
@@ -676,38 +751,13 @@ fn physical_fetches_include_terminal_non_graphical_read_after_data_write()
 fn offsite_xlat2_precedes_first_code_fetch_at_original_target()
 -> Result<(), String> {
     let profile = current_profile();
-    let encode = |site: u32, opcode: u8| {
-        (33..=126u8)
-            .find(|byte| {
-                decode_profile_instruction(u32::from(*byte), site)
-                    == Some(opcode)
-            })
-            .ok_or_else(|| format!("cannot encode {opcode} at C{site}"))
-    };
-    // C0 i encrypts C98 and jumps to C99; C99 i reads untouched M1=97,
-    // targets C97 and jumps back to C98, *after* its earlier off-site XLAT2.
-    let first_jump = encode(0, b'i')?;
-    assert_eq!(first_jump, 98);
-    let target = u32::from(first_jump);
-    let jump_site = target.checked_add(1).ok_or("jump overflow")?;
-    let mut source = (0..=jump_site)
-        .map(|site| encode(site, b'o'))
-        .collect::<Result<Vec<_>, _>>()?;
-    source[0] = first_jump;
-    source[1] = first_jump.checked_sub(1).ok_or("bad jump operand")?;
-    assert_eq!(
-        decode_profile_instruction(u32::from(source[1]), 1),
-        Some(b'i'),
-        "the unexecuted second-jump operand must remain loader-admitted",
-    );
-    source[usize::try_from(jump_site).map_err(|error| error.to_string())?] =
-        encode(jump_site, b'i')?;
-    let original_target =
-        source[usize::try_from(target).map_err(|error| error.to_string())?];
-    let encrypted_target =
-        malbolge::encrypt_profile_cell(u32::from(original_target))
-            .ok_or("source target cannot be encrypted")?;
-    assert_ne!(encrypted_target, u32::from(original_target));
+    let OffsiteFixture {
+        encrypted_target,
+        jump_site,
+        original_target,
+        source,
+        target,
+    } = offsite_fixture()?;
     let image = verify_source_physical_image_trace(profile, &source, &[], 3)
         .map_err(|error| format!("XLAT2-before-fetch image: {error:?}"))?;
     assert_eq!(image.source.outcome, RunOutcome::BudgetExhausted {
@@ -723,17 +773,28 @@ fn offsite_xlat2_precedes_first_code_fetch_at_original_target()
         [0, jump_site, target],
     );
     assert_eq!(image.data_reads.len(), 2);
-    assert_eq!(image.data_reads[0].value, target);
-    assert_eq!(image.data_reads[1].value, target - 1);
-    assert_eq!(image.encryptions[0], SourcePhysicalEncryptionWrite {
-        after: encrypted_target,
-        code_address: 0,
-        input_word: u32::from(original_target),
-        prior_word: u32::from(original_target),
-        target_address: target,
-        trace_index: 0,
-    });
-    assert_eq!(image.code_fetches[2], SourcePhysicalCodeFetch {
+    assert_eq!(
+        image.data_reads.first().map(|read| read.value),
+        Some(target)
+    );
+    assert_eq!(
+        image.data_reads.get(1).map(|read| read.value),
+        Some(target - 1)
+    );
+    assert_eq!(
+        image.encryptions.first(),
+        Some(&SourcePhysicalEncryptionWrite {
+            after: encrypted_target,
+            code_address: 0,
+            input_word: u32::from(original_target),
+            prior_word: u32::from(original_target),
+            target_address: target,
+            trace_index: 0,
+        })
+    );
+    let target_fetch =
+        image.code_fetches.get(2).ok_or("missing target fetch")?;
+    assert_eq!(*target_fetch, SourcePhysicalCodeFetch {
         code_address: target,
         last_data_write_step: None,
         last_word_effect: Some(SourcePhysicalWordEffect::Encryption {
@@ -743,39 +804,100 @@ fn offsite_xlat2_precedes_first_code_fetch_at_original_target()
         value: encrypted_target,
     });
     assert_eq!(
-        decode_profile_instruction(image.code_fetches[2].value, target),
+        decode_profile_instruction(target_fetch.value, target),
         Some(b'J'),
         "post-XLAT2 target is an inert instruction, not its original o",
     );
+    verify_unfetched_target(source, jump_site, target)
+}
+
+fn verify_unfetched_target(
+    source: Vec<u8>,
+    jump_site: u32,
+    target: u32,
+) -> Result<(), String> {
     // Changing only the second i to a true halt leaves C98 encrypted, but
     // never fetched. An XLAT2 effect is not evidence of target reachability.
     let mut no_fetch = source;
-    no_fetch
-        [usize::try_from(jump_site).map_err(|error| error.to_string())?] =
+    *no_fetch
+        .get_mut(usize::try_from(jump_site).map_err(|error| error.to_string())?)
+        .ok_or("missing second jump for halt mutation")? =
         encode(jump_site, b'v')?;
-    let halted = verify_source_physical_image_trace(profile, &no_fetch, &[], 3)
-        .map_err(|error| format!("unreached XLAT2 target image: {error:?}"))?;
-    assert_eq!(halted.source.outcome, RunOutcome::Terminated {
-        reason: malbolge::Termination::HaltInstruction,
-        steps: 2,
-    });
-    assert_eq!(halted.code_fetches.len(), 2);
-    assert!(
-        !halted
+    let halted = verify_source_physical_image_trace(
+        current_profile(),
+        &no_fetch,
+        &[],
+        3,
+    )
+    .map_err(|error| format!("unreached XLAT2 target image: {error:?}"))?;
+    if halted.source.outcome
+        != (RunOutcome::Terminated {
+            reason: malbolge::Termination::HaltInstruction,
+            steps: 2,
+        })
+        || halted.code_fetches.len() != 2
+        || halted
             .code_fetches
             .iter()
-            .any(|fetch| { fetch.code_address == target })
-    );
+            .any(|fetch| fetch.code_address == target)
+    {
+        return Err(String::from(
+            "halt control must terminate before fetching encrypted target",
+        ));
+    }
     let untouched_by_fetch = halted
         .source
         .touched
         .iter()
         .find(|cell| cell.site == target)
         .ok_or("missing real off-site XLAT2")?;
-    assert_eq!(untouched_by_fetch.events, [
-        CodeCellEvent::JumpTargetEncryption
-    ],);
+    if untouched_by_fetch.events != [CodeCellEvent::JumpTargetEncryption] {
+        return Err(String::from(
+            "unfetched target must only record off-site encryption",
+        ));
+    }
     Ok(())
+}
+
+fn offsite_fixture() -> Result<OffsiteFixture, String> {
+    // C0 i encrypts C98 and jumps to C99; C99 i reads untouched M1=97,
+    // targets C97 and jumps back to C98, *after* its earlier off-site XLAT2.
+    let first_jump = encode(0, b'i')?;
+    if first_jump != 98 {
+        return Err(String::from("unexpected first jump encoding"));
+    }
+    let target = u32::from(first_jump);
+    let jump_site = target.checked_add(1).ok_or("jump overflow")?;
+    let mut source = (0..=jump_site)
+        .map(|site| encode(site, b'o'))
+        .collect::<Result<Vec<_>, _>>()?;
+    *source.first_mut().ok_or("missing first jump")? = first_jump;
+    let second_operand = first_jump.checked_sub(1).ok_or("bad jump operand")?;
+    *source.get_mut(1).ok_or("missing second jump operand")? = second_operand;
+    if decode_profile_instruction(u32::from(second_operand), 1) != Some(b'i') {
+        return Err(String::from(
+            "the unexecuted second-jump operand must remain loader-admitted",
+        ));
+    }
+    *source
+        .get_mut(usize::try_from(jump_site).map_err(|error| error.to_string())?)
+        .ok_or("missing second jump")? = encode(jump_site, b'i')?;
+    let original_target = *source
+        .get(usize::try_from(target).map_err(|error| error.to_string())?)
+        .ok_or("missing original target")?;
+    let encrypted_target =
+        malbolge::encrypt_profile_cell(u32::from(original_target))
+            .ok_or("source target cannot be encrypted")?;
+    if encrypted_target == u32::from(original_target) {
+        return Err(String::from("off-site encryption must change the word"));
+    }
+    Ok(OffsiteFixture {
+        encrypted_target,
+        jump_site,
+        original_target,
+        source,
+        target,
+    })
 }
 
 #[test]
@@ -835,7 +957,6 @@ fn three_step_read_source() -> Result<Vec<u8>, String> {
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
-    clippy::cognitive_complexity,
     reason = "two real profile executions with whitespace and prefix parity"
 )]
 fn physical_operand_reads_preserve_loader_positions_and_prefix_bounds()
@@ -853,42 +974,7 @@ fn physical_operand_reads_preserve_loader_positions_and_prefix_bounds()
             reason: malbolge::Termination::HaltInstruction,
             steps: 3,
         });
-        assert_eq!(complete.data_reads.len(), 2);
-        assert_eq!(complete.data_writes.len(), 1);
-        assert_eq!(complete.data_writes[0].trace_index, 1);
-        assert_eq!(complete.data_writes[0].code_address, 1);
-        assert_eq!(complete.data_writes[0].data_address, 41);
-        assert_eq!(
-            complete.data_writes[0].before,
-            complete.data_reads[1].value
-        );
-        assert_eq!(complete.data_writes[0].opcode, b'p');
-        assert_eq!(
-            complete.data_reads.first().map(|read| (
-                read.trace_index,
-                read.opcode,
-                read.data_address,
-                read.value,
-            )),
-            Some((0, b'j', 0, 40)),
-        );
-        assert_eq!(
-            complete.data_reads.get(1).map(|read| (
-                read.trace_index,
-                read.opcode,
-                read.data_address,
-                read.last_data_write_step,
-            )),
-            Some((1, b'p', 41, None)),
-        );
-        assert_eq!(complete.expanded.len(), 1);
-        assert_eq!(
-            complete
-                .expanded
-                .first()
-                .map(|cell| (cell.site, cell.schedule.data_writes,)),
-            Some((41, 1))
-        );
+        assert_operand_journal(&complete);
         let padded = source
             .iter()
             .flat_map(|byte| [b'\n', *byte, b'\t'])
@@ -910,6 +996,56 @@ fn physical_operand_reads_preserve_loader_positions_and_prefix_bounds()
     Ok(())
 }
 
+fn assert_operand_journal(complete: &SourcePhysicalImageTrace) {
+    assert_eq!(complete.data_reads.len(), 2, "two actual operand reads");
+    assert_eq!(complete.data_writes.len(), 1, "one actual operand write");
+    let write = complete.data_writes.first();
+    assert_eq!(
+        write.map(|effect| (
+            effect.trace_index,
+            effect.code_address,
+            effect.data_address,
+            effect.opcode
+        )),
+        Some((1, 1, 41, b'p')),
+        "exact operand write position and opcode"
+    );
+    assert_eq!(
+        write.map(|effect| effect.before),
+        complete.data_reads.get(1).map(|read| read.value),
+        "store reads the actual old word"
+    );
+    assert_eq!(
+        complete.data_reads.first().map(|read| (
+            read.trace_index,
+            read.opcode,
+            read.data_address,
+            read.value,
+        )),
+        Some((0, b'j', 0, 40)),
+        "first read relocates D",
+    );
+    assert_eq!(
+        complete.data_reads.get(1).map(|read| (
+            read.trace_index,
+            read.opcode,
+            read.data_address,
+            read.last_data_write_step,
+        )),
+        Some((1, b'p', 41, None)),
+        "second read observes virgin operand",
+    );
+    assert_eq!(complete.expanded.len(), 1, "exact expanded footprint");
+    assert_eq!(
+        complete
+            .expanded
+            .first()
+            .map(|cell| (cell.site, cell.schedule.data_writes,)),
+        Some((41, 1)),
+        "one expanded write at D41"
+    );
+}
+
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
@@ -920,8 +1056,9 @@ fn physical_input_output_journal_keeps_raw_eof_and_output_order()
     // The actual graphical source executes /; <; v. This is a physical
     // I/O witness only: it is not a source-C EOF normalization or checksum.
     let profile = current_profile();
-    let source = [b'/', b'<', b'v']
-        .into_iter()
+    let source = b"/<v"
+        .iter()
+        .copied()
         .enumerate()
         .map(|(site, opcode)| {
             (33..=126u8)
@@ -935,16 +1072,15 @@ fn physical_input_output_journal_keeps_raw_eof_and_output_order()
         })
         .collect::<Result<Vec<_>, _>>()?;
     for input in [&b""[..], &b"\x00"[..], &b"\xff\x05"[..]] {
-        let raw = input.first().map_or_else(
-            || profile.eof_word(), |byte| u32::from(*byte),
-        );
-        let read = input.first().map_or(
-            TraceInput::EndOfInput, |byte| TraceInput::Byte(*byte),
-        );
-        let image = verify_source_physical_image_trace(
-            profile, &source, input, 3,
-        )
-        .map_err(|error| format!("real guest byte I/O: {error:?}"))?;
+        let raw = input
+            .first()
+            .map_or_else(|| profile.eof_word(), |byte| u32::from(*byte));
+        let read = input
+            .first()
+            .map_or(TraceInput::EndOfInput, |byte| TraceInput::Byte(*byte));
+        let image =
+            verify_source_physical_image_trace(profile, &source, input, 3)
+                .map_err(|error| format!("real guest byte I/O: {error:?}"))?;
         assert_eq!(image.source.outcome, RunOutcome::Terminated {
             reason: malbolge::Termination::HaltInstruction,
             steps: 3,
@@ -965,14 +1101,13 @@ fn physical_input_output_journal_keeps_raw_eof_and_output_order()
                 trace_index: 1,
             },
         ]);
-        let prefix = verify_source_physical_image_trace(
-            profile, &source, input, 1,
-        )
-        .map_err(|error| format!("one-input prefix: {error:?}"))?;
+        let prefix =
+            verify_source_physical_image_trace(profile, &source, input, 1)
+                .map_err(|error| format!("one-input prefix: {error:?}"))?;
         assert_eq!(prefix.source.outcome, RunOutcome::BudgetExhausted {
             steps: 1,
         });
-        assert_eq!(prefix.io_events, image.io_events[..1]);
+        assert_eq!(Some(prefix.io_events.as_slice()), image.io_events.get(..1));
     }
     Ok(())
 }
@@ -985,28 +1120,11 @@ fn physical_input_output_journal_keeps_raw_eof_and_output_order()
 fn physical_data_writes_retain_idempotent_store_and_last_writer()
 -> Result<(), String> {
     let profile = current_profile();
-    let encode = |site: u32, opcode: u8| {
-        (33..=126u8)
-            .find(|byte| {
-                decode_profile_instruction(u32::from(*byte), site)
-                    == Some(opcode)
-            })
-            .ok_or_else(|| format!("cannot encode {opcode} at C{site}"))
-    };
-    let mut source = (0..59u32)
-        .map(|site| encode(site, b'o'))
-        .collect::<Result<Vec<_>, _>>()?;
-    for (site, opcode) in
-        [(0, b'j'), (1, b'p'), (2, b'j'), (3, b'p'), (4, b'v')]
-    {
-        source[site] = encode(
-            u32::try_from(site).map_err(|error| error.to_string())?,
-            opcode,
-        )?;
-    }
-    for (site, byte) in [(41, 40), (42, 56), (57, 60)] {
-        source[site] = byte;
-    }
+    let source = patched_source(
+        59,
+        &[(0, b'j'), (1, b'p'), (2, b'j'), (3, b'p'), (4, b'v')],
+        &[(41, 40), (42, 56), (57, 60)],
+    )?;
     let image = verify_source_physical_image_trace(profile, &source, &[], 5)
         .map_err(|error| format!("idempotent guest image: {error:?}"))?;
     assert_eq!(image.source.outcome, RunOutcome::Terminated {
@@ -1015,19 +1133,19 @@ fn physical_data_writes_retain_idempotent_store_and_last_writer()
     });
     assert_eq!(image.data_writes, [
         SourcePhysicalDataWrite {
+            after: 7_174_453,
+            before: 40,
             code_address: 1,
             data_address: 41,
-            before: 40,
-            after: 7_174_453,
             last_word_effect: None,
             opcode: b'p',
             trace_index: 1,
         },
         SourcePhysicalDataWrite {
+            after: 60,
+            before: 60,
             code_address: 3,
             data_address: 57,
-            before: 60,
-            after: 60,
             last_word_effect: None,
             opcode: b'p',
             trace_index: 3,
@@ -1046,7 +1164,8 @@ fn physical_data_writes_retain_idempotent_store_and_last_writer()
     assert_eq!(observed.schedule.data_writes, 1);
     assert_eq!(observed.final_word, 60);
     let mut without_store = source;
-    without_store[3] = encode(3, b'o')?;
+    *without_store.get_mut(3).ok_or("missing idempotent store")? =
+        encode(3, b'o')?;
     let missing =
         verify_source_physical_image_trace(profile, &without_store, &[], 5)
             .map_err(|error| format!("disabled idempotent store: {error:?}"))?;
@@ -1063,32 +1182,22 @@ fn physical_data_writes_retain_idempotent_store_and_last_writer()
 fn physical_data_journal_distinguishes_same_step_alias_from_xlat2()
 -> Result<(), String> {
     let profile = current_profile();
-    let encode = |site: u32, opcode: u8| {
-        (33..=126u8)
-            .find(|byte| {
-                decode_profile_instruction(u32::from(*byte), site)
-                    == Some(opcode)
-            })
-            .ok_or_else(|| format!("cannot encode {opcode} at C{site}"))
-    };
-    let mut source = (0..86u32)
-        .map(|site| encode(site, b'o'))
-        .collect::<Result<Vec<_>, _>>()?;
-    for (site, opcode) in [
-        (0, b'j'), (1, b'p'), (2, b'i'), (83, b'j'),
-        (84, b'p'), (85, b'v'),
-    ] {
-        source[site] = encode(
-            u32::try_from(site).map_err(|error| error.to_string())?,
-            opcode,
-        )?;
-    }
-    for (site, byte) in [(41, 40), (42, 75), (50, 83)] {
-        source[site] = byte;
-    }
-    assert_eq!(source[84], 72);
-    let image = verify_source_physical_image_trace(profile, &source, &[], 13)
-        .map_err(|error| format!("self-alias physical image: {error:?}"))?;
+    let source = patched_source(
+        86,
+        &[
+            (0, b'j'),
+            (1, b'p'),
+            (2, b'i'),
+            (83, b'j'),
+            (84, b'p'),
+            (85, b'v'),
+        ],
+        &[(41, 40), (42, 75), (50, 83)],
+    )?;
+    assert_eq!(source.get(84), Some(&72));
+    let image =
+        verify_source_physical_image_trace(profile, &source, &[], 13)
+            .map_err(|error| format!("self-alias physical image: {error:?}"))?;
     assert_eq!(image.source.outcome, RunOutcome::Terminated {
         reason: malbolge::Termination::HaltInstruction,
         steps: 13,
@@ -1096,40 +1205,63 @@ fn physical_data_journal_distinguishes_same_step_alias_from_xlat2()
     assert_eq!(image.data_writes.len(), 2);
     let last = image.data_writes.last().ok_or("missing self-alias p")?;
     assert_eq!(*last, SourcePhysicalDataWrite {
+        after: 72,
+        before: 72,
         code_address: 84,
         data_address: 84,
-        before: 72,
-        after: 72,
         last_word_effect: None,
         opcode: b'p',
         trace_index: 11,
     });
-    let code = image.code_fetches.iter()
+    let code = image
+        .code_fetches
+        .iter()
         .find(|read| read.code_address == 84)
         .ok_or("self-alias fetch not found")?;
-    assert_eq!(code.trace_index, last.trace_index);
-    assert_eq!(code.value, last.before);
-    assert_eq!(code.last_word_effect, None);
-    let cell = image.source.touched.iter()
+    assert_eq!(
+        (code.trace_index, code.value, code.last_word_effect),
+        (last.trace_index, last.before, None),
+        "fetch precedes same-step store"
+    );
+    let cell = image
+        .source
+        .touched
+        .iter()
         .find(|cell| cell.site == 84)
         .ok_or("missing self-alias cell")?;
     assert_eq!(cell.events, [CodeCellEvent::FetchSelfWrite {
-        opcode: b'p', after: 72,
+        opcode: b'p',
+        after: 72,
     }]);
     assert_eq!(cell.schedule.data_writes, 1);
-    let encrypted = malbolge::encrypt_profile_cell(72)
-        .ok_or("self-alias must encrypt")?;
-    assert_eq!(cell.final_word, encrypted);
-    let final_encryption = image.encryptions.iter()
+    verify_self_alias_encryption(&image, cell.final_word)
+}
+
+fn verify_self_alias_encryption(
+    image: &SourcePhysicalImageTrace,
+    final_word: u32,
+) -> Result<(), String> {
+    let encrypted =
+        malbolge::encrypt_profile_cell(72).ok_or("self-alias must encrypt")?;
+    if final_word != encrypted {
+        return Err(String::from("self-alias final word differs from XLAT2"));
+    }
+    let final_encryption = image
+        .encryptions
+        .iter()
         .find(|write| write.trace_index == 11)
         .ok_or("missing self-alias XLAT2 event")?;
-    assert_eq!(*final_encryption, SourcePhysicalEncryptionWrite {
-        after: encrypted,
-        code_address: 84,
-        input_word: 72,
-        prior_word: 72,
-        target_address: 84,
-        trace_index: 11,
-    });
+    if *final_encryption
+        != (SourcePhysicalEncryptionWrite {
+            after: encrypted,
+            code_address: 84,
+            input_word: 72,
+            prior_word: 72,
+            target_address: 84,
+            trace_index: 11,
+        })
+    {
+        return Err(String::from("self-alias XLAT2 journal differs"));
+    }
     Ok(())
 }

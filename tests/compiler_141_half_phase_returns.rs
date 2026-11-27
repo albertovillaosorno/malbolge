@@ -47,18 +47,18 @@
     reason = "finite position-indexed N15 executable research assertions"
 )]
 
-use malbolge::{
-    ProfileMachine, ProfileStepTrace, RunOutcome, TraceInput, current_profile,
-    decode_profile_instruction, encrypt_profile_cell,
-};
-
 // Exercise the checked reentry observer against the real three-return fixture.
 #[path = "../src/compiler/malbolge-layout/composition/physical_reentry.rs"]
 pub mod physical_reentry;
 
+use malbolge::{
+    ProfileMachine, ProfileStepTrace, RunOutcome, TraceInput, current_profile,
+    decode_profile_instruction, encrypt_profile_cell,
+};
 use physical_reentry::{
     PhysicalIoEffect, PhysicalIoOperation, PhysicalReentryChainError,
-    observe_physical_reentries, verify_physical_reentry_chain,
+    PhysicalReentryRequest, observe_physical_reentries,
+    verify_physical_reentry_chain,
 };
 
 const HALF: usize = 141;
@@ -704,18 +704,20 @@ fn three_return_entry_states(
 #[test]
 fn third_traversal_has_two_distinct_physical_live_entry_windows()
 -> Result<(), String> {
-    // This is a fixed 564-cell source, not a generated or hosted C program.
-    let (source, _, _) = three_return_source()?;
     const ENTRY: u32 = 120;
     const BUDGET: usize = 640;
+    // This is a fixed 564-cell source, not a generated or hosted C program.
+    let (source, _, _) = three_return_source()?;
     for input in [vec![], vec![0], vec![0x80], vec![0xff], vec![1, 2]] {
         let windows = observe_physical_reentries(
             current_profile(),
             &source,
             &input,
-            ENTRY,
-            3,
-            BUDGET,
+            PhysicalReentryRequest {
+                entry_code_pointer: ENTRY,
+                required_visits: 3,
+                step_budget: BUDGET,
+            },
         )
         .map_err(|error| format!("{error:?}"))?;
         let [first, second] = windows.as_slice() else {
@@ -736,8 +738,8 @@ fn third_traversal_has_two_distinct_physical_live_entry_windows()
             assert!(
                 window
                     .memory_live_ins
-                    .windows(2)
-                    .all(|pair| pair[0].address < pair[1].address)
+                    .array_windows::<2>()
+                    .all(|[earlier, later]| earlier.address < later.address)
             );
             let first_code_word = window
                 .memory_live_ins
@@ -775,9 +777,11 @@ fn cross_window_versions_reject_fabricated_reentry_state() -> Result<(), String>
         current_profile(),
         &source,
         &[0x80],
-        ENTRY,
-        3,
-        640,
+        PhysicalReentryRequest {
+            entry_code_pointer: ENTRY,
+            required_visits: 3,
+            step_budget: 640,
+        },
     )
     .map_err(|error| format!("{error:?}"))?;
     assert_eq!(verify_physical_reentry_chain(&windows), Ok(()));
@@ -820,7 +824,7 @@ fn cross_window_versions_reject_fabricated_reentry_state() -> Result<(), String>
             observed: falsified_value,
         }),
     );
-    let mut false_encryption = windows.clone();
+    let mut false_encryption = windows;
     let code_change = false_encryption[0]
         .net_changed_words
         .iter_mut()
@@ -839,17 +843,19 @@ fn cross_window_versions_reject_fabricated_reentry_state() -> Result<(), String>
 #[test]
 fn repeated_jump_site_retains_real_live_code_and_operand_dependencies()
 -> Result<(), String> {
+    const JUMP: u32 = 281;
     // All three C281 fetches and jump operands are executed by the guest.
     let (source, _, _) = three_return_source()?;
-    const JUMP: u32 = 281;
     for input in [vec![], vec![0], vec![0x80], vec![0xff], vec![1, 2]] {
         let windows = observe_physical_reentries(
             current_profile(),
             &source,
             &input,
-            JUMP,
-            3,
-            640,
+            PhysicalReentryRequest {
+                entry_code_pointer: JUMP,
+                required_visits: 3,
+                step_budget: 640,
+            },
         )
         .map_err(|error| format!("{error:?}"))?;
         let [first, second] = windows.as_slice() else {
@@ -990,9 +996,11 @@ fn repeated_half_phase_io_keeps_actual_code_sites_and_eof_attempts()
             current_profile(),
             &source,
             &input,
-            120,
-            3,
-            479,
+            PhysicalReentryRequest {
+                entry_code_pointer: 120,
+                required_visits: 3,
+                step_budget: 479,
+            },
         )
         .map_err(|error| format!("{error:?}"))?;
         assert_eq!(windows.len(), 2);
@@ -1015,51 +1023,70 @@ fn repeated_half_phase_io_keeps_actual_code_sites_and_eof_attempts()
             } else {
                 None
             };
-            if let Some(target) = target {
-                if let Some(value) = observed.input {
-                    assert_eq!(observed.decoded, Some(b'/'));
-                    target.push(PhysicalIoOperation {
-                        code_pointer: observed.before.registers.code_pointer,
-                        effect: PhysicalIoEffect::Input(value),
-                        step,
-                    });
-                }
-                if let Some(value) = observed.output {
-                    assert_eq!(observed.decoded, Some(b'<'));
-                    target.push(PhysicalIoOperation {
-                        code_pointer: observed.before.registers.code_pointer,
-                        effect: PhysicalIoEffect::Output(value),
-                        step,
-                    });
-                }
+            if let Some(operations) = target {
+                append_independent_io(operations, &observed, step);
             }
         }
-        for (window, expected) in windows.iter().zip(expected) {
-            assert_eq!(window.io_operations, expected);
+        for (window, operations) in windows.iter().zip(expected) {
+            assert_eq!(window.io_operations, operations);
             assert!(
                 window
                     .io_operations
-                    .windows(2)
-                    .all(|pair| { pair[0].step < pair[1].step })
+                    .array_windows::<2>()
+                    .all(|[first, second]| first.step < second.step)
             );
-            let inputs = window.io_operations.iter().filter_map(|operation| {
-                if let PhysicalIoEffect::Input(value) = operation.effect {
-                    Some(value)
-                } else {
-                    None
-                }
-            });
-            let outputs = window.io_operations.iter().filter_map(|operation| {
-                if let PhysicalIoEffect::Output(value) = operation.effect {
-                    Some(value)
-                } else {
-                    None
-                }
-            });
+            let inputs = window.io_operations.iter().filter_map(io_input);
+            let outputs = window.io_operations.iter().filter_map(io_output);
             assert_eq!(inputs.collect::<Vec<_>>(), window.input_events);
             assert_eq!(outputs.collect::<Vec<_>>(), window.output_bytes);
             assert!(!window.io_operations.is_empty());
         }
     }
     Ok(())
+}
+
+fn append_independent_io(
+    operations: &mut Vec<PhysicalIoOperation>,
+    observed: &ProfileStepTrace,
+    step: usize,
+) {
+    let code_pointer = observed.before.registers.code_pointer;
+    if let Some(value) = observed.input {
+        assert_eq!(
+            observed.decoded,
+            Some(b'/'),
+            "trace input must come from /"
+        );
+        operations.push(PhysicalIoOperation {
+            code_pointer,
+            effect: PhysicalIoEffect::Input(value),
+            step,
+        });
+    }
+    if let Some(value) = observed.output {
+        assert_eq!(
+            observed.decoded,
+            Some(b'<'),
+            "trace output must come from <"
+        );
+        operations.push(PhysicalIoOperation {
+            code_pointer,
+            effect: PhysicalIoEffect::Output(value),
+            step,
+        });
+    }
+}
+
+const fn io_input(operation: &PhysicalIoOperation) -> Option<TraceInput> {
+    match operation.effect {
+        PhysicalIoEffect::Input(value) => Some(value),
+        PhysicalIoEffect::Output(_) => None,
+    }
+}
+
+const fn io_output(operation: &PhysicalIoOperation) -> Option<u8> {
+    match operation.effect {
+        PhysicalIoEffect::Input(_) => None,
+        PhysicalIoEffect::Output(value) => Some(value),
+    }
 }

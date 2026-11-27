@@ -572,8 +572,8 @@ fn relocated_reset_preserves_guest_checkpoint_across_two_later_updates()
         .map_err(|error| format!("{error:?}"))?;
         assert_eq!(source.len(), 91);
         assert_eq!(source.get(89..), Some(tail.as_slice()));
-        assert_eq!((source[67], source[68]), (67, 94));
-        assert_ne!(source[62], 94);
+        assert_eq!(source.get(67..69), Some([67, 94].as_slice()));
+        assert!(source.get(62).is_some_and(|&word| word != 94));
         let loaded = ProfileMachine::from_source(profile, &source, vec![])
             .map_err(|error| error.to_string())?;
         assert_eq!(loaded.memory_word(TARGET), Ok(initial));
@@ -604,8 +604,10 @@ fn relocated_reset_preserves_guest_checkpoint_across_two_later_updates()
                 *value = state;
             }
             let expected = [
-                u8::try_from(states[0] % 256).map_err(|e| e.to_string())?,
-                u8::try_from(states[2] % 256).map_err(|e| e.to_string())?,
+                u8::try_from(states[0] % 256)
+                    .map_err(|error| error.to_string())?,
+                u8::try_from(states[2] % 256)
+                    .map_err(|error| error.to_string())?,
             ];
             let mut vm = ProfileMachine::from_state(
                 profile,

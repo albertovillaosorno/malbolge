@@ -30,6 +30,7 @@
 pub mod layout;
 
 use std::collections::BTreeSet;
+use std::fmt::Debug;
 
 use malbolge::{
     ProfileMachine, ProfileRegisters, RunOutcome, TraceInput, current_profile,
@@ -40,6 +41,13 @@ const WORD_MODULUS: u32 = 14_348_907;
 const ORIGINAL_DATA_TAIL: u32 = 7_174_350;
 const INJECTIVE_SEED: u32 = 7_174_453;
 
+#[derive(Clone, Copy)]
+enum PreInputOperation {
+    Crazy,
+    Inert,
+    Rotate,
+}
+
 // Independent 15-trit truth table, not the VM's implementation.
 #[expect(
     clippy::arithmetic_side_effects,
@@ -49,7 +57,7 @@ const INJECTIVE_SEED: u32 = 7_174_453;
 fn ternary_crazy(mut data: u32, mut accumulator: u32) -> u32 {
     let mut result = 0;
     let mut place = 1;
-    for _ in 0..15 {
+    for _ in 0u32..15 {
         let digit = match (data % 3, accumulator % 3) {
             (0 | 1, 0) | (2, 2) => 1,
             (1, 2) | (2, 0 | 1) => 2,
@@ -65,10 +73,11 @@ fn ternary_crazy(mut data: u32, mut accumulator: u32) -> u32 {
 
 #[expect(
     clippy::arithmetic_side_effects,
+    clippy::integer_division,
     clippy::integer_division_remainder_used,
     reason = "15-trit right rotation, independently expanded"
 )]
-fn rotate(value: u32) -> u32 {
+const fn rotate(value: u32) -> u32 {
     value / 3 + (value % 3) * (WORD_MODULUS / 3)
 }
 
@@ -81,18 +90,17 @@ fn graphical_tail(address: u32) -> Vec<u8> {
         .collect()
 }
 
-fn step(op: u8, data: u32, accumulator: u32) -> (u32, u32) {
+fn step(op: PreInputOperation, data: u32, accumulator: u32) -> (u32, u32) {
     match op {
-        b'o' => (data, accumulator),
-        b'p' => {
+        PreInputOperation::Inert => (data, accumulator),
+        PreInputOperation::Crazy => {
             let folded = ternary_crazy(data, accumulator);
             (folded, folded)
         },
-        b'*' => {
+        PreInputOperation::Rotate => {
             let rotated = rotate(data);
             (rotated, rotated)
         },
-        _ => unreachable!("pinned finite operation grammar"),
     }
 }
 
@@ -120,22 +128,27 @@ fn source_tail_preserving_the_pointer_chain_cannot_seed_an_entire_byte() {
 
     let mut maximum_classes = 0;
     let mut admitted_seeds = BTreeSet::new();
-    let mut enumerated = 0;
+    let mut enumerated = 0usize;
+    let operations = [
+        PreInputOperation::Inert,
+        PreInputOperation::Crazy,
+        PreInputOperation::Rotate,
+    ];
     for (low, high) in tails {
-        for first in b"op*" {
-            for second in b"op*" {
+        for first in operations {
+            for second in operations {
                 // C12 starts with A=0. C13 sees exactly the result of
                 // C12 and then C53 later replaces A with actual input.
-                let (_, accumulator) = step(*first, u32::from(low), 0);
+                let (_, accumulator) = step(first, u32::from(low), 0);
                 let (saved_seed, _) =
-                    step(*second, u32::from(high), accumulator);
+                    step(second, u32::from(high), accumulator);
                 let classes = (u8::MIN..=u8::MAX)
                     .map(|byte| ternary_crazy(saved_seed, u32::from(byte)))
                     .collect::<BTreeSet<_>>()
                     .len();
                 maximum_classes = maximum_classes.max(classes);
-                let _ = admitted_seeds.insert(saved_seed);
-                enumerated += 1;
+                let _inserted: bool = admitted_seeds.insert(saved_seed);
+                enumerated = enumerated.saturating_add(1);
                 assert!(classes < 256, "unexpected byte-injective seed");
             }
         }
@@ -145,52 +158,75 @@ fn source_tail_preserving_the_pointer_chain_cannot_seed_an_entire_byte() {
     assert!(maximum_classes < 256);
 }
 
-#[test]
-#[expect(
-    clippy::expect_used,
-    reason = "fixed real-guest counterexample"
-)]
-fn byte_injective_tail_change_breaks_the_existing_second_eof_path() {
+fn check_equal<T>(actual: &T, expected: &T, context: &str) -> Result<(), String>
+where
+    T: Debug + PartialEq + ?Sized,
+{
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!("{context}: {actual:?} != {expected:?}"))
+    }
+}
+
+fn injective_tail_source() -> Result<Vec<u8>, String> {
+    let profile = current_profile();
+    let mut source =
+        layout::build_second_input_branch_with_dual_first_fold_source(profile)
+            .map_err(|error| format!("{error:?}"))?;
+    // Unlike the original `-}` loader tail, `a}` changes M132.
+    *source.get_mut(130).ok_or("missing original source tail")? = b'a';
+    for address in [10u32, 12, 13] {
+        let byte = (33u8..=126)
+            .find(|byte| {
+                decode_profile_instruction(u32::from(*byte), address)
+                    == Some(b'p')
+            })
+            .ok_or("missing loader-valid graphical pre-input p")?;
+        let index =
+            usize::try_from(address).map_err(|error| error.to_string())?;
+        *source.get_mut(index).ok_or("missing pre-input operation")? = byte;
+    }
+    check_equal(&source.get(130..), &Some(b"a}".as_slice()), "source tail")?;
+    Ok(source)
+}
+
+fn check_injective_seed() -> Result<(), String> {
     let profile = current_profile();
     // C10/C12 produce A=8, and C13 then creates an all-one seed in M131.
     // The 256 byte classes and signed EOF are pairwise distinguishable.
-    assert_eq!(ternary_crazy(65, 0), 7_174_481);
-    assert_eq!(ternary_crazy(97, 7_174_481), 8);
-    assert_eq!(ternary_crazy(125, 8), INJECTIVE_SEED);
+    check_equal(&ternary_crazy(65, 0), &7_174_481, "C10 result")?;
+    check_equal(&ternary_crazy(97, 7_174_481), &8, "C12 result")?;
+    check_equal(&ternary_crazy(125, 8), &INJECTIVE_SEED, "C13 result")?;
     let classes = (u8::MIN..=u8::MAX)
         .map(|byte| ternary_crazy(INJECTIVE_SEED, u32::from(byte)))
         .collect::<BTreeSet<_>>();
-    assert_eq!(classes.len(), 256);
-    assert!(
-        !classes.contains(&ternary_crazy(INJECTIVE_SEED, profile.eof_word(),))
-    );
+    check_equal(&classes.len(), &256, "injective byte classes")?;
+    check_equal(
+        &classes.contains(&ternary_crazy(INJECTIVE_SEED, profile.eof_word())),
+        &false,
+        "signed EOF distinct from all bytes",
+    )
+}
 
-    let mut source =
-        layout::build_second_input_branch_with_dual_first_fold_source(profile)
-            .expect("original bounded physical EOF branch");
-    // Unlike the actual original `-}` loader tail, `a}` changes M132.
+#[test]
+fn byte_injective_tail_change_breaks_the_existing_second_eof_path()
+-> Result<(), String> {
+    let profile = current_profile();
+    check_injective_seed()?;
+    let source = injective_tail_source()?;
     // The three data writes are real instructions, not host-computed data.
-    source[130] = b'a';
-    for address in [10usize, 12, 13] {
-        source[address] = (33u8..=126)
-            .find(|byte| {
-                decode_profile_instruction(u32::from(*byte), address as u32)
-                    == Some(b'p')
-            })
-            .expect("loader-valid graphical pre-input p");
-    }
-    assert_eq!(source.get(130..), Some(b"a}".as_slice()));
     let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
-        .expect("graphical source is loadable, not yet admitted as control");
-    assert_eq!(loaded.memory()[131], 125);
-    assert_eq!(loaded.memory()[132], 7_174_337);
+        .map_err(|error| error.to_string())?;
+    check_equal(&loaded.memory_word(131), &Ok(125), "loaded seed")?;
+    check_equal(&loaded.memory_word(132), &Ok(7_174_337), "changed chain")?;
     let mut vm = ProfileMachine::from_state(
         profile,
         loaded.memory().to_vec(),
         Vec::new(),
         ProfileRegisters::default(),
     )
-    .expect("isolated empty-stream guest");
+    .map_err(|error| error.to_string())?;
     let mut operations = Vec::new();
     let mut reads = Vec::new();
     let result = vm.run_traced(119, &mut |transition| {
@@ -206,15 +242,36 @@ fn byte_injective_tail_change_breaks_the_existing_second_eof_path() {
             reads.push((code, read));
         }
     });
-    assert_eq!(operations, [
-        (10, Some(b'p'), 7_174_481),
-        (12, Some(b'p'), 8),
-        (13, Some(b'p'), INJECTIVE_SEED),
-    ]);
-    assert!(reads.contains(&(53, TraceInput::EndOfInput)));
+    check_equal(
+        &operations.as_slice(),
+        &[
+            (10, Some(b'p'), 7_174_481),
+            (12, Some(b'p'), 8),
+            (13, Some(b'p'), INJECTIVE_SEED),
+        ]
+        .as_slice(),
+        "executed pre-input operations",
+    )?;
+    check_equal(
+        &reads.contains(&(53, TraceInput::EndOfInput)),
+        &true,
+        "live EOF read",
+    )?;
     // The original correct EOF arm must halt at step 119 and emit 0x1e.
     // This mathematically perfect seed instead corrupts its loader chain.
-    assert_eq!(result, Ok(RunOutcome::BudgetExhausted { steps: 119 }));
-    assert_eq!(vm.registers().code_pointer, 69);
-    assert_ne!(vm.output(), [106, 30]);
+    check_equal(
+        &result,
+        &Ok(RunOutcome::BudgetExhausted { steps: 119 }),
+        "bounded rejection",
+    )?;
+    check_equal(
+        &vm.registers().code_pointer,
+        &69,
+        "unexpected EOF code pointer",
+    )?;
+    check_equal(
+        &(vm.output() == [106, 30]),
+        &false,
+        "original output must not be reproduced",
+    )
 }

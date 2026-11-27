@@ -50,12 +50,15 @@ const CONSTANT_WRITER_DATA_BASE: u32 = 100;
     reason = "independent fixed-width 15-trit arithmetic oracle"
 )]
 fn scalar_crazy(mut data: u32, mut accumulator: u32) -> u32 {
-    const TABLE: [[u32; 3]; 3] = [[1, 0, 0], [1, 0, 2], [2, 2, 1]];
     let mut result = 0;
     let mut place = 1;
     for _ in 0..15usize {
-        result +=
-            TABLE[(data % 3) as usize][(accumulator % 3) as usize] * place;
+        let trit = match (data % 3, accumulator % 3) {
+            (0 | 1, 0) | (2, 2) => 1,
+            (1, 2) | (2, 0 | 1) => 2,
+            _ => 0,
+        };
+        result += trit * place;
         data /= 3;
         accumulator /= 3;
         place *= 3;
@@ -81,8 +84,8 @@ fn signed_c23_conversion_preserves_state_through_post_output_guest_fold()
     let original = layout::build_c23_nine_rotated_signed_output_source(profile)
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(source.len(), 91);
-    assert_eq!(&source[89..], b"Iy");
-    assert_eq!(source[81], 94);
+    assert_eq!(source.get(89..), Some(b"Iy".as_slice()));
+    assert_eq!(source.get(81), Some(&94));
     assert_eq!(layout::admit_c23_probe_graphical_source(&source), Ok(()));
     assert_eq!(
         layout::build_c23_signed_output_with_post_conversion_fold_source(
@@ -101,7 +104,10 @@ fn signed_c23_conversion_preserves_state_through_post_output_guest_fold()
         vec![80]
     );
     assert_eq!(
-        decode_profile_instruction(u32::from(source[80]), 80),
+        decode_profile_instruction(
+            u32::from(*source.get(80).ok_or("missing conversion opcode")?),
+            80
+        ),
         Some(b'p')
     );
 
@@ -114,21 +120,18 @@ fn signed_c23_conversion_preserves_state_through_post_output_guest_fold()
     let mut all_folded = BTreeSet::new();
     let all_inputs = (0u8..=255).map(Some).chain(once(None));
     for second in all_inputs {
-        let raw = second.map_or(profile.eof_word(), u32::from);
+        let raw = second.map_or_else(|| profile.eof_word(), u32::from);
         let converted = scalar_crazy(NEXT_SEED, scalar_crazy(ROTATED, raw));
-        assert_eq!(converted % 256, u32::from(second.unwrap_or(255)));
-        match second {
-            Some(byte) => {
-                // Correct full-word successful-byte normalization, not
-                // merely output modulo 256.
-                assert_eq!(converted, u32::from(byte));
-                assert_eq!((converted / TRIT_SIX) % 3, 0);
-            },
-            None => {
-                // EOF is a distinct *encoded* word, not C23 -1.
-                assert_eq!(converted, 62_207);
-                assert_eq!((converted / TRIT_SIX) % 3, 1);
-            },
+        assert_eq!(converted.rem_euclid(256), u32::from(second.unwrap_or(255)));
+        if let Some(byte) = second {
+            // Correct full-word successful-byte normalization, not
+            // merely output modulo 256.
+            assert_eq!(converted, u32::from(byte));
+            assert_eq!(converted.div_euclid(TRIT_SIX).rem_euclid(3), 0);
+        } else {
+            // EOF is a distinct *encoded* word, not C23 -1.
+            assert_eq!(converted, 62_207);
+            assert_eq!(converted.div_euclid(TRIT_SIX).rem_euclid(3), 1);
         }
         _ = all_converted.insert(converted);
         _ = all_folded.insert(scalar_crazy(FOLD_SEED, converted));
@@ -138,14 +141,24 @@ fn signed_c23_conversion_preserves_state_through_post_output_guest_fold()
     let high = scalar_crazy(NEXT_SEED, scalar_crazy(ROTATED, 255));
     let eof =
         scalar_crazy(NEXT_SEED, scalar_crazy(ROTATED, profile.eof_word()));
-    assert_eq!((high % 256, eof % 256), (255, 255));
+    assert_eq!((high.rem_euclid(256), eof.rem_euclid(256)), (255, 255));
     assert_ne!(high, eof);
     // The seventh ternary digit alone separates all successful bytes
     // from encoded EOF before or after the additional physical crazy.
-    assert_eq!((high / TRIT_SIX) % 3, 0);
-    assert_eq!((eof / TRIT_SIX) % 3, 1);
-    assert_eq!((scalar_crazy(FOLD_SEED, high) / TRIT_SIX) % 3, 1);
-    assert_eq!((scalar_crazy(FOLD_SEED, eof) / TRIT_SIX) % 3, 0);
+    assert_eq!(high.div_euclid(TRIT_SIX).rem_euclid(3), 0);
+    assert_eq!(eof.div_euclid(TRIT_SIX).rem_euclid(3), 1);
+    assert_eq!(
+        scalar_crazy(FOLD_SEED, high)
+            .div_euclid(TRIT_SIX)
+            .rem_euclid(3),
+        1
+    );
+    assert_eq!(
+        scalar_crazy(FOLD_SEED, eof)
+            .div_euclid(TRIT_SIX)
+            .rem_euclid(3),
+        0
+    );
     let eof_folded = scalar_crazy(FOLD_SEED, eof);
     assert_eq!(eof_folded, 7_112_573);
     assert!((0..=255).all(|byte| {
@@ -168,7 +181,7 @@ fn signed_c23_conversion_preserves_state_through_post_output_guest_fold()
         if let Some(byte) = second {
             input.extend_from_slice(&[byte, 0x39]);
         }
-        let raw = second.map_or(profile.eof_word(), u32::from);
+        let raw = second.map_or_else(|| profile.eof_word(), u32::from);
         let after_first = scalar_crazy(ROTATED, raw);
         let converted = scalar_crazy(NEXT_SEED, after_first);
         let folded = scalar_crazy(FOLD_SEED, converted);
@@ -189,9 +202,12 @@ fn signed_c23_conversion_preserves_state_through_post_output_guest_fold()
             steps: 82,
         });
         assert_eq!(trace.len(), 82);
-        assert_eq!(trace[37].input, Some(TraceInput::Byte(0x5a)));
         assert_eq!(
-            trace[66].input,
+            trace.get(37).ok_or("missing trace step 37")?.input,
+            Some(TraceInput::Byte(0x5a))
+        );
+        assert_eq!(
+            trace.get(66).ok_or("missing trace step 66")?.input,
             Some(second.map_or(TraceInput::EndOfInput, TraceInput::Byte))
         );
         for (position, address, before, after) in [
@@ -199,7 +215,7 @@ fn signed_c23_conversion_preserves_state_through_post_output_guest_fold()
             (78, 96, NEXT_SEED, converted),
             (80, 98, FOLD_SEED, folded),
         ] {
-            let step = &trace[position];
+            let step = trace.get(position).ok_or("missing guest crazy step")?;
             assert_eq!(step.decoded, Some(b'p'));
             assert_eq!(step.before.registers.data_pointer, address);
             assert_eq!(
@@ -217,9 +233,23 @@ fn signed_c23_conversion_preserves_state_through_post_output_guest_fold()
             );
             assert_eq!(vm.memory_word(address), Ok(after));
         }
-        assert_eq!(trace[79].output, Some(expected));
-        assert_eq!(trace[80].before.registers.accumulator, converted);
-        assert_eq!(trace[81].decoded, Some(b'v'));
+        assert_eq!(
+            trace.get(79).ok_or("missing trace step 79")?.output,
+            Some(expected)
+        );
+        assert_eq!(
+            trace
+                .get(80)
+                .ok_or("missing trace step 80")?
+                .before
+                .registers
+                .accumulator,
+            converted
+        );
+        assert_eq!(
+            trace.get(81).ok_or("missing trace step 81")?.decoded,
+            Some(b'v')
+        );
         assert_eq!(vm.output(), &[expected]);
         assert_eq!(vm.memory_word(97), Ok(UNTOUCHED_POINTER));
         assert_eq!(vm.input_consumed(), 1 + usize::from(second.is_some()));
@@ -242,7 +272,7 @@ fn signed_c23_conversion_preserves_state_through_post_output_guest_fold()
 fn iy_converted_guest_word_has_source_specific_eof_selector()
 -> Result<(), String> {
     use layout::{
-        C23EofControlWordError, CURRENT_IY_CONVERTED_EOF_CONTROL_WORDS,
+        CURRENT_IY_CONVERTED_EOF_CONTROL_WORDS,
         CURRENT_IY_CONVERTED_EOF_TARGET_WORDS,
         admit_c23_iy_converted_eof_control_word_plan,
     };
@@ -285,6 +315,19 @@ fn iy_converted_guest_word_has_source_specific_eof_selector()
             "raw N15 input class {raw}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn iy_converted_selector_rejects_changed_profiles_operands_and_targets() {
+    use layout::{
+        C23EofControlWordError, CURRENT_IY_CONVERTED_EOF_CONTROL_WORDS,
+        CURRENT_IY_CONVERTED_EOF_TARGET_WORDS,
+        admit_c23_iy_converted_eof_control_word_plan,
+    };
+    let profile = current_profile();
+    let control = CURRENT_IY_CONVERTED_EOF_CONTROL_WORDS;
+    let targets = CURRENT_IY_CONVERTED_EOF_TARGET_WORDS;
     assert_eq!(
         admit_c23_iy_converted_eof_control_word_plan(
             historical_profile(),
@@ -324,7 +367,6 @@ fn iy_converted_guest_word_has_source_specific_eof_selector()
     // Hypothetical landing pad C810 lies beyond the physical 91-cell Iy
     // source. A future target linker must actually synthesize the huge
     // first operand, place both p sites, skip C81 and prove the i branch.
-    Ok(())
 }
 
 // For the converted guest representation, every low-six-trit value of EOF
@@ -340,6 +382,21 @@ fn iy_converted_guest_word_has_source_specific_eof_selector()
 )]
 fn converted_eof_trit_local_branch_requires_distant_jump_targets() {
     const EOF_CONVERTED: u32 = 62_207;
+    for exponent in 0..6 {
+        let place = 3u32.pow(exponent);
+        let successful_digits = (0u32..=255)
+            .map(|byte| byte.div_euclid(place).rem_euclid(3))
+            .collect::<BTreeSet<_>>();
+        let eof_digit = EOF_CONVERTED.div_euclid(place).rem_euclid(3);
+        assert!(successful_digits.contains(&eof_digit));
+        check_digit_collapse(&successful_digits, eof_digit);
+    }
+    let targets = layout::CURRENT_IY_CONVERTED_EOF_TARGET_WORDS;
+    assert_eq!(targets[0] % TRIT_SIX, targets[1] % TRIT_SIX);
+    assert_eq!(targets[1] - targets[0], TRIT_SIX);
+}
+
+fn check_digit_collapse(successful_digits: &BTreeSet<u32>, eof_digit: u32) {
     let trit = |data: u32, input: u32| -> u32 {
         match (data, input) {
             (0 | 1, 0) | (2, 2) => 1,
@@ -347,31 +404,21 @@ fn converted_eof_trit_local_branch_requires_distant_jump_targets() {
             _ => 0,
         }
     };
-    for exponent in 0..6 {
-        let place = 3u32.pow(exponent);
-        let successful_digits = (0..=255)
-            .map(|byte| (byte / place) % 3)
-            .collect::<BTreeSet<_>>();
-        let eof_digit = (EOF_CONVERTED / place) % 3;
-        assert!(successful_digits.contains(&eof_digit));
-        for first in 0..3 {
-            for second in 0..3 {
-                let mapped_bytes = successful_digits
-                    .iter()
-                    .map(|byte| trit(second, trit(first, *byte)))
-                    .collect::<BTreeSet<_>>();
-                if mapped_bytes.len() == 1 {
-                    assert!(
-                        mapped_bytes
-                            .contains(&trit(second, trit(first, eof_digit),))
-                    );
-                }
+    for first in 0..3 {
+        for second in 0..3 {
+            let mapped_bytes = successful_digits
+                .iter()
+                .map(|byte| trit(second, trit(first, *byte)))
+                .collect::<BTreeSet<_>>();
+            if mapped_bytes.len() == 1 {
+                assert!(
+                    mapped_bytes
+                        .contains(&trit(second, trit(first, eof_digit))),
+                    "collapsed successful digit must share EOF digit"
+                );
             }
         }
     }
-    let targets = layout::CURRENT_IY_CONVERTED_EOF_TARGET_WORDS;
-    assert_eq!(targets[0] % TRIT_SIX, targets[1] % TRIT_SIX);
-    assert_eq!(targets[1] - targets[0], TRIT_SIX);
 }
 
 // A three-p constant writer can recover the exact two-cell signed C23 EOF
@@ -878,7 +925,13 @@ fn graphical_loader_reaches_adjacent_c32_rotates_without_host_seeding()
     assert_eq!(plan.initial_data_words, SEED_WORDS);
     assert_eq!(
         layout::select_rotated_loader_seed(
-            profile, 5, DATA_BASE, 0, SEED_WORDS
+            profile,
+            layout::RotatedLoaderSeedGeometry {
+                first_data_address: DATA_BASE,
+                first_rotations: 0,
+                source_length: 5
+            },
+            SEED_WORDS
         ),
         Ok(*b"N$"),
         "the exact source tail must match existing verified seed selector"
@@ -892,9 +945,11 @@ fn graphical_loader_reaches_adjacent_c32_rotates_without_host_seeding()
         assert_eq!(
             layout::select_rotated_loader_seed(
                 profile,
-                5,
-                DATA_BASE,
-                0,
+                layout::RotatedLoaderSeedGeometry {
+                    first_data_address: DATA_BASE,
+                    first_rotations: 0,
+                    source_length: 5,
+                },
                 required.initial_data_words
             ),
             Err(layout::LoaderSeedSelectionError::NoLoadableSeed),
@@ -990,7 +1045,8 @@ fn no_printable_loader_expansion_rotations_supply_c32_eof_seeds()
                         rotated == successful_ff.initial_data_words[0];
                     assert!(
                         !unavailable.contains(&rotated),
-                        "forbidden {rotated}; tail {first},{second}; {phase}/{turns}"
+                        "forbidden {rotated}; tail {first},{second}; \
+                         {phase}/{turns}"
                     );
                     rotated = independent_n15_rotate(rotated);
                     examined = examined.saturating_add(1);

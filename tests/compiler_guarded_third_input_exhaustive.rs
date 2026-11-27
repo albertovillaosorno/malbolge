@@ -65,35 +65,35 @@ fn verify_path(
             }
         })
         .map_err(|error| format!("{context}: {error}"))?;
-    assert_eq!(
-        outcome,
-        RunOutcome::Terminated {
-            reason: Termination::HaltInstruction,
-            steps,
-        },
-        "{context}: incomplete or wrong-branch VM halt",
-    );
-    assert_eq!(
-        vm.output(),
-        expected_output,
-        "{context}: wrong guest stdout"
-    );
-    assert_eq!(
-        vm.input_consumed(),
-        consumed,
-        "{context}: consumed too many or too few input bytes",
-    );
-    assert_eq!(
-        reads, expected_reads,
-        "{context}: missing or unguarded physical input event",
-    );
+    let expected = RunOutcome::Terminated {
+        reason: Termination::HaltInstruction,
+        steps,
+    };
+    if outcome != expected {
+        return Err(format!(
+            "{context}: wrong halt: {outcome:?}, expected {expected:?}"
+        ));
+    }
+    if vm.output() != expected_output {
+        return Err(format!(
+            "{context}: wrong guest stdout: {:?}, expected {expected_output:?}",
+            vm.output()
+        ));
+    }
+    if vm.input_consumed() != consumed {
+        return Err(format!(
+            "{context}: consumed {}, expected {consumed}",
+            vm.input_consumed()
+        ));
+    }
+    if reads != expected_reads {
+        return Err(format!(
+            "{context}: wrong reads: {reads:?}, expected {expected_reads:?}"
+        ));
+    }
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "each byte class checks three real third reads and true EOF"
-)]
 fn verify_second_input_range(low: u8, high: u8) -> Result<(), String> {
     let profile = current_profile();
     let source = layout::build_second_input_guarded_third_read_source(profile)

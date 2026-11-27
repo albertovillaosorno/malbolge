@@ -42,11 +42,12 @@ mod relocated_live_parity;
 mod relocated_signed_eof;
 
 use std::collections::{BTreeSet, HashSet};
-use std::fmt::Write as _;
+use std::fmt::{Debug, Write as _};
 
 use malbolge::{
-    ProfileMachine, ProfileRegisters, RunOutcome, Termination, current_profile,
-    decode_profile_instruction, historical_profile,
+    ProfileMachine, ProfileRegisters, ProfileStepTrace, RunOutcome,
+    Termination, current_profile, decode_profile_instruction,
+    historical_profile,
 };
 
 const CODE_CELLS: usize = 60;
@@ -63,6 +64,8 @@ const SOURCE_HEX: &str = concat!(
     "44434241403f3e3d3c7d34337a31302f762d3f31302f2e2d2c2b2a292827",
     "2625242322217e7d7c7b7a797877767574737271706f6e6d6c6b6a6968672725",
 );
+
+type ClassificationObservation = (u8, bool);
 
 #[expect(
     clippy::arithmetic_side_effects,
@@ -119,6 +122,56 @@ fn loader_word(source: &[u8], address: usize) -> u32 {
         newer = next;
     }
     newer
+}
+
+fn check_adjacent_eq<L, R>(actual: &L, expected: &R) -> Result<(), String>
+where
+    L: Debug + PartialEq<R> + ?Sized,
+    R: Debug + ?Sized,
+{
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!("expected {expected:?}, observed {actual:?}"))
+    }
+}
+
+fn adjacent_step(
+    trace: &[ProfileStepTrace],
+    index: usize,
+) -> Result<&ProfileStepTrace, String> {
+    trace
+        .get(index)
+        .ok_or_else(|| format!("missing trace step {index}"))
+}
+
+fn adjacent_opcodes(
+    trace: &[ProfileStepTrace],
+    expected: &[(usize, u8)],
+) -> Result<(), String> {
+    for &(index, opcode) in expected {
+        check_adjacent_eq(
+            &adjacent_step(trace, index)?.decoded,
+            &Some(opcode),
+        )?;
+    }
+    Ok(())
+}
+
+fn adjacent_halt_trace(
+    guest: &mut ProfileMachine,
+    steps: usize,
+) -> Result<Vec<ProfileStepTrace>, String> {
+    let mut trace = Vec::new();
+    let outcome = guest
+        .run_traced(steps, &mut |step| trace.push(*step))
+        .map_err(|error| error.to_string())?;
+    check_adjacent_eq(&outcome, &RunOutcome::Terminated {
+        reason: Termination::HaltInstruction,
+        steps,
+    })?;
+    check_adjacent_eq(&trace.len(), &steps)?;
+    Ok(trace)
 }
 
 #[test]
@@ -1025,30 +1078,23 @@ fn real_guest_echoes_raw_byte_only_after_adjacent_state_writes()
 }
 
 #[test]
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    clippy::integer_division_remainder_used,
-    clippy::panic_in_result_fn,
-    clippy::too_many_lines,
-    reason = "independent trit rotation and genuine guest memory-reload trace"
-)]
 fn guest_output_reloads_written_low_word_not_input_accumulator()
 -> Result<(), String> {
     let profile = current_profile();
     let plan = layout::build_guest_byte_c32_pair_reload_source(profile)
         .map_err(|error| format!("{error:?}"))?;
-    let raw = layout::build_guest_byte_c32_pair_source(profile)
+    let raw_plan = layout::build_guest_byte_c32_pair_source(profile)
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(plan.pair.source.len(), 33);
-    assert_eq!(&plan.pair.source[..13], &raw.source[..13]);
-    assert_eq!(&plan.pair.source[31..], &raw.source[31..]);
-    assert_eq!(plan.rotation_code_addresses, [16, 20, 24, 28]);
-    assert_eq!(plan.output_code_address, 29);
-    assert_eq!(plan.halt_code_address, 30);
+    check_adjacent_eq(&plan.pair.source.len(), &33)?;
+    check_adjacent_eq(&plan.pair.source.get(..13), &raw_plan.source.get(..13))?;
+    check_adjacent_eq(&plan.pair.source.get(31..), &raw_plan.source.get(31..))?;
+    check_adjacent_eq(&plan.rotation_code_addresses, &[16, 20, 24, 28])?;
+    check_adjacent_eq(&plan.output_code_address, &29)?;
+    check_adjacent_eq(&plan.halt_code_address, &30)?;
     let loader =
         ProfileMachine::from_source(profile, &plan.pair.source, vec![])
             .map_err(|error| error.to_string())?;
+    let pair = [plan.pair.pair_low_address, plan.pair.pair_high_address];
     for stream in [
         vec![],
         vec![0],
@@ -1059,129 +1105,167 @@ fn guest_output_reloads_written_low_word_not_input_accumulator()
         vec![0xff],
         vec![0x5a, 0x9a],
     ] {
-        let raw = stream
-            .first()
-            .map_or_else(|| profile.eof_word(), |byte| u32::from(*byte));
-        let mut expected = raw;
-        let mut guest = ProfileMachine::from_state(
-            profile,
-            loader.memory().to_vec(),
-            stream.clone(),
-            ProfileRegisters::default(),
-        )
-        .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
-        assert_eq!(
-            guest
-                .run_traced(31, &mut |step| trace.push(*step))
-                .map_err(|error| error.to_string())?,
-            RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps: 31,
-            }
-        );
-        assert_eq!(trace.len(), 31);
-        assert_eq!(trace[9].decoded, Some(b'/'));
-        assert_eq!(trace[12].decoded, Some(b'p'));
-        assert_eq!(
-            trace[12].memory_reads.data.map(|read| read.address),
-            Some(plan.pair.pair_low_address)
-        );
-        for rotation in 0..4 {
-            for hop in 0..3 {
-                let step = &trace[13 + rotation * 4 + hop];
-                assert_eq!(step.decoded, Some(b'j'));
-                let (data_address, read, next_data) = [
-                    (plan.pair.pair_high_address, 0, 1),
-                    (1, 100, 101),
-                    (101, 7_174_417, plan.pair.pair_low_address),
-                ][hop];
-                assert_eq!(
-                    step.memory_reads
-                        .data
-                        .map(|read| (read.address, read.value)),
-                    Some((data_address, read))
-                );
-                assert_eq!(step.after.registers.data_pointer, next_data);
-                assert!(step.memory_delta.encryption.is_some());
-            }
-            let step = &trace[16 + rotation * 4];
-            assert_eq!(step.decoded, Some(b'*'));
-            assert_eq!(
-                step.memory_reads
+        check_reload_vector(&loader, pair, stream)?;
+    }
+    check_adjacent_eq(
+        &layout::build_guest_byte_c32_pair_reload_source(historical_profile()),
+        &Err(layout::ZeroCellSourceError::UnsupportedProfile),
+    )
+}
+
+fn check_reload_vector(
+    loader: &ProfileMachine,
+    pair: [u32; 2],
+    stream: Vec<u8>,
+) -> Result<(), String> {
+    let profile = current_profile();
+    let [low, high] = pair;
+    let raw = stream
+        .first()
+        .map_or_else(|| profile.eof_word(), |byte| u32::from(*byte));
+    let mut guest = ProfileMachine::from_state(
+        profile,
+        loader.memory().to_vec(),
+        stream.clone(),
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let trace = adjacent_halt_trace(&mut guest, 31)?;
+    adjacent_opcodes(&trace, &[(9, b'/'), (12, b'p'), (29, b'<')])?;
+    check_adjacent_eq(
+        &adjacent_step(&trace, 12)?
+            .memory_reads
+            .data
+            .map(|read| read.address),
+        &Some(low),
+    )?;
+    let expected = check_reload_rotations(&trace, pair, raw)?;
+    let emitted =
+        u8::try_from(expected.checked_rem(256).ok_or("byte remainder")?)
+            .map_err(|error| error.to_string())?;
+    check_adjacent_eq(
+        &adjacent_step(&trace, 29)?.before.registers.accumulator,
+        &expected,
+    )?;
+    check_adjacent_eq(guest.output(), &[emitted])?;
+    check_adjacent_eq(&guest.memory_word(low), &Ok(expected))?;
+    check_adjacent_eq(&guest.memory_word(high), &Ok(0))?;
+    check_adjacent_eq(
+        &guest.input_consumed(),
+        &usize::from(!stream.is_empty()),
+    )?;
+    check_reload_accumulator_perturbations(
+        loader,
+        stream,
+        pair,
+        (raw, expected, emitted),
+    )
+}
+
+fn check_reload_rotations(
+    trace: &[ProfileStepTrace],
+    pair: [u32; 2],
+    mut expected: u32,
+) -> Result<u32, String> {
+    let [low, high] = pair;
+    for rotation in 0..4usize {
+        let offset = rotation.checked_mul(4).ok_or("rotation offset")?;
+        let start = 13usize.checked_add(offset).ok_or("rotation start")?;
+        for (hop, (data_address, read_word, next_data)) in
+            [(high, 0, 1), (1, 100, 101), (101, 7_174_417, low)]
+                .into_iter()
+                .enumerate()
+        {
+            let step = adjacent_step(
+                trace,
+                start.checked_add(hop).ok_or("hop index")?,
+            )?;
+            check_adjacent_eq(&step.decoded, &Some(b'j'))?;
+            check_adjacent_eq(
+                &step
+                    .memory_reads
                     .data
                     .map(|read| (read.address, read.value)),
-                Some((plan.pair.pair_low_address, expected))
-            );
-            expected = expected / 3 + (expected % 3) * 4_782_969;
-            assert_eq!(step.after.registers.accumulator, expected);
+                &Some((data_address, read_word)),
+            )?;
+            check_adjacent_eq(&step.after.registers.data_pointer, &next_data)?;
+            check_adjacent_eq(&step.memory_delta.encryption.is_some(), &true)?;
         }
-        let emitted =
-            u8::try_from(expected % 256).map_err(|error| error.to_string())?;
-        assert_eq!(trace[29].decoded, Some(b'<'));
-        assert_eq!(trace[29].before.registers.accumulator, expected);
-        assert_eq!(guest.output(), [emitted]);
-        assert_eq!(guest.memory_word(plan.pair.pair_low_address), Ok(expected));
-        assert_eq!(guest.memory_word(plan.pair.pair_high_address), Ok(0));
-        assert_eq!(guest.input_consumed(), usize::from(!stream.is_empty()));
+        let step =
+            adjacent_step(trace, start.checked_add(3).ok_or("rotate index")?)?;
+        check_adjacent_eq(&step.decoded, &Some(b'*'))?;
+        check_adjacent_eq(
+            &step
+                .memory_reads
+                .data
+                .map(|read| (read.address, read.value)),
+            &Some((low, expected)),
+        )?;
+        expected = adjacent_rotate(expected)?;
+        check_adjacent_eq(&step.after.registers.accumulator, &expected)?;
+    }
+    Ok(expected)
+}
 
-        // Perturb only the accumulator at the boundary after the actual
-        // input-backed low-word store. The later output must still be read
-        // from memory through genuine guest rotations, not the old A value.
-        let mut prefix = ProfileMachine::from_state(
+fn adjacent_rotate(value: u32) -> Result<u32, String> {
+    let quotient = value.checked_div(3).ok_or("rotation quotient")?;
+    let leading = value
+        .checked_rem(3)
+        .and_then(|trit| trit.checked_mul(4_782_969))
+        .ok_or("rotation leading trit")?;
+    quotient
+        .checked_add(leading)
+        .ok_or_else(|| "rotation overflow".to_owned())
+}
+
+fn check_reload_accumulator_perturbations(
+    loader: &ProfileMachine,
+    stream: Vec<u8>,
+    pair: [u32; 2],
+    expected: (u32, u32, u8),
+) -> Result<(), String> {
+    let profile = current_profile();
+    let [low, high] = pair;
+    let (raw, rotated, emitted) = expected;
+    // Perturb only the accumulator at the actual input-backed store boundary.
+    let mut prefix = ProfileMachine::from_state(
+        profile,
+        loader.memory().to_vec(),
+        stream,
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    check_adjacent_eq(
+        &prefix.run(13).map_err(|error| error.to_string())?,
+        &RunOutcome::BudgetExhausted { steps: 13 },
+    )?;
+    check_adjacent_eq(&prefix.memory_word(low), &Ok(raw))?;
+    for accumulator in [0, 3, profile.eof_word()] {
+        let mut resumed = ProfileMachine::from_state(
             profile,
-            loader.memory().to_vec(),
-            stream,
-            ProfileRegisters::default(),
+            prefix.memory().to_vec(),
+            vec![],
+            ProfileRegisters {
+                accumulator,
+                ..prefix.registers()
+            },
         )
         .map_err(|error| error.to_string())?;
-        assert_eq!(
-            prefix.run(13).map_err(|error| error.to_string())?,
-            RunOutcome::BudgetExhausted { steps: 13 }
-        );
-        assert_eq!(prefix.memory_word(plan.pair.pair_low_address), Ok(raw));
-        for accumulator in [0, 3, profile.eof_word()] {
-            let mut resumed = ProfileMachine::from_state(
-                profile,
-                prefix.memory().to_vec(),
-                vec![],
-                ProfileRegisters {
-                    accumulator,
-                    ..prefix.registers()
-                },
-            )
-            .map_err(|error| error.to_string())?;
-            assert_eq!(
-                resumed.run(18).map_err(|error| error.to_string())?,
-                RunOutcome::Terminated {
-                    reason: Termination::HaltInstruction,
-                    steps: 18,
-                }
-            );
-            assert_eq!(resumed.output(), [emitted]);
-            assert_eq!(
-                resumed.memory_word(plan.pair.pair_low_address),
-                Ok(expected)
-            );
-            assert_eq!(resumed.memory_word(plan.pair.pair_high_address), Ok(0));
-        }
+        check_adjacent_eq(
+            &resumed.run(18).map_err(|error| error.to_string())?,
+            &RunOutcome::Terminated {
+                reason: Termination::HaltInstruction,
+                steps: 18,
+            },
+        )?;
+        check_adjacent_eq(resumed.output(), &[emitted])?;
+        check_adjacent_eq(&resumed.memory_word(low), &Ok(rotated))?;
+        check_adjacent_eq(&resumed.memory_word(high), &Ok(0))?;
     }
-    assert_eq!(
-        layout::build_guest_byte_c32_pair_reload_source(historical_profile()),
-        Err(layout::ZeroCellSourceError::UnsupportedProfile)
-    );
     Ok(())
 }
 
 #[test]
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    clippy::integer_division_remainder_used,
-    clippy::panic_in_result_fn,
-    clippy::too_many_lines,
-    reason = "257-case scalar EOF separation plus real guest nonlocal p"
-)]
 fn real_guest_nonlocal_crazy_separates_raw_eof_without_c23_conversion()
 -> Result<(), String> {
     let profile = current_profile();
@@ -1190,32 +1274,18 @@ fn real_guest_nonlocal_crazy_separates_raw_eof_without_c23_conversion()
             .map_err(|error| format!("{error:?}"))?;
     let original = layout::build_guest_byte_c32_pair_source(profile)
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(plan.pair.source.len(), 33);
-    assert_eq!(&plan.pair.source[..13], &original.source[..13]);
-    assert_eq!(&plan.pair.source[19..], &original.source[19..]);
-    assert_eq!(plan.encoded_rotation_code_address, 14);
-    assert_eq!(plan.mixed_store_code_address, 16);
-    assert_eq!(plan.output_code_address, 17);
-    assert_eq!(plan.halt_code_address, 18);
-    let ones = 7_174_453u32;
-    let transform = |raw: u32| {
-        let encoded = crazy(ones, raw);
-        let rotated = encoded / 3 + (encoded % 3) * 4_782_969;
-        (encoded, rotated, crazy(raw, rotated))
-    };
-    let eof_state = transform(profile.eof_word()).2;
-    assert_eq!(eof_state, ones);
-    let bytes = (0u32..=255).map(|raw| transform(raw).2).collect::<Vec<_>>();
-    assert_eq!(bytes.len(), 256);
-    assert!(!bytes.contains(&eof_state));
-    assert_ne!(transform(0).2, eof_state);
-    assert_ne!(transform(2).2, eof_state);
-    // This nonlocal store does not implement an identity byte-preserving
-    // source local, and its output is not C23 EOF-aware putchar.
-    assert_ne!(transform(1).2, 1);
+    check_adjacent_eq(&plan.pair.source.len(), &33)?;
+    check_adjacent_eq(&plan.pair.source.get(..13), &original.source.get(..13))?;
+    check_adjacent_eq(&plan.pair.source.get(19..), &original.source.get(19..))?;
+    check_adjacent_eq(&plan.encoded_rotation_code_address, &14)?;
+    check_adjacent_eq(&plan.mixed_store_code_address, &16)?;
+    check_adjacent_eq(&plan.output_code_address, &17)?;
+    check_adjacent_eq(&plan.halt_code_address, &18)?;
+    check_nonlocal_scalar_domain(profile.eof_word())?;
     let virgin =
         ProfileMachine::from_source(profile, &plan.pair.source, vec![])
             .map_err(|error| error.to_string())?;
+    let pair = [plan.pair.pair_low_address, plan.pair.pair_high_address];
     for input in [
         vec![],
         vec![0],
@@ -1226,86 +1296,129 @@ fn real_guest_nonlocal_crazy_separates_raw_eof_without_c23_conversion()
         vec![0xff],
         vec![0x5a, 0x9a],
     ] {
-        let raw = input
-            .first()
-            .map_or_else(|| profile.eof_word(), |byte| u32::from(*byte));
-        let (encoded, rotated, mixed) = transform(raw);
-        let mut guest = ProfileMachine::from_state(
-            profile,
-            virgin.memory().to_vec(),
-            input.clone(),
-            ProfileRegisters::default(),
-        )
-        .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
-        assert_eq!(
-            guest
-                .run_traced(19, &mut |step| trace.push(*step))
-                .map_err(|error| error.to_string())?,
-            RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps: 19,
-            }
-        );
-        assert_eq!(trace.len(), 19);
-        assert_eq!(
-            &trace[..13].iter().map(|s| s.decoded).collect::<Vec<_>>(),
-            &b"jppjpppj*/pjp"
-                .iter()
-                .copied()
-                .map(Some)
-                .collect::<Vec<_>>()
-        );
-        assert_eq!(trace[13].decoded, Some(b'o'));
-        assert_eq!(trace[14].decoded, Some(b'*'));
-        assert_eq!(
-            trace[14]
-                .memory_reads
-                .data
-                .map(|read| (read.address, read.value)),
-            Some((plan.pair.pair_low_address + 2, encoded))
-        );
-        assert_eq!(trace[14].after.registers.accumulator, rotated);
-        assert_eq!(trace[15].decoded, Some(b'j'));
-        assert_eq!(
-            trace[15]
-                .memory_reads
-                .data
-                .map(|read| (read.address, read.value)),
-            Some((
-                plan.pair.pair_low_address + 3,
-                plan.pair.pair_low_address - 1
-            ))
-        );
-        assert_eq!(
-            trace[15].after.registers.data_pointer,
-            plan.pair.pair_low_address
-        );
-        assert_eq!(trace[16].decoded, Some(b'p'));
-        assert_eq!(
-            trace[16]
-                .memory_reads
-                .data
-                .map(|read| (read.address, read.value)),
-            Some((plan.pair.pair_low_address, raw))
-        );
-        assert_eq!(trace[16].after.registers.accumulator, mixed);
-        assert_eq!(trace[17].decoded, Some(b'<'));
-        assert_eq!(trace[18].decoded, Some(b'v'));
-        assert_eq!(guest.memory_word(plan.pair.pair_low_address), Ok(mixed));
-        assert_eq!(guest.memory_word(plan.pair.pair_high_address), Ok(0));
-        let byte =
-            u8::try_from(mixed % 256).map_err(|error| error.to_string())?;
-        assert_eq!(guest.output(), [byte]);
-        assert_eq!(guest.input_consumed(), usize::from(!input.is_empty()));
+        check_nonlocal_vector(&virgin, pair, input)?;
     }
-    assert_eq!(
-        layout::build_guest_byte_c32_pair_eof_distinguish_source(
-            historical_profile()
+    check_adjacent_eq(
+        &layout::build_guest_byte_c32_pair_eof_distinguish_source(
+            historical_profile(),
         ),
-        Err(layout::ZeroCellSourceError::UnsupportedProfile)
-    );
-    Ok(())
+        &Err(layout::ZeroCellSourceError::UnsupportedProfile),
+    )
+}
+
+fn nonlocal_transform(raw: u32) -> Result<[u32; 3], String> {
+    let encoded = crazy(7_174_453, raw);
+    let rotated = adjacent_rotate(encoded)?;
+    Ok([encoded, rotated, crazy(raw, rotated)])
+}
+
+fn check_nonlocal_scalar_domain(eof: u32) -> Result<(), String> {
+    let [_, _, eof_state] = nonlocal_transform(eof)?;
+    check_adjacent_eq(&eof_state, &7_174_453)?;
+    let bytes = (0u32..=255)
+        .map(|raw| nonlocal_transform(raw).map(|[_, _, mixed]| mixed))
+        .collect::<Result<Vec<_>, _>>()?;
+    check_adjacent_eq(&bytes.len(), &256)?;
+    check_adjacent_eq(&bytes.contains(&eof_state), &false)?;
+    for raw in [0, 2] {
+        let [_, _, mixed] = nonlocal_transform(raw)?;
+        check_adjacent_eq(&(mixed == eof_state), &false)?;
+    }
+    // This store is not an identity local or C23 EOF-aware putchar.
+    let [_, _, mixed] = nonlocal_transform(1)?;
+    check_adjacent_eq(&(mixed == 1), &false)
+}
+
+fn check_nonlocal_vector(
+    virgin: &ProfileMachine,
+    pair: [u32; 2],
+    input: Vec<u8>,
+) -> Result<(), String> {
+    let profile = current_profile();
+    let [low, high] = pair;
+    let raw = input
+        .first()
+        .map_or_else(|| profile.eof_word(), |byte| u32::from(*byte));
+    let [encoded, rotated, mixed] = nonlocal_transform(raw)?;
+    let count = usize::from(!input.is_empty());
+    let mut guest = ProfileMachine::from_state(
+        profile,
+        virgin.memory().to_vec(),
+        input,
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let trace = adjacent_halt_trace(&mut guest, 19)?;
+    check_nonlocal_prefix(&trace)?;
+    check_nonlocal_rotation(&trace, low, (encoded, rotated))?;
+    check_nonlocal_mixed(&trace, low, (raw, mixed))?;
+    check_adjacent_eq(&guest.memory_word(low), &Ok(mixed))?;
+    check_adjacent_eq(&guest.memory_word(high), &Ok(0))?;
+    let byte = u8::try_from(mixed.checked_rem(256).ok_or("mixed byte")?)
+        .map_err(|error| error.to_string())?;
+    check_adjacent_eq(guest.output(), &[byte])?;
+    check_adjacent_eq(&guest.input_consumed(), &count)
+}
+
+fn check_nonlocal_prefix(trace: &[ProfileStepTrace]) -> Result<(), String> {
+    check_adjacent_eq(&trace.len(), &19)?;
+    let prefix = trace.get(..13).ok_or("missing prefix")?;
+    check_adjacent_eq(
+        &prefix.iter().map(|step| step.decoded).collect::<Vec<_>>(),
+        &b"jppjpppj*/pjp"
+            .iter()
+            .copied()
+            .map(Some)
+            .collect::<Vec<_>>(),
+    )
+}
+
+fn check_nonlocal_rotation(
+    trace: &[ProfileStepTrace],
+    low: u32,
+    expected: (u32, u32),
+) -> Result<(), String> {
+    let (encoded, rotated) = expected;
+    adjacent_opcodes(trace, &[(13, b'o'), (14, b'*'), (15, b'j')])?;
+    let rotation = adjacent_step(trace, 14)?;
+    check_adjacent_eq(
+        &rotation
+            .memory_reads
+            .data
+            .map(|read| (read.address, read.value)),
+        &Some((low.checked_add(2).ok_or("encoded address")?, encoded)),
+    )?;
+    check_adjacent_eq(&rotation.after.registers.accumulator, &rotated)?;
+    let jump = adjacent_step(trace, 15)?;
+    check_adjacent_eq(
+        &jump
+            .memory_reads
+            .data
+            .map(|read| (read.address, read.value)),
+        &Some((
+            low.checked_add(3).ok_or("jump address")?,
+            low.checked_sub(1).ok_or("jump word")?,
+        )),
+    )?;
+    check_adjacent_eq(&jump.after.registers.data_pointer, &low)
+}
+
+fn check_nonlocal_mixed(
+    trace: &[ProfileStepTrace],
+    low: u32,
+    expected: (u32, u32),
+) -> Result<(), String> {
+    let (raw, mixed) = expected;
+    adjacent_opcodes(trace, &[(16, b'p'), (17, b'<'), (18, b'v')])?;
+    let store = adjacent_step(trace, 16)?;
+    check_adjacent_eq(
+        &store
+            .memory_reads
+            .data
+            .map(|read| (read.address, read.value)),
+        &Some((low, raw)),
+    )?;
+    check_adjacent_eq(&store.after.registers.accumulator, &mixed)
 }
 
 #[test]
@@ -1521,9 +1634,7 @@ fn missing_eof_zero_store_changes_guest_data_selection() -> Result<(), String> {
 
 #[test]
 #[expect(
-    clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
-    clippy::integer_division_remainder_used,
     clippy::panic_in_result_fn,
     reason = "red-first real 257-class N15 EOF classifier experiment"
 )]
@@ -1545,11 +1656,16 @@ fn eof_zero_data_pointer_physically_classifies_all_257_inputs()
         layout::build_guest_byte_c32_pair_eof_classify_source(profile)
             .map_err(|error| format!("{error:?}"))?;
     assert_eq!(published.pair.source, source);
-    assert_eq!(published.accumulator_clear_code_address, 21);
-    assert_eq!(published.selected_pointer_code_address, 24);
-    assert_eq!(published.classified_store_code_address, 25);
-    assert_eq!(published.output_code_address, 26);
-    assert_eq!(published.halt_code_address, 27);
+    check_adjacent_eq(
+        &(
+            published.accumulator_clear_code_address,
+            published.selected_pointer_code_address,
+            published.classified_store_code_address,
+            published.output_code_address,
+            published.halt_code_address,
+        ),
+        &(21, 24, 25, 26, 27),
+    )?;
     assert_eq!(
         layout::build_guest_byte_c32_pair_eof_classify_source(
             historical_profile()
@@ -1565,49 +1681,61 @@ fn eof_zero_data_pointer_physically_classifies_all_257_inputs()
         } else {
             vec![u8::try_from(input_word).map_err(|error| error.to_string())?]
         };
-        let mut guest = ProfileMachine::from_state(
-            profile,
-            virgin.memory().to_vec(),
-            input.clone(),
-            ProfileRegisters::default(),
+        let (expected, is_first_cell) = verify_classification_case(
+            &virgin,
+            plan.pair.pair_high_address,
+            &input,
         )
-        .map_err(|error| error.to_string())?;
-        let mut steps = Vec::new();
-        assert_eq!(
-            guest
-                .run_traced(28, &mut |step| steps.push(*step))
-                .map_err(|error| error.to_string())?,
-            RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps: 28,
-            }
-        );
-        assert_eq!(steps[20].decoded, Some(b'p'));
-        assert_eq!(steps[21].decoded, Some(b'*'));
-        assert_eq!(steps[22].decoded, Some(b'o'));
-        assert_eq!(steps[23].decoded, Some(b'j'));
-        assert_eq!(steps[24].decoded, Some(b'j'));
-        assert_eq!(steps[25].decoded, Some(b'p'));
-        assert_eq!(steps[26].decoded, Some(b'<'));
-        assert_eq!(steps[27].decoded, Some(b'v'));
-        let selected = steps[24].after.registers.data_pointer;
-        let destination = steps[25]
-            .memory_delta
-            .data
-            .ok_or_else(|| "classifier p must write data".to_owned())?;
-        assert_eq!(destination.address, selected);
-        assert_eq!(guest.memory_word(plan.pair.pair_high_address), Ok(0));
-        assert_eq!(guest.input_consumed(), usize::from(!input.is_empty()));
-        let expected = if input.is_empty() {
-            62u8
-        } else {
-            53u8
-        };
-        assert_eq!(guest.output(), [expected], "input {input_word}");
-        _ = observed.insert((expected, selected == 1));
+        .map_err(|error| {
+            format!("classification input {input_word}: {error}")
+        })?;
+        _ = observed.insert((expected, is_first_cell));
     }
     assert_eq!(observed, BTreeSet::from([(53, false), (62, true)]));
     Ok(())
+}
+
+fn verify_classification_case(
+    virgin: &ProfileMachine,
+    high: u32,
+    input: &[u8],
+) -> Result<ClassificationObservation, String> {
+    let mut guest = ProfileMachine::from_state(
+        current_profile(),
+        virgin.memory().to_vec(),
+        input.to_vec(),
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let trace = adjacent_halt_trace(&mut guest, 28)?;
+    adjacent_opcodes(&trace, &[
+        (20, b'p'),
+        (21, b'*'),
+        (22, b'o'),
+        (23, b'j'),
+        (24, b'j'),
+        (25, b'p'),
+        (26, b'<'),
+        (27, b'v'),
+    ])?;
+    let selected = adjacent_step(&trace, 24)?.after.registers.data_pointer;
+    let destination = adjacent_step(&trace, 25)?
+        .memory_delta
+        .data
+        .ok_or("classifier p must write data")?;
+    check_adjacent_eq(&destination.address, &selected)?;
+    check_adjacent_eq(&guest.memory_word(high), &Ok(0))?;
+    check_adjacent_eq(
+        &guest.input_consumed(),
+        &usize::from(!input.is_empty()),
+    )?;
+    let expected = if input.is_empty() {
+        62u8
+    } else {
+        53u8
+    };
+    check_adjacent_eq(guest.output(), &[expected])?;
+    Ok((expected, selected == 1))
 }
 
 #[test]
@@ -1701,56 +1829,66 @@ fn red_first_eof_data_path_produces_small_full_word_flag() -> Result<(), String>
         } else {
             vec![u8::try_from(input_word).map_err(|error| error.to_string())?]
         };
-        let mut guest = ProfileMachine::from_state(
-            profile,
-            loaded.memory().to_vec(),
-            input.clone(),
-            ProfileRegisters::default(),
-        )
-        .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
-        assert_eq!(
-            guest
-                .run_traced(29, &mut |step| trace.push(*step))
-                .map_err(|error| error.to_string())?,
-            RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps: 29,
-            },
-        );
-        assert_eq!(trace[25].decoded, Some(b'p'));
-        let classified = if input.is_empty() {
-            7_174_462
-        } else {
-            7_174_453
-        };
-        assert_eq!(trace[25].after.registers.accumulator, classified);
-        assert_eq!(trace[26].decoded, Some(b'p'));
-        assert_eq!(trace[27].decoded, Some(b'<'));
-        assert_eq!(trace[28].decoded, Some(b'v'));
-        let expected = if input.is_empty() {
-            15
-        } else {
-            0
-        };
-        assert_eq!(trace[26].after.registers.accumulator, expected);
-        let flag_address = trace[26].before.registers.data_pointer;
-        assert_eq!(
-            trace[26].memory_reads.data.map(|read| read.address),
-            Some(flag_address),
-        );
-        assert_eq!(guest.memory_word(flag_address), Ok(expected));
-        // An unchanged p write is correctly absent from the VM delta.
-        if let Some(write) = trace[26].memory_delta.data {
-            assert_eq!((write.address, write.after), (flag_address, expected));
-        }
-        assert_eq!(guest.output(), [u8::try_from(expected).unwrap_or(255)]);
-        assert_eq!(guest.input_consumed(), usize::from(!input.is_empty()));
-        assert_eq!(guest.memory_word(classifier.pair.pair_high_address), Ok(0));
+        let expected = verify_flag_case(
+            &loaded,
+            classifier.pair.pair_high_address,
+            &input,
+        )?;
         _ = observed.insert((input.is_empty(), expected));
     }
     assert_eq!(observed, BTreeSet::from([(false, 0), (true, 15)]));
     Ok(())
+}
+
+fn verify_flag_case(
+    loaded: &ProfileMachine,
+    high: u32,
+    input: &[u8],
+) -> Result<u32, String> {
+    let mut guest = ProfileMachine::from_state(
+        current_profile(),
+        loaded.memory().to_vec(),
+        input.to_vec(),
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let trace = adjacent_halt_trace(&mut guest, 29)?;
+    adjacent_opcodes(&trace, &[
+        (25, b'p'),
+        (26, b'p'),
+        (27, b'<'),
+        (28, b'v'),
+    ])?;
+    let (class_word, expected) = if input.is_empty() {
+        (7_174_462, 15)
+    } else {
+        (7_174_453, 0)
+    };
+    check_adjacent_eq(
+        &adjacent_step(&trace, 25)?.after.registers.accumulator,
+        &class_word,
+    )?;
+    let flag = adjacent_step(&trace, 26)?;
+    let address = flag.before.registers.data_pointer;
+    check_adjacent_eq(&flag.after.registers.accumulator, &expected)?;
+    check_adjacent_eq(
+        &flag.memory_reads.data.map(|read| read.address),
+        &Some(address),
+    )?;
+    check_adjacent_eq(&guest.memory_word(address), &Ok(expected))?;
+    // An unchanged p write is correctly absent from the VM delta.
+    if let Some(write) = flag.memory_delta.data {
+        check_adjacent_eq(&(write.address, write.after), &(address, expected))?;
+    }
+    check_adjacent_eq(guest.output(), &[
+        u8::try_from(expected).map_err(|error| error.to_string())?
+    ])?;
+    check_adjacent_eq(
+        &guest.input_consumed(),
+        &usize::from(!input.is_empty()),
+    )?;
+    check_adjacent_eq(&guest.memory_word(high), &Ok(0))?;
+    Ok(expected)
 }
 
 #[test]
@@ -1810,10 +1948,15 @@ fn physical_zero_pair_then_c37_getchar_has_genuine_input_and_data_effects()
         .map_err(|error| format!("{error:?}"))?;
     let plan = layout::build_adjacent_c32_zero_then_c37_input_source(profile)
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(plan.source.len(), 62);
-    assert_eq!(plan.input_code_address, Some(37));
-    assert_eq!(plan.zero_high_code_address, 14);
-    assert_eq!(plan.zero_low_code_address, 17);
+    check_adjacent_eq(
+        &(
+            plan.source.len(),
+            plan.input_code_address,
+            plan.zero_high_code_address,
+            plan.zero_low_code_address,
+        ),
+        &(62, Some(37), 14, 17),
+    )?;
     for (site, opcode) in [(18usize, b'o'), (37, b'/'), (38, b'v')] {
         assert_eq!(plan.source[site], encode(opcode, site)?);
     }
@@ -1823,49 +1966,52 @@ fn physical_zero_pair_then_c37_getchar_has_genuine_input_and_data_effects()
         [18, 37, 38].contains(&site) || *byte == baseline.source[site]
     }));
     for input in [vec![], vec![0], vec![255], vec![1, 222]] {
-        let mut guest =
-            ProfileMachine::from_source(profile, &plan.source, input.clone())
-                .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
-        let result = guest
-            .run_traced(39, &mut |step| trace.push(*step))
-            .map_err(|error| error.to_string())?;
-        assert_eq!(result, RunOutcome::Terminated {
-            reason: Termination::HaltInstruction,
-            steps: 39,
-        });
-        assert_eq!(trace.len(), 39);
-        assert_eq!(trace[14].decoded, Some(b'p'));
-        assert_eq!(trace[17].decoded, Some(b'p'));
-        assert_eq!(trace[18].decoded, Some(b'o'));
-        assert_eq!(trace[37].decoded, Some(b'/'));
-        assert_eq!(trace[38].decoded, Some(b'v'));
-        assert_eq!(
-            trace[14]
-                .memory_delta
-                .data
-                .map(|write| (write.address, write.after)),
-            Some((plan.zero_high_address, 0))
-        );
-        assert_eq!(
-            trace[17]
-                .memory_delta
-                .data
-                .map(|write| (write.address, write.after)),
-            Some((plan.zero_low_address, 0))
-        );
-        let expected = input
-            .first()
-            .map_or(malbolge::TraceInput::EndOfInput, |value| {
-                malbolge::TraceInput::Byte(*value)
-            });
-        assert_eq!(trace[37].input, Some(expected));
-        assert_eq!(guest.input_consumed(), usize::from(!input.is_empty()));
-        assert_eq!(guest.memory_word(plan.zero_low_address), Ok(0));
-        assert_eq!(guest.memory_word(plan.zero_high_address), Ok(0));
-        assert!(guest.output().is_empty());
+        verify_zero_pair_input_case(&plan, &input)?;
     }
     Ok(())
+}
+
+fn verify_zero_pair_input_case(
+    plan: &layout::AdjacentC32ZeroSource,
+    input: &[u8],
+) -> Result<(), String> {
+    let mut guest = ProfileMachine::from_source(
+        current_profile(),
+        &plan.source,
+        input.to_vec(),
+    )
+    .map_err(|error| error.to_string())?;
+    let trace = adjacent_halt_trace(&mut guest, 39)?;
+    adjacent_opcodes(&trace, &[
+        (14, b'p'),
+        (17, b'p'),
+        (18, b'o'),
+        (37, b'/'),
+        (38, b'v'),
+    ])?;
+    for (step, address) in
+        [(14, plan.zero_high_address), (17, plan.zero_low_address)]
+    {
+        check_adjacent_eq(
+            &adjacent_step(&trace, step)?
+                .memory_delta
+                .data
+                .map(|write| (write.address, write.after)),
+            &Some((address, 0)),
+        )?;
+        check_adjacent_eq(&guest.memory_word(address), &Ok(0))?;
+    }
+    let expected = input
+        .first()
+        .map_or(malbolge::TraceInput::EndOfInput, |value| {
+            malbolge::TraceInput::Byte(*value)
+        });
+    check_adjacent_eq(&adjacent_step(&trace, 37)?.input, &Some(expected))?;
+    check_adjacent_eq(
+        &guest.input_consumed(),
+        &usize::from(!input.is_empty()),
+    )?;
+    check_adjacent_eq(guest.output(), &[])
 }
 
 // This is a *physical successful-byte prefix* of the original source C23
@@ -3095,7 +3241,6 @@ fn original_checksum_empty_output_site_has_missing_source_operand()
 // The original byte classifier must remain untouched and independently proven.
 #[test]
 #[expect(
-    clippy::indexing_slicing,
     clippy::panic_in_result_fn,
     reason = "exact original C23 output-operand and guest-effect provenance"
 )]
@@ -3108,13 +3253,17 @@ fn original_checksum_eof_operand_is_guest_written_by_two_crazy_stores()
     let witness =
         layout::build_adjacent_c32_zero_c37_eof_operand_source(profile)
             .map_err(|error| format!("output operand guest: {error:?}"))?;
-    assert_eq!(witness.prime_code_address, 58);
-    assert_eq!(witness.output_store_code_address, 59);
-    assert_eq!(witness.output_data_address, 7_174_455);
+    check_adjacent_eq(
+        &(
+            witness.prime_code_address,
+            witness.output_store_code_address,
+            witness.output_data_address,
+        ),
+        &(58, 59, 7_174_455),
+    )?;
     let source = &witness.code_arm.pointer.byte_pair.zero_pair.source;
     let before = &baseline.pointer.byte_pair.zero_pair.source;
-    assert_eq!(source.len(), 120);
-    assert_eq!(source.len(), before.len());
+    check_adjacent_eq(&(source.len(), before.len()), &(120, 120))?;
     assert_eq!(
         source
             .iter()
@@ -3132,50 +3281,58 @@ fn original_checksum_eof_operand_is_guest_written_by_two_crazy_stores()
     );
     let mut vm = ProfileMachine::from_source(profile, source, vec![])
         .map_err(|error| format!("source load: {error:?}"))?;
-    let mut trace = Vec::new();
-    assert_eq!(
-        vm.run_traced(70, &mut |step| trace.push(*step))
-            .map_err(|error| format!("EOF VM: {error:?}"))?,
-        RunOutcome::Terminated {
-            reason: Termination::HaltInstruction,
-            steps: 70,
-        }
-    );
-    assert_eq!(trace[37].decoded, Some(b'/'));
-    assert_eq!(trace[50].decoded, Some(b'p'));
-    assert_eq!(trace[51].decoded, Some(b'*'));
-    assert_eq!(trace[58].decoded, Some(b'p'));
-    assert_eq!(trace[58].before.registers.accumulator, 0);
-    assert_eq!(trace[58].before.registers.data_pointer, 7_174_454);
-    assert_eq!(
-        trace[58].memory_reads.data.map(|read| read.value),
-        Some(7_174_416)
-    );
-    assert_eq!(
-        trace[58].memory_delta.data.map(|write| write.after),
-        Some(7_174_453)
-    );
-    assert_eq!(trace[59].decoded, Some(b'p'));
-    assert_eq!(trace[59].before.registers.accumulator, 7_174_453);
-    assert_eq!(trace[59].before.registers.data_pointer, 7_174_455);
-    assert_eq!(trace[59].memory_reads.data.map(|read| read.value), Some(37));
-    assert_eq!(
-        trace[59].memory_delta.data.map(|write| write.after),
-        Some(0)
-    );
-    assert_eq!(trace[66].decoded, Some(b'i'));
-    assert_eq!(trace[66].after.registers.code_pointer, 87);
-    assert_eq!(trace[68].decoded, Some(b'<'));
-    assert_eq!(trace[69].decoded, Some(b'v'));
-    assert_eq!(vm.memory_word(witness.output_data_address), Ok(0));
-    assert_eq!(vm.output(), &[0]);
-    assert_eq!(vm.input_consumed(), 0);
+    let trace = adjacent_halt_trace(&mut vm, 70)?;
+    verify_operand_store_trace(&trace)?;
+    check_adjacent_eq(&vm.memory_word(witness.output_data_address), &Ok(0))?;
+    check_adjacent_eq(vm.output(), &[0])?;
+    check_adjacent_eq(&vm.input_consumed(), &0)?;
     assert_eq!(
         layout::build_adjacent_c32_zero_c37_eof_operand_source(
             historical_profile()
         ),
         Err(layout::ZeroCellSourceError::UnsupportedProfile)
     );
+    Ok(())
+}
+
+fn verify_operand_store_trace(
+    trace: &[ProfileStepTrace],
+) -> Result<(), String> {
+    adjacent_opcodes(trace, &[
+        (37, b'/'),
+        (50, b'p'),
+        (51, b'*'),
+        (58, b'p'),
+        (59, b'p'),
+        (66, b'i'),
+        (68, b'<'),
+        (69, b'v'),
+    ])?;
+    for (site, accumulator, pointer, read_value, written_value) in [
+        (58, 0, 7_174_454, 7_174_416, 7_174_453),
+        (59, 7_174_453, 7_174_455, 37, 0),
+    ] {
+        let step = adjacent_step(trace, site)?;
+        check_adjacent_eq(
+            &(
+                step.before.registers.accumulator,
+                step.before.registers.data_pointer,
+            ),
+            &(accumulator, pointer),
+        )?;
+        check_adjacent_eq(
+            &step.memory_reads.data.map(|read| read.value),
+            &Some(read_value),
+        )?;
+        check_adjacent_eq(
+            &step.memory_delta.data.map(|write| write.after),
+            &Some(written_value),
+        )?;
+    }
+    check_adjacent_eq(
+        &adjacent_step(trace, 66)?.after.registers.code_pointer,
+        &87,
+    )?;
     Ok(())
 }
 
@@ -3228,7 +3385,6 @@ fn original_checksum_eof_operand_refuses_missing_guest_store()
 // the original finite prefix takes a different path from the source EOF arm.
 #[test]
 #[expect(
-    clippy::indexing_slicing,
     clippy::panic_in_result_fn,
     reason = "two genuine input-dependent C66 code-pointer transfers"
 )]
@@ -3251,14 +3407,14 @@ fn original_checksum_eof_operand_refuses_full_byte_branch_claim()
         run(&base.pointer.byte_pair.zero_pair.source)?;
     let (new, new_outcome, new_output) =
         run(&variant.code_arm.pointer.byte_pair.zero_pair.source)?;
-    assert_eq!(old.len(), 67);
-    assert_eq!(new.len(), 67);
-    assert_eq!(old[37].decoded, Some(b'/'));
-    assert_eq!(new[37].decoded, Some(b'/'));
-    assert_eq!(old[66].decoded, Some(b'i'));
-    assert_eq!(new[66].decoded, Some(b'i'));
-    assert_eq!(old[66].after.registers.code_pointer, 1);
-    assert_eq!(new[66].after.registers.code_pointer, 7_174_454);
+    for (trace, target) in [(&old, 1u32), (&new, 7_174_454)] {
+        check_adjacent_eq(&trace.len(), &67)?;
+        adjacent_opcodes(trace, &[(37, b'/'), (66, b'i')])?;
+        check_adjacent_eq(
+            &adjacent_step(trace, 66)?.after.registers.code_pointer,
+            &target,
+        )?;
+    }
     assert_eq!(old_output, new_output);
     assert_eq!(format!("{old_outcome:?}"), format!("{new_outcome:?}"));
     Ok(())
@@ -3274,10 +3430,7 @@ fn original_checksum_eof_operand_refuses_full_byte_branch_claim()
 )]
 fn original_checksum_eof_operand_has_independent_guest_write_journal()
 -> Result<(), String> {
-    use layout::{
-        SourcePhysicalDataWrite, SourcePhysicalIoEvent,
-        verify_source_physical_image_trace,
-    };
+    use layout::{SourcePhysicalIoEvent, verify_source_physical_image_trace};
     use malbolge::TraceInput;
 
     let profile = current_profile();
@@ -3321,32 +3474,66 @@ fn original_checksum_eof_operand_has_independent_guest_write_journal()
         },
     ]);
     assert_eq!(image.io_events, original.io_events);
-    assert_eq!(image.data_writes.len(), original.data_writes.len() + 2);
-    assert_eq!(
-        &image.data_writes[..original.data_writes.len()],
-        original.data_writes
-    );
-    let new_writes = &image.data_writes[original.data_writes.len()..];
-    assert_eq!(new_writes, [
+    verify_operand_journal_writes(
+        &original,
+        &image,
+        (
+            variant.prime_code_address,
+            variant.output_store_code_address,
+            variant.output_data_address,
+        ),
+    )
+}
+
+fn verify_operand_journal_writes(
+    original: &layout::SourcePhysicalImageTrace,
+    image: &layout::SourcePhysicalImageTrace,
+    (prime_code_address, output_store_code_address, output_data_address): (
+        u32,
+        u32,
+        u32,
+    ),
+) -> Result<(), String> {
+    use layout::SourcePhysicalDataWrite;
+    check_adjacent_eq(
+        &image.data_writes.len(),
+        &original
+            .data_writes
+            .len()
+            .checked_add(2)
+            .ok_or("write count overflow")?,
+    )?;
+    check_adjacent_eq(
+        image
+            .data_writes
+            .get(..original.data_writes.len())
+            .ok_or("missing original journal prefix")?,
+        &original.data_writes,
+    )?;
+    let new_writes = image
+        .data_writes
+        .get(original.data_writes.len()..)
+        .ok_or("missing new journal writes")?;
+    check_adjacent_eq(new_writes, &[
         SourcePhysicalDataWrite {
-            code_address: variant.prime_code_address,
-            data_address: 7_174_454,
-            before: 7_174_416,
             after: 7_174_453,
+            before: 7_174_416,
+            code_address: prime_code_address,
+            data_address: 7_174_454,
             last_word_effect: None,
             opcode: b'p',
             trace_index: 58,
         },
         SourcePhysicalDataWrite {
-            code_address: variant.output_store_code_address,
-            data_address: variant.output_data_address,
-            before: 37,
             after: 0,
+            before: 37,
+            code_address: output_store_code_address,
+            data_address: output_data_address,
             last_word_effect: None,
             opcode: b'p',
             trace_index: 59,
         },
-    ]);
+    ])?;
     Ok(())
 }
 
@@ -3360,9 +3547,7 @@ fn original_checksum_eof_operand_has_independent_guest_write_journal()
 )]
 fn original_checksum_eof_operand_byte_branch_reads_priming_write()
 -> Result<(), String> {
-    use layout::{
-        SourcePhysicalWordEffect, verify_source_physical_image_trace,
-    };
+    use layout::verify_source_physical_image_trace;
     let profile = current_profile();
     let original =
         layout::build_adjacent_c32_zero_c37_eof_code_arm_source(profile)
@@ -3388,6 +3573,14 @@ fn original_checksum_eof_operand_byte_branch_reads_priming_write()
         steps: 67
     });
     assert_eq!(rewritten.source.outcome, baseline.source.outcome);
+    verify_operand_branch_reads(&baseline, &rewritten)
+}
+
+fn verify_operand_branch_reads(
+    baseline: &layout::SourcePhysicalImageTrace,
+    rewritten: &layout::SourcePhysicalImageTrace,
+) -> Result<(), String> {
+    use layout::SourcePhysicalWordEffect;
     let read = |journal: &layout::SourcePhysicalImageTrace, step| {
         journal
             .data_reads
@@ -3395,29 +3588,51 @@ fn original_checksum_eof_operand_byte_branch_reads_priming_write()
             .find(|read| read.trace_index == step)
             .copied()
     };
-    let before = read(&baseline, 65).ok_or("missing original C65 j")?;
-    let after = read(&rewritten, 65).ok_or("missing rewritten C65 j")?;
-    assert_eq!((before.code_address, before.opcode), (65, b'j'));
-    assert_eq!((after.code_address, after.opcode), (65, b'j'));
-    assert_eq!(before.data_address, 7_174_454);
-    assert_eq!(after.data_address, before.data_address);
-    assert_eq!(before.value, 7_174_416);
-    assert_eq!(after.value, 7_174_453);
-    assert_eq!(before.last_word_effect, None);
-    assert_eq!(
-        after.last_word_effect,
-        Some(SourcePhysicalWordEffect::DataWrite { trace_index: 58 })
-    );
-    assert_eq!(after.last_data_write_step, Some(58));
+    let before = read(baseline, 65).ok_or("missing original C65 j")?;
+    let after = read(rewritten, 65).ok_or("missing rewritten C65 j")?;
+    check_adjacent_eq(
+        &(
+            before.code_address,
+            before.opcode,
+            before.data_address,
+            before.value,
+            before.last_word_effect,
+        ),
+        &(65, b'j', 7_174_454, 7_174_416, None),
+    )?;
+    check_adjacent_eq(
+        &(
+            after.code_address,
+            after.opcode,
+            after.data_address,
+            after.value,
+        ),
+        &(65, b'j', before.data_address, 7_174_453),
+    )?;
+    check_adjacent_eq(
+        &after.last_word_effect,
+        &Some(SourcePhysicalWordEffect::DataWrite { trace_index: 58 }),
+    )?;
+    check_adjacent_eq(&after.last_data_write_step, &Some(58))?;
     let before_branch =
-        read(&baseline, 66).ok_or("missing original branch target")?;
+        read(baseline, 66).ok_or("missing original branch target")?;
     let after_branch =
-        read(&rewritten, 66).ok_or("missing rewritten branch target")?;
-    assert_eq!(before_branch.opcode, b'i');
-    assert_eq!(after_branch.opcode, b'i');
-    assert_eq!(before_branch.data_address, 7_174_417);
-    assert_eq!(after_branch.data_address, 7_174_454);
-    assert_eq!(before_branch.value, 0);
-    assert_eq!(after_branch.value, 7_174_453);
+        read(rewritten, 66).ok_or("missing rewritten branch target")?;
+    check_adjacent_eq(
+        &(
+            before_branch.opcode,
+            before_branch.data_address,
+            before_branch.value,
+        ),
+        &(b'i', 7_174_417, 0),
+    )?;
+    check_adjacent_eq(
+        &(
+            after_branch.opcode,
+            after_branch.data_address,
+            after_branch.value,
+        ),
+        &(b'i', 7_174_454, 7_174_453),
+    )?;
     Ok(())
 }

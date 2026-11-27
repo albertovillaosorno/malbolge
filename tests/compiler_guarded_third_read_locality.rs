@@ -64,7 +64,7 @@ fn c102_return_cannot_reenter_after_third_read() -> Result<(), String> {
             profile,
         )
         .map_err(|error| format!("{error:?}"))?;
-    let original = source[102];
+    let original = *source.get(102).ok_or("missing C102 return")?;
     assert_eq!(
         decode_profile_instruction(u32::from(original), 102),
         Some(b'o')
@@ -72,7 +72,7 @@ fn c102_return_cannot_reenter_after_third_read() -> Result<(), String> {
     // A first-pass `p` encrypts into an actual second-pass `i` at C102.
     // That second pass follows the genuine third input at C101; it is
     // tempting as a guest loop return, but its target is not graphical.
-    source[102] = 54;
+    *source.get_mut(102).ok_or("missing C102 return")? = 54;
     assert_eq!(decode_profile_instruction(54, 102), Some(b'p'));
     assert_eq!(
         encrypt_profile_cell(54)
@@ -84,59 +84,63 @@ fn c102_return_cannot_reenter_after_third_read() -> Result<(), String> {
     for input in [Vec::new(), vec![7], vec![7, 8], vec![7, 8, 0], vec![
         7, 8, 255,
     ]] {
-        let second_eof = input.len() < 2;
-        let mut machine = ProfileMachine::from_state(
+        let input_len = input.len();
+        let machine = ProfileMachine::from_state(
             profile,
             loaded.memory().to_vec(),
-            input.clone(),
+            input,
             ProfileRegisters::default(),
         )
         .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
-        let result = machine.run_traced(176, &mut |step| trace.push(*step));
-        let read_sites = trace
-            .iter()
-            .filter(|step| step.decoded == Some(b'/'))
-            .map(|step| step.before.registers.code_pointer)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            read_sites,
-            if second_eof {
-                vec![53, 63]
-            } else {
-                vec![53, 63, 101]
-            },
-        );
-        assert_eq!(
-            machine.input_consumed(),
-            input.len().min(if second_eof {
-                2
-            } else {
-                3
-            })
-        );
-        if second_eof {
-            assert_eq!(
-                result,
-                Ok(RunOutcome::Terminated {
-                    reason: Termination::HaltInstruction,
-                    steps: 119,
-                })
-            );
-        } else {
-            assert_eq!(
-                result,
-                Err(ProfileMachineError::InvalidEncryptionTarget {
-                    pointer: 7_174_350,
-                    value: 7_174_350,
-                })
-            );
-            let attempted = trace.iter().find(|step| {
-                step.before.registers.code_pointer == 102
-                    && step.decoded == Some(b'i')
-            });
-            assert!(attempted.is_some());
-        }
+        assert_third_read_outcome(machine, input_len);
     }
     Ok(())
+}
+
+fn assert_third_read_outcome(mut machine: ProfileMachine, input_len: usize) {
+    let second_eof = input_len < 2;
+    let mut trace = Vec::new();
+    let result = machine.run_traced(176, &mut |step| trace.push(*step));
+    let read_sites = trace
+        .iter()
+        .filter(|step| step.decoded == Some(b'/'))
+        .map(|step| step.before.registers.code_pointer)
+        .collect::<Vec<_>>();
+    let expected_sites = if second_eof {
+        &[53, 63][..]
+    } else {
+        &[53, 63, 101][..]
+    };
+    assert_eq!(read_sites, expected_sites, "input length {input_len}");
+    assert_eq!(
+        machine.input_consumed(),
+        input_len.min(expected_sites.len()),
+        "consumed input length {input_len}"
+    );
+    if second_eof {
+        assert_eq!(
+            result,
+            Ok(RunOutcome::Terminated {
+                reason: Termination::HaltInstruction,
+                steps: 119,
+            }),
+            "second-read EOF must halt"
+        );
+    } else {
+        assert_eq!(
+            result,
+            Err(ProfileMachineError::InvalidEncryptionTarget {
+                pointer: 7_174_350,
+                value: 7_174_350,
+            }),
+            "third-read C102 return must fail"
+        );
+        assert!(
+            trace.iter().any(|step| {
+                step.before.registers.code_pointer == 102
+                    && step.decoded == Some(b'i')
+            }),
+            "third-read trace must attempt the encrypted jump"
+        );
+    }
 }

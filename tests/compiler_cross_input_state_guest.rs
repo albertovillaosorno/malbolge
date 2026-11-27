@@ -56,13 +56,13 @@ struct CrossInputOracle {
 impl CrossInputOracle {
     fn expectation(&self) -> layout::BoundedRevisitExpectation<'_> {
         layout::BoundedRevisitExpectation {
-            input: &self.input,
             code_positions: &self.code_positions,
-            output: &self.output,
+            data_writes: &self.data_writes,
+            input: &self.input,
             input_consumed: self.input.len().min(2),
             input_events: &self.input_events,
             io_events: &self.io_events,
-            data_writes: &self.data_writes,
+            output: &self.output,
         }
     }
 
@@ -122,10 +122,10 @@ impl CrossInputOracle {
             .iter()
             .filter(|write| write.before != write.after)
             .map(|write| layout::BoundedRevisitDataWrite {
-                step: write.step,
                 address: write.address,
-                before: write.before,
                 after: write.after,
+                before: write.before,
+                step: write.step,
             })
             .collect();
         let input_events = [
@@ -143,16 +143,16 @@ impl CrossInputOracle {
                 .map_err(|error| error.to_string())?];
         let io_events = [
             layout::BoundedRevisitIoEvent {
-                step: 39,
                 effect: layout::BoundedRevisitIoEffect::Input(input_events[0]),
+                step: 39,
             },
             layout::BoundedRevisitIoEvent {
-                step: 47,
                 effect: layout::BoundedRevisitIoEffect::Input(input_events[1]),
+                step: 47,
             },
             layout::BoundedRevisitIoEvent {
-                step: 58,
                 effect: layout::BoundedRevisitIoEffect::Output(output[0]),
+                step: 58,
             },
         ];
         Ok(Self {

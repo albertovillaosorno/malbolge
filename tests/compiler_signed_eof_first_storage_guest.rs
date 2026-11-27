@@ -28,6 +28,7 @@
 #[path = "../src/compiler/malbolge-layout/composition/lib.rs"]
 pub mod layout;
 
+use std::fmt::Debug;
 use std::iter::once;
 
 use malbolge::{
@@ -56,20 +57,52 @@ fn expected_raw(input: Option<u8>) -> u32 {
     input.map_or(current_profile().eof_word(), u32::from)
 }
 
+fn require_equal<T>(
+    actual: &T,
+    expected: &T,
+    detail: &str,
+) -> Result<(), String>
+where
+    T: Debug + PartialEq,
+{
+    if actual != expected {
+        return Err(format!("{detail}: {actual:?} != {expected:?}"));
+    }
+    Ok(())
+}
+
+fn raw_output(word: u32) -> Result<u8, String> {
+    u8::try_from(word & 255).map_err(|error| error.to_string())
+}
+
 fn verify_two_reads(
     guest: &ProfileMachine,
     trace: &[ProfileStepTrace],
     stream: &[u8],
 ) -> Result<(), String> {
-    let profile = current_profile();
     let first = expected_raw(stream.first().copied());
     let second = expected_raw(stream.get(1).copied());
-    assert_eq!(trace.len(), GUEST_STEPS);
-    assert_eq!(guest.output(), &[first as u8, second as u8]);
-    assert_eq!(guest.input_consumed(), stream.len().min(2));
-    assert_eq!(guest.memory_word(73), Ok(first));
-    assert_eq!(guest.registers().accumulator, second);
-    assert_eq!(guest.registers().code_pointer, 60);
+    let bytes = [raw_output(first)?, raw_output(second)?];
+    require_equal(&trace.len(), &GUEST_STEPS, "trace length")?;
+    require_equal(&guest.output(), &bytes.as_slice(), "two echoes")?;
+    require_equal(
+        &guest.input_consumed(),
+        &stream.len().min(2),
+        "input count",
+    )?;
+    require_equal(&guest.memory_word(73), &Ok(first), "stored first input")?;
+    require_equal(
+        &guest.registers().accumulator,
+        &second,
+        "second accumulator",
+    )?;
+    require_equal(&guest.registers().code_pointer, &60, "halt position")?;
+    verify_opcodes(trace)?;
+    verify_io(trace, stream, bytes)?;
+    verify_first_store(trace, first, second)
+}
+
+fn verify_opcodes(trace: &[ProfileStepTrace]) -> Result<(), String> {
     for (position, op) in [
         (13, b'/'),
         (15, b'p'),
@@ -85,9 +118,23 @@ fn verify_two_reads(
         (60, b'v'),
     ] {
         let reached = trace.get(position).ok_or("missing trace step")?;
-        assert_eq!(reached.before.registers.code_pointer, position as u32);
-        assert_eq!(reached.decoded, Some(op));
+        let code =
+            u32::try_from(position).map_err(|error| error.to_string())?;
+        require_equal(
+            &reached.before.registers.code_pointer,
+            &code,
+            "code position",
+        )?;
+        require_equal(&reached.decoded, &Some(op), "decoded opcode")?;
     }
+    Ok(())
+}
+
+fn verify_io(
+    trace: &[ProfileStepTrace],
+    stream: &[u8],
+    [first, second]: [u8; 2],
+) -> Result<(), String> {
     let input_events = trace
         .iter()
         .filter_map(|step| {
@@ -111,7 +158,11 @@ fn verify_two_reads(
                 .map_or(TraceInput::EndOfInput, TraceInput::Byte),
         ),
     ];
-    assert_eq!(input_events, expected_inputs);
+    require_equal(
+        &input_events.as_slice(),
+        &expected_inputs.as_slice(),
+        "read events",
+    )?;
     let output_events = trace
         .iter()
         .filter_map(|step| {
@@ -119,62 +170,96 @@ fn verify_two_reads(
                 .map(|byte| (step.before.registers.code_pointer, byte))
         })
         .collect::<Vec<_>>();
-    assert_eq!(output_events, [(24, first as u8), (26, second as u8)]);
+    require_equal(
+        &output_events.as_slice(),
+        &[(24, first), (26, second)].as_slice(),
+        "echo events",
+    )
+}
+
+fn verify_first_store(
+    trace: &[ProfileStepTrace],
+    first: u32,
+    second: u32,
+) -> Result<(), String> {
     let first_store = trace.get(15).ok_or("missing first store")?;
     let exact_store = trace.get(17).ok_or("missing exact store")?;
-    assert_eq!(
-        first_store
+    require_equal(
+        &first_store
             .memory_reads
             .data
             .map(|read| (read.address, read.value)),
-        Some((121, RAW_IDENTITY_SEED))
-    );
-    assert_eq!(
-        exact_store
+        &Some((121, RAW_IDENTITY_SEED)),
+        "first store seed",
+    )?;
+    require_equal(
+        &exact_store
             .memory_reads
             .data
             .map(|read| (read.address, read.value)),
-        Some((73, RAW_IDENTITY_SEED))
-    );
-    assert_eq!(
-        exact_store
+        &Some((73, RAW_IDENTITY_SEED)),
+        "exact store seed",
+    )?;
+    require_equal(
+        &exact_store
             .memory_delta
             .data
             .map(|write| (write.address, write.after)),
-        Some((73, first))
-    );
-    assert_eq!(
-        trace
+        &Some((73, first)),
+        "first input storage",
+    )?;
+    require_equal(
+        &trace
             .get(28)
             .and_then(|step| step.memory_reads.data)
             .map(|read| (read.address, read.value)),
-        Some((78, RESET_LOADER_WORD))
-    );
+        &Some((78, RESET_LOADER_WORD)),
+        "reset loader word",
+    )?;
+    verify_saved_reload(trace, first, second)
+}
+
+fn verify_saved_reload(
+    trace: &[ProfileStepTrace],
+    first: u32,
+    second: u32,
+) -> Result<(), String> {
     let reload = trace.get(29).ok_or("missing saved input reload")?;
-    assert_eq!(
-        reload
+    require_equal(
+        &reload
             .memory_reads
             .data
             .map(|read| (read.address, read.value)),
-        Some((73, first))
-    );
-    assert_eq!(
-        reload.after.registers.data_pointer,
-        first.wrapping_add(1) % profile.memory_words()
-    );
-    assert_eq!(reload.before.registers.accumulator, second);
+        &Some((73, first)),
+        "saved input reload",
+    )?;
+    let expected_data = first
+        .wrapping_add(1)
+        .checked_rem(current_profile().memory_words())
+        .ok_or("invalid memory size")?;
+    require_equal(
+        &reload.after.registers.data_pointer,
+        &expected_data,
+        "data reentry",
+    )?;
+    require_equal(
+        &reload.before.registers.accumulator,
+        &second,
+        "live second input",
+    )?;
     // Exactly one input-derived first-word store and no later overwrite.
-    assert_eq!(
-        trace
+    require_equal(
+        &trace
             .iter()
-            .filter(|step| step
-                .memory_delta
-                .data
-                .is_some_and(|write| write.address == 73))
+            .filter(|step| {
+                step.memory_delta
+                    .data
+                    .is_some_and(|write| write.address == 73)
+            })
             .count(),
-        1
-    );
-    Ok(())
+        &1,
+        "first-word writes",
+    )
 }
 
 #[test]
@@ -183,31 +268,42 @@ fn graphical_two_read_source_retains_original_identity_loader_and_geometry()
     let profile = current_profile();
     let plan = layout::build_byte_exact_two_input_reentry_source(profile)
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(plan.source.len(), SOURCE_LEN);
-    assert_eq!(plan.source.get(61..), Some(b"%H".as_slice()));
-    assert_eq!(
-        (
+    require_equal(&plan.source.len(), &SOURCE_LEN, "source length")?;
+    require_equal(
+        &plan.source.get(61..),
+        &Some(b"%H".as_slice()),
+        "source tail",
+    )?;
+    require_equal(
+        &(
             plan.first_input_data_address,
             plan.second_input_code_address,
             plan.reset_code_address,
             plan.reload_code_address,
-            plan.halt_code_address
+            plan.halt_code_address,
         ),
-        (73, 25, 28, 29, 60)
-    );
+        &(73, 25, 28, 29, 60),
+        "source geometry",
+    )?;
     let original = layout::build_byte_exact_input_reentry_source(profile)
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(plan.source.get(..23), original.store.source.get(..23));
+    require_equal(
+        &plan.source.get(..23),
+        &original.store.source.get(..23),
+        "original prefix",
+    )?;
     for (position, byte) in plan.source.iter().copied().enumerate() {
-        let decoded =
-            decode_profile_instruction(u32::from(byte), position as u32);
-        assert!(
-            matches!(
-                decoded,
-                Some(b'j' | b'i' | b'*' | b'p' | b'o' | b'<' | b'/' | b'v')
-            ),
-            "bad original source encoding C{position}: {decoded:?}"
-        );
+        let code =
+            u32::try_from(position).map_err(|error| error.to_string())?;
+        let decoded = decode_profile_instruction(u32::from(byte), code);
+        if !matches!(
+            decoded,
+            Some(b'j' | b'i' | b'*' | b'p' | b'o' | b'<' | b'/' | b'v')
+        ) {
+            return Err(format!(
+                "bad original source encoding C{position}: {decoded:?}"
+            ));
+        }
     }
     let loaded = ProfileMachine::from_source(profile, &plan.source, Vec::new())
         .map_err(|error| error.to_string())?;
@@ -216,18 +312,19 @@ fn graphical_two_read_source_retains_original_identity_loader_and_geometry()
         (78, RESET_LOADER_WORD),
         (121, RAW_IDENTITY_SEED),
     ] {
-        assert_eq!(loaded.memory_word(address), Ok(value));
+        require_equal(&loaded.memory_word(address), &Ok(value), "loader seed")?;
     }
-    assert_eq!(
-        layout::build_byte_exact_two_input_reentry_source(historical_profile()),
-        Err(layout::ByteExactInputStoreError::UnsupportedProfile),
-    );
-    Ok(())
+    let foreign =
+        layout::build_byte_exact_two_input_reentry_source(historical_profile());
+    require_equal(
+        &foreign,
+        &Err(layout::ByteExactInputStoreError::UnsupportedProfile),
+        "historical profile refusal",
+    )
 }
 
 #[test]
 #[expect(
-    clippy::too_many_lines,
     clippy::panic_in_result_fn,
     reason = "bounded representative input and EOF checks"
 )]
@@ -276,7 +373,7 @@ fn first_input_state_reenters_after_two_real_reads() -> Result<(), String> {
         verify_two_reads(&guest, &trace, &stream)?;
         cases += 1;
     }
-    assert_eq!(cases, 23);
+    assert_eq!(cases, 23, "representative input case count");
     Ok(())
 }
 
@@ -294,17 +391,20 @@ fn exact_first_store_and_later_reload_are_both_necessary() -> Result<(), String>
         [(17usize, b'p', b'o'), (28, b'j', b'o'), (29, b'j', b'o')]
     {
         let mut mutated = plan.source.clone();
+        let code = u32::try_from(mutation_position)
+            .map_err(|error| error.to_string())?;
         assert_eq!(
             decode_profile_instruction(
                 u32::from(
                     *mutated.get(mutation_position).ok_or("missing cell")?
                 ),
-                mutation_position as u32,
+                code,
             ),
-            Some(original_opcode)
+            Some(original_opcode),
+            "mutation C{mutation_position} opcode"
         );
         *mutated.get_mut(mutation_position).ok_or("missing cell")? =
-            encode(mutation_position as u32, replacement)?;
+            encode(code, replacement)?;
         let mut vm =
             ProfileMachine::from_source(profile, &mutated, vec![61, 83])
                 .map_err(|error| error.to_string())?;
@@ -312,33 +412,39 @@ fn exact_first_store_and_later_reload_are_both_necessary() -> Result<(), String>
         let outcome = vm
             .run_traced(GUEST_STEPS, &mut |step| trace.push(*step))
             .map_err(|error| error.to_string())?;
-        assert_eq!(outcome, RunOutcome::Terminated {
-            reason: Termination::HaltInstruction,
-            steps: GUEST_STEPS,
-        });
-        // Removing the exact p changes the first echo. Removing either
-        // reload j leaves both echoes intact but loses stateful reentry.
         assert_eq!(
-            vm.output(),
-            if mutation_position == 17 {
-                &[82, 83][..]
-            } else {
-                &[61, 83][..]
-            }
+            outcome,
+            RunOutcome::Terminated {
+                reason: Termination::HaltInstruction,
+                steps: GUEST_STEPS,
+            },
+            "mutation C{mutation_position} halt"
         );
-        assert_eq!(vm.input_consumed(), 2);
-        assert_ne!(
-            trace
-                .get(29)
-                .and_then(|step| step.memory_reads.data)
-                .map(|read| (read.address, read.value)),
-            Some((73, 61))
-        );
-        if mutation_position == 17 {
-            assert_eq!(vm.memory_word(73), Ok(RAW_IDENTITY_SEED));
-        } else {
-            assert_eq!(vm.memory_word(73), Ok(61));
-        }
+        verify_mutation(&vm, &trace, mutation_position)?;
     }
     Ok(())
+}
+
+fn verify_mutation(
+    vm: &ProfileMachine,
+    trace: &[ProfileStepTrace],
+    mutation_position: usize,
+) -> Result<(), String> {
+    // Removing the exact p changes the first echo. Removing either
+    // reload j leaves both echoes intact but loses stateful reentry.
+    let (output, stored) = if mutation_position == 17 {
+        ([82, 83], RAW_IDENTITY_SEED)
+    } else {
+        ([61, 83], 61)
+    };
+    require_equal(&vm.output(), &output.as_slice(), "mutated echo")?;
+    require_equal(&vm.input_consumed(), &2, "mutated input count")?;
+    let observed = trace
+        .get(29)
+        .and_then(|step| step.memory_reads.data)
+        .map(|read| (read.address, read.value));
+    if observed == Some((73, 61)) {
+        return Err(String::from("mutation retained exact saved-input reload"));
+    }
+    require_equal(&vm.memory_word(73), &Ok(stored), "mutated first store")
 }

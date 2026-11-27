@@ -65,7 +65,11 @@ fn aliased_code_source(opcode: u8) -> Result<Vec<u8>, String> {
     source[2] = encoded(2, b'v')?;
     source[41] = encoded(41, b'i')?;
     // A reached j at C0 sets D to M0+1, which is 41 for its C0 source byte.
-    assert_eq!(u32::from(source[0]) + 1, ALIAS_ADDRESS);
+    assert_eq!(
+        u32::from(source[0]) + 1,
+        ALIAS_ADDRESS,
+        "initial j must point to the unfetched alias"
+    );
     Ok(source)
 }
 
@@ -126,7 +130,11 @@ fn physical_data_write_changes_unfetched_graphical_code_cell()
 )]
 fn source_with_data_written_input_opcode() -> Result<Vec<u8>, String> {
     let source = DYNAMIC_INPUT_SOURCE.to_vec();
-    assert_eq!(source.len(), DYNAMIC_INPUT_LENGTH);
+    assert_eq!(
+        source.len(),
+        DYNAMIC_INPUT_LENGTH,
+        "fixture length is part of the alias contract"
+    );
     for (site, instruction) in [(56, b'j'), (57, b'*'), (79, b'<'), (80, b'v')]
     {
         assert_eq!(
@@ -135,16 +143,22 @@ fn source_with_data_written_input_opcode() -> Result<Vec<u8>, String> {
                 u32::try_from(site).map_err(|error| error.to_string())?,
             ),
             Some(instruction),
+            "unexpected initial instruction at C{site}",
         );
     }
     // C56's j reads its own original 78 and moves D to M56+1=79.
-    assert_eq!(source[56], 78);
-    assert_eq!(source[79], 114);
+    assert_eq!(source[56], 78, "C56 must direct D to the alias");
+    assert_eq!(source[79], 114, "unfetched C79 must start as output");
     // A real C57 rotate changes 114 to 38, decoding as '/' at C79.
-    assert_eq!(u32::from(source[79]) / 3, 38);
+    assert_eq!(
+        u32::from(source[79]) / 3,
+        38,
+        "rotation must install the input byte"
+    );
     assert_eq!(
         decode_profile_instruction(38, DYNAMIC_INPUT_ADDRESS),
-        Some(b'/')
+        Some(b'/'),
+        "rotated C79 must decode as input",
     );
     Ok(source)
 }

@@ -570,7 +570,7 @@ fn historical_profile_cannot_emit_two_live_input_stores() {
     clippy::integer_division_remainder_used,
     reason = "independent scalar N15 rotate oracle"
 )]
-fn independent_rotate(word: u32) -> u32 {
+const fn independent_rotate(word: u32) -> u32 {
     word / 3 + (word % 3) * (3u32.pow(15) / 3)
 }
 

@@ -28,6 +28,7 @@
 #[path = "../src/compiler/malbolge-layout/composition/lib.rs"]
 pub mod layout;
 
+use std::fmt::Debug;
 use std::iter::once;
 
 use malbolge::{
@@ -124,6 +125,42 @@ fn scalar_crazy(mut data: u32, mut accumulator: u32) -> u32 {
     result
 }
 
+fn fixture_step(
+    trace: &[malbolge::ProfileStepTrace],
+    index: usize,
+) -> Result<&malbolge::ProfileStepTrace, String> {
+    trace
+        .get(index)
+        .ok_or_else(|| format!("missing trace step {index}"))
+}
+
+fn fixture_byte(source: &[u8], index: usize) -> Result<u8, String> {
+    source
+        .get(index)
+        .copied()
+        .ok_or_else(|| format!("missing source byte {index}"))
+}
+
+fn require_equal<L, R>(actual: &L, expected: &R) -> Result<(), String>
+where
+    L: Debug + PartialEq<R> + ?Sized,
+    R: Debug + ?Sized,
+{
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!("expected {expected:?}, observed {actual:?}"))
+    }
+}
+
+fn require(condition: bool, message: &str) -> Result<(), String> {
+    if condition {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
+}
+
 // Exhaust the graphical C37 edits that might remove the converter's
 // discarded first read without changing the rest of its 91-cell source.
 // This is a local single-cell obstruction, not a proof that a different
@@ -138,39 +175,21 @@ fn one_cell_c37_replacement_cannot_remove_discarded_read_and_keep_c23_operand()
     let profile = current_profile();
     let original = layout::build_c23_nine_rotated_signed_output_source(profile)
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(original[37], 80);
+    assert_eq!(fixture_byte(&original, 37)?, 80);
     let mut original_vm =
         ProfileMachine::from_source(profile, &original, Vec::new())
             .map_err(|error| error.to_string())?;
     let mut prefix = Vec::new();
-    let _ = original_vm.run_traced(13, &mut |step| prefix.push(*step));
-    assert_eq!(prefix.len(), 13);
-    assert_eq!(prefix[10].decoded, Some(b'j'));
-    assert_eq!(
-        prefix[10]
-            .memory_reads
-            .data
-            .map(|read| (read.address, read.value)),
-        Some((37, 80))
-    );
-    assert_eq!(prefix[11].decoded, Some(b'j'));
-    assert_eq!(prefix[11].before.registers.data_pointer, 81);
-    assert_eq!(prefix[12].decoded, Some(b'*'));
-    assert_eq!(prefix[12].before.registers.data_pointer, 95);
-    // Before C10 no instruction writes M37 and no instruction fetches it.
-    // Changing only source[37] must therefore change its initial value at
-    // this mandatory pointer read, not the earlier execution path.
-    assert!(prefix[..10].iter().all(|step| {
-        step.before.registers.code_pointer != 37
-            && step
-                .memory_delta
-                .data
-                .is_none_or(|write| write.address != 37)
-            && step
-                .memory_delta
-                .encryption
-                .is_none_or(|write| write.address != 37)
-    }));
+    let outcome = original_vm
+        .run_traced(13, &mut |step| prefix.push(*step))
+        .map_err(|error| error.to_string())?;
+    assert_eq!(outcome, RunOutcome::BudgetExhausted { steps: 13 });
+    assert_c37_prefix(&prefix)?;
+    verify_c37_replacements(&original)
+}
+
+fn verify_c37_replacements(original: &[u8]) -> Result<(), String> {
+    let original_glyph = fixture_byte(original, 37)?;
     let mut candidate_count = 0u32;
     let mut original_path_count = 0u32;
     for glyph in 33..=126u8 {
@@ -180,9 +199,11 @@ fn one_cell_c37_replacement_cannot_remove_discarded_read_and_keep_c23_operand()
         ) {
             continue;
         }
-        candidate_count += 1;
-        let mut candidate = original.clone();
-        candidate[37] = glyph;
+        candidate_count = candidate_count.saturating_add(1);
+        let mut candidate = original.to_vec();
+        *candidate
+            .get_mut(37)
+            .ok_or("missing candidate fixture position")? = glyph;
         layout::admit_c23_probe_graphical_source(&candidate)
             .map_err(|error| format!("{error:?}"))?;
         // With C10 still reading M37 and C11 still reading the selected
@@ -191,19 +212,59 @@ fn one_cell_c37_replacement_cannot_remove_discarded_read_and_keep_c23_operand()
         // or an assertion that alternative source programs are impossible.
         let preserves_c23_operand = glyph == 80;
         if preserves_c23_operand {
-            original_path_count += 1;
-            assert_eq!(glyph, original[37]);
-            assert_eq!(
-                decode_profile_instruction(u32::from(glyph), 37),
-                Some(b'/')
-            );
+            original_path_count = original_path_count.saturating_add(1);
+            require_equal(&glyph, &original_glyph)?;
+            require_equal(
+                &decode_profile_instruction(u32::from(glyph), 37),
+                &Some(b'/'),
+            )?;
         } else {
-            assert_ne!(glyph, original[37]);
+            require(glyph != original_glyph, "unexpected original C37 glyph")?;
         }
     }
-    assert_eq!(candidate_count, 8);
-    assert_eq!(original_path_count, 1);
+    require_equal(&candidate_count, &8)?;
+    require_equal(&original_path_count, &1)?;
     Ok(())
+}
+
+fn assert_c37_prefix(
+    prefix: &[malbolge::ProfileStepTrace],
+) -> Result<(), String> {
+    let [before @ .., jump, next, rotate] = prefix else {
+        return Err("missing C37 witness prefix".into());
+    };
+    require_equal(&before.len(), &10)?;
+    require_equal(&jump.decoded, &Some(b'j'))?;
+    require_equal(
+        &jump
+            .memory_reads
+            .data
+            .map(|read| (read.address, read.value)),
+        &Some((37, 80)),
+    )?;
+    require_equal(
+        &(next.decoded, next.before.registers.data_pointer),
+        &(Some(b'j'), 81),
+    )?;
+    require_equal(
+        &(rotate.decoded, rotate.before.registers.data_pointer),
+        &(Some(b'*'), 95),
+    )?;
+    // Before C10 no instruction writes M37 and no instruction fetches it.
+    require(
+        before.iter().all(|step| {
+            step.before.registers.code_pointer != 37
+                && step
+                    .memory_delta
+                    .data
+                    .is_none_or(|write| write.address != 37)
+                && step
+                    .memory_delta
+                    .encryption
+                    .is_none_or(|write| write.address != 37)
+        }),
+        "C37 was not virgin at mandatory pointer read",
+    )
 }
 
 // A tempting one-byte mutation appears correct for an ASCII witness but
@@ -219,9 +280,11 @@ fn deleting_first_read_by_changing_c37_must_not_claim_signed_conversion()
     let mut source =
         layout::build_c23_nine_rotated_signed_output_source(profile)
             .map_err(|error| format!("{error:?}"))?;
-    source[37] = 125;
+    *source
+        .get_mut(37)
+        .ok_or("missing source fixture position")? = 125;
     assert_eq!(
-        decode_profile_instruction(u32::from(source[37]), 37),
+        decode_profile_instruction(u32::from(fixture_byte(&source, 37)?), 37),
         Some(b'o')
     );
     let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
@@ -244,19 +307,34 @@ fn deleting_first_read_by_changing_c37_must_not_claim_signed_conversion()
                 steps: 81,
             },
         );
-        assert_eq!(trace[37].decoded, Some(b'o'));
-        assert!(trace[37].input.is_none());
-        assert_eq!(trace[66].decoded, Some(b'/'));
-        assert_eq!(trace[77].before.registers.data_pointer, 158);
-        assert_eq!(trace[78].before.registers.data_pointer, 159);
-        assert_eq!(trace[79].output, Some(expected_emitted));
+        verify_deleted_read_trace(&trace, expected_emitted)?;
         assert_eq!(vm.output(), &[expected_emitted]);
-        assert_ne!(trace[77].before.registers.data_pointer, 95);
-        assert_ne!(trace[78].before.registers.data_pointer, 96);
     }
     // Actual EOF output is 89 rather than the C23 unsigned-char 255.
     assert_ne!(89u8, u8::MAX);
     Ok(())
+}
+
+fn verify_deleted_read_trace(
+    trace: &[malbolge::ProfileStepTrace],
+    expected: u8,
+) -> Result<(), String> {
+    let first = fixture_step(trace, 37)?;
+    let second = fixture_step(trace, 66)?;
+    let conversion = (fixture_step(trace, 77)?, fixture_step(trace, 78)?);
+    let emitted = fixture_step(trace, 79)?;
+    require_equal(&(first.decoded, first.input), &(Some(b'o'), None))?;
+    require_equal(&second.decoded, &Some(b'/'))?;
+    let operands = (
+        conversion.0.before.registers.data_pointer,
+        conversion.1.before.registers.data_pointer,
+    );
+    require_equal(&operands, &(158, 159))?;
+    require_equal(&emitted.output, &Some(expected))?;
+    require(
+        operands.0 != 95 && operands.1 != 96,
+        "mutant reached the C23 conversion operands",
+    )
 }
 
 #[test]
@@ -666,7 +744,8 @@ fn nine_rotations_feed_crazy_after_second_input_but_not_c23()
         assert_eq!(vm.memory_word(96), Ok(INITIAL_SECOND));
         assert_eq!(
             vm.input_consumed(),
-            usize::from(first.is_some()) + usize::from(second.is_some()),
+            usize::from(first.is_some())
+                .saturating_add(usize::from(second.is_some())),
         );
     }
     assert!(c23_mismatches > 0, "encrypted M68 does not reach C23 data");
@@ -798,7 +877,8 @@ fn nine_real_rotations_convert_second_signed_input_without_output()
         assert!(vm.output().is_empty());
         assert_eq!(
             vm.input_consumed(),
-            usize::from(first.is_some()) + usize::from(second.is_some())
+            usize::from(first.is_some())
+                .saturating_add(usize::from(second.is_some()))
         );
         cases = cases.saturating_add(1);
     }
@@ -844,7 +924,7 @@ fn nine_rotations_emit_every_signed_c23_byte_in_the_real_guest()
     let changed = [66, 69, 74, 75, 77, 78, 79, 80];
     for position in 0..source.len() {
         assert_eq!(
-            source[position] != old[position],
+            fixture_byte(&source, position)? != fixture_byte(&old, position)?,
             changed.contains(&position),
             "unexpected source/loader modification at C{position}",
         );
@@ -865,8 +945,8 @@ fn nine_rotations_emit_every_signed_c23_byte_in_the_real_guest()
     ] {
         assert_eq!(
             decode_profile_instruction(
-                u32::from(source[position]),
-                position as u32
+                u32::from(fixture_byte(&source, position)?),
+                u32::try_from(position).map_err(|error| error.to_string())?
             ),
             Some(opcode),
             "unrecognized physical opcode at C{position}",
@@ -906,16 +986,22 @@ fn nine_rotations_emit_every_signed_c23_byte_in_the_real_guest()
         });
         assert_eq!(trace.len(), 81);
         for position in [12usize, 18, 24, 30, 36, 44, 51, 58, 65] {
-            assert_eq!(trace[position].decoded, Some(b'*'));
-            assert_eq!(trace[position].before.registers.data_pointer, 95);
+            assert_eq!(fixture_step(&trace, position)?.decoded, Some(b'*'));
+            assert_eq!(
+                fixture_step(&trace, position)?
+                    .before
+                    .registers
+                    .data_pointer,
+                95
+            );
         }
         for (position, value) in [(37usize, first), (66, second)] {
             assert_eq!(
-                trace[position].decoded,
+                fixture_step(&trace, position)?.decoded,
                 Some(profile.input_instruction())
             );
             assert_eq!(
-                trace[position].input,
+                fixture_step(&trace, position)?.input,
                 Some(value.map_or(TraceInput::EndOfInput, TraceInput::Byte)),
             );
         }
@@ -929,7 +1015,7 @@ fn nine_rotations_emit_every_signed_c23_byte_in_the_real_guest()
             (74, 77, 79, 80),
             (76, 81, 94, 95),
         ] {
-            let step = &trace[position];
+            let step = fixture_step(&trace, position)?;
             assert_eq!(step.decoded, Some(b'j'));
             assert_eq!(step.before.registers.data_pointer, before_d);
             assert_eq!(
@@ -938,13 +1024,13 @@ fn nine_rotations_emit_every_signed_c23_byte_in_the_real_guest()
             );
             assert_eq!(step.after.registers.data_pointer, after_d);
         }
-        assert_eq!(trace[75].decoded, Some(b'o'));
-        assert_eq!(trace[75].before.registers.data_pointer, 80);
+        assert_eq!(fixture_step(&trace, 75)?.decoded, Some(b'o'));
+        assert_eq!(fixture_step(&trace, 75)?.before.registers.data_pointer, 80);
         for (position, address, original, converted) in [
             (77usize, 95u32, 7_138_732u32, converted_first),
             (78, 96, INITIAL_SECOND, converted_second),
         ] {
-            let step = &trace[position];
+            let step = fixture_step(&trace, position)?;
             assert_eq!(step.decoded, Some(b'p'));
             assert_eq!(step.before.registers.data_pointer, address);
             assert_eq!(
@@ -954,16 +1040,29 @@ fn nine_rotations_emit_every_signed_c23_byte_in_the_real_guest()
             assert_eq!(step.after.registers.accumulator, converted);
             assert_eq!(vm.memory_word(address), Ok(converted));
         }
-        assert_eq!(trace[79].decoded, Some(profile.output_instruction()));
-        assert_eq!(trace[79].before.registers.accumulator, converted_second);
-        assert_eq!(trace[79].output, Some(expected));
-        assert!(trace[..79].iter().all(|step| step.output.is_none()));
-        assert_eq!(trace[80].decoded, Some(b'v'));
-        assert_eq!(trace[80].before.registers.code_pointer, 80);
+        assert_eq!(
+            fixture_step(&trace, 79)?.decoded,
+            Some(profile.output_instruction())
+        );
+        assert_eq!(
+            fixture_step(&trace, 79)?.before.registers.accumulator,
+            converted_second
+        );
+        assert_eq!(fixture_step(&trace, 79)?.output, Some(expected));
+        assert!(
+            trace
+                .get(..79)
+                .ok_or("missing trace fixture position")?
+                .iter()
+                .all(|step| step.output.is_none())
+        );
+        assert_eq!(fixture_step(&trace, 80)?.decoded, Some(b'v'));
+        assert_eq!(fixture_step(&trace, 80)?.before.registers.code_pointer, 80);
         assert_eq!(vm.output(), &[expected]);
         assert_eq!(
             vm.input_consumed(),
-            usize::from(first.is_some()) + usize::from(second.is_some()),
+            usize::from(first.is_some())
+                .saturating_add(usize::from(second.is_some())),
         );
         count += 1;
     }
@@ -1004,11 +1103,15 @@ fn live_signed_input_checkpoint_precedes_unmodified_conversion()
     );
     for position in 0..source.len() {
         if position != 74 {
-            assert_eq!(source[position], plain[position], "C={position}");
+            assert_eq!(
+                fixture_byte(&source, position)?,
+                fixture_byte(&plain, position)?,
+                "C={position}"
+            );
         }
     }
     assert_eq!(
-        decode_profile_instruction(u32::from(source[74]), 74),
+        decode_profile_instruction(u32::from(fixture_byte(&source, 74)?), 74),
         Some(profile.output_instruction()),
     );
     let loaded = ProfileMachine::from_source(profile, &source, vec![])
@@ -1060,8 +1163,20 @@ fn live_signed_input_checkpoint_precedes_unmodified_conversion()
         assert_eq!(checkpoint.before.registers.accumulator, raw);
         assert_eq!(checkpoint.after.registers.accumulator, raw);
         assert_eq!(checkpoint.output, Some(raw_byte));
-        assert!(trace[..74].iter().all(|step| step.output.is_none()));
-        assert!(trace[75..].iter().all(|step| step.output.is_none()));
+        assert!(
+            trace
+                .get(..74)
+                .ok_or("missing trace fixture position")?
+                .iter()
+                .all(|step| step.output.is_none())
+        );
+        assert!(
+            trace
+                .get(75..)
+                .ok_or("missing trace fixture position")?
+                .iter()
+                .all(|step| step.output.is_none())
+        );
         assert_eq!(vm.output(), &[raw_byte]);
         for (position, address, before, after) in [
             (79usize, 95u32, 7_138_732u32, after_first),
@@ -1081,7 +1196,8 @@ fn live_signed_input_checkpoint_precedes_unmodified_conversion()
         assert_eq!(trace.get(81).and_then(|step| step.decoded), Some(b'v'));
         assert_eq!(
             vm.input_consumed(),
-            usize::from(first.is_some()) + usize::from(second.is_some()),
+            usize::from(first.is_some())
+                .saturating_add(usize::from(second.is_some())),
         );
         cases = cases.saturating_add(1);
     }
@@ -1100,31 +1216,41 @@ fn c23_short_output_pointer_shortcut_fails_loader_admission()
             profile,
         )
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(layout::admit_c23_probe_graphical_source(&source), Ok(()));
+    require_equal(
+        &(layout::admit_c23_probe_graphical_source(&source)),
+        &(Ok(())),
+    )?;
     // C75 j would directly return D=95 if virgin M87 were 94, saving three
     // operations and leaving space for p/p/<. But source byte 94 at C87
     // does not decode to any recognized opcode under the strict loader.
-    source[87] = 94;
-    assert_eq!(
-        layout::admit_c23_probe_graphical_source(&source),
-        Err(
+    *source
+        .get_mut(87)
+        .ok_or("missing source fixture position")? = 94;
+    require_equal(
+        &(layout::admit_c23_probe_graphical_source(&source)),
+        &(Err(
             layout::C23OperandProbeSourceError::InvalidGraphicalSourceCell {
                 position: 87,
                 byte: 94,
-            }
-        ),
-    );
-    assert!(ProfileMachine::from_source(profile, &source, vec![]).is_err());
-    source[87] = 0;
-    assert_eq!(
-        layout::admit_c23_probe_graphical_source(&source),
-        Err(
+            },
+        )),
+    )?;
+    require(
+        ProfileMachine::from_source(profile, &source, vec![]).is_err(),
+        "fixture condition failed",
+    )?;
+    *source
+        .get_mut(87)
+        .ok_or("missing source fixture position")? = 0;
+    require_equal(
+        &(layout::admit_c23_probe_graphical_source(&source)),
+        &(Err(
             layout::C23OperandProbeSourceError::InvalidGraphicalSourceCell {
                 position: 87,
                 byte: 0,
-            }
-        ),
-    );
+            },
+        )),
+    )?;
     // The alternative three-jump route via M82=94 also fails source
     // admission; it cannot replace the existing four-jump path to M95.
     let mut alternate =
@@ -1132,17 +1258,22 @@ fn c23_short_output_pointer_shortcut_fails_loader_admission()
             profile,
         )
         .map_err(|error| format!("{error:?}"))?;
-    alternate[82] = 94;
-    assert_eq!(
-        layout::admit_c23_probe_graphical_source(&alternate),
-        Err(
+    *alternate
+        .get_mut(82)
+        .ok_or("missing alternate fixture position")? = 94;
+    require_equal(
+        &(layout::admit_c23_probe_graphical_source(&alternate)),
+        &(Err(
             layout::C23OperandProbeSourceError::InvalidGraphicalSourceCell {
                 position: 82,
                 byte: 94,
-            }
-        ),
-    );
-    assert!(ProfileMachine::from_source(profile, &alternate, vec![]).is_err());
+            },
+        )),
+    )?;
+    require(
+        ProfileMachine::from_source(profile, &alternate, vec![]).is_err(),
+        "fixture condition failed",
+    )?;
     // These are exact source-admission obstructions, not assertions that
     // no other code/data relocation can ever perform C23 conversion.
     Ok(())
@@ -1156,35 +1287,51 @@ fn c23_probe_source_checker_rejects_incomplete_loader_recurrence()
     let source = layout::build_c23_operand_probe_source(current_profile())
         .map_err(|error| format!("{error:?}"))?;
     for length in [0usize, 1] {
-        let incomplete = &source[..length];
-        assert_eq!(
-            layout::admit_c23_probe_graphical_source(incomplete),
-            Err(
+        let incomplete = source
+            .get(..length)
+            .ok_or("missing source fixture position")?;
+        require_equal(
+            &(layout::admit_c23_probe_graphical_source(incomplete)),
+            &(Err(
                 layout::C23OperandProbeSourceError::InsufficientSourceCells {
                     cells: length,
-                }
-            ),
-        );
-        assert!(matches!(
-            ProfileMachine::from_source(current_profile(), incomplete, vec![]),
-            Err(malbolge::ProfileMachineError::Load(
-                malbolge::ProfileLoadError::InsufficientRecurrenceBase,
+                },
             )),
-        ));
+        )?;
+        require(
+            matches!(
+                ProfileMachine::from_source(
+                    current_profile(),
+                    incomplete,
+                    vec![]
+                ),
+                Err(malbolge::ProfileMachineError::Load(
+                    malbolge::ProfileLoadError::InsufficientRecurrenceBase,
+                )),
+            ),
+            "fixture condition failed",
+        )?;
     }
-    assert_eq!(
-        layout::admit_c23_probe_graphical_source(&source[..2]),
-        Ok(())
-    );
+    require_equal(
+        &(layout::admit_c23_probe_graphical_source(
+            source.get(..2).ok_or("missing source fixture position")?,
+        )),
+        &(Ok(())),
+    )?;
     let limit = current_profile().word_modulus();
-    let too_long = vec![0_u8; usize::try_from(limit).unwrap() + 1];
-    assert_eq!(
-        layout::admit_c23_probe_graphical_source(&too_long),
-        Err(layout::C23OperandProbeSourceError::SourceExceedsMemory {
+    let too_long = vec![
+        0u8;
+        usize::try_from(limit)
+            .map_err(|error| error.to_string())?
+            .saturating_add(1)
+    ];
+    require_equal(
+        &(layout::admit_c23_probe_graphical_source(&too_long)),
+        &(Err(layout::C23OperandProbeSourceError::SourceExceedsMemory {
             cells: too_long.len(),
             limit,
-        }),
-    );
+        })),
+    )?;
     Ok(())
 }
 
@@ -1195,7 +1342,6 @@ fn c23_probe_source_checker_rejects_incomplete_loader_recurrence()
 // independently loaded image while patching these two virgin source cells.
 #[test]
 #[expect(
-    clippy::indexing_slicing,
     clippy::panic_in_result_fn,
     reason = "finite eight-case graphical pointer relocation proof"
 )]
@@ -1228,6 +1374,15 @@ fn every_graphical_c74_early_return_misses_first_c23_operand()
         .ok_or("no graphical C74 jump")?;
     assert_eq!(jump, 60);
     assert_eq!(base.get(89..), Some(b"Iy".as_slice()));
+    verify_c74_candidates(&base, &loaded, &baseline_trace, jump)
+}
+
+fn verify_c74_candidates(
+    base: &[u8],
+    loaded: &ProfileMachine,
+    baseline_trace: &[malbolge::ProfileStepTrace],
+    jump: u8,
+) -> Result<(), String> {
     let expected = [
         (47, 95),
         (48, 73),
@@ -1238,30 +1393,30 @@ fn every_graphical_c74_early_return_misses_first_c23_operand()
         (107, 121),
         (125, 121),
     ];
-    let mut cases = 0;
+    let mut cases = 0usize;
     for byte in 33..=126u8 {
         if !decode_profile_instruction(u32::from(byte), 86)
             .is_some_and(|opcode| b"oijp*/<v".contains(&opcode))
         {
             continue;
         }
-        let mut candidate = base.clone();
-        candidate[74] = jump;
-        candidate[86] = byte;
+        let mut candidate = base.to_vec();
+        *candidate.get_mut(74).ok_or("missing C74")? = jump;
+        *candidate.get_mut(86).ok_or("missing C86")? = byte;
         layout::admit_c23_probe_graphical_source(&candidate)
             .map_err(|error| format!("{error:?}"))?;
         let (expected_byte, expected_read) = expected
             .get(cases)
             .copied()
             .ok_or("unexpected graphical M86 candidate")?;
-        assert_eq!(byte, expected_byte);
+        require_equal(&byte, &expected_byte)?;
         let mut memory = loaded.memory().to_vec();
         // C74 and C86 have not been written or read by earlier operations.
         // Source[89..91] stays fixed, so all expanded loader cells are exact.
-        memory[74] = u32::from(jump);
-        memory[86] = u32::from(byte);
+        *memory.get_mut(74).ok_or("missing M74")? = u32::from(jump);
+        *memory.get_mut(86).ok_or("missing M86")? = u32::from(byte);
         let mut vm = ProfileMachine::from_state(
-            profile,
+            current_profile(),
             memory,
             vec![0x5a, 0x12],
             ProfileRegisters::default(),
@@ -1271,37 +1426,64 @@ fn every_graphical_c74_early_return_misses_first_c23_operand()
         let result = vm
             .run_traced(82, &mut |step| trace.push(*step))
             .map_err(|error| error.to_string())?;
-        assert_eq!(result, RunOutcome::Terminated {
+        require_equal(&result, &RunOutcome::Terminated {
             reason: Termination::HaltInstruction,
             steps: 82,
-        });
-        assert_eq!(trace.len(), 82);
-        // Neither patched source word can disturb earlier executions:
-        // all nine physical rotations and both input events are identical.
-        assert_eq!(&trace[..74], &baseline_trace[..74]);
-        assert_eq!(trace[69].input, Some(TraceInput::Byte(0x12)));
-        assert_eq!(trace[74].decoded, Some(b'j'));
-        assert_eq!(trace[74].before.registers.data_pointer, 86);
-        assert_eq!(
-            trace[74].memory_reads.data.map(|read| read.value),
-            Some(u32::from(byte))
-        );
-        assert_eq!(trace[75].decoded, Some(b'j'));
-        assert_eq!(
-            trace[75].before.registers.data_pointer,
-            u32::from(byte) + 1
-        );
-        assert_eq!(
-            trace[75].memory_reads.data.map(|read| read.value),
-            Some(expected_read)
-        );
-        assert_eq!(trace[76].before.registers.data_pointer, expected_read + 1);
-        assert_ne!(trace[76].before.registers.data_pointer, 95);
-        assert_eq!(vm.output(), &[]);
-        cases += 1;
+        })?;
+        verify_c74_early_trace(&trace, baseline_trace, byte, expected_read)?;
+        require(vm.output().is_empty(), "unexpected C74 output")?;
+        cases = cases.saturating_add(1);
     }
-    assert_eq!(cases, expected.len());
-    Ok(())
+    require_equal(&cases, &expected.len())
+}
+
+fn verify_c74_early_trace(
+    trace: &[malbolge::ProfileStepTrace],
+    baseline: &[malbolge::ProfileStepTrace],
+    byte: u8,
+    expected_read: u32,
+) -> Result<(), String> {
+    let [prefix @ .., first, second, miss, _, _, _, _, _] = trace else {
+        return Err("missing C74 witness tail".into());
+    };
+    require_equal(&trace.len(), &82)?;
+    // Both patched source words must leave the entire earlier execution intact.
+    require_equal(
+        prefix,
+        baseline.get(..74).ok_or("missing baseline prefix")?,
+    )?;
+    require_equal(
+        &fixture_step(prefix, 69)?.input,
+        &Some(TraceInput::Byte(0x12)),
+    )?;
+    require_equal(
+        &(
+            first.decoded,
+            first.before.registers.data_pointer,
+            first.memory_reads.data.map(|read| read.value),
+        ),
+        &(Some(b'j'), 86, Some(u32::from(byte))),
+    )?;
+    require_equal(
+        &(
+            second.decoded,
+            second.before.registers.data_pointer,
+            second.memory_reads.data.map(|read| read.value),
+        ),
+        &(
+            Some(b'j'),
+            u32::from(byte).saturating_add(1),
+            Some(expected_read),
+        ),
+    )?;
+    require_equal(
+        &miss.before.registers.data_pointer,
+        &expected_read.saturating_add(1),
+    )?;
+    require(
+        miss.before.registers.data_pointer != 95,
+        "early return reached M95",
+    )
 }
 
 fn assert_c23_tail_is_virgin(trace: &[malbolge::ProfileStepTrace]) {
@@ -1453,8 +1635,7 @@ fn fixed_c23_prefix_has_no_one_jump_shorter_graphical_output_return()
     clippy::panic_in_result_fn,
     reason = "normative input and indirect-code-pointer traces"
 )]
-fn physical_indirect_jump_bypasses_the_source_locked_halt()
--> Result<(), String> {
+fn indirect_jump_bypasses_source_locked_halt() -> Result<(), String> {
     let profile = current_profile();
     let source =
         layout::build_c23_nine_rotated_indirect_halt_probe_source(profile)
@@ -1502,14 +1683,14 @@ fn physical_indirect_jump_bypasses_the_source_locked_halt()
         assert_eq!(trace.len(), 82);
         for (position, byte) in [(37usize, first), (69, second)] {
             assert_eq!(
-                trace[position].input,
+                fixture_step(&trace, position)?.input,
                 Some(byte.map_or(TraceInput::EndOfInput, TraceInput::Byte))
             );
         }
         for (position, data, value) in
             [(75usize, 87u32, 69u32), (76, 70, 81), (78, 83, 79)]
         {
-            let step = &trace[position];
+            let step = fixture_step(&trace, position)?;
             assert_eq!(step.decoded, Some(b'j'));
             assert_eq!(step.before.registers.data_pointer, data);
             assert_eq!(
@@ -1517,7 +1698,7 @@ fn physical_indirect_jump_bypasses_the_source_locked_halt()
                 Some(value)
             );
         }
-        let indirect = &trace[79];
+        let indirect = fixture_step(&trace, 79)?;
         assert_eq!(indirect.before.registers.code_pointer, 79);
         assert_eq!(indirect.before.registers.data_pointer, 80);
         assert_eq!(indirect.decoded, Some(b'i'));
@@ -1530,10 +1711,10 @@ fn physical_indirect_jump_bypasses_the_source_locked_halt()
         );
         assert_eq!(indirect.after.registers.code_pointer, 83);
         assert_eq!(indirect.after.registers.data_pointer, 81);
-        assert_eq!(trace[80].before.registers.code_pointer, 83);
-        assert_eq!(trace[80].decoded, Some(b'o'));
-        assert_eq!(trace[81].before.registers.code_pointer, 84);
-        assert_eq!(trace[81].decoded, Some(b'v'));
+        assert_eq!(fixture_step(&trace, 80)?.before.registers.code_pointer, 83);
+        assert_eq!(fixture_step(&trace, 80)?.decoded, Some(b'o'));
+        assert_eq!(fixture_step(&trace, 81)?.before.registers.code_pointer, 84);
+        assert_eq!(fixture_step(&trace, 81)?.decoded, Some(b'v'));
         assert_eq!(vm.memory_word(82), Ok(66));
         assert_eq!(vm.memory_word(80), Ok(82));
         assert_eq!(vm.memory_word(81), Ok(94));
@@ -1542,7 +1723,8 @@ fn physical_indirect_jump_bypasses_the_source_locked_halt()
         assert_eq!(vm.output(), &[]);
         assert_eq!(
             vm.input_consumed(),
-            usize::from(first.is_some()) + usize::from(second.is_some())
+            usize::from(first.is_some())
+                .saturating_add(usize::from(second.is_some()))
         );
         cases = cases.saturating_add(1);
     }
@@ -1555,15 +1737,16 @@ fn physical_indirect_jump_bypasses_the_source_locked_halt()
 // The sole predecessor encrypting to 94 is 83, which the source loader
 // rejects at C82. This does not exclude longer or relocated pointer routes.
 #[test]
-fn c23_indirect_one_jump_reset_cannot_use_a_graphical_target_cell() {
+fn c23_indirect_one_jump_reset_cannot_use_a_graphical_target_cell()
+-> Result<(), String> {
     let profile = current_profile();
     let mut source =
         layout::build_c23_nine_rotated_indirect_halt_probe_source(profile)
-            .expect("validated physical indirect prefix");
-    assert_eq!(source.get(82), Some(&80));
-    assert_eq!(encrypt_profile_cell(80), Some(66));
-    assert_eq!(source.get(83), Some(&79));
-    assert_eq!(decode_profile_instruction(79, 83), Some(b'o'));
+            .map_err(|error| format!("{error:?}"))?;
+    require_equal(&source.get(82), &(Some(&80)))?;
+    require_equal(&(encrypt_profile_cell(80)), &(Some(66)))?;
+    require_equal(&source.get(83), &(Some(&79)))?;
+    require_equal(&(decode_profile_instruction(79, 83)), &(Some(b'o')))?;
 
     let loader_valid = (33..=126u32)
         .filter(|&byte| {
@@ -1571,29 +1754,33 @@ fn c23_indirect_one_jump_reset_cannot_use_a_graphical_target_cell() {
                 .is_some_and(|opcode| b"oijp*/<v".contains(&opcode))
         })
         .collect::<Vec<_>>();
-    assert_eq!(loader_valid.len(), 8);
-    assert!(
+    require_equal(&loader_valid.len(), &8)?;
+    require(
         loader_valid
             .iter()
-            .all(|&byte| encrypt_profile_cell(byte) != Some(94))
-    );
-    assert_eq!(
-        (33..=126u32)
+            .all(|&byte| encrypt_profile_cell(byte) != Some(94)),
+        "fixture condition failed",
+    )?;
+    require_equal(
+        &((33..=126u32)
             .filter(|&byte| encrypt_profile_cell(byte) == Some(94))
-            .collect::<Vec<_>>(),
-        vec![83],
-    );
-    assert_eq!(decode_profile_instruction(83, 82), Some(b'7'));
-    source[82] = 83;
-    assert_eq!(
-        layout::admit_c23_probe_graphical_source(&source),
-        Err(
+            .collect::<Vec<_>>()),
+        &(vec![83]),
+    )?;
+    require_equal(&(decode_profile_instruction(83, 82)), &(Some(b'7')))?;
+    *source
+        .get_mut(82)
+        .ok_or("missing source fixture position")? = 83;
+    require_equal(
+        &(layout::admit_c23_probe_graphical_source(&source)),
+        &(Err(
             layout::C23OperandProbeSourceError::InvalidGraphicalSourceCell {
                 position: 82,
                 byte: 83,
-            }
-        ),
-    );
+            },
+        )),
+    )?;
+    Ok(())
 }
 
 // The bypassed C81 pointer/halt cannot itself emit output, but the reached
@@ -1610,27 +1797,7 @@ fn indirect_crazy_output_preserves_live_input_and_self_modification()
     let source =
         layout::build_c23_nine_rotated_indirect_crazy_output_source(profile)
             .map_err(|error| format!("{error:?}"))?;
-    let halted =
-        layout::build_c23_nine_rotated_indirect_halt_probe_source(profile)
-            .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(source.len(), 91);
-    assert_eq!(source.get(89..), Some(b"Iy".as_slice()));
-    assert_eq!(source.get(81), Some(&94));
-    assert_eq!(source.get(82), Some(&80));
-    assert_eq!(source.get(83), Some(&79));
-    assert_eq!(source.get(87), Some(&69));
-    assert_eq!(layout::admit_c23_probe_graphical_source(&source), Ok(()));
-    assert_eq!(
-        layout::build_c23_nine_rotated_indirect_crazy_output_source(
-            historical_profile(),
-        ),
-        Err(layout::C23OperandProbeSourceError::UnsupportedProfile),
-    );
-    for position in 0..source.len() {
-        if ![84, 85, 86, 88].contains(&position) {
-            assert_eq!(source[position], halted[position], "C={position}");
-        }
-    }
+    verify_indirect_crazy_source(&source)?;
     let loaded = ProfileMachine::from_source(profile, &source, vec![])
         .map_err(|error| error.to_string())?;
     assert_eq!(loaded.memory_word(95), Ok(INITIAL_FIRST));
@@ -1646,82 +1813,193 @@ fn indirect_crazy_output_preserves_live_input_and_self_modification()
         vec![0x5a, 0x81, 0x00, 0xff],
     ];
     for input in inputs {
-        let first = input.first().copied();
-        let second = input.get(1).copied();
-        let raw = second.map_or_else(|| profile.eof_word(), u32::from);
-        let expected_first = scalar_crazy(85, raw);
-        let expected_second = scalar_crazy(123, expected_first);
-        let expected_byte = u8::try_from(expected_first % 256)
-            .map_err(|error| error.to_string())?;
-        let mut vm = ProfileMachine::from_state(
-            profile,
-            loaded.memory().to_vec(),
-            input,
-            ProfileRegisters::default(),
-        )
-        .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
-        assert_eq!(
-            vm.run_traced(86, &mut |step| trace.push(*step))
-                .map_err(|error| error.to_string())?,
-            RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps: 86,
-            }
-        );
-        assert_eq!(trace.len(), 86);
-        assert_eq!(vm.output(), &[expected_byte]);
-        assert_eq!(vm.memory_word(82), Ok(66));
-        assert_eq!(vm.memory_word(67), Ok(expected_first));
-        assert_eq!(vm.memory_word(69), Ok(expected_second));
-        assert_eq!(vm.memory_word(95), Ok(7_138_732));
-        assert_eq!(vm.memory_word(96), Ok(INITIAL_SECOND));
-        for (position, value) in [(37usize, first), (69, second)] {
-            assert_eq!(
-                trace[position].input,
-                Some(value.map_or(TraceInput::EndOfInput, TraceInput::Byte)),
-            );
-        }
-        assert_eq!(trace[79].decoded, Some(b'i'));
-        assert_eq!(trace[79].before.registers.data_pointer, 80);
-        assert_eq!(
-            trace[79].memory_reads.data.map(|read| read.value),
-            Some(82),
-        );
-        assert_eq!(trace[79].after.registers.code_pointer, 83);
-        assert_eq!(trace[80].before.registers.code_pointer, 83);
-        assert_eq!(trace[80].decoded, Some(b'o'));
-        assert_eq!(trace[81].before.registers.code_pointer, 84);
-        assert_eq!(trace[81].decoded, Some(b'j'));
-        assert_eq!(
-            trace[81].memory_reads.data.map(|read| read.value),
-            Some(66),
-        );
-        for (index, code, address, before, after) in [
-            (82usize, 85u32, 67u32, 85u32, expected_first),
-            (84, 87, 69, 123, expected_second),
-        ] {
-            let step = &trace[index];
-            assert_eq!(step.before.registers.code_pointer, code);
-            assert_eq!(step.decoded, Some(b'p'));
-            assert_eq!(step.before.registers.data_pointer, address);
-            assert_eq!(
-                step.memory_reads.data.map(|read| read.value),
-                Some(before),
-            );
-            assert_eq!(step.after.registers.accumulator, after);
-        }
-        assert_eq!(trace[83].before.registers.code_pointer, 86);
-        assert_eq!(trace[83].decoded, Some(profile.output_instruction()));
-        assert_eq!(trace[83].output, Some(expected_byte));
-        assert_eq!(trace[85].before.registers.code_pointer, 88);
-        assert_eq!(trace[85].decoded, Some(b'v'));
-        assert_eq!(
-            vm.input_consumed(),
-            usize::from(first.is_some()) + usize::from(second.is_some()),
-        );
+        verify_indirect_crazy_case(&loaded, input)?;
     }
     Ok(())
+}
+
+fn verify_indirect_crazy_case(
+    loaded: &ProfileMachine,
+    input: Vec<u8>,
+) -> Result<(), String> {
+    let profile = current_profile();
+    let first = input.first().copied();
+    let second = input.get(1).copied();
+    let raw = second.map_or_else(|| profile.eof_word(), u32::from);
+    let expected_first = scalar_crazy(85, raw);
+    let expected_second = scalar_crazy(123, expected_first);
+    let expected_byte = u8::try_from(expected_first & 255)
+        .map_err(|error| error.to_string())?;
+    let mut vm = ProfileMachine::from_state(
+        profile,
+        loaded.memory().to_vec(),
+        input,
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let mut trace = Vec::new();
+    require_equal(
+        &vm.run_traced(86, &mut |step| trace.push(*step))
+            .map_err(|error| error.to_string())?,
+        &RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps: 86,
+        },
+    )?;
+    require_equal(&trace.len(), &86)?;
+    verify_indirect_crazy_memory(
+        &vm,
+        expected_first,
+        expected_second,
+        expected_byte,
+    )?;
+    verify_indirect_crazy_inputs(&trace, first, second)?;
+    verify_indirect_crazy_route(&trace)?;
+    verify_indirect_crazy_conversion(
+        &trace,
+        expected_first,
+        expected_second,
+        expected_byte,
+    )?;
+    require_equal(
+        &vm.input_consumed(),
+        &(usize::from(first.is_some())
+            .saturating_add(usize::from(second.is_some()))),
+    )?;
+    Ok(())
+}
+
+fn verify_indirect_crazy_source(source: &[u8]) -> Result<(), String> {
+    let profile = current_profile();
+    let halted =
+        layout::build_c23_nine_rotated_indirect_halt_probe_source(profile)
+            .map_err(|error| format!("{error:?}"))?;
+    require_equal(&source.len(), &91)?;
+    require_equal(&source.get(89..), &Some(b"Iy".as_slice()))?;
+    for (position, expected) in [(81, 94), (82, 80), (83, 79), (87, 69)] {
+        require_equal(&fixture_byte(source, position)?, &expected)?;
+    }
+    require_equal(&layout::admit_c23_probe_graphical_source(source), &Ok(()))?;
+    require_equal(
+        &layout::build_c23_nine_rotated_indirect_crazy_output_source(
+            historical_profile(),
+        ),
+        &Err(layout::C23OperandProbeSourceError::UnsupportedProfile),
+    )?;
+    for position in (0..source.len())
+        .filter(|position| ![84, 85, 86, 88].contains(position))
+    {
+        require_equal(
+            &fixture_byte(source, position)?,
+            &fixture_byte(&halted, position)?,
+        )?;
+    }
+    Ok(())
+}
+
+fn verify_indirect_crazy_memory(
+    vm: &ProfileMachine,
+    first: u32,
+    second: u32,
+    emitted: u8,
+) -> Result<(), String> {
+    require_equal(vm.output(), &[emitted])?;
+    for (address, expected) in [
+        (82, 66),
+        (67, first),
+        (69, second),
+        (95, 7_138_732),
+        (96, INITIAL_SECOND),
+    ] {
+        require_equal(&vm.memory_word(address), &Ok(expected))?;
+    }
+    Ok(())
+}
+
+fn verify_indirect_crazy_inputs(
+    trace: &[malbolge::ProfileStepTrace],
+    first: Option<u8>,
+    second: Option<u8>,
+) -> Result<(), String> {
+    for (position, value) in [(37, first), (69, second)] {
+        require_equal(
+            &fixture_step(trace, position)?.input,
+            &Some(value.map_or(TraceInput::EndOfInput, TraceInput::Byte)),
+        )?;
+    }
+    Ok(())
+}
+
+fn verify_indirect_crazy_route(
+    trace: &[malbolge::ProfileStepTrace],
+) -> Result<(), String> {
+    let jump = fixture_step(trace, 79)?;
+    let noop = fixture_step(trace, 80)?;
+    let following = fixture_step(trace, 81)?;
+    require_equal(
+        &(jump.decoded, jump.before.registers.data_pointer),
+        &(Some(b'i'), 80),
+    )?;
+    require_equal(
+        &(
+            jump.memory_reads.data.map(|read| read.value),
+            jump.after.registers.code_pointer,
+        ),
+        &(Some(82), 83),
+    )?;
+    require_equal(
+        &(noop.before.registers.code_pointer, noop.decoded),
+        &(83, Some(b'o')),
+    )?;
+    require_equal(
+        &(
+            following.before.registers.code_pointer,
+            following.decoded,
+            following.memory_reads.data.map(|read| read.value),
+        ),
+        &(84, Some(b'j'), Some(66)),
+    )
+}
+
+fn verify_indirect_crazy_conversion(
+    trace: &[malbolge::ProfileStepTrace],
+    first: u32,
+    second: u32,
+    emitted: u8,
+) -> Result<(), String> {
+    for (index, code, address, before, after) in
+        [(82, 85, 67, 85, first), (84, 87, 69, 123, second)]
+    {
+        let step = fixture_step(trace, index)?;
+        require_equal(
+            &(
+                step.before.registers.code_pointer,
+                step.decoded,
+                step.before.registers.data_pointer,
+                step.memory_reads.data.map(|read| read.value),
+                step.after.registers.accumulator,
+            ),
+            &(code, Some(b'p'), address, Some(before), after),
+        )?;
+    }
+    let output_step = fixture_step(trace, 83)?;
+    let halt = fixture_step(trace, 85)?;
+    require_equal(
+        &(
+            output_step.before.registers.code_pointer,
+            output_step.decoded,
+            output_step.output,
+        ),
+        &(
+            86,
+            Some(current_profile().output_instruction()),
+            Some(emitted),
+        ),
+    )?;
+    require_equal(
+        &(halt.before.registers.code_pointer, halt.decoded),
+        &(88, Some(b'v')),
+    )
 }
 
 // The two-jump C84/C85 return suggested by the indirect bypass must
@@ -1738,14 +2016,14 @@ fn fixed_indirect_c23_tail_has_no_two_jump_converter_return()
     let mut vm =
         ProfileMachine::from_source(profile, &source, vec![0x5a, 0x81])
             .map_err(|error| error.to_string())?;
-    assert_eq!(
-        vm.run(79).map_err(|error| error.to_string())?,
-        RunOutcome::BudgetExhausted { steps: 79 },
-    );
-    assert_eq!(vm.registers().code_pointer, 79);
-    assert_eq!(vm.registers().data_pointer, 80);
-    assert_eq!(vm.memory_word(95), Ok(7_138_732));
-    assert_eq!(vm.memory_word(96), Ok(121));
+    require_equal(
+        &(vm.run(79).map_err(|error| error.to_string())?),
+        &(RunOutcome::BudgetExhausted { steps: 79 }),
+    )?;
+    require_equal(&vm.registers().code_pointer, &79)?;
+    require_equal(&vm.registers().data_pointer, &80)?;
+    require_equal(&vm.memory_word(95), &(Ok(7_138_732)))?;
+    require_equal(&vm.memory_word(96), &(Ok(121)))?;
     let mut candidates = Vec::new();
     for word in 33..=126u32 {
         if !decode_profile_instruction(word, 82)
@@ -1760,18 +2038,21 @@ fn fixed_indirect_c23_tail_has_no_two_jump_converter_return()
             .memory_word(second_address)
             .map_err(|error| error.to_string())?;
         candidates.push((word, second_address, second_word));
-        assert_ne!(second_word, 94, "no two-jump return to M95");
+        require((second_word) != (94), "no two-jump return to M95")?;
     }
-    assert_eq!(candidates, [
-        (35, 94, 7_174_489),
-        (51, 42, 115),
-        (52, 73, 100),
-        (74, 71, 43),
-        (80, 67, 85),
-        (93, 99, 7_174_368),
-        (110, 127, 7_174_404),
-        (111, 121, 7_174_404),
-    ],);
+    require_equal(
+        &candidates,
+        &([
+            (35, 94, 7_174_489),
+            (51, 42, 115),
+            (52, 73, 100),
+            (74, 71, 43),
+            (80, 67, 85),
+            (93, 99, 7_174_368),
+            (110, 127, 7_174_404),
+            (111, 121, 7_174_404),
+        ]),
+    )?;
     Ok(())
 }
 
@@ -1788,7 +2069,7 @@ fn fixed_indirect_c23_tail_has_no_two_jump_converter_return()
     clippy::too_many_lines,
     clippy::panic_in_result_fn,
     clippy::excessive_nesting,
-    reason = "complete finite guest opcode search and native C23 parity controls"
+    reason = "finite opcode search and native C23 parity controls"
 )]
 fn signed_c23_single_read_cannot_replace_only_the_first_input_opcode()
 -> Result<(), String> {
@@ -1878,81 +2159,103 @@ fn first_signed_read_cannot_be_saved_losslessly_by_one_c38_p()
     let profile = current_profile();
     let original = layout::build_c23_nine_rotated_signed_output_source(profile)
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(original.get(37), Some(&80));
-    let mut candidate = original.clone();
+    require_equal(&original.get(37), &(Some(&80)))?;
+    let mut candidate = original;
     let save_opcode = (33..=126u8)
         .find(|byte| {
             decode_profile_instruction(u32::from(*byte), 38) == Some(b'p')
         })
         .ok_or("C38 lacks graphical p")?;
     *candidate.get_mut(38).ok_or("missing C38")? = save_opcode;
-    assert_eq!(layout::admit_c23_probe_graphical_source(&candidate), Ok(()));
+    require_equal(
+        &(layout::admit_c23_probe_graphical_source(&candidate)),
+        &(Ok(())),
+    )?;
     let loaded = ProfileMachine::from_source(profile, &candidate, Vec::new())
         .map_err(|error| error.to_string())?;
     let original_word =
         loaded.memory_word(97).map_err(|error| error.to_string())?;
-    assert_eq!(original_word, 7_174_404);
+    require_equal(&original_word, &7_174_404)?;
 
     let distinct_images = (0..=255u32)
         .chain(once(profile.eof_word()))
         .map(|raw| scalar_crazy(original_word, raw))
         .collect::<BTreeSet<_>>();
-    assert_eq!(distinct_images.len(), 37, "257 inputs lose identity");
+    require_equal(&distinct_images.len(), &37)?;
     // A different loader-derived word is injective on the same 257 classes.
     // This is a candidate for future pointer relocation, NOT an executed
     // C38 save or proof that the converter can reach M102.
     let alternate_word =
         loaded.memory_word(102).map_err(|error| error.to_string())?;
-    assert_eq!(alternate_word, 121);
+    require_equal(&alternate_word, &121)?;
     let distinct_alternate = (0..=255u32)
         .chain(once(profile.eof_word()))
         .map(|raw| scalar_crazy(alternate_word, raw))
         .collect::<BTreeSet<_>>();
-    assert_eq!(distinct_alternate.len(), 257);
+    require_equal(&distinct_alternate.len(), &257)?;
 
-    let mut stored = Vec::new();
-    for byte in [1u8, 2] {
-        let mut vm = ProfileMachine::from_state(
-            profile,
-            loaded.memory().to_vec(),
-            vec![byte],
-            ProfileRegisters::default(),
-        )
+    let stored = [
+        verify_c38_save(&loaded, original_word, 1)?,
+        verify_c38_save(&loaded, original_word, 2)?,
+    ];
+    require_equal(&stored.len(), &2)?;
+    require_equal(&stored.first(), &stored.get(1))
+}
+
+fn verify_c38_save(
+    loaded: &ProfileMachine,
+    original_word: u32,
+    byte: u8,
+) -> Result<u32, String> {
+    let profile = current_profile();
+    let mut vm = ProfileMachine::from_state(
+        profile,
+        loaded.memory().to_vec(),
+        vec![byte],
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let mut trace = Vec::new();
+    let outcome = vm
+        .run_traced(39, &mut |step| trace.push(*step))
         .map_err(|error| error.to_string())?;
-        let mut trace = Vec::new();
-        let outcome = vm
-            .run_traced(39, &mut |step| trace.push(*step))
-            .map_err(|error| error.to_string())?;
-        assert_eq!(outcome, RunOutcome::BudgetExhausted { steps: 39 });
-        assert_eq!(trace.len(), 39);
-        let read = trace.get(37).ok_or("missing original first read")?;
-        assert_eq!(read.before.registers.code_pointer, 37);
-        assert_eq!(read.decoded, Some(profile.input_instruction()));
-        assert_eq!(read.input, Some(TraceInput::Byte(byte)));
-        let write = trace.get(38).ok_or("missing physical p save")?;
-        assert_eq!(write.before.registers.code_pointer, 38);
-        assert_eq!(write.before.registers.data_pointer, 97);
-        assert_eq!(write.decoded, Some(b'p'));
-        assert_eq!(
+    require_equal(&outcome, &(RunOutcome::BudgetExhausted { steps: 39 }))?;
+    require_equal(&trace.len(), &39)?;
+    let input_step = trace.get(37).ok_or("missing original first read")?;
+    require_equal(
+        &(
+            input_step.before.registers.code_pointer,
+            input_step.decoded,
+            input_step.input,
+        ),
+        &(
+            37,
+            Some(profile.input_instruction()),
+            Some(TraceInput::Byte(byte)),
+        ),
+    )?;
+    let write = trace.get(38).ok_or("missing physical p save")?;
+    require_equal(
+        &(
+            write.before.registers.code_pointer,
+            write.before.registers.data_pointer,
+            write.decoded,
             write
                 .memory_reads
                 .data
                 .map(|read| (read.address, read.value)),
-            Some((97, original_word))
-        );
-        let saved = scalar_crazy(original_word, u32::from(byte));
-        assert_eq!(
-            write
-                .memory_delta
-                .data
-                .map(|delta| { (delta.address, delta.before, delta.after) }),
-            (original_word != saved).then_some((97, original_word, saved))
-        );
-        assert_eq!(vm.memory_word(97), Ok(saved));
-        assert_eq!(vm.input_consumed(), 1);
-        stored.push(saved);
-    }
-    assert_eq!(stored.len(), 2);
-    assert_eq!(stored[0], stored[1], "guest save aliases bytes 1 and 2");
-    Ok(())
+        ),
+        &(38, 97, Some(b'p'), Some((97, original_word))),
+    )?;
+    let saved = scalar_crazy(original_word, u32::from(byte));
+    require_equal(
+        &(write
+            .memory_delta
+            .data
+            .map(|delta| (delta.address, delta.before, delta.after))),
+        &((original_word != saved).then_some((97, original_word, saved))),
+    )?;
+    require_equal(&vm.memory_word(97), &(Ok(saved)))?;
+    require_equal(&vm.input_consumed(), &1)?;
+    Ok(saved)
 }

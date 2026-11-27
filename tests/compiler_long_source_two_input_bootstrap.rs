@@ -45,7 +45,7 @@ fn scalar_crazy(mut data: u32, mut accumulator: u32) -> u32 {
     const TABLE: [[u32; 3]; 3] = [[1, 0, 0], [1, 0, 2], [2, 2, 1]];
     let mut result = 0;
     let mut place = 1;
-    for _ in 0_u32..15_u32 {
+    for _ in 0u32..15u32 {
         result +=
             TABLE[(data % 3) as usize][(accumulator % 3) as usize] * place;
         data /= 3;

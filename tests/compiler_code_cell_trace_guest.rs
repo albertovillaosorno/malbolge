@@ -29,13 +29,14 @@
 pub mod layout;
 
 use layout::{
-    CodeCellEvent, CodeCellScheduleError, SourceCodeCellTraceError,
-    admit_code_cell_schedule, encode_code_cell_schedule,
-    verify_source_code_cell_trace,
+    CodeCellEvent, CodeCellScheduleError, SourceCodeCellTrace,
+    SourceCodeCellTraceError, admit_code_cell_schedule,
+    encode_code_cell_schedule, verify_source_code_cell_trace,
 };
 use malbolge::{
-    ProfileMachine, ProfileMemoryRead, RunOutcome, current_profile,
-    decode_profile_instruction, historical_profile,
+    ProfileMachine, ProfileMemoryRead, ProfileMemoryWrite, ProfileStepTrace,
+    RunOutcome, current_profile, decode_profile_instruction,
+    historical_profile,
 };
 
 const FIRST_DATA_SITE: u32 = 41;
@@ -169,7 +170,7 @@ fn first_xlat2_and_missing_effect_are_distinct() -> Result<(), String> {
     assert_eq!(admitted.schedule.fetches, 0);
     assert_eq!(
         verify_source_code_cell_trace(profile, &source, &[], 1, site),
-        Ok(layout::SourceCodeCellTrace {
+        Ok(SourceCodeCellTrace {
             outcome: RunOutcome::BudgetExhausted { steps: 1 },
             ..admitted
         }),
@@ -291,7 +292,7 @@ fn source_loaded_fetch_and_self_write_preserves_real_event_order()
                 .ok_or("expected graphical data-write result")?;
             assert_eq!(
                 step.memory_delta.encryption,
-                Some(malbolge::ProfileMemoryWrite {
+                Some(ProfileMemoryWrite {
                     address: site,
                     before: initial,
                     after: encrypted,
@@ -456,21 +457,60 @@ fn code_write_followed_by_non_graphical_fetch_is_a_valid_terminal_effect()
         .memory_delta
         .data
         .ok_or("missing p data write")?;
-    assert_eq!(data.address, 41);
-    assert!(data.after > 126);
-    assert_eq!(
-        steps.get(4).ok_or("missing terminal fetch")?.fetched_cell,
-        Some(data.after)
-    );
     let terminal = steps.get(4).ok_or("missing terminal fetch")?;
-    assert_eq!(terminal.decoded, None);
-    assert_eq!(terminal.before.registers, terminal.after.registers);
-    assert!(terminal.memory_delta.data.is_none());
-    assert!(terminal.memory_delta.encryption.is_none());
-    assert!(terminal.memory_reads.encryption.is_none());
+    assert_terminal_fetch(data, terminal);
     assert_eq!(machine.memory_word(41), Ok(data.after));
     let verified = verify_source_code_cell_trace(profile, &source, &[], 8, 41)
         .map_err(|error| format!("actual terminal source site: {error:?}"))?;
+    let source_byte = *source.get(41).ok_or("missing aliased code")?;
+    assert_non_graphical_journal(source_byte, data, outcome, &verified);
+    let mut missing_write = source.clone();
+    *missing_write.get_mut(1).ok_or("missing original p")? = encoded(1, b'o')?;
+    assert_ne!(
+        verify_source_code_cell_trace(profile, &missing_write, &[], 8, 41),
+        Ok(verified),
+        "removing the actual p must not authenticate its terminal journal",
+    );
+    Ok(())
+}
+
+fn assert_terminal_fetch(
+    data: ProfileMemoryWrite,
+    terminal: &ProfileStepTrace,
+) {
+    assert_eq!(data.address, 41, "wrong code alias");
+    assert!(data.after > 126, "write must make the cell non-graphical");
+    assert_eq!(
+        terminal.fetched_cell,
+        Some(data.after),
+        "wrong fetched word"
+    );
+    assert_eq!(terminal.decoded, None, "non-graphical word was decoded");
+    assert_eq!(
+        terminal.before.registers, terminal.after.registers,
+        "terminal fetch changed registers"
+    );
+    assert!(
+        terminal.memory_delta.data.is_none(),
+        "terminal fetch wrote data"
+    );
+    assert!(
+        terminal.memory_delta.encryption.is_none(),
+        "terminal fetch encrypted data"
+    );
+    assert!(
+        terminal.memory_reads.encryption.is_none(),
+        "terminal fetch read an encryption target"
+    );
+}
+
+fn assert_non_graphical_journal(
+    source_byte: u8,
+    data: ProfileMemoryWrite,
+    outcome: RunOutcome,
+    verified: &SourceCodeCellTrace,
+) {
+    let profile = current_profile();
     let journal = [
         CodeCellEvent::DataWrite {
             before: data.before,
@@ -478,18 +518,26 @@ fn code_write_followed_by_non_graphical_fetch_is_a_valid_terminal_effect()
         },
         CodeCellEvent::FetchNonGraphicalHalt,
     ];
-    assert_eq!(verified.events, journal);
-    assert_eq!(verified.schedule.data_writes, 1);
-    assert_eq!(verified.schedule.fetches, 1);
-    assert_eq!(verified.schedule.target_encryptions, 0);
-    assert_eq!(verified.final_word, data.after);
-    assert_eq!(verified.outcome, outcome);
-    let source_byte = *source.get(41).ok_or("missing aliased code")?;
-    assert_eq!(data.before, u32::from(source_byte));
+    assert_eq!(verified.events, journal, "terminal event sequence");
+    assert_eq!(verified.schedule.data_writes, 1, "physical write count");
+    assert_eq!(verified.schedule.fetches, 1, "terminal fetch count");
+    assert_eq!(
+        verified.schedule.target_encryptions, 0,
+        "terminal encryption count"
+    );
+    assert_eq!(verified.final_word, data.after, "final alias word");
+    assert_eq!(verified.outcome, outcome, "normative termination");
+    assert_eq!(data.before, u32::from(source_byte), "source alias identity");
     assert_eq!(
         admit_code_cell_schedule(profile, 41, source_byte, &journal),
         Ok(verified.schedule),
+        "independent journal admission",
     );
+    assert_non_graphical_refusals(source_byte, data);
+}
+
+fn assert_non_graphical_refusals(source_byte: u8, data: ProfileMemoryWrite) {
+    let profile = current_profile();
     assert_eq!(
         admit_code_cell_schedule(profile, 41, source_byte, &[
             CodeCellEvent::FetchNonGraphicalHalt,
@@ -507,6 +555,7 @@ fn code_write_followed_by_non_graphical_fetch_is_a_valid_terminal_effect()
             CodeCellEvent::JumpTargetEncryption,
         ]),
         Err(CodeCellScheduleError::EventsAfterHalt { event: 1 }),
+        "terminal fetch must end the journal",
     );
     assert_eq!(
         admit_code_cell_schedule(historical_profile(), 41, source_byte, &[
@@ -519,12 +568,4 @@ fn code_write_followed_by_non_graphical_fetch_is_a_valid_terminal_effect()
         Err(CodeCellScheduleError::DecodeMismatch { event: 1 }),
         "historical non-graphical fetch is not modern termination",
     );
-    let mut missing_write = source.clone();
-    *missing_write.get_mut(1).ok_or("missing original p")? = encoded(1, b'o')?;
-    assert_ne!(
-        verify_source_code_cell_trace(profile, &missing_write, &[], 8, 41),
-        Ok(verified),
-        "removing the actual p must not authenticate its terminal journal",
-    );
-    Ok(())
 }

@@ -30,7 +30,8 @@ pub mod layout;
 use std::collections::BTreeSet;
 
 use malbolge::{
-    ProfileMachine, RunOutcome, Termination, TraceInput, current_profile,
+    ProfileMachine, ProfileMemoryWrite, RunOutcome, Termination, TraceInput,
+    current_profile,
 };
 
 // This scalar table is independent of the product encoder and VM
@@ -46,7 +47,7 @@ fn scalar_crazy(mut data: u32, mut accumulator: u32) -> u32 {
     const TABLE: [[u32; 3]; 3] = [[1, 0, 0], [1, 0, 2], [2, 2, 1]];
     let mut result = 0;
     let mut place = 1;
-    for _ in 0_u32..15_u32 {
+    for _ in 0u32..15u32 {
         result +=
             TABLE[(data % 3) as usize][(accumulator % 3) as usize] * place;
         data /= 3;
@@ -63,7 +64,7 @@ fn scalar_crazy(mut data: u32, mut accumulator: u32) -> u32 {
     clippy::indexing_slicing,
     clippy::too_many_lines,
     clippy::unwrap_used,
-    reason = "nine physical input cases plus independent 257-class scalar proof"
+    reason = "exhaustive 257 physical input cases plus independent scalar proof"
 )]
 fn long_source_reaches_expanded_memory_and_retains_all_raw_inputs() {
     let profile = current_profile();
@@ -106,7 +107,7 @@ fn long_source_reaches_expanded_memory_and_retains_all_raw_inputs() {
         assert_eq!(scalar_crazy(plan.initial_data_word, encoded), raw);
     }
     assert_eq!(observed.len(), 257);
-    for raw in [profile.eof_word(), 0, 1, 2, 3, 127, 128, 254, 255] {
+    for raw in (0..=255u32).chain([profile.eof_word()]) {
         let input =
             u8::try_from(raw).map_or_else(|_| Vec::new(), |byte| vec![byte]);
         let mut vm = loaded
@@ -122,6 +123,7 @@ fn long_source_reaches_expanded_memory_and_retains_all_raw_inputs() {
             }),
             "raw class {raw}"
         );
+        assert_eq!(steps.len(), 40);
         assert_eq!(steps[0].decoded, Some(b'j'));
         assert_eq!(steps[1].decoded, Some(b'p'));
         assert_eq!(steps[1].before.registers.data_pointer, 41);
@@ -152,6 +154,16 @@ fn long_source_reaches_expanded_memory_and_retains_all_raw_inputs() {
         );
         let expected = scalar_crazy(plan.initial_data_word, raw);
         assert_eq!(steps[38].after.registers.accumulator, expected);
+        assert_eq!(
+            steps[38].memory_delta.data,
+            (expected != plan.initial_data_word).then_some(
+                ProfileMemoryWrite {
+                    address: plan.data_address,
+                    after: expected,
+                    before: plan.initial_data_word,
+                }
+            ),
+        );
         assert_eq!(vm.memory_word(plan.data_address), Ok(expected));
         assert_eq!(
             vm.memory_word(plan.modified_source_address),

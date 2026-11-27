@@ -28,7 +28,9 @@ pub mod layout;
 
 use std::collections::BTreeMap;
 
-use malbolge::{ProfileMachine, RunOutcome, TraceInput, current_profile};
+use malbolge::{
+    ProfileMachine, ProfileStepTrace, RunOutcome, TraceInput, current_profile,
+};
 
 const MODULUS: u32 = 14_348_907;
 const EOF_PREDICATE_CELL: u32 = 127;
@@ -37,8 +39,8 @@ const RAW_HIGH: u32 = RAW_LOW + 1;
 
 #[derive(Clone)]
 struct CandidateState {
-    data: u32,
     accumulator: u32,
+    data: u32,
     writes: BTreeMap<u32, u32>,
 }
 
@@ -68,7 +70,8 @@ impl CandidateState {
             b'j' => next.data = (operand + 1) % MODULUS,
             b'o' => next.data = (next.data + 1) % MODULUS,
             b'*' => {
-                let value = operand / 3 + (operand % 3) * (MODULUS / 3);
+                let value = operand.div_euclid(3)
+                    + (operand % 3) * MODULUS.div_euclid(3);
                 _ = next.writes.insert(next.data, value);
                 next.accumulator = value;
                 next.data = (next.data + 1) % MODULUS;
@@ -98,9 +101,15 @@ fn independent_crazy(mut data: u32, mut accumulator: u32) -> u32 {
     const TABLE: [[u32; 3]; 3] = [[1, 0, 0], [1, 0, 2], [2, 2, 1]];
     let mut result = 0;
     let mut place = 1;
-    for _ in 0..15 {
-        result +=
-            TABLE[(data % 3) as usize][(accumulator % 3) as usize] * place;
+    for _ in 0u32..15 {
+        let row = usize::try_from(data % 3).unwrap_or_default();
+        let column = usize::try_from(accumulator % 3).unwrap_or_default();
+        result += TABLE
+            .get(row)
+            .and_then(|values| values.get(column))
+            .copied()
+            .unwrap_or_default()
+            * place;
         data /= 3;
         accumulator /= 3;
         place *= 3;
@@ -110,7 +119,6 @@ fn independent_crazy(mut data: u32, mut accumulator: u32) -> u32 {
 
 #[test]
 #[expect(
-    clippy::indexing_slicing,
     clippy::panic_in_result_fn,
     reason = "bounded genuine guest entry trace with exhaustive six-cell search"
 )]
@@ -130,53 +138,82 @@ fn source_loaded_eof_zero_has_no_six_cell_data_pointer_reentry()
             .map_err(|error| error.to_string())?,
         RunOutcome::BudgetExhausted { steps: 55 },
     );
-    assert_eq!(trace.len(), 55);
-    assert_eq!(trace[37].input, Some(TraceInput::EndOfInput));
-    assert_eq!(trace[54].decoded, Some(b'p'));
+    check_eof_trace(&trace);
+    assert_eq!(vm.memory_word(RAW_LOW), Ok(profile.eof_word()));
+    assert_eq!(vm.memory_word(RAW_HIGH), Ok(0));
+    assert_eq!(vm.memory_word(EOF_PREDICATE_CELL), Ok(0));
+
+    explore_six_cells(vm.memory())
+}
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "fixed normative trace positions checked after length assertion"
+)]
+fn check_eof_trace(trace: &[ProfileStepTrace]) {
+    assert_eq!(trace.len(), 55, "prefix trace length");
+    assert_eq!(
+        trace[37].input,
+        Some(TraceInput::EndOfInput),
+        "actual EOF input"
+    );
+    assert_eq!(trace[54].decoded, Some(b'p'), "predicate store instruction");
     assert_eq!(
         trace[54]
             .memory_reads
             .data
             .map(|read| (read.address, read.value)),
         Some((EOF_PREDICATE_CELL, 0)),
+        "authentic zero predicate operand",
     );
     assert_eq!(
         trace[54]
             .memory_delta
             .data
             .map(|write| (write.address, write.after)),
-        None, // M127 was already zero; p is a reached idempotent write.
+        None,
+        "M127 was already zero; p is a reached idempotent write",
     );
-    assert_eq!(trace[54].after.registers.accumulator, 0);
-    assert_eq!(trace[54].after.registers.data_pointer, 128);
-    assert_eq!(vm.memory_word(RAW_LOW), Ok(profile.eof_word()));
-    assert_eq!(vm.memory_word(RAW_HIGH), Ok(0));
-    assert_eq!(vm.memory_word(EOF_PREDICATE_CELL), Ok(0));
+    assert_eq!(
+        trace[54].after.registers.accumulator, 0,
+        "EOF predicate value"
+    );
+    assert_eq!(
+        trace[54].after.registers.data_pointer, 128,
+        "data pointer after predicate store"
+    );
+}
 
-    // The source has only C55..C61 available. To use the actual C54 store
-    // as an i operand at C61, up to six preceding cells must bring D back
-    // to M127. Explore all 4^1 + ... + 4^6 = 5,460 sequences, including
-    // *unrestricted* p/* data rewrites. This deliberately over-approximates
-    // source encoding and code-cell encryption; even the relaxed search has
-    // no return to D127. Other layouts and longer paths remain untested.
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "exhaustive continuation witness assertions"
+)]
+fn explore_six_cells(memory: &[u32]) -> Result<(), String> {
+    // C55..C61 can precede an i at C61 with at most six operations.
+    // This over-approximates source encoding and code-cell encryption.
     let mut frontier = vec![CandidateState {
-        data: 128,
         accumulator: 0,
+        data: 128,
         writes: BTreeMap::new(),
     }];
     for depth in 1u32..=6 {
-        let mut next = Vec::new();
-        for state in &frontier {
-            for instruction in [b'j', b'o', b'*', b'p'] {
-                let reached = state.step(vm.memory(), instruction)?;
-                assert_ne!(
-                    reached.data, EOF_PREDICATE_CELL,
-                    "a candidate reached C54's authentic EOF predicate cell",
-                );
-                next.push(reached);
-            }
-        }
-        assert_eq!(next.len(), 4usize.pow(depth));
+        let next = frontier
+            .iter()
+            .flat_map(|state| {
+                b"jo*p"
+                    .iter()
+                    .map(move |&instruction| state.step(memory, instruction))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        assert!(
+            next.iter().all(|state| state.data != EOF_PREDICATE_CELL),
+            "a candidate reached C54's authentic EOF predicate cell"
+        );
+        assert_eq!(
+            next.len(),
+            4usize.pow(depth),
+            "complete continuation census at depth {depth}"
+        );
         frontier = next;
     }
     Ok(())
@@ -188,10 +225,11 @@ fn loader_seeds_at_length(length: u32, tail: [u8; 2]) -> [u32; 4] {
     let mut selected = [0; 4];
     for address in length..=128 {
         let next = independent_crazy(older, previous);
-        for (index, selected_address) in [86, 126, 127, 128].iter().enumerate()
+        for (slot, selected_address) in
+            selected.iter_mut().zip([86, 126, 127, 128])
         {
-            if address == *selected_address {
-                selected[index] = next;
+            if address == selected_address {
+                *slot = next;
             }
         }
         older = previous;
@@ -200,12 +238,20 @@ fn loader_seeds_at_length(length: u32, tail: [u8; 2]) -> [u32; 4] {
     selected
 }
 
+fn equivalent_tails(
+    length: u32,
+    required: [u32; 4],
+) -> impl Iterator<Item = [u8; 2]> {
+    (33u8..=126)
+        .flat_map(|first| (33u8..=126).map(move |second| [first, second]))
+        .filter(move |&tail| loader_seeds_at_length(length, tail) == required)
+}
+
 /// The exact 62-byte source's loader recurrence is keyed by C60 and C61.
 /// All earlier source cells are fixed. A replacement must preserve the four
 /// live loader seeds used by the physical raw/EOF pair and its return path.
 #[test]
 #[expect(
-    clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
     clippy::panic_in_result_fn,
     reason = "finite 94-squared source-tail and independent N15 loader oracle"
@@ -224,22 +270,16 @@ fn only_source_valid_eof_seed_tail_keeps_output_before_code_jump()
     assert_eq!(&source[60..], b"'%");
     let original = loader_seeds_at_length(62, [source[60], source[61]]);
     assert_eq!(original, [RAW_LOW - 1, RAW_LOW - 1, 37, RAW_LOW - 1]);
-    let mut equivalent = Vec::new();
-    let mut admitted = Vec::new();
-    for first in 33u8..=126 {
-        for second in 33u8..=126 {
-            let tail = [first, second];
-            if loader_seeds_at_length(62, tail) != original {
-                continue;
-            }
-            equivalent.push(tail);
+    let equivalent = equivalent_tails(62, original).collect::<Vec<_>>();
+    let admitted = equivalent
+        .iter()
+        .copied()
+        .filter(|tail| {
             let mut candidate = source.clone();
-            candidate[60..].copy_from_slice(&tail);
-            if layout::admit_c23_probe_graphical_source(&candidate).is_ok() {
-                admitted.push(tail);
-            }
-        }
-    }
+            candidate[60..].copy_from_slice(tail);
+            layout::admit_c23_probe_graphical_source(&candidate).is_ok()
+        })
+        .collect::<Vec<_>>();
     // There are many arithmetic loader collisions, but the N15 source
     // loader rejects every alternative's invalid C60 decode; preserving
     // C61's i alone does not make the mutated source physically loadable.
@@ -262,38 +302,30 @@ fn only_source_valid_eof_seed_tail_keeps_output_before_code_jump()
 /// A longer source must redesign the operand/bootstrap geometry instead.
 #[test]
 #[expect(
-    clippy::arithmetic_side_effects,
     clippy::integer_division_remainder_used,
     reason = "exhaustive 24 source lengths by 94 squared graphical seed pairs"
 )]
 fn extending_original_eof_source_cannot_preserve_its_loader_seeds() {
     let required = [RAW_LOW - 1, RAW_LOW - 1, 37, RAW_LOW - 1];
     for length in 63u32..=86 {
-        let mut equivalent = 0usize;
-        let mut admitted = 0usize;
-        for first in 33u8..=126 {
-            for second in 33u8..=126 {
-                if loader_seeds_at_length(length, [first, second]) != required {
-                    continue;
-                }
-                equivalent += 1;
+        let equivalent = equivalent_tails(length, required).collect::<Vec<_>>();
+        let admitted = equivalent
+            .iter()
+            .filter(|&&[first, second]| {
                 let tail_one = malbolge::decode_profile_instruction(
                     u32::from(first),
-                    length - 2,
+                    length.saturating_sub(2),
                 );
                 let tail_two = malbolge::decode_profile_instruction(
                     u32::from(second),
-                    length - 1,
+                    length.saturating_sub(1),
                 );
-                if tail_one.is_some_and(|op| b"oijp*/<v".contains(&op))
+                tail_one.is_some_and(|op| b"oijp*/<v".contains(&op))
                     && tail_two.is_some_and(|op| b"oijp*/<v".contains(&op))
-                {
-                    admitted += 1;
-                }
-            }
-        }
+            })
+            .count();
         assert_eq!(
-            equivalent,
+            equivalent.len(),
             if length % 2 == 0 {
                 20
             } else {

@@ -27,17 +27,16 @@
 //! C47 executes `/`, inert `P`, then `/` again. Two distinct data-driven
 //! guest `i` backedges revisit C47, without host-directed control flow.
 
-use malbolge::{
-    ProfileMachine, ProfileStepTrace, RunOutcome, Termination, TraceInput,
-    current_profile, decode_profile_instruction, encrypt_profile_cell,
-    historical_profile,
-};
-
 #[path = "../src/compiler/malbolge-layout/composition/lib.rs"]
 pub mod layout;
 
 use layout::{
     CodeVisitEncodingError, CodeVisitRequirement, encode_code_visits,
+};
+use malbolge::{
+    ProfileMachine, ProfileStepTrace, RunOutcome, Termination, TraceInput,
+    current_profile, decode_profile_instruction, encrypt_profile_cell,
+    historical_profile,
 };
 
 const SOURCE_LENGTH: usize = 117;

@@ -120,7 +120,7 @@ fn first_signed_read_is_saved_losslessly_after_five_real_rotations()
         );
         let expected = scalar_crazy(
             EXACT_DATA_SEED,
-            first.map_or(profile.eof_word(), u32::from),
+            first.map_or_else(|| profile.eof_word(), u32::from),
         );
         assert_eq!(trace[42].decoded, Some(b'j'));
         assert_eq!(
@@ -191,7 +191,7 @@ fn absence_of_first_input_store_retains_loader_word() -> Result<(), String> {
     clippy::integer_division_remainder_used,
     reason = "independent 15-trit cyclic word rotation"
 )]
-fn scalar_rotate(word: u32) -> u32 {
+const fn scalar_rotate(word: u32) -> u32 {
     word / 3 + word % 3 * 4_782_969
 }
 
@@ -234,7 +234,7 @@ fn first_signed_input_survives_eighth_rotation_without_second_read()
         );
         let expected_store = scalar_crazy(
             EXACT_DATA_SEED,
-            first.map_or(profile.eof_word(), u32::from),
+            first.map_or_else(|| profile.eof_word(), u32::from),
         );
         assert_eq!(
             trace[43]
@@ -388,8 +388,11 @@ fn first_input_double_crazy_echoes_all_bytes_but_not_c23_eof()
     ] {
         assert_eq!(source[position], value);
         assert!(
-            decode_profile_instruction(u32::from(value), position as u32)
-                .is_some_and(|opcode| b"oijp*/<v".contains(&opcode)),
+            decode_profile_instruction(
+                u32::from(value),
+                u32::try_from(position).map_err(|error| error.to_string())?
+            )
+            .is_some_and(|opcode| b"oijp*/<v".contains(&opcode)),
             "source must remain loader-valid at position {position}",
         );
     }
@@ -403,13 +406,14 @@ fn first_input_double_crazy_echoes_all_bytes_but_not_c23_eof()
     assert_eq!(results.iter().copied().collect::<BTreeSet<_>>().len(), 257);
     for value in 0u32..=255 {
         assert_eq!(
-            results[usize::try_from(value).map_err(|e| e.to_string())?],
+            results
+                [usize::try_from(value).map_err(|error| error.to_string())?],
             value
         );
     }
     assert_eq!(results[256], 7_174_574);
     assert_eq!(
-        results[256] % 256,
+        u32::from(results[256].to_le_bytes()[0]),
         174,
         "true EOF must not masquerade as C23 0xff"
     );
@@ -461,7 +465,7 @@ fn first_input_double_crazy_echoes_all_bytes_but_not_c23_eof()
                 Some((*address, *value)),
             );
         }
-        let raw = first.map_or(profile.eof_word(), u32::from);
+        let raw = first.map_or_else(|| profile.eof_word(), u32::from);
         let middle = scalar_crazy(EXACT_DATA_SEED, raw);
         let restored = scalar_crazy(EXACT_DATA_SEED, middle);
         assert_eq!(trace[49].decoded, Some(b'p'));
@@ -483,7 +487,7 @@ fn first_input_double_crazy_echoes_all_bytes_but_not_c23_eof()
             Some((72, EXACT_DATA_SEED, restored)),
         );
         assert_eq!(trace[51].decoded, Some(b'<'));
-        assert_eq!(trace[51].output, Some((restored % 256) as u8));
+        assert_eq!(trace[51].output, Some(restored.to_le_bytes()[0]));
         assert_eq!(trace[52].decoded, Some(b'v'));
         assert_eq!(vm.output(), [first.unwrap_or(174)]);
         assert_eq!(vm.memory_word(71), Ok(middle));

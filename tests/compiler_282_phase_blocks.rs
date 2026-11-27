@@ -117,22 +117,32 @@ fn assert_code_encryption(
     source: &[u8],
     traces: &[ProfileStepTrace],
 ) -> Result<(), String> {
-    assert_eq!(source.len(), SOURCE_CELLS);
-    assert_eq!(traces.len(), SOURCE_CELLS);
+    assert_eq!(source.len(), SOURCE_CELLS, "source extent drifted");
+    assert_eq!(traces.len(), SOURCE_CELLS, "guest trace extent drifted");
     let mut writes = 0usize;
     for (index, (source_byte, step)) in source.iter().zip(traces).enumerate() {
         let code = u32::try_from(index).map_err(|error| error.to_string())?;
         let cell = u32::from(*source_byte);
-        assert_eq!(step.before.registers.code_pointer, code);
-        assert_eq!(step.fetched_cell, Some(cell));
-        assert_eq!(step.decoded, decode_profile_instruction(cell, code));
+        assert_eq!(
+            step.before.registers.code_pointer, code,
+            "code order at {index}"
+        );
+        assert_eq!(step.fetched_cell, Some(cell), "fetched cell at {index}");
+        assert_eq!(
+            step.decoded,
+            decode_profile_instruction(cell, code),
+            "decoded cell at {index}"
+        );
         assert!(step.result.is_ok(), "failed guest step {index}");
         if step.memory_delta.data.is_some() {
             writes = writes.saturating_add(1);
         }
         if index == SOURCE_CELLS - 1 {
-            assert_eq!(step.decoded, Some(b'v'));
-            assert_eq!(step.memory_delta.encryption, None);
+            assert_eq!(step.decoded, Some(b'v'), "final guest instruction");
+            assert_eq!(
+                step.memory_delta.encryption, None,
+                "halt encrypts code"
+            );
             continue;
         }
         assert_eq!(
@@ -140,6 +150,7 @@ fn assert_code_encryption(
                 .encryption
                 .map(|item| (item.address, item.value)),
             Some((code, cell)),
+            "encryption input at {index}",
         );
         let encrypted = encrypt_profile_cell(cell)
             .ok_or("source code encryption refused")?;
@@ -148,9 +159,10 @@ fn assert_code_encryption(
                 .encryption
                 .map(|delta| { (delta.address, delta.before, delta.after) }),
             (encrypted != cell).then_some((code, cell, encrypted)),
+            "encryption delta at {index}",
         );
     }
-    assert_eq!(writes, 2);
+    assert_eq!(writes, 2, "guest data write count");
     Ok(())
 }
 

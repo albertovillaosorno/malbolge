@@ -133,7 +133,7 @@ fn real_guest_fetch_and_jump_target_phases_match_source_bytes()
             assert_eq!(schedule.fetches, expected_fetches);
             assert!(schedule.target_encryptions >= min_jumps);
             assert_eq!(
-                u32::from(schedule.final_cell),
+                schedule.final_cell,
                 vm.memory_word(site).map_err(|error| error.to_string())?,
                 "wrong final XLAT2 word at M{site}"
             );
@@ -177,7 +177,7 @@ fn real_guest_fetch_and_jump_target_phases_match_source_bytes()
         )
         .map_err(|error| format!("forged C43 schedule: {error:?}"))?;
         assert_ne!(
-            u32::from(bad_schedule.final_cell),
+            bad_schedule.final_cell,
             vm.memory_word(43).map_err(|error| error.to_string())?,
         );
     }
@@ -217,7 +217,7 @@ fn unchanged_i_site_and_aliased_jump_encryption_have_distinct_schedules()
             )
             .map_err(|error| format!("C{address} aliased i: {error:?}"))?;
             assert_eq!(
-                Some(u32::from(affected.final_cell)),
+                Some(affected.final_cell),
                 encrypt_profile_cell(u32::from(encoded.initial)),
             );
         }

@@ -283,17 +283,14 @@ fn two_real_input_marginals_preserve_the_saved_state_fold() {
             } else {
                 profile.eof_word()
             };
-            let input = if first_fixed {
-                if raw == profile.eof_word() {
-                    vec![5]
-                } else {
-                    vec![5, u8::try_from(raw).expect("raw byte")]
-                }
-            } else if raw == profile.eof_word() {
-                vec![]
+            let mut input = if first_fixed {
+                vec![5]
             } else {
-                vec![u8::try_from(raw).expect("raw byte")]
+                vec![]
             };
+            if raw != profile.eof_word() {
+                input.push(u8::try_from(raw).expect("raw byte"));
+            }
             let saved = scalar_crazy(121, first);
             let folded = scalar_crazy(saved, second);
             let mut machine = pristine
