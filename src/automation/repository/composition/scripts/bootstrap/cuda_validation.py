@@ -209,6 +209,9 @@ def _open_owned_manifest_stream(descriptor: int, label: str) -> BinaryIO:
     Returns:
         An authenticated buffered reader over the original descriptor.
 
+    Raises:
+        CudaProvisionError: The stream wrapper or descriptor is invalid.
+
     """
     try:
         stream = os.fdopen(descriptor, "rb")
@@ -269,6 +272,9 @@ def _source_path_status(path: Path, label: str) -> os.stat_result:
     Returns:
         The native metadata for the named source path.
 
+    Raises:
+        CudaProvisionError: Native source-path inspection fails.
+
     """
     try:
         return path.lstat()
@@ -284,6 +290,9 @@ def _source_descriptor_status(stream: BinaryIO, label: str) -> os.stat_result:
 
     Returns:
         The native metadata for the open source descriptor.
+
+    Raises:
+        CudaProvisionError: Native descriptor inspection fails.
 
     """
     try:
@@ -305,6 +314,9 @@ def _read_manifest_source(
 
     Returns:
         Bytes whose named inode and timestamps are unchanged after read.
+
+    Raises:
+        CudaProvisionError: Source acquisition, read, or close fails.
 
     """
     _check_manifest_parents(path, label)
@@ -685,6 +697,9 @@ def _read_bounded_archive_member(stream: IO[bytes], size: int) -> bytes:
     Returns:
         The decoded member bytes within the admitted size bound.
 
+    Raises:
+        CudaProvisionError: Reading the archive member fails.
+
     """
     try:
         data = stream.read(size + 1)
@@ -785,7 +800,12 @@ def _write_archive_member_from_stream(
     destination: Path,
     size: int,
 ) -> None:
-    """Write one member without delegating rejection to replaceable exit hooks."""
+    """Write one member without delegating rejection to replaceable exit hooks.
+
+    Raises:
+        CudaProvisionError: Closing the archive member fails.
+
+    """
     try:
         _write_verified_bytes(
             destination, _read_bounded_archive_member(source, size)
@@ -918,6 +938,9 @@ def _extract_with_archive_close(
 
     Returns:
         The extracted staging path after the archive is closed.
+
+    Raises:
+        CudaProvisionError: Closing the archive fails.
 
     """
     try:
@@ -1058,7 +1081,12 @@ def _safe_zip_extract(data: bytes, staging: Path) -> Path:
 
 
 def _require_physical_directories(path: Path, label: str) -> None:
-    """Require native physical directory metadata for every existing ancestor."""
+    """Require native physical directory metadata for every existing ancestor.
+
+    Raises:
+        CudaProvisionError: Physical ancestor inspection fails.
+
+    """
     for component in (path, *path.parents):
         try:
             status = component.lstat()
@@ -1093,7 +1121,12 @@ def _require_toolkit_destination(path: Path) -> None:
 
 
 def _require_unoccupied_toolkit_destination(path: Path) -> None:
-    """Reject a newly occupied destination, including empty directories."""
+    """Reject a newly occupied destination, including empty directories.
+
+    Raises:
+        CudaProvisionError: Destination status inspection fails.
+
+    """
     _require_toolkit_destination(path.parent)
     try:
         _ = path.lstat()
@@ -1107,7 +1140,12 @@ def _require_unoccupied_toolkit_destination(path: Path) -> None:
 
 
 def _prepare_staging(path: Path) -> None:
-    """Create an exclusive stage without redirectable parent-path writes."""
+    """Create an exclusive stage without redirectable parent-path writes.
+
+    Raises:
+        CudaProvisionError: Stage creation, inspection, or parent close fails.
+
+    """
     _require_physical_directories(path, "staging")
     if os.name != "posix":
         try:
@@ -1191,6 +1229,9 @@ def _owned_staging_identity(path: Path) -> tuple[int, int]:
     Returns:
         The device and inode of the admitted staging directory.
 
+    Raises:
+        CudaProvisionError: The staging directory cannot be inspected.
+
     """
     _require_physical_directories(path, "staging")
     try:
@@ -1211,7 +1252,12 @@ def _require_owned_staging(path: Path, identity: tuple[int, int]) -> None:
 
 
 def _cleanup_owned_staging(path: Path, identity: tuple[int, int]) -> None:
-    """Reject an exchanged root and type failures from safe recursive cleanup."""
+    """Reject an exchanged root and type failures from safe recursive cleanup.
+
+    Raises:
+        CudaProvisionError: Owned stage removal or its receipt fails.
+
+    """
     _require_owned_staging(path, identity)
     try:
         shutil.rmtree(path)
@@ -1239,6 +1285,9 @@ def _read_cuda_overlay_file(
 
     Returns:
         The admitted overlay file bytes.
+
+    Raises:
+        CudaProvisionError: Overlay source acquisition or close fails.
 
     """
     label = "CUDA staged overlay member"
@@ -1323,6 +1372,9 @@ def _cuda_overlay_destination_members(
 
     Returns:
         The destination member paths with metadata and content receipts.
+
+    Raises:
+        CudaProvisionError: Destination inventory inspection fails.
 
     """
     known: dict[Path, tuple[int, int, int, bytes | str | None]] = {}
@@ -2081,7 +2133,12 @@ def extract_cuda_package(
     *,
     staging: Path,
 ) -> None:
-    """Overlay one verified CUDA package into a staged toolkit directory."""
+    """Overlay one verified CUDA package into a staged toolkit directory.
+
+    Raises:
+        CudaProvisionError: Package extraction or stage cleanup fails.
+
+    """
     verify_cuda_package(data, package)
     _require_toolkit_destination(destination)
     package_staging = staging / package.name
@@ -2251,7 +2308,12 @@ def _completed_toolkit_matches(manifest: CudaProvisionManifest) -> bool:
 
 
 def _require_new_completion_marker(path: Path) -> None:
-    """Keep the provision marker independent from archive-owned file entries."""
+    """Keep the provision marker independent from archive-owned file entries.
+
+    Raises:
+        CudaProvisionError: The completion marker cannot be inspected.
+
+    """
     _require_physical_directories(path.parent, "completion marker")
     try:
         _ = path.lstat()
@@ -2269,6 +2331,9 @@ def _completion_marker_identity(path: Path) -> tuple[int, ...]:
 
     Returns:
         The native identity receipt of the physical completion marker.
+
+    Raises:
+        CudaProvisionError: Completion marker status inspection fails.
 
     """
     try:
@@ -2290,6 +2355,9 @@ def _require_staging_parent_unchanged(
 
     Returns:
         The device and inode of the rechecked open staging parent.
+
+    Raises:
+        CudaProvisionError: The parent descriptor cannot be inspected.
 
     """
     _require_physical_directories(path, "staging")
@@ -2313,6 +2381,9 @@ def _open_staging_parent(path: Path) -> int | None:
 
     Returns:
         An open directory descriptor on supported hosts, otherwise None.
+
+    Raises:
+        CudaProvisionError: The staging parent cannot be opened or attested.
 
     """
     if os.name != "posix":
@@ -2356,7 +2427,12 @@ def _open_staging_parent(path: Path) -> int | None:
 
 
 def _ensure_toolkit_destination_parent(path: Path) -> None:
-    """Create absent toolkit ancestors through pinned physical parent handles."""
+    """Create absent toolkit ancestors through pinned physical parent handles.
+
+    Raises:
+        CudaProvisionError: Physical parent creation or admission fails.
+
+    """
     _require_toolkit_destination(path)
     if os.name != "posix":
         try:
@@ -2460,6 +2536,9 @@ def _write_staged_file_exclusively(
     Returns:
         The device and inode of the exclusively created file.
 
+    Raises:
+        CudaProvisionError: Closing the staged file parent fails.
+
     """
     _require_physical_directories(path.parent, "staging")
     parent_descriptor = _open_staging_parent(path.parent)
@@ -2484,6 +2563,9 @@ def _write_staged_file_at_parent(
 
     Returns:
         The native identity of the newly written staged file.
+
+    Raises:
+        CudaProvisionError: Exclusive creation, writing, or close fails.
 
     """
     flags = (
@@ -2581,7 +2663,13 @@ def _write_staged_file_at_parent(
 def _rename_cuda_toolkit_no_replace(
     source: str, destination: str, *, src_dir_fd: int, dst_dir_fd: int
 ) -> None:
-    """Publish atomically on Linux and Darwin without replacement."""
+    """Publish atomically on Linux and Darwin without replacement.
+
+    Raises:
+        CudaProvisionError: No native no-replace operation is available.
+        OSError: The native no-replace rename fails.
+
+    """
     if sys.platform == "linux":
         symbol, flag = "renameat2", 1  # Linux RENAME_NOREPLACE
     elif sys.platform == "darwin":
@@ -2794,7 +2882,12 @@ def _invalidate_published_cuda_marker(
     toolkit_identity: tuple[int, int],
     marker_identity: tuple[int, int],
 ) -> None:
-    """Revoke only the original marker after a failed published-tree receipt."""
+    """Revoke only the original marker after a failed published-tree receipt.
+
+    Raises:
+        CudaProvisionError: Marker revocation or parent close fails.
+
+    """
     _require_owned_staging(toolkit, toolkit_identity)
     marker = toolkit / CUDA_PROVISION_MARKER
     descriptor = _open_staging_parent(toolkit)
@@ -2865,6 +2958,9 @@ def provision_cuda_manifest(
 
     Returns:
         Repository-local toolkit root after exact publication or reuse.
+
+    Raises:
+        CudaProvisionError: Package provisioning or publication fails.
 
     """
     # Network and extraction callbacks may change the process working
