@@ -780,7 +780,12 @@ def _fail_with_source(message: str, source: Exception) -> Never:
 
 
 def _canonical_json_text(document: object) -> str:
-    """Require public canonical JSON to agree with import-bound source encoding."""
+    """Require public canonical JSON to agree with import-bound source encoding.
+
+    Returns:
+        The corroborated canonical JSON text.
+
+    """
     try:
         # Encode the original document before invoking the replaceable writer.
         # That writer cannot mutate an input and silently rewrite its receipt.
@@ -1981,7 +1986,12 @@ def _admit_native_stat(receipt: object, context: str) -> os.stat_result:
 
 
 def _admit_native_descriptor(receipt: object, context: str) -> int:
-    """Require a native nonnegative C-int descriptor before using OS APIs."""
+    """Require a native nonnegative C-int descriptor before using OS APIs.
+
+    Returns:
+        The admitted native C-int file descriptor.
+
+    """
     if (
         type(receipt) is not int
         or receipt < 0
@@ -2344,6 +2354,9 @@ def _writer_lock_path(destination: Path) -> Path:
     derive a stable, full-digest name in the same directory. Existing shorter
     lock names retain their original on-disk coordination identity.
 
+    Returns:
+        The persistent lock path beside the destination.
+
     """
     direct = f"{destination.name}.lock"
     if len(os.fsencode(direct)) <= _MAX_PORTABLE_FILENAME_COMPONENT_BYTES:
@@ -2365,7 +2378,12 @@ def _require_zero_lock_seek_receipt(receipt: object) -> None:
 
 
 def _native_writer_lock_descriptor(receipt: object) -> int:
-    """Reject nonnative, boolean, or out-of-range lock descriptor receipts."""
+    """Reject nonnative, boolean, or out-of-range lock descriptor receipts.
+
+    Returns:
+        The admitted native writer-lock descriptor.
+
+    """
     return _admit_native_descriptor(receipt, "progress writer lock")
 
 
@@ -3484,7 +3502,12 @@ def _publish_immutable_payload(
     *,
     platform: str,
 ) -> tuple[int, int] | None:
-    """Return an admitted collision inode, or None for a new publication."""
+    """Return an admitted collision inode, or None for a new publication.
+
+    Returns:
+        The existing admitted collision inode, or None for a new publication.
+
+    """
     try:
         _publish_no_replace(temporary, destination, platform=platform)
     except OSError as error:
@@ -3625,7 +3648,12 @@ def _write_immutable(
 
 
 def _checked_sha256(payload: bytes) -> bytes:
-    """Corroborate a digest across separate native constructor routes."""
+    """Corroborate a digest across separate native constructor routes.
+
+    Returns:
+        The corroborated digest bytes.
+
+    """
     direct = sha256(payload).digest()
     independent = hashlib.new("sha256", payload).digest()
     if direct != independent:
