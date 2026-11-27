@@ -6998,9 +6998,7 @@ def test_cuda_nonposix_publication_requires_staged_inode_receipt(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="publication receipt"
         ):
-            cuda_validation._publish_cuda_toolkit(
-                staged, destination
-            )
+            cuda_validation._publish_cuda_toolkit(staged, destination)
     assert invoked
     if host_fault == "false_success":
         assert not destination.exists()
@@ -7083,9 +7081,7 @@ def test_cuda_nonposix_publication_admits_exact_renamed_toolkit(
     original = staged.stat()
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
-        cuda_validation._publish_cuda_toolkit(
-            staged, destination
-        )
+        cuda_validation._publish_cuda_toolkit(staged, destination)
     published = destination.stat()
     assert (published.st_dev, published.st_ino) == (
         original.st_dev,
