@@ -2155,7 +2155,7 @@ def test_protected_aad_reads_original_nested_snapshot_and_slice_fields(
     baseline = protected_plan_aad(metadata, context=_CONTEXT)
     if field == "files":
         record: object = plan.source
-    elif field in ("path", "sha256", "size"):
+    elif field in {"path", "sha256", "size"}:
         record = plan.source.files[0]
     else:
         record = next(

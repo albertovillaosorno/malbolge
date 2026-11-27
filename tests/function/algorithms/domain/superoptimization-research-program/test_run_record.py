@@ -506,9 +506,9 @@ def test_run_record_rejects_forged_json_quoted_provenance(
             return forged
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "_default_encoder", ForgedEncoder())
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         if mode == "run":
             with pytest.raises(

@@ -641,7 +641,7 @@ def test_model_incomplete_native_receipts_reject_late_attribute_error_alias(
         try:
             if entrypoint == "snapshot-file":
                 _ = TreeSnapshot((object.__new__(FileRecord),))
-            elif entrypoint in ("patch-slice", "patch-literal"):
+            elif entrypoint in {"patch-slice", "patch-literal"}:
                 segment = (
                     object.__new__(SourceSlice)
                     if entrypoint == "patch-slice"

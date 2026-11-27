@@ -2760,7 +2760,7 @@ def test_source_pin_native_os_denials_survive_exception_alias(
 
     caught: SourcePinError | None = None
     with monkeypatch.context() as patched:
-        if route in ("status", "receipt"):
+        if route in {"status", "receipt"}:
             patched.setattr(provenance_module, "_NATIVE_PATH_LSTAT", denied)
         elif route == "walk":
             patched.setattr(provenance_module, "_NATIVE_OS_SCANDIR", denied)

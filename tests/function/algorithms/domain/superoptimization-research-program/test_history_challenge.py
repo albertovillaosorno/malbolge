@@ -200,9 +200,9 @@ def test_history_workload_rejects_substituted_json_providers(
             return forged
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", lambda *_args, **_kwargs: forged)
         with pytest.raises(
             _CHALLENGE.InvalidHistoryChallengeCandidateError,

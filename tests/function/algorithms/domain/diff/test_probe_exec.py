@@ -1325,7 +1325,7 @@ def test_probe_child_stop_never_formats_foreign_host_faults(
         "hostile-args": OSError(HostileArgument()),
         "native": OSError("native stop denied"),
     }[fault_kind]
-    group_error = fault if site in ("group", "group-note") else None
+    group_error = fault if site in {"group", "group-note"} else None
     direct_error = fault if site == "direct" else None
     if site == "direct":
         group_error = OSError("native group stop denied")
