@@ -193,6 +193,9 @@ def _anchor_llvm_path(path: Path) -> Path:
     Returns:
         An absolute path preserving the original ancestor spelling.
 
+    Raises:
+        LlvmImportError: Native path anchoring fails.
+
     """
     try:
         return path if path.is_absolute() else Path.cwd() / path
@@ -383,7 +386,12 @@ def _matches_open_import_file(
 
 
 def _attest_import_hardlink(source: Path, destination: Path) -> None:
-    """Admit a native hardlink only when both physical names share one inode."""
+    """Admit a native hardlink only when both physical names share one inode.
+
+    Raises:
+        LlvmImportError: Hardlink identity verification fails.
+
+    """
     try:
         source_status = source.lstat()
         destination_status = destination.lstat()
@@ -522,6 +530,9 @@ def _link_or_copy(
     Returns:
         The destination spelling after a verified import.
 
+    Raises:
+        LlvmImportError: The import cannot be admitted or completed.
+
     """
     source_path = Path(source)
     destination_path = Path(destination)
@@ -610,6 +621,9 @@ def _link_or_copy_in_parent(
 
     Returns:
         The destination spelling after import under the pinned parent.
+
+    Raises:
+        LlvmImportError: Copying through the physical parent fails.
 
     """
     source, destination = str(source_path), str(destination_path)
@@ -888,6 +902,9 @@ def _require_physical_resources(root: Path) -> dict[Path, tuple[int, ...]]:
     Returns:
         The admitted member paths and their physical identity receipts.
 
+    Raises:
+        LlvmImportError: Resource inventory inspection fails.
+
     """
     if not _physical_directory(root):
         _fail("host LLVM resource directory must not redirect")
@@ -995,7 +1012,12 @@ def _require_matching_resource_bytes(
     source_receipt: tuple[int, ...],
     destination_receipt: tuple[int, ...],
 ) -> None:
-    """Compare staged resource bytes with their original physical source."""
+    """Compare staged resource bytes with their original physical source.
+
+    Raises:
+        LlvmImportError: Physical resource verification fails.
+
+    """
     size = source_receipt[3]
     if (
         source_receipt[0] != 0
@@ -1306,7 +1328,12 @@ def _write_linux_alias(
     *,
     expected_parent_inode: tuple[int, int] | None = None,
 ) -> None:
-    """Publish an executable wrapper against its original physical parent."""
+    """Publish an executable wrapper against its original physical parent.
+
+    Raises:
+        LlvmImportError: Publishing the physical wrapper fails.
+
+    """
     if not _physical_directory(path.parent):
         _fail("LLVM wrapper parent must be a physical directory")
     try:
@@ -1437,6 +1464,9 @@ def _existing_import_marker(root: Path, platform_id: str) -> bool:
     Returns:
         True for an admitted existing marker and false for an absent marker.
 
+    Raises:
+        LlvmImportError: Existing marker inspection or admission fails.
+
     """
     marker = root / LLVM_IMPORT_MARKER
     try:
@@ -1475,6 +1505,9 @@ def _open_physical_import_parent(root: Path, label: str) -> int:
 
     Returns:
         An open directory descriptor owned by the caller.
+
+    Raises:
+        LlvmImportError: Physical import parent acquisition fails.
 
     """
     if not _physical_directory(root):
@@ -1535,7 +1568,12 @@ def _write_import_marker(
     *,
     expected_parent_inode: tuple[int, int] | None = None,
 ) -> None:
-    """Publish an exclusive marker inside the original physical stage."""
+    """Publish an exclusive marker inside the original physical stage.
+
+    Raises:
+        LlvmImportError: Exclusive completion marker publication fails.
+
+    """
     if (
         expected_parent_inode is not None
         and _native_directory_inode(root) != expected_parent_inode
@@ -1800,7 +1838,12 @@ def _linux_staging_receipt(staged: Path) -> _LinuxStagingReceipt:
 
 
 def _admit_linux_import_staging(root: Path, staging: Path) -> None:
-    """Fail closed before cleanup or writes through redirected staging paths."""
+    """Fail closed before cleanup or writes through redirected staging paths.
+
+    Raises:
+        LlvmImportError: The physical stage cannot be admitted.
+
+    """
     root_inode = _native_directory_inode(root)
     if root_inode is None:
         _fail("LLVM import staging repository root must be physical")
@@ -1834,7 +1877,13 @@ def _create_physical_import_directory(
     expected_parent_inode: tuple[int, int] | None = None,
     exist_ok: bool = False,
 ) -> None:
-    """Create or admit a directory under its original pinned physical parent."""
+    """Create or admit a directory under its original pinned physical parent.
+
+    Raises:
+        FileExistsError: The directory already exists.
+        LlvmImportError: Physical directory creation fails.
+
+    """
     if not _MKDIR_SUPPORTS_DIR_FD:
         if os.supports_dir_fd:
             _fail(f"{label} requires native directory-descriptor mkdir support")
@@ -1932,7 +1981,12 @@ def _owned_staging_safe_to_clean(
 
 
 def _remove_pinned_import_contents(parent_fd: int) -> None:
-    """Delete staged members only under physically pinned directory handles."""
+    """Delete staged members only under physically pinned directory handles.
+
+    Raises:
+        LlvmImportError: Physical stage member removal fails.
+
+    """
     flags = (
         os.O_RDONLY
         | getattr(os, "O_DIRECTORY", 0)
@@ -2060,7 +2114,12 @@ def _cleanup_owned_linux_staging(
     owned_staging: tuple[int, int],
     owned_child: tuple[int, int] | None,
 ) -> None:
-    """Remove only the owned staging tree through pinned directory handles."""
+    """Remove only the owned staging tree through pinned directory handles.
+
+    Raises:
+        LlvmImportError: Owned stage cleanup fails.
+
+    """
     if os.name != "posix":
         # Linux import is used on Linux; keep legacy simulation support on
         # hosts without descriptor-relative directory operations.
@@ -2164,7 +2223,12 @@ def _cleanup_owned_linux_staging(
 
 
 def _require_absent_import_destination(destination: Path) -> None:
-    """Reject late occupancy using native leaf status before publication."""
+    """Reject late occupancy using native leaf status before publication.
+
+    Raises:
+        LlvmImportError: Destination absence cannot be established.
+
+    """
     try:
         _ = destination.lstat()
     except FileNotFoundError:
@@ -2209,6 +2273,11 @@ def _rename_linux_import_no_replace(
 
     Linux renameat2 with RENAME_NOREPLACE is required: os.replace can erase a
     concurrently inserted empty directory after our last absence check.
+
+    Raises:
+        LlvmImportError: Native no-replace publication is unavailable.
+        OSError: The native no-replace rename fails.
+
     """
     opened_source_parent = os.fstat(src_dir_fd)
     if type(
@@ -2267,7 +2336,12 @@ def _publish_linux_import(
     *,
     expected_stage_receipt: _LinuxStagingReceipt | None = None,
 ) -> None:
-    """Pin destination and reattest production staging before final rename."""
+    """Pin destination and reattest production staging before final rename.
+
+    Raises:
+        LlvmImportError: Physical import publication fails.
+
+    """
     parent = _ensure_physical_import_parent(root)
     flags = (
         os.O_RDONLY
@@ -2375,7 +2449,12 @@ def _revoke_owned_linux_import_marker(
     expected_directory: tuple[int, int],
     expected_marker: tuple[int, int],
 ) -> None:
-    """Revoke our published marker without unlinking a substituted file."""
+    """Revoke our published marker without unlinking a substituted file.
+
+    Raises:
+        LlvmImportError: Owned marker revocation fails.
+
+    """
     if _native_directory_inode(destination) != expected_directory:
         return
     descriptor = _open_physical_import_parent(
@@ -2434,7 +2513,12 @@ def _reattest_published_linux_import(
     expected_directory: tuple[int, int],
     expected_receipt: _LinuxStagingReceipt,
 ) -> None:
-    """Check all published member bytes after final cleanup callbacks."""
+    """Check all published member bytes after final cleanup callbacks.
+
+    Raises:
+        LlvmImportError: Published resource verification fails.
+
+    """
     marker_receipts = tuple(
         receipt
         for relative, receipt in expected_receipt.members
@@ -2463,6 +2547,9 @@ def import_linux_llvm(root: Path, observation: LlvmHostObservation) -> Path:
 
     Returns:
         Repository-local LLVM root after atomic import or exact reuse.
+
+    Raises:
+        LlvmImportError: LLVM runtime import or publication fails.
 
     """
     root = _anchor_llvm_path(root)
@@ -2613,6 +2700,9 @@ def _admit_windows_alias(source: Path, alias: Path) -> bool:
     Returns:
         True for a matching existing alias and false for an absent leaf.
 
+    Raises:
+        LlvmImportError: Windows alias inspection or admission fails.
+
     """
     if not _physical_file(source):
         _fail(f"Windows LLVM source tool must be physical: {source}")
@@ -2635,6 +2725,9 @@ def _windows_alias_directory(root: Path) -> Path:
 
     Returns:
         Physical or truly absent directory intended for neutral aliases.
+
+    Raises:
+        LlvmImportError: Windows alias directory admission fails.
 
     """
     if not _physical_directory(root):
