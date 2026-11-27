@@ -590,7 +590,8 @@ def _send_input(child: sp.Popen[bytes], data: bytes) -> None:
         )
         if os.set_blocking(descriptor, False) is not None:
             _fail(
-                "bounded target input nonblocking setup returned invalid receipt"
+                "bounded target input nonblocking setup returned invalid "
+                "receipt"
             )
         if data:
             written = os.write(descriptor, data)
@@ -974,7 +975,8 @@ def _admit_rss_directory_receipt(receipt: object, workspace: Path) -> Path:
         try:
             if os.scandir is not _SYSTEM_SCANDIR:
                 _fail(
-                    "bounded target RSS directory returned foreign scan provider"
+                    "bounded target RSS directory returned foreign scan "
+                    "provider"
                 )
             occupied = next(entries, None) is not None
         finally:
@@ -1085,7 +1087,8 @@ def _measured_limited(
                     or _SOURCE_LEN(result.stderr) > DEFAULT_STDERR_LIMIT
                 ):
                     _fail(
-                        "bounded target GNU time returned invalid child completion"
+                        "bounded target GNU time returned invalid child "
+                        "completion"
                     )
                 if result.returncode != 0:
                     _fail(

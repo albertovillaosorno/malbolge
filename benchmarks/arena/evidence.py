@@ -834,7 +834,8 @@ def _bundle_inspection(
             or regenerated != case["workload_sha256"]
         ):
             _fail(
-                "challenge replay source hash receipt differs from admitted workload"
+                "challenge replay source hash receipt differs from "
+                "admitted workload"
             )
         results[directory] = regenerated
         for name, contents in files.items():

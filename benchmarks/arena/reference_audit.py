@@ -767,7 +767,8 @@ def _git_environment() -> dict[str, str]:
         for name, value in os.environ.items():
             if _NATIVE_TYPE(name) is not str or _NATIVE_TYPE(value) is not str:
                 _fail(
-                    "host-C source commit requires native Git environment strings"
+                    "host-C source commit requires native Git environment "
+                    "strings"
                 )
             if not name.startswith("GIT_"):
                 clean_env[name] = value

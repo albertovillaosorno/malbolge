@@ -280,7 +280,8 @@ def _commit() -> str:
         for name, value in os.environ.items():
             if type(name) is not str or type(value) is not str:
                 _fail(
-                    "host-C reference study Git environment requires native strings"
+                    "host-C reference study Git environment requires "
+                    "native strings"
                 )
             if not name.startswith("GIT_"):
                 clean_env[name] = value
@@ -1071,7 +1072,8 @@ def _host_identity() -> str:
         for component in components
     ):
         _fail(
-            "host-C reference host identity requires bounded printable components"
+            "host-C reference host identity requires bounded printable "
+            "components"
         )
     return "-".join(components)
 

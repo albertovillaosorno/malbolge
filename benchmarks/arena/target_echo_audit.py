@@ -481,7 +481,10 @@ def _producer_study(document: dict[str, Any]) -> None:
         "rejection_observation": (
             "Jump changes source size, fails output, or saves no VM work."
             if forward
-            else "Padded code is not larger or direct fails its patterned-byte oracle."
+            else (
+                "Padded code is not larger or direct fails its patterned-byte "
+                "oracle."
+            )
             if patterned
             else "Padded code is not larger or direct fails its EOF oracle."
         ),
@@ -1122,13 +1125,15 @@ def _tool_identity(emitter: Path, runner: Path) -> str:
                 or not 0 <= descriptor <= MAX_NATIVE_DESCRIPTOR
             ):
                 _fail(
-                    "target audit executable identity changed: invalid descriptor"
+                    "target audit executable identity changed: invalid "
+                    "descriptor"
                 )
             try:
                 opened = os.fstat(descriptor)
                 if _NATIVE_TYPE(opened) is not _NATIVE_STAT_RESULT:
                     _fail(
-                        "target audit executable identity changed: invalid metadata"
+                        "target audit executable identity changed: invalid "
+                        "metadata"
                     )
                 if not _NATIVE_S_ISREG(opened.st_mode) or (
                     _tool_file_identity(opened) != _tool_file_identity(original)

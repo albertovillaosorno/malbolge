@@ -408,7 +408,8 @@ def _tool_identity(emitter: Path, runner: Path) -> str:
                 opened = os.fstat(descriptor)
                 if type(opened) is not _SOURCE_STAT_RESULT:
                     _fail(
-                        "target echo executable identity changed: invalid metadata"
+                        "target echo executable identity changed: invalid "
+                        "metadata"
                     )
                 if not _SOURCE_S_ISREG(opened.st_mode) or (
                     _tool_file_identity(opened) != _tool_file_identity(original)
@@ -1488,11 +1489,13 @@ def _make_document(
                 "Can a forward jump skip otherwise executed graphical padding?"
                 if context.layout_mode == FORWARD_SKIP_LAYOUT
                 else (
-                    "Does padding worsen the classic patterned byte-echo frontier?"
+                    "Does padding worsen the classic patterned byte-echo "
+                    "frontier?"
                 )
                 if patterned
                 else (
-                    "Does redundant no-op padding worsen the classic VM frontier?"
+                    "Does redundant no-op padding worsen the classic VM "
+                    "frontier?"
                 )
             ),
             "hypothesis": (

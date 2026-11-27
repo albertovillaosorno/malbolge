@@ -301,7 +301,8 @@ def _kill_child_group(child: sp.Popen[bytes]) -> None:
     pid = child.pid
     if type(pid) is not int or pid <= 0:
         _fail(
-            "host-C challenge oracle child PID was not a native positive integer"
+            "host-C challenge oracle child PID was not a native positive "
+            "integer"
         )
     # This is a Linux-only transport, but the cross-platform type-checking
     # profile does not expose os.getpgid. Require the host capability at
@@ -382,7 +383,8 @@ def _finish_child(child: sp.Popen[bytes]) -> int:
                 direct_receipt = child.kill()
                 if direct_receipt is not None:
                     _fail(
-                        "host-C challenge oracle direct kill returned nonnative receipt"
+                        "host-C challenge oracle direct kill returned "
+                        "nonnative receipt"
                     )
         except Exception as direct_error:
             failures.append(direct_error)
@@ -402,7 +404,8 @@ def _finish_child(child: sp.Popen[bytes]) -> int:
             reaped = child.wait(timeout=1)
             if direct_receipt is not None:
                 _fail(
-                    "host-C challenge oracle direct kill returned nonnative receipt"
+                    "host-C challenge oracle direct kill returned "
+                    "nonnative receipt"
                 )
         except Exception as error:
             failures.append(error)
