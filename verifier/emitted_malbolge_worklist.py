@@ -338,12 +338,10 @@ class WorklistAnalysis:
     known_graph_cyclic_component_count: int
     known_graph_cyclic_state_count: int
     known_graph_largest_cyclic_component_states: int
-    known_graph_cyclic_components: tuple[
-        tuple[WorklistCycleState, ...], ...
+    known_graph_cyclic_components: tuple[tuple[WorklistCycleState, ...], ...]
+    known_graph_cyclic_component_minimum_entry_path_state_counts: tuple[
+        int, ...
     ]
-    known_graph_cyclic_component_minimum_entry_path_state_counts: (
-        tuple[int, ...]
-    )
     closed_recurrent_component_count: int | None
     closed_recurrent_state_count: int | None
     closed_recurrent_largest_component_states: int | None
@@ -634,16 +632,12 @@ def _assert_known_graph_integrity(
         message = "known graph nodes disagree with admitted states"
         raise AssertionError(message)
     if any(
-        target not in nodes
-        for targets in edges.values()
-        for target in targets
+        target not in nodes for targets in edges.values() for target in targets
     ):
         message = "known graph edge targets an unadmitted state"
         raise AssertionError(message)
     reachable = set(
-        _known_graph_shortest_distances(
-            edges, nodes, start=_INITIAL_STATE_KEY
-        )
+        _known_graph_shortest_distances(edges, nodes, start=_INITIAL_STATE_KEY)
     )
     if reachable != nodes:
         message = "known graph retained an unreachable admitted state"
@@ -656,11 +650,7 @@ def _known_targets(
     nodes: set[_StateKey],
 ) -> tuple[_StateKey, ...]:
     return tuple(
-        sorted(
-            target
-            for target in edges.get(source, set())
-            if target in nodes
-        )
+        sorted(target for target in edges.get(source, set()) if target in nodes)
     )
 
 
@@ -707,9 +697,7 @@ def _reverse_known_edges(
     edges: dict[_StateKey, set[_StateKey]],
     nodes: set[_StateKey],
 ) -> dict[_StateKey, set[_StateKey]]:
-    reverse: dict[_StateKey, set[_StateKey]] = {
-        node: set() for node in nodes
-    }
+    reverse: dict[_StateKey, set[_StateKey]] = {node: set() for node in nodes}
     for source in sorted(nodes):
         for target in _known_targets(source, edges, nodes):
             reverse[target].add(source)
@@ -851,9 +839,7 @@ def _known_graph_cycle_witness(
     for root in sorted(nodes):
         if colors.get(root, 0) != 0:
             continue
-        witness = _cycle_component_witness(
-            root, edges, nodes, colors=colors
-        )
+        witness = _cycle_component_witness(root, edges, nodes, colors=colors)
         if witness:
             return witness
     return ()
@@ -866,9 +852,7 @@ def _known_graph_has_cycle(
     witness: tuple[_StateKey, ...] | None = None,
 ) -> bool:
     cycle = (
-        _known_graph_cycle_witness(edges, nodes)
-        if witness is None
-        else witness
+        _known_graph_cycle_witness(edges, nodes) if witness is None else witness
     )
     return bool(cycle)
 
@@ -1527,14 +1511,17 @@ def _assert_wrap_witness_binding(
     if _cycle_state_key(witness.state) != key:
         message = f"{label} witness is not the first FIFO observation"
         raise AssertionError(message)
-    if WorklistWrapTransitionSignature(
-        source_code_pointer=witness.state.code_pointer,
-        source_data_pointer=witness.state.data_pointer,
-        result_code_pointer=witness.result_code_pointer,
-        result_data_pointer=witness.result_data_pointer,
-        code_pointer_wrapped=witness.code_pointer_wrapped,
-        data_pointer_wrapped=witness.data_pointer_wrapped,
-    ) != signature:
+    if (
+        WorklistWrapTransitionSignature(
+            source_code_pointer=witness.state.code_pointer,
+            source_data_pointer=witness.state.data_pointer,
+            result_code_pointer=witness.result_code_pointer,
+            result_data_pointer=witness.result_data_pointer,
+            code_pointer_wrapped=witness.code_pointer_wrapped,
+            data_pointer_wrapped=witness.data_pointer_wrapped,
+        )
+        != signature
+    ):
         message = f"{label} witness lost its exact transition signature"
         raise AssertionError(message)
     edges, seen = graph
@@ -2203,9 +2190,7 @@ def _assert_changed_encryption_input_projection(
 ) -> None:
     transition_count, addresses, values, observations, seen = evidence
     if transition_count != len(observations):
-        message = (
-            "changed encryption-input count disagrees with exact states"
-        )
+        message = "changed encryption-input count disagrees with exact states"
         raise AssertionError(message)
     if not set(observations) <= seen:
         message = "changed encryption-input evidence retained an unknown state"
@@ -3434,9 +3419,7 @@ def _assert_committed_write_terminal_partition(
     state_sets: _CommittedWriteStateSets,
     terminal_states: dict[str, set[_StateKey]],
 ) -> None:
-    committed_states = {
-        state for states in state_sets for state in states
-    }
+    committed_states = {state for states in state_sets for state in states}
     terminal_endpoints = {
         state for states in terminal_states.values() for state in states
     }
@@ -3510,9 +3493,7 @@ def _assert_non_graphical_fetch_observation_projection(
 ) -> None:
     transition_count, addresses, values, observations = evidence
     if transition_count != len(observations):
-        message = (
-            "non-graphical fetch count disagrees with exact fetch states"
-        )
+        message = "non-graphical fetch count disagrees with exact fetch states"
         raise AssertionError(message)
     _assert_known_observation_states(
         set(observations), seen, label="non-graphical fetch evidence"
@@ -3720,18 +3701,18 @@ class _Explorer:
         default_factory=dict
     )
     initial_value_fetch_addresses: set[int] = field(default_factory=set)
-    initial_value_fetch_state_values: dict[
-        _StateKey, tuple[int, int]
-    ] = field(default_factory=dict)
+    initial_value_fetch_state_values: dict[_StateKey, tuple[int, int]] = field(
+        default_factory=dict
+    )
     evolved_fetch_addresses: set[int] = field(default_factory=set)
     evolved_fetch_values: dict[int, set[int]] = field(default_factory=dict)
     evolved_fetch_state_values: dict[_StateKey, tuple[int, int]] = field(
         default_factory=dict
     )
     initial_value_data_read_addresses: set[int] = field(default_factory=set)
-    initial_value_data_read_state_values: dict[
-        _StateKey, tuple[int, int]
-    ] = field(default_factory=dict)
+    initial_value_data_read_state_values: dict[_StateKey, tuple[int, int]] = (
+        field(default_factory=dict)
+    )
     evolved_data_read_addresses: set[int] = field(default_factory=set)
     evolved_data_read_values: dict[int, set[int]] = field(default_factory=dict)
     evolved_data_read_state_values: dict[_StateKey, tuple[int, int]] = field(
@@ -3765,9 +3746,9 @@ class _Explorer:
         default_factory=list
     )
     cycle_closing_repeated_edges: int = 0
-    cycle_closing_repeated_edge_observations: list[
-        _RepeatedEdgeObservation
-    ] = field(default_factory=list)
+    cycle_closing_repeated_edge_observations: list[_RepeatedEdgeObservation] = (
+        field(default_factory=list)
+    )
     cycle_closing_repeated_edge_witness: (
         WorklistCycleClosingRepeatedEdgeWitness | None
     ) = None
@@ -3778,9 +3759,9 @@ class _Explorer:
     code_pointer_wrap_transitions: int = 0
     data_pointer_wrap_transitions: int = 0
     simultaneous_pointer_wrap_transitions: int = 0
-    wraparound_transition_signatures: set[
-        WorklistWrapTransitionSignature
-    ] = field(default_factory=set)
+    wraparound_transition_signatures: set[WorklistWrapTransitionSignature] = (
+        field(default_factory=set)
+    )
     wraparound_state_signatures: _WrapObservations = field(default_factory=dict)
     wraparound_witness: WorklistWrapWitness | None = None
     code_pointer_wrap_witness: WorklistWrapWitness | None = None
@@ -3945,27 +3926,23 @@ class _Explorer:
             set(self.evolved_fetch_state_values),
             self.explored_state_keys,
         )
-        _assert_read_observation_state_partitions(
+        _assert_read_observation_state_partitions((
             (
-                (
-                    set(self.initial_value_fetch_state_values),
-                    set(self.evolved_fetch_state_values),
-                    "fetch value partition",
-                ),
-                (
-                    set(self.initial_value_data_read_state_values),
-                    set(self.evolved_data_read_state_values),
-                    "data-read value partition",
-                ),
-                (
-                    set(self.initial_value_encryption_input_state_values),
-                    set(
-                        self.changed_from_initial_encryption_input_state_values
-                    ),
-                    "encryption-input value partition",
-                ),
-            )
-        )
+                set(self.initial_value_fetch_state_values),
+                set(self.evolved_fetch_state_values),
+                "fetch value partition",
+            ),
+            (
+                set(self.initial_value_data_read_state_values),
+                set(self.evolved_data_read_state_values),
+                "data-read value partition",
+            ),
+            (
+                set(self.initial_value_encryption_input_state_values),
+                set(self.changed_from_initial_encryption_input_state_values),
+                "encryption-input value partition",
+            ),
+        ))
         fetch_partition = (
             self.initial_value_fetch_state_values,
             self.evolved_fetch_state_values,
@@ -3989,16 +3966,14 @@ class _Explorer:
             ),
             self.initial_memory,
         )
-        _assert_fetch_derived_state_evidence(
-            (
-                fetch_partition,
-                data_read_partition,
-                encryption_input_partition,
-                self.code_data_alias_state_values,
-                self.non_graphical_fetch_state_values,
-                self.input_branch_states,
-            )
-        )
+        _assert_fetch_derived_state_evidence((
+            fetch_partition,
+            data_read_partition,
+            encryption_input_partition,
+            self.code_data_alias_state_values,
+            self.non_graphical_fetch_state_values,
+            self.input_branch_states,
+        ))
 
     def _assert_write_evidence_invariants(self) -> None:
         _assert_observed_address_summary(
@@ -4012,28 +3987,24 @@ class _Explorer:
             self.planned_data_write_values,
             label="planned data write",
         )
-        _assert_planned_data_write_observations(
+        _assert_planned_data_write_observations((
+            self.planned_data_write_transitions,
+            self.planned_data_write_addresses,
+            self.planned_data_write_values,
+            self.planned_data_write_state_values,
+            self.explored_state_keys,
+        ))
+        _assert_planned_data_write_semantics((
             (
-                self.planned_data_write_transitions,
-                self.planned_data_write_addresses,
-                self.planned_data_write_values,
-                self.planned_data_write_state_values,
-                self.explored_state_keys,
-            )
-        )
-        _assert_planned_data_write_semantics(
+                self.initial_value_fetch_state_values,
+                self.evolved_fetch_state_values,
+            ),
             (
-                (
-                    self.initial_value_fetch_state_values,
-                    self.evolved_fetch_state_values,
-                ),
-                (
-                    self.initial_value_data_read_state_values,
-                    self.evolved_data_read_state_values,
-                ),
-                self.planned_data_write_state_values,
-            )
-        )
+                self.initial_value_data_read_state_values,
+                self.evolved_data_read_state_values,
+            ),
+            self.planned_data_write_state_values,
+        ))
         _assert_encryption_input_semantics(
             (
                 (
@@ -4052,94 +4023,80 @@ class _Explorer:
             ),
             self.initial_memory,
         )
-        _assert_terminal_semantics(
+        _assert_terminal_semantics((
             (
-                (
-                    self.initial_value_fetch_state_values,
-                    self.evolved_fetch_state_values,
-                ),
-                (
-                    self.initial_value_encryption_input_state_values,
-                    self.changed_from_initial_encryption_input_state_values,
-                ),
-                self.terminal_states,
-            )
-        )
+                self.initial_value_fetch_state_values,
+                self.evolved_fetch_state_values,
+            ),
+            (
+                self.initial_value_encryption_input_state_values,
+                self.changed_from_initial_encryption_input_state_values,
+            ),
+            self.terminal_states,
+        ))
         _assert_observed_value_domains(
             self.committed_data_write_transitions,
             self.committed_data_write_addresses,
             self.committed_data_write_values,
             label="committed data write",
         )
-        _assert_data_write_noop_observations(
-            (
-                self.committed_data_write_noop_transitions,
-                self.committed_data_write_noop_addresses,
-                self.committed_data_write_noop_state_values,
-                self.explored_state_keys,
-            )
-        )
+        _assert_data_write_noop_observations((
+            self.committed_data_write_noop_transitions,
+            self.committed_data_write_noop_addresses,
+            self.committed_data_write_noop_state_values,
+            self.explored_state_keys,
+        ))
         _assert_observed_value_domains(
             self.self_encryption_transitions,
             self.self_encryption_addresses,
             self.self_encryption_output_values,
             label="self-encryption output",
         )
-        _assert_self_encryption_observations(
+        _assert_self_encryption_observations((
+            self.self_encryption_transitions,
+            self.self_encryption_addresses,
+            self.self_encryption_output_values,
+            self.self_encryption_state_values,
+            self.explored_state_keys,
+        ))
+        _assert_self_encryption_semantics((
             (
-                self.self_encryption_transitions,
-                self.self_encryption_addresses,
-                self.self_encryption_output_values,
-                self.self_encryption_state_values,
-                self.explored_state_keys,
-            )
-        )
-        _assert_self_encryption_semantics(
-            (
-                (
-                    self.initial_value_encryption_input_state_values,
-                    self.changed_from_initial_encryption_input_state_values,
-                ),
-                self.planned_data_write_state_values,
-                self.self_encryption_state_values,
-            )
-        )
+                self.initial_value_encryption_input_state_values,
+                self.changed_from_initial_encryption_input_state_values,
+            ),
+            self.planned_data_write_state_values,
+            self.self_encryption_state_values,
+        ))
         _assert_data_mutation_domains(
             self.effective_data_mutation_transitions,
             self.effective_data_mutation_addresses,
             previous_values=self.effective_data_mutation_previous_values,
             result_values=self.effective_data_mutation_result_values,
         )
-        _assert_data_mutation_observations(
+        _assert_data_mutation_observations((
+            self.effective_data_mutation_transitions,
+            self.effective_data_mutation_addresses,
+            self.effective_data_mutation_previous_values,
+            self.effective_data_mutation_result_values,
+            self.effective_data_mutation_state_values,
+            self.explored_state_keys,
+        ))
+        _assert_committed_data_write_state_partition((
+            self.planned_data_write_state_values,
+            self.committed_data_write_noop_state_values,
+            self.effective_data_mutation_state_values,
+            self.committed_data_write_values,
+        ))
+        _assert_committed_data_write_semantics((
             (
-                self.effective_data_mutation_transitions,
-                self.effective_data_mutation_addresses,
-                self.effective_data_mutation_previous_values,
-                self.effective_data_mutation_result_values,
-                self.effective_data_mutation_state_values,
-                self.explored_state_keys,
-            )
-        )
-        _assert_committed_data_write_state_partition(
-            (
-                self.planned_data_write_state_values,
-                self.committed_data_write_noop_state_values,
-                self.effective_data_mutation_state_values,
-                self.committed_data_write_values,
-            )
-        )
-        _assert_committed_data_write_semantics(
-            (
-                (
-                    self.initial_value_data_read_state_values,
-                    self.evolved_data_read_state_values,
-                ),
-                self.planned_data_write_state_values,
-                self.self_encryption_state_values,
-                self.committed_data_write_noop_state_values,
-                self.effective_data_mutation_state_values,
-            )
-        )
+                self.initial_value_data_read_state_values,
+                self.evolved_data_read_state_values,
+            ),
+            self.planned_data_write_state_values,
+            self.self_encryption_state_values,
+            self.committed_data_write_noop_state_values,
+            self.effective_data_mutation_state_values,
+        ))
         _assert_repeated_edge_partition(
             self.repeated_edges,
             self.state_merge_transitions,
@@ -4153,24 +4110,20 @@ class _Explorer:
             ),
             self.terminal_states,
         )
-        _assert_committed_write_count_partition(
-            (
-                self.committed_writes,
-                self.committed_data_write_transitions,
-                self.committed_data_write_noop_transitions,
-                self.self_encryption_transitions,
-                self.effective_data_mutation_transitions,
-            )
-        )
-        _assert_committed_write_address_partition(
-            (
-                self.committed_write_addresses,
-                self.committed_data_write_addresses,
-                self.committed_data_write_noop_addresses,
-                self.self_encryption_addresses,
-                self.effective_data_mutation_addresses,
-            )
-        )
+        _assert_committed_write_count_partition((
+            self.committed_writes,
+            self.committed_data_write_transitions,
+            self.committed_data_write_noop_transitions,
+            self.self_encryption_transitions,
+            self.effective_data_mutation_transitions,
+        ))
+        _assert_committed_write_address_partition((
+            self.committed_write_addresses,
+            self.committed_data_write_addresses,
+            self.committed_data_write_noop_addresses,
+            self.self_encryption_addresses,
+            self.effective_data_mutation_addresses,
+        ))
         if (
             self.committed_data_write_transitions
             > self.planned_data_write_transitions
@@ -4722,12 +4675,8 @@ class _Explorer:
                 )
             ),
             explored_wraparound_witness=self.wraparound_witness,
-            explored_code_pointer_wrap_witness=(
-                self.code_pointer_wrap_witness
-            ),
-            explored_data_pointer_wrap_witness=(
-                self.data_pointer_wrap_witness
-            ),
+            explored_code_pointer_wrap_witness=(self.code_pointer_wrap_witness),
+            explored_data_pointer_wrap_witness=(self.data_pointer_wrap_witness),
             explored_simultaneous_pointer_wrap_witness=(
                 self.simultaneous_pointer_wrap_witness
             ),
@@ -4793,9 +4742,10 @@ class _Explorer:
             target=source_key,
         )
         if target_key in source_path:
-            self.cycle_closing_repeated_edge_observations.append(
-                (source_key, target_key)
-            )
+            self.cycle_closing_repeated_edge_observations.append((
+                source_key,
+                target_key,
+            ))
             self.cycle_closing_repeated_edges += 1
             if self.cycle_closing_repeated_edge_witness is None:
                 target_index = source_path.index(target_key)
@@ -4858,12 +4808,10 @@ class _Explorer:
                 )
                 self.frontier_stop = (source_key, key, unseen_keys)
                 frontier_state_keys = tuple(
-                    sorted(
-                        {
-                            *(_node_key(node) for node in self.queue),
-                            *unseen_keys,
-                        }
-                    )
+                    sorted({
+                        *(_node_key(node) for node in self.queue),
+                        *unseen_keys,
+                    })
                 )
                 return self.result(
                     truncated=True,
@@ -4904,10 +4852,7 @@ class _Explorer:
             self.wraparound_witness is None
             or (code_wrapped and self.code_pointer_wrap_witness is None)
             or (data_wrapped and self.data_pointer_wrap_witness is None)
-            or (
-                simultaneous
-                and self.simultaneous_pointer_wrap_witness is None
-            )
+            or (simultaneous and self.simultaneous_pointer_wrap_witness is None)
         )
 
     def _remember_wrap_witness(self, witness: WorklistWrapWitness) -> None:
@@ -5264,7 +5209,11 @@ class _Explorer:
             message = "effective mutation state was explored more than once"
             raise AssertionError(message)
         self.effective_data_mutation_state_values[key] = (
-            address, previous, written, result, aliases
+            address,
+            previous,
+            written,
+            result,
+            aliases,
         )
 
     def _record_data_mutation_evidence(
@@ -5446,10 +5395,7 @@ class _Explorer:
         self._record_data_mutation_evidence(node, step)
         if step.transition.pointer_wraps:
             self._record_wraparound(node, step.transition)
-        if (
-            step.transition.decoded_byte == _INPUT_OPCODE
-            and not node.eof_seen
-        ):
+        if step.transition.decoded_byte == _INPUT_OPCODE and not node.eof_seen:
             self.input_branch_points += 1
             self.input_branch_states.add(_node_key(node))
         successors = _successors(node, step)
@@ -5520,14 +5466,12 @@ def analyze_reachability(
         truncated=result.truncated,
     )
     _assert_known_graph_integrity(explorer.edges, explorer.seen)
-    _assert_known_graph_semantics(
-        (
-            explorer.initial_memory,
-            explorer.edges,
-            explorer.explored_state_keys,
-            explorer.frontier_stop,
-        )
-    )
+    _assert_known_graph_semantics((
+        explorer.initial_memory,
+        explorer.edges,
+        explorer.explored_state_keys,
+        explorer.frontier_stop,
+    ))
     _assert_result_frontier_binding(result, explorer, pending_state_keys)
     _assert_repeated_edge_witnesses(
         (

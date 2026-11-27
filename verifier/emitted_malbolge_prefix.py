@@ -553,10 +553,7 @@ def _validate_snapshot_source(words: tuple[int, ...]) -> None:
 
 
 def _is_historical_word(value: object) -> bool:
-    return (
-        type(value) is int
-        and 0 <= value < classic.PROFILE_MEMORY_WORDS
-    )
+    return type(value) is int and 0 <= value < classic.PROFILE_MEMORY_WORDS
 
 
 def _validate_snapshot_registers(snapshot: StateSnapshot) -> None:
