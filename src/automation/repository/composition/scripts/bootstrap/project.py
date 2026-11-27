@@ -250,6 +250,9 @@ def initialize_local_directories(root: Path = ROOT) -> tuple[Path, ...]:
     Returns:
         Created or already-existing directory paths in stable order.
 
+    Raises:
+        InitializationError: Local state directories cannot be safely created.
+
     """
     root_identity: tuple[int, int] | None = None
     if _supports_pinned_local_state_directories():
@@ -412,7 +415,12 @@ def _reject_authority_parent_redirects(path: Path) -> None:
 
 
 def _admit_local_directory(directory: Path) -> None:
-    """Admit absent or physical checkout-local directories, never aliases."""
+    """Admit absent or physical checkout-local directories, never aliases.
+
+    Raises:
+        InitializationError: A local state path cannot be admitted.
+
+    """
     try:
         _reject_authority_parent_redirects(directory)
     except InitializationError:
@@ -446,7 +454,12 @@ def _supports_pinned_local_state_directories() -> bool:
 
 
 def _require_local_state_parent_identity(parent: Path, descriptor: int) -> None:
-    """Ensure a pinned state parent still has its physical checkout name."""
+    """Ensure a pinned state parent still has its physical checkout name.
+
+    Raises:
+        InitializationError: The parent identity cannot be verified.
+
+    """
     try:
         _admit_local_directory(parent)
         opened = os.fstat(descriptor)
@@ -476,6 +489,9 @@ def _open_local_state_parent(
 
     Returns:
         The admitted open directory descriptor.
+
+    Raises:
+        InitializationError: The local state parent cannot be opened.
 
     """
     try:
@@ -526,6 +542,9 @@ def _create_local_state_child(
 
     Returns:
         The child directory device and inode.
+
+    Raises:
+        InitializationError: The child cannot be created or inspected.
 
     """
     child = parent / name
@@ -647,6 +666,9 @@ def _read_authority_bytes(path: Path) -> bytes:
 
     Returns:
         Exact physical authority content, or a typed rejection.
+
+    Raises:
+        InitializationError: The authority file cannot be read and attested.
 
     """
     _reject_authority_parent_redirects(path)
@@ -1000,6 +1022,9 @@ def _verified_import_file_digest(
     Returns:
         The digest bytes computed from the admitted source.
 
+    Raises:
+        InitializationError: Physical source hashing or inspection fails.
+
     """
     flags = (
         os.O_RDONLY
@@ -1085,6 +1110,9 @@ def _link_or_copy(source: str, destination: str) -> str:
 
     Returns:
         The destination spelling after a verified import.
+
+    Raises:
+        InitializationError: Host file import or receipt verification fails.
 
     """
     try:
@@ -1416,6 +1444,9 @@ def _open_import_marker_parent(marker: Path) -> int:
     Returns:
         An open directory descriptor bound to the marker parent.
 
+    Raises:
+        InitializationError: The marker parent cannot be opened.
+
     """
     parent = marker.parent
     try:
@@ -1437,7 +1468,12 @@ def _open_import_marker_parent(marker: Path) -> int:
 
 
 def _require_import_marker_parent(marker: Path, descriptor: int) -> None:
-    """Recheck the opened parent identity, not just its pathname."""
+    """Recheck the opened parent identity, not just its pathname.
+
+    Raises:
+        InitializationError: The opened parent cannot be reattested.
+
+    """
     try:
         _require_local_state_parent_identity(marker.parent, descriptor)
     except InitializationError as error:
@@ -1455,7 +1491,12 @@ def _import_marker_leaf_status(
 
 
 def _write_import_completion_marker(marker: Path, content: str) -> None:
-    """Create a complete physical import marker without following a linked leaf."""
+    """Create a complete physical import marker without following a linked leaf.
+
+    Raises:
+        InitializationError: The marker cannot be created and attested.
+
+    """
     parent_fd = (
         _open_import_marker_parent(marker) if os.name == "posix" else None
     )
@@ -1484,7 +1525,12 @@ def _write_import_completion_marker_at_parent(
     *,
     executable: bool = False,
 ) -> None:
-    """Publish marker bytes through the owned parent descriptor when possible."""
+    """Publish marker bytes through the owned parent descriptor when possible.
+
+    Raises:
+        InitializationError: Writing the marker fails.
+
+    """
     _reject_authority_parent_redirects(marker)
     if type(content) is not str:
         _fail("import marker requires native text")
@@ -1664,6 +1710,9 @@ def _pinned_import_root_identity(descriptor: int) -> tuple[int, int]:
     Returns:
         The device and inode of the admitted import root.
 
+    Raises:
+        InitializationError: The physical import root cannot be attested.
+
     """
     try:
         opened = os.fstat(descriptor)
@@ -1679,7 +1728,12 @@ def _pinned_import_root_identity(descriptor: int) -> tuple[int, int]:
 def _require_import_root_after_close(
     destination: Path, expected: tuple[int, int]
 ) -> None:
-    """A replacement root cannot inherit the published completion marker."""
+    """A replacement root cannot inherit the published completion marker.
+
+    Raises:
+        InitializationError: The import root changes or cannot be inspected.
+
+    """
     try:
         _reject_authority_parent_redirects(destination)
         current = destination.lstat()
@@ -1712,6 +1766,9 @@ def _imported_tool_output_receipt(path: Path) -> ImportToolReceipt:
     Returns:
         The parent identity, file identity, size, mode, and digest of the
         imported tool.
+
+    Raises:
+        InitializationError: The imported tool cannot be attested.
 
     """
     _reject_authority_parent_redirects(path)
@@ -2361,7 +2418,12 @@ def _publish_rust_adapter_file_at_parent(
     executable: bool = False,
     allow_hardlink: bool = False,
 ) -> None:
-    """Replace an admitted adapter leaf through its original physical parent."""
+    """Replace an admitted adapter leaf through its original physical parent.
+
+    Raises:
+        InitializationError: Physical adapter publication fails.
+
+    """
     try:
         _require_local_state_parent_identity(path.parent, parent_fd)
         _admit_rust_adapter_write_target(path, allow_hardlink=allow_hardlink)
@@ -2548,6 +2610,9 @@ def _rust_adapter_parent_identity(parent: Path) -> tuple[int, int]:
     Returns:
         The admitted toolchain directory device and inode.
 
+    Raises:
+        InitializationError: Toolchain parent inspection fails.
+
     """
     try:
         _admit_local_directory(parent)
@@ -2574,6 +2639,9 @@ def _owned_import_file_identity(
 
     Returns:
         The device and inode of the publisher-owned regular file.
+
+    Raises:
+        InitializationError: The owned file cannot be attested.
 
     """
     try:
@@ -3046,6 +3114,9 @@ def import_rust_toolchain(
 
     Returns:
         Alias paths inside the imported native toolchain `bin` directory.
+
+    Raises:
+        InitializationError: Rust toolchain import or publication fails.
 
     """
     _admit_rust_import_tool_ids(tool_ids)
@@ -3666,6 +3737,9 @@ def provision_llvm_development_if_requested(
     Returns:
         Exact development root, or ``None`` when provisioning was not asked.
 
+    Raises:
+        InitializationError: Requested LLVM provisioning fails.
+
     """
     if not requested:
         return None
@@ -3694,6 +3768,9 @@ def provision_cuda_if_requested(
 
     Returns:
         Provisioned toolkit root, or ``None`` when provisioning was not asked.
+
+    Raises:
+        InitializationError: Requested CUDA provisioning fails.
 
     """
     if not requested:
