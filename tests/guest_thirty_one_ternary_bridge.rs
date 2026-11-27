@@ -25,7 +25,8 @@
 // - Description:
 //   - Positive wire/VM proof, foreign-profile and malformed trace refusal.
 // - Usage:
-//   - cargo test --locked --test guest_thirty_one_ternary_bridge -- --skip inspector_transport
+//   - cargo test --locked --test guest_thirty_one_ternary_bridge -- --skip
+//     inspector_transport
 // - Defaults:
 //   - Other output sequences do not have this witness.
 
@@ -34,6 +35,8 @@
 #[path = "../src/compiler/byte-echo-bridge/composition/lib.rs"]
 pub mod bridge;
 
+use std::collections::BTreeSet;
+
 use bridge::ternary::{
     InputBlock, InputFunction, InputInstruction, InputScalarType,
     InputSourcePosition, InputSourceSpan, InputTerminator, TernaryOperation,
@@ -41,13 +44,13 @@ use bridge::ternary::{
     canonical_ternary_program, lower_typed_ir,
 };
 use bridge::{ByteEchoBridgeError, encode_distinct_literal_thirty_one};
-use malbolge::{ProfileMachine, RunOutcome, current_profile, historical_profile};
-use std::collections::BTreeSet;
+use malbolge::{
+    ProfileMachine, RunOutcome, current_profile, historical_profile,
+};
 
 const EXPECTED: [u8; 31] = [
-    0x3f, 0x0b, 0x92, 0x21, 0x94, 0x0e, 0x9d, 0x1c,
-    0x34, 0x27, 0x2b, 0x25, 0x35, 0x1d, 0x33, 0x11,
-    0xa8, 0xa2, 0x95, 0xab, 0x9f, 0x98, 0x14, 0xac,
+    0x3f, 0x0b, 0x92, 0x21, 0x94, 0x0e, 0x9d, 0x1c, 0x34, 0x27, 0x2b, 0x25,
+    0x35, 0x1d, 0x33, 0x11, 0xa8, 0xa2, 0x95, 0xab, 0x9f, 0x98, 0x14, 0xac,
     0xae, 0xa4, 0x9b, 0xa5, 0xad, 0xa3, 0x9c,
 ];
 
@@ -69,7 +72,8 @@ const fn span(begin: u32, end: u32) -> InputSourceSpan {
 fn source(bytes: &[u8]) -> Result<TernaryProgram, String> {
     let mut instructions = Vec::new();
     for (index, &byte) in bytes.iter().enumerate() {
-        let id = u32::try_from(index).map_err(|error| format!("ssa: {error}"))?;
+        let id =
+            u32::try_from(index).map_err(|error| format!("ssa: {error}"))?;
         let offset = id.saturating_mul(2);
         instructions.push(InputInstruction::ConstantInteger {
             bit_width: 8,
@@ -111,13 +115,17 @@ fn source(bytes: &[u8]) -> Result<TernaryProgram, String> {
         source_sha256: [0x30; 32],
         target_profile: String::from("malbolge-2026"),
     };
-    let lowered = lower_typed_ir(&input)
-        .map_err(|error| format!("lower: {error:?}"))?;
+    let lowered =
+        lower_typed_ir(&input).map_err(|error| format!("lower: {error:?}"))?;
     let canonical = canonical_ternary_bytes(&lowered)
         .map_err(|error| format!("encode: {error:?}"))?;
     let decoded = canonical_ternary_program(&canonical)
         .map_err(|error| format!("decode: {error:?}"))?;
-    assert_eq!(decoded, lowered);
+    if decoded != lowered {
+        return Err(String::from(
+            "canonical ternary round trip changed the program",
+        ));
+    }
     Ok(decoded)
 }
 
@@ -126,18 +134,27 @@ fn source(bytes: &[u8]) -> Result<TernaryProgram, String> {
     clippy::panic_in_result_fn,
     reason = "independent real VM assertions verify exact effect binding"
 )]
-fn source_bound_ternary_literals_execute_as_real_guest_bytes() -> Result<(), String> {
+fn source_bound_ternary_literals_execute_as_real_guest_bytes()
+-> Result<(), String> {
     let program = source(&EXPECTED)?;
-    let layout = encode_distinct_literal_thirty_one(&program, current_profile())
-        .map_err(|error| format!("bridge: {error:?}"))?;
+    let layout =
+        encode_distinct_literal_thirty_one(&program, current_profile())
+            .map_err(|error| format!("bridge: {error:?}"))?;
     assert_eq!(layout.source().len(), 73);
-    let writes: Vec<_> = layout.data_write_positions().iter().flatten().copied().collect();
+    let writes: Vec<_> = layout
+        .data_write_positions()
+        .iter()
+        .flatten()
+        .copied()
+        .collect();
     assert_eq!(writes.len(), 31);
     assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 31);
     assert!(writes.iter().all(|&address| address >= 73));
-    let mut vm = ProfileMachine::from_source(
-        current_profile(), layout.source(), vec![0, 128, 255],
-    ).map_err(|error| format!("load: {error:?}"))?;
+    let mut vm =
+        ProfileMachine::from_source(current_profile(), layout.source(), vec![
+            0, 128, 255,
+        ])
+        .map_err(|error| format!("load: {error:?}"))?;
     assert!(matches!(
         vm.run(73),
         Ok(RunOutcome::Terminated { steps: 73, .. })
@@ -152,7 +169,8 @@ fn source_bound_ternary_literals_execute_as_real_guest_bytes() -> Result<(), Str
     clippy::panic_in_result_fn,
     reason = "negative admission assertions protect the exact byte witness"
 )]
-fn foreign_values_profiles_and_effects_refuse_without_publication() -> Result<(), String> {
+fn foreign_values_profiles_and_effects_refuse_without_publication()
+-> Result<(), String> {
     let program = source(&EXPECTED)?;
     assert!(matches!(
         encode_distinct_literal_thirty_one(&program, historical_profile()),
@@ -160,32 +178,58 @@ fn foreign_values_profiles_and_effects_refuse_without_publication() -> Result<()
     ));
     for index in [0usize, 14, 30] {
         let mut wrong = EXPECTED;
-        wrong[index] ^= 1;
+        let byte = wrong.get_mut(index).ok_or("missing byte fixture")?;
+        *byte ^= 1;
         assert!(matches!(
-            encode_distinct_literal_thirty_one(&source(&wrong)?, current_profile()),
+            encode_distinct_literal_thirty_one(
+                &source(&wrong)?,
+                current_profile()
+            ),
             Err(ByteEchoBridgeError::UnsupportedEffectTrace)
         ));
     }
     assert!(matches!(
-        encode_distinct_literal_thirty_one(&source(&EXPECTED[..30])?, current_profile()),
+        encode_distinct_literal_thirty_one(
+            &source(EXPECTED.get(..30).ok_or("missing short fixture")?)?,
+            current_profile()
+        ),
         Err(ByteEchoBridgeError::UnsupportedEffectTrace)
     ));
+    verify_effect_mutations(program)
+}
+
+fn verify_effect_mutations(program: TernaryProgram) -> Result<(), String> {
     let mut wrong_ssa = program.clone();
-    if let TernaryOperation::ByteOutput { value, .. } = &mut wrong_ssa.functions[0].operations[1] {
+    if let TernaryOperation::ByteOutput { value, .. } = wrong_ssa
+        .functions
+        .first_mut()
+        .and_then(|function| function.operations.get_mut(1))
+        .ok_or("missing output operation")?
+    {
         *value = 1;
     } else {
         return Err(String::from("fixture lost first ByteOutput"));
     }
-    assert!(encode_distinct_literal_thirty_one(&wrong_ssa, current_profile()).is_err());
+    if encode_distinct_literal_thirty_one(&wrong_ssa, current_profile()).is_ok()
+    {
+        return Err(String::from("wrong output SSA was accepted"));
+    }
     let mut changed = program;
-    if let TernaryOperation::MaterializeU8 { scalar, .. } = &mut changed.functions[0].operations[0] {
+    if let TernaryOperation::MaterializeU8 { scalar, .. } = changed
+        .functions
+        .first_mut()
+        .and_then(|function| function.operations.first_mut())
+        .ok_or("missing materialization")?
+    {
         *scalar = TernaryU8Scalar::from_bits(0);
     } else {
         return Err(String::from("fixture lost first byte materialization"));
     }
-    assert!(matches!(
+    if !matches!(
         encode_distinct_literal_thirty_one(&changed, current_profile()),
         Err(ByteEchoBridgeError::UnsupportedEffectTrace)
-    ));
+    ) {
+        return Err(String::from("changed materialization was accepted"));
+    }
     Ok(())
 }

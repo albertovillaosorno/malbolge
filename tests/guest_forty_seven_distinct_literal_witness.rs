@@ -85,15 +85,7 @@ fn forty_seven_distinct_binary_bytes_are_computed_by_guest_arithmetic()
         .flatten()
         .copied()
         .collect();
-    let expected_writes: Vec<u32> = (0..47)
-        .map(|i| {
-            119 + 2 * i
-                + [3, 14, 16, 31, 37, 40]
-                    .iter()
-                    .filter(|&&pad_at| i >= pad_at)
-                    .count() as u32
-        })
-        .collect();
+    let expected_writes = expected_guest_writes()?;
     assert_eq!(writes, expected_writes);
     assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 47);
     assert!(writes.iter().all(|address| {
@@ -113,12 +105,69 @@ fn forty_seven_distinct_binary_bytes_are_computed_by_guest_arithmetic()
         assert_eq!(vm.input_consumed(), 0);
         assert_eq!(vm.output(), EXPECTED);
     }
-    // One additional source cell consumes the relocation's strict data/code
-    // gap; the independently admitted backend must refuse the overlap.
-    operations.insert(operations.len() - 1, LinearOpcode::NoOperation);
-    assert!(matches!(
+    verify_write_boundary(operations)
+}
+
+fn expected_guest_writes() -> Result<Vec<u32>, String> {
+    (0u32..47)
+        .map(|i| {
+            let pads = u32::try_from(
+                [3, 14, 16, 31, 37, 40]
+                    .iter()
+                    .filter(|&&pad_at| i >= pad_at)
+                    .count(),
+            )
+            .map_err(|error| format!("padding count: {error}"))?;
+            i.checked_mul(2)
+                .and_then(|offset| 119u32.checked_add(offset))
+                .and_then(|base| base.checked_add(pads))
+                .ok_or_else(|| String::from("expected write address overflow"))
+        })
+        .collect::<Result<Vec<_>, String>>()
+}
+
+fn verify_write_boundary(
+    mut operations: Vec<LinearOpcode>,
+) -> Result<(), String> {
+    // The first arithmetic target is M119. A 119-cell source ends at M118.
+    let insertion = operations.len().checked_sub(1).ok_or("missing halt")?;
+    operations.insert(insertion, LinearOpcode::NoOperation);
+    let boundary = encode_linear_layout(current_profile(), &operations)
+        .map_err(|error| format!("encode exact boundary: {error:?}"))?;
+    if boundary.source().len() != 119
+        || boundary
+            .data_write_positions()
+            .iter()
+            .flatten()
+            .copied()
+            .collect::<Vec<_>>()
+            != expected_guest_writes()?
+    {
+        return Err(String::from(
+            "exact boundary changed the guest write geometry",
+        ));
+    }
+    let mut vm = ProfileMachine::from_source(
+        current_profile(),
+        boundary.source(),
+        Vec::new(),
+    )
+    .map_err(|error| format!("load exact boundary: {error:?}"))?;
+    if !matches!(vm.run(119), Ok(RunOutcome::Terminated { steps: 119, .. }))
+        || vm.output().len() != EXPECTED.len()
+        || vm.input_consumed() != 0
+    {
+        return Err(String::from(
+            "exact boundary did not execute the guest effects",
+        ));
+    }
+    // The next cell would occupy M119 before the first arithmetic write.
+    operations.insert(insertion, LinearOpcode::NoOperation);
+    if !matches!(
         encode_linear_layout(current_profile(), &operations),
         Err(layout::LinearLayoutError::UnsafeDataPlacement)
-    ));
+    ) {
+        return Err(String::from("overlapping source was not refused"));
+    }
     Ok(())
 }

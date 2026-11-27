@@ -31,23 +31,33 @@
 
 //! Five distinct actual guest bytes produced by five arithmetic operations.
 
-#[path = "../src/compiler/malbolge-layout/composition/lib.rs"]
-pub mod layout;
-
+#[path = "../src/compiler/byte-echo-bridge/composition/lib.rs"]
+pub mod bridge;
 use std::collections::BTreeSet;
 
+pub use bridge::layout;
+use bridge::ternary::{
+    InputBlock, InputFunction, InputInstruction, InputScalarType,
+    InputSourcePosition, InputSourceSpan, InputTerminator, TernaryProgram,
+    TypedIrInput, canonical_ternary_bytes, canonical_ternary_program,
+    lower_typed_ir,
+};
+use bridge::{ByteEchoBridgeError, encode_distinct_literal_quint};
 use layout::{LinearOpcode, encode_linear_layout};
-use malbolge::{ProfileMachine, RunOutcome, current_profile};
+use malbolge::{
+    ProfileMachine, RunOutcome, current_profile, historical_profile,
+};
 
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
     reason = "assertions independently bind guest arithmetic to the real VM"
 )]
-fn five_independent_guest_writes_emit_exact_binary_bytes() -> Result<(), String> {
+fn five_independent_guest_writes_emit_exact_binary_bytes() -> Result<(), String>
+{
     let mut operations = vec![LinearOpcode::NoOperation; 11];
     operations.push(LinearOpcode::RelocateDataPointer);
-    for _ in 0..5 {
+    for _ in 0usize..5 {
         operations.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
     }
     operations.push(LinearOpcode::Halt);
@@ -64,36 +74,18 @@ fn five_independent_guest_writes_emit_exact_binary_bytes() -> Result<(), String>
     assert_eq!(writes.len(), 5);
     assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 5);
     assert!(writes.iter().all(|address| {
-        usize::try_from(*address).is_ok_and(|position| position >= source.source().len())
+        usize::try_from(*address)
+            .is_ok_and(|position| position >= source.source().len())
     }));
 
-    for input in [Vec::new(), vec![0, 128, 255]] {
-        let mut vm = ProfileMachine::from_source(current_profile(), source.source(), input)
-            .map_err(|error| format!("load: {error:?}"))?;
-        let outcome = vm
-            .run(operations.len())
-            .map_err(|error| format!("run: {error:?}"))?;
-        assert!(matches!(outcome, RunOutcome::Terminated { steps, .. } if steps == 23));
-        assert_eq!(vm.input_consumed(), 0);
-        assert_eq!(vm.output(), b"Q\"\x1b79");
-    }
+    verify_guest(&source, *b"Q\"\x1b79", 23)?;
     Ok(())
 }
-
-#[path = "../src/compiler/byte-echo-bridge/composition/lib.rs"]
-pub mod bridge;
-
-use bridge::ternary::{
-    InputBlock, InputFunction, InputInstruction, InputScalarType, InputSourcePosition,
-    InputSourceSpan, InputTerminator, TernaryProgram, TypedIrInput, canonical_ternary_bytes,
-    canonical_ternary_program, lower_typed_ir,
-};
-use bridge::{ByteEchoBridgeError, encode_distinct_literal_quint};
 
 const fn position(byte: u32) -> InputSourcePosition {
     InputSourcePosition {
         byte,
-        column: byte + 1,
+        column: byte.saturating_add(1),
         line: 1,
     }
 }
@@ -108,17 +100,25 @@ const fn span(begin: u32, end: u32) -> InputSourceSpan {
 fn source_quint(bytes: [u8; 5], stale: bool) -> Result<TernaryProgram, String> {
     let mut instructions = Vec::with_capacity(10);
     for (index, byte) in bytes.into_iter().enumerate() {
-        let id = u32::try_from(index).map_err(|error| format!("index: {error}"))?;
+        let id =
+            u32::try_from(index).map_err(|error| format!("index: {error}"))?;
+        let start = id.checked_mul(2).ok_or("span start overflow")?;
+        let middle = start.checked_add(1).ok_or("span middle overflow")?;
+        let end = middle.checked_add(1).ok_or("span end overflow")?;
         instructions.push(InputInstruction::ConstantInteger {
             bit_width: 8,
             little_endian: vec![byte],
             result: id,
-            span: span(id * 2, id * 2 + 1),
+            span: span(start, middle),
             type_kind: InputScalarType::U8,
         });
         instructions.push(InputInstruction::ByteOutput {
-            span: span(id * 2 + 1, id * 2 + 2),
-            value: if stale && index == 4 { 3 } else { id },
+            span: span(middle, end),
+            value: if stale && index == 4 {
+                3
+            } else {
+                id
+            },
         });
     }
     let typed = TypedIrInput {
@@ -147,10 +147,15 @@ fn source_quint(bytes: [u8; 5], stale: bool) -> Result<TernaryProgram, String> {
         source_sha256: [0x51; 32],
         target_profile: String::from("malbolge-2026"),
     };
-    let lowered = lower_typed_ir(&typed).map_err(|error| format!("lower: {error:?}"))?;
-    let wire = canonical_ternary_bytes(&lowered).map_err(|error| format!("wire: {error:?}"))?;
-    let admitted = canonical_ternary_program(&wire).map_err(|error| format!("admit: {error:?}"))?;
-    assert_eq!(lowered, admitted, "canonical MCTR changed effects");
+    let lowered =
+        lower_typed_ir(&typed).map_err(|error| format!("lower: {error:?}"))?;
+    let wire = canonical_ternary_bytes(&lowered)
+        .map_err(|error| format!("wire: {error:?}"))?;
+    let admitted = canonical_ternary_program(&wire)
+        .map_err(|error| format!("admit: {error:?}"))?;
+    if lowered != admitted {
+        return Err(String::from("canonical MCTR changed effects"));
+    }
     Ok(admitted)
 }
 
@@ -159,18 +164,21 @@ fn source_quint(bytes: [u8; 5], stale: bool) -> Result<TernaryProgram, String> {
     clippy::panic_in_result_fn,
     reason = "assertions bind canonical SSA effects to physical guest output"
 )]
-fn canonical_five_byte_bridge_matches_independently_executed_layout() -> Result<(), String> {
+fn canonical_five_byte_bridge_matches_independently_executed_layout()
+-> Result<(), String> {
     let mut operations = vec![LinearOpcode::NoOperation; 11];
     operations.push(LinearOpcode::RelocateDataPointer);
-    for _ in 0..5 {
+    for _ in 0usize..5 {
         operations.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
     }
     operations.push(LinearOpcode::Halt);
     let independent = encode_linear_layout(current_profile(), &operations)
         .map_err(|error| format!("independent layout: {error:?}"))?;
-    let actual =
-        encode_distinct_literal_quint(&source_quint(*b"Q\"\x1b79", false)?, current_profile())
-            .map_err(|error| format!("bridge: {error:?}"))?;
+    let actual = encode_distinct_literal_quint(
+        &source_quint(*b"Q\"\x1b79", false)?,
+        current_profile(),
+    )
+    .map_err(|error| format!("bridge: {error:?}"))?;
     assert_eq!(actual.source(), independent.source());
     assert_eq!(actual.profile_id(), independent.profile_id());
     assert_eq!(
@@ -205,53 +213,79 @@ fn zero_prefixed_five_byte_bridge_executes_real_guest() -> Result<(), String> {
         writes.iter().copied().collect::<BTreeSet<_>>().len(),
         writes.len()
     );
-    for input in [Vec::new(), vec![0, 128, 255]] {
-        let mut vm = ProfileMachine::from_source(
-            current_profile(),
-            compiled.source(),
-            input,
-        )
-        .map_err(|error| format!("guest load: {error:?}"))?;
-        assert!(matches!(vm.run(steps),
-            Ok(RunOutcome::Terminated { steps: actual, .. }) if actual == steps));
-        assert_eq!(vm.input_consumed(), 0);
-        assert_eq!(vm.output(), expected);
-    }
-    assert!(matches!(
-        encode_distinct_literal_quint(
-            &source_quint(*b"\x01T=4>", false)?,
-            current_profile(),
-        ),
-        Err(ByteEchoBridgeError::UnsupportedEffectTrace)
-    ));
+    verify_guest(&compiled, expected, steps)?;
+    let alternative = *b"\x01T=4>";
+    verify_searched_guest(alternative, 21)?;
     Ok(())
 }
-
 
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
     reason = "assertions check independent bridge fail-closed behavior"
 )]
-fn unproved_or_stale_five_byte_ir_refuses() -> Result<(), String> {
-    for (bytes, stale) in [
-        (*b"Q\"\x1b78", false),
-        (*b"Q\"\x1a79", false),
-        (*b"Q\"\x1b79", true),
-        (*b"Q\"\x1b77", false),
+fn searched_five_byte_variants_replay_and_stale_ir_refuses()
+-> Result<(), String> {
+    // These previously refused byte variants now have real guest witnesses.
+    for (bytes, steps) in [
+        (*b"Q\"\x1b78", 23usize),
+        (*b"Q\"\x1a79", 32),
+        (*b"Q\"\x1b77", 23),
     ] {
-        let source = source_quint(bytes, stale)?;
-        assert!(matches!(
-            encode_distinct_literal_quint(&source, current_profile()),
-            Err(ByteEchoBridgeError::UnsupportedEffectTrace)
-        ));
+        verify_searched_guest(bytes, steps)?;
     }
+    let stale = source_quint(*b"Q\"\x1b79", true)?;
+    assert!(matches!(
+        encode_distinct_literal_quint(&stale, current_profile()),
+        Err(ByteEchoBridgeError::UnsupportedEffectTrace)
+    ));
     assert!(matches!(
         encode_distinct_literal_quint(
             &source_quint(*b"Q\"\x1b79", false)?,
-            malbolge::historical_profile()
+            historical_profile()
         ),
         Err(ByteEchoBridgeError::ProfileMismatch)
     ));
     Ok(())
+}
+
+fn verify_guest(
+    layout: &layout::LinearLayout,
+    expected: [u8; 5],
+    steps: usize,
+) -> Result<(), String> {
+    for input in [Vec::new(), vec![0, 128, 255]] {
+        let mut vm = ProfileMachine::from_source(
+            current_profile(),
+            layout.source(),
+            input,
+        )
+        .map_err(|error| format!("guest load: {error:?}"))?;
+        let outcome = vm
+            .run(steps)
+            .map_err(|error| format!("guest run: {error:?}"))?;
+        let halted = matches!(outcome,
+            RunOutcome::Terminated { steps: actual, .. } if actual == steps);
+        if !halted || vm.input_consumed() != 0 || vm.output() != expected {
+            return Err(format!(
+                "five-byte guest replay diverged: {outcome:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn verify_searched_guest(
+    expected: [u8; 5],
+    steps: usize,
+) -> Result<(), String> {
+    let compiled = encode_distinct_literal_quint(
+        &source_quint(expected, false)?,
+        current_profile(),
+    )
+    .map_err(|error| format!("searched five-byte bridge: {error:?}"))?;
+    if compiled.executed_code_positions().len() != steps {
+        return Err(format!("searched step geometry changed: {expected:?}"));
+    }
+    verify_guest(&compiled, expected, steps)
 }

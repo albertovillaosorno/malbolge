@@ -33,11 +33,14 @@
 
 #[path = "../src/compiler/byte-echo-bridge/composition/lib.rs"]
 pub mod bridge;
+use std::collections::BTreeSet;
+
 use bridge::layout::{LinearOpcode, encode_linear_layout};
 use bridge::ternary::{
-    InputBlock, InputFunction, InputInstruction, InputScalarType, InputSourcePosition,
-    InputSourceSpan, InputTerminator, TernaryProgram, TypedIrInput, canonical_ternary_bytes,
-    canonical_ternary_program, lower_typed_ir,
+    InputBlock, InputFunction, InputInstruction, InputScalarType,
+    InputSourcePosition, InputSourceSpan, InputTerminator, TernaryProgram,
+    TypedIrInput, canonical_ternary_bytes, canonical_ternary_program,
+    lower_typed_ir,
 };
 use bridge::{ByteEchoBridgeError, encode_distinct_literal_triple};
 use malbolge::{ProfileMachine, RunOutcome, current_profile};
@@ -45,7 +48,7 @@ use malbolge::{ProfileMachine, RunOutcome, current_profile};
 const fn position(byte: u32) -> InputSourcePosition {
     InputSourcePosition {
         byte,
-        column: byte + 1,
+        column: byte.saturating_add(1),
         line: 1,
     }
 }
@@ -56,20 +59,29 @@ const fn span(begin: u32, end: u32) -> InputSourceSpan {
     }
 }
 
-fn source_triplet(bytes: [u8; 3], stale: bool) -> Result<TernaryProgram, String> {
+fn source_triplet(
+    bytes: [u8; 3],
+    stale: bool,
+) -> Result<TernaryProgram, String> {
     let mut instructions = Vec::with_capacity(6);
     for (index, byte) in bytes.into_iter().enumerate() {
-        let id = u32::try_from(index).map_err(|error| format!("index: {error}"))?;
+        let id =
+            u32::try_from(index).map_err(|error| format!("index: {error}"))?;
+        let offset = id.saturating_mul(2);
         instructions.push(InputInstruction::ConstantInteger {
             bit_width: 8,
             little_endian: vec![byte],
             result: id,
-            span: span(id * 2, id * 2 + 1),
+            span: span(offset, offset.saturating_add(1)),
             type_kind: InputScalarType::U8,
         });
         instructions.push(InputInstruction::ByteOutput {
-            span: span(id * 2 + 1, id * 2 + 2),
-            value: if stale && index == 2 { 1 } else { id },
+            span: span(offset.saturating_add(1), offset.saturating_add(2)),
+            value: if stale && index == 2 {
+                1
+            } else {
+                id
+            },
         });
     }
     let typed = TypedIrInput {
@@ -98,10 +110,15 @@ fn source_triplet(bytes: [u8; 3], stale: bool) -> Result<TernaryProgram, String>
         source_sha256: [0x51; 32],
         target_profile: String::from("malbolge-2026"),
     };
-    let lowered = lower_typed_ir(&typed).map_err(|error| format!("lower: {error:?}"))?;
-    let wire = canonical_ternary_bytes(&lowered).map_err(|error| format!("wire: {error:?}"))?;
-    let admitted = canonical_ternary_program(&wire).map_err(|error| format!("admit: {error:?}"))?;
-    assert_eq!(lowered, admitted, "canonical MCTR changed effects");
+    let lowered =
+        lower_typed_ir(&typed).map_err(|error| format!("lower: {error:?}"))?;
+    let wire = canonical_ternary_bytes(&lowered)
+        .map_err(|error| format!("wire: {error:?}"))?;
+    let admitted = canonical_ternary_program(&wire)
+        .map_err(|error| format!("admit: {error:?}"))?;
+    if lowered != admitted {
+        return Err(String::from("canonical MCTR changed effects"));
+    }
     Ok(admitted)
 }
 
@@ -110,7 +127,8 @@ fn source_triplet(bytes: [u8; 3], stale: bool) -> Result<TernaryProgram, String>
     clippy::panic_in_result_fn,
     reason = "assertions verify real guest arithmetic"
 )]
-fn three_distinct_bytes_are_written_by_guest_arithmetic() -> Result<(), String> {
+fn three_distinct_bytes_are_written_by_guest_arithmetic() -> Result<(), String>
+{
     for (padding, expected) in [
         (0usize, *b"Z%H"),
         (1usize, *b"Q.O"),
@@ -138,36 +156,43 @@ fn three_distinct_bytes_are_written_by_guest_arithmetic() -> Result<(), String> 
             .collect();
         assert_eq!(writes.len(), 3);
         assert!(writes.iter().all(|address| {
-            usize::try_from(**address).is_ok_and(|value| value >= independent.source().len())
+            usize::try_from(**address)
+                .is_ok_and(|value| value >= independent.source().len())
         }));
-        assert!(writes[0] != writes[1] && writes[1] != writes[2] && writes[0] != writes[2]);
+        assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 3);
         let ternary = source_triplet(expected, false)?;
-        let source = encode_distinct_literal_triple(&ternary, current_profile())
-            .map_err(|error| format!("bridge: {error:?}"))?;
+        let source =
+            encode_distinct_literal_triple(&ternary, current_profile())
+                .map_err(|error| format!("bridge: {error:?}"))?;
         assert_eq!(source, independent);
-        for input in [Vec::new(), vec![255, 0, 128]] {
-            let mut vm = ProfileMachine::from_source(current_profile(), source.source(), input)
-                .map_err(|error| format!("load: {error:?}"))?;
-            assert!(matches!(vm.run(operations.len()),
-                Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len()));
-            assert_eq!(vm.input_consumed(), 0);
-            assert_eq!(vm.output(), expected);
-        }
+        verify_exact_guest_steps(source.source(), expected, operations.len())?;
     }
     Ok(())
 }
 
 #[test]
-fn bounded_triple_search_keeps_fibonacci_prefix_explicitly_unsupported()
--> Result<(), String> {
+fn bounded_triple_search_replays_fibonacci_prefix_only() -> Result<(), String> {
     // First three conditional_fibonacci.c bytes, computed independently
-    // from the state updates and the odd-arm XOR 0x5a.
+    // from the state updates and the odd-arm XOR 0x5a. This is a closed
+    // literal trace, not a proof of the complete recurrent C program.
     let prefix = [0x02, 0x59, 0x5f];
     let source = source_triplet(prefix, false)?;
-    assert!(matches!(
-        encode_distinct_literal_triple(&source, current_profile()),
-        Err(ByteEchoBridgeError::UnsupportedEffectTrace)
-    ));
+    let layout = encode_distinct_literal_triple(&source, current_profile())
+        .map_err(|error| format!("prefix layout: {error:?}"))?;
+    for input in [Vec::new(), vec![255, 0, 128]] {
+        let mut machine = ProfileMachine::from_source(
+            current_profile(),
+            layout.source(),
+            input,
+        )
+        .map_err(|error| format!("prefix guest: {error:?}"))?;
+        if !matches!(machine.run(1000), Ok(RunOutcome::Terminated { .. }))
+            || machine.input_consumed() != 0
+            || machine.output() != prefix
+        {
+            return Err(String::from("prefix differs from normative guest"));
+        }
+    }
     Ok(())
 }
 
@@ -178,13 +203,13 @@ fn bounded_triple_search_keeps_fibonacci_prefix_explicitly_unsupported()
 )]
 fn expanded_triple_grammar_realizes_mixed_and_strided_bytes()
 -> Result<(), String> {
-    for (expected, minimum_writes) in [
-        ([b'Z', 0x0a, 0xde], 3usize),
-        ([b'Q', b'.', b'Z'], 3),
-    ] {
+    for (expected, minimum_writes) in
+        [([b'Z', 0x0a, 0xde], 3usize), (*b"Q.Z", 3)]
+    {
         let program = source_triplet(expected, false)?;
-        let layout = encode_distinct_literal_triple(&program, current_profile())
-            .map_err(|error| format!("triple {expected:?}: {error:?}"))?;
+        let layout =
+            encode_distinct_literal_triple(&program, current_profile())
+                .map_err(|error| format!("triple {expected:?}: {error:?}"))?;
         let writes: Vec<_> = layout
             .data_write_positions()
             .iter()
@@ -192,17 +217,18 @@ fn expanded_triple_grammar_realizes_mixed_and_strided_bytes()
             .copied()
             .collect();
         assert_eq!(writes.len(), minimum_writes);
-        assert_eq!(
-            writes.iter().copied().collect::<std::collections::BTreeSet<_>>().len(),
-            3
-        );
+        assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 3);
         assert!(writes.iter().all(|&address| {
-            address >= layout.source().len() as u32
+            usize::try_from(address)
+                .is_ok_and(|value| value >= layout.source().len())
         }));
         for input in [Vec::new(), vec![0, 255, 128]] {
             let mut vm = ProfileMachine::from_source(
-                current_profile(), layout.source(), input,
-            ).map_err(|error| format!("triple load: {error:?}"))?;
+                current_profile(),
+                layout.source(),
+                input,
+            )
+            .map_err(|error| format!("triple load: {error:?}"))?;
             assert!(matches!(
                 vm.run(layout.source().len()),
                 Ok(RunOutcome::Terminated { .. })
@@ -220,11 +246,7 @@ fn expanded_triple_grammar_realizes_mixed_and_strided_bytes()
     reason = "assertions verify fail-closed triples"
 )]
 fn unproved_or_stale_triples_refuse() -> Result<(), String> {
-    for (bytes, stale) in [
-        (*b"Z%Z", true),
-        (*b"Q.O", true),
-        (*b"T\"O", true),
-    ] {
+    for (bytes, stale) in [(*b"Z%Z", true), (*b"Q.O", true), (*b"T\"O", true)] {
         let source = source_triplet(bytes, stale)?;
         assert!(matches!(
             encode_distinct_literal_triple(&source, current_profile()),
@@ -258,33 +280,12 @@ fn nonadjacent_equal_bytes_require_three_guest_writes() -> Result<(), String> {
         .copied()
         .collect();
     assert_eq!(writes.len(), 3);
-    assert_eq!(
-        writes
-            .iter()
-            .copied()
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        3
-    );
-    assert!(
-        writes
-            .iter()
-            .all(|&position| { position >= layout.source().len() as u32 })
-    );
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm = ProfileMachine::from_source(
-            current_profile(),
-            layout.source(),
-            input,
-        )
-        .map_err(|error| format!("nonadjacent guest load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(layout.source().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(vm.input_consumed(), 0);
-        assert_eq!(vm.output(), expected);
-    }
+    assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 3);
+    assert!(writes.iter().all(|&position| {
+        usize::try_from(position)
+            .is_ok_and(|value| value >= layout.source().len())
+    }));
+    verify_guest(layout.source(), expected)?;
     Ok(())
 }
 
@@ -309,31 +310,17 @@ fn adjacent_equal_bytes_reuse_a_real_guest_accumulator() -> Result<(), String> {
         2,
         "one arithmetic write per changed guest byte"
     );
-    assert_ne!(writes[0], writes[1]);
-    assert!(
-        writes
-            .iter()
-            .all(|&position| position >= layout.source().len() as u32)
-    );
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm = ProfileMachine::from_source(
-            current_profile(),
-            layout.source(),
-            input,
-        )
-        .map_err(|error| format!("load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(layout.source().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(vm.input_consumed(), 0);
-        assert_eq!(vm.output(), expected);
-    }
+    assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 2);
+    assert!(writes.iter().all(|&position| {
+        usize::try_from(position)
+            .is_ok_and(|value| value >= layout.source().len())
+    }));
+    verify_guest(layout.source(), expected)?;
     let stale = source_triplet(expected, true)?;
     assert!(matches!(
         encode_distinct_literal_triple(&stale, current_profile()),
-        Err(ByteEchoBridgeError::UnsupportedEffectTrace)
-            | Err(ByteEchoBridgeError::InvalidProgram(_))
+        Err(ByteEchoBridgeError::UnsupportedEffectTrace
+            | ByteEchoBridgeError::InvalidProgram(_))
     ));
     Ok(())
 }
@@ -343,8 +330,8 @@ fn adjacent_equal_bytes_reuse_a_real_guest_accumulator() -> Result<(), String> {
     clippy::panic_in_result_fn,
     reason = "independent SSA and actual uniform guest output are asserted"
 )]
-fn uniform_source_distinct_triple_reuses_one_guest_write()
--> Result<(), String> {
+fn uniform_source_distinct_triple_reuses_one_guest_write() -> Result<(), String>
+{
     let expected = *b"ZZZ";
     let program = source_triplet(expected, false)?;
     let layout = encode_distinct_literal_triple(&program, current_profile())
@@ -356,34 +343,66 @@ fn uniform_source_distinct_triple_reuses_one_guest_write()
         .copied()
         .collect();
     assert_eq!(writes.len(), 1);
-    assert!(writes[0] >= layout.source().len() as u32);
+    assert!(writes.iter().all(|&address| {
+        usize::try_from(address)
+            .is_ok_and(|value| value >= layout.source().len())
+    }));
     let outputs = layout
         .source()
         .iter()
         .enumerate()
         .filter(|entry| {
             let (position, cell) = *entry;
-            malbolge::decode_profile_instruction(
-                u32::from(*cell), position as u32,
-            ) == Some(current_profile().output_instruction())
+            u32::try_from(position).is_ok_and(|address| {
+                malbolge::decode_profile_instruction(u32::from(*cell), address)
+                    == Some(current_profile().output_instruction())
+            })
         })
         .count();
     assert_eq!(outputs, 3);
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm = ProfileMachine::from_source(
-            current_profile(), layout.source(), input,
-        ).map_err(|error| format!("uniform triple load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(layout.source().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(vm.input_consumed(), 0);
-        assert_eq!(vm.output(), expected);
-    }
+    verify_guest(layout.source(), expected)?;
     let stale = source_triplet(expected, true)?;
     assert!(matches!(
         encode_distinct_literal_triple(&stale, current_profile()),
         Err(ByteEchoBridgeError::UnsupportedEffectTrace)
     ));
+    Ok(())
+}
+
+fn verify_guest(source: &[u8], expected: [u8; 3]) -> Result<(), String> {
+    for input in [Vec::new(), vec![255, 0, 128]] {
+        let mut vm =
+            ProfileMachine::from_source(current_profile(), source, input)
+                .map_err(|error| format!("guest load: {error:?}"))?;
+        if !matches!(vm.run(source.len()), Ok(RunOutcome::Terminated { .. }))
+            || vm.input_consumed() != 0
+            || vm.output() != expected
+        {
+            return Err(String::from("guest output or termination differs"));
+        }
+    }
+    Ok(())
+}
+
+fn verify_exact_guest_steps(
+    source: &[u8],
+    expected: [u8; 3],
+    budget: usize,
+) -> Result<(), String> {
+    for input in [Vec::new(), vec![255, 0, 128]] {
+        let mut vm =
+            ProfileMachine::from_source(current_profile(), source, input)
+                .map_err(|error| format!("guest load: {error:?}"))?;
+        if !matches!(
+            vm.run(budget),
+            Ok(RunOutcome::Terminated { steps, .. }) if steps == budget
+        ) || vm.input_consumed() != 0
+            || vm.output() != expected
+        {
+            return Err(String::from(
+                "guest output or exact step count differs",
+            ));
+        }
+    }
     Ok(())
 }

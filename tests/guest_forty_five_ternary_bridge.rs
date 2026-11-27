@@ -9,7 +9,7 @@
 //
 // Boundary-Contract:
 // - Owns:
-//   - Independent exact ternary-to-layout admission for 44 binary literals.
+//   - Independent exact ternary-to-layout admission for 45 binary literals.
 // - Must-Not:
 //   - Admit arbitrary guest output or claim source-C compilation.
 // - Allows:
@@ -48,8 +48,8 @@ use malbolge::{
 };
 
 const EXPECTED: [u8; 45] = [
-    81, 62, 53, 56, 84, 31, 78, 135, 209, 165, 153, 9, 8, 199, 198, 194,
-    145, 225, 167, 172, 152, 219, 155, 160, 183, 191, 124, 181, 44, 203, 18, 180,
+    81, 62, 53, 56, 84, 31, 78, 135, 209, 165, 153, 9, 8, 199, 198, 194, 145,
+    225, 167, 172, 152, 219, 155, 160, 183, 191, 124, 181, 44, 203, 18, 180,
     248, 202, 14, 149, 45, 171, 51, 61, 57, 5, 83, 35, 27,
 ];
 
@@ -120,98 +120,133 @@ fn source(bytes: &[u8]) -> Result<TernaryProgram, String> {
         .map_err(|error| format!("encode: {error:?}"))?;
     let decoded = canonical_ternary_program(&canonical)
         .map_err(|error| format!("decode: {error:?}"))?;
-    assert_eq!(decoded, lowered);
+    require(decoded == lowered, "canonical ternary round trip")?;
     Ok(decoded)
 }
 
+fn require(condition: bool, label: &str) -> Result<(), String> {
+    if condition {
+        Ok(())
+    } else {
+        Err(label.to_owned())
+    }
+}
+
 #[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "independent real VM assertions verify exact effect binding"
-)]
 fn source_bound_ternary_literals_execute_as_real_guest_bytes()
 -> Result<(), String> {
     let program = source(&EXPECTED)?;
     let layout =
         encode_distinct_literal_forty_five(&program, current_profile())
             .map_err(|error| format!("bridge: {error:?}"))?;
-    assert_eq!(layout.source().len(), 105);
+    require(layout.source().len() == 105, "source cell count")?;
     let writes: Vec<_> = layout
         .data_write_positions()
         .iter()
         .flatten()
         .copied()
         .collect();
-    assert_eq!(writes.len(), 45);
-    assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 45);
-    assert!(writes.iter().all(|&address| address >= 105));
+    require(writes.len() == 45, "literal write count")?;
+    require(
+        writes.iter().copied().collect::<BTreeSet<_>>().len() == 45,
+        "unique write cells",
+    )?;
+    require(
+        writes.iter().all(|&address| address >= 105),
+        "writes beyond source",
+    )?;
     let mut vm =
         ProfileMachine::from_source(current_profile(), layout.source(), vec![
             0, 128, 255,
         ])
         .map_err(|error| format!("load: {error:?}"))?;
-    assert!(matches!(
-        vm.run(105),
-        Ok(RunOutcome::Terminated { steps: 105, .. })
-    ));
-    assert_eq!(vm.input_consumed(), 0);
-    assert_eq!(vm.output(), EXPECTED);
+    require(
+        matches!(vm.run(105), Ok(RunOutcome::Terminated { steps: 105, .. })),
+        "guest exact termination",
+    )?;
+    require(vm.input_consumed() == 0, "guest consumes no input")?;
+    require(vm.output() == EXPECTED, "exact guest byte stream")?;
     Ok(())
 }
 
-#[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "negative admission assertions protect the exact byte witness"
-)]
-fn foreign_values_profiles_and_effects_refuse_without_publication()
--> Result<(), String> {
-    let program = source(&EXPECTED)?;
-    assert!(matches!(
-        encode_distinct_literal_forty_five(&program, historical_profile()),
-        Err(ByteEchoBridgeError::ProfileMismatch)
-    ));
+fn check_foreign_values() -> Result<(), String> {
     for index in [0usize, 20, 44] {
         let mut wrong = EXPECTED;
-        wrong[index] ^= 1;
-        assert!(matches!(
+        let byte = wrong
+            .get_mut(index)
+            .ok_or("missing foreign byte position")?;
+        *byte ^= 1;
+        require(
+            matches!(
+                encode_distinct_literal_forty_five(
+                    &source(&wrong)?,
+                    current_profile()
+                ),
+                Err(ByteEchoBridgeError::UnsupportedEffectTrace)
+            ),
+            &format!("foreign byte position {index}"),
+        )?;
+    }
+    let short = EXPECTED.get(..44).ok_or("missing short prefix")?;
+    require(
+        matches!(
             encode_distinct_literal_forty_five(
-                &source(&wrong)?,
+                &source(short)?,
                 current_profile()
             ),
             Err(ByteEchoBridgeError::UnsupportedEffectTrace)
-        ));
-    }
-    assert!(matches!(
-        encode_distinct_literal_forty_five(
-            &source(&EXPECTED[..44])?,
-            current_profile()
         ),
-        Err(ByteEchoBridgeError::UnsupportedEffectTrace)
-    ));
+        "foreign prefix",
+    )
+}
+
+fn check_foreign_effects(program: &TernaryProgram) -> Result<(), String> {
     let mut wrong_ssa = program.clone();
-    if let TernaryOperation::ByteOutput { value, .. } =
-        &mut wrong_ssa.functions[0].operations[1]
-    {
-        *value = 1;
-    } else {
+    let output = wrong_ssa
+        .functions
+        .first_mut()
+        .and_then(|function| function.operations.get_mut(1))
+        .ok_or("fixture lost first ByteOutput")?;
+    let TernaryOperation::ByteOutput { value, .. } = output else {
         return Err(String::from("fixture lost first ByteOutput"));
-    }
-    assert!(
+    };
+    *value = 1;
+    require(
         encode_distinct_literal_forty_five(&wrong_ssa, current_profile())
-            .is_err()
-    );
-    let mut changed = program;
-    if let TernaryOperation::MaterializeU8 { scalar, .. } =
-        &mut changed.functions[0].operations[0]
-    {
-        *scalar = TernaryU8Scalar::from_bits(0);
-    } else {
+            .is_err(),
+        "foreign SSA operand",
+    )?;
+
+    let mut changed = program.clone();
+    let materialization = changed
+        .functions
+        .first_mut()
+        .and_then(|function| function.operations.first_mut())
+        .ok_or("fixture lost first byte materialization")?;
+    let TernaryOperation::MaterializeU8 { scalar, .. } = materialization else {
         return Err(String::from("fixture lost first byte materialization"));
-    }
-    assert!(matches!(
-        encode_distinct_literal_forty_five(&changed, current_profile()),
-        Err(ByteEchoBridgeError::UnsupportedEffectTrace)
-    ));
-    Ok(())
+    };
+    *scalar = TernaryU8Scalar::from_bits(0);
+    require(
+        matches!(
+            encode_distinct_literal_forty_five(&changed, current_profile()),
+            Err(ByteEchoBridgeError::UnsupportedEffectTrace)
+        ),
+        "foreign materialization",
+    )
+}
+
+#[test]
+fn foreign_values_profiles_and_effects_refuse_without_publication()
+-> Result<(), String> {
+    let program = source(&EXPECTED)?;
+    require(
+        matches!(
+            encode_distinct_literal_forty_five(&program, historical_profile()),
+            Err(ByteEchoBridgeError::ProfileMismatch)
+        ),
+        "foreign target profile",
+    )?;
+    check_foreign_values()?;
+    check_foreign_effects(&program)
 }

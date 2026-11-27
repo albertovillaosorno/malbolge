@@ -59,7 +59,7 @@ fn thirty_one_guest_arithmetic_bytes_are_distinct() -> Result<(), String> {
     // One reached no-op before pair nine shifts the loader recurrence phase.
     let mut operations = vec![LinearOpcode::NoOperation; 8];
     operations.push(LinearOpcode::RelocateDataPointer);
-    for index in 0..31 {
+    for index in 0usize..31 {
         if index == 8 {
             operations.push(LinearOpcode::NoOperation);
         }

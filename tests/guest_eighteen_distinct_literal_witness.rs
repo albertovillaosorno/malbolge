@@ -21,7 +21,8 @@
 // - Merge-When:
 //   - A source-to-guest eighteen-byte compiler owns this physical proof.
 // - Summary:
-//   - Eighteen relocated guest arithmetic instructions emit distinct binary bytes.
+//   - Eighteen relocated guest arithmetic instructions emit distinct binary
+//     bytes.
 // - Description:
 //   - Each byte is computed by the real VM, not host output substitution.
 // - Usage:
@@ -40,7 +41,8 @@ use layout::{LinearOpcode, encode_linear_layout};
 use malbolge::{ProfileMachine, RunOutcome, current_profile};
 
 const EXPECTED: [u8; 18] = [
-    84, 34, 25, 62, 56, 3, 9, 221, 135, 209, 165, 153, 191, 8, 199, 198, 194, 145,
+    84, 34, 25, 62, 56, 3, 9, 221, 135, 209, 165, 153, 191, 8, 199, 198, 194,
+    145,
 ];
 
 #[test]
@@ -52,10 +54,12 @@ const EXPECTED: [u8; 18] = [
     clippy::cognitive_complexity,
     reason = "one physical witness checks writes, exact steps and binary output"
 )]
-fn eighteen_distinct_binary_bytes_are_computed_by_guest_arithmetic() -> Result<(), String> {
+fn eighteen_distinct_binary_bytes_are_computed_by_guest_arithmetic()
+-> Result<(), String> {
     // A single no-op followed by j relocates D beyond the source. Rotate
     // at positions 6, 8, and 13 to avoid repeated output bytes.
-    let mut operations = vec![LinearOpcode::NoOperation, LinearOpcode::RelocateDataPointer];
+    let mut operations =
+        vec![LinearOpcode::NoOperation, LinearOpcode::RelocateDataPointer];
     for index in 0..18usize {
         operations.extend([
             if index == 6 || index == 8 || index == 13 {
@@ -76,22 +80,24 @@ fn eighteen_distinct_binary_bytes_are_computed_by_guest_arithmetic() -> Result<(
         .flatten()
         .copied()
         .collect();
-    assert_eq!(
-        writes,
-        [
-            40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 74
-        ]
-    );
+    assert_eq!(writes, [
+        40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 74
+    ]);
     assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 18);
     assert!(writes.iter().all(|address| {
-        usize::try_from(*address).is_ok_and(|position| position >= layout.source().len())
+        usize::try_from(*address)
+            .is_ok_and(|position| position >= layout.source().len())
     }));
     assert_eq!(EXPECTED.iter().copied().collect::<BTreeSet<_>>().len(), 18);
     for input in [Vec::new(), vec![0, 128, 255]] {
-        let mut vm = ProfileMachine::from_source(current_profile(), layout.source(), input)
-            .map_err(|error| format!("load: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            current_profile(),
+            layout.source(),
+            input,
+        )
+        .map_err(|error| format!("load: {error:?}"))?;
         let outcome = vm.run(39).map_err(|error| format!("run: {error:?}"))?;
-        assert!(matches!(outcome, RunOutcome::Terminated { steps, .. } if steps == 39));
+        assert!(matches!(outcome, RunOutcome::Terminated { steps: 39, .. }));
         assert_eq!(vm.input_consumed(), 0);
         assert_eq!(vm.output(), EXPECTED);
     }

@@ -21,7 +21,8 @@
 // - Merge-When:
 //   - A source-to-guest fifteen-byte compiler owns this physical proof.
 // - Summary:
-//   - Fifteen relocated guest arithmetic instructions emit distinct binary bytes.
+//   - Fifteen relocated guest arithmetic instructions emit distinct binary
+//     bytes.
 // - Description:
 //   - Each byte is computed by the real VM, not host output substitution.
 // - Usage:
@@ -52,10 +53,12 @@ const EXPECTED: [u8; 15] = [
     clippy::cognitive_complexity,
     reason = "one physical witness checks writes, exact steps and binary output"
 )]
-fn fifteen_distinct_binary_bytes_are_computed_by_guest_arithmetic() -> Result<(), String> {
+fn fifteen_distinct_binary_bytes_are_computed_by_guest_arithmetic()
+-> Result<(), String> {
     // A single no-op followed by j relocates D beyond the source. Rotate
     // twice to break the short repeated output cycle of one-rotate layouts.
-    let mut operations = vec![LinearOpcode::NoOperation, LinearOpcode::RelocateDataPointer];
+    let mut operations =
+        vec![LinearOpcode::NoOperation, LinearOpcode::RelocateDataPointer];
     for index in 0..15usize {
         operations.extend([
             if index == 5 || index == 12 {
@@ -76,20 +79,24 @@ fn fifteen_distinct_binary_bytes_are_computed_by_guest_arithmetic() -> Result<()
         .flatten()
         .copied()
         .collect();
-    assert_eq!(
-        writes,
-        [40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68]
-    );
+    assert_eq!(writes, [
+        40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68
+    ]);
     assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 15);
     assert!(writes.iter().all(|address| {
-        usize::try_from(*address).is_ok_and(|position| position >= layout.source().len())
+        usize::try_from(*address)
+            .is_ok_and(|position| position >= layout.source().len())
     }));
     assert_eq!(EXPECTED.iter().copied().collect::<BTreeSet<_>>().len(), 15);
     for input in [Vec::new(), vec![0, 128, 255]] {
-        let mut vm = ProfileMachine::from_source(current_profile(), layout.source(), input)
-            .map_err(|error| format!("load: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            current_profile(),
+            layout.source(),
+            input,
+        )
+        .map_err(|error| format!("load: {error:?}"))?;
         let outcome = vm.run(33).map_err(|error| format!("run: {error:?}"))?;
-        assert!(matches!(outcome, RunOutcome::Terminated { steps, .. } if steps == 33));
+        assert!(matches!(outcome, RunOutcome::Terminated { steps: 33, .. }));
         assert_eq!(vm.input_consumed(), 0);
         assert_eq!(vm.output(), EXPECTED);
     }

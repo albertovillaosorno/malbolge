@@ -35,14 +35,15 @@
 pub mod layout;
 
 use std::collections::BTreeSet;
+use std::iter::{once, repeat_n};
 
 use layout::{LinearOpcode, encode_linear_layout};
 use malbolge::{ProfileMachine, RunOutcome, current_profile};
 
 const EXPECTED: [u8; 29] = [
-    0x87, 0xb7, 0xbc, 0xb1, 0x8a, 0xce, 0x9f, 0x9c, 0xb5, 0x2c, 0xcb, 0x12, 0xc6, 0x2e,
-    0xaf, 0xb4, 0xf8, 0xca, 0x0e, 0x95, 0x2d, 0xab, 0x33, 0x3d, 0x39, 0x05, 0x53, 0x23,
-    0x1b,
+    0x87, 0xb7, 0xbc, 0xb1, 0x8a, 0xce, 0x9f, 0x9c, 0xb5, 0x2c, 0xcb, 0x12,
+    0xc6, 0x2e, 0xaf, 0xb4, 0xf8, 0xca, 0x0e, 0x95, 0x2d, 0xab, 0x33, 0x3d,
+    0x39, 0x05, 0x53, 0x23, 0x1b,
 ];
 
 #[test]
@@ -54,12 +55,13 @@ const EXPECTED: [u8; 29] = [
     clippy::cognitive_complexity,
     reason = "one physical witness checks disjoint writes, exact steps and output"
 )]
-fn twenty_nine_distinct_bytes_are_computed_by_guest_arithmetic() -> Result<(), String> {
+fn twenty_nine_distinct_bytes_are_computed_by_guest_arithmetic()
+-> Result<(), String> {
     // The j at position nine moves D beyond the 105 graphical source cells.
     // One no-op before the second pair changes the guest recurrence phase.
     let mut operations = vec![LinearOpcode::NoOperation; 9];
     operations.push(LinearOpcode::RelocateDataPointer);
-    for index in 0..29 {
+    for index in 0usize..29 {
         if index == 1 {
             operations.push(LinearOpcode::NoOperation);
         }
@@ -72,7 +74,7 @@ fn twenty_nine_distinct_bytes_are_computed_by_guest_arithmetic() -> Result<(), S
             LinearOpcode::OutputByte,
         ]);
     }
-    operations.extend(std::iter::repeat_n(LinearOpcode::NoOperation, 35));
+    operations.extend(repeat_n(LinearOpcode::NoOperation, 35));
     operations.push(LinearOpcode::Halt);
     assert_eq!(operations.len(), 105);
 
@@ -84,21 +86,27 @@ fn twenty_nine_distinct_bytes_are_computed_by_guest_arithmetic() -> Result<(), S
         .flatten()
         .copied()
         .collect();
-    let expected_writes: Vec<_> = std::iter::once(126u32)
-        .chain((129u32..=183).step_by(2))
-        .collect();
+    let expected_writes: Vec<_> =
+        once(126u32).chain((129u32..=183).step_by(2)).collect();
     assert_eq!(writes, expected_writes);
     assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 29);
     assert!(writes.iter().all(|&address| {
-        usize::try_from(address).is_ok_and(|value| value >= layout.source().len())
+        usize::try_from(address)
+            .is_ok_and(|value| value >= layout.source().len())
     }));
     assert_eq!(EXPECTED.iter().copied().collect::<BTreeSet<_>>().len(), 29);
 
     for input in [Vec::new(), vec![0, 128, 255]] {
-        let mut vm = ProfileMachine::from_source(current_profile(), layout.source(), input)
-            .map_err(|error| format!("load: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            current_profile(),
+            layout.source(),
+            input,
+        )
+        .map_err(|error| format!("load: {error:?}"))?;
         let outcome = vm.run(105).map_err(|error| format!("run: {error:?}"))?;
-        assert!(matches!(outcome, RunOutcome::Terminated { steps, .. } if steps == 105));
+        assert!(
+            matches!(outcome, RunOutcome::Terminated { steps, .. } if steps == 105)
+        );
         assert_eq!(vm.input_consumed(), 0);
         assert_eq!(vm.output(), EXPECTED);
     }

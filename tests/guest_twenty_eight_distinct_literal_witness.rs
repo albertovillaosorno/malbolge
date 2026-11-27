@@ -11,7 +11,8 @@
 // - Owns:
 //   - A source-independent twenty-eight-distinct-byte guest arithmetic witness.
 // - Must-Not:
-//   - Synthesize guest output on the host or claim twenty-eight-byte C lowering.
+//   - Synthesize guest output on the host or claim twenty-eight-byte C
+//     lowering.
 // - Allows:
 //   - Inputs: canonical current-profile linear guest operations.
 //   - Outputs: twenty-eight exact VM bytes and disjoint guest data writes.
@@ -21,7 +22,8 @@
 // - Merge-When:
 //   - A source-to-guest twenty-eight-byte compiler owns this physical proof.
 // - Summary:
-//   - Twenty-eight relocated guest arithmetic instructions emit distinct binary bytes.
+//   - Twenty-eight relocated guest arithmetic instructions emit distinct binary
+//     bytes.
 // - Description:
 //   - Each byte is computed by the real VM, not host output substitution.
 // - Usage:
@@ -29,19 +31,21 @@
 // - Defaults:
 //   - Does not admit any twenty-eight-byte source C program to the compiler.
 
-//! Twenty-eight disjoint guest arithmetic writes and distinct bytes in the real VM.
+//! Twenty-eight disjoint guest arithmetic writes and distinct bytes in the real
+//! VM.
 
 #[path = "../src/compiler/malbolge-layout/composition/lib.rs"]
 pub mod layout;
 
 use std::collections::BTreeSet;
+use std::iter::repeat_n;
 
 use layout::{LinearOpcode, encode_linear_layout};
 use malbolge::{ProfileMachine, RunOutcome, current_profile};
 
 const EXPECTED: [u8; 28] = [
-    81, 62, 53, 56, 84, 31, 78, 51, 61, 57, 5, 83, 35, 27, 181, 44, 203, 18, 198, 46, 175, 180,
-    248, 202, 14, 149, 45, 171,
+    81, 62, 53, 56, 84, 31, 78, 51, 61, 57, 5, 83, 35, 27, 181, 44, 203, 18,
+    198, 46, 175, 180, 248, 202, 14, 149, 45, 171,
 ];
 
 #[test]
@@ -53,7 +57,8 @@ const EXPECTED: [u8; 28] = [
     clippy::cognitive_complexity,
     reason = "one physical witness checks writes, exact steps and binary output"
 )]
-fn twenty_eight_distinct_binary_bytes_are_computed_by_guest_arithmetic() -> Result<(), String> {
+fn twenty_eight_distinct_binary_bytes_are_computed_by_guest_arithmetic()
+-> Result<(), String> {
     // Twenty-six reached no-ops shift the relocating j to source position 26.
     // Rotate at byte positions 7, 14 and 21; twenty-one trailing no-ops
     // change the recurrence seed while keeping all writes outside source.
@@ -69,7 +74,7 @@ fn twenty_eight_distinct_binary_bytes_are_computed_by_guest_arithmetic() -> Resu
             LinearOpcode::OutputByte,
         ]);
     }
-    operations.extend(std::iter::repeat_n(LinearOpcode::NoOperation, 21));
+    operations.extend(repeat_n(LinearOpcode::NoOperation, 21));
     operations.push(LinearOpcode::Halt);
     assert_eq!(operations.len(), 105);
     let layout = encode_linear_layout(current_profile(), &operations)
@@ -80,23 +85,27 @@ fn twenty_eight_distinct_binary_bytes_are_computed_by_guest_arithmetic() -> Resu
         .flatten()
         .copied()
         .collect();
-    assert_eq!(
-        writes,
-        [
-            109, 111, 113, 115, 117, 119, 121, 123, 125, 127, 129, 131, 133, 135, 137, 139, 141,
-            143, 145, 147, 149, 151, 153, 155, 157, 159, 161, 163
-        ]
-    );
+    assert_eq!(writes, [
+        109, 111, 113, 115, 117, 119, 121, 123, 125, 127, 129, 131, 133, 135,
+        137, 139, 141, 143, 145, 147, 149, 151, 153, 155, 157, 159, 161, 163
+    ]);
     assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 28);
     assert!(writes.iter().all(|address| {
-        usize::try_from(*address).is_ok_and(|position| position >= layout.source().len())
+        usize::try_from(*address)
+            .is_ok_and(|position| position >= layout.source().len())
     }));
     assert_eq!(EXPECTED.iter().copied().collect::<BTreeSet<_>>().len(), 28);
     for input in [Vec::new(), vec![0, 128, 255]] {
-        let mut vm = ProfileMachine::from_source(current_profile(), layout.source(), input)
-            .map_err(|error| format!("load: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            current_profile(),
+            layout.source(),
+            input,
+        )
+        .map_err(|error| format!("load: {error:?}"))?;
         let outcome = vm.run(105).map_err(|error| format!("run: {error:?}"))?;
-        assert!(matches!(outcome, RunOutcome::Terminated { steps, .. } if steps == 105));
+        assert!(
+            matches!(outcome, RunOutcome::Terminated { steps, .. } if steps == 105)
+        );
         assert_eq!(vm.input_consumed(), 0);
         assert_eq!(vm.output(), EXPECTED);
     }

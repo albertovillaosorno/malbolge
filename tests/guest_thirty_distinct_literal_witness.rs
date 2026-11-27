@@ -60,7 +60,7 @@ fn thirty_guest_arithmetic_bytes_are_distinct() -> Result<(), String> {
     // phase.
     let mut operations = vec![LinearOpcode::NoOperation; 34];
     operations.push(LinearOpcode::RelocateDataPointer);
-    for index in 0..30 {
+    for index in 0usize..30 {
         if index == 3 {
             operations.push(LinearOpcode::NoOperation);
         }

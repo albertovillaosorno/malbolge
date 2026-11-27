@@ -21,7 +21,8 @@
 // - Merge-When:
 //   - A source-to-guest eleven-byte compiler owns this physical proof.
 // - Summary:
-//   - Eleven relocated guest arithmetic instructions emit distinct binary bytes.
+//   - Eleven relocated guest arithmetic instructions emit distinct binary
+//     bytes.
 // - Description:
 //   - Each byte is computed by the real VM, not host output substitution.
 // - Usage:
@@ -52,7 +53,8 @@ const EXPECTED: [u8; 11] = [
     clippy::cognitive_complexity,
     reason = "one physical witness checks writes, exact steps and binary output"
 )]
-fn eleven_distinct_binary_bytes_are_computed_by_guest_arithmetic() -> Result<(), String> {
+fn eleven_distinct_binary_bytes_are_computed_by_guest_arithmetic()
+-> Result<(), String> {
     // The relocation reads the first code word, then eleven distinct data
     // addresses receive guest writes; rotate at the fifth arithmetic step.
     let mut operations = vec![LinearOpcode::RelocateDataPointer];
@@ -80,14 +82,19 @@ fn eleven_distinct_binary_bytes_are_computed_by_guest_arithmetic() -> Result<(),
     assert_eq!(writes, [41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61]);
     assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 11);
     assert!(writes.iter().all(|address| {
-        usize::try_from(*address).is_ok_and(|position| position >= layout.source().len())
+        usize::try_from(*address)
+            .is_ok_and(|position| position >= layout.source().len())
     }));
     assert_eq!(EXPECTED.iter().copied().collect::<BTreeSet<_>>().len(), 11);
     for input in [Vec::new(), vec![0, 128, 255]] {
-        let mut vm = ProfileMachine::from_source(current_profile(), layout.source(), input)
-            .map_err(|error| format!("load: {error:?}"))?;
+        let mut vm = ProfileMachine::from_source(
+            current_profile(),
+            layout.source(),
+            input,
+        )
+        .map_err(|error| format!("load: {error:?}"))?;
         let outcome = vm.run(24).map_err(|error| format!("run: {error:?}"))?;
-        assert!(matches!(outcome, RunOutcome::Terminated { steps, .. } if steps == 24));
+        assert!(matches!(outcome, RunOutcome::Terminated { steps: 24, .. }));
         assert_eq!(vm.input_consumed(), 0);
         assert_eq!(vm.output(), EXPECTED);
     }

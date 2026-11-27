@@ -120,7 +120,11 @@ fn source(bytes: &[u8]) -> Result<TernaryProgram, String> {
         .map_err(|error| format!("encode: {error:?}"))?;
     let decoded = canonical_ternary_program(&canonical)
         .map_err(|error| format!("decode: {error:?}"))?;
-    assert_eq!(decoded, lowered);
+    if decoded != lowered {
+        return Err(
+            "canonical ternary round trip changed the program".to_owned()
+        );
+    }
     Ok(decoded)
 }
 
@@ -172,7 +176,9 @@ fn foreign_values_profiles_and_effects_refuse_without_publication()
     ));
     for index in [0usize, 16, 39] {
         let mut wrong = EXPECTED;
-        wrong[index] ^= 1;
+        *wrong
+            .get_mut(index)
+            .ok_or("fixture lost wrong-byte position")? ^= 1;
         assert!(matches!(
             encode_distinct_literal_forty(&source(&wrong)?, current_profile()),
             Err(ByteEchoBridgeError::UnsupportedEffectTrace)
@@ -180,33 +186,50 @@ fn foreign_values_profiles_and_effects_refuse_without_publication()
     }
     assert!(matches!(
         encode_distinct_literal_forty(
-            &source(&EXPECTED[..39])?,
+            &source(
+                EXPECTED
+                    .get(..39)
+                    .ok_or("fixture lost truncated byte sequence")?
+            )?,
             current_profile()
         ),
         Err(ByteEchoBridgeError::UnsupportedEffectTrace)
     ));
+    Ok(())
+}
+
+#[test]
+fn foreign_ssa_and_materialization_refuse_without_publication()
+-> Result<(), String> {
+    let program = source(&EXPECTED)?;
     let mut wrong_ssa = program.clone();
-    if let TernaryOperation::ByteOutput { value, .. } =
-        &mut wrong_ssa.functions[0].operations[1]
-    {
-        *value = 1;
-    } else {
-        return Err(String::from("fixture lost first ByteOutput"));
+    let output_operation = wrong_ssa
+        .functions
+        .first_mut()
+        .and_then(|function| function.operations.get_mut(1))
+        .ok_or("fixture lost first ByteOutput position")?;
+    let TernaryOperation::ByteOutput { value, .. } = output_operation else {
+        return Err("fixture lost first ByteOutput".to_owned());
+    };
+    *value = 1;
+    if encode_distinct_literal_forty(&wrong_ssa, current_profile()).is_ok() {
+        return Err("foreign SSA effect was admitted".to_owned());
     }
-    assert!(
-        encode_distinct_literal_forty(&wrong_ssa, current_profile()).is_err()
-    );
     let mut changed = program;
-    if let TernaryOperation::MaterializeU8 { scalar, .. } =
-        &mut changed.functions[0].operations[0]
-    {
-        *scalar = TernaryU8Scalar::from_bits(0);
-    } else {
-        return Err(String::from("fixture lost first byte materialization"));
-    }
-    assert!(matches!(
+    let materialization = changed
+        .functions
+        .first_mut()
+        .and_then(|function| function.operations.first_mut())
+        .ok_or("fixture lost first byte materialization position")?;
+    let TernaryOperation::MaterializeU8 { scalar, .. } = materialization else {
+        return Err("fixture lost first byte materialization".to_owned());
+    };
+    *scalar = TernaryU8Scalar::from_bits(0);
+    if !matches!(
         encode_distinct_literal_forty(&changed, current_profile()),
         Err(ByteEchoBridgeError::UnsupportedEffectTrace)
-    ));
+    ) {
+        return Err("foreign materialization did not refuse".to_owned());
+    }
     Ok(())
 }

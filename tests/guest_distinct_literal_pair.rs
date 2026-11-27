@@ -34,6 +34,8 @@
 #[path = "../src/compiler/byte-echo-bridge/composition/lib.rs"]
 pub mod bridge;
 
+use std::collections::BTreeSet;
+
 use bridge::layout::{self, LinearOpcode, encode_linear_layout};
 use bridge::ternary::{
     InputBlock, InputFunction, InputInstruction, InputScalarType,
@@ -133,6 +135,37 @@ const fn span(begin: u32, end: u32) -> InputSourceSpan {
     }
 }
 
+fn pair_instructions(
+    first: u8,
+    second: u8,
+    stale: bool,
+) -> Vec<InputInstruction> {
+    vec![
+        InputInstruction::ConstantInteger {
+            bit_width: 8,
+            little_endian: vec![first],
+            result: 0,
+            span: span(0, 1),
+            type_kind: InputScalarType::U8,
+        },
+        InputInstruction::ByteOutput {
+            span: span(1, 2),
+            value: 0,
+        },
+        InputInstruction::ConstantInteger {
+            bit_width: 8,
+            little_endian: vec![second],
+            result: 1,
+            span: span(2, 3),
+            type_kind: InputScalarType::U8,
+        },
+        InputInstruction::ByteOutput {
+            span: span(3, 4),
+            value: u32::from(!stale),
+        },
+    ]
+}
+
 fn source_pair(
     first: u8,
     second: u8,
@@ -143,30 +176,7 @@ fn source_pair(
         functions: vec![InputFunction {
             blocks: vec![InputBlock {
                 id: 0,
-                instructions: vec![
-                    InputInstruction::ConstantInteger {
-                        bit_width: 8,
-                        little_endian: vec![first],
-                        result: 0,
-                        span: span(0, 1),
-                        type_kind: InputScalarType::U8,
-                    },
-                    InputInstruction::ByteOutput {
-                        span: span(1, 2),
-                        value: 0,
-                    },
-                    InputInstruction::ConstantInteger {
-                        bit_width: 8,
-                        little_endian: vec![second],
-                        result: 1,
-                        span: span(2, 3),
-                        type_kind: InputScalarType::U8,
-                    },
-                    InputInstruction::ByteOutput {
-                        span: span(3, 4),
-                        value: u32::from(!stale),
-                    },
-                ],
+                instructions: pair_instructions(first, second, stale),
                 phi_count: 0,
                 terminator: InputTerminator::Return {
                     span: span(4, 5),
@@ -232,18 +242,24 @@ fn source_bound_pair_bridge_matches_guest_witness() -> Result<(), String> {
 fn previously_unwitnessed_binary_pair_uses_verified_guest_arithmetic()
 -> Result<(), String> {
     let expected = [0x02, 0xcf];
-    let program = source_pair(expected[0], expected[1], false)?;
+    let [first, second] = expected;
+    let program = source_pair(first, second, false)?;
     let layout = encode_distinct_literal_pair(&program, current_profile())
         .map_err(|error| format!("binary pair: {error:?}"))?;
     let writes: Vec<_> =
         layout.data_write_positions().iter().flatten().collect();
-    assert_eq!(writes.len(), 2);
-    assert_ne!(writes[0], writes[1]);
-    assert!(
-        writes
-            .iter()
-            .all(|address| **address >= layout.source().len() as u32)
-    );
+    let [first_write, second_write] = writes.as_slice() else {
+        return Err(String::from("binary pair needs two writes"));
+    };
+    let source_len = u32::try_from(layout.source().len())
+        .map_err(|error| error.to_string())?;
+    if first_write == second_write
+        || writes.iter().any(|address| **address < source_len)
+    {
+        return Err(String::from(
+            "binary pair writes must be distinct and out of source",
+        ));
+    }
     for input in [Vec::new(), vec![0, 128, 255]] {
         let mut vm = ProfileMachine::from_source(
             current_profile(),
@@ -251,17 +267,23 @@ fn previously_unwitnessed_binary_pair_uses_verified_guest_arithmetic()
             input,
         )
         .map_err(|error| format!("binary guest load: {error:?}"))?;
-        assert!(matches!(vm.run(100), Ok(RunOutcome::Terminated { .. })));
-        assert_eq!(vm.input_consumed(), 0);
-        assert_eq!(vm.output(), expected);
+        if !matches!(vm.run(100), Ok(RunOutcome::Terminated { .. }))
+            || vm.input_consumed() != 0
+            || vm.output() != expected
+        {
+            return Err(String::from(
+                "guest pair did not halt with exact output and no input",
+            ));
+        }
     }
     Ok(())
 }
 
 #[test]
 fn newly_admitted_qz_pair_replays_in_guest_vm() -> Result<(), String> {
-    let expected = [b'Q', b'Z'];
-    let program = source_pair(expected[0], expected[1], false)?;
+    let expected = *b"QZ";
+    let [first, second] = expected;
+    let program = source_pair(first, second, false)?;
     let layout = encode_distinct_literal_pair(&program, current_profile())
         .map_err(|error| format!("QZ pair: {error:?}"))?;
     for input in [Vec::new(), vec![0, 128, 255]] {
@@ -271,9 +293,14 @@ fn newly_admitted_qz_pair_replays_in_guest_vm() -> Result<(), String> {
             input,
         )
         .map_err(|error| format!("QZ guest load: {error:?}"))?;
-        assert!(matches!(vm.run(100), Ok(RunOutcome::Terminated { .. })));
-        assert_eq!(vm.input_consumed(), 0);
-        assert_eq!(vm.output(), expected);
+        if !matches!(vm.run(100), Ok(RunOutcome::Terminated { .. }))
+            || vm.input_consumed() != 0
+            || vm.output() != expected
+        {
+            return Err(String::from(
+                "guest pair did not halt with exact output and no input",
+            ));
+        }
     }
     Ok(())
 }
@@ -282,20 +309,17 @@ fn newly_admitted_qz_pair_replays_in_guest_vm() -> Result<(), String> {
 fn source_bound_pair_accepts_composed_arithmetic() -> Result<(), String> {
     // A separate source-backed C loop proves 2, 3 ^ 54 = 53.
     let expected = [2, 53];
-    let program = source_pair(expected[0], expected[1], false)?;
+    let [first, second] = expected;
+    let program = source_pair(first, second, false)?;
     let layout = encode_distinct_literal_pair(&program, current_profile())
         .map_err(|error| format!("composed pair: {error:?}"))?;
     let writes: Vec<_> =
         layout.data_write_positions().iter().flatten().collect();
-    assert_eq!(writes.len(), 3);
-    assert_eq!(
-        writes
-            .iter()
-            .copied()
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
-        3
-    );
+    if writes.len() != 3
+        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 3
+    {
+        return Err(String::from("composed pair needs three distinct writes"));
+    }
     for input in [Vec::new(), vec![0, 128, 255]] {
         let mut vm = ProfileMachine::from_source(
             current_profile(),
@@ -303,9 +327,14 @@ fn source_bound_pair_accepts_composed_arithmetic() -> Result<(), String> {
             input,
         )
         .map_err(|error| format!("composed guest load: {error:?}"))?;
-        assert!(matches!(vm.run(100), Ok(RunOutcome::Terminated { .. })));
-        assert_eq!(vm.input_consumed(), 0);
-        assert_eq!(vm.output(), expected);
+        if !matches!(vm.run(100), Ok(RunOutcome::Terminated { .. }))
+            || vm.input_consumed() != 0
+            || vm.output() != expected
+        {
+            return Err(String::from(
+                "guest pair did not halt with exact output and no input",
+            ));
+        }
     }
     Ok(())
 }
@@ -318,7 +347,8 @@ fn source_bound_pair_accepts_composed_arithmetic() -> Result<(), String> {
 fn independently_sourced_equal_bytes_reuse_guest_accumulator()
 -> Result<(), String> {
     let expected = [0x38, 0x38];
-    let program = source_pair(expected[0], expected[1], false)?;
+    let [first, second] = expected;
+    let program = source_pair(first, second, false)?;
     let layout = encode_distinct_literal_pair(&program, current_profile())
         .map_err(|error| format!("repeated source pair: {error:?}"))?;
     let writes: Vec<_> = layout
@@ -329,18 +359,12 @@ fn independently_sourced_equal_bytes_reuse_guest_accumulator()
         .collect();
     assert_eq!(writes.len(), 1, "both outputs reuse one guest write");
     assert_eq!(
-        writes
-            .iter()
-            .copied()
-            .collect::<std::collections::BTreeSet<_>>()
-            .len(),
+        writes.iter().copied().collect::<BTreeSet<_>>().len(),
         writes.len()
     );
-    assert!(
-        writes
-            .iter()
-            .all(|&address| { address >= layout.source().len() as u32 })
-    );
+    let source_len = u32::try_from(layout.source().len())
+        .map_err(|error| error.to_string())?;
+    assert!(writes.iter().all(|&address| address >= source_len));
     for input in [Vec::new(), vec![255, 0, 128]] {
         let mut vm = ProfileMachine::from_source(
             current_profile(),
@@ -363,10 +387,10 @@ fn independently_sourced_equal_bytes_reuse_guest_accumulator()
     clippy::panic_in_result_fn,
     reason = "test assertions are intentional after fallible setup"
 )]
-fn source_bound_pair_bridge_refuses_unproved_or_stale_effects()
+fn source_bound_pair_bridge_refuses_stale_effects_and_foreign_profile()
 -> Result<(), String> {
     for (first, second, stale) in
-        [(0xff, b'Z', false), (b'Q', b'.', true), (b'8', b'8', true)]
+        [(0xff, b'Z', true), (b'Q', b'.', true), (b'8', b'8', true)]
     {
         let program = source_pair(first, second, stale)?;
         assert!(
@@ -382,5 +406,30 @@ fn source_bound_pair_bridge_refuses_unproved_or_stale_effects()
         encode_distinct_literal_pair(&program, malbolge::historical_profile()),
         Err(ByteEchoBridgeError::ProfileMismatch)
     ));
+    Ok(())
+}
+
+#[test]
+fn binary_ff_z_pair_requires_real_guest_replay() -> Result<(), String> {
+    let expected = [0xff, b'Z'];
+    let program = source_pair(0xff, b'Z', false)?;
+    let layout = encode_distinct_literal_pair(&program, current_profile())
+        .map_err(|error| format!("binary pair: {error:?}"))?;
+    for input in [Vec::new(), vec![0, 128, 255]] {
+        let mut machine = ProfileMachine::from_source(
+            current_profile(),
+            layout.source(),
+            input,
+        )
+        .map_err(|error| format!("guest load: {error:?}"))?;
+        if !matches!(machine.run(1000), Ok(RunOutcome::Terminated { .. }))
+            || machine.input_consumed() != 0
+            || machine.output() != expected
+        {
+            return Err(String::from(
+                "binary pair failed normative guest replay",
+            ));
+        }
+    }
     Ok(())
 }

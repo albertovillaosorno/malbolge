@@ -87,12 +87,15 @@ fn forty_eight_distinct_binary_bytes_are_computed_by_guest_arithmetic()
         .flatten()
         .copied()
         .collect();
-    let expected_writes: Vec<u32> = (0..48u32)
+    let expected_writes = (0..48u32)
         .map(|i| {
-            122 + 2 * i
-                + PADS.iter().filter(|&&pad_at| i >= pad_at).count() as u32
+            let padding = u32::try_from(
+                PADS.iter().filter(|&&pad_at| i >= pad_at).count(),
+            )
+            .map_err(|error| error.to_string())?;
+            Ok(122 + 2 * i + padding)
         })
-        .collect();
+        .collect::<Result<Vec<u32>, String>>()?;
     assert_eq!(writes, expected_writes);
     assert_eq!(writes.iter().copied().collect::<BTreeSet<_>>().len(), 48);
     assert!(writes.iter().all(|address| {
@@ -112,12 +115,53 @@ fn forty_eight_distinct_binary_bytes_are_computed_by_guest_arithmetic()
         assert_eq!(vm.input_consumed(), 0);
         assert_eq!(vm.output(), EXPECTED);
     }
-    // The encoded j word leaves exactly one word beyond the 121 source cells;
-    // extending source by one cell must refuse the code/data alias.
-    operations.insert(operations.len() - 1, LinearOpcode::NoOperation);
-    assert!(matches!(
+    check_alias_boundary(operations, &expected_writes)
+}
+
+fn check_alias_boundary(
+    mut operations: Vec<LinearOpcode>,
+    expected_writes: &[u32],
+) -> Result<(), String> {
+    // The first data write is at M122. A 122-cell source ends at M121,
+    // so only the second extra no-op makes that write overlap future code.
+    operations.insert(
+        operations.len().saturating_sub(1),
+        LinearOpcode::NoOperation,
+    );
+    let extended = encode_linear_layout(current_profile(), &operations)
+        .map_err(|error| format!("safe boundary: {error:?}"))?;
+    let writes = extended
+        .data_write_positions()
+        .iter()
+        .flatten()
+        .copied()
+        .collect::<Vec<_>>();
+    if extended.source().len() != 122 || writes != expected_writes {
+        return Err("safe boundary changed data placement".to_owned());
+    }
+    let mut vm = ProfileMachine::from_source(
+        current_profile(),
+        extended.source(),
+        Vec::new(),
+    )
+    .map_err(|error| format!("safe boundary load: {error:?}"))?;
+    let outcome = vm
+        .run(122)
+        .map_err(|error| format!("safe boundary run: {error:?}"))?;
+    if !matches!(outcome, RunOutcome::Terminated { steps: 122, .. })
+        || vm.output().len() != 48
+    {
+        return Err(format!("safe boundary did not execute: {outcome:?}"));
+    }
+    operations.insert(
+        operations.len().saturating_sub(1),
+        LinearOpcode::NoOperation,
+    );
+    if !matches!(
         encode_linear_layout(current_profile(), &operations),
         Err(layout::LinearLayoutError::UnsafeDataPlacement)
-    ));
+    ) {
+        return Err("first overlapping data write was not refused".to_owned());
+    }
     Ok(())
 }
