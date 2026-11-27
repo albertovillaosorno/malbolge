@@ -37,6 +37,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::phi_edge_transfers::PrelinkCfgPlan;
+use super::state_operations::GuestOperationBinding;
 use super::state_storage::{
     CURRENT_WORD_COUNT, GuestCellCopy, GuestFramePlacement, GuestStateFrame,
     GuestStorageValue, encode_i32_cells, placed_cell, validate_frame_placement,
@@ -199,17 +200,17 @@ pub struct GuestRelocatedCfgPlan {
 /// must independently prove its source, decode and mutation footprint.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GuestCodeBlockPlacement {
-    /// Canonical function identity.
-    pub function: u32,
     /// Canonical block identity.
     pub block: u32,
-    /// First proposed physical instruction address (inclusive).
-    pub start: u32,
-    /// First guest source address following this block (exclusive).
-    pub end_exclusive: u32,
     /// Proposed first instruction of the terminating control sequence.
     /// The interval must contain it, but no actual opcode is verified.
     pub control_start: u32,
+    /// First guest source address following this block (exclusive).
+    pub end_exclusive: u32,
+    /// Canonical function identity.
+    pub function: u32,
+    /// First proposed physical instruction address (inclusive).
+    pub start: u32,
 }
 
 /// Which source control outcome must execute one physical edge.
@@ -287,9 +288,10 @@ pub struct GuestCodePhiCopyAnchor {
     pub successor: u32,
 }
 
-/// The first instruction of a source-owned phi pad, possibly before its first
-/// snapshot, leaving space for actual guest operand and pointer setup.
-/// This is an address reservation, not an opcode or transfer proof.
+/// The first instruction of a source-owned phi pad.
+///
+/// It may precede the first snapshot, leaving guest operand and pointer setup
+/// space. This is an address reservation, not an opcode or transfer proof.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GuestCodePhiEntryAnchor {
     /// Proposed entry of this predecessor-specific landing pad.
@@ -323,6 +325,50 @@ pub struct GuestCodePhiExitAnchor {
     pub successor: u32,
 }
 
+/// Canonical source and the proposed physical code/data separation.
+///
+/// The geometry remains untrusted until source-locked relocation validates it.
+#[derive(Clone, Copy, Debug)]
+pub struct GuestCodeSourcePlacement<'source> {
+    canonical: &'source [u8],
+    frame_base: u32,
+    source_cells: u32,
+}
+
+impl<'source> GuestCodeSourcePlacement<'source> {
+    /// Group the canonical wire and both proposed physical boundaries.
+    #[must_use]
+    pub const fn new(
+        canonical: &'source [u8],
+        source_cells: u32,
+        frame_base: u32,
+    ) -> Self {
+        Self {
+            canonical,
+            frame_base,
+            source_cells,
+        }
+    }
+}
+
+/// Related first-effect and individual-effect anchor proposals.
+#[derive(Clone, Copy, Debug)]
+pub struct GuestCodeEffectProposals<'source> {
+    anchors: &'source [GuestCodeOperationAnchor],
+    effect_anchors: &'source [GuestCodeEffectAnchor],
+}
+
+impl<'source> GuestCodeEffectProposals<'source> {
+    /// Group both source-identified collections without validating either.
+    #[must_use]
+    pub const fn new(
+        anchors: &'source [GuestCodeOperationAnchor],
+        effect_anchors: &'source [GuestCodeEffectAnchor],
+    ) -> Self {
+        Self { anchors, effect_anchors }
+    }
+}
+
 /// Complete source-checked sparse phi binding request.
 ///
 /// The caller supplies only address proposals. Copy operands, two-phase
@@ -331,18 +377,18 @@ pub struct GuestCodePhiExitAnchor {
 pub struct GuestCodePhiCopyPlacement<'source> {
     /// Exact source-authenticated canonical typed wire.
     pub canonical: &'source [u8],
-    /// Complete reserved physical code source length.
-    pub source_cells: u32,
-    /// First word of the source SSA frame reservations.
-    pub frame_base: u32,
-    /// Disjoint source block and edge-pad interval proposals.
-    pub proposals: GuestCodeProposals<'source>,
-    /// Source-identified operation first-effect proposals.
-    pub operation_anchors: &'source [GuestCodeOperationAnchor],
     /// Source-identified individual operation effect proposals.
     pub effect_anchors: &'source [GuestCodeEffectAnchor],
+    /// First word of the source SSA frame reservations.
+    pub frame_base: u32,
+    /// Source-identified operation first-effect proposals.
+    pub operation_anchors: &'source [GuestCodeOperationAnchor],
     /// Source-identified individual snapshot and commit effect proposals.
     pub phi_anchors: &'source [GuestCodePhiCopyAnchor],
+    /// Disjoint source block and edge-pad interval proposals.
+    pub proposals: GuestCodeProposals<'source>,
+    /// Complete reserved physical code source length.
+    pub source_cells: u32,
 }
 
 /// One proposed physical target with its *edge-local* parallel copies.
@@ -432,18 +478,19 @@ pub struct GuestCodeOperationSite {
     pub block: u32,
     /// Exact arithmetic/compare/cast obligation, absent for I/O or literals.
     pub computation: Option<GuestCodeComputation>,
-    /// First reserved code cell (inclusive).
-    pub start: u32,
     /// First code cell following this operation's minimum reservation.
     pub end_exclusive: u32,
     /// Canonical source function identity.
     pub function: u32,
     /// Source-order index into the relocated block's instructions.
     pub ordinal: u32,
+    /// First reserved code cell (inclusive).
+    pub start: u32,
 }
 
-/// A source-identified instruction whose first required physical effect has
-/// a fixed proposed code position. The region before an anchor may contain
+/// A source instruction with a proposed first-effect address.
+///
+/// The region before an anchor may contain
 /// unverified operand setup; it is never treated as an encoded instruction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GuestCodeOperationAnchor {
@@ -495,6 +542,22 @@ pub struct GuestCodeEffectAnchor {
     pub ordinal: u32,
 }
 
+/// One proposed instruction address for an actual source-typed input effect.
+///
+/// The future physical linker must still prove that this position executes
+/// the correct `/` under the target VM and normalizes C23 EOF correctly.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GuestCodeInputAnchor {
+    /// Canonical source block containing the signed/byte input operation.
+    pub block: u32,
+    /// Proposed exact physical instruction position of the input read.
+    pub code_address: u32,
+    /// Canonical source function identity.
+    pub function: u32,
+    /// Source operation ordinal; constants and computations cannot anchor.
+    pub ordinal: u32,
+}
+
 /// Exact interpretation owed by one physically executed guest input.
 ///
 /// A signed C23 `getchar` has two *different* EOF representations: the raw
@@ -521,6 +584,8 @@ pub enum GuestCodeInputSemantics {
 /// site must never be treated as proof that an opcode performs its effect.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GuestCodeOperationEffect {
+    /// One otherwise effect-free computation's minimum instruction cell.
+    Compute,
     /// Real input, with its source-bound destination and conversion contract.
     Input {
         /// Full-width typed result; physical input alone does not write it.
@@ -540,8 +605,6 @@ pub enum GuestCodeOperationEffect {
         /// Exact literal word for constants, or runtime-computed otherwise.
         literal: Option<u32>,
     },
-    /// One otherwise effect-free computation's minimum instruction cell.
-    Compute,
 }
 
 /// An exact source operation's typed effect bound to reserved code space.
@@ -562,10 +625,10 @@ pub struct GuestCodeOperationEffectSite {
 /// A source-authenticated function's proposed physical code entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GuestCodeFunctionEntry {
-    /// Canonical entry block identity, not inferred from code order.
-    pub block: u32,
     /// Proposed start of this function's entry block.
     pub address: u32,
+    /// Canonical entry block identity, not inferred from code order.
+    pub block: u32,
     /// Canonical function identity.
     pub function: u32,
 }
@@ -616,10 +679,10 @@ pub struct GuestCodeFunctionEntryPlacement<'source> {
 /// One source return's proposed physical control entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GuestCodeReturnSite {
-    /// Canonical block ending in Return.
-    pub block: u32,
     /// First proposed code cell of this block's return sequence.
     pub address: u32,
+    /// Canonical block ending in Return.
+    pub block: u32,
     /// Canonical function identity.
     pub function: u32,
     /// Optional addressed scalar returned by the function.
@@ -644,10 +707,10 @@ pub struct GuestAddressedCfgPlan {
     pub operation_effect_sites: Vec<GuestCodeOperationEffectSite>,
     /// Source-ordered minimum physical instruction reservations, not opcodes.
     pub operation_sites: Vec<GuestCodeOperationSite>,
-    /// Every return's separate physical control site and optional scalar.
-    pub return_sites: Vec<GuestCodeReturnSite>,
     /// The unchanged authenticated operation and data relocation obligations.
     pub relocated: GuestRelocatedCfgPlan,
+    /// Every return's separate physical control site and optional scalar.
+    pub return_sites: Vec<GuestCodeReturnSite>,
 }
 
 /// Exact refusal boundary for a proposed physical CFG code placement.
@@ -667,6 +730,53 @@ type EdgeKey = (u32, u32, GuestCodeEdgeKind, u32);
 type EdgePadPlacements = BTreeMap<EdgeKey, GuestCodeEdgePadPlacement>;
 type PhiSiteAnchors = BTreeMap<EdgeKey, BTreeMap<u32, u32>>;
 type ValidatedCodeProposals = (BlockPlacements, EdgePadPlacements);
+type PhiEdgeKey = (u32, u32, u32);
+type PlacedPhiEdges<'edge> = BTreeMap<PhiEdgeKey, &'edge GuestPlacedPhiEdge>;
+type ConsumedPhiEdges = BTreeSet<PhiEdgeKey>;
+type OperationKey = (u32, u32, u32);
+type EffectKey = (u32, u32, u32, u32);
+type OperationAnchors = BTreeMap<OperationKey, u32>;
+type EffectAnchors = BTreeMap<EffectKey, u32>;
+type ScheduledEffect = (u32, GuestCodeOperationEffect);
+type BoundOperationSites = (
+    Vec<GuestCodeOperationSite>,
+    Vec<GuestCodeOperationEffectSite>,
+);
+type CodeSpan = (u32, u32);
+type PhiBoundaries = (Option<u32>, Option<u32>);
+type PhiBoundarySites = BTreeMap<EdgeKey, u32>;
+type BoundControlSites =
+    (Vec<GuestCodeControlEdge>, Option<GuestCodeReturnSite>);
+type PhiCopySites = (Vec<GuestCodeCellCopySite>, Vec<GuestCodeCellCopySite>);
+
+type BlockAnchorSites = BTreeMap<(u32, u32), u32>;
+type BlockOperationAnchors = BTreeMap<u32, u32>;
+type OperationAnchorSites = BTreeMap<(u32, u32), BlockOperationAnchors>;
+type EffectSite = (u32, u32, u32);
+
+struct SparsePlacementAnchors {
+    controls: BlockAnchorSites,
+    effects: EffectAnchors,
+    entries: BlockAnchorSites,
+    operations: OperationAnchorSites,
+}
+
+struct EffectBindingIndex {
+    anchored: OperationAnchors,
+    anchored_effects: EffectAnchors,
+    unmatched: OperationAnchors,
+    unmatched_effects: EffectAnchors,
+}
+
+#[derive(Default)]
+struct BoundCodeSites {
+    code_blocks: Vec<GuestCodeBlockPlacement>,
+    control_edges: Vec<GuestCodeControlEdge>,
+    edge_pads: Vec<GuestCodeEdgePadPlacement>,
+    operation_effect_sites: Vec<GuestCodeOperationEffectSite>,
+    operation_sites: Vec<GuestCodeOperationSite>,
+    return_sites: Vec<GuestCodeReturnSite>,
+}
 
 struct CodeEdgeIndex<'index> {
     pads: &'index EdgePadPlacements,
@@ -734,14 +844,12 @@ fn place_frames(
 }
 
 fn placed_control_edge(
-    function: u32,
-    predecessor: u32,
-    successor: u32,
-    by_edge: &BTreeMap<(u32, u32, u32), &GuestPlacedPhiEdge>,
+    key: PhiEdgeKey,
+    by_edge: &PlacedPhiEdges<'_>,
     phi_targets: &BTreeSet<(u32, u32)>,
-    consumed: &mut BTreeSet<(u32, u32, u32)>,
+    consumed: &mut ConsumedPhiEdges,
 ) -> Result<GuestPlacedControlEdge, TypedCfgAdapterError> {
-    let key = (function, predecessor, successor);
+    let (function, _, successor) = key;
     let phi = by_edge.get(&key).copied();
     if phi.is_none() && phi_targets.contains(&(function, successor)) {
         return Err(TypedCfgAdapterError::GuestStateAllocation);
@@ -754,6 +862,70 @@ fn placed_control_edge(
         snapshots: phi.map_or_else(Vec::new, |edge| edge.snapshots.clone()),
         successor,
     })
+}
+
+fn place_instruction(
+    binding: &GuestOperationBinding,
+    frame: &GuestStateFrame,
+    placement: GuestFramePlacement,
+) -> Result<GuestPlacedInstruction, TypedCfgAdapterError> {
+    Ok(GuestPlacedInstruction {
+        constant_cells: binding
+            .constant_cells
+            .iter()
+            .map(|cell| {
+                Ok(GuestPlacedLiteralCell {
+                    address: placed_cell(placement, frame, cell.destination)?,
+                    word: cell.word,
+                })
+            })
+            .collect::<Result<Vec<_>, TypedCfgAdapterError>>()?,
+        instruction: binding.instruction.clone(),
+        reads: binding
+            .reads
+            .iter()
+            .map(|slot| locate_slot(frame, placement, *slot))
+            .collect::<Result<Vec<_>, _>>()?,
+        span: binding.span,
+        write: binding
+            .write
+            .map(|slot| locate_slot(frame, placement, slot))
+            .transpose()?,
+    })
+}
+
+fn place_control(
+    block: &super::state_operations::GuestOperationBlock,
+    by_edge: &PlacedPhiEdges<'_>,
+    phi_targets: &BTreeSet<(u32, u32)>,
+    consumed: &mut ConsumedPhiEdges,
+) -> Result<GuestPlacedControl, TypedCfgAdapterError> {
+    let mut edge = |target| {
+        placed_control_edge(
+            (block.function, block.block, target),
+            by_edge,
+            phi_targets,
+            consumed,
+        )
+    };
+    let control = match &block.control.terminator {
+        Terminator::Jump { target } => GuestPlacedControl::Jump {
+            edge: edge(target.value())?,
+        },
+        Terminator::Branch {
+            false_target,
+            true_target,
+            ..
+        } => GuestPlacedControl::Branch {
+            when_false: edge(false_target.value())?,
+            when_true: edge(true_target.value())?,
+        },
+        Terminator::Return { .. } => GuestPlacedControl::Return,
+        Terminator::Switch { .. } => {
+            return Err(TypedCfgAdapterError::UnsupportedTypedIr);
+        },
+    };
+    Ok(control)
 }
 
 fn place_operations(
@@ -780,71 +952,18 @@ fn place_operations(
         let instructions = block
             .instructions
             .iter()
-            .map(|binding| {
-                Ok(GuestPlacedInstruction {
-                    instruction: binding.instruction.clone(),
-                    span: binding.span,
-                    constant_cells: binding
-                        .constant_cells
-                        .iter()
-                        .map(|cell| {
-                            Ok(GuestPlacedLiteralCell {
-                                address: placed_cell(
-                                    placement,
-                                    frame,
-                                    cell.destination,
-                                )?,
-                                word: cell.word,
-                            })
-                        })
-                        .collect::<Result<Vec<_>, TypedCfgAdapterError>>()?,
-                    reads: binding
-                        .reads
-                        .iter()
-                        .map(|slot| locate_slot(frame, placement, *slot))
-                        .collect::<Result<Vec<_>, _>>()?,
-                    write: binding
-                        .write
-                        .map(|slot| locate_slot(frame, placement, slot))
-                        .transpose()?,
-                })
-            })
-            .collect::<Result<Vec<_>, TypedCfgAdapterError>>()?;
-        let mut edge = |target| {
-            placed_control_edge(
-                block.function,
-                block.block,
-                target,
-                &by_edge,
-                &phi_targets,
-                &mut consumed,
-            )
-        };
-        let control = match &block.control.terminator {
-            Terminator::Jump { target } => GuestPlacedControl::Jump {
-                edge: edge(target.value())?,
-            },
-            Terminator::Branch {
-                false_target,
-                true_target,
-                ..
-            } => GuestPlacedControl::Branch {
-                when_false: edge(false_target.value())?,
-                when_true: edge(true_target.value())?,
-            },
-            Terminator::Return { .. } => GuestPlacedControl::Return,
-            Terminator::Switch { .. } => {
-                return Err(TypedCfgAdapterError::UnsupportedTypedIr);
-            },
-        };
+            .map(|binding| place_instruction(binding, frame, placement))
+            .collect::<Result<Vec<_>, _>>()?;
+        let control =
+            place_control(block, &by_edge, phi_targets, &mut consumed)?;
         operation_blocks.push(GuestPlacedBlock {
             block: block.block,
-            control,
             condition: block
                 .control
                 .condition
                 .map(|slot| locate_slot(frame, placement, slot))
                 .transpose()?,
+            control,
             function: block.function,
             instructions,
             return_value: block
@@ -943,7 +1062,7 @@ fn minimum_operation_cells_by_width(
     destination_words: u32,
     literal_writes: usize,
 ) -> Option<u32> {
-    let literal_writes = u32::try_from(literal_writes).ok()?;
+    let literal_cells = u32::try_from(literal_writes).ok()?;
     let input_steps = u32::from(matches!(
         instruction,
         Instruction::Getchar { .. } | Instruction::ByteInput { .. }
@@ -951,7 +1070,7 @@ fn minimum_operation_cells_by_width(
     Some(
         destination_words
             .checked_add(input_steps)?
-            .max(literal_writes)
+            .max(literal_cells)
             .max(1),
     )
 }
@@ -975,7 +1094,7 @@ fn validate_code_operation_operands(
     let refusal = GuestCodePlacementError::InvalidCodePlacement;
     let (read_values, write_value) =
         super::state_operations::operand_values(&instruction.instruction)
-            .map_err(|_| refusal)?;
+            .map_err(|_error| refusal)?;
     if read_values.len() != instruction.reads.len()
         || read_values
             .iter()
@@ -1027,14 +1146,12 @@ fn validate_code_operation_operands(
         &reads,
         instruction.write.map(translated),
     )
-    .map_err(|_| refusal)
+    .map_err(|_error| refusal)
 }
 
-fn required_operation_effects(
+fn input_effect(
     instruction: &GuestPlacedInstruction,
-) -> Result<Vec<GuestCodeOperationEffect>, GuestCodePlacementError> {
-    validate_code_operation_operands(instruction)?;
-    let mut effects = Vec::new();
+) -> Result<Option<GuestCodeOperationEffect>, GuestCodePlacementError> {
     let input_semantics = match &instruction.instruction {
         Instruction::Getchar { result, .. } => Some((
             GuestCodeInputSemantics::SignedC23 {
@@ -1046,47 +1163,109 @@ fn required_operation_effects(
         Instruction::ByteInput { result, .. } => {
             Some((GuestCodeInputSemantics::ByteU8, result.value()))
         },
-        _ => None,
+        Instruction::AddressOffset { .. }
+        | Instruction::AutomaticAllocate { .. }
+        | Instruction::Binary { .. }
+        | Instruction::ByteOutput { .. }
+        | Instruction::Call { .. }
+        | Instruction::Cast { .. }
+        | Instruction::Compare { .. }
+        | Instruction::ConstantInteger { .. }
+        | Instruction::FunctionAddress { .. }
+        | Instruction::Load { .. }
+        | Instruction::Store { .. } => None,
     };
-    if let Some((semantics, result)) = input_semantics {
-        let destination = instruction
-            .write
-            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-        let correctly_typed = match semantics {
-            GuestCodeInputSemantics::SignedC23 { .. } => {
-                destination.type_kind == TernaryCfgScalarKind::I32
-                    && destination.words == 2
-            },
-            GuestCodeInputSemantics::ByteU8 => {
-                destination.type_kind == TernaryCfgScalarKind::U8
-                    && destination.words == 1
-            },
-        };
-        if !correctly_typed
-            || destination.value != result
-            || !instruction.reads.is_empty()
-            || !instruction.constant_cells.is_empty()
-        {
+    let Some((semantics, result)) = input_semantics else {
+        return Ok(None);
+    };
+    let destination = instruction
+        .write
+        .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+    let correctly_typed = match semantics {
+        GuestCodeInputSemantics::SignedC23 { .. } => {
+            destination.type_kind == TernaryCfgScalarKind::I32
+                && destination.words == 2
+        },
+        GuestCodeInputSemantics::ByteU8 => {
+            destination.type_kind == TernaryCfgScalarKind::U8
+                && destination.words == 1
+        },
+    };
+    if !correctly_typed
+        || destination.value != result
+        || !instruction.reads.is_empty()
+        || !instruction.constant_cells.is_empty()
+    {
+        return Err(GuestCodePlacementError::InvalidCodePlacement);
+    }
+    Ok(Some(GuestCodeOperationEffect::Input {
+        destination,
+        semantics,
+    }))
+}
+
+fn output_effect(
+    instruction: &GuestPlacedInstruction,
+) -> Result<Option<GuestCodeOperationEffect>, GuestCodePlacementError> {
+    let Instruction::ByteOutput { value } = &instruction.instruction else {
+        return Ok(None);
+    };
+    let [source] = instruction.reads.as_slice() else {
+        return Err(GuestCodePlacementError::InvalidCodePlacement);
+    };
+    if source.value != value.value()
+        || source.type_kind != TernaryCfgScalarKind::U8
+        || source.words != 1
+        || source.address >= CURRENT_WORD_COUNT
+        || instruction.write.is_some()
+        || !instruction.constant_cells.is_empty()
+    {
+        return Err(GuestCodePlacementError::InvalidCodePlacement);
+    }
+    Ok(Some(GuestCodeOperationEffect::Output { source: *source }))
+}
+
+fn validate_literal_effects(
+    instruction: &GuestPlacedInstruction,
+    destination: GuestPlacedOperand,
+) -> Result<(), GuestCodePlacementError> {
+    if let Instruction::ConstantInteger { result, .. } =
+        &instruction.instruction
+    {
+        if destination.value != result.value() {
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
-        effects
-            .push(GuestCodeOperationEffect::Input { destination, semantics });
-    }
-    if let Instruction::ByteOutput { value } = &instruction.instruction {
-        let [source] = instruction.reads.as_slice() else {
-            return Err(GuestCodePlacementError::InvalidCodePlacement);
+        let source_slot = GuestStorageValue {
+            offset: destination.address,
+            type_kind: destination.type_kind,
+            value: destination.value,
+            words: destination.words,
         };
-        if source.value != value.value()
-            || source.type_kind != TernaryCfgScalarKind::U8
-            || source.words != 1
-            || source.address >= CURRENT_WORD_COUNT
-            || instruction.write.is_some()
-            || !instruction.constant_cells.is_empty()
-        {
+        let expected = super::state_operations::literal_cells(
+            &instruction.instruction,
+            Some(source_slot),
+        )
+        .map_err(|_error| GuestCodePlacementError::InvalidCodePlacement)?;
+        let expected_cells = expected
+            .iter()
+            .map(|cell| (cell.destination, cell.word))
+            .collect::<Vec<_>>();
+        let actual_cells = instruction
+            .constant_cells
+            .iter()
+            .map(|cell| (cell.address, cell.word))
+            .collect::<Vec<_>>();
+        if expected_cells != actual_cells {
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
-        effects.push(GuestCodeOperationEffect::Output { source: *source });
     }
+    Ok(())
+}
+
+fn append_store_effects(
+    instruction: &GuestPlacedInstruction,
+    effects: &mut Vec<GuestCodeOperationEffect>,
+) -> Result<(), GuestCodePlacementError> {
     if let Some(destination) = instruction.write {
         if destination.words == 0
             || destination
@@ -1100,36 +1279,7 @@ fn required_operation_effects(
         {
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
-        if let Instruction::ConstantInteger { result, .. } =
-            &instruction.instruction
-        {
-            if destination.value != result.value() {
-                return Err(GuestCodePlacementError::InvalidCodePlacement);
-            }
-            let source_slot = GuestStorageValue {
-                offset: destination.address,
-                type_kind: destination.type_kind,
-                value: destination.value,
-                words: destination.words,
-            };
-            let expected = super::state_operations::literal_cells(
-                &instruction.instruction,
-                Some(source_slot),
-            )
-            .map_err(|_| GuestCodePlacementError::InvalidCodePlacement)?;
-            let expected_cells = expected
-                .iter()
-                .map(|cell| (cell.destination, cell.word))
-                .collect::<Vec<_>>();
-            let actual_cells = instruction
-                .constant_cells
-                .iter()
-                .map(|cell| (cell.address, cell.word))
-                .collect::<Vec<_>>();
-            if expected_cells != actual_cells {
-                return Err(GuestCodePlacementError::InvalidCodePlacement);
-            }
-        }
+        validate_literal_effects(instruction, destination)?;
         let literal_by_address = instruction
             .constant_cells
             .iter()
@@ -1149,7 +1299,7 @@ fn required_operation_effects(
         }
         if !literal_by_address.is_empty()
             && (literal_by_address.len()
-                != usize::try_from(destination.words).map_err(|_| {
+                != usize::try_from(destination.words).map_err(|_error| {
                     GuestCodePlacementError::InvalidCodePlacement
                 })?
                 || (0..destination.words).any(|offset| {
@@ -1163,6 +1313,17 @@ fn required_operation_effects(
     } else if !instruction.constant_cells.is_empty() {
         return Err(GuestCodePlacementError::InvalidCodePlacement);
     }
+    Ok(())
+}
+
+fn required_operation_effects(
+    instruction: &GuestPlacedInstruction,
+) -> Result<Vec<GuestCodeOperationEffect>, GuestCodePlacementError> {
+    validate_code_operation_operands(instruction)?;
+    let mut effects = Vec::new();
+    effects.extend(input_effect(instruction)?);
+    effects.extend(output_effect(instruction)?);
+    append_store_effects(instruction, &mut effects)?;
     if effects.is_empty() {
         effects.push(GuestCodeOperationEffect::Compute);
     }
@@ -1175,7 +1336,7 @@ fn required_operation_effects(
 
 // Called only after source-locked operand validation. The computation is
 // descriptive: it cannot be executed or pre-evaluated in this compiler stage.
-fn bound_computation(
+const fn bound_computation(
     instruction: &GuestPlacedInstruction,
 ) -> Option<GuestCodeComputation> {
     match (
@@ -1220,15 +1381,15 @@ fn bound_computation(
 fn scheduled_operation_effects(
     instruction: &GuestPlacedInstruction,
     key: (u32, u32, u32),
-    anchors: &BTreeMap<(u32, u32, u32, u32), u32>,
-) -> Result<Vec<(u32, GuestCodeOperationEffect)>, GuestCodePlacementError> {
+    anchors: &EffectAnchors,
+) -> Result<Vec<ScheduledEffect>, GuestCodePlacementError> {
     let mut effects = required_operation_effects(instruction)?
         .into_iter()
         .enumerate()
         .map(|(index, effect)| {
             u32::try_from(index)
-                .map(|index| (index, effect))
-                .map_err(|_| GuestCodePlacementError::InvalidCodePlacement)
+                .map(|ordinal| (ordinal, effect))
+                .map_err(|_error| GuestCodePlacementError::InvalidCodePlacement)
         })
         .collect::<Result<Vec<_>, _>>()?;
     if matches!(instruction.instruction, Instruction::ConstantInteger { .. })
@@ -1236,31 +1397,51 @@ fn scheduled_operation_effects(
     {
         let low = anchors.get(&(key.0, key.1, key.2, 0));
         let high = anchors.get(&(key.0, key.1, key.2, 1));
-        if matches!((low, high), (Some(low), Some(high)) if high < low) {
+        if low.zip(high).is_some_and(|(low_address, high_address)| {
+            high_address < low_address
+        }) {
             effects.reverse();
         }
     }
     Ok(effects)
 }
 
+// Match canonical indices even when literal words execute high-first.
+fn match_effect_anchors(
+    block: &GuestPlacedBlock,
+    unmatched: &mut EffectAnchors,
+) -> Result<(), GuestCodePlacementError> {
+    for (operation_index, instruction) in block.instructions.iter().enumerate()
+    {
+        let ordinal = u32::try_from(operation_index)
+            .map_err(|_error| GuestCodePlacementError::InvalidCodePlacement)?;
+        for effect_index in 0..required_operation_effects(instruction)?.len() {
+            let index = u32::try_from(effect_index).map_err(|_error| {
+                GuestCodePlacementError::InvalidCodePlacement
+            })?;
+            _ = unmatched.remove(&(
+                block.function,
+                block.block,
+                ordinal,
+                index,
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn bind_operation_sites(
     block: &GuestPlacedBlock,
     placement: GuestCodeBlockPlacement,
-    anchors: &BTreeMap<(u32, u32, u32), u32>,
-    effect_anchors: &BTreeMap<(u32, u32, u32, u32), u32>,
-) -> Result<
-    (
-        Vec<GuestCodeOperationSite>,
-        Vec<GuestCodeOperationEffectSite>,
-    ),
-    GuestCodePlacementError,
-> {
+    anchors: &OperationAnchors,
+    effect_anchors: &EffectAnchors,
+) -> Result<BoundOperationSites, GuestCodePlacementError> {
     let mut next_address = placement.start;
     let mut sites = Vec::with_capacity(block.instructions.len());
     let mut effect_sites = Vec::new();
     for (index, instruction) in block.instructions.iter().enumerate() {
         let ordinal = u32::try_from(index)
-            .map_err(|_| GuestCodePlacementError::InvalidCodePlacement)?;
+            .map_err(|_error| GuestCodePlacementError::InvalidCodePlacement)?;
         let key = (block.function, block.block, ordinal);
         let effects =
             scheduled_operation_effects(instruction, key, effect_anchors)?;
@@ -1317,15 +1498,11 @@ fn bind_operation_sites(
     Ok((sites, effect_sites))
 }
 
-fn validate_code_proposals(
-    proposals: GuestCodeProposals<'_>,
+fn validate_code_block_proposals(
+    proposed: &[GuestCodeBlockPlacement],
     source_cells: u32,
     blocks: &[GuestPlacedBlock],
-) -> Result<ValidatedCodeProposals, GuestCodePlacementError> {
-    let GuestCodeProposals {
-        code_blocks: proposed,
-        edge_pads: proposed_pads,
-    } = proposals;
+) -> Result<BlockPlacements, GuestCodePlacementError> {
     let mut starts = BTreeMap::new();
     for block in proposed {
         if block.start >= block.end_exclusive
@@ -1356,17 +1533,22 @@ fn validate_code_proposals(
         let placement = starts
             .get(&(source_block.function, source_block.block))
             .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-        let required = source_block
-            .instructions
-            .iter()
-            .try_fold(0u32, |count, instruction| {
-                count.checked_add(minimum_operation_cells(instruction)?)
-            })
-            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-        if placement.control_start - placement.start < required {
+        let required = minimum_instruction_cells(&source_block.instructions)?;
+        if placement
+            .control_start
+            .checked_sub(placement.start)
+            .is_none_or(|capacity| capacity < required)
+        {
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
     }
+    Ok(starts)
+}
+
+fn validate_code_pad_proposals(
+    proposed_pads: &[GuestCodeEdgePadPlacement],
+    source_cells: u32,
+) -> Result<EdgePadPlacements, GuestCodePlacementError> {
     let mut pads = BTreeMap::new();
     for pad in proposed_pads {
         if pad.start >= pad.end_exclusive
@@ -1381,6 +1563,16 @@ fn validate_code_proposals(
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
     }
+    Ok(pads)
+}
+
+fn validate_disjoint_code_proposals(
+    proposals: GuestCodeProposals<'_>,
+) -> Result<(), GuestCodePlacementError> {
+    let GuestCodeProposals {
+        code_blocks: proposed,
+        edge_pads: proposed_pads,
+    } = proposals;
     // Both source blocks and predecessor-owned phi pads occupy *physical*
     // source cells. They may not alias even if their CFG identities differ.
     let mut intervals = proposed
@@ -1399,17 +1591,110 @@ fn validate_code_proposals(
     {
         return Err(GuestCodePlacementError::InvalidCodePlacement);
     }
+    Ok(())
+}
+
+fn validate_code_proposals(
+    proposals: GuestCodeProposals<'_>,
+    source_cells: u32,
+    blocks: &[GuestPlacedBlock],
+) -> Result<ValidatedCodeProposals, GuestCodePlacementError> {
+    let starts = validate_code_block_proposals(
+        proposals.code_blocks,
+        source_cells,
+        blocks,
+    )?;
+    let pads = validate_code_pad_proposals(proposals.edge_pads, source_cells)?;
+    validate_disjoint_code_proposals(proposals)?;
     Ok((starts, pads))
+}
+
+fn validate_pad_capacity(
+    edge: &GuestPlacedControlEdge,
+    placement: GuestCodeEdgePadPlacement,
+) -> Result<(), GuestCodePlacementError> {
+    // The pad reserves a separate physical operation for each memory
+    // copy and one final code-pointer transfer to the successor.
+    // A p/* write only advances C; it cannot also perform an i jump.
+    // This is a necessary reservation, not an opcode or mutation proof.
+    let required_cells = edge
+        .snapshots
+        .len()
+        .checked_add(edge.commits.len())
+        .and_then(|writes| writes.checked_add(1))
+        .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+    let reserved_cells = usize::try_from(
+        placement
+            .end_exclusive
+            .checked_sub(placement.start)
+            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?,
+    )
+    .map_err(|_error| GuestCodePlacementError::InvalidCodePlacement)?;
+    if reserved_cells < required_cells {
+        return Err(GuestCodePlacementError::InvalidCodePlacement);
+    }
+    Ok(())
+}
+
+fn right_aligned_copy_sites(
+    edge: &GuestPlacedControlEdge,
+    pad: Option<GuestCodeEdgePadPlacement>,
+) -> Result<PhiCopySites, GuestCodePlacementError> {
+    // Right-align the ordered copy suffix immediately before the reserved
+    // successor transfer. Earlier pad cells are only unverified setup space,
+    // not proved instructions or safe no-ops; no gaps may interrupt the
+    // snapshot-before-commit sequence or delay its final jump.
+    let Some(placement) = pad else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let copy_count = edge
+        .snapshots
+        .len()
+        .checked_add(edge.commits.len())
+        .and_then(|count| u32::try_from(count).ok())
+        .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+    let pad_exit = placement
+        .end_exclusive
+        .checked_sub(1)
+        .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+    let mut next_address = pad_exit
+        .checked_sub(copy_count)
+        .filter(|start| *start >= placement.start)
+        .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+    let mut assign_site = |copy: &GuestPlacedCellCopy| {
+        let code_address = next_address;
+        next_address = next_address
+            .checked_add(1)
+            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+        Ok(GuestCodeCellCopySite {
+            code_address,
+            copy: *copy,
+        })
+    };
+    let snapshots = edge
+        .snapshots
+        .iter()
+        .map(&mut assign_site)
+        .collect::<Result<Vec<_>, _>>()?;
+    let commits = edge
+        .commits
+        .iter()
+        .map(&mut assign_site)
+        .collect::<Result<Vec<_>, _>>()?;
+    if next_address != pad_exit {
+        return Err(GuestCodePlacementError::InvalidCodePlacement);
+    }
+    Ok((snapshots, commits))
 }
 
 fn proposed_code_edge(
     key: (u32, u32, GuestCodeEdgeKind),
     edge: &GuestPlacedControlEdge,
-    control_address: u32,
-    condition: Option<GuestPlacedOperand>,
+    control: (u32, Option<GuestPlacedOperand>),
     index: &mut CodeEdgeIndex<'_>,
 ) -> Result<GuestCodeControlEdge, GuestCodePlacementError> {
     let (function, predecessor, kind) = key;
+    let (control_address, condition) = control;
     let target_address = index
         .starts
         .get(&(function, edge.successor))
@@ -1426,70 +1711,10 @@ fn proposed_code_edge(
         return Err(GuestCodePlacementError::InvalidCodePlacement);
     }
     if let Some(placement) = pad {
-        // The pad reserves a separate physical operation for each memory
-        // copy and one final code-pointer transfer to the successor.
-        // A p/* write only advances C; it cannot also perform an i jump.
-        // This is a necessary reservation, not an opcode or mutation proof.
-        let required_cells = edge
-            .snapshots
-            .len()
-            .checked_add(edge.commits.len())
-            .and_then(|writes| writes.checked_add(1))
-            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-        let reserved_cells =
-            usize::try_from(placement.end_exclusive - placement.start)
-                .map_err(|_| GuestCodePlacementError::InvalidCodePlacement)?;
-        if reserved_cells < required_cells {
-            return Err(GuestCodePlacementError::InvalidCodePlacement);
-        }
+        validate_pad_capacity(edge, placement)?;
         index.used_pads.push(placement);
     }
-    // Right-align the ordered copy suffix immediately before the reserved
-    // successor transfer. Earlier pad cells are only unverified setup space,
-    // not proved instructions or safe no-ops; no gaps may interrupt the
-    // snapshot-before-commit sequence or delay its final jump.
-    let (snapshot_sites, commit_sites) = if let Some(placement) = pad {
-        let copy_count = edge
-            .snapshots
-            .len()
-            .checked_add(edge.commits.len())
-            .and_then(|count| u32::try_from(count).ok())
-            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-        let pad_exit = placement
-            .end_exclusive
-            .checked_sub(1)
-            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-        let mut next_address = pad_exit
-            .checked_sub(copy_count)
-            .filter(|start| *start >= placement.start)
-            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-        let mut assign_site = |copy: &GuestPlacedCellCopy| {
-            let code_address = next_address;
-            next_address = next_address
-                .checked_add(1)
-                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-            Ok(GuestCodeCellCopySite {
-                code_address,
-                copy: *copy,
-            })
-        };
-        let snapshots = edge
-            .snapshots
-            .iter()
-            .map(&mut assign_site)
-            .collect::<Result<Vec<_>, _>>()?;
-        let commits = edge
-            .commits
-            .iter()
-            .map(&mut assign_site)
-            .collect::<Result<Vec<_>, _>>()?;
-        if next_address != pad_exit {
-            return Err(GuestCodePlacementError::InvalidCodePlacement);
-        }
-        (snapshots, commits)
-    } else {
-        (Vec::new(), Vec::new())
-    };
+    let (snapshot_sites, commit_sites) = right_aligned_copy_sites(edge, pad)?;
     Ok(GuestCodeControlEdge {
         commit_sites,
         commits: edge.commits.clone(),
@@ -1498,7 +1723,14 @@ fn proposed_code_edge(
         entry_address: pad.map_or(target_address, |placement| placement.start),
         function,
         kind,
-        pad_exit_address: pad.map(|placement| placement.end_exclusive - 1),
+        pad_exit_address: pad
+            .map(|placement| {
+                placement
+                    .end_exclusive
+                    .checked_sub(1)
+                    .ok_or(GuestCodePlacementError::InvalidCodePlacement)
+            })
+            .transpose()?,
         predecessor,
         snapshot_sites,
         snapshots: edge.snapshots.clone(),
@@ -1531,9 +1763,7 @@ pub fn bind_source_locked_cfg_code_targets(
     proposals: GuestCodeProposals<'_>,
 ) -> Result<GuestAddressedCfgPlan, GuestCodePlacementError> {
     bind_source_locked_cfg_code_targets_with_operation_anchors(
-        canonical,
-        source_cells,
-        frame_base,
+        GuestCodeSourcePlacement::new(canonical, source_cells, frame_base),
         proposals,
         &[],
     )
@@ -1562,16 +1792,12 @@ pub fn bind_source_locked_cfg_code_targets(
 /// effect, insufficient instruction capacity, out-of-block positions, source
 /// tampering or code/data/phi overlaps.
 pub fn bind_source_locked_cfg_code_targets_with_operation_anchors(
-    canonical: &[u8],
-    source_cells: u32,
-    frame_base: u32,
+    source: GuestCodeSourcePlacement<'_>,
     proposals: GuestCodeProposals<'_>,
     anchors: &[GuestCodeOperationAnchor],
 ) -> Result<GuestAddressedCfgPlan, GuestCodePlacementError> {
     bind_source_locked_cfg_code_targets_with_effect_anchors(
-        canonical,
-        source_cells,
-        frame_base,
+        source,
         proposals,
         anchors,
         &[],
@@ -1598,14 +1824,57 @@ pub fn bind_source_locked_cfg_code_targets_with_operation_anchors(
 /// Refuses foreign, duplicated, inconsistent, out-of-order or out-of-block
 /// effect addresses, along with all ordinary source relocation errors.
 pub fn bind_source_locked_cfg_code_targets_with_effect_anchors(
-    canonical: &[u8],
-    source_cells: u32,
-    frame_base: u32,
+    source: GuestCodeSourcePlacement<'_>,
     proposals: GuestCodeProposals<'_>,
     anchors: &[GuestCodeOperationAnchor],
     effect_anchors: &[GuestCodeEffectAnchor],
 ) -> Result<GuestAddressedCfgPlan, GuestCodePlacementError> {
-    let mut anchored = BTreeMap::new();
+    let GuestCodeSourcePlacement {
+        canonical,
+        frame_base,
+        source_cells,
+    } = source;
+    let mut index = effect_binding_index(anchors, effect_anchors)?;
+    let relocated =
+        relocate_source_locked_cfg(canonical, source_cells, frame_base)
+            .map_err(GuestCodePlacementError::TypedCfg)?;
+    let placements = validate_code_proposals(
+        proposals,
+        source_cells,
+        &relocated.operation_blocks,
+    )?;
+    let function_entries = bind_function_entries(&relocated, &placements.0)?;
+    let mut bound = BoundCodeSites {
+        code_blocks: Vec::with_capacity(proposals.code_blocks.len()),
+        edge_pads: Vec::with_capacity(proposals.edge_pads.len()),
+        ..BoundCodeSites::default()
+    };
+    for block in &relocated.operation_blocks {
+        bind_block_sites(block, &placements, &mut index, &mut bound)?;
+    }
+    if bound.edge_pads.len() != placements.1.len()
+        || !index.unmatched.is_empty()
+        || !index.unmatched_effects.is_empty()
+    {
+        return Err(GuestCodePlacementError::InvalidCodePlacement);
+    }
+    Ok(GuestAddressedCfgPlan {
+        code_blocks: bound.code_blocks,
+        control_edges: bound.control_edges,
+        edge_pads: bound.edge_pads,
+        function_entries,
+        operation_effect_sites: bound.operation_effect_sites,
+        operation_sites: bound.operation_sites,
+        relocated,
+        return_sites: bound.return_sites,
+    })
+}
+
+fn effect_binding_index(
+    anchors: &[GuestCodeOperationAnchor],
+    effect_anchors: &[GuestCodeEffectAnchor],
+) -> Result<EffectBindingIndex, GuestCodePlacementError> {
+    let mut anchored = OperationAnchors::new();
     for anchor in anchors {
         if anchored
             .insert(
@@ -1617,8 +1886,7 @@ pub fn bind_source_locked_cfg_code_targets_with_effect_anchors(
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
     }
-    let mut unmatched = anchored.clone();
-    let mut anchored_effects = BTreeMap::new();
+    let mut anchored_effects = EffectAnchors::new();
     for anchor in effect_anchors {
         if anchored_effects
             .insert(
@@ -1635,20 +1903,21 @@ pub fn bind_source_locked_cfg_code_targets_with_effect_anchors(
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
     }
-    let mut unmatched_effects = anchored_effects.clone();
-    let GuestCodeProposals {
-        code_blocks: proposed,
-        edge_pads: proposed_pads,
-    } = proposals;
-    let relocated =
-        relocate_source_locked_cfg(canonical, source_cells, frame_base)
-            .map_err(GuestCodePlacementError::TypedCfg)?;
-    let (starts, pads) = validate_code_proposals(
-        proposals,
-        source_cells,
-        &relocated.operation_blocks,
-    )?;
-    let function_entries = relocated
+    let unmatched = anchored.clone();
+    let unmatched_effects = anchored_effects.clone();
+    Ok(EffectBindingIndex {
+        anchored,
+        anchored_effects,
+        unmatched,
+        unmatched_effects,
+    })
+}
+
+fn bind_function_entries(
+    relocated: &GuestRelocatedCfgPlan,
+    starts: &BlockPlacements,
+) -> Result<Vec<GuestCodeFunctionEntry>, GuestCodePlacementError> {
+    relocated
         .prelink
         .cfg
         .functions
@@ -1657,104 +1926,94 @@ pub fn bind_source_locked_cfg_code_targets_with_effect_anchors(
             starts
                 .get(&(function.id, function.entry))
                 .map(|entry| GuestCodeFunctionEntry {
-                    block: function.entry,
                     address: entry.start,
+                    block: function.entry,
                     function: function.id,
                 })
                 .ok_or(GuestCodePlacementError::InvalidCodePlacement)
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut code_blocks = Vec::with_capacity(proposed.len());
+        .collect()
+}
+
+fn bind_block_sites(
+    block: &GuestPlacedBlock,
+    placements: &ValidatedCodeProposals,
+    anchors: &mut EffectBindingIndex,
+    bound: &mut BoundCodeSites,
+) -> Result<(), GuestCodePlacementError> {
+    let (starts, pads) = placements;
+    let placement = starts
+        .get(&(block.function, block.block))
+        .copied()
+        .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+    bound.code_blocks.push(placement);
+    let (sites, effects) = bind_operation_sites(
+        block,
+        placement,
+        &anchors.anchored,
+        &anchors.anchored_effects,
+    )?;
+    match_effect_anchors(block, &mut anchors.unmatched_effects)?;
+    for site in &sites {
+        let _matched = anchors.unmatched.remove(&(
+            site.function,
+            site.block,
+            site.ordinal,
+        ));
+    }
+    bound.operation_sites.extend(sites);
+    bound.operation_effect_sites.extend(effects);
+    let mut edge_index = CodeEdgeIndex {
+        pads,
+        starts,
+        used_pads: &mut bound.edge_pads,
+    };
+    let (edges, return_site) =
+        bind_block_controls(block, placement, &mut edge_index)?;
+    bound.control_edges.extend(edges);
+    bound.return_sites.extend(return_site);
+    Ok(())
+}
+
+fn bind_block_controls(
+    block: &GuestPlacedBlock,
+    placement: GuestCodeBlockPlacement,
+    index: &mut CodeEdgeIndex<'_>,
+) -> Result<BoundControlSites, GuestCodePlacementError> {
     let mut control_edges = Vec::new();
-    let mut edge_pads = Vec::with_capacity(proposed_pads.len());
-    let mut operation_sites = Vec::new();
-    let mut operation_effect_sites = Vec::new();
-    let mut return_sites = Vec::new();
-    for block in &relocated.operation_blocks {
-        let placement = starts
-            .get(&(block.function, block.block))
-            .copied()
-            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-        code_blocks.push(placement);
-        let (sites, effects) = bind_operation_sites(
-            block,
-            placement,
-            &anchored,
-            &anchored_effects,
-        )?;
-        // Match canonical indices even when literal words execute high-first.
-        for (ordinal, instruction) in block.instructions.iter().enumerate() {
-            let ordinal = u32::try_from(ordinal)
-                .map_err(|_| GuestCodePlacementError::InvalidCodePlacement)?;
-            for index in 0..required_operation_effects(instruction)?.len() {
-                let index = u32::try_from(index).map_err(|_| {
-                    GuestCodePlacementError::InvalidCodePlacement
-                })?;
-                let _matched = unmatched_effects.remove(&(
-                    block.function,
-                    block.block,
-                    ordinal,
-                    index,
-                ));
-            }
-        }
-        for site in &sites {
-            let _matched =
-                unmatched.remove(&(site.function, site.block, site.ordinal));
-        }
-        operation_sites.extend(sites);
-        operation_effect_sites.extend(effects);
-        let mut bind = |kind, edge: &GuestPlacedControlEdge| {
-            let mut index = CodeEdgeIndex {
-                pads: &pads,
-                starts: &starts,
-                used_pads: &mut edge_pads,
-            };
-            control_edges.push(proposed_code_edge(
-                (block.function, block.block, kind),
-                edge,
+    let mut return_site = None;
+    let mut bind = |kind, edge: &GuestPlacedControlEdge| {
+        control_edges.push(proposed_code_edge(
+            (block.function, block.block, kind),
+            edge,
+            (
                 placement.control_start,
                 (kind != GuestCodeEdgeKind::Jump)
                     .then_some(block.condition)
                     .flatten(),
-                &mut index,
-            )?);
-            Ok::<(), GuestCodePlacementError>(())
-        };
-        match &block.control {
-            GuestPlacedControl::Branch { when_false, when_true } => {
-                bind(GuestCodeEdgeKind::WhenFalse, when_false)?;
-                bind(GuestCodeEdgeKind::WhenTrue, when_true)?;
-            },
-            GuestPlacedControl::Jump { edge } => {
-                bind(GuestCodeEdgeKind::Jump, edge)?;
-            },
-            GuestPlacedControl::Return => {
-                return_sites.push(GuestCodeReturnSite {
-                    block: block.block,
-                    address: placement.control_start,
-                    function: block.function,
-                    value: block.return_value,
-                });
-            },
-        }
+            ),
+            index,
+        )?);
+        Ok::<(), GuestCodePlacementError>(())
+    };
+    match &block.control {
+        GuestPlacedControl::Branch { when_false, when_true } => {
+            bind(GuestCodeEdgeKind::WhenFalse, when_false)?;
+            bind(GuestCodeEdgeKind::WhenTrue, when_true)?;
+        },
+        GuestPlacedControl::Jump { edge } => {
+            bind(GuestCodeEdgeKind::Jump, edge)?;
+        },
+        GuestPlacedControl::Return => {
+            return_site = Some(GuestCodeReturnSite {
+                address: placement.control_start,
+                block: block.block,
+                function: block.function,
+                value: block.return_value,
+            });
+        },
     }
-    if edge_pads.len() != pads.len()
-        || !unmatched.is_empty()
-        || !unmatched_effects.is_empty()
-    {
-        return Err(GuestCodePlacementError::InvalidCodePlacement);
-    }
-    Ok(GuestAddressedCfgPlan {
-        code_blocks,
-        control_edges,
-        edge_pads,
-        function_entries,
-        operation_effect_sites,
-        operation_sites,
-        return_sites,
-        relocated,
-    })
+    Ok((control_edges, return_site))
 }
 
 fn source_phi_site_anchors(
@@ -1844,9 +2103,11 @@ pub fn bind_source_locked_cfg_code_targets_with_phi_copy_anchors(
     request: GuestCodePhiCopyPlacement<'_>,
 ) -> Result<GuestAddressedCfgPlan, GuestCodePlacementError> {
     let mut plan = bind_source_locked_cfg_code_targets_with_effect_anchors(
-        request.canonical,
-        request.source_cells,
-        request.frame_base,
+        GuestCodeSourcePlacement::new(
+            request.canonical,
+            request.source_cells,
+            request.frame_base,
+        ),
         request.proposals,
         request.operation_anchors,
         request.effect_anchors,
@@ -1877,7 +2138,7 @@ fn reserve_minimum_code_cells(
     next: &mut u32,
     cells: u32,
     source_cells: u32,
-) -> Result<(u32, u32), GuestCodePlacementError> {
+) -> Result<CodeSpan, GuestCodePlacementError> {
     let start = *next;
     let end_exclusive = start
         .checked_add(cells)
@@ -1889,15 +2150,13 @@ fn reserve_minimum_code_cells(
 
 fn reserve_minimum_phi_pad(
     edge: &GuestPlacedControlEdge,
-    function: u32,
-    predecessor: u32,
-    kind: GuestCodeEdgeKind,
+    identity: (u32, u32, GuestCodeEdgeKind),
     next: &mut u32,
     source_cells: u32,
-    pads: &mut Vec<GuestCodeEdgePadPlacement>,
-) -> Result<(), GuestCodePlacementError> {
+) -> Result<Option<GuestCodeEdgePadPlacement>, GuestCodePlacementError> {
+    let (function, predecessor, kind) = identity;
     if edge.snapshots.is_empty() && edge.commits.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let copies = edge
         .snapshots
@@ -1910,24 +2169,25 @@ fn reserve_minimum_phi_pad(
         .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
     let (start, end_exclusive) =
         reserve_minimum_code_cells(next, minimum, source_cells)?;
-    pads.push(GuestCodeEdgePadPlacement {
+    Ok(Some(GuestCodeEdgePadPlacement {
         end_exclusive,
         function,
         kind,
         predecessor,
         start,
         successor: edge.successor,
-    });
-    Ok(())
+    }))
 }
 
 /// Count the strict *minimum* physical instruction-cell obligations of a
-/// source-authenticated typed CFG before any source length or frame base is
-/// proposed. Every SSA instruction and terminator consumes at least one
-/// cell, full-width guest writes consume their actual word widths, and each
-/// phi-bearing control arm requires all snapshots and commits plus its jump.
-/// Branch arms with the same target are counted separately: each outcome
-/// owns a distinct physical landing pad when phi writes are required.
+/// source-authenticated typed CFG.
+///
+/// Before any source length or frame base is proposed, every SSA instruction
+/// and terminator consumes at least one cell, full-width guest writes consume
+/// their actual word widths, and each phi-bearing control arm requires all
+/// snapshots and commits plus its jump. Branch arms with the same target are
+/// counted separately: each outcome owns a distinct physical landing pad when
+/// phi writes are required.
 ///
 /// No source layout, target instruction, C input conversion or runtime path
 /// is inferred from this count. Physical realizations will generally need
@@ -1962,9 +2222,8 @@ pub fn source_locked_cfg_minimum_code_cells(
             .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
         let mut edge_cost = |successor| {
             if let Some(edge) = prelink.cell_edges.iter().find(|edge| {
-                edge.function == block.function
-                    && edge.predecessor == block.block
-                    && edge.successor == successor
+                (edge.function, edge.predecessor, edge.successor)
+                    == (block.function, block.block, successor)
             }) {
                 let copies = edge
                     .snapshots
@@ -1974,7 +2233,7 @@ pub fn source_locked_cfg_minimum_code_cells(
                     .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
                 cells = cells
                     .checked_add(copies)
-                    .and_then(|cells| cells.checked_add(1))
+                    .and_then(|total| total.checked_add(1))
                     .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
             }
             Ok::<(), GuestCodePlacementError>(())
@@ -1998,6 +2257,66 @@ pub fn source_locked_cfg_minimum_code_cells(
         }
     }
     Ok(cells)
+}
+
+fn reserve_minimum_blocks(
+    blocks: &[GuestPlacedBlock],
+    next: &mut u32,
+    source_cells: u32,
+) -> Result<Vec<GuestCodeBlockPlacement>, GuestCodePlacementError> {
+    let mut code_blocks = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        let minimum_operations =
+            minimum_instruction_cells(&block.instructions)?;
+        let control_start = next
+            .checked_add(minimum_operations)
+            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+        let (start, end_exclusive) = reserve_minimum_code_cells(
+            next,
+            minimum_operations
+                .checked_add(1)
+                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?,
+            source_cells,
+        )?;
+        code_blocks.push(GuestCodeBlockPlacement {
+            block: block.block,
+            control_start,
+            end_exclusive,
+            function: block.function,
+            start,
+        });
+    }
+    Ok(code_blocks)
+}
+
+fn reserve_minimum_pads(
+    blocks: &[GuestPlacedBlock],
+    next: &mut u32,
+    source_cells: u32,
+) -> Result<Vec<GuestCodeEdgePadPlacement>, GuestCodePlacementError> {
+    let mut edge_pads = Vec::new();
+    for block in blocks {
+        let mut reserve = |kind, edge: &GuestPlacedControlEdge| {
+            edge_pads.extend(reserve_minimum_phi_pad(
+                edge,
+                (block.function, block.block, kind),
+                next,
+                source_cells,
+            )?);
+            Ok::<(), GuestCodePlacementError>(())
+        };
+        match &block.control {
+            GuestPlacedControl::Branch { when_false, when_true } => {
+                reserve(GuestCodeEdgeKind::WhenFalse, when_false)?;
+                reserve(GuestCodeEdgeKind::WhenTrue, when_true)?;
+            },
+            GuestPlacedControl::Jump { edge } => {
+                reserve(GuestCodeEdgeKind::Jump, edge)?;
+            },
+            GuestPlacedControl::Return => {},
+        }
+    }
+    Ok(edge_pads)
 }
 
 /// Automatically reserve the *minimum* disjoint code and phi landing-pad
@@ -2032,57 +2351,16 @@ pub fn plan_source_locked_cfg_minimum_code_targets(
         .filter(|end| *end <= source_cells)
         .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
     let mut next = code_base;
-    let mut code_blocks = Vec::with_capacity(relocated.operation_blocks.len());
-    for block in &relocated.operation_blocks {
-        let minimum_operations = block
-            .instructions
-            .iter()
-            .try_fold(0u32, |cells, instruction| {
-                cells.checked_add(minimum_operation_cells(instruction)?)
-            })
-            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-        let control_start = next
-            .checked_add(minimum_operations)
-            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-        let (start, end_exclusive) = reserve_minimum_code_cells(
-            &mut next,
-            minimum_operations
-                .checked_add(1)
-                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?,
-            source_cells,
-        )?;
-        code_blocks.push(GuestCodeBlockPlacement {
-            block: block.block,
-            control_start,
-            end_exclusive,
-            function: block.function,
-            start,
-        });
-    }
-    let mut edge_pads = Vec::new();
-    for block in &relocated.operation_blocks {
-        let mut reserve = |kind, edge: &GuestPlacedControlEdge| {
-            reserve_minimum_phi_pad(
-                edge,
-                block.function,
-                block.block,
-                kind,
-                &mut next,
-                source_cells,
-                &mut edge_pads,
-            )
-        };
-        match &block.control {
-            GuestPlacedControl::Branch { when_false, when_true } => {
-                reserve(GuestCodeEdgeKind::WhenFalse, when_false)?;
-                reserve(GuestCodeEdgeKind::WhenTrue, when_true)?;
-            },
-            GuestPlacedControl::Jump { edge } => {
-                reserve(GuestCodeEdgeKind::Jump, edge)?;
-            },
-            GuestPlacedControl::Return => {},
-        }
-    }
+    let code_blocks = reserve_minimum_blocks(
+        &relocated.operation_blocks,
+        &mut next,
+        source_cells,
+    )?;
+    let edge_pads = reserve_minimum_pads(
+        &relocated.operation_blocks,
+        &mut next,
+        source_cells,
+    )?;
     if next != expected_end {
         return Err(GuestCodePlacementError::InvalidCodePlacement);
     }
@@ -2097,26 +2375,11 @@ pub fn plan_source_locked_cfg_minimum_code_targets(
     )
 }
 
-/// One proposed instruction address for an actual source-typed input effect.
-/// The future physical linker must still prove that this position executes
-/// the correct `/` under the target VM and normalizes C23 EOF correctly.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct GuestCodeInputAnchor {
-    /// Canonical source block containing the signed/byte input operation.
-    pub block: u32,
-    /// Proposed exact physical instruction position of the input read.
-    pub code_address: u32,
-    /// Canonical source function identity.
-    pub function: u32,
-    /// Source operation ordinal; constants and computations cannot anchor.
-    pub ordinal: u32,
-}
-
 fn first_fit_code_span(
     reserved: &[(u32, u32)],
     cells: u32,
     source_cells: u32,
-) -> Result<(u32, u32), GuestCodePlacementError> {
+) -> Result<CodeSpan, GuestCodePlacementError> {
     if cells == 0 {
         return Err(GuestCodePlacementError::InvalidCodePlacement);
     }
@@ -2124,11 +2387,11 @@ fn first_fit_code_span(
     sorted.sort_unstable();
     let mut start = 0u32;
     for (occupied_start, occupied_end) in sorted {
-        if start
+        if let Some(end) = start
             .checked_add(cells)
-            .is_some_and(|end| end <= occupied_start)
+            .filter(|end| *end <= occupied_start)
         {
-            return Ok((start, start + cells));
+            return Ok((start, end));
         }
         start = start.max(occupied_end);
     }
@@ -2141,15 +2404,13 @@ fn first_fit_code_span(
 
 fn first_fit_phi_pad(
     edge: &GuestPlacedControlEdge,
-    function: u32,
-    predecessor: u32,
-    kind: GuestCodeEdgeKind,
+    identity: (u32, u32, GuestCodeEdgeKind),
     reserved: &mut Vec<(u32, u32)>,
     source_cells: u32,
-    pads: &mut Vec<GuestCodeEdgePadPlacement>,
-) -> Result<(), GuestCodePlacementError> {
+) -> Result<Option<GuestCodeEdgePadPlacement>, GuestCodePlacementError> {
+    let (function, predecessor, kind) = identity;
     if edge.snapshots.is_empty() && edge.commits.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let writes = edge
         .snapshots
@@ -2161,15 +2422,14 @@ fn first_fit_phi_pad(
     let (start, end_exclusive) =
         first_fit_code_span(reserved, writes, source_cells)?;
     reserved.push((start, end_exclusive));
-    pads.push(GuestCodeEdgePadPlacement {
+    Ok(Some(GuestCodeEdgePadPlacement {
         end_exclusive,
         function,
         kind,
         predecessor,
         start,
         successor: edge.successor,
-    });
-    Ok(())
+    }))
 }
 
 // Checked extent of one source-ordered snapshot/commit list, including
@@ -2178,17 +2438,17 @@ fn first_fit_phi_pad(
 fn sparse_phi_pad_span(
     sites: &BTreeMap<u32, u32>,
     total: usize,
-    entry: Option<u32>,
-    exit: Option<u32>,
+    boundaries: PhiBoundaries,
     source_cells: u32,
-) -> Result<(u32, u32), GuestCodePlacementError> {
+) -> Result<CodeSpan, GuestCodePlacementError> {
+    let (entry, exit) = boundaries;
     let refused = GuestCodePlacementError::InvalidCodePlacement;
     if total == 0 || sites.len() != total {
         return Err(refused);
     }
     let mut previous = None;
     for ordinal in 0..total {
-        let index = u32::try_from(ordinal).map_err(|_| refused)?;
+        let index = u32::try_from(ordinal).map_err(|_error| refused)?;
         let address = *sites.get(&index).ok_or(refused)?;
         if previous.is_some_and(|prior| prior >= address) {
             return Err(refused);
@@ -2214,18 +2474,9 @@ fn sparse_phi_pad_span(
     Ok((start, end_exclusive))
 }
 
-// Source-locked sparse copies and edge-specific successor transfers reserve
-// their whole phi pad before first-fit placement of unrelated code. A pinned
-// exit may leave setup cells after the final commit; the independent binder
-// still rechecks exact source copies and the reserved transfer suffix.
-fn reserve_source_phi_pads(
-    blocks: &[GuestPlacedBlock],
-    anchors: &[GuestCodePhiCopyAnchor],
+fn index_phi_entries(
     entries: &[GuestCodePhiEntryAnchor],
-    exits: &[GuestCodePhiExitAnchor],
-    source_cells: u32,
-) -> Result<EdgePadPlacements, GuestCodePlacementError> {
-    let mut by_edge = source_phi_site_anchors(anchors)?;
+) -> Result<PhiBoundarySites, GuestCodePlacementError> {
     let mut entry_by_edge = BTreeMap::new();
     for entry in entries {
         let key = (
@@ -2238,6 +2489,12 @@ fn reserve_source_phi_pads(
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
     }
+    Ok(entry_by_edge)
+}
+
+fn index_phi_exits(
+    exits: &[GuestCodePhiExitAnchor],
+) -> Result<PhiBoundarySites, GuestCodePlacementError> {
     let mut exit_by_edge = BTreeMap::new();
     for exit in exits {
         let key = (exit.function, exit.predecessor, exit.kind, exit.successor);
@@ -2245,6 +2502,20 @@ fn reserve_source_phi_pads(
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
     }
+    Ok(exit_by_edge)
+}
+
+// Source-locked sparse copies and edge-specific successor transfers reserve
+// their whole phi pad before first-fit placement of unrelated code. A pinned
+// exit may leave setup cells after the final commit; the independent binder
+// still rechecks exact source copies and the reserved transfer suffix.
+fn reserve_source_phi_pads(
+    blocks: &[GuestPlacedBlock],
+    request: &GuestCodeFunctionEntryPlacement<'_>,
+) -> Result<EdgePadPlacements, GuestCodePlacementError> {
+    let mut by_edge = source_phi_site_anchors(request.phi_anchors)?;
+    let mut entry_by_edge = index_phi_entries(request.phi_entries)?;
+    let mut exit_by_edge = index_phi_exits(request.phi_exits)?;
     let mut pinned = EdgePadPlacements::new();
     for block in blocks {
         let mut reserve = |kind, edge: &GuestPlacedControlEdge| {
@@ -2263,8 +2534,12 @@ fn reserve_source_phi_pads(
                 .len()
                 .checked_add(edge.commits.len())
                 .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-            let (start, end_exclusive) =
-                sparse_phi_pad_span(&sites, total, entry, exit, source_cells)?;
+            let (start, end_exclusive) = sparse_phi_pad_span(
+                &sites,
+                total,
+                (entry, exit),
+                request.source_cells,
+            )?;
             let pad = GuestCodeEdgePadPlacement {
                 end_exclusive,
                 function: block.function,
@@ -2325,9 +2600,7 @@ pub fn plan_source_locked_cfg_with_input_anchors(
     anchors: &[GuestCodeInputAnchor],
 ) -> Result<GuestAddressedCfgPlan, GuestCodePlacementError> {
     plan_source_locked_cfg_with_input_and_effect_anchors(
-        canonical,
-        source_cells,
-        frame_base,
+        GuestCodeSourcePlacement::new(canonical, source_cells, frame_base),
         anchors,
         &[],
     )
@@ -2338,7 +2611,9 @@ pub fn plan_source_locked_cfg_with_input_anchors(
 /// A signed C23 input has a real `/` and two independently addressed result
 /// stores; setup instructions may separate all three. Every effect identity
 /// is derived from the canonical source operation, and its fixed position
-/// must remain in its source block after the associated input anchor.
+/// must belong to the exact anchored source input operation and preserve
+/// its read/store order. Unrelated effects, even in the same block, require
+/// the general operation-and-effect planner.
 /// All other blocks and predecessor phi pads are packed with deterministic
 /// minimum reservations. This is a placement *proposal*: no guest opcodes,
 /// signed conversion, value writes, or CFG runtime effects are emitted.
@@ -2346,15 +2621,18 @@ pub fn plan_source_locked_cfg_with_input_anchors(
 /// # Errors
 ///
 /// Rejects unknown, duplicate, conflicting or out-of-order source effects;
-/// effects without a pinned source input block; and insufficient guest code
-/// space or incompatible frame relocation.
+/// effects without a pinned source input operation; and insufficient guest
+/// code space or incompatible frame relocation.
 pub fn plan_source_locked_cfg_with_input_and_effect_anchors(
-    canonical: &[u8],
-    source_cells: u32,
-    frame_base: u32,
+    source: GuestCodeSourcePlacement<'_>,
     anchors: &[GuestCodeInputAnchor],
     effect_anchors: &[GuestCodeEffectAnchor],
 ) -> Result<GuestAddressedCfgPlan, GuestCodePlacementError> {
+    let GuestCodeSourcePlacement {
+        canonical,
+        frame_base,
+        source_cells,
+    } = source;
     let operations = anchors
         .iter()
         .map(|anchor| GuestCodeOperationAnchor {
@@ -2367,23 +2645,24 @@ pub fn plan_source_locked_cfg_with_input_and_effect_anchors(
     plan_source_locked_cfg_with_general_effect_anchors(
         &GuestCodeFunctionEntryPlacement {
             canonical,
-            source_cells,
-            frame_base,
-            operation_anchors: &operations,
-            effect_anchors,
             control_anchors: &[],
+            effect_anchors,
+            frame_base,
+            function_entries: &[],
+            operation_anchors: &operations,
             phi_anchors: &[],
             phi_entries: &[],
             phi_exits: &[],
-            function_entries: &[],
+            source_cells,
         },
         true,
     )
 }
 
-/// Automatically reserve source-locked, sparsely anchored operations from
-/// **any** typed CFG block, including literals before the first real input
-/// and arithmetic in blocks without input. The earliest anchored operation
+/// Automatically reserve sparsely anchored operations from any typed CFG block.
+///
+/// This includes literals before the first real input and arithmetic in
+/// blocks without input. The earliest anchored operation
 /// or individual effect fixes that block's minimum canonical prefix, while
 /// later effect anchors may leave setup cells between source-ordered effects.
 /// Other source blocks and predecessor-specific phi pads remain disjoint.
@@ -2398,24 +2677,27 @@ pub fn plan_source_locked_cfg_with_input_and_effect_anchors(
 /// Refuses missing, duplicate, out-of-order or foreign source operation
 /// identities, overlapping code/phi reservations and invalid frame geometry.
 pub fn plan_source_locked_cfg_with_operation_and_effect_anchors(
-    canonical: &[u8],
-    source_cells: u32,
-    frame_base: u32,
+    source: GuestCodeSourcePlacement<'_>,
     anchors: &[GuestCodeOperationAnchor],
     effect_anchors: &[GuestCodeEffectAnchor],
 ) -> Result<GuestAddressedCfgPlan, GuestCodePlacementError> {
+    let GuestCodeSourcePlacement {
+        canonical,
+        frame_base,
+        source_cells,
+    } = source;
     plan_source_locked_cfg_with_general_effect_anchors(
         &GuestCodeFunctionEntryPlacement {
             canonical,
-            source_cells,
-            frame_base,
-            operation_anchors: anchors,
-            effect_anchors,
             control_anchors: &[],
+            effect_anchors,
+            frame_base,
+            function_entries: &[],
+            operation_anchors: anchors,
             phi_anchors: &[],
             phi_entries: &[],
             phi_exits: &[],
-            function_entries: &[],
+            source_cells,
         },
         false,
     )
@@ -2437,35 +2719,39 @@ pub fn plan_source_locked_cfg_with_operation_and_effect_anchors(
 /// Refuses duplicated, foreign, reordered or overlapping control addresses,
 /// alongside the ordinary source operation and frame placement errors.
 pub fn plan_source_locked_cfg_with_operation_effect_and_control_anchors(
-    canonical: &[u8],
-    source_cells: u32,
-    frame_base: u32,
+    source: GuestCodeSourcePlacement<'_>,
     anchors: &[GuestCodeOperationAnchor],
     effect_anchors: &[GuestCodeEffectAnchor],
     controls: &[GuestCodeControlAnchor],
 ) -> Result<GuestAddressedCfgPlan, GuestCodePlacementError> {
+    let GuestCodeSourcePlacement {
+        canonical,
+        frame_base,
+        source_cells,
+    } = source;
     plan_source_locked_cfg_with_general_effect_anchors(
         &GuestCodeFunctionEntryPlacement {
             canonical,
-            source_cells,
-            frame_base,
-            operation_anchors: anchors,
-            effect_anchors,
             control_anchors: controls,
+            effect_anchors,
+            frame_base,
+            function_entries: &[],
+            operation_anchors: anchors,
             phi_anchors: &[],
             phi_entries: &[],
             phi_exits: &[],
-            function_entries: &[],
+            source_cells,
         },
         false,
     )
 }
 
-/// Automatically reserve exact source-typed operation, control and sparse
-/// predecessor-specific phi-copy sites without caller-authored block pads.
-/// Every anchored phi edge requires its complete source-derived snapshot and
-/// commit list. Unanchored edges retain minimum first-fit pads, and fixed
-/// pads are protected from unanchored block placement.
+/// Reserve exact source-typed operation, control and sparse phi-copy sites.
+///
+/// No caller-authored block pads are needed. Every anchored phi edge requires
+/// its complete source-derived snapshot and commit list. Unanchored edges
+/// retain minimum first-fit pads, and fixed pads are protected from unanchored
+/// block placement.
 ///
 /// No proposed opcode, copy or control transfer is trusted without the
 /// independent target VM/layout checker; this is still a code-space plan.
@@ -2475,26 +2761,29 @@ pub fn plan_source_locked_cfg_with_operation_effect_and_control_anchors(
 /// Refuses incomplete, duplicate, non-monotone or foreign phi-copy anchors,
 /// code/pad collisions and ordinary typed CFG placement errors.
 pub fn plan_source_locked_cfg_with_operation_effect_control_and_phi_anchors(
-    canonical: &[u8],
-    source_cells: u32,
-    frame_base: u32,
-    anchors: &[GuestCodeOperationAnchor],
-    effect_anchors: &[GuestCodeEffectAnchor],
+    source: GuestCodeSourcePlacement<'_>,
+    effects: GuestCodeEffectProposals<'_>,
     controls: &[GuestCodeControlAnchor],
     phi_anchors: &[GuestCodePhiCopyAnchor],
 ) -> Result<GuestAddressedCfgPlan, GuestCodePlacementError> {
+    let GuestCodeEffectProposals { anchors, effect_anchors } = effects;
+    let GuestCodeSourcePlacement {
+        canonical,
+        frame_base,
+        source_cells,
+    } = source;
     plan_source_locked_cfg_with_general_effect_anchors(
         &GuestCodeFunctionEntryPlacement {
             canonical,
-            source_cells,
-            frame_base,
-            operation_anchors: anchors,
-            effect_anchors,
             control_anchors: controls,
+            effect_anchors,
+            frame_base,
+            function_entries: &[],
+            operation_anchors: anchors,
             phi_anchors,
             phi_entries: &[],
             phi_exits: &[],
-            function_entries: &[],
+            source_cells,
         },
         false,
     )
@@ -2530,22 +2819,23 @@ pub fn plan_source_locked_cfg_with_phi_exit_anchors(
     plan_source_locked_cfg_with_general_effect_anchors(
         &GuestCodeFunctionEntryPlacement {
             canonical,
-            source_cells,
-            frame_base,
-            operation_anchors: anchors,
-            effect_anchors,
             control_anchors: controls,
+            effect_anchors,
+            frame_base,
+            function_entries: &[],
+            operation_anchors: anchors,
             phi_anchors,
             phi_entries: &[],
             phi_exits: exits,
-            function_entries: &[],
+            source_cells,
         },
         false,
     )
 }
 
-/// Reserve predecessor-owned phi-pad entry and successor-transfer sites
-/// around exact source-authenticated snapshot and commit effect addresses.
+/// Reserve predecessor-owned phi-pad entry and successor-transfer sites.
+///
+/// These surround exact source-authenticated snapshot and commit effects.
 /// Pre-snapshot and post-commit guest setup is allowed but never inferred.
 /// This produces *only* a disjoint reservation; the real physical linker
 /// still owes code bytes, control transfers and a normative VM trace.
@@ -2572,15 +2862,15 @@ pub fn plan_source_locked_cfg_with_phi_boundary_anchors(
     plan_source_locked_cfg_with_general_effect_anchors(
         &GuestCodeFunctionEntryPlacement {
             canonical,
-            source_cells,
-            frame_base,
-            operation_anchors: anchors,
-            effect_anchors,
             control_anchors: controls,
+            effect_anchors,
+            frame_base,
+            function_entries: &[],
+            operation_anchors: anchors,
             phi_anchors,
             phi_entries: entries,
             phi_exits: exits,
-            function_entries: &[],
+            source_cells,
         },
         false,
     )
@@ -2605,28 +2895,36 @@ pub fn plan_source_locked_cfg_with_function_entry_anchors(
     plan_source_locked_cfg_with_general_effect_anchors(request, false)
 }
 
-fn plan_source_locked_cfg_with_general_effect_anchors(
-    request: &GuestCodeFunctionEntryPlacement<'_>,
+// Both independently proposed addresses must agree when present, and
+// neither may move the next effect backward in the physical source.
+fn advance_anchored_effect(
+    next: u32,
+    from_operation: Option<u32>,
+    from_effect: Option<u32>,
+) -> Result<u32, GuestCodePlacementError> {
+    if from_operation.is_some()
+        && from_effect.is_some()
+        && from_operation != from_effect
+    {
+        return Err(GuestCodePlacementError::InvalidCodePlacement);
+    }
+    let address = from_operation.or(from_effect).unwrap_or(next);
+    if address < next {
+        return Err(GuestCodePlacementError::InvalidCodePlacement);
+    }
+    address
+        .checked_add(1)
+        .ok_or(GuestCodePlacementError::InvalidCodePlacement)
+}
+
+fn index_operation_anchors(
+    relocated: &GuestRelocatedCfgPlan,
+    anchors: &[GuestCodeOperationAnchor],
     inputs_only: bool,
-) -> Result<GuestAddressedCfgPlan, GuestCodePlacementError> {
-    let GuestCodeFunctionEntryPlacement {
-        canonical,
-        source_cells,
-        frame_base,
-        operation_anchors: anchors,
-        effect_anchors,
-        control_anchors: controls,
-        phi_anchors,
-        phi_entries: entries,
-        phi_exits: exits,
-        function_entries,
-    } = *request;
-    let relocated =
-        relocate_source_locked_cfg(canonical, source_cells, frame_base)
-            .map_err(GuestCodePlacementError::TypedCfg)?;
+) -> Result<OperationAnchorSites, GuestCodePlacementError> {
     // Real physical source sites may be sparse, but every anchored
     // instruction must remain ordered within its canonical basic block.
-    let mut operation_sites = BTreeMap::<(u32, u32), BTreeMap<u32, u32>>::new();
+    let mut operation_sites = OperationAnchorSites::new();
     for anchor in anchors {
         let block = relocated
             .operation_blocks
@@ -2636,7 +2934,7 @@ fn plan_source_locked_cfg_with_general_effect_anchors(
             })
             .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
         let ordinal = usize::try_from(anchor.ordinal)
-            .map_err(|_| GuestCodePlacementError::InvalidCodePlacement)?;
+            .map_err(|_error| GuestCodePlacementError::InvalidCodePlacement)?;
         let operation = block
             .instructions
             .get(ordinal)
@@ -2655,10 +2953,20 @@ fn plan_source_locked_cfg_with_general_effect_anchors(
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
     }
+    Ok(operation_sites)
+}
+
+fn index_effect_anchors(
+    effect_anchors: &[GuestCodeEffectAnchor],
+    operation_sites: &OperationAnchorSites,
+    inputs_only: bool,
+) -> Result<EffectAnchors, GuestCodePlacementError> {
     let mut anchored_effects = BTreeMap::new();
     for anchor in effect_anchors {
         if (inputs_only
-            && !operation_sites.contains_key(&(anchor.function, anchor.block)))
+            && !operation_sites
+                .get(&(anchor.function, anchor.block))
+                .is_some_and(|sites| sites.contains_key(&anchor.ordinal)))
             || anchored_effects
                 .insert(
                     (
@@ -2674,6 +2982,13 @@ fn plan_source_locked_cfg_with_general_effect_anchors(
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
     }
+    Ok(anchored_effects)
+}
+
+fn index_control_anchors(
+    relocated: &GuestRelocatedCfgPlan,
+    controls: &[GuestCodeControlAnchor],
+) -> Result<BlockAnchorSites, GuestCodePlacementError> {
     let mut control_sites = BTreeMap::<(u32, u32), u32>::new();
     for anchor in controls {
         let key = (anchor.function, anchor.block);
@@ -2686,6 +3001,13 @@ fn plan_source_locked_cfg_with_general_effect_anchors(
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
     }
+    Ok(control_sites)
+}
+
+fn index_function_anchors(
+    relocated: &GuestRelocatedCfgPlan,
+    function_entries: &[GuestCodeFunctionEntryAnchor],
+) -> Result<BlockAnchorSites, GuestCodePlacementError> {
     let mut function_sites = BTreeMap::new();
     for entry in function_entries {
         let key = (entry.function, entry.block);
@@ -2696,203 +3018,278 @@ fn plan_source_locked_cfg_with_general_effect_anchors(
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
     }
-    let mut fixed = BTreeMap::<(u32, u32), GuestCodeBlockPlacement>::new();
-    for block in &relocated.operation_blocks {
-        let key = (block.function, block.block);
-        let sites = operation_sites.get(&key);
-        let control_site = control_sites.get(&key).copied();
-        let function_entry = function_sites.get(&key).copied();
-        // A reached source-word store may be known before its preceding
-        // input or computation opcode has been located. Recover the minimum
-        // canonical prefix from whichever source-ordered effect was anchored
-        // first, whether or not its operation has an explicit start site.
-        let first_operation = sites.and_then(|sites| {
-            sites
-                .iter()
-                .next()
-                .map(|(&ordinal, &address)| (ordinal, 0u32, address))
-        });
-        let mut first_effect = None;
-        for (&(function, id, ordinal, index), &address) in &anchored_effects {
-            if (function, id) != key {
-                continue;
-            }
-            let instruction = block
-                .instructions
-                .get(usize::try_from(ordinal).map_err(|_| {
-                    GuestCodePlacementError::InvalidCodePlacement
-                })?)
-                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-            let schedule = scheduled_operation_effects(
-                instruction,
-                (function, id, ordinal),
-                &anchored_effects,
-            )?;
-            let position = schedule
-                .iter()
-                .position(|(effect_index, _)| *effect_index == index)
-                .and_then(|position| u32::try_from(position).ok())
-                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-            if first_effect.is_none_or(|(best_ordinal, best_position, _)| {
-                (ordinal, position) < (best_ordinal, best_position)
-            }) {
-                first_effect = Some((ordinal, position, address));
-            }
-        }
-        let first_site = first_operation
-            .into_iter()
-            .chain(first_effect)
-            .min_by_key(|&(ordinal, index, _)| (ordinal, index));
-        if first_site.is_none()
-            && control_site.is_none()
-            && function_entry.is_none()
-        {
+    Ok(function_sites)
+}
+
+fn index_sparse_anchors(
+    relocated: &GuestRelocatedCfgPlan,
+    request: &GuestCodeFunctionEntryPlacement<'_>,
+    inputs_only: bool,
+) -> Result<SparsePlacementAnchors, GuestCodePlacementError> {
+    let operation_sites = index_operation_anchors(
+        relocated,
+        request.operation_anchors,
+        inputs_only,
+    )?;
+    let effect_sites = index_effect_anchors(
+        request.effect_anchors,
+        &operation_sites,
+        inputs_only,
+    )?;
+    let control_sites =
+        index_control_anchors(relocated, request.control_anchors)?;
+    let function_sites =
+        index_function_anchors(relocated, request.function_entries)?;
+    Ok(SparsePlacementAnchors {
+        controls: control_sites,
+        effects: effect_sites,
+        entries: function_sites,
+        operations: operation_sites,
+    })
+}
+
+fn minimum_instruction_cells(
+    instructions: &[GuestPlacedInstruction],
+) -> Result<u32, GuestCodePlacementError> {
+    instructions
+        .iter()
+        .try_fold(0u32, |cells, instruction| {
+            cells.checked_add(minimum_operation_cells(instruction)?)
+        })
+        .ok_or(GuestCodePlacementError::InvalidCodePlacement)
+}
+
+fn first_anchored_effect(
+    block: &GuestPlacedBlock,
+    sites: Option<&BlockOperationAnchors>,
+    anchored_effects: &EffectAnchors,
+) -> Result<Option<EffectSite>, GuestCodePlacementError> {
+    let key = (block.function, block.block);
+    // A reached source-word store may be known before its preceding
+    // input or computation opcode has been located. Recover the minimum
+    // canonical prefix from whichever source-ordered effect was anchored
+    // first, whether or not its operation has an explicit start site.
+    let first_operation = sites.and_then(|block_sites| {
+        block_sites
+            .iter()
+            .next()
+            .map(|(&ordinal, &address)| (ordinal, 0u32, address))
+    });
+    let mut first_effect = None;
+    for (&(function, id, ordinal, index), &address) in anchored_effects {
+        if (function, id) != key {
             continue;
         }
-        let start = if let Some(address) = function_entry {
-            address
-        } else if let Some((ordinal, effect_index, address)) = first_site {
-            let ordinal = usize::try_from(ordinal)
-                .map_err(|_| GuestCodePlacementError::InvalidCodePlacement)?;
-            let earlier = block
-                .instructions
-                .get(..ordinal)
-                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-            let prefix = earlier
-                .iter()
-                .try_fold(0u32, |cells, instruction| {
-                    cells.checked_add(minimum_operation_cells(instruction)?)
-                })
-                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-            let operation = block
-                .instructions
-                .get(ordinal)
-                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-            if effect_index
-                >= minimum_operation_cells(operation)
-                    .ok_or(GuestCodePlacementError::InvalidCodePlacement)?
-            {
-                return Err(GuestCodePlacementError::InvalidCodePlacement);
-            }
-            address
-                .checked_sub(
-                    prefix
-                        .checked_add(effect_index)
-                        .ok_or(GuestCodePlacementError::InvalidCodePlacement)?,
-                )
-                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?
-        } else {
-            let minimum = block
-                .instructions
-                .iter()
-                .try_fold(0u32, |cells, instruction| {
-                    cells.checked_add(minimum_operation_cells(instruction)?)
-                })
-                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-            control_site
-                .and_then(|address| address.checked_sub(minimum))
-                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?
-        };
-        let mut next = start;
-        for (ordinal, instruction) in block.instructions.iter().enumerate() {
-            let ordinal = u32::try_from(ordinal)
-                .map_err(|_| GuestCodePlacementError::InvalidCodePlacement)?;
-            let effects = scheduled_operation_effects(
-                instruction,
-                (block.function, block.block, ordinal),
-                &anchored_effects,
-            )?;
-            for (position, (effect_index, _)) in effects.iter().enumerate() {
-                let from_operation = (position == 0)
-                    .then(|| sites.and_then(|sites| sites.get(&ordinal)))
-                    .flatten()
-                    .copied();
-                let from_effect = anchored_effects
-                    .get(&(block.function, block.block, ordinal, *effect_index))
-                    .copied();
-                if from_operation.is_some()
-                    && from_effect.is_some()
-                    && from_operation != from_effect
-                {
-                    return Err(GuestCodePlacementError::InvalidCodePlacement);
-                }
-                if let Some(site) = from_operation.or(from_effect) {
-                    if site < next {
-                        return Err(
-                            GuestCodePlacementError::InvalidCodePlacement,
-                        );
-                    }
-                    next = site;
-                }
-                next = next
-                    .checked_add(1)
-                    .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
-            }
+        let instruction = block
+            .instructions
+            .get(usize::try_from(ordinal).map_err(|_error| {
+                GuestCodePlacementError::InvalidCodePlacement
+            })?)
+            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+        let schedule = scheduled_operation_effects(
+            instruction,
+            (function, id, ordinal),
+            anchored_effects,
+        )?;
+        let position = schedule
+            .iter()
+            .position(|(effect_index, _)| *effect_index == index)
+            .and_then(|position| u32::try_from(position).ok())
+            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+        if first_effect.is_none_or(|(best_ordinal, best_position, _)| {
+            (ordinal, position) < (best_ordinal, best_position)
+        }) {
+            first_effect = Some((ordinal, position, address));
         }
-        let control_start = control_site.unwrap_or(next);
-        if control_start < next {
+    }
+    let first_site = first_operation
+        .into_iter()
+        .chain(first_effect)
+        .min_by_key(|&(ordinal, index, _)| (ordinal, index));
+    Ok(first_site)
+}
+
+fn fixed_block_start(
+    block: &GuestPlacedBlock,
+    first_site: Option<EffectSite>,
+    control_site: Option<u32>,
+    function_entry: Option<u32>,
+) -> Result<u32, GuestCodePlacementError> {
+    if let Some(address) = function_entry {
+        Ok(address)
+    } else if let Some((ordinal, effect_index, address)) = first_site {
+        let operation_index = usize::try_from(ordinal)
+            .map_err(|_error| GuestCodePlacementError::InvalidCodePlacement)?;
+        let earlier = block
+            .instructions
+            .get(..operation_index)
+            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+        let prefix = minimum_instruction_cells(earlier)?;
+        let operation = block
+            .instructions
+            .get(operation_index)
+            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+        if effect_index
+            >= minimum_operation_cells(operation)
+                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?
+        {
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
-        let end_exclusive = control_start
-            .checked_add(1)
-            .filter(|end| *end <= source_cells)
-            .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+        address
+            .checked_sub(
+                prefix
+                    .checked_add(effect_index)
+                    .ok_or(GuestCodePlacementError::InvalidCodePlacement)?,
+            )
+            .ok_or(GuestCodePlacementError::InvalidCodePlacement)
+    } else {
+        let minimum = minimum_instruction_cells(&block.instructions)?;
+        control_site
+            .and_then(|address| address.checked_sub(minimum))
+            .ok_or(GuestCodePlacementError::InvalidCodePlacement)
+    }
+}
+
+fn end_of_anchored_operations(
+    block: &GuestPlacedBlock,
+    start: u32,
+    sites: Option<&BlockOperationAnchors>,
+    anchored_effects: &EffectAnchors,
+) -> Result<u32, GuestCodePlacementError> {
+    let mut next = start;
+    for (operation_index, instruction) in block.instructions.iter().enumerate()
+    {
+        let ordinal = u32::try_from(operation_index)
+            .map_err(|_error| GuestCodePlacementError::InvalidCodePlacement)?;
+        let effects = scheduled_operation_effects(
+            instruction,
+            (block.function, block.block, ordinal),
+            anchored_effects,
+        )?;
+        for (position, (effect_index, _)) in effects.iter().enumerate() {
+            let from_operation = (position == 0)
+                .then(|| {
+                    sites.and_then(|block_sites| block_sites.get(&ordinal))
+                })
+                .flatten()
+                .copied();
+            let from_effect = anchored_effects
+                .get(&(block.function, block.block, ordinal, *effect_index))
+                .copied();
+            next = advance_anchored_effect(next, from_operation, from_effect)?;
+        }
+    }
+    Ok(next)
+}
+
+fn fixed_block_placement(
+    block: &GuestPlacedBlock,
+    anchors: &SparsePlacementAnchors,
+    source_cells: u32,
+) -> Result<Option<GuestCodeBlockPlacement>, GuestCodePlacementError> {
+    let key = (block.function, block.block);
+    let sites = anchors.operations.get(&key);
+    let control_site = anchors.controls.get(&key).copied();
+    let function_entry = anchors.entries.get(&key).copied();
+    let first_site = first_anchored_effect(block, sites, &anchors.effects)?;
+    if first_site.is_none()
+        && control_site.is_none()
+        && function_entry.is_none()
+    {
+        return Ok(None);
+    }
+    let start =
+        fixed_block_start(block, first_site, control_site, function_entry)?;
+    let next =
+        end_of_anchored_operations(block, start, sites, &anchors.effects)?;
+    let control_start = control_site.unwrap_or(next);
+    if control_start < next {
+        return Err(GuestCodePlacementError::InvalidCodePlacement);
+    }
+    let end_exclusive = control_start
+        .checked_add(1)
+        .filter(|end| *end <= source_cells)
+        .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+    Ok(Some(GuestCodeBlockPlacement {
+        block: block.block,
+        control_start,
+        end_exclusive,
+        function: block.function,
+        start,
+    }))
+}
+
+fn fixed_block_placements(
+    blocks: &[GuestPlacedBlock],
+    anchors: &SparsePlacementAnchors,
+    source_cells: u32,
+) -> Result<BlockPlacements, GuestCodePlacementError> {
+    let mut fixed = BlockPlacements::new();
+    for block in blocks {
+        let Some(placement) =
+            fixed_block_placement(block, anchors, source_cells)?
+        else {
+            continue;
+        };
         if fixed
-            .insert((block.function, block.block), GuestCodeBlockPlacement {
-                block: block.block,
-                control_start,
-                end_exclusive,
-                function: block.function,
-                start,
-            })
+            .insert((block.function, block.block), placement)
             .is_some()
         {
             return Err(GuestCodePlacementError::InvalidCodePlacement);
         }
     }
+    Ok(fixed)
+}
+
+fn reserve_disjoint_span(
+    reserved: &mut Vec<CodeSpan>,
+    span: CodeSpan,
+) -> Result<(), GuestCodePlacementError> {
+    if reserved
+        .iter()
+        .any(|&(start, end)| span.0 < end && start < span.1)
+    {
+        return Err(GuestCodePlacementError::InvalidCodePlacement);
+    }
+    reserved.push(span);
+    Ok(())
+}
+
+fn reserve_pinned_spans(
+    fixed: &BlockPlacements,
+    pinned_pads: &EdgePadPlacements,
+) -> Result<Vec<CodeSpan>, GuestCodePlacementError> {
     let mut reserved = Vec::<(u32, u32)>::new();
     for block in fixed.values() {
-        if reserved.iter().any(|&(start, end)| {
-            block.start < end && start < block.end_exclusive
-        }) {
-            return Err(GuestCodePlacementError::InvalidCodePlacement);
-        }
-        reserved.push((block.start, block.end_exclusive));
+        reserve_disjoint_span(
+            &mut reserved,
+            (block.start, block.end_exclusive),
+        )?;
     }
-    let pinned_pads = reserve_source_phi_pads(
-        &relocated.operation_blocks,
-        phi_anchors,
-        entries,
-        exits,
-        source_cells,
-    )?;
     for pad in pinned_pads.values() {
-        if reserved
-            .iter()
-            .any(|&(start, end)| pad.start < end && start < pad.end_exclusive)
-        {
-            return Err(GuestCodePlacementError::InvalidCodePlacement);
-        }
-        reserved.push((pad.start, pad.end_exclusive));
+        reserve_disjoint_span(&mut reserved, (pad.start, pad.end_exclusive))?;
     }
-    let mut blocks = Vec::with_capacity(relocated.operation_blocks.len());
-    for block in &relocated.operation_blocks {
+    Ok(reserved)
+}
+
+fn fill_unanchored_blocks(
+    source_blocks: &[GuestPlacedBlock],
+    fixed: &BlockPlacements,
+    reserved: &mut Vec<CodeSpan>,
+    source_cells: u32,
+) -> Result<Vec<GuestCodeBlockPlacement>, GuestCodePlacementError> {
+    let mut blocks = Vec::with_capacity(source_blocks.len());
+    for block in source_blocks {
         let key = (block.function, block.block);
         let placed = if let Some(&placed) = fixed.get(&key) {
             placed
         } else {
-            let operations = block
-                .instructions
-                .iter()
-                .try_fold(0u32, |cells, instruction| {
-                    cells.checked_add(minimum_operation_cells(instruction)?)
-                })
-                .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
+            let operations = minimum_instruction_cells(&block.instructions)?;
             let width = operations
                 .checked_add(1)
                 .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
             let (start, end_exclusive) =
-                first_fit_code_span(&reserved, width, source_cells)?;
+                first_fit_code_span(reserved, width, source_cells)?;
             let control_start = start
                 .checked_add(operations)
                 .ok_or(GuestCodePlacementError::InvalidCodePlacement)?;
@@ -2908,24 +3305,30 @@ fn plan_source_locked_cfg_with_general_effect_anchors(
         };
         blocks.push(placed);
     }
+    Ok(blocks)
+}
+
+fn fill_unanchored_pads(
+    source_blocks: &[GuestPlacedBlock],
+    pinned_pads: &EdgePadPlacements,
+    reserved: &mut Vec<CodeSpan>,
+    source_cells: u32,
+) -> Result<Vec<GuestCodeEdgePadPlacement>, GuestCodePlacementError> {
     let mut pads = Vec::new();
-    for block in &relocated.operation_blocks {
+    for block in source_blocks {
         let mut reserve = |kind, edge: &GuestPlacedControlEdge| {
             let key = (block.function, block.block, kind, edge.successor);
             if let Some(&pad) = pinned_pads.get(&key) {
                 pads.push(pad);
-                Ok(())
             } else {
-                first_fit_phi_pad(
+                pads.extend(first_fit_phi_pad(
                     edge,
-                    block.function,
-                    block.block,
-                    kind,
-                    &mut reserved,
+                    (block.function, block.block, kind),
+                    reserved,
                     source_cells,
-                    &mut pads,
-                )
+                )?);
             }
+            Ok(())
         };
         match &block.control {
             GuestPlacedControl::Branch { when_false, when_true } => {
@@ -2938,6 +3341,43 @@ fn plan_source_locked_cfg_with_general_effect_anchors(
             GuestPlacedControl::Return => {},
         }
     }
+    Ok(pads)
+}
+
+fn plan_source_locked_cfg_with_general_effect_anchors(
+    request: &GuestCodeFunctionEntryPlacement<'_>,
+    inputs_only: bool,
+) -> Result<GuestAddressedCfgPlan, GuestCodePlacementError> {
+    let GuestCodeFunctionEntryPlacement {
+        canonical,
+        frame_base,
+        source_cells,
+        ..
+    } = *request;
+    let relocated =
+        relocate_source_locked_cfg(canonical, source_cells, frame_base)
+            .map_err(GuestCodePlacementError::TypedCfg)?;
+    let anchors = index_sparse_anchors(&relocated, request, inputs_only)?;
+    let fixed = fixed_block_placements(
+        &relocated.operation_blocks,
+        &anchors,
+        source_cells,
+    )?;
+    let pinned_pads =
+        reserve_source_phi_pads(&relocated.operation_blocks, request)?;
+    let mut reserved = reserve_pinned_spans(&fixed, &pinned_pads)?;
+    let blocks = fill_unanchored_blocks(
+        &relocated.operation_blocks,
+        &fixed,
+        &mut reserved,
+        source_cells,
+    )?;
+    let pads = fill_unanchored_pads(
+        &relocated.operation_blocks,
+        &pinned_pads,
+        &mut reserved,
+        source_cells,
+    )?;
     let used = reserved
         .iter()
         .try_fold(0u32, |sum, &(start, end)| {
@@ -2950,15 +3390,15 @@ fn plan_source_locked_cfg_with_general_effect_anchors(
     bind_source_locked_cfg_code_targets_with_phi_copy_anchors(
         GuestCodePhiCopyPlacement {
             canonical,
-            source_cells,
+            effect_anchors: request.effect_anchors,
             frame_base,
+            operation_anchors: request.operation_anchors,
+            phi_anchors: request.phi_anchors,
             proposals: GuestCodeProposals {
                 code_blocks: &blocks,
                 edge_pads: &pads,
             },
-            operation_anchors: anchors,
-            effect_anchors,
-            phi_anchors,
+            source_cells,
         },
     )
 }
@@ -2966,45 +3406,75 @@ fn plan_source_locked_cfg_with_general_effect_anchors(
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
+    use std::slice::from_ref;
 
     use super::super::state_operations::{
         GuestControlBinding, GuestOperationBlock,
     };
-    use super::super::typed::{BlockId, Terminator};
+    use super::super::ternary::TernaryCfgScalarKind;
+    use super::super::typed::{
+        BinaryOp, BlockId, CastOp, CompareOp, Instruction, IntegerConstant,
+        SourcePosition, SourceSpan, Terminator, TypeId, ValueId,
+    };
     use super::{
-        FramePlacements, GuestFramePlacement, GuestPlacedPhiEdge,
-        GuestStateFrame, TypedCfgAdapterError, place_operations,
+        CURRENT_WORD_COUNT, FramePlacements, GuestCodeInputSemantics,
+        GuestCodeOperationEffect, GuestCodePlacementError, GuestFramePlacement,
+        GuestPlacedInstruction, GuestPlacedLiteralCell, GuestPlacedOperand,
+        GuestPlacedPhiEdge, GuestStateFrame, TypedCfgAdapterError,
+        place_operations, required_operation_effects,
     };
 
-    #[test]
-    fn physical_io_effects_refuse_forged_width_kind_and_result_identity() {
-        use super::super::ternary::TernaryCfgScalarKind;
-        use super::super::typed::{
-            Instruction, SourcePosition, SourceSpan, TypeId, ValueId,
-        };
-        use super::{
-            GuestCodeInputSemantics, GuestCodeOperationEffect,
-            GuestCodePlacementError, GuestPlacedInstruction,
-            GuestPlacedOperand, required_operation_effects,
-        };
+    fn placed_instruction(
+        instruction: Instruction,
+        reads: Vec<GuestPlacedOperand>,
+        write: Option<GuestPlacedOperand>,
+    ) -> GuestPlacedInstruction {
+        let source = SourcePosition::new(0, 1, 1);
+        GuestPlacedInstruction {
+            constant_cells: Vec::new(),
+            instruction,
+            reads,
+            span: SourceSpan::new(source, source),
+            write,
+        }
+    }
 
-        let destination = GuestPlacedOperand {
+    const fn signed_destination() -> GuestPlacedOperand {
+        GuestPlacedOperand {
             address: 4096,
             type_kind: TernaryCfgScalarKind::I32,
             value: 7,
             words: 2,
-        };
-        let source = SourcePosition::new(0, 1, 1);
-        let mut instruction = GuestPlacedInstruction {
-            constant_cells: Vec::new(),
-            instruction: Instruction::Getchar {
+        }
+    }
+
+    const fn byte_destination() -> GuestPlacedOperand {
+        GuestPlacedOperand {
+            address: 4100,
+            type_kind: TernaryCfgScalarKind::U8,
+            value: 9,
+            words: 1,
+        }
+    }
+
+    fn refuses_effects(instruction: &GuestPlacedInstruction) {
+        assert_eq!(
+            required_operation_effects(instruction),
+            Err(GuestCodePlacementError::InvalidCodePlacement)
+        );
+    }
+
+    #[test]
+    fn physical_signed_input_effects_refuse_forged_width_kind_and_identity() {
+        let destination = signed_destination();
+        let mut instruction = placed_instruction(
+            Instruction::Getchar {
                 result: ValueId::new(7),
                 type_id: TypeId::new(0),
             },
-            reads: Vec::new(),
-            span: SourceSpan::new(source, source),
-            write: Some(destination),
-        };
+            Vec::new(),
+            Some(destination),
+        );
         assert_eq!(
             required_operation_effects(&instruction),
             Ok(vec![
@@ -3017,105 +3487,97 @@ mod tests {
                 },
                 GuestCodeOperationEffect::Store {
                     destination: 4096,
-                    literal: None,
+                    literal: None
                 },
                 GuestCodeOperationEffect::Store {
                     destination: 4097,
-                    literal: None,
+                    literal: None
                 },
             ])
         );
-        let refusal = Err(GuestCodePlacementError::InvalidCodePlacement);
-        instruction.write =
-            Some(GuestPlacedOperand { value: 8, ..destination });
-        assert_eq!(required_operation_effects(&instruction), refusal);
-        instruction.write =
-            Some(GuestPlacedOperand { words: 1, ..destination });
-        assert_eq!(required_operation_effects(&instruction), refusal);
-        instruction.write = Some(GuestPlacedOperand {
-            type_kind: TernaryCfgScalarKind::U8,
-            ..destination
-        });
-        assert_eq!(required_operation_effects(&instruction), refusal);
-        instruction.write = None;
-        assert_eq!(required_operation_effects(&instruction), refusal);
+        for write in [
+            Some(GuestPlacedOperand { value: 8, ..destination }),
+            Some(GuestPlacedOperand { words: 1, ..destination }),
+            Some(GuestPlacedOperand {
+                type_kind: TernaryCfgScalarKind::U8,
+                ..destination
+            }),
+            None,
+        ] {
+            instruction.write = write;
+            refuses_effects(&instruction);
+        }
+    }
 
-        let byte = GuestPlacedOperand {
-            address: 4100,
-            type_kind: TernaryCfgScalarKind::U8,
-            value: 9,
-            words: 1,
-        };
-        instruction.instruction = Instruction::ByteInput {
-            result: ValueId::new(9),
-            type_id: TypeId::new(1),
-        };
-        instruction.write = Some(byte);
+    #[test]
+    fn physical_byte_input_effects_refuse_forged_result_and_reads() {
+        let byte = byte_destination();
+        let mut instruction = placed_instruction(
+            Instruction::ByteInput {
+                result: ValueId::new(9),
+                type_id: TypeId::new(1),
+            },
+            Vec::new(),
+            Some(byte),
+        );
         assert_eq!(
             required_operation_effects(&instruction),
             Ok(vec![
                 GuestCodeOperationEffect::Input {
                     destination: byte,
-                    semantics: GuestCodeInputSemantics::ByteU8,
+                    semantics: GuestCodeInputSemantics::ByteU8
                 },
                 GuestCodeOperationEffect::Store {
                     destination: 4100,
-                    literal: None,
+                    literal: None
                 },
             ])
         );
         instruction.write = Some(GuestPlacedOperand { value: 10, ..byte });
-        assert_eq!(required_operation_effects(&instruction), refusal);
-        instruction.write = Some(destination);
-        assert_eq!(required_operation_effects(&instruction), refusal);
+        refuses_effects(&instruction);
+        instruction.write = Some(signed_destination());
+        refuses_effects(&instruction);
         instruction.write = Some(byte);
         instruction.reads.push(byte);
-        assert_eq!(required_operation_effects(&instruction), refusal);
+        refuses_effects(&instruction);
+    }
 
-        // This is the checksum's final effect: output must read the exact
-        // canonical U8 value, not a different SSA slot or truncated C32 word.
-        instruction.instruction =
-            Instruction::ByteOutput { value: ValueId::new(9) };
-        instruction.write = None;
+    #[test]
+    fn physical_output_effects_refuse_forged_operand_and_write() {
+        // The final checksum output must read the exact canonical U8 operand.
+        let byte = byte_destination();
+        let mut instruction = placed_instruction(
+            Instruction::ByteOutput { value: ValueId::new(9) },
+            vec![byte],
+            None,
+        );
         assert_eq!(
             required_operation_effects(&instruction),
             Ok(vec![GuestCodeOperationEffect::Output { source: byte }])
         );
-        instruction.reads = vec![GuestPlacedOperand { value: 10, ..byte }];
-        assert_eq!(required_operation_effects(&instruction), refusal);
-        instruction.reads = vec![GuestPlacedOperand { words: 2, ..byte }];
-        assert_eq!(required_operation_effects(&instruction), refusal);
-        instruction.reads = vec![GuestPlacedOperand {
-            type_kind: TernaryCfgScalarKind::I32,
-            ..byte
-        }];
-        assert_eq!(required_operation_effects(&instruction), refusal);
-        instruction.reads = vec![GuestPlacedOperand {
-            address: super::CURRENT_WORD_COUNT,
-            ..byte
-        }];
-        assert_eq!(required_operation_effects(&instruction), refusal);
-        instruction.reads = Vec::new();
-        assert_eq!(required_operation_effects(&instruction), refusal);
+        for read in [
+            GuestPlacedOperand { value: 10, ..byte },
+            GuestPlacedOperand { words: 2, ..byte },
+            GuestPlacedOperand {
+                type_kind: TernaryCfgScalarKind::I32,
+                ..byte
+            },
+            GuestPlacedOperand {
+                address: CURRENT_WORD_COUNT,
+                ..byte
+            },
+        ] {
+            instruction.reads = vec![read];
+            refuses_effects(&instruction);
+        }
+        instruction.reads.clear();
+        refuses_effects(&instruction);
         instruction.reads.push(byte);
         instruction.write = Some(byte);
-        assert_eq!(required_operation_effects(&instruction), refusal);
+        refuses_effects(&instruction);
     }
 
-    #[test]
-    fn literal_effects_refuse_non_guest_words_and_invalid_write_width() {
-        use super::super::ternary::TernaryCfgScalarKind;
-        use super::super::typed::{
-            Instruction, IntegerConstant, SourcePosition, SourceSpan, TypeId,
-            ValueId,
-        };
-        use super::{
-            CURRENT_WORD_COUNT, GuestCodeOperationEffect,
-            GuestCodePlacementError, GuestPlacedInstruction,
-            GuestPlacedLiteralCell, GuestPlacedOperand,
-            required_operation_effects,
-        };
-
+    fn literal_instruction() -> (GuestPlacedInstruction, GuestPlacedOperand) {
         let first = CURRENT_WORD_COUNT.saturating_sub(2);
         let operand = GuestPlacedOperand {
             address: first,
@@ -3123,147 +3585,167 @@ mod tests {
             value: 31,
             words: 2,
         };
-        let source = SourcePosition::new(0, 1, 1);
-        let mut instruction = GuestPlacedInstruction {
-            constant_cells: vec![
-                GuestPlacedLiteralCell { address: first, word: 0 },
-                GuestPlacedLiteralCell {
-                    address: first + 1,
-                    word: 0,
-                },
-            ],
-            instruction: Instruction::ConstantInteger {
+        let mut instruction = placed_instruction(
+            Instruction::ConstantInteger {
                 constant: IntegerConstant::new(32, vec![0, 0, 0, 0]),
                 result: ValueId::new(31),
                 type_id: TypeId::new(1),
             },
-            reads: Vec::new(),
-            span: SourceSpan::new(source, source),
-            write: Some(operand),
-        };
+            Vec::new(),
+            Some(operand),
+        );
+        instruction.constant_cells =
+            literal_words(first, CURRENT_WORD_COUNT - 1, 0);
+        (instruction, operand)
+    }
+
+    fn literal_words(
+        first: u32,
+        second: u32,
+        second_word: u32,
+    ) -> Vec<GuestPlacedLiteralCell> {
+        vec![
+            GuestPlacedLiteralCell { address: first, word: 0 },
+            GuestPlacedLiteralCell {
+                address: second,
+                word: second_word,
+            },
+        ]
+    }
+
+    #[test]
+    fn literal_effects_refuse_non_guest_words() {
+        let (mut instruction, operand) = literal_instruction();
+        let first = operand.address;
         assert_eq!(
             required_operation_effects(&instruction),
             Ok(vec![
                 GuestCodeOperationEffect::Store {
                     destination: first,
-                    literal: Some(0),
+                    literal: Some(0)
                 },
                 GuestCodeOperationEffect::Store {
                     destination: first + 1,
-                    literal: Some(0),
+                    literal: Some(0)
                 },
             ])
         );
-        let refusal = Err(GuestCodePlacementError::InvalidCodePlacement);
-        instruction.constant_cells[1].word = 299;
-        assert_eq!(required_operation_effects(&instruction), refusal);
-        instruction.constant_cells[1].word = CURRENT_WORD_COUNT;
-        assert_eq!(required_operation_effects(&instruction), refusal);
-        instruction.constant_cells[1].word = 0;
+        for word in [299, CURRENT_WORD_COUNT] {
+            instruction.constant_cells =
+                literal_words(first, CURRENT_WORD_COUNT - 1, word);
+            refuses_effects(&instruction);
+        }
+    }
+
+    #[test]
+    fn literal_effects_refuse_invalid_identity_extent_and_width() {
+        let (mut instruction, operand) = literal_instruction();
         instruction.write = Some(GuestPlacedOperand { value: 32, ..operand });
-        assert_eq!(required_operation_effects(&instruction), refusal);
+        refuses_effects(&instruction);
         instruction.write = Some(GuestPlacedOperand {
             address: CURRENT_WORD_COUNT - 1,
             ..operand
         });
-        assert_eq!(required_operation_effects(&instruction), refusal);
+        refuses_effects(&instruction);
         instruction.constant_cells.clear();
         instruction.write = Some(GuestPlacedOperand { words: 0, ..operand });
-        assert_eq!(required_operation_effects(&instruction), refusal);
+        refuses_effects(&instruction);
     }
 
-    #[test]
-    fn computed_operation_effects_refuse_forged_literals_and_operand_bindings()
-    {
-        use super::super::ternary::TernaryCfgScalarKind;
-        use super::super::typed::{
-            BinaryOp, CastOp, CompareOp, Instruction, SourcePosition,
-            SourceSpan, TypeId, ValueId,
-        };
-        use super::{
-            GuestCodePlacementError, GuestPlacedInstruction,
-            GuestPlacedLiteralCell, GuestPlacedOperand,
-            required_operation_effects,
-        };
-
-        let at = |address, value, type_kind, words| GuestPlacedOperand {
+    const fn at(
+        address: u32,
+        value: u32,
+        type_kind: TernaryCfgScalarKind,
+        words: u32,
+    ) -> GuestPlacedOperand {
+        GuestPlacedOperand {
             address,
             type_kind,
             value,
             words,
-        };
+        }
+    }
+
+    #[test]
+    fn computed_binary_effects_refuse_forged_literals_and_operand_bindings() {
         let left = at(4100, 1, TernaryCfgScalarKind::U32, 2);
         let right = at(4102, 2, TernaryCfgScalarKind::U32, 2);
         let result = at(4104, 3, TernaryCfgScalarKind::U32, 2);
-        let source = SourcePosition::new(0, 1, 1);
-        let mut placed = GuestPlacedInstruction {
-            constant_cells: Vec::new(),
-            instruction: Instruction::Binary {
+        let mut placed = placed_instruction(
+            Instruction::Binary {
                 left: ValueId::new(1),
                 operation: BinaryOp::Xor,
                 result: ValueId::new(3),
                 right: ValueId::new(2),
                 type_id: TypeId::new(1),
             },
-            reads: vec![left, right],
-            span: SourceSpan::new(source, source),
-            write: Some(result),
-        };
+            vec![left, right],
+            Some(result),
+        );
         assert!(required_operation_effects(&placed).is_ok());
-        let refusal = Err(GuestCodePlacementError::InvalidCodePlacement);
-        placed.constant_cells = vec![
-            GuestPlacedLiteralCell { address: 4104, word: 0 },
-            GuestPlacedLiteralCell { address: 4105, word: 0 },
-        ];
-        assert_eq!(required_operation_effects(&placed), refusal);
+        placed.constant_cells = literal_words(4104, 4105, 0);
+        refuses_effects(&placed);
         placed.constant_cells.clear();
         placed.reads.swap(0, 1);
-        assert_eq!(required_operation_effects(&placed), refusal);
+        refuses_effects(&placed);
         placed.reads = vec![left, at(4102, 9, TernaryCfgScalarKind::U32, 2)];
-        assert_eq!(required_operation_effects(&placed), refusal);
+        refuses_effects(&placed);
         placed.reads = vec![left, right];
         placed.write = Some(at(4104, 9, TernaryCfgScalarKind::U32, 2));
-        assert_eq!(required_operation_effects(&placed), refusal);
+        refuses_effects(&placed);
         placed.write = Some(result);
-        placed.reads[0].words = 1;
-        assert_eq!(required_operation_effects(&placed), refusal);
+        placed.reads = vec![GuestPlacedOperand { words: 1, ..left }, right];
+        refuses_effects(&placed);
+    }
 
+    #[test]
+    fn computed_compare_effects_refuse_forged_literals_and_width() {
+        let left = at(4100, 1, TernaryCfgScalarKind::U32, 2);
+        let right = at(4102, 2, TernaryCfgScalarKind::U32, 2);
         let comparison = at(4106, 4, TernaryCfgScalarKind::Bool, 1);
-        placed.reads = vec![left, right];
-        placed.write = Some(comparison);
-        placed.instruction = Instruction::Compare {
-            left: ValueId::new(1),
-            operation: CompareOp::Equal,
-            result: ValueId::new(4),
-            right: ValueId::new(2),
-            type_id: TypeId::new(2),
-        };
+        let mut placed = placed_instruction(
+            Instruction::Compare {
+                left: ValueId::new(1),
+                operation: CompareOp::Equal,
+                result: ValueId::new(4),
+                right: ValueId::new(2),
+                type_id: TypeId::new(2),
+            },
+            vec![left, right],
+            Some(comparison),
+        );
         assert!(required_operation_effects(&placed).is_ok());
         placed
             .constant_cells
             .push(GuestPlacedLiteralCell { address: 4106, word: 1 });
-        assert_eq!(required_operation_effects(&placed), refusal);
+        refuses_effects(&placed);
         placed.constant_cells.clear();
-        placed.reads[0].words = 1;
-        assert_eq!(required_operation_effects(&placed), refusal);
+        placed.reads = vec![GuestPlacedOperand { words: 1, ..left }, right];
+        refuses_effects(&placed);
+    }
 
+    #[test]
+    fn computed_cast_effects_refuse_missing_reads_and_forged_literals() {
+        let left = at(4100, 1, TernaryCfgScalarKind::U32, 2);
         let converted = at(4107, 5, TernaryCfgScalarKind::U8, 1);
-        placed.instruction = Instruction::Cast {
-            operation: CastOp::Truncate,
-            result: ValueId::new(5),
-            type_id: TypeId::new(3),
-            value: ValueId::new(1),
-        };
-        placed.reads = vec![left];
-        placed.write = Some(converted);
+        let mut placed = placed_instruction(
+            Instruction::Cast {
+                operation: CastOp::Truncate,
+                result: ValueId::new(5),
+                type_id: TypeId::new(3),
+                value: ValueId::new(1),
+            },
+            vec![left],
+            Some(converted),
+        );
         assert!(required_operation_effects(&placed).is_ok());
         placed.reads.clear();
-        assert_eq!(required_operation_effects(&placed), refusal);
+        refuses_effects(&placed);
         placed.reads.push(left);
         placed
             .constant_cells
             .push(GuestPlacedLiteralCell { address: 4107, word: 0 });
-        assert_eq!(required_operation_effects(&placed), refusal);
+        refuses_effects(&placed);
     }
 
     #[test]
@@ -3304,34 +3786,21 @@ mod tests {
             place_operations(
                 &blocks,
                 &by_function,
-                &[edge.clone()],
+                from_ref(&edge),
                 &phi_targets,
             )
             .is_ok()
         );
         let refusal = Err(TypedCfgAdapterError::GuestStateAllocation);
-        assert_eq!(
-            place_operations(&blocks, &by_function, &[], &phi_targets),
-            refusal,
-        );
-        assert_eq!(
-            place_operations(
-                &blocks,
-                &by_function,
-                &[edge.clone(), edge.clone()],
-                &phi_targets,
-            ),
-            refusal,
-        );
-        let orphan = GuestPlacedPhiEdge { predecessor: 2, ..edge };
-        assert_eq!(
-            place_operations(
-                &blocks,
-                &by_function,
-                &[orphan].as_slice(),
-                &phi_targets
-            ),
-            refusal,
-        );
+        let orphan = GuestPlacedPhiEdge {
+            predecessor: 2,
+            ..edge.clone()
+        };
+        for invalid in [vec![], vec![edge.clone(), edge], vec![orphan]] {
+            assert_eq!(
+                place_operations(&blocks, &by_function, &invalid, &phi_targets),
+                refusal
+            );
+        }
     }
 }

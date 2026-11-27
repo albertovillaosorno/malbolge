@@ -76,6 +76,17 @@ pub enum TypedCfgAdapterError {
     UnsupportedTypedIr,
 }
 
+type FunctionProjection = (InputFunction, Vec<InputDynamicBlockPhis>);
+
+#[derive(Clone, Copy)]
+struct BinaryProjection {
+    left: u32,
+    result: u32,
+    right: u32,
+    span: InputSourceSpan,
+    type_kind: InputScalarType,
+}
+
 const fn position(value: SourcePosition) -> InputSourcePosition {
     InputSourcePosition {
         byte: value.byte(),
@@ -109,133 +120,372 @@ fn scalar_kind(module: &Module, id: TypeId) -> InputScalarType {
     }
 }
 
-fn instruction(
+const fn project_binary(
+    operation: BinaryOp,
+    projected: BinaryProjection,
+) -> Result<InputInstruction, TypedCfgAdapterError> {
+    match operation {
+        BinaryOp::Add | BinaryOp::Multiply | BinaryOp::Subtract => {
+            project_binary_arithmetic(operation, projected)
+        },
+        BinaryOp::DivideSigned
+        | BinaryOp::DivideUnsigned
+        | BinaryOp::RemainderSigned
+        | BinaryOp::RemainderUnsigned => {
+            project_binary_division(operation, projected)
+        },
+        BinaryOp::And | BinaryOp::Or | BinaryOp::Xor => {
+            project_binary_bitwise(operation, projected)
+        },
+        BinaryOp::ShiftLeft
+        | BinaryOp::ShiftRightArithmetic
+        | BinaryOp::ShiftRightLogical => {
+            project_binary_shift(operation, projected)
+        },
+        BinaryOp::DivideFloat => Err(TypedCfgAdapterError::UnsupportedTypedIr),
+    }
+}
+
+const fn project_binary_arithmetic(
+    operation: BinaryOp,
+    projected: BinaryProjection,
+) -> Result<InputInstruction, TypedCfgAdapterError> {
+    let BinaryProjection {
+        left,
+        result,
+        right,
+        span,
+        type_kind,
+    } = projected;
+    let converted = match operation {
+        BinaryOp::Add => InputInstruction::BinaryAdd {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        BinaryOp::Multiply => InputInstruction::BinaryMultiply {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        BinaryOp::Subtract => InputInstruction::BinarySubtract {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        BinaryOp::DivideSigned
+        | BinaryOp::DivideUnsigned
+        | BinaryOp::RemainderSigned
+        | BinaryOp::RemainderUnsigned
+        | BinaryOp::And
+        | BinaryOp::Or
+        | BinaryOp::Xor
+        | BinaryOp::ShiftLeft
+        | BinaryOp::ShiftRightArithmetic
+        | BinaryOp::ShiftRightLogical
+        | BinaryOp::DivideFloat => {
+            return Err(TypedCfgAdapterError::UnsupportedTypedIr);
+        },
+    };
+    Ok(converted)
+}
+
+const fn project_binary_division(
+    operation: BinaryOp,
+    projected: BinaryProjection,
+) -> Result<InputInstruction, TypedCfgAdapterError> {
+    let BinaryProjection {
+        left,
+        result,
+        right,
+        span,
+        type_kind,
+    } = projected;
+    let converted = match operation {
+        BinaryOp::DivideSigned => InputInstruction::BinaryDivideSigned {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        BinaryOp::DivideUnsigned => InputInstruction::BinaryDivideUnsigned {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        BinaryOp::RemainderSigned => InputInstruction::BinaryRemainderSigned {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        BinaryOp::RemainderUnsigned => {
+            InputInstruction::BinaryRemainderUnsigned {
+                left,
+                result,
+                right,
+                span,
+                type_kind,
+            }
+        },
+        BinaryOp::Add
+        | BinaryOp::Multiply
+        | BinaryOp::Subtract
+        | BinaryOp::And
+        | BinaryOp::Or
+        | BinaryOp::Xor
+        | BinaryOp::ShiftLeft
+        | BinaryOp::ShiftRightArithmetic
+        | BinaryOp::ShiftRightLogical
+        | BinaryOp::DivideFloat => {
+            return Err(TypedCfgAdapterError::UnsupportedTypedIr);
+        },
+    };
+    Ok(converted)
+}
+
+const fn project_binary_bitwise(
+    operation: BinaryOp,
+    projected: BinaryProjection,
+) -> Result<InputInstruction, TypedCfgAdapterError> {
+    let BinaryProjection {
+        left,
+        result,
+        right,
+        span,
+        type_kind,
+    } = projected;
+    let converted = match operation {
+        BinaryOp::And => InputInstruction::BinaryAnd {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        BinaryOp::Or => InputInstruction::BinaryOr {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        BinaryOp::Xor => InputInstruction::BinaryXor {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        BinaryOp::Add
+        | BinaryOp::Multiply
+        | BinaryOp::Subtract
+        | BinaryOp::DivideSigned
+        | BinaryOp::DivideUnsigned
+        | BinaryOp::RemainderSigned
+        | BinaryOp::RemainderUnsigned
+        | BinaryOp::ShiftLeft
+        | BinaryOp::ShiftRightArithmetic
+        | BinaryOp::ShiftRightLogical
+        | BinaryOp::DivideFloat => {
+            return Err(TypedCfgAdapterError::UnsupportedTypedIr);
+        },
+    };
+    Ok(converted)
+}
+
+const fn project_binary_shift(
+    operation: BinaryOp,
+    projected: BinaryProjection,
+) -> Result<InputInstruction, TypedCfgAdapterError> {
+    let BinaryProjection {
+        left,
+        result,
+        right,
+        span,
+        type_kind,
+    } = projected;
+    let converted = match operation {
+        BinaryOp::ShiftLeft => InputInstruction::BinaryShiftLeft {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        BinaryOp::ShiftRightArithmetic => {
+            InputInstruction::BinaryShiftRightArithmetic {
+                left,
+                result,
+                right,
+                span,
+                type_kind,
+            }
+        },
+        BinaryOp::ShiftRightLogical => {
+            InputInstruction::BinaryShiftRightLogical {
+                left,
+                result,
+                right,
+                span,
+                type_kind,
+            }
+        },
+        BinaryOp::Add
+        | BinaryOp::Multiply
+        | BinaryOp::Subtract
+        | BinaryOp::DivideSigned
+        | BinaryOp::DivideUnsigned
+        | BinaryOp::RemainderSigned
+        | BinaryOp::RemainderUnsigned
+        | BinaryOp::And
+        | BinaryOp::Or
+        | BinaryOp::Xor
+        | BinaryOp::DivideFloat => {
+            return Err(TypedCfgAdapterError::UnsupportedTypedIr);
+        },
+    };
+    Ok(converted)
+}
+
+const fn project_cast(
+    operation: CastOp,
+    values: (u32, u32),
+    span: InputSourceSpan,
+    type_kind: InputScalarType,
+) -> Result<InputInstruction, TypedCfgAdapterError> {
+    let (result, value) = values;
+    let converted = match operation {
+        CastOp::BoolToSigned => InputInstruction::BoolToSigned {
+            result,
+            span,
+            type_kind,
+            value,
+        },
+        CastOp::IntegerBitcast => InputInstruction::IntegerBitcast {
+            result,
+            span,
+            type_kind,
+            value,
+        },
+        CastOp::IntegerToBool => InputInstruction::IntegerToBool {
+            result,
+            span,
+            type_kind,
+            value,
+        },
+        CastOp::SignExtend => InputInstruction::SignExtendI8ToI32 {
+            result,
+            span,
+            type_kind,
+            value,
+        },
+        CastOp::Truncate => InputInstruction::TruncateInteger {
+            result,
+            span,
+            type_kind,
+            value,
+        },
+        CastOp::ZeroExtend => InputInstruction::ZeroExtendInteger {
+            result,
+            span,
+            type_kind,
+            value,
+        },
+        CastOp::Bitcast
+        | CastOp::FloatToBool
+        | CastOp::FloatToFloat
+        | CastOp::FloatToSigned
+        | CastOp::FloatToUnsigned
+        | CastOp::IntegerToPointer
+        | CastOp::PointerToBool
+        | CastOp::PointerToInteger
+        | CastOp::SignedToFloat
+        | CastOp::UnsignedToFloat => {
+            return Err(TypedCfgAdapterError::UnsupportedTypedIr);
+        },
+    };
+    Ok(converted)
+}
+
+const fn project_compare(
+    operation: CompareOp,
+    projected: BinaryProjection,
+) -> Result<InputInstruction, TypedCfgAdapterError> {
+    let BinaryProjection {
+        left,
+        result,
+        right,
+        span,
+        type_kind,
+    } = projected;
+    let converted = match operation {
+        CompareOp::Equal => InputInstruction::CompareEqual {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        CompareOp::NotEqual => InputInstruction::CompareNotEqual {
+            left,
+            result,
+            right,
+            span,
+            type_kind,
+        },
+        CompareOp::LessSigned
+        | CompareOp::LessSignedEqual
+        | CompareOp::LessUnsigned
+        | CompareOp::LessUnsignedEqual => {
+            let predicate = match operation {
+                CompareOp::LessSigned => InputOrderedComparison::Signed,
+                CompareOp::LessSignedEqual => {
+                    InputOrderedComparison::SignedEqual
+                },
+                CompareOp::LessUnsigned => InputOrderedComparison::Unsigned,
+                CompareOp::LessUnsignedEqual => {
+                    InputOrderedComparison::UnsignedEqual
+                },
+                CompareOp::Equal
+                | CompareOp::NotEqual
+                | CompareOp::FloatLess
+                | CompareOp::FloatLessEqual => {
+                    return Err(TypedCfgAdapterError::UnsupportedTypedIr);
+                },
+            };
+            InputInstruction::CompareOrdered {
+                left,
+                operation: predicate,
+                result,
+                right,
+                span,
+                type_kind,
+            }
+        },
+        CompareOp::FloatLess | CompareOp::FloatLessEqual => {
+            return Err(TypedCfgAdapterError::UnsupportedTypedIr);
+        },
+    };
+    Ok(converted)
+}
+
+fn project_simple_instruction(
     module: &Module,
     located: &LocatedInstruction,
 ) -> Result<InputInstruction, TypedCfgAdapterError> {
     let location = span(located.span());
     let converted = match located.instruction() {
-        Instruction::Binary {
-            left,
-            operation,
-            result,
-            right,
-            type_id,
-        } => {
-            let left = left.value();
-            let result = result.value();
-            let right = right.value();
-            let span = location;
-            let type_kind = scalar_kind(module, *type_id);
-            match operation {
-                BinaryOp::Add => InputInstruction::BinaryAdd {
-                    left,
-                    result,
-                    right,
-                    span,
-                    type_kind,
-                },
-                BinaryOp::And => InputInstruction::BinaryAnd {
-                    left,
-                    result,
-                    right,
-                    span,
-                    type_kind,
-                },
-                BinaryOp::DivideSigned => {
-                    InputInstruction::BinaryDivideSigned {
-                        left,
-                        result,
-                        right,
-                        span,
-                        type_kind,
-                    }
-                },
-                BinaryOp::DivideUnsigned => {
-                    InputInstruction::BinaryDivideUnsigned {
-                        left,
-                        result,
-                        right,
-                        span,
-                        type_kind,
-                    }
-                },
-                BinaryOp::Multiply => InputInstruction::BinaryMultiply {
-                    left,
-                    result,
-                    right,
-                    span,
-                    type_kind,
-                },
-                BinaryOp::Or => InputInstruction::BinaryOr {
-                    left,
-                    result,
-                    right,
-                    span,
-                    type_kind,
-                },
-                BinaryOp::RemainderSigned => {
-                    InputInstruction::BinaryRemainderSigned {
-                        left,
-                        result,
-                        right,
-                        span,
-                        type_kind,
-                    }
-                },
-                BinaryOp::RemainderUnsigned => {
-                    InputInstruction::BinaryRemainderUnsigned {
-                        left,
-                        result,
-                        right,
-                        span,
-                        type_kind,
-                    }
-                },
-                BinaryOp::ShiftLeft => InputInstruction::BinaryShiftLeft {
-                    left,
-                    result,
-                    right,
-                    span,
-                    type_kind,
-                },
-                BinaryOp::ShiftRightArithmetic => {
-                    InputInstruction::BinaryShiftRightArithmetic {
-                        left,
-                        result,
-                        right,
-                        span,
-                        type_kind,
-                    }
-                },
-                BinaryOp::ShiftRightLogical => {
-                    InputInstruction::BinaryShiftRightLogical {
-                        left,
-                        result,
-                        right,
-                        span,
-                        type_kind,
-                    }
-                },
-                BinaryOp::Subtract => InputInstruction::BinarySubtract {
-                    left,
-                    result,
-                    right,
-                    span,
-                    type_kind,
-                },
-                BinaryOp::Xor => InputInstruction::BinaryXor {
-                    left,
-                    result,
-                    right,
-                    span,
-                    type_kind,
-                },
-                BinaryOp::DivideFloat => {
-                    return Err(TypedCfgAdapterError::UnsupportedTypedIr);
-                },
-            }
-        },
         Instruction::ByteInput { result, type_id } => {
             InputInstruction::ByteInput {
                 result: result.value(),
@@ -252,132 +502,6 @@ fn instruction(
             span: location,
             value: value.value(),
         },
-        Instruction::Cast {
-            operation,
-            result,
-            type_id,
-            value,
-        } => {
-            let result = result.value();
-            let span = location;
-            let type_kind = scalar_kind(module, *type_id);
-            let value = value.value();
-            match operation {
-                CastOp::BoolToSigned => InputInstruction::BoolToSigned {
-                    result,
-                    span,
-                    type_kind,
-                    value,
-                },
-                CastOp::IntegerBitcast => InputInstruction::IntegerBitcast {
-                    result,
-                    span,
-                    type_kind,
-                    value,
-                },
-                CastOp::IntegerToBool => InputInstruction::IntegerToBool {
-                    result,
-                    span,
-                    type_kind,
-                    value,
-                },
-                CastOp::SignExtend => InputInstruction::SignExtendI8ToI32 {
-                    result,
-                    span,
-                    type_kind,
-                    value,
-                },
-                CastOp::Truncate => InputInstruction::TruncateInteger {
-                    result,
-                    span,
-                    type_kind,
-                    value,
-                },
-                CastOp::ZeroExtend => InputInstruction::ZeroExtendInteger {
-                    result,
-                    span,
-                    type_kind,
-                    value,
-                },
-                CastOp::Bitcast
-                | CastOp::FloatToBool
-                | CastOp::FloatToFloat
-                | CastOp::FloatToSigned
-                | CastOp::FloatToUnsigned
-                | CastOp::IntegerToPointer
-                | CastOp::PointerToBool
-                | CastOp::PointerToInteger
-                | CastOp::SignedToFloat
-                | CastOp::UnsignedToFloat => {
-                    return Err(TypedCfgAdapterError::UnsupportedTypedIr);
-                },
-            }
-        },
-        Instruction::Compare {
-            left,
-            operation,
-            result,
-            right,
-            type_id,
-        } => {
-            let left = left.value();
-            let result = result.value();
-            let right = right.value();
-            let span = location;
-            let type_kind = scalar_kind(module, *type_id);
-            match operation {
-                CompareOp::Equal => InputInstruction::CompareEqual {
-                    left,
-                    result,
-                    right,
-                    span,
-                    type_kind,
-                },
-                CompareOp::NotEqual => InputInstruction::CompareNotEqual {
-                    left,
-                    result,
-                    right,
-                    span,
-                    type_kind,
-                },
-                CompareOp::LessSigned
-                | CompareOp::LessSignedEqual
-                | CompareOp::LessUnsigned
-                | CompareOp::LessUnsignedEqual => {
-                    let operation = match operation {
-                        CompareOp::LessSigned => InputOrderedComparison::Signed,
-                        CompareOp::LessSignedEqual => {
-                            InputOrderedComparison::SignedEqual
-                        },
-                        CompareOp::LessUnsigned => {
-                            InputOrderedComparison::Unsigned
-                        },
-                        CompareOp::LessUnsignedEqual => {
-                            InputOrderedComparison::UnsignedEqual
-                        },
-                        CompareOp::Equal
-                        | CompareOp::NotEqual
-                        | CompareOp::FloatLess
-                        | CompareOp::FloatLessEqual => {
-                            return Err(
-                                TypedCfgAdapterError::UnsupportedTypedIr,
-                            );
-                        },
-                    };
-                    InputInstruction::CompareOrdered {
-                        left,
-                        operation,
-                        result,
-                        right,
-                        span,
-                        type_kind,
-                    }
-                },
-                CompareOp::FloatLess | CompareOp::FloatLessEqual => {
-                    return Err(TypedCfgAdapterError::UnsupportedTypedIr);
-                },
-            }
-        },
         Instruction::ConstantInteger {
             constant,
             result,
@@ -389,7 +513,10 @@ fn instruction(
             span: location,
             type_kind: scalar_kind(module, *type_id),
         },
-        Instruction::AddressOffset { .. }
+        Instruction::Binary { .. }
+        | Instruction::Cast { .. }
+        | Instruction::Compare { .. }
+        | Instruction::AddressOffset { .. }
         | Instruction::AutomaticAllocate { .. }
         | Instruction::Call { .. }
         | Instruction::FunctionAddress { .. }
@@ -401,11 +528,71 @@ fn instruction(
     Ok(converted)
 }
 
-fn function_projection(
+fn instruction(
+    module: &Module,
+    located: &LocatedInstruction,
+) -> Result<InputInstruction, TypedCfgAdapterError> {
+    let location = span(located.span());
+    match located.instruction() {
+        Instruction::Binary {
+            left,
+            operation,
+            result,
+            right,
+            type_id,
+        } => project_binary(*operation, BinaryProjection {
+            left: left.value(),
+            result: result.value(),
+            right: right.value(),
+            span: location,
+            type_kind: scalar_kind(module, *type_id),
+        }),
+        Instruction::Cast {
+            operation,
+            result,
+            type_id,
+            value,
+        } => project_cast(
+            *operation,
+            (result.value(), value.value()),
+            location,
+            scalar_kind(module, *type_id),
+        ),
+        Instruction::Compare {
+            left,
+            operation,
+            result,
+            right,
+            type_id,
+        } => project_compare(*operation, BinaryProjection {
+            left: left.value(),
+            result: result.value(),
+            right: right.value(),
+            span: location,
+            type_kind: scalar_kind(module, *type_id),
+        }),
+        Instruction::ByteInput { .. }
+        | Instruction::Getchar { .. }
+        | Instruction::ByteOutput { .. }
+        | Instruction::ConstantInteger { .. } => {
+            project_simple_instruction(module, located)
+        },
+        Instruction::AddressOffset { .. }
+        | Instruction::AutomaticAllocate { .. }
+        | Instruction::Call { .. }
+        | Instruction::FunctionAddress { .. }
+        | Instruction::Load { .. }
+        | Instruction::Store { .. } => {
+            Err(TypedCfgAdapterError::UnsupportedTypedIr)
+        },
+    }
+}
+
+fn project_return_kind(
     module: &Module,
     function: &Function,
-) -> Result<(InputFunction, Vec<InputDynamicBlockPhis>), TypedCfgAdapterError> {
-    let return_kind = module
+) -> Result<InputScalarType, TypedCfgAdapterError> {
+    module
         .types()
         .iter()
         .find(|entry| entry.id() == function.signature())
@@ -416,35 +603,94 @@ fn function_projection(
             TypeDef::Function { result: Some(result), .. } => {
                 Some(scalar_kind(module, *result))
             },
-            _ => None,
+            TypeDef::Array { .. }
+            | TypeDef::Bool
+            | TypeDef::Char
+            | TypeDef::F128
+            | TypeDef::F32
+            | TypeDef::F64
+            | TypeDef::I16
+            | TypeDef::I32
+            | TypeDef::I64
+            | TypeDef::I8
+            | TypeDef::Pointer { .. }
+            | TypeDef::Struct { .. }
+            | TypeDef::U16
+            | TypeDef::U32
+            | TypeDef::U64
+            | TypeDef::U8
+            | TypeDef::Union { .. }
+            | TypeDef::Void => None,
         })
-        .ok_or(TypedCfgAdapterError::UnsupportedTypedIr)?;
+        .ok_or(TypedCfgAdapterError::UnsupportedTypedIr)
+}
+
+fn project_terminator(
+    block: &typed::BasicBlock,
+) -> Result<InputTerminator, TypedCfgAdapterError> {
+    let terminator = match block.terminator() {
+        Terminator::Branch {
+            condition,
+            false_target,
+            true_target,
+        } => InputTerminator::Branch {
+            condition: condition.value(),
+            false_target: false_target.value(),
+            span: span(block.terminator_span()),
+            true_target: true_target.value(),
+        },
+        Terminator::Jump { target } => InputTerminator::Jump {
+            span: span(block.terminator_span()),
+            target: target.value(),
+        },
+        Terminator::Return { value } => InputTerminator::Return {
+            span: span(block.terminator_span()),
+            value: value.map(typed::ValueId::value),
+        },
+        Terminator::Switch { .. } => {
+            return Err(TypedCfgAdapterError::UnsupportedTypedIr);
+        },
+    };
+    Ok(terminator)
+}
+
+fn project_phi_binding(
+    module: &Module,
+    function: u32,
+    block: &typed::BasicBlock,
+) -> InputDynamicBlockPhis {
+    InputDynamicBlockPhis {
+        block: block.id().value(),
+        function,
+        phis: block
+            .phis()
+            .iter()
+            .map(|phi| InputDynamicPhi {
+                incoming: phi
+                    .incoming()
+                    .iter()
+                    .map(|edge| InputPhiIncoming {
+                        block: edge.block().value(),
+                        value: edge.value().value(),
+                    })
+                    .collect(),
+                result: phi.result().value(),
+                span: span(phi.span()),
+                type_kind: scalar_kind(module, phi.type_id()),
+            })
+            .collect(),
+    }
+}
+
+fn function_projection(
+    module: &Module,
+    function: &Function,
+) -> Result<FunctionProjection, TypedCfgAdapterError> {
+    let return_kind = project_return_kind(module, function)?;
     let mut blocks = Vec::with_capacity(function.blocks().len());
     let mut bindings = Vec::new();
     for block in function.blocks() {
-        let terminator = match block.terminator() {
-            Terminator::Branch {
-                condition,
-                false_target,
-                true_target,
-            } => InputTerminator::Branch {
-                condition: condition.value(),
-                false_target: false_target.value(),
-                span: span(block.terminator_span()),
-                true_target: true_target.value(),
-            },
-            Terminator::Jump { target } => InputTerminator::Jump {
-                span: span(block.terminator_span()),
-                target: target.value(),
-            },
-            Terminator::Return { value } => InputTerminator::Return {
-                span: span(block.terminator_span()),
-                value: value.map(typed::ValueId::value),
-            },
-            Terminator::Switch { .. } => {
-                return Err(TypedCfgAdapterError::UnsupportedTypedIr);
-            },
-        };
+        let terminator = project_terminator(block)?;
         let operations = block
             .instructions()
             .iter()
@@ -457,27 +703,11 @@ fn function_projection(
             terminator,
         });
         if !block.phis().is_empty() {
-            bindings.push(InputDynamicBlockPhis {
-                block: block.id().value(),
-                function: function.id().value(),
-                phis: block
-                    .phis()
-                    .iter()
-                    .map(|phi| InputDynamicPhi {
-                        incoming: phi
-                            .incoming()
-                            .iter()
-                            .map(|edge| InputPhiIncoming {
-                                block: edge.block().value(),
-                                value: edge.value().value(),
-                            })
-                            .collect(),
-                        result: phi.result().value(),
-                        span: span(phi.span()),
-                        type_kind: scalar_kind(module, phi.type_id()),
-                    })
-                    .collect(),
-            });
+            bindings.push(project_phi_binding(
+                module,
+                function.id().value(),
+                block,
+            ));
         }
     }
     Ok((

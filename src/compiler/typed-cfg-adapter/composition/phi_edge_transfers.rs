@@ -35,8 +35,8 @@
 
 use super::TypedCfgAdapterError;
 use super::ternary::{
-    TernaryCfgPlan, TernaryCfgScalarKind, TernaryCfgTerminator,
-    TernaryLoweringError,
+    TernaryCfgBlock, TernaryCfgPlan, TernaryCfgScalarKind,
+    TernaryCfgTerminator, TernaryLoweringError,
 };
 
 /// One *parallel*, not sequential, SSA phi transfer for a reached edge.
@@ -107,35 +107,46 @@ pub(super) fn plan_phi_edges(
                     .ok_or(TypedCfgAdapterError::Lowering(
                         TernaryLoweringError::InvalidProjection,
                     ))?;
-                if block.phis.is_empty() {
-                    continue;
-                }
-                let mut simultaneous = Vec::with_capacity(block.phis.len());
-                for phi in &block.phis {
-                    let source = phi
-                        .incoming
-                        .iter()
-                        .find(|(incoming_block, _)| {
-                            *incoming_block == predecessor.id
-                        })
-                        .map(|(_, value)| *value)
-                        .ok_or(TypedCfgAdapterError::Lowering(
-                            TernaryLoweringError::InvalidProjection,
-                        ))?;
-                    simultaneous.push(PhiEdgeMove {
-                        result: phi.result,
-                        source,
-                        type_kind: phi.type_kind,
-                    });
-                }
-                transfers.push(PhiEdgeTransfers {
-                    function: function.id,
-                    predecessor: predecessor.id,
-                    simultaneous,
-                    successor,
-                });
+                transfers.extend(plan_phi_transfer(
+                    function.id,
+                    predecessor.id,
+                    block,
+                )?);
             }
         }
     }
     Ok(transfers)
+}
+
+// Missing incoming values cannot become implicit or sequential assignments.
+fn plan_phi_transfer(
+    function: u32,
+    predecessor: u32,
+    block: &TernaryCfgBlock,
+) -> Result<Option<PhiEdgeTransfers>, TypedCfgAdapterError> {
+    if block.phis.is_empty() {
+        return Ok(None);
+    }
+    let mut simultaneous = Vec::with_capacity(block.phis.len());
+    for phi in &block.phis {
+        let source = phi
+            .incoming
+            .iter()
+            .find(|(incoming_block, _)| *incoming_block == predecessor)
+            .map(|(_, value)| *value)
+            .ok_or(TypedCfgAdapterError::Lowering(
+                TernaryLoweringError::InvalidProjection,
+            ))?;
+        simultaneous.push(PhiEdgeMove {
+            result: phi.result,
+            source,
+            type_kind: phi.type_kind,
+        });
+    }
+    Ok(Some(PhiEdgeTransfers {
+        function,
+        predecessor,
+        simultaneous,
+        successor: block.id,
+    }))
 }

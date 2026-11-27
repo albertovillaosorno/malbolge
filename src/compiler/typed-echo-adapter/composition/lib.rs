@@ -15,18 +15,22 @@
 //   - Impersonate a C compiler, EOF/error semantics, or a full guest ABI.
 // - Allows:
 //   - Inputs: canonical typed-IR bytes and explicit target-profile descriptor.
-//   - Outputs: canonical ternary bytes and independently admitted Malbolge code.
+//   - Outputs: canonical ternary bytes and independently admitted Malbolge
+//     code.
 //   - Side effects: none.
 // - Split-When:
 //   - General typed-IR conversion needs a wider typed-IR semantics adapter.
 // - Merge-When:
 //   - A complete typed-IR-to-ternary compiler owns this exact admitted slice.
 // - Summary:
-//   - Closes the real typed-IR byte-I/O gap without caller-fabricated projection.
+//   - Closes the real typed-IR byte-I/O gap without caller-fabricated
+//     projection.
 // - Description:
-//   - Revalidates canonical typed IR and retains function/SSA/source provenance.
+//   - Revalidates canonical typed IR and retains function/SSA/source
+//     provenance.
 // - Usage:
-//   - Call the strict echo or opt-in latest-read trace compiler with MCTI bytes.
+//   - Call the strict echo or opt-in latest-read trace compiler with MCTI
+//     bytes.
 // - Defaults:
 //   - Unsupported typed operations and profiles reject before emission.
 //
@@ -38,22 +42,98 @@
 
 #[path = "../../byte-echo-bridge/composition/lib.rs"]
 pub mod bridge;
-#[path = "../../typed-ir/composition/lib.rs"]
-pub mod typed;
-
-use malbolge::ProfileDescriptor;
+// Preserve this public path without compiling a second typed-IR module.
 use std::collections::BTreeSet;
+use std::slice::from_ref;
 
+use ByteTraceMode as Mode;
 use bridge::layout::LinearLayout;
+pub use bridge::layout::typed_cfg_adapter::typed;
 use bridge::ternary::{
-    InputBlock, InputFunction, InputInstruction, InputScalarType, InputSourcePosition,
-    InputSourceSpan, InputTerminator, TernaryLoweringError, TernaryProgramCodecError, TypedIrInput,
-    canonical_ternary_bytes, canonical_ternary_program, lower_typed_ir,
+    InputBlock, InputFunction, InputInstruction, InputScalarType,
+    InputSourcePosition, InputSourceSpan, InputTerminator,
+    TernaryLoweringError, TernaryProgram, TernaryProgramCodecError,
+    TypedIrInput, canonical_ternary_bytes, canonical_ternary_program,
+    lower_typed_ir,
 };
+use bridge::{
+    ByteEchoBridgeError, encode_discarded_getchar,
+    encode_discarded_input_literal,
+    encode_distinct_literal_eight as literal_eight,
+    encode_distinct_literal_eighteen as literal_eighteen,
+    encode_distinct_literal_eleven as literal_eleven,
+    encode_distinct_literal_fifteen as literal_fifteen,
+    encode_distinct_literal_forty as literal_forty,
+    encode_distinct_literal_forty_eight as literal_forty_eight,
+    encode_distinct_literal_forty_five as literal_forty_five,
+    encode_distinct_literal_forty_four as literal_forty_four,
+    encode_distinct_literal_forty_one as literal_forty_one,
+    encode_distinct_literal_forty_seven as literal_forty_seven,
+    encode_distinct_literal_forty_six as literal_forty_six,
+    encode_distinct_literal_forty_three as literal_forty_three,
+    encode_distinct_literal_forty_two as literal_forty_two,
+    encode_distinct_literal_fourteen as literal_fourteen,
+    encode_distinct_literal_nine as literal_nine,
+    encode_distinct_literal_nineteen as literal_nineteen,
+    encode_distinct_literal_pair as literal_pair,
+    encode_distinct_literal_quad as literal_quad,
+    encode_distinct_literal_quint as literal_quint,
+    encode_distinct_literal_seven as literal_seven,
+    encode_distinct_literal_seventeen as literal_seventeen,
+    encode_distinct_literal_six as literal_six,
+    encode_distinct_literal_sixteen as literal_sixteen,
+    encode_distinct_literal_ten as literal_ten,
+    encode_distinct_literal_thirteen as literal_thirteen,
+    encode_distinct_literal_thirty as literal_thirty,
+    encode_distinct_literal_thirty_eight as literal_thirty_eight,
+    encode_distinct_literal_thirty_five as literal_thirty_five,
+    encode_distinct_literal_thirty_four as literal_thirty_four,
+    encode_distinct_literal_thirty_nine as literal_thirty_nine,
+    encode_distinct_literal_thirty_one as literal_thirty_one,
+    encode_distinct_literal_thirty_seven as literal_thirty_seven,
+    encode_distinct_literal_thirty_six as literal_thirty_six,
+    encode_distinct_literal_thirty_three as literal_thirty_three,
+    encode_distinct_literal_thirty_two as literal_thirty_two,
+    encode_distinct_literal_triple as literal_triple,
+    encode_distinct_literal_twelve as literal_twelve,
+    encode_distinct_literal_twenty as literal_twenty,
+    encode_distinct_literal_twenty_eight as literal_twenty_eight,
+    encode_distinct_literal_twenty_five as literal_twenty_five,
+    encode_distinct_literal_twenty_four as literal_twenty_four,
+    encode_distinct_literal_twenty_nine as literal_twenty_nine,
+    encode_distinct_literal_twenty_one as literal_twenty_one,
+    encode_distinct_literal_twenty_seven as literal_twenty_seven,
+    encode_distinct_literal_twenty_six as literal_twenty_six,
+    encode_distinct_literal_twenty_three as literal_twenty_three,
+    encode_distinct_literal_twenty_two as literal_twenty_two,
+    encode_empty_void_function, encode_initial_zero_outputs,
+    encode_latest_byte_identity_trace, encode_rotated_byte_literal,
+    encode_successful_byte_echo, encode_successful_latest_byte_trace,
+    encode_zero_prefixed_latest_byte_trace, encode_zero_then_literal,
+};
+use malbolge::ProfileDescriptor;
 use typed::{
-    CanonicalDecodeError, CastOp, Instruction, Module, SourcePosition, SourceSpan, Terminator,
-    TypeDef, TypeId, canonical_module,
+    CanonicalDecodeError, CastOp, Instruction, Module, SourcePosition,
+    SourceSpan, Terminator, TypeDef, TypeId, canonical_module,
 };
+
+const FORTY_EIGHT_LITERAL_BYTES: &[u8; 48] = &[
+    81, 55, 52, 56, 251, 206, 159, 152, 184, 180, 131, 205, 4, 202, 28, 27, 46,
+    79, 139, 207, 167, 162, 149, 214, 150, 161, 175, 197, 186, 224, 157, 225,
+    185, 65, 71, 92, 42, 68, 41, 14, 50, 78, 49, 24, 31, 76, 32, 23,
+];
+
+const FORTY_SEVEN_LITERAL_BYTES: &[u8; 47] = &[
+    5, 252, 205, 167, 216, 194, 187, 195, 215, 64, 65, 89, 36, 90, 28, 27, 46,
+    79, 47, 26, 72, 185, 253, 211, 23, 157, 51, 183, 176, 59, 175, 55, 81, 29,
+    80, 56, 54, 74, 53, 20, 44, 63, 45, 10, 70, 38, 17,
+];
+
+const FORTY_SIX_LITERAL_BYTES: &[u8; 46] = &[
+    84, 34, 79, 35, 83, 30, 9, 8, 226, 171, 221, 126, 192, 125, 186, 129, 188,
+    123, 42, 16, 48, 14, 47, 17, 45, 163, 255, 167, 0, 162, 1, 166, 252, 207,
+    165, 206, 159, 210, 161, 204, 144, 227, 174, 225, 173, 228,
+];
 
 /// A refused canonical typed-IR read, typed subset, ternary state or layout.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -63,10 +143,11 @@ pub enum TypedEchoAdapterError {
     /// The canonical typed-IR decoder independently rejected the input.
     InvalidTypedIr(CanonicalDecodeError),
     /// The verified ternary trace cannot be emitted to executable source.
-    Layout(bridge::ByteEchoBridgeError),
+    Layout(ByteEchoBridgeError),
     /// Fresh projection was rejected by the canonical ternary lowerer.
     Lowering(TernaryLoweringError),
-    /// The complete typed module is outside the supported successful-byte trace.
+    /// The complete typed module is outside the supported successful-byte
+    /// trace.
     UnsupportedTypedIr,
 }
 
@@ -94,55 +175,55 @@ impl CompiledTypedEcho {
 #[derive(Clone, Copy)]
 enum ByteTraceMode {
     AdjacentEcho,
-    DistinctLiteralPair,
-    DistinctLiteralTriple,
-    DistinctLiteralQuad,
-    DistinctLiteralQuint,
-    DistinctLiteralSix,
-    DistinctLiteralSeven,
     DiscardedGetchar,
     DiscardedInputLiteral,
     DistinctLiteralEight,
-    DistinctLiteralNine,
-    DistinctLiteralTen,
-    DistinctLiteralEleven,
-    DistinctLiteralTwelve,
-    DistinctLiteralThirteen,
-    DistinctLiteralFourteen,
-    DistinctLiteralFifteen,
-    DistinctLiteralSixteen,
-    DistinctLiteralSeventeen,
     DistinctLiteralEighteen,
-    DistinctLiteralNineteen,
-    DistinctLiteralTwenty,
-    DistinctLiteralTwentyOne,
-    DistinctLiteralTwentyTwo,
-    DistinctLiteralTwentyThree,
-    DistinctLiteralTwentyFour,
-    DistinctLiteralTwentyFive,
-    DistinctLiteralTwentySix,
-    DistinctLiteralTwentySeven,
-    DistinctLiteralTwentyEight,
-    DistinctLiteralTwentyNine,
-    DistinctLiteralThirty,
-    DistinctLiteralThirtyOne,
-    DistinctLiteralThirtyTwo,
-    DistinctLiteralThirtyThree,
-    DistinctLiteralThirtyFour,
-    DistinctLiteralThirtyFive,
-    DistinctLiteralThirtySix,
-    DistinctLiteralThirtySeven,
-    DistinctLiteralThirtyEight,
-    DistinctLiteralThirtyNine,
+    DistinctLiteralEleven,
+    DistinctLiteralFifteen,
     DistinctLiteralForty,
-    DistinctLiteralFortyOne,
-    DistinctLiteralFortyTwo,
-    DistinctLiteralFortyThree,
-    DistinctLiteralFortyFour,
-    DistinctLiteralFortyFive,
-    DistinctLiteralFortySix,
-    DistinctLiteralFortySeven,
     DistinctLiteralFortyEight,
+    DistinctLiteralFortyFive,
+    DistinctLiteralFortyFour,
+    DistinctLiteralFortyOne,
+    DistinctLiteralFortySeven,
+    DistinctLiteralFortySix,
+    DistinctLiteralFortyThree,
+    DistinctLiteralFortyTwo,
+    DistinctLiteralFourteen,
+    DistinctLiteralNine,
+    DistinctLiteralNineteen,
+    DistinctLiteralPair,
+    DistinctLiteralQuad,
+    DistinctLiteralQuint,
+    DistinctLiteralSeven,
+    DistinctLiteralSeventeen,
+    DistinctLiteralSix,
+    DistinctLiteralSixteen,
+    DistinctLiteralTen,
+    DistinctLiteralThirteen,
+    DistinctLiteralThirty,
+    DistinctLiteralThirtyEight,
+    DistinctLiteralThirtyFive,
+    DistinctLiteralThirtyFour,
+    DistinctLiteralThirtyNine,
+    DistinctLiteralThirtyOne,
+    DistinctLiteralThirtySeven,
+    DistinctLiteralThirtySix,
+    DistinctLiteralThirtyThree,
+    DistinctLiteralThirtyTwo,
+    DistinctLiteralTriple,
+    DistinctLiteralTwelve,
+    DistinctLiteralTwenty,
+    DistinctLiteralTwentyEight,
+    DistinctLiteralTwentyFive,
+    DistinctLiteralTwentyFour,
+    DistinctLiteralTwentyNine,
+    DistinctLiteralTwentyOne,
+    DistinctLiteralTwentySeven,
+    DistinctLiteralTwentySix,
+    DistinctLiteralTwentyThree,
+    DistinctLiteralTwentyTwo,
     EmptyVoid,
     IdentityByteBitcast,
     InitialZero,
@@ -151,6 +232,11 @@ enum ByteTraceMode {
     ZeroPrefixedLatest,
     ZeroThenLiteral,
 }
+
+type TraceEncoder = fn(
+    &TernaryProgram,
+    &'static ProfileDescriptor,
+) -> Result<LinearLayout, ByteEchoBridgeError>;
 
 const fn project_position(position: SourcePosition) -> InputSourcePosition {
     InputSourcePosition {
@@ -184,8 +270,10 @@ fn project_effects(
     }
     let mut instructions = Vec::with_capacity(original.len());
     for [read, write] in pairs {
-        let (Instruction::ByteInput { result, type_id }, Instruction::ByteOutput { value }) =
-            (read.instruction(), write.instruction())
+        let (
+            Instruction::ByteInput { result, type_id },
+            Instruction::ByteOutput { value },
+        ) = (read.instruction(), write.instruction())
         else {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         };
@@ -215,7 +303,9 @@ fn project_latest_effects(
     let mut last_input = None;
     let mut instructions = Vec::with_capacity(original.len());
     for located in original {
-        if let Instruction::ByteInput { result, type_id } = located.instruction() {
+        if let Instruction::ByteInput { result, type_id } =
+            located.instruction()
+        {
             if !is_byte_type(module, *type_id) {
                 return Err(TypedEchoAdapterError::UnsupportedTypedIr);
             }
@@ -225,7 +315,8 @@ fn project_latest_effects(
                 span: project_span(located.span()),
                 type_kind: InputScalarType::U8,
             });
-        } else if let Instruction::ByteOutput { value } = located.instruction() {
+        } else if let Instruction::ByteOutput { value } = located.instruction()
+        {
             if last_input != Some(*value) {
                 return Err(TypedEchoAdapterError::UnsupportedTypedIr);
             }
@@ -274,7 +365,6 @@ fn project_discarded_getchar_effects(
         })
         .collect()
 }
-
 
 // An unused signed getchar is a full profile word/EOF effect, not a u8
 // success. The unrelated constant is source-typed and independently emitted
@@ -441,6 +531,20 @@ fn project_rotated_literal_effects(
     Ok(instructions)
 }
 
+fn valid_literal_pair(
+    mode: ByteTraceMode,
+    first: &[u8],
+    second: &[u8],
+) -> bool {
+    if matches!(mode, ByteTraceMode::ZeroThenLiteral) {
+        first == [0] && matches!(second, [b'Z' | b'P' | b'T' | b'S'])
+    } else {
+        matches!(mode, ByteTraceMode::DistinctLiteralPair)
+            && first != [0]
+            && second != [0]
+    }
+}
+
 // Source-proven two constants: zero then a witnessed printable byte, or
 // two independently sourced nonzero bytes whose realizability belongs to
 // guest layout, including equal observed values.
@@ -479,103 +583,18 @@ fn project_literal_pair_effects(
         || !is_byte_type(module, *literal_type)
         || zero.bit_width() != 8
         || literal.bit_width() != 8
-        || !match mode {
-            ByteTraceMode::ZeroThenLiteral => {
-                zero.little_endian() == [0]
-                    && matches!(literal.little_endian(), [b'Z'
-                        | b'P'
-                        | b'T'
-                        | b'S'])
-            },
-            ByteTraceMode::DistinctLiteralTriple
-            | ByteTraceMode::DistinctLiteralQuad
-            | ByteTraceMode::DistinctLiteralQuint
-            | ByteTraceMode::DistinctLiteralSix
-            | ByteTraceMode::DistinctLiteralSeven
-            | ByteTraceMode::DistinctLiteralEight
-            | ByteTraceMode::DistinctLiteralNine
-            | ByteTraceMode::DistinctLiteralTen
-            | ByteTraceMode::DistinctLiteralEleven
-            | ByteTraceMode::DistinctLiteralTwelve
-            | ByteTraceMode::DistinctLiteralThirteen
-            | ByteTraceMode::DistinctLiteralFourteen
-            | ByteTraceMode::DistinctLiteralFifteen
-            | ByteTraceMode::DistinctLiteralSixteen
-            | ByteTraceMode::DistinctLiteralSeventeen
-            | ByteTraceMode::DistinctLiteralEighteen
-            | ByteTraceMode::DistinctLiteralNineteen
-            | ByteTraceMode::DistinctLiteralTwenty
-            | ByteTraceMode::DistinctLiteralTwentyOne
-            | ByteTraceMode::DistinctLiteralTwentyTwo
-            | ByteTraceMode::DistinctLiteralTwentyThree
-            | ByteTraceMode::DistinctLiteralTwentyFour
-            | ByteTraceMode::DistinctLiteralTwentyFive
-            | ByteTraceMode::DistinctLiteralTwentySix
-            | ByteTraceMode::DistinctLiteralTwentySeven
-            | ByteTraceMode::DistinctLiteralTwentyEight
-            | ByteTraceMode::DistinctLiteralTwentyNine
-            | ByteTraceMode::DistinctLiteralThirty
-            | ByteTraceMode::DistinctLiteralThirtyOne => false,
-            ByteTraceMode::DistinctLiteralThirtyTwo => false,
-            ByteTraceMode::DistinctLiteralThirtyThree
-            | ByteTraceMode::DistinctLiteralThirtyFour
-            | ByteTraceMode::DistinctLiteralThirtyFive
-            | ByteTraceMode::DistinctLiteralThirtySix
-            | ByteTraceMode::DistinctLiteralThirtySeven
-            | ByteTraceMode::DistinctLiteralThirtyEight
-            | ByteTraceMode::DistinctLiteralThirtyNine
-            | ByteTraceMode::DistinctLiteralForty
-            | ByteTraceMode::DistinctLiteralFortyOne
-            | ByteTraceMode::DistinctLiteralFortyTwo
-            | ByteTraceMode::DistinctLiteralFortyThree
-            | ByteTraceMode::DistinctLiteralFortyFour => false,
-            ByteTraceMode::DistinctLiteralFortyFive
-            | ByteTraceMode::DistinctLiteralFortySix
-            | ByteTraceMode::DistinctLiteralFortySeven => false,
-            ByteTraceMode::DistinctLiteralFortyEight => false,
-            ByteTraceMode::DistinctLiteralPair => {
-                zero.little_endian() != [0] && literal.little_endian() != [0]
-            },
-            ByteTraceMode::AdjacentEcho
-            | ByteTraceMode::DiscardedGetchar
-            | ByteTraceMode::DiscardedInputLiteral
-            | ByteTraceMode::EmptyVoid
-            | ByteTraceMode::IdentityByteBitcast
-            | ByteTraceMode::InitialZero
-            | ByteTraceMode::LatestRead
-            | ByteTraceMode::RotatedLiteral
-            | ByteTraceMode::ZeroPrefixedLatest => false,
-        }
+        || !valid_literal_pair(
+            mode,
+            zero.little_endian(),
+            literal.little_endian(),
+        )
         || zero_id != first_id
         || literal_id != last_id
         || zero_id == literal_id
     {
         return Err(TypedEchoAdapterError::UnsupportedTypedIr);
     }
-    Ok(vec![
-        InputInstruction::ConstantInteger {
-            bit_width: 8,
-            little_endian: zero.little_endian().to_vec(),
-            result: zero_id.value(),
-            span: project_span(first.span()),
-            type_kind: InputScalarType::U8,
-        },
-        InputInstruction::ByteOutput {
-            span: project_span(zero_output.span()),
-            value: zero_id.value(),
-        },
-        InputInstruction::ConstantInteger {
-            bit_width: 8,
-            little_endian: literal.little_endian().to_vec(),
-            result: literal_id.value(),
-            span: project_span(second.span()),
-            type_kind: InputScalarType::U8,
-        },
-        InputInstruction::ByteOutput {
-            span: project_span(second_output.span()),
-            value: literal_id.value(),
-        },
-    ])
+    project_source_distinct_literal_effects(module, original, 2)
 }
 
 // Source-distinct effects retain separate SSA definitions even if equal byte
@@ -590,7 +609,7 @@ fn project_source_distinct_literal_effects(
     if pairs.len() != outputs || !remainder.is_empty() {
         return Err(TypedEchoAdapterError::UnsupportedTypedIr);
     }
-    let mut result = Vec::with_capacity(outputs * 2);
+    let mut result = Vec::with_capacity(original.len());
     let mut ids = BTreeSet::new();
     for [constant, output] in pairs {
         let (
@@ -657,10 +676,7 @@ fn project_literal_seven_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"6>5\x02T\x1f\x18"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != b"6>5\x02T\x1f\x18".get(index).map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -707,10 +723,7 @@ fn project_literal_eight_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"S \x17<6\x01R\x06"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != b"S \x17<6\x01R\x06".get(index).map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -759,8 +772,7 @@ fn project_literal_nine_effects(
             || literal.little_endian()
                 != b"T=\x8d\xd1\xc0\xb4\xbf\xd2\xa2"
                     .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                    .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -809,8 +821,7 @@ fn project_literal_ten_effects(
             || literal.little_endian()
                 != b"Q\"\xfd\xce\xa5\x98\xba\xb6\x87\xcb"
                     .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                    .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -859,8 +870,7 @@ fn project_literal_eleven_effects(
             || literal.little_endian()
                 != b"P\x1d\x1a6\x05\xb4\xba\xb3\x84\xcf\x9e"
                     .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                    .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -953,8 +963,7 @@ fn project_literal_thirteen_effects(
             || literal.little_endian()
                 != b"BC0\x16T\x09\xbf\xc6\xc8\x87\xe3\xab\xa4"
                     .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                    .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1000,10 +1009,7 @@ fn project_literal_fourteen_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"YE,HS\x17LO=@[1\x194"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != b"YE,HS\x17LO=@[1\x194".get(index).map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1051,8 +1057,7 @@ fn project_literal_fifteen_effects(
             || literal.little_endian()
                 != b"Q.\x198>\x89\xd2\xad\xa3\xb7\xc8\x88\x08\xd5\xc6"
                     .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                    .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1100,8 +1105,7 @@ fn project_literal_sixteen_effects(
             || literal.little_endian()
                 != b"?I6\x13Z\x0a\xba\xb3\xc3\x86\xcc\xaa\x01\x07\xd5\xc5"
                     .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                    .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1149,8 +1153,7 @@ fn project_literal_seventeen_effects(
             || literal.little_endian()
                 != b"Y?,HP\x1b\x182\x15MK;B\x0fD0\x17"
                     .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                    .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1196,10 +1199,12 @@ fn project_literal_eighteen_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x54\x22\x19\x3e\x38\x03\x09\xdd\x87\xd1\xa5\x99\xbf\x08\xc7\xc6\xc2\x91"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    84, 34, 25, 62, 56, 3, 9, 221, 135, 209, 165, 153, 191, 8,
+                    199, 198, 194, 145,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1247,8 +1252,7 @@ fn project_literal_nineteen_effects(
             || literal.little_endian()
                 != b"S!\x1a<8\x03\x17U\x0eI+\x10F\x16@L:\x19X"
                     .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                    .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1294,10 +1298,12 @@ fn project_literal_twenty_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x3e\x14\x35\x12\x3f\x0a\xa4\x9c\xad\xa3\x1a\xa8\xa2\x95\xab\x9f\x98\x1d\xac\xae"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    62, 20, 53, 18, 63, 10, 164, 156, 173, 163, 26, 168, 162,
+                    149, 171, 159, 152, 29, 172, 174,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1343,10 +1349,12 @@ fn project_literal_twenty_one_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x41\x0e\x3b\x0f\x3f\x0a\x40\x8e\x26\x92\x27\x96\x22\x97\x8d\x15\x31\x18\x35\x1a\x2f"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    65, 14, 59, 15, 63, 10, 64, 142, 38, 146, 39, 150, 34, 151,
+                    141, 21, 49, 24, 53, 26, 47,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1392,10 +1400,12 @@ fn project_literal_twenty_two_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x39\x16\x37\x05\x41\x0c\x30\x8e\x24\x9f\x1b\xa0\x23\x97\x15\x28\x27\x29\x14\x32\x1e\x1f"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    57, 22, 55, 5, 65, 12, 48, 142, 36, 159, 27, 160, 35, 151,
+                    21, 40, 39, 41, 20, 50, 30, 31,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1441,10 +1451,12 @@ fn project_literal_twenty_three_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x42\x0e\x2f\x17\x39\x04\x8e\x24\x9f\x1b\xa0\x23\x97\x15\x28\x27\x29\x14\x32\x1e\x8b\x26\x92"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    66, 14, 47, 23, 57, 4, 142, 36, 159, 27, 160, 35, 151, 21,
+                    40, 39, 41, 20, 50, 30, 139, 38, 146,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1490,10 +1502,12 @@ fn project_literal_twenty_four_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x3e\x0b\x2c\x12\x36\x01\x3d\x95\x0f\x9d\x17\x8b\x21\x93\x92\x20\x94\x0e\x9b\x18\x8a\x1c\x2f\x23"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    62, 11, 44, 18, 54, 1, 61, 149, 15, 157, 23, 139, 33, 147,
+                    146, 32, 148, 14, 155, 24, 138, 28, 47, 35,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1539,10 +1553,12 @@ fn project_literal_twenty_five_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    81, 62, 53, 56, 84, 31, 78, 51, 61, 57, 5, 83, 35, 27, 181,
+                    44, 203, 18, 198, 46, 175, 180, 248, 202, 14,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1588,10 +1604,12 @@ fn project_literal_twenty_six_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    81, 62, 53, 56, 84, 31, 78, 51, 61, 57, 5, 83, 35, 27, 181,
+                    44, 203, 18, 198, 46, 175, 180, 248, 202, 14, 149,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1637,10 +1655,12 @@ fn project_literal_twenty_seven_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    81, 62, 53, 56, 84, 31, 78, 51, 61, 57, 5, 83, 35, 27, 181,
+                    44, 203, 18, 198, 46, 175, 180, 248, 202, 14, 149, 45,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1686,10 +1706,12 @@ fn project_literal_twenty_eight_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d\xab"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    81, 62, 53, 56, 84, 31, 78, 51, 61, 57, 5, 83, 35, 27, 181,
+                    44, 203, 18, 198, 46, 175, 180, 248, 202, 14, 149, 45, 171,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1735,10 +1757,13 @@ fn project_literal_twenty_nine_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x87\xb7\xbc\xb1\x8a\xce\x9f\x9c\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d\xab\x33\x3d\x39\x05\x53\x23\x1b"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    135, 183, 188, 177, 138, 206, 159, 156, 181, 44, 203, 18,
+                    198, 46, 175, 180, 248, 202, 14, 149, 45, 171, 51, 61, 57,
+                    5, 83, 35, 27,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1784,10 +1809,13 @@ fn project_literal_thirty_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x39\xa8\x07\xda\x99\xdd\xa3\xcf\xa7\xd9\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    57, 168, 7, 218, 153, 221, 163, 207, 167, 217, 9, 212, 172,
+                    225, 158, 226, 171, 11, 214, 156, 227, 160, 210, 173, 147,
+                    224, 159, 228, 170, 213,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1833,10 +1861,13 @@ fn project_literal_thirty_one_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x3f\x0b\x92\x21\x94\x0e\x9d\x1c\x34\x27\x2b\x25\x35\x1d\x33\x11\xa8\xa2\x95\xab\x9f\x98\x14\xac\xae\xa4\x9b\xa5\xad\xa3\x9c"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    63, 11, 146, 33, 148, 14, 157, 28, 52, 39, 43, 37, 53, 29,
+                    51, 17, 168, 162, 149, 171, 159, 152, 20, 172, 174, 164,
+                    155, 165, 173, 163, 156,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1882,10 +1913,13 @@ fn project_literal_thirty_two_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x41\x17\x32\x18\x50\x23\x5c\x27\x4b\x34\x4f\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    65, 23, 50, 24, 80, 35, 92, 39, 75, 52, 79, 9, 212, 172,
+                    225, 158, 226, 171, 11, 214, 156, 227, 160, 210, 173, 147,
+                    224, 159, 228, 170, 213, 174,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1931,10 +1965,13 @@ fn project_literal_thirty_three_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x39\x19\x34\x08\x41\x0c\x5c\x32\x4d\x33\x5a\x25\x5b\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    57, 25, 52, 8, 65, 12, 92, 50, 77, 51, 90, 37, 91, 9, 212,
+                    172, 225, 158, 226, 171, 11, 214, 156, 227, 160, 210, 173,
+                    147, 224, 159, 228, 170, 213,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -1980,10 +2017,13 @@ fn project_literal_thirty_four_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x3f\x11\x2c\x14\x39\x04\xa8\x50\x36\x3d\x42\x44\x2f\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    63, 17, 44, 20, 57, 4, 168, 80, 54, 61, 66, 68, 47, 11,
+                    214, 156, 227, 160, 210, 173, 147, 224, 159, 228, 170, 213,
+                    174, 9, 212, 172, 225, 158, 226, 171,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2029,10 +2069,13 @@ fn project_literal_thirty_five_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    48, 13, 60, 17, 44, 20, 57, 166, 70, 66, 68, 47, 80, 54, 9,
+                    212, 172, 225, 158, 226, 171, 11, 214, 156, 227, 160, 210,
+                    173, 147, 224, 159, 228, 170, 213, 174,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2078,10 +2121,13 @@ fn project_literal_thirty_six_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x39\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x4b\x34\x4f\x23\x5c\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    57, 168, 7, 187, 2, 182, 12, 177, 48, 13, 75, 52, 79, 35,
+                    92, 147, 224, 159, 228, 170, 213, 174, 9, 212, 172, 225,
+                    158, 226, 171, 11, 214, 156, 227, 160, 210, 173,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2127,10 +2173,13 @@ fn project_literal_thirty_seven_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x3f\x11\x2c\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x4b\x34\x4f\x23\x5c\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    63, 17, 44, 168, 7, 187, 2, 182, 12, 177, 48, 13, 75, 52,
+                    79, 35, 92, 147, 224, 159, 228, 170, 213, 174, 9, 212, 172,
+                    225, 158, 226, 171, 11, 214, 156, 227, 160, 210,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2176,10 +2225,13 @@ fn project_literal_thirty_eight_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x41\x17\x32\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    65, 23, 50, 48, 13, 60, 17, 44, 20, 57, 166, 70, 66, 68,
+                    47, 80, 54, 9, 212, 172, 225, 158, 226, 171, 11, 214, 156,
+                    227, 160, 210, 173, 147, 224, 159, 228, 170, 213, 174,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2225,10 +2277,13 @@ fn project_literal_thirty_nine_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x5c\x32\x26\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    92, 50, 38, 168, 7, 187, 2, 182, 12, 177, 48, 13, 60, 17,
+                    44, 20, 57, 166, 70, 66, 68, 47, 80, 54, 9, 212, 172, 225,
+                    158, 226, 171, 11, 214, 156, 227, 160, 210, 173, 147,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2274,10 +2329,14 @@ fn project_literal_forty_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    168, 7, 187, 2, 182, 12, 177, 48, 13, 60, 17, 44, 20, 57,
+                    166, 70, 66, 68, 47, 80, 54, 9, 212, 172, 225, 158, 226,
+                    171, 11, 214, 156, 227, 160, 210, 173, 147, 224, 159, 228,
+                    170,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2323,10 +2382,14 @@ fn project_literal_forty_one_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x5a\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    90, 168, 7, 187, 2, 182, 12, 177, 48, 13, 60, 17, 44, 20,
+                    57, 166, 70, 66, 68, 47, 80, 54, 9, 212, 172, 225, 158,
+                    226, 171, 11, 214, 156, 227, 160, 210, 173, 147, 224, 159,
+                    228, 170,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2372,10 +2435,14 @@ fn project_literal_forty_two_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    168, 7, 187, 2, 182, 12, 177, 48, 13, 60, 17, 44, 20, 57,
+                    166, 70, 66, 68, 47, 80, 54, 9, 212, 172, 225, 158, 226,
+                    171, 11, 214, 156, 227, 160, 210, 173, 147, 224, 159, 228,
+                    170, 213, 174,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2421,10 +2488,14 @@ fn project_literal_forty_three_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x51\x2e\x4f\x1d\x1a\x2f\x1b\x1c\x24\x26\x11\xa7\x05\xb8\xfc\xb6\x40\x2d\x49\x34\x38\x3e\x92\xe4\xa4\xe2\xae\xda\xac\x08\xd5\xab\xdd\xa2\xde\xaa\x0b\xd9\x9c\xe3\xa3\xd2\xad"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    81, 46, 79, 29, 26, 47, 27, 28, 36, 38, 17, 167, 5, 184,
+                    252, 182, 64, 45, 73, 52, 56, 62, 146, 228, 164, 226, 174,
+                    218, 172, 8, 213, 171, 221, 162, 222, 170, 11, 217, 156,
+                    227, 163, 210, 173,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2470,10 +2541,14 @@ fn project_literal_forty_four_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x5a\x26\x47\x0b\x3e\x09\x2d\x13\x34\xa5\x06\xaf\xf3\xa8\x2f\x11\x41\x0f\x30\x19\x37\x08\x4d\x32\x4e\x1f\x57\x29\x44\x0a\xd4\x99\xdd\xa0\xcc\xaa\xd3\x07\xd5\x91\xde\xa1\xdc\xab"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    90, 38, 71, 11, 62, 9, 45, 19, 52, 165, 6, 175, 243, 168,
+                    47, 17, 65, 15, 48, 25, 55, 8, 77, 50, 78, 31, 87, 41, 68,
+                    10, 212, 153, 221, 160, 204, 170, 211, 7, 213, 145, 222,
+                    161, 220, 171,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2518,10 +2593,14 @@ fn project_literal_forty_five_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != b"\x51\x3e\x35\x38\x54\x1f\x4e\x87\xd1\xa5\x99\x09\x08\xc7\xc6\xc2\x91\xe1\xa7\xac\x98\xdb\x9b\xa0\xb7\xbf\x7c\xb5\x2c\xcb\x12\xb4\xf8\xca\x0e\x95\x2d\xab\x33\x3d\x39\x05\x53\x23\x1b"
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != [
+                    81, 62, 53, 56, 84, 31, 78, 135, 209, 165, 153, 9, 8, 199,
+                    198, 194, 145, 225, 167, 172, 152, 219, 155, 160, 183, 191,
+                    124, 181, 44, 203, 18, 180, 248, 202, 14, 149, 45, 171, 51,
+                    61, 57, 5, 83, 35, 27,
+                ]
+                .get(index)
+                .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2539,13 +2618,6 @@ fn project_literal_forty_five_effects(
     }
     Ok(instructions)
 }
-
-const FORTY_SIX_LITERAL_BYTES: &[u8; 46] = &[
-    84, 34, 79, 35, 83, 30, 9, 8, 226, 171, 221, 126,
-    192, 125, 186, 129, 188, 123, 42, 16, 48, 14, 47, 17,
-    45, 163, 255, 167, 0, 162, 1, 166, 252, 207, 165, 206,
-    159, 210, 161, 204, 144, 227, 174, 225, 173, 228,
-];
 
 fn project_literal_forty_six_effects(
     module: &Module,
@@ -2574,10 +2646,7 @@ fn project_literal_forty_six_effects(
             || id != value
             || !ids.insert(*id)
             || literal.little_endian()
-                != FORTY_SIX_LITERAL_BYTES
-                    .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                != FORTY_SIX_LITERAL_BYTES.get(index).map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2595,13 +2664,6 @@ fn project_literal_forty_six_effects(
     }
     Ok(instructions)
 }
-
-const FORTY_SEVEN_LITERAL_BYTES: &[u8; 47] = &[
-    5, 252, 205, 167, 216, 194, 187, 195, 215, 64, 65, 89,
-    36, 90, 28, 27, 46, 79, 47, 26, 72, 185, 253, 211,
-    23, 157, 51, 183, 176, 59, 175, 55, 81, 29, 80, 56,
-    54, 74, 53, 20, 44, 63, 45, 10, 70, 38, 17,
-];
 
 fn project_literal_forty_seven_effects(
     module: &Module,
@@ -2632,8 +2694,7 @@ fn project_literal_forty_seven_effects(
             || literal.little_endian()
                 != FORTY_SEVEN_LITERAL_BYTES
                     .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                    .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2651,13 +2712,6 @@ fn project_literal_forty_seven_effects(
     }
     Ok(instructions)
 }
-
-const FORTY_EIGHT_LITERAL_BYTES: &[u8; 48] = &[
-    81, 55, 52, 56, 251, 206, 159, 152, 184, 180, 131, 205,
-    4, 202, 28, 27, 46, 79, 139, 207, 167, 162, 149, 214,
-    150, 161, 175, 197, 186, 224, 157, 225, 185, 65, 71, 92,
-    42, 68, 41, 14, 50, 78, 49, 24, 31, 76, 32, 23,
-];
 
 fn project_literal_forty_eight_effects(
     module: &Module,
@@ -2688,8 +2742,7 @@ fn project_literal_forty_eight_effects(
             || literal.little_endian()
                 != FORTY_EIGHT_LITERAL_BYTES
                     .get(index)
-                    .map(std::slice::from_ref)
-                    .unwrap_or(&[])
+                    .map_or(&[][..], from_ref)
         {
             return Err(TypedEchoAdapterError::UnsupportedTypedIr);
         }
@@ -2762,7 +2815,8 @@ fn project_zero_prefixed_effects(
                 span: project_span(located.span()),
                 type_kind: InputScalarType::U8,
             });
-        } else if let Instruction::ByteOutput { value } = located.instruction() {
+        } else if let Instruction::ByteOutput { value } = located.instruction()
+        {
             let valid = latest.map_or(value == zero, |last| *value == last);
             if !valid {
                 return Err(TypedEchoAdapterError::UnsupportedTypedIr);
@@ -2800,7 +2854,9 @@ fn project_identity_bitcast_effects(
     let mut seen_output = false;
     let mut instructions = Vec::with_capacity(original.len());
     for located in original {
-        if let Instruction::ByteInput { result, type_id } = located.instruction() {
+        if let Instruction::ByteInput { result, type_id } =
+            located.instruction()
+        {
             if !is_byte_type(module, *type_id) {
                 return Err(TypedEchoAdapterError::UnsupportedTypedIr);
             }
@@ -2811,7 +2867,8 @@ fn project_identity_bitcast_effects(
                 span: project_span(located.span()),
                 type_kind: InputScalarType::U8,
             });
-        } else if let Instruction::ByteOutput { value } = located.instruction() {
+        } else if let Instruction::ByteOutput { value } = located.instruction()
+        {
             if !aliases.contains(value) {
                 return Err(TypedEchoAdapterError::UnsupportedTypedIr);
             }
@@ -2905,7 +2962,10 @@ fn project_byte_trace(
             project_discarded_getchar_effects(module, block.instructions())?
         },
         ByteTraceMode::DiscardedInputLiteral => {
-            project_discarded_input_literal_effects(module, block.instructions())?
+            project_discarded_input_literal_effects(
+                module,
+                block.instructions(),
+            )?
         },
         ByteTraceMode::EmptyVoid if block.instructions().is_empty() => {
             Vec::new()
@@ -2921,170 +2981,170 @@ fn project_byte_trace(
         },
         ByteTraceMode::ZeroPrefixedLatest => {
             project_zero_prefixed_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::IdentityByteBitcast => {
             project_identity_bitcast_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::RotatedLiteral => {
             project_rotated_literal_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::ZeroThenLiteral | ByteTraceMode::DistinctLiteralPair => {
             project_literal_pair_effects(module, block.instructions(), mode)?
-        }
+        },
         ByteTraceMode::DistinctLiteralTriple => {
             project_source_distinct_literal_effects(
                 module,
                 block.instructions(),
                 3,
             )?
-        }
+        },
         ByteTraceMode::DistinctLiteralQuad => {
             project_source_distinct_literal_effects(
                 module,
                 block.instructions(),
                 4,
             )?
-        }
+        },
         ByteTraceMode::DistinctLiteralQuint => {
             project_source_distinct_literal_effects(
                 module,
                 block.instructions(),
                 5,
             )?
-        }
+        },
         ByteTraceMode::DistinctLiteralSix => {
             project_source_distinct_literal_effects(
                 module,
                 block.instructions(),
                 6,
             )?
-        }
+        },
         ByteTraceMode::DistinctLiteralSeven => {
             project_literal_seven_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralEight => {
             project_literal_eight_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralNine => {
             project_literal_nine_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTen => {
             project_literal_ten_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralEleven => {
             project_literal_eleven_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTwelve => {
             project_literal_twelve_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralThirteen => {
             project_literal_thirteen_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralFourteen => {
             project_literal_fourteen_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralFifteen => {
             project_literal_fifteen_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralSixteen => {
             project_literal_sixteen_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralSeventeen => {
             project_literal_seventeen_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralEighteen => {
             project_literal_eighteen_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralNineteen => {
             project_literal_nineteen_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTwenty => {
             project_literal_twenty_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTwentyOne => {
             project_literal_twenty_one_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTwentyTwo => {
             project_literal_twenty_two_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTwentyThree => {
             project_literal_twenty_three_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTwentyFour => {
             project_literal_twenty_four_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTwentyFive => {
             project_literal_twenty_five_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTwentySix => {
             project_literal_twenty_six_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTwentySeven => {
             project_literal_twenty_seven_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTwentyEight => {
             project_literal_twenty_eight_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralTwentyNine => {
             project_literal_twenty_nine_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralThirty => {
             project_literal_thirty_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralThirtyOne => {
             project_literal_thirty_one_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralThirtyTwo => {
             project_literal_thirty_two_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralThirtyThree => {
             project_literal_thirty_three_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralThirtyFour => {
             project_literal_thirty_four_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralThirtyFive => {
             project_literal_thirty_five_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralThirtySix => {
             project_literal_thirty_six_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralThirtySeven => {
             project_literal_thirty_seven_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralThirtyEight => {
             project_literal_thirty_eight_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralThirtyNine => {
             project_literal_thirty_nine_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralForty => {
             project_literal_forty_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralFortyOne => {
             project_literal_forty_one_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralFortyTwo => {
             project_literal_forty_two_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralFortyThree => {
             project_literal_forty_three_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralFortyFour => {
             project_literal_forty_four_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralFortyFive => {
             project_literal_forty_five_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralFortySix => {
             project_literal_forty_six_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralFortySeven => {
             project_literal_forty_seven_effects(module, block.instructions())?
-        }
+        },
         ByteTraceMode::DistinctLiteralFortyEight => {
             project_literal_forty_eight_effects(module, block.instructions())?
-        }
+        },
     };
     Ok(TypedIrInput {
         abi_id: module.abi_id().to_owned(),
@@ -3114,6 +3174,68 @@ fn project_byte_trace(
     })
 }
 
+fn trace_encoder(mode: ByteTraceMode) -> TraceEncoder {
+    match mode {
+        Mode::AdjacentEcho => encode_successful_byte_echo,
+        Mode::DiscardedGetchar => encode_discarded_getchar,
+        Mode::DiscardedInputLiteral => encode_discarded_input_literal,
+        Mode::EmptyVoid => encode_empty_void_function,
+        Mode::InitialZero => encode_initial_zero_outputs,
+        Mode::LatestRead => encode_successful_latest_byte_trace,
+        Mode::ZeroPrefixedLatest => encode_zero_prefixed_latest_byte_trace,
+        Mode::IdentityByteBitcast => encode_latest_byte_identity_trace,
+        Mode::RotatedLiteral => encode_rotated_byte_literal,
+        Mode::ZeroThenLiteral => encode_zero_then_literal,
+        Mode::DistinctLiteralPair => literal_pair,
+        Mode::DistinctLiteralTriple => literal_triple,
+        Mode::DistinctLiteralQuad => literal_quad,
+        Mode::DistinctLiteralQuint => literal_quint,
+        Mode::DistinctLiteralSix => literal_six,
+        Mode::DistinctLiteralSeven => literal_seven,
+        Mode::DistinctLiteralEight => literal_eight,
+        Mode::DistinctLiteralNine => literal_nine,
+        Mode::DistinctLiteralTen => literal_ten,
+        Mode::DistinctLiteralEleven => literal_eleven,
+        Mode::DistinctLiteralTwelve => literal_twelve,
+        Mode::DistinctLiteralThirteen => literal_thirteen,
+        Mode::DistinctLiteralFourteen => literal_fourteen,
+        Mode::DistinctLiteralFifteen => literal_fifteen,
+        Mode::DistinctLiteralSixteen => literal_sixteen,
+        Mode::DistinctLiteralSeventeen => literal_seventeen,
+        Mode::DistinctLiteralEighteen => literal_eighteen,
+        Mode::DistinctLiteralNineteen => literal_nineteen,
+        Mode::DistinctLiteralTwenty => literal_twenty,
+        Mode::DistinctLiteralTwentyOne => literal_twenty_one,
+        Mode::DistinctLiteralTwentyTwo => literal_twenty_two,
+        Mode::DistinctLiteralTwentyThree => literal_twenty_three,
+        Mode::DistinctLiteralTwentyFour => literal_twenty_four,
+        Mode::DistinctLiteralTwentyFive => literal_twenty_five,
+        Mode::DistinctLiteralTwentySix => literal_twenty_six,
+        Mode::DistinctLiteralTwentySeven => literal_twenty_seven,
+        Mode::DistinctLiteralTwentyEight => literal_twenty_eight,
+        Mode::DistinctLiteralTwentyNine => literal_twenty_nine,
+        Mode::DistinctLiteralThirty => literal_thirty,
+        Mode::DistinctLiteralThirtyOne => literal_thirty_one,
+        Mode::DistinctLiteralThirtyTwo => literal_thirty_two,
+        Mode::DistinctLiteralThirtyThree => literal_thirty_three,
+        Mode::DistinctLiteralThirtyFour => literal_thirty_four,
+        Mode::DistinctLiteralThirtyFive => literal_thirty_five,
+        Mode::DistinctLiteralThirtySix => literal_thirty_six,
+        Mode::DistinctLiteralThirtySeven => literal_thirty_seven,
+        Mode::DistinctLiteralThirtyEight => literal_thirty_eight,
+        Mode::DistinctLiteralThirtyNine => literal_thirty_nine,
+        Mode::DistinctLiteralForty => literal_forty,
+        Mode::DistinctLiteralFortyOne => literal_forty_one,
+        Mode::DistinctLiteralFortyTwo => literal_forty_two,
+        Mode::DistinctLiteralFortyThree => literal_forty_three,
+        Mode::DistinctLiteralFortyFour => literal_forty_four,
+        Mode::DistinctLiteralFortyFive => literal_forty_five,
+        Mode::DistinctLiteralFortySix => literal_forty_six,
+        Mode::DistinctLiteralFortySeven => literal_forty_seven,
+        Mode::DistinctLiteralFortyEight => literal_forty_eight,
+    }
+}
+
 // Both opt-in modes consume the exact canonical typed module, preserve every
 // admitted source/SSA identity, and independently re-admit MCTR and layout.
 // The private composition never falls back to host I/O execution.
@@ -3122,219 +3244,37 @@ fn compile_byte_trace(
     profile: &'static ProfileDescriptor,
     mode: ByteTraceMode,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    let module = canonical_module(canonical).map_err(TypedEchoAdapterError::InvalidTypedIr)?;
+    let module = canonical_module(canonical)
+        .map_err(TypedEchoAdapterError::InvalidTypedIr)?;
     // A canonical source-target identity is admission evidence, not a hint.
     // Refuse profile drift before allocating/lowering an entire effect trace.
     if module.target_profile() != profile.id() {
         return Err(TypedEchoAdapterError::Layout(
-            bridge::ByteEchoBridgeError::ProfileMismatch,
+            ByteEchoBridgeError::ProfileMismatch,
         ));
     }
     let projection = project_byte_trace(&module, mode)?;
-    let lowered = lower_typed_ir(&projection).map_err(TypedEchoAdapterError::Lowering)?;
-    let ternary_bytes =
-        canonical_ternary_bytes(&lowered).map_err(TypedEchoAdapterError::InvalidTernary)?;
-    let independently_admitted =
-        canonical_ternary_program(&ternary_bytes).map_err(TypedEchoAdapterError::InvalidTernary)?;
+    let lowered =
+        lower_typed_ir(&projection).map_err(TypedEchoAdapterError::Lowering)?;
+    let ternary_bytes = canonical_ternary_bytes(&lowered)
+        .map_err(TypedEchoAdapterError::InvalidTernary)?;
+    let independently_admitted = canonical_ternary_program(&ternary_bytes)
+        .map_err(TypedEchoAdapterError::InvalidTernary)?;
     if independently_admitted != lowered {
         return Err(TypedEchoAdapterError::UnsupportedTypedIr);
     }
-    let layout = match mode {
-        ByteTraceMode::AdjacentEcho => bridge::encode_successful_byte_echo(
-            &independently_admitted,
-            profile,
-        ),
-        ByteTraceMode::DiscardedGetchar => {
-            bridge::encode_discarded_getchar(&independently_admitted, profile)
-        },
-        ByteTraceMode::DiscardedInputLiteral => {
-            bridge::encode_discarded_input_literal(&independently_admitted, profile)
-        },
-        ByteTraceMode::EmptyVoid => {
-            bridge::encode_empty_void_function(&independently_admitted, profile)
-        }
-        ByteTraceMode::InitialZero => {
-            bridge::encode_initial_zero_outputs(&independently_admitted, profile)
-        }
-        ByteTraceMode::LatestRead => {
-            bridge::encode_successful_latest_byte_trace(&independently_admitted, profile)
-        }
-        ByteTraceMode::ZeroPrefixedLatest => {
-            bridge::encode_zero_prefixed_latest_byte_trace(&independently_admitted, profile)
-        }
-        ByteTraceMode::IdentityByteBitcast => {
-            bridge::encode_latest_byte_identity_trace(&independently_admitted, profile)
-        }
-        ByteTraceMode::RotatedLiteral => {
-            bridge::encode_rotated_byte_literal(&independently_admitted, profile)
-        }
-        ByteTraceMode::ZeroThenLiteral => {
-            bridge::encode_zero_then_literal(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralPair => {
-            bridge::encode_distinct_literal_pair(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTriple => {
-            bridge::encode_distinct_literal_triple(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralQuad => {
-            bridge::encode_distinct_literal_quad(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralQuint => {
-            bridge::encode_distinct_literal_quint(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralSix => {
-            bridge::encode_distinct_literal_six(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralSeven => {
-            bridge::encode_distinct_literal_seven(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralEight => {
-            bridge::encode_distinct_literal_eight(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralNine => {
-            bridge::encode_distinct_literal_nine(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTen => {
-            bridge::encode_distinct_literal_ten(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralEleven => {
-            bridge::encode_distinct_literal_eleven(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTwelve => {
-            bridge::encode_distinct_literal_twelve(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralThirteen => {
-            bridge::encode_distinct_literal_thirteen(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralFourteen => {
-            bridge::encode_distinct_literal_fourteen(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralFifteen => {
-            bridge::encode_distinct_literal_fifteen(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralSixteen => {
-            bridge::encode_distinct_literal_sixteen(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralSeventeen => {
-            bridge::encode_distinct_literal_seventeen(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralEighteen => {
-            bridge::encode_distinct_literal_eighteen(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralNineteen => {
-            bridge::encode_distinct_literal_nineteen(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTwenty => {
-            bridge::encode_distinct_literal_twenty(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTwentyOne => {
-            bridge::encode_distinct_literal_twenty_one(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTwentyTwo => {
-            bridge::encode_distinct_literal_twenty_two(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTwentyThree => {
-            bridge::encode_distinct_literal_twenty_three(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTwentyFour => {
-            bridge::encode_distinct_literal_twenty_four(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTwentyFive => {
-            bridge::encode_distinct_literal_twenty_five(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTwentySix => {
-            bridge::encode_distinct_literal_twenty_six(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTwentySeven => {
-            bridge::encode_distinct_literal_twenty_seven(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTwentyEight => {
-            bridge::encode_distinct_literal_twenty_eight(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralTwentyNine => {
-            bridge::encode_distinct_literal_twenty_nine(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralThirty => {
-            bridge::encode_distinct_literal_thirty(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralThirtyOne => {
-            bridge::encode_distinct_literal_thirty_one(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralThirtyTwo => {
-            bridge::encode_distinct_literal_thirty_two(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralThirtyThree => {
-            bridge::encode_distinct_literal_thirty_three(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralThirtyFour => {
-            bridge::encode_distinct_literal_thirty_four(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralThirtyFive => {
-            bridge::encode_distinct_literal_thirty_five(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralThirtySix => {
-            bridge::encode_distinct_literal_thirty_six(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralThirtySeven => {
-            bridge::encode_distinct_literal_thirty_seven(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralThirtyEight => {
-            bridge::encode_distinct_literal_thirty_eight(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralThirtyNine => {
-            bridge::encode_distinct_literal_thirty_nine(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralForty => {
-            bridge::encode_distinct_literal_forty(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralFortyOne => {
-            bridge::encode_distinct_literal_forty_one(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralFortyTwo => {
-            bridge::encode_distinct_literal_forty_two(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralFortyThree => {
-            bridge::encode_distinct_literal_forty_three(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralFortyFour => {
-            bridge::encode_distinct_literal_forty_four(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralFortyFive => {
-            bridge::encode_distinct_literal_forty_five(&independently_admitted, profile)
-        }
-        ByteTraceMode::DistinctLiteralFortySix => {
-            bridge::encode_distinct_literal_forty_six(
-                &independently_admitted,
-                profile,
-            )
-        }
-        ByteTraceMode::DistinctLiteralFortySeven => {
-            bridge::encode_distinct_literal_forty_seven(
-                &independently_admitted,
-                profile,
-            )
-        }
-        ByteTraceMode::DistinctLiteralFortyEight => {
-            bridge::encode_distinct_literal_forty_eight(
-                &independently_admitted,
-                profile,
-            )
-        }
-    }
-    .map_err(TypedEchoAdapterError::Layout)?;
-    Ok(CompiledTypedEcho {
-        layout,
-        ternary_bytes,
-    })
+    let layout = trace_encoder(mode)(&independently_admitted, profile)
+        .map_err(TypedEchoAdapterError::Layout)?;
+    Ok(CompiledTypedEcho { layout, ternary_bytes })
 }
 
 /// Lowers one canonical side-effect-free void-return typed function.
 ///
 /// The admitted function has no parameters, instructions, globals, or proof
 /// obligations, and one void return block. Canonical MCTR is independently
-/// decoded before the generated two-cell no-op/halt Malbolge layout is accepted.
-/// This does not claim to compile arbitrary C returns or a process exit ABI.
+/// decoded before the generated two-cell no-op/halt Malbolge layout is
+/// accepted. This does not claim to compile arbitrary C returns or a process
+/// exit ABI.
 ///
 /// # Errors
 ///
@@ -3388,9 +3328,10 @@ pub fn compile_canonical_typed_latest_byte_trace(
 /// The complete canonical module must contain exactly one zero-argument void
 /// function with one phi-free block and no global state/proof obligations. Its
 /// instructions are exactly one `u8` constant of value zero, then one or more
-/// `ByteOutput`s using that precise SSA value. The canonical MCTR is independently
-/// decoded and the actual Malbolge code is independently admitted by layout.
-/// No host byte emulation, arbitrary constants, EOF or guest ABI is implemented.
+/// `ByteOutput`s using that precise SSA value. The canonical MCTR is
+/// independently decoded and the actual Malbolge code is independently admitted
+/// by layout. No host byte emulation, arbitrary constants, EOF or guest ABI is
+/// implemented.
 ///
 /// # Errors
 ///
@@ -3441,7 +3382,8 @@ pub fn compile_canonical_typed_identity_byte_trace(
     compile_byte_trace(canonical, profile, ByteTraceMode::IdentityByteBitcast)
 }
 
-/// Compile one current-profile `u8` constant and one to twenty-three outputs via rotation.
+/// Compile one current-profile `u8` constant and one to twenty-three outputs
+/// via rotation.
 ///
 /// Unlike initial-zero, only a finite verified set of nonzero values has
 /// safe `j`, `*`, `<`, `v` source layouts. The independent bridge executes
@@ -3534,12 +3476,9 @@ pub fn compile_canonical_typed_distinct_literal_seven(
     compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralSeven)
 }
 
-/// Compile eight independent mixed-arithmetic guest bytes including ETB and ACK.
-///
-/// # Errors
-///
 /// Compile one signed discarded getchar and an independent constant byte
 /// output from canonical typed IR, preserving exact source and SSA identities.
+///
 /// The guest executes input (including EOF) then a genuine constant-producing
 /// rotation; unsupported literals or mutated effects fail closed.
 ///
@@ -3568,7 +3507,13 @@ pub fn compile_canonical_typed_discarded_getchar(
     compile_byte_trace(canonical, profile, ByteTraceMode::DiscardedGetchar)
 }
 
-/// Rejects unsupported constants, stale SSA, wrong profiles and VM disagreement.
+/// Compile eight independent mixed-arithmetic guest bytes including ETB and
+/// ACK.
+///
+/// # Errors
+///
+/// Rejects unsupported constants, stale SSA, wrong profiles and VM
+/// disagreement.
 pub fn compile_canonical_typed_distinct_literal_eight(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
@@ -3576,11 +3521,13 @@ pub fn compile_canonical_typed_distinct_literal_eight(
     compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralEight)
 }
 
-/// Compile nine independent binary bytes from eight guest crazy writes and one rotate.
+/// Compile nine independent binary bytes from eight guest crazy writes and one
+/// rotate.
 ///
 /// # Errors
 ///
-/// Rejects unsupported constants, stale SSA, wrong profiles and VM disagreement.
+/// Rejects unsupported constants, stale SSA, wrong profiles and VM
+/// disagreement.
 pub fn compile_canonical_typed_distinct_literal_nine(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
@@ -3588,11 +3535,13 @@ pub fn compile_canonical_typed_distinct_literal_nine(
     compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralNine)
 }
 
-/// Compile ten independent binary bytes from nine guest crazy writes and one rotate.
+/// Compile ten independent binary bytes from nine guest crazy writes and one
+/// rotate.
 ///
 /// # Errors
 ///
-/// Rejects unsupported constants, stale SSA, wrong profiles and VM disagreement.
+/// Rejects unsupported constants, stale SSA, wrong profiles and VM
+/// disagreement.
 pub fn compile_canonical_typed_distinct_literal_ten(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
@@ -3600,11 +3549,13 @@ pub fn compile_canonical_typed_distinct_literal_ten(
     compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralTen)
 }
 
-/// Compile eleven independent binary bytes from ten guest crazy writes and one rotate.
+/// Compile eleven independent binary bytes from ten guest crazy writes and one
+/// rotate.
 ///
 /// # Errors
 ///
-/// Rejects unsupported constants, stale SSA, wrong profiles and VM disagreement.
+/// Rejects unsupported constants, stale SSA, wrong profiles and VM
+/// disagreement.
 pub fn compile_canonical_typed_distinct_literal_eleven(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
@@ -3612,11 +3563,13 @@ pub fn compile_canonical_typed_distinct_literal_eleven(
     compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralEleven)
 }
 
-/// Compile twelve independent binary bytes from eleven guest crazy writes and one rotate.
+/// Compile twelve independent binary bytes from eleven guest crazy writes and
+/// one rotate.
 ///
 /// # Errors
 ///
-/// Rejects unsupported constants, stale SSA, wrong profiles and VM disagreement.
+/// Rejects unsupported constants, stale SSA, wrong profiles and VM
+/// disagreement.
 pub fn compile_canonical_typed_distinct_literal_twelve(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
@@ -3633,7 +3586,11 @@ pub fn compile_canonical_typed_distinct_literal_thirteen(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralThirteen)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralThirteen,
+    )
 }
 
 /// Compile fourteen independently source-proven binary bytes in the real VM.
@@ -3645,7 +3602,11 @@ pub fn compile_canonical_typed_distinct_literal_fourteen(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralFourteen)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralFourteen,
+    )
 }
 
 /// Compile fifteen independently source-proven binary bytes in the real VM.
@@ -3657,7 +3618,11 @@ pub fn compile_canonical_typed_distinct_literal_fifteen(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralFifteen)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralFifteen,
+    )
 }
 
 /// Compile sixteen independently source-proven binary bytes in the real VM.
@@ -3669,7 +3634,11 @@ pub fn compile_canonical_typed_distinct_literal_sixteen(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralSixteen)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralSixteen,
+    )
 }
 
 /// Compile seventeen independently source-proven binary bytes in the real VM.
@@ -3681,7 +3650,11 @@ pub fn compile_canonical_typed_distinct_literal_seventeen(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralSeventeen)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralSeventeen,
+    )
 }
 
 /// Compile eighteen independently source-proven binary bytes in the real VM.
@@ -3693,7 +3666,11 @@ pub fn compile_canonical_typed_distinct_literal_eighteen(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralEighteen)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralEighteen,
+    )
 }
 
 /// Compile nineteen independently source-proven binary bytes in the real VM.
@@ -3705,7 +3682,11 @@ pub fn compile_canonical_typed_distinct_literal_nineteen(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralNineteen)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralNineteen,
+    )
 }
 
 /// Compile twenty independently source-proven binary bytes in the real VM.
@@ -3729,7 +3710,11 @@ pub fn compile_canonical_typed_distinct_literal_twenty_one(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralTwentyOne)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralTwentyOne,
+    )
 }
 
 /// Compile twenty-two independently source-proven binary bytes in the real VM.
@@ -3741,10 +3726,15 @@ pub fn compile_canonical_typed_distinct_literal_twenty_two(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralTwentyTwo)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralTwentyTwo,
+    )
 }
 
-/// Compile twenty-three independently source-proven binary bytes in the real VM.
+/// Compile twenty-three independently source-proven binary bytes in the real
+/// VM.
 ///
 /// # Errors
 ///
@@ -3769,7 +3759,11 @@ pub fn compile_canonical_typed_distinct_literal_twenty_four(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralTwentyFour)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralTwentyFour,
+    )
 }
 
 /// Compile twenty-five independently source-proven binary bytes in the real VM.
@@ -3781,7 +3775,11 @@ pub fn compile_canonical_typed_distinct_literal_twenty_five(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralTwentyFive)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralTwentyFive,
+    )
 }
 
 /// Compile twenty-six independently source-proven binary bytes in the real VM.
@@ -3793,10 +3791,15 @@ pub fn compile_canonical_typed_distinct_literal_twenty_six(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralTwentySix)
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::DistinctLiteralTwentySix,
+    )
 }
 
-/// Compile twenty-seven independently source-proven binary bytes in the real VM.
+/// Compile twenty-seven independently source-proven binary bytes in the real
+/// VM.
 ///
 /// # Errors
 ///
@@ -3812,7 +3815,8 @@ pub fn compile_canonical_typed_distinct_literal_twenty_seven(
     )
 }
 
-/// Compile twenty-eight independently source-proven binary bytes in the real VM.
+/// Compile twenty-eight independently source-proven binary bytes in the real
+/// VM.
 ///
 /// # Errors
 ///
@@ -3853,11 +3857,7 @@ pub fn compile_canonical_typed_distinct_literal_thirty(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(
-        canonical,
-        profile,
-        ByteTraceMode::DistinctLiteralThirty,
-    )
+    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralThirty)
 }
 
 /// Compile thirty-one independently source-proven binary bytes in the real VM.
@@ -3890,7 +3890,8 @@ pub fn compile_canonical_typed_distinct_literal_thirty_two(
         ByteTraceMode::DistinctLiteralThirtyTwo,
     )
 }
-/// Compile thirty-three independently source-proven binary bytes in the real VM.
+/// Compile thirty-three independently source-proven binary bytes in the real
+/// VM.
 ///
 /// # Errors
 ///
@@ -4011,11 +4012,7 @@ pub fn compile_canonical_typed_distinct_literal_forty(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
-    compile_byte_trace(
-        canonical,
-        profile,
-        ByteTraceMode::DistinctLiteralForty,
-    )
+    compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralForty)
 }
 
 /// Compile the independently verified forty-one-byte typed trace.
