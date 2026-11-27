@@ -372,7 +372,7 @@ def test_profile_identity_cli_requires_exact_output_receipts(
     monkeypatch.setattr(sys, "stdout", HostileWriter())
     assert profile_identity.main() == 1
     assert "output" in capsys.readouterr().err
-    assert bool(flushes) == (receipt in ("flush-error", "flush-receipt"))
+    assert bool(flushes) == (receipt in {"flush-error", "flush-receipt"})
 
 
 @pytest.mark.parametrize(
