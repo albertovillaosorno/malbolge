@@ -29,7 +29,7 @@
 # - Defaults:
 #   - No other twenty-byte source trace is supported by this witness.
 
-"""Pinned Clang C-to-Malbolge pipeline for twenty guest-computed binary bytes."""
+"""Pinned Clang C-to-Malbolge: twenty guest-computed binary bytes."""
 
 from __future__ import annotations
 

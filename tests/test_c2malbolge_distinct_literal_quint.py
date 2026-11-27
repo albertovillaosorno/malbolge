@@ -29,7 +29,7 @@
 # - Defaults:
 #   - Other five-byte traces and incomplete prefixes remain unsupported.
 
-"""Real pinned C frontend to five distinct guest-computed binary output bytes."""
+"""Real pinned C frontend: five distinct guest-computed binary bytes."""
 
 from __future__ import annotations
 

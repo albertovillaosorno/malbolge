@@ -30,7 +30,7 @@
 # - Defaults:
 #   - No other thirty-five-byte source trace is supported by this witness.
 
-"""Pinned Clang C-to-Malbolge pipeline for thirty-five guest-computed binary bytes."""
+"""Pinned Clang C-to-Malbolge: thirty-five guest-computed binary bytes."""
 
 from __future__ import annotations
 

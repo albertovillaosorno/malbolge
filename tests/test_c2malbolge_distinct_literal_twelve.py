@@ -30,7 +30,7 @@
 # - Defaults:
 #   - Only independently verified twelve-byte guest traces are supported.
 
-"""Pinned Clang C-to-Malbolge pipeline for twelve guest-computed binary bytes."""
+"""Pinned Clang C-to-Malbolge: twelve guest-computed binary bytes."""
 
 from __future__ import annotations
 
