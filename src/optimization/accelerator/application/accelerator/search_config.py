@@ -298,6 +298,9 @@ def _validated_configuration_path(path: Path) -> Path:
     Returns:
         The admitted native configuration path.
 
+    Raises:
+        SearchConfigurationError: The configuration path is inadmissible.
+
     """
     if type(path) is not _NATIVE_PATH_TYPE:
         message = "search configuration requires a native path"
@@ -379,6 +382,10 @@ def _selection_from_document(document: object) -> SearchSelection:
 
     Returns:
         The validated immutable search selection.
+
+    Raises:
+        SearchConfigurationError: The configuration selection cannot be
+            admitted.
 
     """
     table = _mapping(document, "search configuration")
