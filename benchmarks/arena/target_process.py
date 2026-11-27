@@ -136,7 +136,12 @@ def _fail(message: str) -> Never:
 
 
 def _admit_pipe_descriptor(receipt: object, *, channel: str) -> int:
-    """Admit native signed C-int descriptors before any host pipe operation."""
+    """Admit native signed C-int descriptors before any host pipe operation.
+
+    Returns:
+        The admitted native pipe descriptor.
+
+    """
     if (
         _SOURCE_TYPE(receipt) is not _SOURCE_INT
         or not 0 <= receipt <= _SOURCE_MAX_NATIVE_DESCRIPTOR
@@ -201,7 +206,12 @@ def _admit_command(command: list[str]) -> None:
 
 
 def _system_tool(name: str) -> str | None:
-    """Resolve OS-owned resource tools without trusting a caller's PATH."""
+    """Resolve OS-owned resource tools without trusting a caller's PATH.
+
+    Returns:
+        The admitted system tool path or None if unavailable.
+
+    """
     try:
         resolved = shutil.which(name, path=_SOURCE_SYSTEM_TOOL_SEARCH_PATH)
     except Exception as error:
@@ -379,7 +389,12 @@ def _read_ready(
     buffers: list[bytearray],
     limits: _ProcessLimits,
 ) -> bool:
-    """Capture bytes or return an exact EOF receipt for one registered pipe."""
+    """Capture bytes or return an exact EOF receipt for one registered pipe.
+
+    Returns:
+        True when the registered pipe reaches EOF, otherwise false.
+
+    """
     slot: int = key.data
     limit = limits.stdout_limit if slot == 0 else limits.stderr_limit
     admitted = limit - _SOURCE_LEN(buffers[slot])
@@ -925,6 +940,10 @@ def _rss_workspace() -> Path:
     """Admit a physical repository scratch directory before RSS reporting.
 
     This rejects a stable symlink redirect, not an atomic filesystem race.
+
+    Returns:
+        The admitted physical repository scratch workspace.
+
     """
     workspace = _ROOT / ".temp"
     try:
@@ -949,6 +968,10 @@ def _admit_rss_directory_receipt(receipt: object, workspace: Path) -> Path:
     """Admit a fresh physical RSS directory before process launch or cleanup.
 
     This checks the current pathname, not race-free filesystem ownership.
+
+    Returns:
+        The admitted physical RSS directory.
+
     """
     if _SOURCE_TYPE(receipt) is not _SOURCE_STR or not receipt:
         _fail("bounded target RSS directory returned invalid path receipt")

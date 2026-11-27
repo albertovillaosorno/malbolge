@@ -255,6 +255,10 @@ def _source_sha256(data: bytes) -> str:
 
     The separately accessed standard SHA-256 entrypoint detects plausible but
     unrelated receipts returned by a substituted imported hash function.
+
+    Returns:
+        The corroborated native source digest string.
+
     """
     if _NATIVE_TYPE(data) is not _NATIVE_BYTES:
         _fail("target audit source hash requires native bytes")
@@ -284,6 +288,9 @@ def _native_regular_bytes(root: Path, relative: str, *, limit: int) -> bytes:
 
     A substituted reader returning a foreign buffer or decoded text must not
     forge source bytes, invoke caller-defined hooks or certify a hash.
+
+    Returns:
+        The admitted bounded bytes of the regular file.
 
     """
     data = evidence.read_bounded_regular(root, relative, limit=limit)
@@ -1285,7 +1292,12 @@ def _admit_vm_replay_receipt(
     command: tuple[str, ...] | None = None,
     measured: bool = False,
 ) -> sp.CompletedProcess[bytes]:
-    """Admit native child streams and, when supplied, the launched VM argv."""
+    """Admit native child streams and, when supplied, the launched VM argv.
+
+    Returns:
+        The admitted completed process receipt.
+
+    """
     if (
         _NATIVE_TYPE(result) is not _NATIVE_COMPLETED_PROCESS
         or _NATIVE_TYPE(result.args) is not _NATIVE_LIST

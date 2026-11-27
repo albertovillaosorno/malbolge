@@ -139,7 +139,12 @@ def _fail(message: str) -> Never:
 
 
 def _source_cap(public: object, registered: int) -> int:
-    """Allow narrower public limits, never a substituted larger one."""
+    """Allow narrower public limits, never a substituted larger one.
+
+    Returns:
+        The smaller of the public and registered source limits.
+
+    """
     if _NATIVE_TYPE(public) is not _NATIVE_INT or public < 1:
         _fail(
             "host-C reference resource cap requires a positive native integer"
@@ -205,7 +210,12 @@ def _quote(text: str) -> str:
 
 
 def _retained_json_text(payload: object) -> str:
-    """Bind published JSON sidecars to the original native report values."""
+    """Bind published JSON sidecars to the original native report values.
+
+    Returns:
+        The independently corroborated JSON text with a final newline.
+
+    """
     message = "host-C retained JSON serializer disagrees with source"
     _require_source_json_encoder(message)
     try:
@@ -504,7 +514,12 @@ def _bundle_profile_fingerprint(document: object) -> str:
 
 
 def _profile_fingerprint_from_bundle_manifest(manifest: object) -> str:
-    """Admit one native digest that matches the generated manifest's bytes."""
+    """Admit one native digest that matches the generated manifest's bytes.
+
+    Returns:
+        The corroborated native profile digest string.
+
+    """
     if type(manifest) is not bytes:
         _fail("host-C bundle manifest must contain native JSON bytes")
     reported, source = _read_source_bundle_json(manifest)
@@ -796,6 +811,10 @@ def _checked_sha256(raw: bytes) -> str:
     The source hash provider alone cannot attest identity via an equal-looking
     string or a forged constant result. This verifies its native completion
     against a separate stdlib entrypoint, not the provenance of the bytes.
+
+    Returns:
+        The native digest string corroborated against the input bytes.
+
     """
     if type(raw) is not bytes:
         _fail("host-C reference SHA-256 requires exact native binary bytes")
@@ -1052,7 +1071,12 @@ _SOURCE_MAX_HOST_COMPONENT_LENGTH = MAX_HOST_COMPONENT_LENGTH
 
 
 def _host_identity() -> str:
-    """Admit bounded native host labels before recording study provenance."""
+    """Admit bounded native host labels before recording study provenance.
+
+    Returns:
+        The admitted host identity components joined by hyphens.
+
+    """
     try:
         components = (platform.system(), platform.machine(), platform.node())
     except Exception as error:
@@ -1176,6 +1200,10 @@ def _admit_study_workspace(receipt: object) -> Path:
 
     The allocator is expected to create a new physical directory inside the
     admitted local root. This checks the observed path, not race-free ownership.
+
+    Returns:
+        The admitted physical study workspace path.
+
     """
     if type(receipt) is not str or not receipt:
         _fail("host-C reference workspace allocator returned invalid path")

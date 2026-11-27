@@ -130,7 +130,12 @@ def _fail(message: str) -> Never:
 
 
 def _native_error_detail(error: Exception, *trusted: type[Exception]) -> str:
-    """Use only exact native exception types with one literal text argument."""
+    """Use only exact native exception types with one literal text argument.
+
+    Returns:
+        A native exception message, errno detail, or type name.
+
+    """
     if type(error) in trusted:
         arguments = error.args
         if len(arguments) == 1 and type(arguments[0]) is str:
@@ -169,7 +174,12 @@ def _segments(relative: str) -> list[str]:
 
 
 def _admit_descriptor(receipt: object, *, source: str) -> int:
-    """Refuse forged OS descriptor receipts before filesystem operations."""
+    """Refuse forged OS descriptor receipts before filesystem operations.
+
+    Returns:
+        The admitted native file descriptor.
+
+    """
     if (
         _SOURCE_TYPE(receipt) is not _SOURCE_INT
         or not 0 <= receipt <= _SOURCE_MAX_NATIVE_DESCRIPTOR
@@ -194,14 +204,24 @@ def _admit_root(root: Path) -> None:
 
 
 def _native_stat(details: os.stat_result) -> os.stat_result:
-    """Require native metadata before consulting identity or size fields."""
+    """Require native metadata before consulting identity or size fields.
+
+    Returns:
+        The original native filesystem metadata.
+
+    """
     if _SOURCE_TYPE(details) is not _SOURCE_STAT_RESULT:
         _fail("evidence returned invalid filesystem metadata")
     return details
 
 
 def _path_lstat(path: Path, relative: str) -> os.stat_result:
-    """Return a physical path receipt through the evidence error boundary."""
+    """Return a physical path receipt through the evidence error boundary.
+
+    Returns:
+        Admitted metadata for the named physical path.
+
+    """
     try:
         details = path.lstat()
     except FileNotFoundError as error:
@@ -274,7 +294,12 @@ def _file_identity(details: os.stat_result) -> tuple[int, int, int, int, int]:
 
 
 def _parent_identity(path: Path, relative: str) -> tuple[int, int]:
-    """Bind the actual source directory, not just a hardlinked child inode."""
+    """Bind the actual source directory, not just a hardlinked child inode.
+
+    Returns:
+        The physical parent device and inode.
+
+    """
     message = f"evidence parent directory changed during read: {relative}"
     try:
         parent = _native_stat(path.parent.stat())
@@ -484,7 +509,12 @@ def read_bounded_regular(root: Path, relative: str, *, limit: int) -> bytes:
 
 
 def _read_admitted(root: Path, relative: str, *, limit: int) -> bytes:
-    """Reject substituted reader receipts before parsing or hashing bytes."""
+    """Reject substituted reader receipts before parsing or hashing bytes.
+
+    Returns:
+        The original native reader bytes.
+
+    """
     data = read_bounded_regular(root, relative, limit=limit)
     if type(data) is not bytes or not data or len(data) > limit:
         _fail(f"evidence invalid reader bytes: {relative}")
@@ -492,7 +522,12 @@ def _read_admitted(root: Path, relative: str, *, limit: int) -> bytes:
 
 
 def _checked_sha256(raw: bytes) -> str:
-    """Bind a hash receipt to exact bytes through a separate stdlib entrypoint."""
+    """Bind a hash receipt to exact bytes through a separate stdlib entrypoint.
+
+    Returns:
+        The corroborated lowercase digest string.
+
+    """
     if type(raw) is not bytes:
         _fail("evidence SHA-256 requires exact native bytes")
     try:

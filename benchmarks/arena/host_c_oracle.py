@@ -235,6 +235,10 @@ def _system_tool(name: str) -> str | None:
 
     A malformed resolver result must not turn resource-limited native replay
     into a child launch with an unverified limiter or RSS measurement utility.
+
+    Returns:
+        The admitted system executable path or None if unavailable.
+
     """
     try:
         resolved = shutil.which(name, path=_SOURCE_SYSTEM_TOOL_SEARCH_PATH)
@@ -645,7 +649,12 @@ def _generate_canonical(
     *,
     scope: str,
 ) -> generate.GeneratedChallenge:
-    """Require native canonical generator bytes before any host-C execution."""
+    """Require native canonical generator bytes before any host-C execution.
+
+    Returns:
+        The admitted canonical generated challenge.
+
+    """
     try:
         generated = generate.generate(identity)
     except generate.ChallengeError as error:
@@ -750,6 +759,10 @@ def _admit_native_workspace_receipt(receipt: object, *, prefix: str) -> Path:
     The return from a temporary context is only an observed filesystem path,
     not proof of race-free ownership. A rejected path must never reach
     TemporaryDirectory.__exit__, which could recursively remove it.
+
+    Returns:
+        The admitted physical temporary workspace.
+
     """
     if (
         _NATIVE_TYPE(receipt) is not str

@@ -1121,6 +1121,10 @@ def _admit_new_study_workspace(receipt: object) -> Path:
 
     Static pathname and content checks cannot prove race-free directory
     ownership after the allocation; no retained evidence is trusted on drift.
+
+    Returns:
+        The admitted physical empty study directory.
+
     """
     if type(receipt) is not str or not receipt:
         _fail("target echo study workspace allocator returned nonnative path")
@@ -1303,7 +1307,12 @@ def _write_retained_text(path: Path, content: str) -> None:
 
 
 def _study_json_text(document: dict[str, Any]) -> str:
-    """Reject altered study JSON or public writers that mutate source data."""
+    """Reject altered study JSON or public writers that mutate source data.
+
+    Returns:
+        The corroborated JSON text with a final newline.
+
+    """
     try:
         encoder = _SOURCE_JSON_ENCODER(sort_keys=True, indent=2)
         source = encoder.encode(document)
@@ -1326,7 +1335,12 @@ def _study_json_text(document: dict[str, Any]) -> str:
 
 
 def _rss_json_bytes(receipt: dict[str, object]) -> bytes:
-    """Corroborate exact RSS evidence before hashing or retaining any bytes."""
+    """Corroborate exact RSS evidence before hashing or retaining any bytes.
+
+    Returns:
+        The corroborated RSS JSON encoded as UTF-8 with a final newline.
+
+    """
     try:
         # Import-bound json.dumps still resolves a replaceable public class.
         # Capture source-owned bytes before consulting the public JSON writer.
@@ -1548,7 +1562,12 @@ def _make_document(
 
 
 def _checked_sha256(raw: bytes, *, source: str) -> str:
-    """Require a native SHA-256 claim matching independent source-byte hashing."""
+    """Require a native SHA-256 claim matching independent source-byte hashing.
+
+    Returns:
+        The corroborated native digest string.
+
+    """
     if _SOURCE_TYPE(raw) is not bytes:
         _fail(f"target echo {source} SHA-256 requires native bytes")
     try:
@@ -1576,7 +1595,12 @@ def _checked_sha256(raw: bytes, *, source: str) -> str:
 
 
 def _retained_study_sha256(raw: bytes) -> str:
-    """Preserve retained study identity under the shared digest check."""
+    """Preserve retained study identity under the shared digest check.
+
+    Returns:
+        The corroborated digest of the retained study bytes.
+
+    """
     return _checked_sha256(raw, source="retained study")
 
 
