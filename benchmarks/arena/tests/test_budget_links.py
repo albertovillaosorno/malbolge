@@ -142,7 +142,7 @@ def test_budget_limit_rejects_substituted_length_provider(
 def test_budget_rejects_substituted_integer_with_forged_comparison(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A foreign numeric receipt cannot fake source equality then change units."""
+    """Foreign numeric receipts cannot fake equality then change units."""
 
     class ForgedSeconds:
         def __le__(self, _other: int) -> bool:

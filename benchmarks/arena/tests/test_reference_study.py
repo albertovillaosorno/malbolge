@@ -478,7 +478,7 @@ def test_reference_host_identity_rejects_invalid_platform_receipt_before_measure
 def test_reference_host_identity_preserves_valid_native_components(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An ordinary platform identity retains all three host provenance fields."""
+    """Ordinary platform identity retains all three provenance fields."""
     monkeypatch.setattr(reference_study.platform, "system", lambda: "Linux")
     monkeypatch.setattr(reference_study.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(reference_study.platform, "node", lambda: "build-host")
@@ -777,7 +777,7 @@ def test_retained_writers_reject_invalid_payload_before_host_write(
 def test_retained_writer_rejects_expanded_utf8_before_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A short Unicode string can exceed the bounded byte budget after encoding."""
+    """Short Unicode text may exceed the encoded byte budget."""
     path = tmp_path / "utf8-record"
     monkeypatch.setattr(evidence, "MAX_EVIDENCE_BYTES", 8)
     attempted: list[str] = []
@@ -1339,7 +1339,7 @@ def test_reference_git_environment_sanitizer_preserves_native_values(
 def test_reference_git_rejects_nontext_revision_receipts(
     monkeypatch: pytest.MonkeyPatch, bad_output: object
 ) -> None:
-    """A fake subprocess's malformed receipt cannot authorize producer output."""
+    """Malformed fake process receipts cannot authorize producer output."""
 
     def fake_run(*args: object, **kwargs: object) -> object:
         del args, kwargs
@@ -1450,7 +1450,7 @@ class _HostileGitStderr(str):
 def test_reference_git_rejects_forged_process_completion(
     monkeypatch: pytest.MonkeyPatch, args_kind: str, stderr_receipt: object
 ) -> None:
-    """Only the launched native Git process with empty native stderr can bind HEAD."""
+    """Only native launched Git with empty native stderr can bind HEAD."""
 
     def forged(command: list[str], **_kwargs: object) -> object:
         recorded: object = (
@@ -1498,7 +1498,7 @@ def test_reference_git_rejects_noncanonical_revision_line(
 def test_reference_git_rejects_foreign_file_metadata_before_field_hooks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A returned foreign object must not manufacture native Git file metadata."""
+    """Foreign return objects cannot supply native Git file metadata."""
     path = tmp_path / "git"
     path.write_bytes(b"native Git executable")
     path.chmod(0o700)
@@ -1582,7 +1582,7 @@ def test_host_reference_refuses_redirected_evidence_root_before_allocation(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """A symlinked .temp cannot redirect retained host-C output outside the tree."""
+    """Linked .temp cannot redirect retained host-C output outside the tree."""
     outside = tmp_path / "external"
     outside.mkdir()
     link = tmp_path / "redirected-root"
@@ -2712,7 +2712,7 @@ class _ForgedArtifactLength(bytes):
 def test_retained_artifact_rejects_foreign_or_oversized_evidence_receipt(
     monkeypatch: pytest.MonkeyPatch, receipt_type: str
 ) -> None:
-    """A replaced bounded reader cannot authenticate fabricated artifact sizes."""
+    """A replaced bounded reader cannot attest fabricated artifact sizes."""
     monkeypatch.setattr(reference_study, "MAX_ARTIFACT_BYTES", 4)
     actual = (
         _ForgedArtifactLength(b"forged")
@@ -2738,7 +2738,7 @@ def test_retained_artifact_rejects_foreign_or_oversized_evidence_receipt(
 
 
 class _ForeignHashText(str):
-    """A foreign hash result can forge any comparison against a stored digest."""
+    """Foreign hash results can fake comparison with a stored digest."""
 
     def __ne__(self, other: object) -> bool:
         del other
@@ -2828,7 +2828,7 @@ def test_host_c_reference_rejects_jointly_substituted_sha256_providers(
 def test_reference_study_rejects_jointly_forged_hash_constructors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Mutually forged source digests cannot enter retained artifact metadata."""
+    """Mutually forged digests cannot enter retained artifact metadata."""
     raw = b"true binary reference artifact"
     false_digest = "0" * analyze.SHA256_HEX_LENGTH
     assert sha256(raw).hexdigest() != false_digest
@@ -2945,7 +2945,7 @@ def test_retained_artifact_native_bounded_reader_receipt_remains_admissible(
 
 
 class _ForeignReferenceInteger(int):
-    """Numeric subclasses must not decide whether a measurement is successful."""
+    """Numeric subclasses cannot decide measurement success."""
 
     def __gt__(self, other: object) -> bool:
         del other
@@ -2985,7 +2985,7 @@ class _ForeignExecutableBytes(bytes):
 def test_host_c_measurement_receipt_rejects_foreign_or_invalid_data_before_write(
     monkeypatch: pytest.MonkeyPatch, measurement: object
 ) -> None:
-    """Never publish artifacts or report costs from untrusted native measurements."""
+    """Never publish artifacts or costs from untrusted native measurements."""
     monkeypatch.setattr(reference_study, "MAX_ARTIFACT_BYTES", 4)
     monkeypatch.setattr(
         host_c_oracle, "measure_reference", lambda *_args: measurement
@@ -3076,7 +3076,7 @@ def test_host_c_bundle_fingerprint_rejects_substituted_json_receipt(
     monkeypatch: pytest.MonkeyPatch,
     tamper: str,
 ) -> None:
-    """A forged decoder cannot relabel the retained bundle profile fingerprint."""
+    """Forged decoders cannot relabel the retained bundle fingerprint."""
     expected = (
         reference_study.target_profile.PROFILE_FINGERPRINT_PREFIX
         + "a" * analyze.SHA256_HEX_LENGTH

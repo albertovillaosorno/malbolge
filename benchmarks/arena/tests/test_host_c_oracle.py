@@ -124,7 +124,7 @@ def test_host_c_reference_executable_rejects_unsafe_artifact(
     route: str,
     corruption: str,
 ) -> None:
-    """Child-created executable bytes require bounded, physical read admission."""
+    """Child executable bytes require bounded physical read admission."""
     external = tmp_path / "outside.bin"
     _ = external.write_bytes(b"not an admitted executable")
 
@@ -599,7 +599,7 @@ def test_direct_host_oracle_workspace_faults_are_typed(
     operation: str,
     fault: str,
 ) -> None:
-    """Storage failure never escapes the host-C oracle's typed error boundary."""
+    """Storage failures stay inside the host-C oracle's typed boundary."""
     error = OSError("simulated host-C workspace I/O failure")
 
     def fail(*args: object, **kwargs: object) -> None:
@@ -1128,7 +1128,7 @@ def test_host_c_source_node_cap_survives_public_alias_mutation(
     substitute: int,
     rejected: bool,
 ) -> None:
-    """Both direct replay and reference builds retain the 512-node source cap."""
+    """Replay and reference builds retain the 512-node source cap."""
     native_case = _case()
     native_identity = generate.ChallengeIdentity(
         family=native_case["family"],
@@ -1730,7 +1730,7 @@ def test_host_direct_timeout_retry_requires_native_void_kill_receipt(
 def test_host_foreign_wait_timeout_cannot_certify_cleanup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A forged timeout still triggers a bounded reap but cannot certify exit."""
+    """A forged timeout triggers bounded reap but cannot certify exit."""
     import subprocess as sp  # ruff: ignore[import-outside-top-level]
 
     class ForeignWaitTimeout(sp.TimeoutExpired):
@@ -2571,7 +2571,7 @@ def test_host_c_rss_rejects_foreign_temp_receipt_before_host_actions(
     monkeypatch: pytest.MonkeyPatch,
     receipt: object,
 ) -> None:
-    """Invalid tempfile returns never reach descriptor close or output unlink."""
+    """Invalid tempfile receipts reach neither fd close nor output unlink."""
     operations: list[str] = []
 
     def fake_receipt(**kwargs: object) -> object:
@@ -3078,7 +3078,7 @@ def test_host_c_cleanup_diagnostic_rejects_foreign_errno_argument() -> None:
 def test_host_c_cleanup_diagnostic_bounds_and_sanitizes_native_message() -> (
     None
 ):
-    """A very long native error does not inject multiline cleanup annotations."""
+    """Long native errors cannot inject multiline cleanup annotations."""
     error = host_c_oracle.HostOracleError("host\n" + "x" * 1000)
     detail = host_c_oracle._cleanup_error_detail(error)
     assert detail.startswith("host?xxx")
@@ -3348,7 +3348,7 @@ def test_host_c_workspace_scandir_cannot_certify_unsafe_entry(
 def test_host_c_workspace_rejects_substituted_empty_scanner_provider(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, forgery: str
 ) -> None:
-    """Neither foreign nor redirected native scans certify occupied workspaces."""
+    """Foreign or redirected scans cannot certify occupied workspaces."""
     folder = tmp_path / "arena-host-c-oracle-foreign"
     folder.mkdir()
     marker = folder / "preserve.txt"
@@ -3638,7 +3638,7 @@ def test_host_c_workspace_cleanup_cannot_mask_primary_rejection(
     monkeypatch: pytest.MonkeyPatch,
     operation: str,
 ) -> None:
-    """A second workspace cleanup fault must preserve the true replay failure."""
+    """A second cleanup fault must preserve the actual replay failure."""
 
     class ForeignCleanupFault(LookupError):
         def __str__(self) -> str:
@@ -3704,7 +3704,7 @@ def test_host_c_child_setup_rejects_unexpected_dependency_faults(
     monkeypatch: pytest.MonkeyPatch,
     source: str,
 ) -> None:
-    """Unknown ordinary host setup failures cannot leak outside the replay API."""
+    """Ordinary host setup faults remain inside the replay API."""
     fault = _ForeignHostTransportFault("untrusted host details")
     monkeypatch.setattr(
         host_c_oracle, "_limited_command", lambda command: command
@@ -3863,7 +3863,7 @@ def test_host_c_preflight_contains_unexpected_foreign_dependency_failures(
     monkeypatch: pytest.MonkeyPatch,
     boundary: str,
 ) -> None:
-    """Foreign ordinary dependency faults must reject before host-C admission."""
+    """Foreign ordinary dependency faults reject before host-C admission."""
     fault = _ForeignHostTransportFault("foreign preflight details")
 
     def fail(*_args: object, **_kwargs: object) -> None:
@@ -3924,7 +3924,7 @@ class _ForeignHostStat:
 def test_host_c_scratch_preflight_requires_native_host_receipts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
 ) -> None:
-    """Only native compiler presence and physical scratch metadata admit work."""
+    """Only native compiler and physical scratch metadata admit work."""
     compiler = tmp_path / "compiler"
     compiler.write_bytes(b"pinned test executable")
     scratch = tmp_path / "scratch"
@@ -3956,7 +3956,7 @@ def test_host_c_scratch_preflight_requires_native_host_receipts(
 def test_host_c_tool_preflight_requires_native_host_receipts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
 ) -> None:
-    """Forged stat or executable access receipts cannot authorize host-C tools."""
+    """Forged stat or access receipts cannot authorize host-C tools."""
     tool = tmp_path / "tool"
     tool.write_bytes(b"dummy executable")
     tool.chmod(0o755)
@@ -4209,7 +4209,7 @@ def test_host_c_system_tool_valid_file_ignores_late_regular_denial(
 def test_host_c_workspace_rejects_rebound_directory_mode_before_scan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    """A forged workspace directory must not reach an untrusted directory scan."""
+    """Forged workspace paths cannot reach untrusted directory scans."""
     root = tmp_path / "scratch"
     root.mkdir()
     workspace = root / "arena-host-c-oracle-forged"
@@ -4317,7 +4317,7 @@ def test_host_c_preflight_rejects_foreign_receipts_under_replaced_type(
 def test_host_c_owned_receipt_rejects_rebound_type_helper(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, boundary: str
 ) -> None:
-    """Foreign context or descriptor receipts cannot forge native class checks."""
+    """Foreign context or fd receipts cannot fake native class checks."""
     native_type = type
     if boundary == "workspace":
         root = tmp_path / "scratch"

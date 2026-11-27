@@ -210,7 +210,7 @@ def test_csv_column_limit_cannot_overrun_valid_source_from_replaced_length(
 
 
 class _ForeignCsvText:
-    """An object that pretends to be an empty sequence despite foreign content."""
+    """Reject a seemingly empty sequence with foreign content."""
 
     def __len__(self) -> int:
         return 0

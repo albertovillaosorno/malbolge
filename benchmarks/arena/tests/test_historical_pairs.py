@@ -1147,7 +1147,7 @@ def test_historical_csv_parser_foreign_record_objects_reject_without_dispatch(
     monkeypatch: pytest.MonkeyPatch,
     variant: str,
 ) -> None:
-    """Substituted parser rows cannot invoke caller-defined comparison methods."""
+    """Substituted parser rows cannot invoke caller comparison methods."""
     native_fields = sorted(
         historical_pairs.REGISTERED_RAW_COLUMNS[
             "prefix_decomposition_measurement"
@@ -1571,7 +1571,7 @@ def test_historical_cli_rejects_hostile_error_diagnostics(
     kind: type[Exception],
     hostile_class: bool,
 ) -> None:
-    """Foreign exception subclasses and exact class hostile args keep exit two."""
+    """Foreign errors and hostile exact-class args retain exit status two."""
 
     class HostileArgument:
         def __str__(self) -> str:
@@ -1673,7 +1673,7 @@ def test_historical_cli_types_unexpected_dependency_failures(
 def test_historical_extension_rejects_foreign_toml_keys_before_lookup(
     scope: str,
 ) -> None:
-    """A dependency-owned TOML key must not execute equality during admission."""
+    """Dependency-owned TOML keys must not run equality during admission."""
 
     class CollidingKey:
         def __hash__(self) -> int:
@@ -1705,7 +1705,7 @@ def test_historical_extension_rejects_foreign_toml_keys_before_lookup(
 def test_historical_benchmark_reparse_admits_native_mapping_keys(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scope: str
 ) -> None:
-    """Reparsed benchmark TOML cannot dispatch foreign mapping equality hooks."""
+    """Reparsed benchmark TOML cannot invoke foreign mapping equality."""
     directory = _copy_source(tmp_path, PREFIX)
     benchmark_text = (directory / "benchmark.toml").read_text(encoding="utf-8")
     native_loads = historical_pairs.tomllib.loads
@@ -1980,7 +1980,7 @@ def test_historical_repetitions_limit_ignores_mutable_public_cap(
 def test_historical_budget_units_ignore_mutable_public_factors(
     monkeypatch: pytest.MonkeyPatch, factor: str
 ) -> None:
-    """An imported study's exact budgets cannot change after source admission."""
+    """An imported study retains exact budgets after source admission."""
     relative = BASE + PREFIX
     sources = historical_pairs._load_source(REPO, relative)
     original = historical_pairs._admitted_document(sources, relative)
@@ -2064,7 +2064,7 @@ def test_historical_quality_digest_ignores_mutable_hex_alphabet(
 def test_historical_quality_digest_ignores_mutable_sha256_length(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A changed analyzer digest length cannot admit an arbitrary short token."""
+    """Changed analyzer digest length cannot admit arbitrary short tokens."""
     monkeypatch.setattr(historical_pairs.analyze, "SHA256_HEX_LENGTH", 3)
     with pytest.raises(
         historical_pairs.HistoricalEvidenceError, match="not SHA-256"
@@ -2533,7 +2533,7 @@ def test_historical_error_alias_preserves_cli_native_detail(
 def test_historical_error_alias_preserves_valid_replay(
     monkeypatch: pytest.MonkeyPatch, replacement: object
 ) -> None:
-    """Valid retained research evidence still imports under a late error alias."""
+    """Valid retained research imports despite a late error alias."""
     expected = _result(REUSE)
     with monkeypatch.context() as patched:
         patched.setattr(

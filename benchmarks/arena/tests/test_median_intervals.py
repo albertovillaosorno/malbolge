@@ -287,7 +287,7 @@ def test_median_rejects_boolean_cost_under_replaced_type(
 def test_median_rejects_tuple_under_replaced_type(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A foreign collection must not obtain the native list admission receipt."""
+    """Foreign collections cannot obtain native list admission."""
     samples = cast("list[int]", tuple(range(10)))
     native_type = type
     monkeypatch.setattr(

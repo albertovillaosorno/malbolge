@@ -244,7 +244,7 @@ def test_holm_family_length_is_native_after_provider_substitution(
 def test_holm_rejects_forged_native_list_shape(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A mutable type alias cannot certify a non-list family as source native."""
+    """Mutable type aliases cannot certify non-list families as native."""
     family = cast(
         "list[Fraction]", cast("object", (Fraction(1, 4), Fraction(1, 2)))
     )

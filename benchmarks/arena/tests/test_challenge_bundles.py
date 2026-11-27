@@ -474,7 +474,7 @@ def test_direct_bundle_rejects_untrusted_source_hash_receipt(
     monkeypatch: pytest.MonkeyPatch,
     receipt: object,
 ) -> None:
-    """Only an exact matching native string can attest the regenerated source."""
+    """Only exact matching native text can attest regenerated source."""
     case, files = _direct_bundle()
 
     class Digest:
@@ -736,7 +736,7 @@ def test_direct_bundle_types_incomplete_canonical_generator_payload(
     monkeypatch: pytest.MonkeyPatch,
     missing: str,
 ) -> None:
-    """Uninitialized native result slots cannot bypass typed replay rejection."""
+    """Uninitialized native slots cannot bypass typed replay rejection."""
     case, files = _direct_bundle()
     original = _generated()
     partial = object.__new__(generate.GeneratedChallenge)
@@ -1260,7 +1260,7 @@ def test_challenge_case_source_policy_cannot_be_rebound(
     field: str,
     value: object,
 ) -> None:
-    """Public policy edits cannot admit an identity rejected by native replay."""
+    """Public policy edits cannot admit identities rejected by native replay."""
     case, _files = _direct_bundle()
     case[field] = value
     monkeypatch.setattr(challenge_bundles, policy, substitute)
@@ -1377,7 +1377,7 @@ def test_bundle_replay_rejects_input_mutation_during_hashing(
 def test_late_non_native_bundle_mutation_cannot_run_equality_hooks(
     monkeypatch: pytest.MonkeyPatch, target: str
 ) -> None:
-    """Late foreign values fail native admission before dictionary comparison."""
+    """Late foreign values fail native admission before dict comparison."""
     case, files = _direct_bundle()
     native_sha256 = challenge_bundles.sha256
 

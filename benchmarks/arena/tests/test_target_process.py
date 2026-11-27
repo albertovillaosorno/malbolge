@@ -995,7 +995,7 @@ def test_output_selector_failure_is_typed_and_retains_cause(
 def test_substituted_child_argv_cannot_receive_original_command_credit(
     monkeypatch: pytest.MonkeyPatch, forgery: str
 ) -> None:
-    """A real launched child must match the prepared native argument identity."""
+    """A launched child must match its prepared native argument identity."""
     native_popen = target_process.sp.Popen
     substituted = False
 
@@ -1488,7 +1488,7 @@ def test_unexpected_selector_fault_is_typed_without_foreign_formatters(
     stage: str,
     fault_class: type[Exception],
 ) -> None:
-    """Unexpected ordinary selector failures cannot escape the output boundary."""
+    """Unexpected selector failures remain inside the output boundary."""
     original_selector = target_process.selectors.DefaultSelector
     fault = fault_class("untrusted selector failure")
 
@@ -1671,7 +1671,7 @@ def test_binary_input_binds_one_descriptor_to_setup_and_write(
 def test_binary_input_nonblocking_setup_requires_void_host_receipt(
     monkeypatch: pytest.MonkeyPatch, receipt: object
 ) -> None:
-    """A forged blocking-state return cannot authorize a potentially stuck write."""
+    """Forged blocking-state receipts cannot authorize a stuck write."""
     events: list[str] = []
 
     class InputProbe:
@@ -1936,7 +1936,7 @@ def test_runtime_stream_policy_substitution_cannot_admit_expanded_limit(
     limit: int,
     reason: str,
 ) -> None:
-    """Child deadlines and stream quotas remain source-stable after rebinding."""
+    """Child deadlines and stream quotas stay source-stable after rebinding."""
     monkeypatch.setattr(target_process, constant, 100_000)
     timeout = limit if constant == "DEFAULT_TIMEOUT_SECONDS" else 1
     stdout = limit if constant == "DEFAULT_STDOUT_LIMIT" else 4096
@@ -1989,7 +1989,7 @@ def test_relative_child_executable_refused_before_launch(
     executable: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Process capture may not resolve relative executables through host PATH."""
+    """Capture must not resolve relative executables via host PATH."""
     launched = False
 
     def forbidden(*args: object, **kwargs: object) -> None:
@@ -3291,7 +3291,7 @@ def test_resource_preflight_types_executable_inspection_faults(
     operation: str,
     failure_type: type[Exception],
 ) -> None:
-    """Unexpected host metadata failures must retain typed child preflight errors."""
+    """Unexpected host metadata faults retain typed child preflight errors."""
     fake = tmp_path / "fake-resource-tool"
     _ = fake.write_bytes(b"dummy executable")
     fake.chmod(0o755)
@@ -4096,7 +4096,7 @@ class _ForeignRssBytes(bytes):
 def test_rss_report_reader_rejects_invalid_dependency_bytes_before_use(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    """A substituted report reader cannot assert an admitted GNU time receipt."""
+    """Substituted report readers cannot certify a GNU time receipt."""
     report = tmp_path / "rss.txt"
     report.write_bytes(b"10\n")
     forged = (
@@ -4400,7 +4400,7 @@ def test_output_capture_rejects_suppressed_selector_body_failure(
 def test_selector_capture_keeps_original_failure_over_context_exit_fault(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A foreign selector teardown fault stays secondary to capture rejection."""
+    """Foreign selector teardown faults stay secondary to capture rejection."""
     original = target_process.TargetProcessError("original capture rejection")
     secondary = RuntimeError("injected selector context cleanup rejection")
 
