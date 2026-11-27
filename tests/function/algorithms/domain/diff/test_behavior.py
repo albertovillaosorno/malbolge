@@ -1195,8 +1195,8 @@ def test_behavior_collection_constructor_ignores_late_getters(
             patch.setattr(owner, field, property(forged_property, store))
         else:
             patch.setattr(owner, "__getattribute__", forged_attribute)
-        with pytest.raises(BehaviorPolicyError):
-            if kind == "profile":
+        if kind == "profile":
+            with pytest.raises(BehaviorPolicyError):
                 _ = BehaviorProfile(
                     cast("tuple[IdentityProbe, ...]", other["identity"]),
                     cast(
@@ -1205,7 +1205,8 @@ def test_behavior_collection_constructor_ignores_late_getters(
                     ),
                     cast("tuple[BugProbe, ...]", other["bugs"]),
                 )
-            else:
+        else:
+            with pytest.raises(BehaviorPolicyError):
                 _ = BehaviorObservations(
                     cast("tuple[IdentityObservation, ...]", other["identity"]),
                     cast(
@@ -1331,16 +1332,18 @@ def test_behavior_observation_outcomes_ignore_late_getters(
         else:
             patch.setattr(owner, "__getattribute__", forged_attribute)
         if phase == "constructor":
-            with pytest.raises(BehaviorPolicyError):
-                if kind == "identity":
+            if kind == "identity":
+                with pytest.raises(BehaviorPolicyError):
                     _ = IdentityObservation(
                         cast("str", args[0]), cast("bytes | None", args[1])
                     )
-                elif kind == "compatibility":
+            elif kind == "compatibility":
+                with pytest.raises(BehaviorPolicyError):
                     _ = CompatibilityObservation(
                         cast("str", args[0]), cast("bool | None", args[1])
                     )
-                else:
+            else:
+                with pytest.raises(BehaviorPolicyError):
                     _ = BugObservation(
                         cast("str", args[0]), cast("BugState", args[1])
                     )
@@ -1417,10 +1420,11 @@ def test_behavior_records_pin_original_construction_validator(
 
     with monkeypatch.context() as patch:
         patch.setattr(type(valid), "__post_init__", forged_validator)
-        with pytest.raises(BehaviorPolicyError):
-            if via_replace:
+        if via_replace:
+            with pytest.raises(BehaviorPolicyError):
                 _ = replace(valid, **invalid_fields)
-            else:
+        else:
+            with pytest.raises(BehaviorPolicyError):
                 _ = factory(**constructor_fields)
     assert calls == 0, "late class validator participated in behavior admission"
 

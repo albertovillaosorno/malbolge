@@ -717,10 +717,11 @@ def test_public_mapped_readers_reject_uninitialized_native_records(
     record: str,
 ) -> None:
     """Uninitialized native mapped records produce typed boundary errors."""
-    with pytest.raises(MappedViewError, match="incomplete"):
-        if record == "unit":
+    if record == "unit":
+        with pytest.raises(MappedViewError, match="incomplete"):
             _ = read_mapped_unit(object.__new__(MappedUnit))
-        else:
+    else:
+        with pytest.raises(MappedViewError, match="incomplete"):
             _ = read_mapped_view(object.__new__(MappedView))
 
 

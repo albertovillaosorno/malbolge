@@ -1721,17 +1721,19 @@ def test_protected_records_reject_invalid_after_validator_swap(
 
     with monkeypatch.context() as patch:
         patch.setattr(record_type, "__post_init__", skip_validation)
-        with pytest.raises(ProtectedPlanError):
-            if record == "slice":
+        if record == "slice":
+            with pytest.raises(ProtectedPlanError):
                 _ = PayloadSlice(offset=-1, length=2)
-            elif record == "instruction":
+        elif record == "instruction":
+            with pytest.raises(ProtectedPlanError):
                 _ = ProtectedInstruction(
                     output_path="../unsafe.bin",
                     kind=ProtectedInstructionKind.COPY_SOURCE,
                     expected_sha256="0" * 64,
                     source_path="source.bin",
                 )
-            elif record == "metadata":
+        elif record == "metadata":
+            with pytest.raises(ProtectedPlanError):
                 _ = ProtectedMetadata(
                     source=protected.source,
                     target=protected.target,
@@ -1740,7 +1742,8 @@ def test_protected_records_reject_invalid_after_validator_swap(
                     ),
                     passthrough_roots=(),
                 )
-            else:
+        else:
+            with pytest.raises(ProtectedPlanError):
                 _ = replace(protected, context=b"")
     assert calls == 0, "late protected record hook accepted invalid evidence"
 
@@ -1822,17 +1825,19 @@ def test_protected_constructor_rejects_forged_field_setter(
         patch.setattr(
             record_type, field, property(original_getter, forged_setter)
         )
-        with pytest.raises(ProtectedPlanError):
-            if record == "slice":
+        if record == "slice":
+            with pytest.raises(ProtectedPlanError):
                 _ = PayloadSlice(offset=-1, length=2)
-            elif record == "instruction":
+        elif record == "instruction":
+            with pytest.raises(ProtectedPlanError):
                 _ = ProtectedInstruction(
                     output_path="../unsafe.bin",
                     kind=ProtectedInstructionKind.COPY_SOURCE,
                     expected_sha256="0" * 64,
                     source_path="source.bin",
                 )
-            elif record == "metadata":
+        elif record == "metadata":
+            with pytest.raises(ProtectedPlanError):
                 _ = ProtectedMetadata(
                     source=protected.source,
                     target=protected.target,
@@ -1841,7 +1846,8 @@ def test_protected_constructor_rejects_forged_field_setter(
                         cast("object", []),
                     ),
                 )
-            else:
+        else:
+            with pytest.raises(ProtectedPlanError):
                 _ = replace(protected, context=b"")
     assert calls == 0, f"forged {record}.{field} setter reached construction"
 
@@ -2336,10 +2342,11 @@ def test_protected_recovery_rejects_forged_native_plan_fields(
         invalid = []
     forged = _unvalidated_protected_record(plan, **{field: invalid})
     identity = _identity(source_files)
-    with pytest.raises(ProtectedPlanError):
-        if entrypoint == "recover":
+    if entrypoint == "recover":
+        with pytest.raises(ProtectedPlanError):
             _ = recover_exact_plan(forged, identity)
-        else:
+    else:
+        with pytest.raises(ProtectedPlanError):
             materialize_protected_exact_plan(
                 source, identity, plan=forged, output_root=tmp_path / "out"
             )

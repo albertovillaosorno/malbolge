@@ -3499,14 +3499,15 @@ def test_compatible_rejects_late_ntpath_dependencies(
             patch.setattr(ntpath, "splitroot", hide_windows_path)
         else:
             patch.setattr(builtins, "any", lambda values: False)
-        with pytest.raises(CompatiblePlanError, match="unsafe compatible"):
-            if role == "output":
+        if role == "output":
+            with pytest.raises(CompatiblePlanError, match="unsafe compatible"):
                 _ = CompatibleInstruction(
                     output_path=unsafe,
                     kind=CompatibleFileKind.CREATE_LITERAL,
                     literal=b"target",
                 )
-            else:
+        else:
+            with pytest.raises(CompatiblePlanError, match="unsafe compatible"):
                 _ = CompatibleInstruction(
                     output_path="out.bin",
                     kind=CompatibleFileKind.COPY_CANDIDATE,
@@ -3541,14 +3542,15 @@ def test_compatible_rejects_late_posix_path_hooks(
             patch.setattr(PurePosixPath, "as_posix", lambda _path: unsafe)
         else:
             patch.setattr(PurePosixPath, "is_absolute", lambda _path: False)
-        with pytest.raises(CompatiblePlanError, match="unsafe compatible"):
-            if role == "output":
+        if role == "output":
+            with pytest.raises(CompatiblePlanError, match="unsafe compatible"):
                 _ = CompatibleInstruction(
                     output_path=unsafe,
                     kind=CompatibleFileKind.CREATE_LITERAL,
                     literal=b"target",
                 )
-            else:
+        else:
+            with pytest.raises(CompatiblePlanError, match="unsafe compatible"):
                 _ = CompatibleInstruction(
                     output_path="out.bin",
                     kind=CompatibleFileKind.COPY_CANDIDATE,
@@ -5344,12 +5346,15 @@ def test_compatible_snapshot_rejection_keeps_imported_error_identity(
     with monkeypatch.context() as patched:
         patched.setattr(compatible_module, "snapshot_tree", fail_snapshot)
         patched.setattr(compatible_module, "ExactTreeError", LookupError)
-        with pytest.raises(
-            CompatiblePlanError, match=r"snapshot|tree changed"
-        ) as caught:
-            if phase == "snapshot":
+        if phase == "snapshot":
+            with pytest.raises(
+                CompatiblePlanError, match=r"snapshot|tree changed"
+            ) as caught:
                 _ = snapshot_compatible(tmp_path, "candidate")
-            else:
+        else:
+            with pytest.raises(
+                CompatiblePlanError, match=r"snapshot|tree changed"
+            ) as caught:
                 require_unchanged(tmp_path, baseline, "candidate")
     assert caught.value.__cause__ is failure
 

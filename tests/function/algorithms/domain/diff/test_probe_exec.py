@@ -2756,12 +2756,14 @@ def test_probe_rejects_surrogateescape_text_from_portable_records(
         _ = os.fsencode(malformed)
     except UnicodeError:
         pytest.skip("host does not admit surrogateescape filesystem text")
-    with pytest.raises(ProbeProgramError, match="portable UTF-8"):
-        if kind == "rooted-path":
+    if kind == "rooted-path":
+        with pytest.raises(ProbeProgramError, match="portable UTF-8"):
             _ = PathArgument(ProbeRoot.SOURCE, malformed)
-        elif kind == "rooted-tool":
+    elif kind == "rooted-tool":
+        with pytest.raises(ProbeProgramError, match="portable UTF-8"):
             _ = RootedExecutable(ProbeRoot.SCRATCH, malformed)
-        else:
+    else:
+        with pytest.raises(ProbeProgramError, match="portable UTF-8"):
             _ = ProbeCommand(
                 executable=ToolExecutable(_PYTHON_TOOL),
                 arguments=(malformed,),
@@ -5925,12 +5927,13 @@ def test_probe_native_execution_error_survives_late_module_alias(
             )
             assert detail(native_failure) == "native probe operation denied"
         else:
-            with pytest.raises(ProbeExecutionError) as caught:
-                if route == "snapshot":
+            if route == "snapshot":
+                with pytest.raises(ProbeExecutionError) as caught:
                     _ = probe_exec_module._snapshot_probe_tree(
                         tmp_path, "source"
                     )
-                else:
+            else:
+                with pytest.raises(ProbeExecutionError) as caught:
                     probe_exec_module._require_executable(tmp_path)
             if route == "status":
                 assert caught.value is native_failure

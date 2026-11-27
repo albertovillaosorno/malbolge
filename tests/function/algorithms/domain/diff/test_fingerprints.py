@@ -597,12 +597,14 @@ def test_fingerprint_record_rejects_invalid_data_after_validator_swap(
 
     with monkeypatch.context() as patch:
         patch.setattr(record_type, "__post_init__", skip_validation)
-        with pytest.raises(FingerprintPolicyError):
-            if record == "policy":
+        if record == "policy":
+            with pytest.raises(FingerprintPolicyError):
                 _ = AnchorPolicy(window_bytes=0)
-            elif record == "anchor":
+        elif record == "anchor":
+            with pytest.raises(FingerprintPolicyError):
                 _ = StableAnchor(digest=b"short", offset=0)
-            else:
+        else:
+            with pytest.raises(FingerprintPolicyError):
                 _ = AnchorCoverage(matched=2, total=1, ratio=1.0)
     assert calls == 0, "late validator admitted invalid source lineage evidence"
 
@@ -656,12 +658,14 @@ def test_fingerprint_dataclass_replace_keeps_native_validation(
 
     with monkeypatch.context() as patch:
         patch.setattr(type(original), "__post_init__", ignore_invalid)
-        with pytest.raises(FingerprintPolicyError):
-            if record == "policy":
+        if record == "policy":
+            with pytest.raises(FingerprintPolicyError):
                 _ = replace(original, window_bytes=0)
-            elif record == "anchor":
+        elif record == "anchor":
+            with pytest.raises(FingerprintPolicyError):
                 _ = replace(original, digest=b"short")
-            else:
+        else:
+            with pytest.raises(FingerprintPolicyError):
                 _ = replace(original, matched=3)
     assert calls == 0, "dataclass replacement bypassed native validation"
 
@@ -1084,10 +1088,11 @@ def test_fingerprint_rejects_foreign_record_after_late_class_alias(
     foreign = cast("object", {})
     with monkeypatch.context() as patch:
         patch.setattr(fingerprints_module, alias, dict)
-        with pytest.raises(FingerprintPolicyError, match=r"exact|foreign"):
-            if alias == "AnchorPolicy":
+        if alias == "AnchorPolicy":
+            with pytest.raises(FingerprintPolicyError, match=r"exact|foreign"):
                 _ = stable_anchors(b"source", cast("AnchorPolicy", foreign))
-            else:
+        else:
+            with pytest.raises(FingerprintPolicyError, match=r"exact|foreign"):
                 _ = anchor_coverage((cast("StableAnchor", foreign),), ())
 
 
@@ -1103,16 +1108,20 @@ def test_fingerprints_preserve_native_error_after_public_alias(
     source = (StableAnchor(b"a" * 32, 0),)
     with monkeypatch.context() as patched:
         patched.setattr(fingerprints_module, "FingerprintPolicyError", alias)
-        with pytest.raises(FingerprintPolicyError):
-            if route == "policy":
+        if route == "policy":
+            with pytest.raises(FingerprintPolicyError):
                 _ = AnchorPolicy(0, 1)
-            elif route == "anchor":
+        elif route == "anchor":
+            with pytest.raises(FingerprintPolicyError):
                 _ = StableAnchor(b"bad digest", 0)
-            elif route == "coverage":
+        elif route == "coverage":
+            with pytest.raises(FingerprintPolicyError):
                 _ = AnchorCoverage(1, 0, 1.0)
-            elif route == "source":
+        elif route == "source":
+            with pytest.raises(FingerprintPolicyError):
                 _ = stable_anchors(cast("bytes", cast("object", "source")))
-            else:
+        else:
+            with pytest.raises(FingerprintPolicyError):
                 _ = anchor_coverage(
                     source,
                     (cast("StableAnchor", cast("object", {})),),

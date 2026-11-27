@@ -510,13 +510,17 @@ def test_run_record_rejects_forged_json_quoted_provenance(
             patch.setattr(json, "_default_encoder", ForgedEncoder())
         if provider in ("writer", "joint"):
             patch.setattr(json, "dumps", forged_writer)
-        with pytest.raises(
-            _RUN_RECORD_MODULE.RunRecordError,
-            match="run record JSON writer disagrees with source",
-        ):
-            if mode == "run":
+        if mode == "run":
+            with pytest.raises(
+                _RUN_RECORD_MODULE.RunRecordError,
+                match="run record JSON writer disagrees with source",
+            ):
                 _ = _render()
-            else:
+        else:
+            with pytest.raises(
+                _RUN_RECORD_MODULE.RunRecordError,
+                match="run record JSON writer disagrees with source",
+            ):
                 _ = _RUN_RECORD_MODULE.render_measurement_run_manifest(
                     _PLAN.read_text(encoding="utf-8"), _provenance(), _series()
                 )

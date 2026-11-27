@@ -1759,10 +1759,11 @@ def test_admission_record_construction_pins_original_validator(
 
     with monkeypatch.context() as patch:
         patch.setattr(type(valid), "__post_init__", skip_validation)
-        with pytest.raises(AdmissionPolicyError, match=message):
-            if via_replace:
+        if via_replace:
+            with pytest.raises(AdmissionPolicyError, match=message):
                 _ = replace(valid, **invalid_fields)
-            else:
+        else:
+            with pytest.raises(AdmissionPolicyError, match=message):
                 _ = record_type(**constructor_fields)
     assert calls == 0, "late validator skipped source-lineage admission"
 
@@ -2540,12 +2541,15 @@ def test_admission_preserves_native_error_classes_after_public_alias(
     )
     with monkeypatch.context() as patched:
         patched.setattr(admission_module, error_name, alias)
-        with pytest.raises(expected_error):
-            if route == "identity":
+        if route == "identity":
+            with pytest.raises(expected_error):
                 _ = identity_tree({"../source.c": b"source"})
-            elif route == "receipt":
+        elif route == "receipt":
+            with pytest.raises(expected_error):
                 _ = FileAdmissionEvidence("source.c", -1.0, None, 0, 0)
-            elif route == "empty":
+        elif route == "empty":
+            with pytest.raises(expected_error):
                 _ = evaluate_admission(empty, source, policy)
-            else:
+        else:
+            with pytest.raises(expected_error):
                 _ = require_admission(source, empty, policy)

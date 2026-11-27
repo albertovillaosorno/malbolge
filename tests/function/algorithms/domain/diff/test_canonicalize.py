@@ -290,16 +290,20 @@ def test_canonical_identity_keeps_native_error_after_export_rebinding(
     invalid = cast("bytes", cast("object", "foreign text"))
     with monkeypatch.context() as patched:
         patched.setattr(canonicalize_module, "CanonicalIdentityError", alias)
-        with pytest.raises(CanonicalIdentityError):
-            if route == "lines":
+        if route == "lines":
+            with pytest.raises(CanonicalIdentityError):
                 _ = normalize_line_endings(invalid)
-            elif route == "collapse":
+        elif route == "collapse":
+            with pytest.raises(CanonicalIdentityError):
                 _ = collapse_ascii_whitespace(invalid)
-            elif route == "preserve":
+        elif route == "preserve":
+            with pytest.raises(CanonicalIdentityError):
                 _ = canonicalize_text_identity(invalid, ignore_formatting=False)
-            elif route == "ignore":
+        elif route == "ignore":
+            with pytest.raises(CanonicalIdentityError):
                 _ = canonicalize_text_identity(invalid, ignore_formatting=True)
-            else:
+        else:
+            with pytest.raises(CanonicalIdentityError):
                 _ = canonicalize_text_identity(
                     b"source", ignore_formatting=cast("bool", cast("object", 1))
                 )

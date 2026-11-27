@@ -4210,10 +4210,11 @@ def test_exact_rejects_late_host_realpath_redirection(
 
     with monkeypatch.context() as patched:
         patched.setattr(os.path, "realpath", forged_realpath)
-        with pytest.raises(ExactTreeError, match="path hooks changed"):
-            if role == "source":
+        if role == "source":
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = snapshot_tree(source)
-            else:
+        else:
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 materialize_exact_plan(source, plan, intended)
     assert calls == 0, "late host resolver selected an unadmitted root"
     assert not (tmp_path / "outside-output").exists()
@@ -4338,10 +4339,11 @@ def test_exact_snapshot_rejects_late_native_tree_traversal_substitution(
             patched.setattr(os, "walk", forged_walk)
         else:
             patched.setattr(os, "scandir", forged_scandir)
-        with pytest.raises(ExactTreeError, match="traversal hooks changed"):
-            if excluded:
+        if excluded:
+            with pytest.raises(ExactTreeError, match="traversal hooks changed"):
                 _ = snapshot_tree_excluding(root, ("runtime",))
-            else:
+        else:
+            with pytest.raises(ExactTreeError, match="traversal hooks changed"):
                 _ = snapshot_tree(root)
     assert calls == 0, "late host traversal hooks erased source identity"
     assert (
@@ -4377,10 +4379,11 @@ def test_exact_snapshot_rejects_late_host_walk_join_redirection(
 
     with monkeypatch.context() as patched:
         patched.setattr(os.path, "join", forged_join)
-        with pytest.raises(ExactTreeError, match="path hooks changed"):
-            if excluded:
+        if excluded:
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = snapshot_tree_excluding(root, ("runtime",))
-            else:
+        else:
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = snapshot_tree(root)
     assert redirects == 0, "host walker redirected an included subtree"
     assert (
@@ -4570,12 +4573,14 @@ def test_exact_rejects_host_dependency_changed_during_path_resolution(
         patched.setattr(
             exact_module, "_NATIVE_PATH_RESOLVE", mutate_after_resolve
         )
-        with pytest.raises(ExactTreeError, match="path hooks changed"):
-            if entrypoint == "tree":
+        if entrypoint == "tree":
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = resolve_tree(root)
-            elif entrypoint == "output":
+        elif entrypoint == "output":
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = resolve_output(root / "new-output")
-            else:
+        else:
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = safe_tree_path(root, "child.bin")
     assert changed, "native resolver was not exercised"
     assert os.readlink is native_readlink
@@ -4630,10 +4635,11 @@ def test_exact_rejects_late_native_path_factories(
     )
     with monkeypatch.context() as patched:
         patched.setattr(owner, attribute, replacement)
-        with pytest.raises(ExactTreeError, match="path hooks changed"):
-            if entrypoint == "output":
+        if entrypoint == "output":
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = resolve_output(output)
-            else:
+        else:
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = safe_tree_path(root, "leaf.bin")
     assert calls == 0, "a late native path factory was invoked"
 
@@ -4675,12 +4681,14 @@ def test_exact_rejects_path_factory_mutation_during_resolution(
         patched.setattr(
             exact_module, "_NATIVE_PATH_RESOLVE", mutate_after_resolve
         )
-        with pytest.raises(ExactTreeError, match="path hooks changed"):
-            if entrypoint == "tree":
+        if entrypoint == "tree":
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = resolve_tree(root)
-            elif entrypoint == "output":
+        elif entrypoint == "output":
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = resolve_output(output)
-            else:
+        else:
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = safe_tree_path(root, "child.bin")
     assert changed, "native resolve was not exercised"
     assert PurePath.with_segments is native_segments
@@ -4779,10 +4787,11 @@ def test_exact_tree_walk_rejects_late_parsed_path_factory(
 
     with monkeypatch.context() as patched:
         patched.setattr(PurePath, "_from_parsed_string", forged_factory)
-        with pytest.raises(ExactTreeError, match="path hooks changed"):
-            if entrypoint == "snapshot":
+        if entrypoint == "snapshot":
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = snapshot_tree(source)
-            else:
+        else:
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = snapshot_tree_excluding(source, ())
     assert callbacks == 0, (
         "late parsed-string factory executed during tree walk"
@@ -4857,10 +4866,11 @@ def test_exact_tree_walk_rejects_late_host_audit_hook(
 
     with monkeypatch.context() as patched:
         patched.setattr(sys, "audit", forged_audit)
-        with pytest.raises(ExactTreeError, match="path hooks changed"):
-            if entrypoint == "snapshot":
+        if entrypoint == "snapshot":
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = snapshot_tree(root)
-            else:
+        else:
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = snapshot_tree_excluding(root, ())
     assert calls == 0, "late audit hook ran during exact tree traversal"
 
@@ -4908,10 +4918,11 @@ def test_exact_tree_walk_rejects_late_builtin_reversed(
 
     with monkeypatch.context() as patched:
         patched.setattr(builtins, "reversed", forged_reversed)
-        with pytest.raises(ExactTreeError, match="path hooks changed"):
-            if entrypoint == "snapshot":
+        if entrypoint == "snapshot":
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = snapshot_tree(root)
-            else:
+        else:
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = snapshot_tree_excluding(root, ())
     assert callbacks == 0, "late reversed callback executed during tree walk"
 
@@ -4934,10 +4945,11 @@ def test_exact_tree_walk_rejects_late_os_walk_link_sentinel(
 
     with monkeypatch.context() as patched:
         patched.setattr(os, "_walk_symlinks_as_files", FalseWalkSentinel())
-        with pytest.raises(ExactTreeError, match="path hooks changed"):
-            if entrypoint == "snapshot":
+        if entrypoint == "snapshot":
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = snapshot_tree(root)
-            else:
+        else:
+            with pytest.raises(ExactTreeError, match="path hooks changed"):
                 _ = snapshot_tree_excluding(root, ())
     assert callbacks == 0, "late link sentinel executed during tree walk"
 

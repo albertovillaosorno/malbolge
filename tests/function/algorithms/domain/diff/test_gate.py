@@ -203,12 +203,14 @@ def test_gate_rejects_uninitialized_exact_evidence(
     else:
         behavior = cast("BehaviorEvidence", forged)
 
-    with pytest.raises(AdmissionError, match="evidence"):
-        if entry == "combine":
+    if entry == "combine":
+        with pytest.raises(AdmissionError, match="evidence"):
             _ = combine_admission(source, behavior)
-        elif entry == "require":
+    elif entry == "require":
+        with pytest.raises(AdmissionError, match="evidence"):
             _ = require_transform_admission(source, behavior)
-        else:
+    else:
+        with pytest.raises(AdmissionError, match="evidence"):
             _ = TransformAdmissionEvidence(source, behavior, ())
 
 

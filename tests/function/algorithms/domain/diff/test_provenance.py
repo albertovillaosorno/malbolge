@@ -837,10 +837,11 @@ def test_source_pin_rejects_late_host_realpath_replacement(
 
     with monkeypatch.context() as patched:
         patched.setattr(os.path, "realpath", forged_realpath)
-        with pytest.raises(SourcePinError, match=r"native|host.*resolver"):
-            if operation == "require":
+        if operation == "require":
+            with pytest.raises(SourcePinError, match=r"native|host.*resolver"):
                 _ = require_source_pin(source, reference)
-            else:
+        else:
+            with pytest.raises(SourcePinError, match=r"native|host.*resolver"):
                 _ = source_snapshot_evidence(source, ("README",))
     assert calls == 0, "mutable host resolver received the source path"
 
@@ -889,12 +890,15 @@ def test_source_pin_rejects_host_realpath_swap_during_root_preflight(
         patched.setattr(
             provenance_module, "_NATIVE_PATH_LSTAT", switching_lstat
         )
-        with pytest.raises(
-            SourcePinError, match="native host resolver changed"
-        ):
-            if operation == "require":
+        if operation == "require":
+            with pytest.raises(
+                SourcePinError, match="native host resolver changed"
+            ):
                 _ = require_source_pin(source, reference)
-            else:
+        else:
+            with pytest.raises(
+                SourcePinError, match="native host resolver changed"
+            ):
                 _ = source_snapshot_evidence(source, ("README",))
     assert swapped
     assert calls == 0, "root resolution called late host realpath substitution"
@@ -1286,10 +1290,11 @@ def test_source_pin_digest_admission_ignores_late_all_override(
     """Mutable all cannot forge malformed SHA-256 or commit hex evidence."""
     with monkeypatch.context() as patched:
         patched.setattr(builtins, "all", lambda values: True)
-        with pytest.raises(SourcePinError):
-            if record == "commit":
+        if record == "commit":
+            with pytest.raises(SourcePinError):
                 _ = SourcePin("repo", "g" * 40, ("src",), 1, "0" * 64)
-            else:
+        else:
+            with pytest.raises(SourcePinError):
                 _ = SourcePinEvidence(1, "g" * 64)
 
 
@@ -2241,10 +2246,11 @@ def test_source_pin_rejects_late_root_string_getter_redirection(
 
     with monkeypatch.context() as patched:
         patched.setattr(owner, "__getattribute__", redirect_string)
-        with pytest.raises(SourcePinError, match=r"path.*hook"):
-            if operation == "require":
+        if operation == "require":
+            with pytest.raises(SourcePinError, match=r"path.*hook"):
                 _ = require_source_pin(source, foreign_pin)
-            else:
+        else:
+            with pytest.raises(SourcePinError, match=r"path.*hook"):
                 _ = source_snapshot_evidence(source, ("README",))
     assert calls == 0, "late path getter redirected source pin evidence"
     assert (source / "README").read_bytes() == b"requested source"
@@ -2282,10 +2288,11 @@ def test_source_pin_rejects_late_path_cache_descriptor_redirection(
 
     with monkeypatch.context() as patched:
         patched.setattr(PurePath, "_str", property(redirect_cached_string))
-        with pytest.raises(SourcePinError, match=r"path.*hook"):
-            if operation == "require":
+        if operation == "require":
+            with pytest.raises(SourcePinError, match=r"path.*hook"):
                 _ = require_source_pin(source, foreign_pin)
-            else:
+        else:
+            with pytest.raises(SourcePinError, match=r"path.*hook"):
                 _ = source_snapshot_evidence(source, ("README",))
     assert calls == 0, "late path descriptor redirected source pin evidence"
 
@@ -2367,10 +2374,11 @@ def test_source_pin_rejects_late_realpath_lstat_symlink_spoof(
     with monkeypatch.context() as patched:
         patched.setattr(os, "lstat", forged_lstat)
         patched.setattr(os, "readlink", forged_readlink)
-        with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
-            if operation == "require":
+        if operation == "require":
+            with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
                 _ = require_source_pin(source, foreign_pin)
-            else:
+        else:
+            with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
                 _ = source_snapshot_evidence(source, ("README",))
     assert calls == 0, "mutable host path hooks interpreted a source pin"
 
@@ -2411,10 +2419,11 @@ def test_source_pin_rejects_late_realpath_parent_readlink_redirect(
 
     with monkeypatch.context() as patched:
         patched.setattr(os, "readlink", forged_readlink)
-        with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
-            if operation == "require":
+        if operation == "require":
+            with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
                 _ = require_source_pin(requested, foreign_pin)
-            else:
+        else:
+            with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
                 _ = source_snapshot_evidence(requested, ("README",))
     assert calls == 0, "mutable host link reader redirected source provenance"
 
@@ -2448,10 +2457,11 @@ def test_source_pin_rejects_late_realpath_cwd_redirect(
     with monkeypatch.context() as patched:
         patched.chdir(tmp_path)
         patched.setattr(os, "getcwd", forged_getcwd)
-        with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
-            if operation == "require":
+        if operation == "require":
+            with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
                 _ = require_source_pin(Path("source"), foreign_pin)
-            else:
+        else:
+            with pytest.raises(SourcePinError, match=r"host.*(resolver|hook)"):
                 _ = source_snapshot_evidence(Path("source"), ("README",))
     assert calls == 0, "mutable cwd hook redirected source provenance"
     assert original_getcwd() != str(foreign_parent)
@@ -2486,10 +2496,11 @@ def test_source_pin_rejects_late_path_factory_redirect(
 
     with monkeypatch.context() as patched:
         patched.setattr(Path, "with_segments", forged_factory)
-        with pytest.raises(SourcePinError, match="native path factory"):
-            if operation == "require":
+        if operation == "require":
+            with pytest.raises(SourcePinError, match="native path factory"):
                 _ = require_source_pin(source, foreign_pin)
-            else:
+        else:
+            with pytest.raises(SourcePinError, match="native path factory"):
                 _ = source_snapshot_evidence(source, ("README",))
     assert calls == 0, "mutable path factory retargeted source provenance"
 
@@ -2522,12 +2533,15 @@ def test_source_pin_rejects_late_realpath_directory_classifier(
 
     with monkeypatch.context() as patched:
         patched.setattr(stat, "S_ISDIR", forged_directory)
-        with pytest.raises(
-            SourcePinError, match="host resolver dependencies changed"
-        ):
-            if operation == "require":
+        if operation == "require":
+            with pytest.raises(
+                SourcePinError, match="host resolver dependencies changed"
+            ):
                 _ = require_source_pin(source, pin)
-            else:
+        else:
+            with pytest.raises(
+                SourcePinError, match="host resolver dependencies changed"
+            ):
                 _ = source_snapshot_evidence(source, ("README",))
     assert calls == 0, "original realpath used a late directory classifier"
 
@@ -2552,10 +2566,11 @@ def test_source_pin_rejects_posix_backslash_alias_to_different_tree(
         baseline.file_count,
         baseline.snapshot_sha256,
     )
-    with pytest.raises(SourcePinError, match="unsafe pinned source path"):
-        if operation == "require":
+    if operation == "require":
+        with pytest.raises(SourcePinError, match="unsafe pinned source path"):
             _ = require_source_pin(aliased, pin)
-        else:
+    else:
+        with pytest.raises(SourcePinError, match="unsafe pinned source path"):
             _ = source_snapshot_evidence(aliased, ("src",))
 
 

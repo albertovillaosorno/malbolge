@@ -248,10 +248,11 @@ def test_relocatable_host_failures_do_not_invoke_foreign_formatters(
             relocatable_module, "snapshot_tree_excluding", fail_snapshot
         )
 
-    with pytest.raises(RelocationError, match=expected):
-        if operation == "snapshot":
+    if operation == "snapshot":
+        with pytest.raises(RelocationError, match=expected):
             _ = build_relocatable_plan(source, exact)
-        else:
+    else:
+        with pytest.raises(RelocationError, match=expected):
             materialize_relocatable_plan(candidate, plan, output)
     _expect(not output.exists(), "a foreign host error published output")
     _expect(not staging.exists(), "a foreign host error left owned staging")
@@ -2688,15 +2689,16 @@ def test_relocatable_rejects_late_ntpath_dependencies(
             patch.setattr(os, "fspath", lambda value: "safe")
         else:
             patch.setattr(builtins, "any", lambda values: False)
-        with pytest.raises(RelocationError, match="unsafe relocatable"):
-            if role == "output":
+        if role == "output":
+            with pytest.raises(RelocationError, match="unsafe relocatable"):
                 _ = RelocatableInstruction(
                     output_path=unsafe,
                     source_path=None,
                     copy_candidate_file=False,
                     literal=b"target",
                 )
-            else:
+        else:
+            with pytest.raises(RelocationError, match="unsafe relocatable"):
                 _ = RelocatableInstruction(
                     output_path="out.bin",
                     source_path=unsafe,

@@ -169,12 +169,15 @@ def test_emitter_rejects_late_junction_classifier_hook(
 
     with monkeypatch.context() as patched:
         patched.setattr(os.path, "isjunction", forged_classifier)
-        with pytest.raises(
-            emit_rust.RustEmissionError, match="junction hooks changed"
-        ):
-            if role == "leaf":
+        if role == "leaf":
+            with pytest.raises(
+                emit_rust.RustEmissionError, match="junction hooks changed"
+            ):
                 emit_rust._validate_output_leaf(checked)
-            else:
+        else:
+            with pytest.raises(
+                emit_rust.RustEmissionError, match="junction hooks changed"
+            ):
                 emit_rust._validate_output_parent(
                     checked, emit_rust._output_mode(checked, "parent")
                 )

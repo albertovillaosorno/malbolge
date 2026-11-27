@@ -1925,12 +1925,15 @@ def test_semantic_preserves_native_error_after_public_alias(
     """Late exported exception rebinding must not alter native rejection."""
     with monkeypatch.context() as patched:
         patched.setattr(semantic_module, "SemanticPlacementError", alias)
-        with pytest.raises(SemanticPlacementError):
-            if route == "locator":
+        if route == "locator":
+            with pytest.raises(SemanticPlacementError):
                 _ = read_semantic_locator(object.__new__(SemanticLocator))
-            elif route == "edit":
+        elif route == "edit":
+            with pytest.raises(SemanticPlacementError):
                 _ = read_semantic_edit(object.__new__(SemanticEdit))
-            elif route == "plan":
+        elif route == "plan":
+            with pytest.raises(SemanticPlacementError):
                 _ = read_semantic_plan(object.__new__(SemanticAuthoringPlan))
-            else:
+        else:
+            with pytest.raises(SemanticPlacementError):
                 _ = SemanticLocator((), (), ())

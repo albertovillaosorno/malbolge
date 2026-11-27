@@ -2583,17 +2583,19 @@ def test_source_binding_policy_error_preserves_native_class_after_alias(
     """Late public error aliases cannot replace a native policy rejection."""
     with monkeypatch.context() as patched:
         patched.setattr(binding_module, "SourceBindingPolicyError", object)
-        with pytest.raises(SourceBindingPolicyError):
-            if route == "constructor":
+        if route == "constructor":
+            with pytest.raises(SourceBindingPolicyError):
                 _ = SourceBindingPolicy(threshold_fraction=0.0)
-            elif route == "bind":
+        elif route == "bind":
+            with pytest.raises(SourceBindingPolicyError):
                 _ = bind_secret(
                     cast("IdentityTree", object()),
                     _SECRET,
                     policy=_policy(),
                     context=_CONTEXT,
                 )
-            else:
+        else:
+            with pytest.raises(SourceBindingPolicyError):
                 _ = hkdf_extract_sha256(
                     cast("bytes", cast("object", "bad")), _SECRET
                 )
@@ -2615,14 +2617,16 @@ def test_source_binding_recovery_error_preserves_native_class_after_alias(
     )
     with monkeypatch.context() as patched:
         patched.setattr(binding_module, "SourceBindingError", object)
-        with pytest.raises(SourceBindingError):
-            if route == "header":
+        if route == "header":
+            with pytest.raises(SourceBindingError):
                 _ = validate_threshold_binding(
                     cast("ThresholdBinding", object())
                 )
-            elif route == "share":
+        elif route == "share":
+            with pytest.raises(SourceBindingError):
                 _ = validate_threshold_binding(invalid)
-            else:
+        else:
+            with pytest.raises(SourceBindingError):
                 _ = recover_secret(valid, cast("IdentityTree", object()))
 
 

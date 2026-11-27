@@ -3689,17 +3689,16 @@ def test_behavior_native_error_survives_late_public_class_alias(
             assert behavior_module._behavior_error_detail(native_failure) == (
                 "native behavior detail"
             )
+        elif route == "program":
+            with pytest.raises(BehaviorProgramError):
+                behavior_module._require_selected_program(
+                    cast("ProbeProgram", object()), "identity"
+                )
+        elif route == "run-context":
+            with pytest.raises(BehaviorProgramError):
+                _ = behavior_module._require_run_context(
+                    cast("ProbeRunContext", object()), "candidate"
+                )
         else:
             with pytest.raises(BehaviorProgramError):
-                if route == "program":
-                    behavior_module._require_selected_program(
-                        cast("ProbeProgram", object()), "identity"
-                    )
-                elif route == "run-context":
-                    _ = behavior_module._require_run_context(
-                        cast("ProbeRunContext", object()), "candidate"
-                    )
-                else:
-                    _ = behavior_module.read_bug_program(
-                        object.__new__(BugProgram)
-                    )
+                _ = behavior_module.read_bug_program(object.__new__(BugProgram))

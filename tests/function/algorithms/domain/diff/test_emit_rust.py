@@ -3128,10 +3128,11 @@ def test_rust_emitter_revalidates_exact_native_plan_before_template_read(
         patched.setattr(
             emit_rust_module, "_NATIVE_TEMPLATE_READ", forbidden_template_read
         )
-        with pytest.raises(RustEmissionError, match="plan"):
-            if write_to_disk:
+        if write_to_disk:
+            with pytest.raises(RustEmissionError, match="plan"):
                 write_rust_transform(forged, _PROFILE, output)
-            else:
+        else:
+            with pytest.raises(RustEmissionError, match="plan"):
                 _ = emit_rust_transform(forged, _PROFILE, output)
     assert called == 0
     assert not output.exists()
@@ -3402,12 +3403,15 @@ def test_emitter_catches_original_protected_error_after_import_alias_swap(
     output = tmp_path / "invalid.rs"
     with monkeypatch.context() as patched:
         patched.setattr(emit_rust_module, "ProtectedPlanError", LookupError)
-        with pytest.raises(
-            RustEmissionError, match="valid native protected plan"
-        ):
-            if publish:
+        if publish:
+            with pytest.raises(
+                RustEmissionError, match="valid native protected plan"
+            ):
                 write_rust_transform(forged, _PROFILE, output)
-            else:
+        else:
+            with pytest.raises(
+                RustEmissionError, match="valid native protected plan"
+            ):
                 _ = emit_rust_transform(forged, _PROFILE, output)
     assert not output.exists()
 
