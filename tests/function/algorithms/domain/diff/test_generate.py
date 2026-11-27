@@ -2631,7 +2631,8 @@ def test_domain_preflight_uses_stored_hooks_after_late_class_getter(
     diagnostic: str,
 ) -> None:
     """A late class getter cannot skip admitted source/oracle guards."""
-    from algorithms.diff.domain import DiffDomain, load_diff_domain
+    from algorithms.diff.domain import DiffDomain
+    from algorithms.diff.domain import load_diff_domain
 
     recipe = replace(
         _recipe(tmp_path, mode=TransformMode.COMPATIBLE),

@@ -29,10 +29,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import tempfile
-import unittest
 from pathlib import Path
-from typing import cast, override
+import tempfile
+from typing import cast
+from typing import override
+import unittest
 
 from tests import test_comma_nested_assignment_output_c_pipeline as previous
 from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
@@ -190,20 +191,20 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
             path = root / "original.c"
             path.write_text(source(), encoding="utf-8")
             normalized = NORMALIZED(path)
-            nodes = cast(list[dict[str, object]], normalized["nodes"])
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             for index, node in enumerate(nodes):
-                span = cast(dict[str, dict[str, int]], node["span"])
+                span = cast("dict[str, dict[str, int]]", node["span"])
                 if span["begin"]["line"] != 6:
                     continue
                 for field in ("parent", "span"):
                     with self.subTest(node=node["id"], field=field):
                         forged = copy.deepcopy(normalized)
-                        changed = cast(list[dict[str, object]], forged["nodes"])
+                        changed = cast("list[dict[str, object]]", forged["nodes"])
                         if field == "parent":
                             changed[index]["parent"] = 2
                         else:
                             extent = cast(
-                                dict[str, dict[str, int]], changed[index]["span"]
+                                "dict[str, dict[str, int]]", changed[index]["span"]
                             )
                             extent["begin"]["column"] += 1
                         target = root / f"{field}-{index}.malbolge"
@@ -224,7 +225,7 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
                 alternate = root / f"spoof-{index}.c"
                 alternate.write_text(source().replace(original, substitute), encoding="utf-8")
                 forged = copy.deepcopy(normalized)
-                cast(dict[str, object], forged["source"])["sha256"] = (
+                cast("dict[str, object]", forged["source"])["sha256"] = (
                     hashlib.sha256(alternate.read_bytes()).hexdigest()
                 )
                 target = root / f"spoof-{index}.malbolge"

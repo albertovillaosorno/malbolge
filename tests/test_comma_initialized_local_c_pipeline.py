@@ -35,22 +35,21 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import tempfile
-import unittest
 from pathlib import Path
-from typing import cast, override
+import tempfile
+from typing import cast
+from typing import override
+import unittest
 
 from tests.test_source_local_alias_c_pipeline import (
     SourceLocalAliasCPipelineTests,
 )
-from tests.test_static_for_break_c_pipeline import (
-    ADAPTER,
-    FRONTEND,
-    LAYOUT,
-    ROOT,
-    VM,
-    StaticForBreakCPipelineTests,
-)
+from tests.test_static_for_break_c_pipeline import ADAPTER
+from tests.test_static_for_break_c_pipeline import FRONTEND
+from tests.test_static_for_break_c_pipeline import LAYOUT
+from tests.test_static_for_break_c_pipeline import ROOT
+from tests.test_static_for_break_c_pipeline import StaticForBreakCPipelineTests
+from tests.test_static_for_break_c_pipeline import VM
 
 COMPILE = StaticForBreakCPipelineTests.compile
 PROJECT = SourceLocalAliasCPipelineTests.adapter
@@ -141,20 +140,20 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
                 target = root / "scoped.malbolge"
                 _ = source.write_text(
                     "#include <stdio.h>\n"
-                    + "void stream(void) {\n"
-                    + "    int anchor = getchar();\n"
-                    + f"    if ({selected}) {{\n"
-                    + "        int seen = (putchar(getchar()), getchar());\n"
-                    + "        putchar(seen);\n"
-                    + "    } else {\n"
-                    + "        putchar(anchor);\n"
-                    + "    }\n"
-                    + "    for (int i = 0; i < 2; ++i) {\n"
-                    + "        int stage = (getchar(), putchar(getchar()));\n"
-                    + "        putchar(stage);\n"
-                    + "    }\n"
-                    + "    putchar(getchar());\n"
-                    + "}\n",
+                     "void stream(void) {\n"
+                     "    int anchor = getchar();\n"
+                     f"    if ({selected}) {{\n"
+                     "        int seen = (putchar(getchar()), getchar());\n"
+                     "        putchar(seen);\n"
+                     "    } else {\n"
+                     "        putchar(anchor);\n"
+                     "    }\n"
+                     "    for (int i = 0; i < 2; ++i) {\n"
+                     "        int stage = (getchar(), putchar(getchar()));\n"
+                     "        putchar(stage);\n"
+                     "    }\n"
+                     "    putchar(getchar());\n"
+                     "}\n",
                     encoding="utf-8",
                 )
                 compiled = COMPILE(source, target)
@@ -254,12 +253,12 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
                     target = root / f"stale-{index}.malbolge"
                     _ = source.write_text(
                         "#include <stdio.h>\n"
-                        + "void stream(void) {\n"
-                        + "    int before = getchar();\n"
-                        + f"    int seen = {initializer};\n"
-                        + "    putchar(before);\n"
-                        + "    putchar(seen);\n"
-                        + "}\n",
+                         "void stream(void) {\n"
+                         "    int before = getchar();\n"
+                         f"    int seen = {initializer};\n"
+                         "    putchar(before);\n"
+                         "    putchar(seen);\n"
+                         "}\n",
                         encoding="utf-8",
                     )
                     result = COMPILE(source, target)

@@ -33,12 +33,12 @@
 """Real JSON adapter, layout, and VM validation with controlled frontend JSON."""
 
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import unittest
-from pathlib import Path
 from typing import final
+import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"

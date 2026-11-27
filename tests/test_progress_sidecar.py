@@ -9445,7 +9445,8 @@ def test_progress_reader_rejects_transient_parent_redirect_to_same_inode(
             _ = progress.read(selected)
 
     assert selected.read_bytes() == outside.read_bytes()
-    assert expected_parent.is_dir() and not expected_parent.is_symlink()
+    assert expected_parent.is_dir()
+    assert not expected_parent.is_symlink()
 
 
 @pytest.mark.skipif(
@@ -17068,11 +17069,10 @@ def test_writer_publication_lock_rejects_suppressed_body_failure(
         context.setattr(
             progress, "_writer_lock", lambda _: SuppressingWriterLock()
         )
-        with pytest.raises(failure_type) as caught:
-            with cast(
-                "AbstractContextManager[object]", publication_lock(lock_path)
-            ):
-                raise primary
+        with pytest.raises(failure_type) as caught, cast(
+            "AbstractContextManager[object]", publication_lock(lock_path)
+        ):
+            raise primary
     assert caught.value is primary
     assert observed
     assert not lock_path.exists()
@@ -17133,11 +17133,10 @@ def test_writer_publication_lock_preserves_body_error_over_foreign_exit_fault(
     )
     with monkeypatch.context() as context:
         context.setattr(progress, "_writer_lock", lambda _: FailingWriterLock())
-        with pytest.raises(ERROR) as caught:
-            with cast(
-                "AbstractContextManager[object]", publication_lock(tmp_path)
-            ):
-                raise primary
+        with pytest.raises(ERROR) as caught, cast(
+            "AbstractContextManager[object]", publication_lock(tmp_path)
+        ):
+            raise primary
     assert observed
     assert caught.value is primary
     assert getattr(primary, "__notes__", None) == [

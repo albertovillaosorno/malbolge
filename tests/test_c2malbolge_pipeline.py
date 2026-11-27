@@ -336,7 +336,7 @@ class CToMalbolgeDriverTests(unittest.TestCase):
         # default must stay portable without changing the selected source bytes.
         module = runpy.run_path(str(DRIVER), run_name="malbolge_driver_test")
         default_source_id = cast(
-            Callable[[str], str], module["default_source_id"]
+            "Callable[[str], str]", module["default_source_id"]
         )
         assert (
             default_source_id("folder/ordinary-name.c")

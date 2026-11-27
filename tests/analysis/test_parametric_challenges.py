@@ -1642,7 +1642,7 @@ def test_raced_existing_artifact_fifo_rejected_without_blocking(
         # Windows-targeted type analysis lacks this guarded POSIX symbol.
         fifo = cast(
             "Callable[[Path], None]",
-            getattr(os, "mkfifo"),  # noqa: B009 - Windows stubs omit POSIX API
+            getattr(os, "mkfifo"),  # ruff: ignore[get-attr-with-constant] - Windows stubs omit POSIX API
         )
         fifo(oracle)
         return paths

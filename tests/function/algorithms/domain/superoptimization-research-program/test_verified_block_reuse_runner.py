@@ -140,8 +140,8 @@ def test_reuse_workload_rejects_forged_json_source_identity(
         separators=(",", ":"),
     )
     assert (
-        runner.WORKLOAD_SHA256
-        == sha256(original_text.encode("utf-8")).hexdigest()
+        sha256(original_text.encode("utf-8")).hexdigest()
+        == runner.WORKLOAD_SHA256
     )
 
     class ForgedEncoder:

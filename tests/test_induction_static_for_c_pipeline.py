@@ -349,7 +349,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                 exit_program().replace("++i)", "i++)"), encoding="utf-8"
             )
             normalized = self.normalized(path)
-            nodes = type_cast(list[dict[str, object]], normalized["nodes"])
+            nodes = type_cast("list[dict[str, object]]", normalized["nodes"])
             loop = next(n for n in nodes if n["kind"] == "for-statement")
             increment = next(
                 n
@@ -373,16 +373,16 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
                     forged_nodes = type_cast(
-                        list[dict[str, object]], forged["nodes"]
+                        "list[dict[str, object]]", forged["nodes"]
                     )
                     node = next(n for n in forged_nodes if n["id"] == node_id)
                     target_field = node
                     components = field.split(".")
                     for component in components[:-1]:
                         target_field = type_cast(
-                            dict[str, object], target_field[component]
+                            "dict[str, object]", target_field[component]
                         )
-                    type_cast(dict[str, object], target_field)[
+                    type_cast("dict[str, object]", target_field)[
                         components[-1]
                     ] = value
                     target = root / f"forged-postfix-{index}.malbolge"
@@ -469,7 +469,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
             path = root / "compound.c"
             path.write_text(original, encoding="utf-8")
             normalized = self.normalized(path)
-            nodes = type_cast(list[dict[str, object]], normalized["nodes"])
+            nodes = type_cast("list[dict[str, object]]", normalized["nodes"])
             increment = next(
                 node
                 for node in nodes
@@ -496,16 +496,16 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(forged=index):
                     forged = copy.deepcopy(normalized)
                     forged_nodes = type_cast(
-                        list[dict[str, object]], forged["nodes"]
+                        "list[dict[str, object]]", forged["nodes"]
                     )
                     node = next(n for n in forged_nodes if n["id"] == node_id)
                     target_field = node
                     components = field.split(".")
                     for component in components[:-1]:
                         target_field = type_cast(
-                            dict[str, object], target_field[component]
+                            "dict[str, object]", target_field[component]
                         )
-                    type_cast(dict[str, object], target_field)[
+                    type_cast("dict[str, object]", target_field)[
                         components[-1]
                     ] = value
                     target = root / f"forged-compound-{index}.malbolge"
@@ -556,7 +556,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
             path = root / "source.c"
             path.write_text(exit_program(), encoding="utf-8")
             normalized = self.normalized(path)
-            nodes = type_cast(list[dict[str, object]], normalized["nodes"])
+            nodes = type_cast("list[dict[str, object]]", normalized["nodes"])
             predicate = next(
                 node
                 for node in nodes
@@ -586,16 +586,16 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
                     forged_nodes = type_cast(
-                        list[dict[str, object]], forged["nodes"]
+                        "list[dict[str, object]]", forged["nodes"]
                     )
                     node = next(n for n in forged_nodes if n["id"] == node_id)
                     target_field = node
                     path_components = field.split(".")
                     for component in path_components[:-1]:
                         target_field = type_cast(
-                            dict[str, object], target_field[component]
+                            "dict[str, object]", target_field[component]
                         )
-                    type_cast(dict[str, object], target_field)[
+                    type_cast("dict[str, object]", target_field)[
                         path_components[-1]
                     ] = value
                     target = root / f"forged-{index}.malbolge"

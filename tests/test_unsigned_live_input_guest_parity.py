@@ -30,13 +30,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from pathlib import Path
 import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import final
 import unittest
-from pathlib import Path
-from typing import cast, final
 
 ROOT = Path(__file__).resolve().parents[1]
 ALIAS_STEM = "unsigned_alias_induction_live_input"
@@ -334,7 +335,7 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
                 source = SOURCES / f"{stem}.c"
                 golden = GOLDENS / f"{stem}.json"
                 parsed = cast(
-                    dict[str, dict[str, str]],
+                    "dict[str, dict[str, str]]",
                     json.loads(golden.read_text(encoding="utf-8")),
                 )
                 self.assertEqual(parsed["source"]["id"], source.name)

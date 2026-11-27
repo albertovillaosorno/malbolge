@@ -1435,7 +1435,7 @@ def test_exact_tree_containment_ignores_mutated_path_relative_to(
         path: Path, other: Path, *, walk_up: bool = False
     ) -> Path:
         if path == outside / "secret.txt":
-            return Path(".")
+            return Path()
         return native_relative(path, other, walk_up=walk_up)
 
     monkeypatch.setattr(Path, "relative_to", forged_relative)

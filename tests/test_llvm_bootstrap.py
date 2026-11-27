@@ -3325,7 +3325,7 @@ def test_windows_aliases_reject_forged_hardlink_publication(
             elif forgery == "foreign-receipt":
                 native_link(source, destination, dst_dir_fd=dst_dir_fd)
                 return False
-            return
+            return None
         native_link(source, destination, dst_dir_fd=dst_dir_fd)
 
     monkeypatch.setattr(os, "link", forged_link)

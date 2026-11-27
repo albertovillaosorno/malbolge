@@ -98,7 +98,7 @@ class FibonacciQuadProjectionTests(unittest.TestCase):
             if result.returncode != 0:
                 error_stage = (
                     b"canonical typed byte bridge rejected: "
-                    + b"Layout(UnsupportedEffectTrace)"
+                     b"Layout(UnsupportedEffectTrace)"
                 )
                 self.assertIn(error_stage, result.stderr)
                 self.assertNotIn(b"UnsupportedTypedIr", result.stderr)

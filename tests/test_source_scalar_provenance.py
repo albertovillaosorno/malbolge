@@ -32,7 +32,7 @@ from dataclasses import field as dataclass_field
 import hashlib
 import json
 from pathlib import Path
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import subprocess as sp
 import tempfile
 from typing import Final
 from typing import cast
@@ -73,7 +73,7 @@ def normalize_result(source: Path) -> sp.CompletedProcess[bytes]:
         The completed normalizer process and diagnostics.
 
     """
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         [
             str(FRONTEND),
             "--guest-include",
@@ -112,7 +112,7 @@ def project(
         The completed adapter process and its diagnostic streams.
 
     """
-    return sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    return sp.run(
         [
             str(ADAPTER),
             "--layout-backend",
@@ -396,7 +396,7 @@ def verify_genuine(source: Path, wire: bytes, expected: bytes) -> None:
     target = source.with_suffix(".malbolge")
     result = project(source, target, wire)
     assert result.returncode == 0, result.stderr
-    executed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+    executed = sp.run(
         [str(VM), str(target)],
         check=False,
         capture_output=True,

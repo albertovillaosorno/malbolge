@@ -558,7 +558,7 @@ def test_gate_constructor_rejects_late_field_forgery(
 
         reasons = ForeignReasons(())
 
-    field = "reasons" if case.startswith("reasons_") else case.split("_")[0]
+    field = "reasons" if case.startswith("reasons_") else case.split("_", maxsplit=1)[0]
     forged: object = {
         "source": valid_source,
         "behavior": valid_behavior,

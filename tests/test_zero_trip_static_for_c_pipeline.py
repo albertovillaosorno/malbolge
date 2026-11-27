@@ -30,19 +30,19 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from pathlib import Path
 import subprocess as sp
 import tempfile
 import unittest
-from pathlib import Path
 
+from tests.test_descending_static_for_c_pipeline import ADAPTER
 from tests.test_descending_static_for_c_pipeline import (
-    ADAPTER,
-    FRONTEND,
-    LAYOUT,
-    ROOT,
-    VM,
     DescendingStaticForCPipelineTests,
 )
+from tests.test_descending_static_for_c_pipeline import FRONTEND
+from tests.test_descending_static_for_c_pipeline import LAYOUT
+from tests.test_descending_static_for_c_pipeline import ROOT
+from tests.test_descending_static_for_c_pipeline import VM
 
 
 def whole_program(start: int = 0, operator: str = "<", bound: int = 0) -> str:

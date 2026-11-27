@@ -190,13 +190,13 @@ class StaticBlockInputCPipelineTests(unittest.TestCase):
             "if (1) { if (1) putchar(getchar()); }",
             "if (1) { putchar(getchar()), getchar(); }",
             "if (0) { putchar(getchar()); } else if (1) "
-            + "{ putchar(getchar()); }",
+             "{ putchar(getchar()); }",
             "if (1) { putchar(getchar()); } else { ++first; }",
             "if (1) { putchar(first); getchar(); putchar(first); }",
             "if (0) { putchar(getchar()); putchar(first); }",
             "if (1) { putchar(getchar());\n" + "    putchar(getchar()); }",
             "if (1) { putchar(getchar()); } "
-            + "else { putchar(getchar()); putchar(42); }",
+             "else { putchar(getchar()); putchar(42); }",
             "if (1) { " + "getchar(); " * 17 + "}",
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:

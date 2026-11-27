@@ -35,11 +35,17 @@
 from __future__ import annotations
 
 import builtins
+from collections import UserString
+from contextlib import suppress
+from dataclasses import fields as dataclass_fields
+from dataclasses import replace
 import gc
 import hashlib
 import io
 import os
 import pathlib
+from pathlib import Path
+from pathlib import PurePath
 import shutil
 import signal
 import stat
@@ -48,35 +54,34 @@ import sys
 import tempfile
 import threading
 import time
-from collections import UserString
-from contextlib import suppress
-from dataclasses import fields as dataclass_fields
-from dataclasses import replace
-from pathlib import Path, PurePath
-from types import MemberDescriptorType, SimpleNamespace
-from typing import TYPE_CHECKING, Protocol, cast, override
+from types import MemberDescriptorType
+from types import SimpleNamespace
+from typing import Protocol
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 
-import pytest
-from tests.pytest_child import isolated_pytest_command
 from algorithms.diff import probe_exec as probe_exec_module
 from algorithms.diff.exact import ExactTreeError
-from algorithms.diff.probe_exec import (
-    PathArgument,
-    ProbeCommand,
-    ProbeExecutionError,
-    ProbeProgram,
-    ProbeProgramError,
-    ProbeRoot,
-    ProbeRunContext,
-    ProbeTranscript,
-    RootedExecutable,
-    ToolExecutable,
-    run_probe_program,
-    run_probe_programs,
-)
+from algorithms.diff.probe_exec import PathArgument
+from algorithms.diff.probe_exec import ProbeCommand
+from algorithms.diff.probe_exec import ProbeExecutionError
+from algorithms.diff.probe_exec import ProbeProgram
+from algorithms.diff.probe_exec import ProbeProgramError
+from algorithms.diff.probe_exec import ProbeRoot
+from algorithms.diff.probe_exec import ProbeRunContext
+from algorithms.diff.probe_exec import ProbeTranscript
+from algorithms.diff.probe_exec import RootedExecutable
+from algorithms.diff.probe_exec import ToolExecutable
+from algorithms.diff.probe_exec import run_probe_program
+from algorithms.diff.probe_exec import run_probe_programs
+import pytest
+
+from tests.pytest_child import isolated_pytest_command
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sized
+    from collections.abc import Callable
+    from collections.abc import Sized
     from subprocess import Popen
     from typing import IO
 
@@ -3283,7 +3288,7 @@ def test_probe_rejects_mutated_containment_hook(
             path: Path, other: object, *, walk_up: bool = False
         ) -> Path:
             if path == outside / "private.txt":
-                return Path(".")
+                return Path()
             return native_relative(path, other, walk_up=walk_up)
 
         monkeypatch.setattr(Path, "relative_to", forged_relative)
@@ -5146,7 +5151,7 @@ def test_probe_transient_runtime_ignores_late_class_field_hooks(
         arguments=(
             "-c",
             "import sys; data=sys.stdin.buffer.read(); "
-            + "sys.stdout.buffer.write(data); sys.stderr.buffer.write(b'err')",
+             "sys.stdout.buffer.write(data); sys.stderr.buffer.write(b'err')",
         ),
         stdin=b"trusted",
         max_stdout_bytes=7,
@@ -5575,7 +5580,8 @@ def test_probe_source_attestation_ignores_late_snapshot_comparators(
     phase: str,
 ) -> None:
     """Consumer equality hooks cannot hide changed source or mirrored bytes."""
-    from algorithms.diff.model import FileRecord, TreeSnapshot
+    from algorithms.diff.model import FileRecord
+    from algorithms.diff.model import TreeSnapshot
 
     source = tmp_path / "source"
     source.mkdir()
@@ -5639,7 +5645,8 @@ def test_probe_source_inode_identity_ignores_late_path_hooks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook: str
 ) -> None:
     """Repository hardlink admission must stat the actual source-file inode."""
-    from algorithms.diff.model import FileRecord, TreeSnapshot
+    from algorithms.diff.model import FileRecord
+    from algorithms.diff.model import TreeSnapshot
 
     source = tmp_path / "source"
     source.mkdir()

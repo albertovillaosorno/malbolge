@@ -34,11 +34,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
-from typing import Callable
 from typing import cast
 
 from accelerator.cuda import toolchain

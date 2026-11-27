@@ -216,8 +216,8 @@ class MixedMutableInterleavedReadsTests(unittest.TestCase):
                     self.assertNotIn(b"layout backend", rejected.stderr)
                     self.assertFalse(output.exists())
 
-            forged = cast(dict[str, object], json.loads(normalized.stdout))
-            nodes = cast(list[dict[str, object]], forged["nodes"])
+            forged = cast("dict[str, object]", json.loads(normalized.stdout))
+            nodes = cast("list[dict[str, object]]", forged["nodes"])
             read = next(
                 node
                 for node in nodes

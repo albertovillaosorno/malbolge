@@ -36,9 +36,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
-from datetime import timezone
 from datetime import tzinfo
 import json
 import os
@@ -858,7 +858,7 @@ class _ForeignTimezone(tzinfo):
 
 def test_retained_source_tree_does_not_invoke_foreign_timezone() -> None:
     """Even native datetime wrappers need native timezone objects."""
-    expected = datetime(2026, 7, 29, tzinfo=timezone.utc)
+    expected = datetime(2026, 7, 29, tzinfo=UTC)
     injected = datetime(2026, 7, 29, tzinfo=_ForeignTimezone())
     assert not generator._source_equivalent(injected, expected)
 

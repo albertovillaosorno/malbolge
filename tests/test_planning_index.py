@@ -357,7 +357,8 @@ def test_single_todo_owns_phase_gates_and_final_paper() -> None:
     assert "## Delivery phase gates" in index
     assert "P5 CPU-only release" in index
     assert "**Current execution queue:**" in index
-    assert "CPU" in index and "CUDA" in index
+    assert "CPU" in index
+    assert "CUDA" in index
     for phase, _ in P_GROUPS:
         assert index.count(f"- **{phase} — ") == 1
     sections = _parse_sections(index)
@@ -418,11 +419,13 @@ def test_accelerator_reuses_cpu_contract_and_requires_real_speedup() -> None:
     ).read_text(encoding="utf-8")
     roadmap = TODO_PATH.read_text(encoding="utf-8")
     assert "versioned hardware-neutral" in cpu
-    assert "bounded" in cpu and "CUDA" in cpu
+    assert "bounded" in cpu
+    assert "CUDA" in cpu
     assert "GPU-projectable" in port
     assert ">= 1.25x" in cuda
     assert "1.25x" in cuda_contract
-    assert "paired" in cuda and "end-to-end" in cuda
+    assert "paired" in cuda
+    assert "end-to-end" in cuda
     assert "CUDA acceleration is" in roadmap
     assert "stochastic-and-guided-search" not in _dependencies(cuda)
 
@@ -495,8 +498,10 @@ def test_large_applications_and_single_paper_have_bounded_acceptance() -> None:
         OPEN_ROOT
         / "research/malbolge-machine-model-and-c-compilation-paper.mdc"
     ).read_text(encoding="utf-8")
-    assert "60-second" in doom and "p95" in doom
-    assert "`doom.c`" in doom and "generated guest" in doom
+    assert "60-second" in doom
+    assert "p95" in doom
+    assert "`doom.c`" in doom
+    assert "generated guest" in doom
     assert "one existing AGC interpreter C file" in apollo
     assert "Only `rv32i_runner.c`" in rv32i
     assert "Privileged ISA" in rv32i

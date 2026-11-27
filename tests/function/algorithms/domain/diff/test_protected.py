@@ -1832,18 +1832,17 @@ def test_protected_constructor_rejects_forged_field_setter(
                     expected_sha256="0" * 64,
                     source_path="source.bin",
                 )
+            elif record == "metadata":
+                _ = ProtectedMetadata(
+                    source=protected.source,
+                    target=protected.target,
+                    instructions=cast(
+                        "tuple[ProtectedInstruction, ...]",
+                        cast("object", []),
+                    ),
+                )
             else:
-                if record == "metadata":
-                    _ = ProtectedMetadata(
-                        source=protected.source,
-                        target=protected.target,
-                        instructions=cast(
-                            "tuple[ProtectedInstruction, ...]",
-                            cast("object", []),
-                        ),
-                    )
-                else:
-                    _ = replace(protected, context=b"")
+                _ = replace(protected, context=b"")
     assert calls == 0, f"forged {record}.{field} setter reached construction"
 
 

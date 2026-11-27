@@ -85,7 +85,7 @@ class UnsignedBitwiseTruthGuestParityTests(unittest.TestCase):
             / "tests/compiler/c-frontend/golden/unsigned_bitwise_truth_live_input.json"
         )
         parsed = cast(
-            _GoldenIdentity, json.loads(golden.read_text(encoding="utf-8"))
+            "_GoldenIdentity", json.loads(golden.read_text(encoding="utf-8"))
         )
         self.assertEqual(parsed["clang"]["version"], "22.1.8")
         self.assertEqual(parsed["source"]["id"], "unsigned-bitwise-truth-v1")

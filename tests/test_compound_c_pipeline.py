@@ -424,7 +424,8 @@ def unbraced_conditional_while_fibonacci_source() -> str:
     source = unbraced_conditional_for_fibonacci_source()
     header = "    for (unsigned i = 0U; i < 12U; ++i)\n"
     assignment = "            b = next;\n"
-    assert source.count(header) == 1 and source.count(assignment) == 2
+    assert source.count(header) == 1
+    assert source.count(assignment) == 2
     return source.replace(
         header, "    unsigned i = 0U;\n    while (i < 12U)\n"
     ).replace(assignment, "            b = next;\n            ++i;\n")
@@ -498,6 +499,7 @@ def else_if_masked_fibonacci_source() -> str:
 
     Returns:
         A source-backed three-way Fibonacci C program.
+
     """
     source = MASKED_FIBONACCI.read_text()
     previous = (
@@ -3198,18 +3200,18 @@ class CompoundCPipelineTests(unittest.TestCase):
             ).replace(odd_expression, "((next ^ 0x1AU) / 0U)"),
             "unbraced-else-if": source_text.replace(
                 "} else if ((next & 2U) != 0U) {\n"
-                + "            putchar((int)((next ^ 0x1AU) & 31U));\n"
-                + "        } else {",
+                 "            putchar((int)((next ^ 0x1AU) & 31U));\n"
+                 "        } else {",
                 "} else if ((next & 2U) != 0U)\n"
-                + "            putchar((int)((next ^ 0x1AU) & 31U));\n"
-                + "        else {",
+                 "            putchar((int)((next ^ 0x1AU) & 31U));\n"
+                 "        else {",
             ),
             "excessive-chain-depth": source_text.replace(
                 "} else {\n"
-                + "            putchar((int)((next & 31U) ^ 0x1AU));",
+                 "            putchar((int)((next & 31U) ^ 0x1AU));",
                 (
                     "} else if ((next & 4U) != 0U) {\n"
-                    + "            putchar((int)((next ^ 0x1AU) & 31U));\n"
+                     "            putchar((int)((next ^ 0x1AU) & 31U));\n"
                 )
                 * 4
                 + "        } else {\n"
@@ -13431,7 +13433,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
                 "missing-braces": source.replace(
                     "if (next & 8U) {\n"
-                    + "            a = (next >> 3U) ^ 1U;\n        }",
+                     "            a = (next >> 3U) ^ 1U;\n        }",
                     "if (next & 8U) a = (next >> 3U) ^ 1U;",
                 ),
                 "undefined-arithmetic": source.replace(

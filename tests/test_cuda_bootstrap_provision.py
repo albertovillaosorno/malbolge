@@ -4920,9 +4920,11 @@ def test_cuda_darwin_publication_uses_exclusive_rename(
                 cuda_validation._publish_cuda_toolkit(staged, target)
         else:
             cuda_validation._publish_cuda_toolkit(staged, target)
-    assert called and occupied == late_occupant
+    assert called
+    assert occupied == late_occupant
     if late_occupant:
-        assert target.is_dir() and not tuple(target.iterdir())
+        assert target.is_dir()
+        assert not tuple(target.iterdir())
         assert (staged / "trusted.bin").read_bytes() == b"trusted"
     else:
         assert (target / "trusted.bin").read_bytes() == b"trusted"

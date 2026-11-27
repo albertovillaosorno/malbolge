@@ -1785,7 +1785,8 @@ def test_guest_abi_source_valid_help_flushes_before_zero_exit(
     with pytest.raises(SystemExit) as caught:
         _ = c_abi_source.main()
     assert caught.value.code == 0
-    assert records and "usage:" in records[0]
+    assert records
+    assert "usage:" in records[0]
     assert records[-1] == "flush"
 
 
