@@ -268,7 +268,12 @@ def _require_native_host_resolution() -> None:
 
 
 def _trusted_resolve(path: Path) -> Path:
-    """Check original resolver dependencies on both sides of resolution."""
+    """Check original resolver dependencies on both sides of resolution.
+
+    Returns:
+        The path returned by the unchanged native resolver.
+
+    """
     _require_native_host_resolution()
     result = _NATIVE_RESOLVE(path)
     _require_native_host_resolution()
@@ -294,7 +299,12 @@ _NATIVE_RELOCATION_ERROR = RelocationError
 
 
 def _host_error_detail(error: BaseException) -> str:
-    """Contain untrusted exception formatting within typed host failures."""
+    """Contain untrusted exception formatting within typed host failures.
+
+    Returns:
+        A native error message or the exact exception type name.
+
+    """
     if _NATIVE_TYPE(error) in (
         _NATIVE_OS_ERROR,
         _NATIVE_VALUE_ERROR,
@@ -767,7 +777,12 @@ def _new_relocatable_plan(
 
 
 def _lexical_ancestors(path: str) -> tuple[str, ...]:
-    """Find canonical file ancestors without mutable pathlib class hooks."""
+    """Find canonical file ancestors without mutable pathlib class hooks.
+
+    Returns:
+        The portable lexical ancestor paths, shallowest first.
+
+    """
     parts = path.split("/")
     return _NATIVE_TUPLE(
         "/".join(parts[:end]) for end in _NATIVE_RANGE(_ONE, _NATIVE_LEN(parts))
@@ -826,7 +841,12 @@ _FILE_SIZE_SLOT = cast("MemberDescriptorType", FileRecord.__dict__["size"])
 def _snapshot_evidence(
     snapshot: TreeSnapshot,
 ) -> tuple[tuple[str, str, int], ...]:
-    """Compare stored path, digest and size without late record hooks."""
+    """Compare stored path, digest and size without late record hooks.
+
+    Returns:
+        The stored path, digest, and size tuples for admitted files.
+
+    """
     if _NATIVE_TYPE(snapshot) is not TreeSnapshot:
         message = "relocatable snapshot must use exact tree evidence"
         raise _NATIVE_RELOCATION_ERROR(message)
@@ -1005,7 +1025,12 @@ def _read_relocatable_bytes(path: Path, context: str) -> bytes:
 
 
 def _native_write_relocatable_bytes(path: Path, data: bytes) -> int:
-    """Create a fresh staged file without post-import Path write hooks."""
+    """Create a fresh staged file without post-import Path write hooks.
+
+    Returns:
+        The byte count reported by the pinned file writer.
+
+    """
     with _NATIVE_IO_OPEN(_NATIVE_PATH_STRING(path), "xb") as stream:
         return stream.write(data)
 

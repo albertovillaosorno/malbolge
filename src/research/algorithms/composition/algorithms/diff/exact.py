@@ -323,7 +323,12 @@ def _new_exact_plan(
     instructions: tuple[ExactInstruction, ...],
     passthrough_roots: tuple[str, ...],
 ) -> ExactAuthoringPlan:
-    """Construct an internally authored plan without late class hooks."""
+    """Construct an internally authored plan without late class hooks.
+
+    Returns:
+        The admitted internally constructed exact plan.
+
+    """
     plan = _NATIVE_OBJECT_NEW(_NATIVE_EXACT_AUTHORING_PLAN)
     _EXACT_PLAN_INIT(plan, source, target, instructions, passthrough_roots)
     return plan
@@ -525,7 +530,12 @@ def _planning_by_content(
 
 
 def _native_path_inside(path: Path, root: Path) -> bool:
-    """Check containment with the import-native pathlib method."""
+    """Check containment with the import-native pathlib method.
+
+    Returns:
+        Whether the native path is contained by the given root.
+
+    """
     try:
         _ = _NATIVE_RELATIVE_TO(path, root)
     except _NATIVE_VALUE_ERROR:
@@ -620,7 +630,12 @@ def _filter_snapshot(
 
 
 def _snapshots_match(left: TreeSnapshot, right: TreeSnapshot) -> bool:
-    """Compare admitted file values, not replaceable record equality."""
+    """Compare admitted file values, not replaceable record equality.
+
+    Returns:
+        Whether the admitted stored file tuples agree.
+
+    """
     left_files = _NATIVE_TUPLE(
         _file_fields(record) for record in _snapshot_files(left)
     )
@@ -1439,7 +1454,12 @@ def _instruction_bytes(
 
 
 def _native_write_output_bytes(path: Path, data: bytes) -> int:
-    """Create one staged file through the import-pinned native file writer."""
+    """Create one staged file through the import-pinned native file writer.
+
+    Returns:
+        The byte count reported by the pinned file writer.
+
+    """
     _require_native_path_hooks()
     with _NATIVE_IO_OPEN(_NATIVE_PATH_STRING(path), "xb") as stream:
         return stream.write(data)

@@ -910,7 +910,12 @@ def _new_payload_builder(data: bytearray) -> _PayloadBuilder:
 
 
 def _payload_builder_bytes(builder: _PayloadBuilder) -> bytes:
-    """Snapshot the original stored literal buffer after collection."""
+    """Snapshot the original stored literal buffer after collection.
+
+    Returns:
+        An immutable copy of the original stored byte buffer.
+
+    """
     return _NATIVE_BYTES(
         cast(
             "bytearray",

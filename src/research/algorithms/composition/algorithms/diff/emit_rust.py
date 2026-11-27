@@ -163,7 +163,12 @@ _NATIVE_PATH_STRING_HOOKS = tuple(
 
 
 def _native_path_string(path: Path) -> str:
-    """Reject late path formatter substitution before any filesystem access."""
+    """Reject late path formatter substitution before any filesystem access.
+
+    Returns:
+        The path spelling from the unchanged native formatter.
+
+    """
     if (
         os.fspath is not _NATIVE_OS_FSPATH
         or os.path is not _NATIVE_HOST_PARSER

@@ -245,7 +245,12 @@ def _require_native_context_resolver() -> None:
 
 
 def _native_path_resolve(path: Path, *, strict: bool = False) -> Path:
-    """Resolve trusted native paths without late process-global path hooks."""
+    """Resolve trusted native paths without late process-global path hooks.
+
+    Returns:
+        The native resolved path with the requested strictness.
+
+    """
     return Path(_NATIVE_OS_REALPATH(_NATIVE_PATH_STR(path), strict=strict))
 
 
@@ -328,7 +333,12 @@ _NATIVE_BEHAVIOR_PROGRAM_ERROR = BehaviorProgramError
 
 
 def _behavior_error_detail(error: BaseException) -> str:
-    """Keep host and delegated error display hooks outside probe admission."""
+    """Keep host and delegated error display hooks outside probe admission.
+
+    Returns:
+        A native message or the exact exception type name.
+
+    """
     if _NATIVE_TYPE(error) in (
         _NATIVE_OS_ERROR,
         _NATIVE_PERMISSION_ERROR,
@@ -1015,7 +1025,12 @@ def _transcript_map(
     transcripts: tuple[ProbeTranscript, ...],
     programs: tuple[ProbeProgram, ...],
 ) -> dict[str, ProbeTranscript]:
-    """Require exactly one native receipt for every requested probe."""
+    """Require exactly one native receipt for every requested probe.
+
+    Returns:
+        The admitted probe IDs mapped to their unique transcripts.
+
+    """
     if _NATIVE_TYPE(transcripts) is not _NATIVE_TUPLE or _NATIVE_ANY(
         _NATIVE_TYPE(item) is not ProbeTranscript for item in transcripts
     ):
@@ -1067,7 +1082,12 @@ def _resolved_context_path(path: Path, description: str) -> Path:
 
 
 def _native_context_path_key(path: Path) -> str:
-    """Compare canonical paths without mutable Path equality hooks."""
+    """Compare canonical paths without mutable Path equality hooks.
+
+    Returns:
+        The canonical path spelling with Windows case normalization.
+
+    """
     spelling = _NATIVE_PATH_STR(path)
     return spelling.lower() if _NATIVE_WINDOWS_HOST else spelling
 

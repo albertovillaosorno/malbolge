@@ -356,7 +356,12 @@ def _require_native_recipe_snapshot_hooks() -> None:
 
 
 def _snapshot_recipe(recipe: DiffRecipe) -> _RecipeSnapshot:
-    """Capture original stored fields without late recipe class dispatch."""
+    """Capture original stored fields without late recipe class dispatch.
+
+    Returns:
+        A snapshot containing the original recipe slot values.
+
+    """
 
     def field(name: str) -> object:
         return cast(
@@ -560,7 +565,12 @@ def _resolve_recipe_path(path: Path, name: str) -> Path:
 
 
 def _native_path_contained(path: Path, root: Path) -> bool:
-    """Compare resolved native ancestry without late Path equality/parents."""
+    """Compare resolved native ancestry without late Path equality/parents.
+
+    Returns:
+        Whether the resolved native path lies within the root.
+
+    """
     current = path
     while True:
         if _NATIVE_PATH_EQ(current, root):
@@ -708,7 +718,12 @@ def _validate_recipe(recipe: DiffRecipe) -> _RecipeSnapshot:
 
 
 def _native_source_identity_path(root: Path, relative: str) -> Path:
-    """Append a canonical source label without mutable host path factories."""
+    """Append a canonical source label without mutable host path factories.
+
+    Returns:
+        The admitted path formed from the root and source label.
+
+    """
     path = cast("Path", _NATIVE_OBJECT_NEW(_NATIVE_PATH_TYPE))
     components = cast(
         "list[str]", _NATIVE_PATH_RAW_SLOT.__get__(root, PurePath)

@@ -273,7 +273,12 @@ def _require_native_resolution() -> None:
 
 
 def _trusted_resolve(path: Path) -> Path:
-    """Pin native resolver dependencies before and after resolving a path."""
+    """Pin native resolver dependencies before and after resolving a path.
+
+    Returns:
+        The resolved path from the admitted native resolver.
+
+    """
     _require_native_resolution()
     result = _NATIVE_RESOLVE(path)
     _require_native_resolution()
@@ -616,7 +621,12 @@ _COMPATIBLE_RECORD_SLOT_MAP = {
 def _pinned_validation_view(
     record: object, record_type: type
 ) -> SimpleNamespace:
-    """Read native slots, rejecting uninitialized records at admission."""
+    """Read native slots, rejecting uninitialized records at admission.
+
+    Returns:
+        A namespace containing the original record slot values.
+
+    """
     try:
         return SimpleNamespace(**{
             name: descriptor.__get__(record, record_type)
@@ -1483,7 +1493,12 @@ def _read_compatible_bytes(path: Path, context: str) -> bytes:
 
 
 def _native_write_compatible_bytes(path: Path, data: bytes) -> int:
-    """Exclusively create staged bytes without late Path/io.open hooks."""
+    """Exclusively create staged bytes without late Path/io.open hooks.
+
+    Returns:
+        The byte count reported by the pinned file writer.
+
+    """
     with _NATIVE_IO_OPEN(_NATIVE_PATH_STRING(path), "xb") as stream:
         return stream.write(data)
 
@@ -1715,7 +1730,12 @@ def _original_correction_view(
 def _admitted_plan_view(
     plan: CompatibleAuthoringPlan,
 ) -> CompatibleAuthoringPlan:
-    """Freeze the admitted plan and instruction slots for one replay."""
+    """Freeze the admitted plan and instruction slots for one replay.
+
+    Returns:
+        The admitted plan view containing frozen original fields.
+
+    """
     view = _pinned_validation_view(plan, CompatibleAuthoringPlan)
     original_instructions = cast(
         "tuple[CompatibleInstruction, ...]", view.instructions
@@ -1747,7 +1767,12 @@ def _admitted_plan_view(
 def _admitted_materialize_view(
     request: CompatibleMaterializeRequest,
 ) -> CompatibleMaterializeRequest:
-    """Freeze original request and nested plan values before callbacks."""
+    """Freeze original request and nested plan values before callbacks.
+
+    Returns:
+        The admitted request view with frozen nested plan fields.
+
+    """
     view = _pinned_validation_view(request, CompatibleMaterializeRequest)
     _MATERIALIZE_REQUEST_VALIDATOR(
         cast("CompatibleMaterializeRequest", cast("object", view))
@@ -2199,7 +2224,12 @@ def _check_staged_output(
     candidate: TreeSnapshot,
     staging: Path,
 ) -> TreeSnapshot:
-    """Run quality checks and retain the accepted staging byte snapshot."""
+    """Run quality checks and retain the accepted staging byte snapshot.
+
+    Returns:
+        The staged snapshot accepted by the quality checks.
+
+    """
     staged = _snapshot_compatible_tree(staging, "staging")
     _require_postcondition(request.postcondition, staging)
     _require_tree_unchanged(request.candidate_root, candidate, "candidate")

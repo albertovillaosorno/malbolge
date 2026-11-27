@@ -179,7 +179,12 @@ def _stored_semantic_locator(
 def read_semantic_locator(
     locator: SemanticLocator,
 ) -> tuple[tuple[bytes, ...], tuple[bytes, ...], tuple[bytes, ...]]:
-    """Validate native locator evidence before exposing its stored hashes."""
+    """Validate native locator evidence before exposing its stored hashes.
+
+    Returns:
+        The three admitted tuples of stored locator hashes.
+
+    """
     if _NATIVE_TYPE(locator) is not SemanticLocator:
         message = "semantic locator reader requires the exact locator type"
         raise _NATIVE_SEMANTIC_PLACEMENT_ERROR(message)
@@ -285,7 +290,12 @@ def _stored_semantic_edit(
 def read_semantic_edit(
     edit: SemanticEdit,
 ) -> tuple[SemanticLocator, bytes, tuple[bytes, ...]]:
-    """Validate native edit and locator evidence before exposing its fields."""
+    """Validate native edit and locator evidence before exposing its fields.
+
+    Returns:
+        The admitted locator, replacement bytes, and replacement hash tuple.
+
+    """
     if _NATIVE_TYPE(edit) is not SemanticEdit:
         message = "semantic edit reader requires the exact edit type"
         raise _NATIVE_SEMANTIC_PLACEMENT_ERROR(message)
@@ -357,7 +367,12 @@ def _stored_semantic_plan(
 
 
 def read_semantic_plan(plan: SemanticAuthoringPlan) -> tuple[SemanticEdit, ...]:
-    """Validate native plan and nested edit evidence before exposing edits."""
+    """Validate native plan and nested edit evidence before exposing edits.
+
+    Returns:
+        The admitted semantic edits in their stored order.
+
+    """
     if _NATIVE_TYPE(plan) is not SemanticAuthoringPlan:
         message = "semantic plan reader requires the exact authoring-plan type"
         raise _NATIVE_SEMANTIC_PLACEMENT_ERROR(message)
@@ -409,7 +424,12 @@ _LOCATED_RAW_END_SLOT = cast(
 def _located_edit_fields(
     located: _LocatedEdit,
 ) -> tuple[SemanticEdit, int, int, int, int]:
-    """Read computed edit coordinates without replaceable class getters."""
+    """Read computed edit coordinates without replaceable class getters.
+
+    Returns:
+        The edit and its four stored coordinate fields.
+
+    """
     return (
         cast("SemanticEdit", _LOCATED_EDIT_SLOT.__get__(located, _LocatedEdit)),
         cast("int", _LOCATED_UNIT_START_SLOT.__get__(located, _LocatedEdit)),
@@ -460,7 +480,12 @@ _MATCH_BLOCK_SLOTS = (
 
 
 def _match_block_fields(block: _MatchBlock) -> tuple[int, int, int]:
-    """Keep matched source/target ranges independent of late class hooks."""
+    """Keep matched source/target ranges independent of late class hooks.
+
+    Returns:
+        The original source offset, target offset, and block length.
+
+    """
     return (
         cast("int", _MATCH_BLOCK_SLOTS[0].__get__(block, _MatchBlock)),
         cast("int", _MATCH_BLOCK_SLOTS[1].__get__(block, _MatchBlock)),
@@ -564,7 +589,12 @@ _REGION_SLOTS = (
 
 
 def _anchor_fields(pair: _AnchorPair) -> tuple[int, int]:
-    """Read anchored source and target offsets from initial slot storage."""
+    """Read anchored source and target offsets from initial slot storage.
+
+    Returns:
+        The stored source and target anchor offsets.
+
+    """
     return (
         cast("int", _ANCHOR_SLOTS[0].__get__(pair, _AnchorPair)),
         cast("int", _ANCHOR_SLOTS[1].__get__(pair, _AnchorPair)),
@@ -574,7 +604,12 @@ def _anchor_fields(pair: _AnchorPair) -> tuple[int, int]:
 def _match_context_fields(
     context: _MatchContext,
 ) -> tuple[tuple[bytes, ...], tuple[bytes, ...]]:
-    """Preserve the source and target hash streams during matching."""
+    """Preserve the source and target hash streams during matching.
+
+    Returns:
+        The stored source and target hash streams.
+
+    """
     source_slot, target_slot = _MATCH_CONTEXT_SLOTS
     return (
         cast("tuple[bytes, ...]", source_slot.__get__(context, _MatchContext)),
@@ -583,7 +618,12 @@ def _match_context_fields(
 
 
 def _region_fields(region: _Region) -> tuple[int, int, int, int]:
-    """Preserve the region bounds used to authorize matching and edits."""
+    """Preserve the region bounds used to authorize matching and edits.
+
+    Returns:
+        The four original region bounds.
+
+    """
     return (
         cast("int", _REGION_SLOTS[0].__get__(region, _Region)),
         cast("int", _REGION_SLOTS[1].__get__(region, _Region)),
@@ -685,7 +725,12 @@ def _new_build_context(
 
 
 def _edit_range_fields(edit: _EditRange) -> tuple[int, int, int, int]:
-    """Read admitted source/target edit offsets from their initial slots."""
+    """Read admitted source/target edit offsets from their initial slots.
+
+    Returns:
+        The four admitted source and target edit bounds.
+
+    """
     return (
         cast("int", _EDIT_RANGE_SLOTS[0].__get__(edit, _EditRange)),
         cast("int", _EDIT_RANGE_SLOTS[1].__get__(edit, _EditRange)),
@@ -697,7 +742,12 @@ def _edit_range_fields(edit: _EditRange) -> tuple[int, int, int, int]:
 def _build_context_fields(
     context: _SemanticBuildContext,
 ) -> tuple[tuple[bytes, ...], tuple[bytes, ...], MappedView, int]:
-    """Read the original semantic authoring context, not replaced getters."""
+    """Read the original semantic authoring context, not replaced getters.
+
+    Returns:
+        The original hash streams, mapped view, and context-unit count.
+
+    """
     source_slot, digests_slot, target_slot, width_slot = _BUILD_CONTEXT_SLOTS
     return (
         cast(

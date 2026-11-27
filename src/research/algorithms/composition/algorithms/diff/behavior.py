@@ -586,7 +586,12 @@ _BUG_OBSERVATION_STATE_SLOT = cast(
 def _probe_identifier(
     probe: IdentityProbe | CompatibilityProbe | BugProbe,
 ) -> str:
-    """Read a validated probe ID without mutable class field dispatch."""
+    """Read a validated probe ID without mutable class field dispatch.
+
+    Returns:
+        The original ID of the admitted probe variant.
+
+    """
     kind = _NATIVE_TYPE(probe)
     if kind is _NATIVE_IDENTITY_PROBE_TYPE:
         return cast(
@@ -613,7 +618,12 @@ def _observation_identifier(
         IdentityObservation | CompatibilityObservation | BugObservation
     ),
 ) -> str:
-    """Read a validated observation ID from its original immutable slot."""
+    """Read a validated observation ID from its original immutable slot.
+
+    Returns:
+        The original ID of the admitted observation variant.
+
+    """
     kind = _NATIVE_TYPE(observation)
     if kind is _NATIVE_IDENTITY_OBSERVATION_TYPE:
         return cast(
@@ -957,7 +967,12 @@ def _new_behavior_evidence(
     observations: BehaviorObservations,
     minimum_similarity: float,
 ) -> BehaviorEvidence:
-    """Validate internal decisions without late evidence class constructors."""
+    """Validate internal decisions without late evidence class constructors.
+
+    Returns:
+        The validated internally constructed evidence record.
+
+    """
     evidence = _NATIVE_OBJECT_NEW(_NATIVE_BEHAVIOR_EVIDENCE_TYPE)
     _BEHAVIOR_EVIDENCE_INIT(
         evidence,
@@ -1166,7 +1181,12 @@ def _bug_routing(
 def _below_similarity_threshold(
     matched: int, total: int, minimum: float
 ) -> bool:
-    """Compare exact probe counts to the configured decimal policy fraction."""
+    """Compare exact probe counts to the configured decimal policy fraction.
+
+    Returns:
+        Whether the exact matching fraction is below the threshold.
+
+    """
     # Rounded division may equal a threshold that is slightly above the true
     # ratio (for example 1/11). Interpret the input float's canonical decimal,
     # consistently with source-binding thresholds, without losing precision.

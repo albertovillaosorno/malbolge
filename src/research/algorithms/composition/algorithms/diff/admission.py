@@ -1057,7 +1057,12 @@ _AGGREGATE_SATISFIED_SLOT = cast(
 def _aggregate_fields(
     aggregate: _AggregateEvidence,
 ) -> tuple[float, float, int, int]:
-    """Read original score storage without replaceable class getters."""
+    """Read original score storage without replaceable class getters.
+
+    Returns:
+        The two original score values and two count fields.
+
+    """
     return (
         cast(
             "float",

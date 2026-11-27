@@ -239,7 +239,12 @@ def _require_native_relative_label_hooks() -> None:
 
 
 def _native_relative_label(path: Path, root: Path) -> str:
-    """Bind discovered paths to unambiguous portable relative labels."""
+    """Bind discovered paths to unambiguous portable relative labels.
+
+    Returns:
+        The admitted portable relative path label.
+
+    """
     _require_native_relative_label_hooks()
     relative = _NATIVE_RELATIVE_TO(path, root)
     _require_native_relative_label_hooks()
@@ -431,7 +436,12 @@ _SOURCE_EVIDENCE_INIT = cast(
 
 
 def _new_source_evidence(count: int, digest: str) -> SourcePinEvidence:
-    """Preserve observed source identity across late evidence class hooks."""
+    """Preserve observed source identity across late evidence class hooks.
+
+    Returns:
+        The validated source-pin evidence record.
+
+    """
     observed = _NATIVE_OBJECT_NEW(SourcePinEvidence)
     _SOURCE_EVIDENCE_INIT(observed, count, digest)
     return observed
@@ -487,7 +497,12 @@ def _validate_relative_path(relative_path: object) -> str:
 
 
 def _host_error_detail(error: BaseException) -> str:
-    """Keep foreign exception formatters outside provenance diagnostics."""
+    """Keep foreign exception formatters outside provenance diagnostics.
+
+    Returns:
+        A native error message or the exact exception type name.
+
+    """
     if _NATIVE_TYPE(error) in (
         _NATIVE_OS_ERROR,
         _NATIVE_VALUE_ERROR,
@@ -585,7 +600,12 @@ def _raise_source_walk_error(
 
 
 def _directory_paths(selected: Path) -> tuple[Path, ...]:
-    """Enumerate a source tree without late mutable pathlib/os walk hooks."""
+    """Enumerate a source tree without late mutable pathlib/os walk hooks.
+
+    Returns:
+        The discovered paths sorted by their portable relative labels.
+
+    """
     paths: list[Path] = []
     pending = [selected]
     while pending:
@@ -777,7 +797,12 @@ def _read_pinned_source(root: Path, path: Path, relative: str) -> bytes:
 
 
 def _pinned_file_receipt(path: Path, relative: str) -> tuple[int, ...]:
-    """Capture a physical file identity that survives mtime restoration."""
+    """Capture a physical file identity that survives mtime restoration.
+
+    Returns:
+        The native device, inode, mode, size, and mutation timestamps.
+
+    """
     try:
         status = _NATIVE_PATH_LSTAT(path)
     except (

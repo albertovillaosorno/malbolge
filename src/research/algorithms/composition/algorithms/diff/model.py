@@ -111,7 +111,12 @@ def _validate_sha256_hex(value: object, context: str) -> None:
 
 
 def reserved_windows_component(component: str) -> bool:
-    """Check one component against stable Windows name rules."""
+    """Check one component against stable Windows name rules.
+
+    Returns:
+        Whether the component is a reserved Windows name.
+
+    """
     if component[-1:] in (".", " ") and component not in (".", ".."):
         return True
     if _native_any(char in _WINDOWS_RESERVED_CHARACTERS for char in component):

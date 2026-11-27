@@ -864,7 +864,12 @@ def _new_probe_transcript(
 
 
 def _probe_field(record: object, owner: type, field: str) -> object:
-    """Read original native storage instead of post-import class getters."""
+    """Read original native storage instead of post-import class getters.
+
+    Returns:
+        The value read from the original native record slot.
+
+    """
     return cast(
         "object", _PROBE_RECORD_SLOTS[owner][field].__get__(record, owner)
     )
@@ -990,7 +995,12 @@ def _validate_relative_path(relative_path: object) -> None:
 
 
 def _native_path_inside(path: Path, root: Path) -> bool:
-    """Check native Path containment without a mutable process-global hook."""
+    """Check native Path containment without a mutable process-global hook.
+
+    Returns:
+        Whether the native path is contained by the specified root.
+
+    """
     _require_native_host_resolver()
     try:
         _ = _NATIVE_RELATIVE_TO(path, root)
@@ -1002,7 +1012,12 @@ def _native_path_inside(path: Path, root: Path) -> bool:
 
 
 def _native_resolved_path(result: Path, description: str) -> Path:
-    """Reject a foreign Path subtype before containment or process use."""
+    """Reject a foreign Path subtype before containment or process use.
+
+    Returns:
+        The admitted resolved native path.
+
+    """
     if _NATIVE_TYPE(result) is not _NATIVE_PLATFORM_PATH_TYPE:
         message = f"probe {description} requires native resolved Path"
         raise _NATIVE_PROBE_EXECUTION_ERROR(message)
@@ -1348,7 +1363,12 @@ def _new_running_probe(
 
 
 def _capture_read(capture: _PipeCapture, name: str) -> object:
-    """Read the original output-capture slot."""
+    """Read the original output-capture slot.
+
+    Returns:
+        The value from the named original capture slot.
+
+    """
     return cast(
         "object",
         _TRANSIENT_SLOTS[_PipeCapture][name].__get__(capture, _PipeCapture),
@@ -1361,7 +1381,12 @@ def _capture_write(capture: _PipeCapture, name: str, value: object) -> None:
 
 
 def _running_read(running: _RunningProbe, name: str) -> object:
-    """Read the original running-worker slot."""
+    """Read the original running-worker slot.
+
+    Returns:
+        The value from the named original running-worker slot.
+
+    """
     return cast(
         "object",
         _TRANSIENT_SLOTS[_RunningProbe][name].__get__(running, _RunningProbe),
@@ -2154,7 +2179,12 @@ def _snapshot_probe_tree(root: Path, context: str) -> TreeSnapshot:
 
 
 def _native_inode_status(receipt: object, context: str) -> os.stat_result:
-    """Require an OS-provided identity receipt before trusting inode fields."""
+    """Require an OS-provided identity receipt before trusting inode fields.
+
+    Returns:
+        The admitted native inode metadata.
+
+    """
     if _NATIVE_TYPE(receipt) is not _NATIVE_STAT_RESULT:
         message = f"probe {context} inode status must be native"
         raise _NATIVE_PROBE_EXECUTION_ERROR(message)
@@ -2307,7 +2337,12 @@ def _require_repository_paths_disjoint(
 
 
 def _snapshots_match_native(left: TreeSnapshot, right: TreeSnapshot) -> bool:
-    """Compare native file slots without mutable dataclass equality hooks."""
+    """Compare native file slots without mutable dataclass equality hooks.
+
+    Returns:
+        Whether the original file snapshot fields agree.
+
+    """
     left_fields = _NATIVE_TUPLE(
         _native_file_fields(record) for record in _native_snapshot_files(left)
     )
