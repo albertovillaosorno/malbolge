@@ -420,17 +420,248 @@ instruction count. Five alternative phase combinations were measured
 with actual materialized tables and frozen VM I/O; the best startup
 saving is 5,437 steps but every alternative exceeds the frozen
 post-input limits. No phase rewrite or budget increase is retained.
-Next: authenticate the remaining source-frame placements and physical
-control effects, then close the resource gap through a substantially more
-compact execution strategy rather than raising the publication limit.
+The source-loaded checker now reconstructs contiguous physical memory,
+register and I/O effects from the graphical source and its expanded
+loader recurrence through halt. Seven prefix mutations and forged
+first-EOF and later consumption counters refuse. Every final memory
+word, including untouched loader gaps, and exact stdin/stdout bytes
+reconcile with the normative VM. Four red-first final-checkpoint
+controls refuse forged input, output and untouched expanded words.
+Sparse gap phase and wrong input-binding controls also pass. All 43
+source-recurrent release tests, including the five frozen full replays,
+pass with unchanged guest and publication bounds.
+A bounded host-only census of all 128 ordered eight-bit partitions
+and 65,536 state/input pairs each identifies a 4+2+2 candidate:
+1,184 modeled raw and transition index words versus 2,048 retained.
+Additional seeds, routes and restoration remain unmeasured for that
+partition. A separate physical two-nibble factorization replaces the
+1,280-entry high table with 512 uncarried and 48 carry indices. A
+binary-trit representation commits both state masks directly, avoiding
+both scratch-result resets. The experimental test-only guest checks
+all 6,000 planned target words, all 65,536 actual state/byte edges,
+512 EOF state/phase forks and all five frozen vectors. The measured
+first-input cost is 972,686 versus the canonical 1,056,247, with
+10,217 versus 11,413 steps per byte. An over-capacity seed plan now
+omits single-use reservations only when the original plan refuses;
+repeated values must still fit the original geometry. This candidate
+still exhausts 100,000 steps before any input or output, and does not
+replace the canonical source-linked verification or authorize publication.
+A subsequent test-only physical route reuses two-cycle crazy and
+rotation pairs, splits indexed selection from pair loading, and
+shares low-result records. The grouped-fold alternative is rejected
+by allocation and a bounded restoration census. The compact witness
+has 5,082 planned words, 579 distinct values, reaches first input in
+791,629 steps, and uses 6,298 steps per byte and 134 at EOF. All
+65,536 actual state/byte edges, 512 EOF forks and five frozen streams
+pass with strengthened input-boundary and immutable-word checks.
+The source-access replay additionally rejects invalid loaded images
+and out-of-domain stores and binds the final VM profile. Its four
+focused regressions pass. Publication still refuses before I/O.
+Paired relocation entry/return, a shared raw-index fold and direct
+capture indexing further reduce the test-only physical witness to
+3,444 words and 554 nonuniform values. Relocating its routines yields
+768,982 source cells, 610,922 first-input steps, 2,620 per byte and
+134 at EOF. The shared two-field record and high ternary-sum trials
+were not retained because their startup or recurring cost was worse.
+The exhaustive transition and EOF tests retain the exact boundary,
+materialization and publication-refusal assertions. The canonical
+source and 100,000-step limit remain unchanged.
+A test-only local-column mask initializer normalizes targets in
+alternating passes and reuses the preceding scratch mask. Isolating
+it from the canonical bank yields an independently measured fixed
+first-input boundary of 560,571 steps, 50,351 fewer than the
+preceding witness. All 65,536 actual transitions, 512 EOF forks and
+five frozen streams pass; the byte and EOF intervals remain 2,620
+and 134 steps. The unchanged publication allowance still refuses.
+A bounded guest-executed allocation sweep retains 164 anchors and 60
+inverse-seed pairs for the experimental witness, saving another 30,610
+startup steps (529,961 total). The entire 309-test release layout
+suite passes at the fixed configuration. Canonical anchor and pair
+budgets remain unchanged; neither source extent nor recurring cost
+increases. No source-C publication is implied.
+An arithmetic-only alternative packs binary bits into one/two trits.
+A four-fold half adder and native carry rotation pass bounded physical
+VM tests. A second test-only image reuses the round blocks and branches
+directly on its rotating counter; its far landing pairs are bootstrapped
+separately from the canonical chunk bank. Four fixed operand pairs per
+mode give 510,106 source cells, 1,593 planned words, 223,279–224,246
+startup steps and exact post-entry costs of 3,602 (XOR) or 11,309
+(addition). These are not complete checksum timings. A separate
+source-loaded packed stream experiment now performs actual byte/EOF
+capture, parity-selected arithmetic, a second plus-three pass,
+restoration and EOF output. It uses 910,170 source cells and 4,724
+planned words, with 708,641 startup steps from zero, 25,474 or
+17,767 steps per even or odd byte interval, and 955 steps after
+EOF. The exact input-boundary state, arithmetic lanes and I/O pass
+for both contiguous 256-byte streams and 512 EOF forks covering all
+output states after one and two reads. This is slower than the
+compact factored witness, not a replacement or source-frame proof.
+The unchanged 100,000-step probe refuses before any I/O.
+Batched protected target normalization and scratch reuse reduce the
+factored startup to 517,555 steps, preserving all prior geometry and
+recurring timings. Its full edge census and 512 EOF forks pass.
+Guest-written expanded-memory arithmetic envelopes now use active
+two-cycle cells with wholly inert padding encryption orbits. The
+eight arithmetic-only cases use 311 planned words, 100,400–101,448
+startup steps and 499 or 2,228 post-entry steps. The complete expanded
+packed stream uses 2,382 words, 910,170 source cells, 384,660 or
+384,612 startup steps, 5,586 or 3,857 steps per even or odd byte
+and 388 after EOF. All 65,536 state/byte edges and 512 EOF forks
+pass exact trace, code restoration and final memory checks in the
+321-test release suite, including mixed-stream expanded-code fetch
+and encryption replay with a forged-fetch rejection. Startup is
+lower than the factored witness;
+per-byte and EOF costs are higher. No canonical source-frame
+admission or complete C publication is claimed; the publication
+ceiling remains unchanged.
+The complete expanded stream now also passes independent replay from
+the actual graphical source through mixed-stream halt, including all
+untouched loader gaps. Forged expanded initializer, fetch and encryption
+read effects refuse. A shared-nibble input variant needs 1,904 planned
+words, 287,479/287,789 startup steps from zero/193, 5,985/4,256 per
+byte by parity, and 388 after EOF. A factored two-nibble terminal
+variant needs 1,722 words, 259,261/259,521 startup steps and 394 after
+EOF with the same byte intervals and 910,170-cell extent. Both pass
+all 65,536 edges and 512 EOF forks. The latter additionally passes the
+five canonical source I/O correspondence vectors and source-bound
+complete access replay with a forged-output refusal. The full 329-test
+release layout suite passes. Full SSA placement and canonical C
+publication are not established; the 100,000-step bound is unchanged.
+A 28-point bootstrap allocation sweep retains the incumbent 100/48
+anchor/pair allocation. A quotient-projected high directory needs
+86 group entries and 30 exact fallback entries. Its 1,594-word plan
+starts in 254,662/254,770 steps; byte intervals are 6,034/4,305 plus
+86 on a boundary group. Joining low-nibble and parity dispatch reduces
+this further to 1,395 words and 234,151/234,536 startup steps. Its
+read intervals are 5,679/3,962 plus 90 for a boundary-group byte, and
+its EOF suffix is 395. The joined frame explicitly prepares RIGHT
+before every read. Both variants pass all 65,536 state/byte edges,
+512 EOF forks and six source I/O/access-audit vectors in the full
+339-test release layout suite. The shared skip-tail alternative was
+measured but discarded (1,708 words, 259,222 startup steps). Neither
+new witness fits the unchanged publication bound.
+A separate source-bound packed-state verifier now checks the exact
+unsigned source phi value and actual arithmetic store at every physical
+read, including EOF. The joined-route verifier also binds the signed
+EOF guard and selected parity arm to the real raw capture, directory
+jumps, low seed load or EOF bypass, data dispatch and indirect entry.
+Seven short state streams, eight route streams (including all 256
+successful byte values in one stream), and twelve negative binding
+controls pass; the full release layout suite has 343 passing tests.
+This is finite source-state/control evidence, not complete SSA placement
+or publication. The startup and publication limit remain unchanged.
+A joined-specific 70-point allocation sweep finds 56 builds and 14
+initializer refusals. The 80-anchor/32-pair winner keeps the same
+plan and reduces startup to 231,779/232,091 steps (zero/193). Its
+actual bootstrap, frozen streams and zero-state source route census
+pass. A forward-store shortcut was measured but gave no saving and
+was discarded. The release layout suite passes 344 tests. The
+100,000-step bound is still unmet.
+The joined-route proof now independently authenticates low/high operand
+stores, parity counter initialization, quotient projection and exact
+fallback, both arithmetic phases and factored EOF output conversion.
+The physical arithmetic receipt binds the source add/XOR arm and final
+masked increment store to the next phi; the terminal receipt binds the
+full output word and immediate halt. Eight source-route streams, the
+256-state terminal census and fourteen additional negative bindings pass.
+The full release layout suite passes 347 tests and the three whole-C
+pipeline tests pass with explicit refusal. The 231,779-step startup
+still exceeds the unchanged publication limit.
+The checker now authenticates the seven capture/projection restoration
+folds, final frame-ready store and exact data-only frame at every actual
+read, including EOF. An equivalent alternate cleanup seed passes state
+and I/O replay on three streams but refuses the declared route proof.
+A separate local all-one/mask-bank shortcut reduces the 80/32 candidate
+to 224,462/224,649 startup steps from zero/193. Both added control words,
+all planned memory, frozen streams and the zero-state byte census pass;
+the old initializer and its frozen measurements remain controls. All 26
+nonidentity columns have lower emitted costs. The full release layout
+suite passes 350 tests. Neither candidate meets the publication limit.
+The joined route checker now seals all modeled raw, projected,
+exact-fallback, record and terminal table words at every real read and
+authenticates the shared high continuation's actual relocation/entry.
+Eight genuine source guests with unvisited corrupted directory or
+terminal words pass state/I/O replay but refuse the stricter route
+proof; a shifted high continuation also refuses. Ranked shortcut
+costs pass an independent 729-transition scalar census. Eight-choice
+scratch ordering and batched virgin shared-seed/directory normalization
+reduce the 80/32 startup to 219,881/220,019 steps from zero/193, with
+all planned memory, frozen streams and the full byte-domain source
+route census passing. The original shortcut remains a control.
+The release layout suite passes 354 tests. This is still over twice
+the unchanged 100,000-step publication limit.
+The joined proof now binds all five indirect entry targets and every
+counter/phase branch continuation to actual code and data accesses.
+The 566-word seal includes unvisited arithmetic landing pairs and
+destinations; twenty corrupted source guests refuse only the stronger
+route proof, and sixteen additional wrong geometry bindings refuse.
+Terminal scratch starts clean and remains terminal-only. A test-only
+dense-page allocator, with a separately reserved even reset per dense
+page, reduces startup to 213,491/213,629 from zero/193 with the same
+80/32 budget, source size and planned memory. Both frozen stream sets
+and the full zero-state source-route census pass. The stride-two
+allocator remains the default and an independent control. A smaller
+uniform-fold search was discarded. All 358 release layout tests and
+three whole-C pipeline tests pass, including explicit no-publication.
+The route seal now restricts input directory and all eight frame-word
+reads by execution phase, including projected/fallback lookup roles.
+Seven fixed terminal seed rotations are ordered and checked, with
+573 sealed words in total. Three genuine equivalent-output guests
+that previously passed the narrower proof now refuse: a redundant
+directory read, a redundant frame read and an alternate terminal seed
+location. Shifted and aliased constant geometry also refuse. The full
+release layout suite passes 361 tests; the three whole-C pipeline tests
+and stable workspace check pass. Scoped nightly Clippy reports the
+same 1,144 inherited errors, with no new diagnostic identities.
+The input/capture preparation proof now checks contiguous tape
+restoration, exact control and original source cells through selector
+entry. Two equivalent-output source-capture detours refuse. A test-only
+expanded capture reuses a two-cycle fold envelope and independently
+authenticates its active cells, inert padding orbits, return and
+restoration; a third equivalent-output detour and eleven incorrect
+input/expanded geometry bindings refuse. With the 80/32 dense-page
+allocator, the expanded candidate has 1,263 planned words and starts
+in 201,110/201,237 steps from zero/193, saving 12,381/12,392 startup
+steps and 243 steps per recurrent/EOF interval relative to the
+source-capture control. Both frozen stream sets, final memory and
+the full zero-state byte-domain source-route replay pass. All 367
+release layout tests, three whole-C pipeline tests and the pinned
+stable workspace check pass. Scoped nightly Clippy retains the same
+1,144 inherited error identities; the publisher and 100,000-step
+limit are unchanged.
+The expanded candidate also passes all 256 terminal values on
+one-read and two-read histories and full one-read source-route
+replays. Exact input tape entry and relocation now refuse a fourth
+equivalent-output detour. Final release layout suite: 369 tests
+pass. Final scoped Clippy comparison still needs rerun after the
+last nesting adjustment. Jig check refuses latexmk version drift;
+changes remain unstaged.
+Next: authenticate remaining source-frame and physical control
+placements; close the resource gap through a substantially more compact
+execution strategy rather than raising the publication limit.
 Compact execution and complete source-frame routing remain open;
 the 100,000-step publication bound remains unmet. Evidence:
 `tests/compiler/relocated_recurrent_checksum.rs`,
+`tests/compiler/relocated_recurrent_factored_carry.rs`,
+`tests/compiler/recurrent_chunk_patch.rs`,
+`tests/compiler/recurrent_bitplane.rs`,
+`tests/compiler/recurrent_bitplane_loop.rs`,
+`tests/compiler/recurrent_bitplane_input.rs`,
+`tests/compiler/recurrent_bitplane_expanded.rs`,
+`tests/compiler/recurrent_bitplane_expanded_input.rs`,
+`tests/compiler/recurrent_bitplane_compact_input.rs`,
+`tests/compiler/recurrent_bitplane_compact_output.rs`,
+`tests/compiler/recurrent_bitplane_projected_input.rs`,
+`tests/compiler/recurrent_bitplane_joined_input.rs`,
 `tests/compiler/source_recurrent_io.rs`,
 `tests/compiler/source_recurrent_state.rs`,
 `tests/compiler/source_recurrent_guard.rs`,
 `tests/compiler/source_recurrent_loop.rs`,
 `tests/compiler/source_recurrent_transition.rs`,
+`tests/compiler/source_recurrent_access_trace.rs`,
+`src/compiler/malbolge-layout/composition/source_recurrent_packed_state.rs`,
+`src/compiler/malbolge-layout/composition/source_recurrent_packed_route.rs`,
+`src/compiler/malbolge-layout/composition/source_recurrent_packed_directory.rs`,
 `tests/compiler/relocated_recurrent_nibble.rs`,
 `tests/compiler/relocated_recurrent_mod4.rs`,
 `tests/compiler/relocated_recurrent_indexed.rs`,
@@ -6869,3 +7100,1494 @@ full-C-pipeline regression checks publication, output and step count.
 This is constant propagation across one real input effect, **not** guest
 mutable storage: the original input-dependent EOF checksum still refuses
 at `29:5`, and its guest loop/control/arithmetic remain P2 blockers.
+
+2026-11-26 continuation: The joined packed route now authenticates the
+expanded cleanup fold restoration and exact recurrent backedge, binds
+its continuation tape at every input boundary, and requires the next
+read exactly three steps after the completed backedge. A real extra
+cleanup detour and six independently corrupted unvisited continuation
+words refuse while the state-only replay still agrees. Four invalid cleanup geometry bindings refuse. All 386 release
+layout tests and three whole-C checksum tests pass, as do scoped pinned
+Clippy and the stable workspace check. Complete placement and the
+unchanged 100,000-step publication bound remain open; production still
+refuses the unlinked source-backed CFG.
+
+2026-11-26 continuation: An alternate physical EOF conversion entry and
+an independently materialized alternate phase-restoration fold previously
+passed the finite joined witness while preserving actual output and state.
+The terminal entry is now sealed and its contiguous code and operand
+relocations authenticated. Ordered arithmetic effects bind the declared
+expanded fold and rotate sites, with disjoint code geometry and independent
+boundary checks of the two-cycle envelopes. Both real detours refuse,
+along with unvisited code corruption and shifted/aliased geometry. All
+40 final joined release tests pass; the preceding 388-test layout suite
+passed in two runs, three whole-C tests pass, and scoped pinned nightly
+Clippy passes. Intermediate arithmetic preparations, complete placement,
+and the unchanged 100,000-step publication limit remain open. No new
+production source-C publication or startup reduction is claimed.
+
+2026-11-26 continuation: Two real equal-state/output guests previously
+passed the finite joined witness despite an alternate arithmetic return
+and separately materialized high-nibble fold. The new witness checks
+expanded arithmetic call entries, operand relocation, inert traversal,
+restoration and return, including the shared high/restart return tape
+sealed at every input boundary. Both detours now refuse; four unvisited
+return-word corruptions and two invalid return geometry bindings also
+refuse. All 43 joined release tests and scoped pinned Clippy pass.
+Other projection operations, intermediate preparation origins, complete
+placement and the 100,000-step publication limit remain open.
+
+2026-11-26 continuation: A third equivalent guest with an alternate
+projection-copy fold now refuses. Counter initialization, capture
+reading, projection copy and mask reuse the exact expanded call and
+return witness. All 44 joined release tests, 46 recurrent source-proof
+tests, three whole-C checks, scoped pinned Clippy and the stable
+workspace check pass. Low-nibble and exceptional fallback folds remain
+unbound, as do intermediate preparation origins and complete placement.
+Jig check still fails on external LaTeXmk version drift; no commit or
+production publication is established by this evidence.
+
+2026-11-26 continuation: Real equivalent low-fold and exceptional capture
+return detours now refuse. The witness binds parity entry, low/fallback
+operand relocation, exact fold restoration and return, authenticates
+fifteen additional call/return words and the odd code envelope even on
+empty input, and rejects shifted or aliased geometry. All 46 joined
+release tests passed before final test-only geometry controls; scoped
+pinned nightly Clippy passed afterward. A 56-point expanded-capture
+allocator sweep saved at most 15 estimated boot steps; direct accumulator
+reuse saved none on actual VM runs. The frozen 201,110/201,237-step
+baseline, complete-placement blocker and 100,000-step publication cap
+remain unchanged. Intermediate constant preparation origins remain open.
+
+The four projection preparation calls now bind their exact tape offsets
+and 24 additional boundary words. Four unvisited restore corruptions
+refuse. All 47 joined release tests passed before the final lint refactor;
+scoped pinned nightly Clippy passed after it. The preceding layout suite
+passed all 397 tests, and the three whole-C checks and stable workspace
+check passed. Jig timed out after pinned tool resolution; full workspace
+Clippy failed broadly. No commit or push; the original cap and complete
+source placement remain open.
+
+2026-11-26 continuation: Four red-first physical regressions now refuse
+an alternate arithmetic call and unvisited constant, call and branch
+words. The joined witness seals seventeen unique immutable preparations,
+requires their exact executed loads and arithmetic call placements, and
+checks all four arithmetic branch restoration tapes independently of the
+producer. Twenty-seven unvisited corruption controls and the alternate
+call refuse. All 402 release layout tests, the three whole-C checks,
+scoped pinned Clippy and the stable workspace check pass. Other input
+projection preparation origins, complete source placement, and the
+unchanged 100,000-step publication bound remain open; the original
+source-C checksum still refuses before executable linking.
+
+2026-11-26 continuation: Seven projection constant preparations (45 tape
+words) are now sealed and their paired seed loads checked in order before
+the consuming fold or selector. All ten new unvisited-word physical
+corruptions refuse, including the previously accepted even-parity seed.
+All 403 release layout tests, three whole-C checks, stable workspace
+check and scoped pinned nightly Clippy pass. Global Clippy still fails.
+Remaining continuation placement and the 100,000-step publication limit
+remain open; the original C checksum still refuses before executable
+linking.
+
+The projected and exceptional selector transfers and shared parity
+join now bind their exact physical paths, with thirteen additional
+boundary words sealed. Eleven further unvisited physical corruption
+controls refuse. All 405 release layout tests and scoped pinned Clippy
+pass. A bounded canonical-table enumeration found no loader-valid
+two-cycle arithmetic envelope connected solely by full-orbit-inert
+no-op padding; direct source relocation of the current expanded
+envelopes therefore does not eliminate their bootstrap. No startup
+reduction is claimed. Load/selector restoration placement remains
+open.
+
+2026-11-26 continuation: The load/selector restoration tapes now bind
+their geometry, independent envelope-encryption replay and exact
+executed continuation. Six physical empty-input corruption controls
+refuse, including the previously accepted joined-load restoration
+word. The high shared-fold entry and operand are sealed, and unmodeled
+steps between preparations and folds refuse. All 406 release layout
+tests, three whole-C pipeline checks, stable workspace check and scoped
+pinned nightly Clippy pass. Two bounded startup experiments (far virgin
+normalization omission and local odd-cell accumulator bridges) save
+zero steps on exact expanded-capture replay and were removed. The
+201,110/201,237-step baseline, complete placement and 100,000-step
+publication limit remain open. The canonical C source still refuses
+before executable linking. Isolated nightly workspace Clippy resolves
+the earlier compiler-artifact mismatch but still fails broadly on
+inherited targets. Four CLI, 318 long-source target, three focused
+bridge and eleven static-loop frontend release tests pass.
+Pinned Jig check reached planned evidence but returned no receipt
+within its bounded run. No validation bypass or publication.
+Final scoped restoration replay and stable workspace check passed;
+the isolated workspace Clippy retry remains failing.
+
+2026-11-26 continuation: The expanded-capture experiment retains
+the 1,263-word plan while deferring early scratch resets, leaving
+completed scratch values at a short endpoint, and installing a
+frame-local mask entry. Actual startup falls from 201,110/201,237 to
+182,921/182,980 steps for states zero and 193. The trace authenticates
+the untouched even reset cells and the installed entry. Both frozen
+stream matrices, the zero-state byte census, source-route replay and
+all 407 release layout tests pass. Three whole-C checks, scoped pinned
+nightly Clippy and the stable workspace check pass. The global Clippy
+gate still fails and Jig returns no complete receipt. The test-only
+optimization does not change production admission. Next: replace
+remaining long target/seed placement walks with a bounded physical
+construction; complete source placement and the unchanged 100,000-step
+publication limit remain open.
+
+2026-11-26 continuation: Eight hot mask pointers, local uniform-fold
+operands, a 104-anchor/56-pair allocation and an alternating repeated
+word-70 sweep reduce the 1,263-word experimental startup to
+175,471/175,540 steps (states zero and 193). Exact planned-memory
+checks, independent pointer/constant/write traces, both frozen stream
+matrices, the zero-state byte census and source-route replay pass.
+The 410 release layout tests, three whole-C checks, pinned scoped
+nightly Clippy and stable workspace check pass. Workspace Clippy still
+fails across inherited targets. The production path and 100,000-step
+publication refusal are unchanged. Next: reduce the remaining seed and
+target materialization cost through independently verified placement,
+then complete source placement; the original C program remains blocked
+before executable linking.
+
+2026-11-26 continuation: Ranked nearby target sweeps, exact tail
+folds, early roots, batched mask/seed returns and bounded page/scratch
+ordering reduce the unchanged 1,263-word experimental startup to
+162,952/163,149 steps (states zero and 193). Independently frozen VM
+traces distinguish gapped target and return-bank sweeps from the
+controls and bind all 83 return pointers and their virgin reset
+cells. The 20-point allocation resweep retains 104 anchors and 56
+pairs. Both new frozen witnesses, zero-state byte censuses and
+source-route replays pass. All 412 release layout tests, three
+whole-C checks, pinned scoped Clippy and the stable workspace check
+pass. Three CLI/guest witness lint targets pass scoped Clippy and 16
+focused release tests. Complete source placement and the unchanged
+100,000-step publication limit remain open; the original C program
+continues to refuse before executable linking.
+Global Clippy still fails across inherited targets; the pinned Jig
+check produced no completed receipt before its tool timeout. No
+commit, push or validation bypass.
+
+2026-11-26 continuation: Three additional test-only startup trials
+were removed after normative execution: conservative known-accumulator
+reuse saved no steps from either state, eight cluster gap/minimum
+configurations did not improve the state-zero baseline, and six rare
+direct-synthesis thresholds increased it. All candidates retained the
+1,263-word memory plan; the accumulator trial also replayed six
+streams from each state. The 162,952/163,149-step baseline and
+100,000-step publication refusal remain unchanged.
+
+The indirect-source suffix target and four-/twenty-eight-byte
+witness targets now pass scoped pinned Clippy. Eight directly
+affected suffix regressions and eight focused literal/bridge
+witness regressions pass release execution. The 34-/40-byte bridge
+test files have no direct pinned Clippy diagnostics, but shared
+bridge-module errors still prevent complete target validation.
+The full duplicated suffix target timed out, so no target-wide
+release pass is claimed.
+
+The EOF branch plan and converted-accumulator storage targets also
+pass pinned Clippy and all 8 and 11 direct release tests, respectively.
+The final combined scoped Clippy run includes these targets, the
+indirect suffix and two literal witnesses, and the retained layout
+suite. Its previously timed-out fourth-input census passes in
+isolation. The retained batched-return witness and all three
+whole-C checks pass again, with a fresh stable workspace check and
+binary build. The repository-wide all-targets Clippy retry exits
+101 with 3,583 error lines, chiefly inherited frontend and bridge
+findings. Pinned Jig again reaches planned evidence but times out
+without a receipt. No commit or push; the existing compiler
+publication boundary is not relaxed.
+The final read-only workspace format check also times out after
+reporting 1,224 diff headers; all seven edited Rust test files pass
+individual pinned formatter checks. The index remains empty and
+local main matches origin/main.
+
+2026-11-26 continuation: Reusing early scratch values across page and
+shortcut pointers, replacing the dead spike with a local all-one
+operand, batching odd near-root normalization and ranking early mask
+pairs reduce the unchanged 1,263-word witness to 156,919/157,116 steps
+(states zero and 193). Both frozen stream matrices, the zero-state
+byte census, source-route replay and independent traces of all seven
+page pointers, the local rotation and the virgin reset pass. All 413
+release layout tests, scoped pinned Clippy and owned-file formatting
+pass. Three smaller phase-alignment variants were measured and removed.
+The original 100,000-step publication limit and canonical whole-C
+prelink refusal are unchanged. Complete source placement remains open.
+Stable workspace check/build and all three whole-C checks pass. Five
+exhaustive guarded-third-input, eight EOF-binding and one 48-byte
+witness direct release regressions also pass. The 48-byte test now
+correctly distinguishes source lengths 122 (safe) and 123 (overlap).
+Global pinned Clippy exits 101; Jig first reports external LaTeXmk
+version drift and then times out with the verified pinned toolchain.
+The index remains empty; no commit, push or validation bypass.
+
+2026-11-26 continuation: Protected dense near-frame roots reduce the
+unchanged 1,263-word experimental witness to 153,178/153,236 steps
+(states zero and 193), saving 3,741/3,880 steps. The separate test-only
+allocator retains 104 anchors and 56 seed pairs after a 15-point grid.
+The VM trace checks every selected root commit, the virgin even reset
+words, all corresponding reset jumps and accumulator preservation.
+Both frozen stream matrices, the zero-state byte census, source-route
+replay and all 414 release layout tests pass. Two smaller route-ranking
+experiments were measured and removed. The canonical allocator and
+100,000-step publication refusal remain unchanged. Complete source
+placement remains open; the next materialization improvement must
+preserve the same independently checked memory and source contracts.
+Five direct guest regression targets pass pinned scoped Clippy and 19
+release tests. Stable workspace check/build, the three whole-C checks
+and scoped layout Clippy pass. The broad stable all-targets check
+expires without a result, and the fresh workspace-wide pinned Clippy
+run exits 101 across unrelated inherited targets and a frontend
+artifact mismatch. No validation bypass.
+The final 29-/31-byte and C23 EOF-zero branch repairs add five passing
+direct release tests and three scoped Clippy-clean targets, for eight
+targets and 24 direct tests in total. The verified pinned Jig check
+again times out at planned evidence. No completed receipt, commit,
+push or validation bypass.
+
+2026-11-26 continuation: Ranking the normalized near-root and
+seed-directory stores with the existing scratch shortlist reduces the
+unchanged experimental 1,263-word bootstrap to 152,728/152,786 steps
+(states zero and 193), saving 450 steps each. The canonical directory
+order, 104 anchors, 56 seed pairs and virgin resets are unchanged.
+The retained regression verifies all 29 physical directory entries
+and reset jumps, distinct commit order, both stream matrices,
+zero-state byte census, and source-route replay. Two global and four
+local-window late-target ranking alternatives were measured and
+removed because none improved the retained witness. Stage counters
+identify final materialization (55,178 cells), initial seed/direct
+materialization (36,759), and bank preparation (26,230) as the
+largest costs. All 415 release layout tests and pinned scoped Clippy
+pass. The 100,000-step publication refusal and complete source
+placement obligation remain unchanged.
+
+The standalone EOF-byte conversion target also passes five direct
+release regressions and pinned scoped Clippy, preserving its
+exhaustive scalar and passive-loader censuses and adding exact
+physical crazy-write receipts. Stable workspace check/build and
+three whole-C checks pass. Isolated pinned global Clippy still exits
+101 with 3,831 error headers from inherited targets, but no
+incompatible serde artifact diagnostic or diagnostic in the four
+edited Rust files.
+The pinned Jig retry again expires at planned evidence without a
+completed receipt. The four edited Rust files pass their pinned
+formatter checks. No commit, push or validation bypass.
+The workspace format retry expires after 2,945 diff headers; the
+combined scoped Clippy retry and restored-source witness pass.
+
+2026-11-27 continuation: Equal immutable-prefix sharing saves at most
+339 bootstrap steps (152,389/152,447). Eight through 32 high-position
+masks, one through four copied local seed pairs, and one/two relocated
+local pairs all regress. Every trial replays the unchanged 1,263-word
+memory plan and twelve frozen stream/state cases. All experimental
+source changes are removed; the ranked early 152,728/152,786-step
+baseline and the 100,000-step publication refusal remain unchanged.
+The guarded-third-echo search now checks the full memory images of
+four independently reloaded control sources, preserving its complete
+104-candidate rejection. Both direct release tests and pinned scoped
+Clippy pass. The EOF-flag forwarding target also passes scoped Clippy.
+All 415 restored layout release tests, four standalone direct tests,
+three whole-C checks, stable check/build and scoped pinned Clippy pass.
+Global pinned Clippy still exits 101 (2,204 error headers); the pinned
+Jig retry reaches planned evidence without a completed receipt.
+No staging, commit, push or bypass.
+
+2026-11-27 continuation: Sixteen test-only combined-normalization
+trials preserve the exact 1,263-word state-zero plan and pass the
+normative first-input memory check. The best all-target and
+already-normalized-only schedules take 169,725 and 153,777 steps,
+respectively, so all temporary source changes are removed. The
+152,728/152,786-step retained route and unchanged 100,000-step
+publication refusal remain. All 415 restored release layout tests,
+three whole-C checks and stable workspace check/build pass.
+Three-input, first-input injectivity and C32 source-loaded witnesses
+gain bounded fallible checks and exact trace receipts; four
+standalone targets pass 24 direct release tests and pinned scoped
+Clippy, as does the layout target. The C32 seed oracle also rejects
+missing and overlapping source tails. Fresh workspace-wide
+all-targets pinned Clippy exits 101 (5,348 error headers before the
+last two standalone repairs). Complete source placement and the
+publication bound remain open.
+The pinned Jig retry reaches planned evidence without a completed
+receipt; the owned job is stopped at handoff. No staging, commit,
+push or validation bypass.
+
+2026-11-27 continuation: Two equivalent-final-fold schedules
+preserve the exact 1,263-word first-input memory and twelve frozen
+stream/state cases but save no steps. Both temporary changes are
+removed byte-for-byte; the retained 152,728/152,786-step route and
+100,000-step refusal remain. EOF short-branch bounded validation
+passes 33 direct release tests and pinned scoped Clippy. Source
+checksum frontend now uses checked ordinals and coordinates,
+preserves all 58 AST rows and canonical typed bytes, and rejects
+additional tree and coordinate mutations. Source SHA-256 uses a
+fixed block buffer and schedule; all 21 digest vectors pass.
+All 231 frontend and 415 layout release tests, stable workspace
+check, rebuilt debug binaries and three whole-C checks pass.
+Pinned frontend all-targets Clippy still fails with 1,841 error
+headers elsewhere; neither edited production frontend module has
+a diagnostic. Complete source placement remains open.
+Workspace-wide pinned Clippy retry times out after 55 seconds
+with 1,634 error headers recorded. No staging, commit or push.
+Jig doctor passes; check refuses external LaTeXmk version drift
+(4.89 versus 4.88). No completed Jig receipt.
+
+2026-11-27 continuation: A virgin odd-padding experiment omits 68
+writes and reaches 152,625/152,712 steps with both memory images,
+twelve frozen streams and the state-zero 256-byte census verified.
+A state-zero memory-only anchor trial reaches 152,408; eight direct-even
+padding alternatives regress to 152,971–153,661. All experimental
+layout changes are restored byte-for-byte. The retained 152,728/152,786
+route and 100,000-step publication refusal remain. Three standalone
+witness targets pass 153 direct release tests after bounded-check
+refactors. The source-locked two-read frontend retains byte-identical
+canonical wires for all three source variants, adds 60 AST mutation
+refusals, and passes all 234 frontend release tests and seven native/
+guest branch publication and matrix tests. Three whole-C refusal
+checks pass; full recurrent source placement and publication remain open.
+Final scoped standalone Clippy and restored ranked-bootstrap witness pass.
+Frontend all-targets Clippy has 2,420 unrelated error diagnostics, none
+in either edited two-read file. Five pinned formatter checks and diff
+check pass. Full layout replay and stable workspace check are incomplete.
+Jig doctor passes; check refuses LaTeXmk 4.89 versus 4.88. No staging,
+commit, push, or validation bypass.
+
+2026-11-27 continuation: Three bounded virgin inter-target
+scratch-fold experiments preserve all 1,263 planned words,
+twelve stream/state cases and the state-zero 256-byte census.
+Odd-only takes 152,728/152,786 steps; even-inclusive variants
+take 152,194/152,252. The 534-step saving changes unplanned
+scratch words and is not full memory equivalence. Both trial
+files are restored byte-for-byte; the retained ranked witness
+passes at 152,728/152,786, and the 100,000-step admission limit
+is unchanged. Source-bound access replay now drops sparse
+overrides upon restoration to the immutable loader recurrence.
+Eight direct access tests pass, including two new regressions
+for sparse restoration and 90 rejected single-field trace
+mutations. Five standalone witnesses receive lint repairs and
+pass 44 direct release tests and scoped pinned Clippy.
+All 417 distinct layout release tests, pinned layout Clippy,
+seven scoped formatter checks, stable workspace check/build
+and three whole-C prelink refusal checks pass. An earlier
+combined standalone invocation times out while repeating
+embedded layout tests; direct reruns and the complete separate
+layout suite pass. Final workspace all-targets Clippy exits
+101 with 3,912 error headers, none naming the seven edited Rust
+files. Jig doctor passes; check refuses LaTeXmk 4.89 versus
+4.88. Complete source placement and publication remain open.
+No staging, commit, push or validation bypass.
+The separate frontend release rerun expires at 70 seconds without
+a completed receipt.
+
+2026-11-27 continuation: The bounded EOF terminal checker now seals
+70 exact source instructions and 17 static relocation words, including
+continuation spans and terminal code/data separation. Four genuine
+semantically equivalent alternate-padding streams formerly accepted
+by the route proof are refused without changing their state-only
+receipts. Each of 17 separately corrupted terminal relocation words
+is refused at the first-input boundary before terminal execution.
+All 66 direct joined tests pass on the final release build in four
+completed batches (47 refusal/source/edge, three exhaustive census,
+16 bootstrap/frozen-stream), replacing an initial mixed timeout log.
+30 embedded regression/access executions, 17 adjacent source tests,
+three whole-C prelink checks, configured stable check and scoped
+formatter pass. The clean receipts are recorded in technical evidence.
+Global formatter, Clippy and Jig check/validate remain incomplete or
+blocked; no staging, commit,
+push, publication admission or validation bypass occurs. Retained
+bootstrap costs and the 100,000-step limit are unchanged.
+
+2026-11-27 continuation: The first-input boundary now checks input
+and capture returns, restoration tapes and selector transfers in both
+ordinary and expanded capture routes. A genuine malformed continuation
+previously escaped detection at the first-input cutoff. Independent
+bounded restoration replay and exact transfer checks now reject all 28
+physical mutations; the earlier 17 terminal mutations also pass at the
+stronger cutoff. All 67 direct joined release tests and scoped pinned
+layout-test Clippy pass. The ranked bootstrap remains 152,728/152,786
+steps; complete source placement and the 100,000-step gate remain open.
+
+The continuation additionally rejects 157 individually corrupted
+restoration targets from a normative trace census (146 ordinary,
+11 expanded). Nine physical-reentry and twelve heap-related tests
+pass after scoped lint repairs; the layout and reentry Clippy targets,
+scoped formatting, stable check/build and three whole-C prelink tests
+pass. Workspace-wide Clippy still fails on inherited diagnostics. Jig
+check and validate time out with the installed pinned external tools.
+No staging, commit, push or publication; the bootstrap and source-frame
+placement obligations remain open.
+
+2026-11-27 continuation: The generic source-aware frontend now checks
+unary/binary tokens, identifier and declaration spelling, direct
+compound coverage, effect-free control tokens, and the closed void
+function header/body extent. Six genuine capsules and fourteen
+contradictory AST refusals pass, as do twelve native C23 O0/O2 oracle
+runs and all 243 frontend release tests. A 145-source fresh admission
+census and 56 SHA-matched golden pairs retain identical final
+diagnostics; they use a deliberately failing backend, not guest
+execution. The exact ranked bootstrap still takes 152,728/152,786
+steps and all three whole-C checksum checks retain prelink refusal.
+Full source placement and the 100,000-step publication gate remain
+open. The lexical guard is not a complete C translation proof.
+Scoped format/type checks and the configured locked stable gate pass;
+inherited frontend lint and pipeline failures, four subprocess Ruff
+findings and Jig LaTeXmk version drift prevent validated publication
+or a Git commit. See the technical continuation evidence.
+
+2026-11-27 continuation: The generic scalar provenance gate now shares
+physical byte-coordinate validation and checks complete direct-child
+keyword/punctuation gaps and scalar declarator/initializer extents.
+The real if/while substitution and truncated predicate/initializer
+witnesses now refuse contradictory ASTs before publication. All 246
+frontend debug library tests pass; seven end-to-end methods execute 19
+genuine capsules and refuse 30 contradictory artifacts. All 26 added
+native C23 UBSan O0/O2 runs agree. The deterministic census of 145 fresh
+sources and 56 SHA-matched golden pairs preserves typed input digests,
+backend arguments and diagnostics. Frontend Clippy still has 1,753
+inherited error headers; scoped Python type checking passes and four
+existing Ruff subprocess diagnostics remain. Unexpected ignored-cache
+cleanup after the completed runs removed local build/log artifacts;
+the source edits remain intact. The lexical checks are not a general
+C translation proof. Full recurrent placement and publication remain
+open; no admission limit change.
+
+The rebuilt continuation also seals binary outer spans, call argument
+delimiters and explicit scalar cast spelling. All 249 frontend debug
+library tests and ten combined provenance/whole-C methods pass. The
+second admission comparison preserves 145 fresh and 43 directly
+SHA-matched golden receipts. The ranked release witness passes at
+152,728/152,786 steps. Three dynamic CFG release witnesses pass after
+fallible test refactoring, reducing the scoped ternary-lowering
+Clippy diagnostics from 401 to 354. Locked stable check/build and
+scoped formatting pass. Workspace Clippy fails with 4,227 error
+headers; Jig check and validate refuse LaTeXmk 4.89 against 4.88.
+No index changes, commit, push, publication or validation waiver.
+The final frontend release suite independently passes all 249 tests;
+eight source-access and sixteen joined-input refusal tests also pass.
+
+2026-11-27 continuation: The source-aware scalar proof also covers the
+translation-unit prefix, root gaps and tail. Three genuine omitted macro
+or function-definition effects formerly published incorrect 31-step
+guests; six independent native C23 UBSan O0/O2 executions establish the
+correct outputs. Three original capsules and six refusal controls pass.
+All 251 frontend library tests and eight provenance integration methods
+pass; 145 fresh and 43 matching golden admission receipts remain exact.
+The closed four-header preamble is not general preprocessing. The pinned
+frontend Clippy gate remains blocked elsewhere and four pre-existing
+Ruff findings remain. The checksum publication cap is unchanged.
+
+The same continuation authenticates integer literal type using the
+pinned wasm32 C ABI. Four equal-width suffix-change programs formerly
+published stale arithmetic outputs; eight native oracle executions
+establish the changed outputs. The 282-token Clang boundary census
+agrees, and two retained original/changed-source cases pass. Generic
+node-kind dispatch now rejects unknown kinds and binds integer switch
+wrappers to their authenticated leaves. All 255 frontend debug tests
+and twelve combined provenance/whole-C integration methods pass;
+final 145-source/43-golden admission receipts remain exact. The ranked
+release witness again passes at 152,728/152,786 steps. The unchanged
+100,000-step gate and complete placement remain open. Pinned frontend
+and workspace Clippy are blocked elsewhere, and four pre-existing
+Ruff findings remain. Jig doctor passes using the verified external
+pins; check times out without a complete receipt.
+Final release frontend (255), unvisited route refusal (16), and
+source-access trace (8) tests pass; locked stable check and scoped
+formatting pass. Jig validate also expires without a receipt.
+Six benign real preamble variants publish and execute `A`; a multiline
+comment ending on the directive line is conservatively unsupported.
+Nine alternate-route and three unmodeled-route refusal tests pass.
+Both Git checkpoints retain an empty index and unchanged main/origin.
+No staging, commit, push, or gate waiver.
+The combined release rerun passes all 44 joined-route refusal cases.
+
+2026-11-27 continuation: The reversible-load physical trial reaches
+152,596/152,654 steps with unchanged planned words and stream evidence,
+but is discarded as a small gain insufficient to justify added machinery.
+The restored ranked release witness again passes at 152,728/152,786.
+Mutable and signed source proof factoring preserves both deterministic
+145-fresh/43-golden receipt comparisons. Genuine changed unsigned
+literal/update programs now have native and guest parity tests, separate
+from stale-artifact refusal. A red-first private nested-call regression
+now rejects renumbered inner Clang ordinals; public unguarded signed-EOF
+nested sources continue to refuse. The nested integration oracle covers
+exhausted and partial inputs rather than just successful-byte streams.
+All 256 frontend library tests and 27 related integration methods pass
+across the successive proof changes. Final frontend and workspace Clippy
+remain blocked elsewhere. The complete checksum, physical placement and
+unchanged 100,000-step publication gate remain open.
+
+Final focused Python replay (14), configured stable check and scoped
+format/type checks pass. Configured Ruff still reports findings; Jig
+doctor passes but check expires in planned evidence. No gate waiver.
+
+2026-11-27 continuation: The generic source proof now authenticates
+C23 expression precedence and associativity. A real `a + b * c`
+source previously allowed a contradictory association that changed
+its guest byte from A to B. Eight real original/explicitly grouped
+guests and four contradictory refusal controls pass. The initial
+145-fresh/56-golden admission census preserves all 201 results. The
+empty-void projection now owns explicit no-effect returns before
+byte-echo dispatch. Seven stale negative integration fixtures become
+native-oracle and normative-guest positive checks; actual unsupported
+mixed output and the 34-call boundary retain publication refusal.
+All 27 native pipeline methods pass. The complete checksum remains
+unlinked, with unchanged physical placement and 100,000-step gate.
+
+The final continuation also seals adjacent punctuator boundaries;
+the real ambiguous increment expression still refuses executable
+projection. All 258 frontend debug tests pass, with a final unchanged
+145-fresh/43-golden admission comparison. The 16 independent native
+grouping oracles agree; all 27 final native pipeline methods pass.
+The rebuilt ranked release witness passes in all three instances at
+152,728/152,786 steps. Frontend Clippy has 525 errors elsewhere;
+workspace stable checks time out, and Jig check refuses LaTeXmk drift.
+No commit, push, or validation waiver. Physical placement and the
+100,000-step limit remain the primary P2 blockers.
+Final frontend release replay passes all 258 tests; Jig validate
+independently reports the same external version drift.
+
+2026-11-27 continuation: Scoped constant-flow proof maintenance removes
+all 95 local Clippy diagnostics (430 frontend errors elsewhere).
+All 258 frontend debug tests, eleven normalized static-loop tests and
+the 145-fresh/43-golden admission comparison pass. Three related C
+pipeline suites have six passing refusal methods and six inherited
+47-versus-105-step expectation failures; the original three guests are
+byte-identical before/after, with correct twelve-byte output. No step
+assertion is relaxed. Two bounded exact weighted interval allocations
+execute the frozen state-zero streams but regress to 153,576/153,130
+steps. Both are discarded; restored ranked release replay passes all
+three instances at 152,728/152,786 steps. Whole-C prelink refusal remains
+confirmed in all three checks. Physical placement and the unchanged
+100,000-step publication gate remain open.
+Locked stable workspace check, all 258 release frontend tests, and
+fourteen combined provenance/checksum methods pass. The three modified
+dispatch sources likewise preserve exact before/after guest capsules and
+VM receipts on both inputs. Jig doctor passes; check and validate
+refuse external LaTeXmk drift (4.89 versus 4.88). No validation waiver.
+Global Clippy fails across multiple targets and the global formatter
+expires with existing differences. Scoped formatting and diff check
+pass. Main and origin/main agree; no staging, commit or push.
+
+2026-11-27 continuation: The cheaper independently verified twelve-byte
+source-scratch candidate now precedes the revisited fallback. All twelve
+conditional-while, conditional-do and nested-switch-continue methods
+pass, restoring the six inherited 47-step assertions without changing
+their expectations. The unmasked Fibonacci capsule remains identical at
+117 VM steps; eight further unmasked-Fibonacci/unary methods pass.
+The signed-EOF refusal gate shares decoding and bounded parent traversal;
+all 259 frontend tests and the unchanged 145-fresh/43-golden typed
+admission comparison pass. All seven discarded-getchar controls pass,
+including missing/cyclic parent and malformed JSON cases, with no
+primary Clippy diagnostics in that test module. Frontend library Clippy
+has 393 remaining errors elsewhere; all-targets Clippy remains red.
+Nineteen final native pipeline methods pass; whole-C checksum prelink
+refusal is unchanged. The ranked release witness passes all three
+instances at 152,728/152,786 steps. Physical placement and the unchanged
+100,000-step publication limit remain open. The locked workspace check
+passes. Jig check using the verified external 4.88/1.7.10 pins expires
+without a complete receipt. No gate waiver, staging, commit or push.
+Thirteen neighboring break/switch pipeline methods also pass. A further
+loop/provenance run reports nine passes before expiring; no complete
+receipt is claimed for that run.
+Final replay passes eleven normalized static-loop, 24 release access
+trace and 48 release unvisited-route refusal test instances.
+
+2026-11-27 continuation: Closed literal admission uses one ordinal-aware
+recipe state, retaining all historical witnesses, proper-prefix refusals,
+exceptions and the 48-call limit. Three focused controls and 235,845
+exact pre-change/new admission comparisons pass. The unchanged
+145-fresh/43-golden census retains 106 and six exact typed requests.
+The frontend and layout composition share canonical Rust modules while
+retaining public paths and existing validation calls; all 240 unique
+frontend debug tests pass, and the layout release inventory retains all
+483 unique cases (482 pass, one explicitly ignored, none fail).
+Eight original C sources yield identical capsules and VM receipts on
+four inputs each; four sources retain exact refusal. The ranked witness
+still passes at 152,728/152,786 steps with 1,263 planned words; the
+complete checksum remains unlinked at the unchanged 100,000-step gate.
+Pinned Clippy and Jig remain blocked; no publication capability or
+validation waiver is claimed.
+The ignored layout replay passes explicitly, completing all 483 unique
+release cases. All 240 frontend release tests, eleven focused native
+pipeline methods, locked all-features workspace checking, and four
+integration-target checks pass. The additional provenance invocation
+expires after seven passing methods. New recipe and composition-root
+formatting checks pass; the existing bridge and typed-echo formatter
+errors remain. Main and origin/main agree with an empty index; no
+commit, push, or gate waiver.
+Separate replay of the four unfinished provenance methods passes,
+completing all eleven unique methods across both invocations.
+Final Jig validate independently refuses the same external LaTeXmk drift.
+
+2026-11-27 continuation: The retained test-only ranked scratch-local
+return and target-directory entry reduce 152,728/152,786 bootstrap steps
+to 146,554/146,621 with the same 1,263 planned words, 104 anchors and
+56 pairs. Both installation lifetimes and exact jump counts pass
+normative trace verification, as do twelve frozen stream cases and
+the state-zero full byte census with source-route replay. The isolated
+adjacent-return trial reached 152,280/152,368 and is superseded by the
+combined variant. The original ranked control remains intact. The
+whole-C checksum still refuses before linking and the 100,000-step
+publication bound remains unchanged. The comma proof uses an explicit
+fresh/rebound/resident value representation and smaller proof helpers;
+242 frontend tests pass in debug and release, with exact agreement on
+145 fresh and 43 golden admission comparisons. All 17 focused comma
+methods and three whole-checksum methods pass, including exact signed
+EOF refusal where the old positive assertions were unsupported.
+Locked all-features checking, Jig doctor and scoped formatting pass;
+the full layout release invocation times out without a receipt.
+Jig check and validate still reject LaTeXmk 4.89 against 4.88.
+Final frontend Clippy remains blocked (286 library and 1,361 test
+errors); the new comma test module has no primary diagnostic.
+Layout all-tests Clippy expires; the rebuilt combined release
+witness passes after correcting its reported trace-style findings.
+
+2026-11-27 continuation: An isolated test-only early constant lifetime
+retains all prior controls and reduces 146,554/146,621 adjacent-entry
+steps to 143,422/143,489 with the same 1,263 planned words, 104 anchors
+and 56 pairs. Exact installation, unchanged folds, local rotations,
+retired pointer jumps, twelve frozen stream cases and the state-zero
+byte census pass normative replay. Whole-C checksum linking remains
+unsupported at the unchanged 100,000-step publication bound.
+The private induction proof now binds source-backed signed operands
+to canonical physical tokens, shares exact counter/operand and prefix
+proofs, borrows induction state, and checks trip-count arithmetic.
+The outer source gate was already protective; this is defense in
+depth. All 243 frontend library and eleven static-loop integration
+tests pass in debug and release; 145 fresh and 43 golden receipt
+comparisons agree exactly. All 423 release layout integration
+tests pass across two partitions; layout-target pinned Clippy passes.
+The interrupted CLI inventory is reconciled by passing 56 pending
+distinct cases and the explicitly ignored replay. Frontend library
+Clippy falls from 286 to 184 errors and library-test Clippy from
+1,361 to 1,259 without waivers.
+Locked all-features checking, Jig doctor and 56 focused native-pipeline
+methods pass. Jig check and validate reject LaTeXmk 4.89 versus 4.88.
+Main and origin/main agree with an empty index; no gate waiver.
+
+2026-11-27 continuation: Two isolated test-only extensions preserve the
+143,422/143,489 local-constant control. Combined uniform transforms
+with adjacent residual returns reduce it to 143,260/143,115. The
+scratch-local seed entry then reduces both by 1,160 steps to
+142,100/141,955, retaining the same 1,263 planned words, 104 anchors
+and 56 pairs. Independent normative traces check both installation
+writes, 185 seed-entry jumps per state, existing pointer lifetimes,
+twelve frozen streams and the state-zero exhaustive byte and
+source-route replay. Whole-C checksum linking remains blocked by
+the unchanged 100,000-step publication limit. A shared checked
+predicate scope, explicit reachable-domain partition and shared
+static-effect emitter preserve resident byte identity, source
+proofs and ordered runtime effects. All 244 frontend library tests
+and eleven normalized static-loop cases pass; all 425 release layout
+cases pass across three partitions. The new reachable-domain test
+covers all 256 bytes, static conditions and an empty domain.
+Pinned Clippy passes the layout integration target; frontend library
+and library-test diagnostics fall from 184 to 82 and 1,259 to 1,157,
+respectively, without changing lint policy. The new partition test
+has no primary diagnostic. Jig check and validate still refuse
+external LaTeXmk 4.89 against required 4.88. No validation waiver.
+The final receipt comparison again agrees on all 145 fresh and 43
+golden inputs; 33 focused native methods pass. A wider 96-method
+native run timed out after 68 passing markers. Its remaining 28
+methods complete separately with four failure records in two
+counted if-loop methods. All four exact C sources have identical
+pre-change/final adapter refusals and no backend request. The
+positive-publication gap remains open; tests are not weakened.
+Main and origin/main agree with an empty index; no commit or push.
+
+2026-11-27 continuation: Corrected the shifted test's late-return
+expectations to exclude the separately asserted 27 early jumps;
+141,869/141,775 steps replay successfully. Variable-width trit groups
+reduce these to 141,389/141,455, and transformed residual groups to
+140,614/140,780. All three two-state controls retain exact planned
+memory and independent trace invariants, twelve frozen streams,
+state-zero exhaustive byte and source-route replay. All 26 emitted
+nonidentity column costs match the planner, and 810 arithmetic cases
+pass. Cyclic starting cuts offered no improvement and were removed.
+Both final states remain over the unchanged publication limit; no
+production route was selected. The frontend shares exact nested call,
+assignment, source-span and local-reference proofs. A private pinned
+fixture rejects coherent innermost-call displacements, with a failing
+negative control when the new check is removed. All 245 frontend
+library and eleven static-loop tests pass, and all 146 fresh and 44
+golden receipts agree with the original adapter. Pinned layout Clippy
+passes; frontend library diagnostics decrease from 82 to 72. Jig
+check and validate still refuse LaTeXmk 4.89 versus 4.88. No waiver.
+Final optimized transformed-group replay and the locked all-features
+workspace check pass; all-targets checks time out. Frontend
+library-test Clippy has 1,148 diagnostics, down from 1,157. All three
+whole-checksum methods pass via explicit refusal. Six existing nested
+assignment/return publication failures have identical original and
+final adapter refusals, without backend requests. No tests weakened.
+Release frontend repeats 245 plus eleven passing cases; two focused
+source-provenance methods and both optimized layout controls and
+planner regressions pass. Broader provenance invocation timed out.
+The combined-uniform and local-seed controls pass again. No commit
+or push while mandatory gates remain blocked; working tree preserved.
+Two further extent provenance methods pass (four total); scoped
+formatting and diff checks pass. Remaining library Clippy diagnostics
+are concentrated in source_byte_echo.rs.
+
+2026-11-27 continuation: The test-only overlapping trit frontier
+reduces transformed residual group boots from 140,614/140,780 to
+140,508/140,574. Independent arithmetic covers 810 transitions and
+seven physical walks check exact planned costs. Both frozen states
+retain 1,263 words, 104 anchors, 56 pairs, exact independent traces,
+twelve stream replays and the state-zero exhaustive byte/source-route
+census. Exhaustive extra transform prefixes save only another 78
+steps per state at nearly twice the probe time; that extension was
+removed. The publication limit remains 100,000; no production route
+or whole-C checksum publication is claimed. Shared statement scope,
+ancestry, declaration, source-span and branch proofs retain every one
+of 146 fresh and 44 golden receipts exactly. All 245 debug frontend
+library cases pass, and pinned frontend library diagnostics fall from
+72 to 22 without lint waivers. Pinned layout Clippy passes. Jig check
+and validate remain blocked by LaTeXmk 4.89 versus 4.88.
+Final debug/release frontend runs each pass 245 library and eleven
+static-loop cases. The rebuilt release layout repeats all three
+frontier tests and shifted/variable/transformed control replays. Ten
+focused provenance and three whole-checksum methods pass (the latter
+through explicit prelink refusal). Locked all-features checking
+passes; broader debug integration timed out and is not a passing
+receipt. Combined frontend library/test Clippy remains blocked at
+1,120 findings (22 library plus 1,098 library-test). No publication
+expectation or validation policy is waived.
+
+2026-11-27 continuation: Eight guarded-source regressions now prove
+exact private read/write SSA traces and retain public EOF refusal.
+All 256 byte outcomes are checked in the positive lazy predicate
+cases; nine lazy and seventeen induction tests use checked fixtures.
+Normalized local and static-loop tests check exact typed effects and
+refusal of five historical JSON/current-source digest mismatches.
+Release frontend passes 248 library, fifteen local and twelve static
+loop cases. Targeted pinned Clippy passes; wide frontend test-target
+primary error spans fall from 4,894 to 4,537. Specialized paired-seed
+returns add 1,281 steps in both states. A fifteen-cell state-zero
+allocation grid retains the 104-anchor/56-pair winner at 140,508
+steps; both boot-only probes were removed. The restored full retained
+frontier release replay passes. The 100,000-step publication limit
+remains unchanged, and the three whole-C checksum tests pass by
+prelink refusal. Locked all-features check and Jig doctor pass; Jig
+check and validate expire during native evidence. No validation waiver.
+Both optimized overlapping-frontier planner tests pass independently.
+All eleven focused native source-provenance methods, scoped formatting
+and diff checks pass. Main matches origin/main with an empty index;
+no commit or push while mandatory validation remains blocked.
+
+2026-11-27 continuation: The source-locked checksum typed interpreter
+checks all 256 singleton and 65,536 two-byte streams plus five long
+4,096-byte streams against independent byte arithmetic and exact EOF
+and output ordering. Checked frame, simultaneous phi, ordered operand,
+C32 literal, and absolute relocation evidence covers adjacent, interior,
+and last valid frame placement, with additional forged controls.
+These are typed/prelink witnesses only. Three paired-seed ranking trials
+boot both 1,263-word images but cost 26 or 54 extra steps per state;
+both experimental layout files were restored byte for byte. The retained
+full optimized frontier replay passes at 140,508/140,574 boot steps.
+The 100,000-step publication bound still blocks executable admission.
+All 250 debug and release frontend library cases, 48 focused checksum
+cases, locked all-features checking and three whole-C refusal methods
+pass. Pinned wide frontend Clippy primary spans fall from 4,537 to 4,305;
+418 remain in the checksum module, none in the revised sections.
+Jig doctor passes; check and validate expire during native evidence.
+No gate is waived; mandatory repository validation remains incomplete.
+Both frontier planner tests, transformed-variable layout control,
+twelve optimized static-loop cases and all eleven source-provenance
+methods also pass. Scoped pinned formatting and diff checks pass.
+Main matches origin/main; the index is empty and no commit was pushed.
+
+2026-11-27 continuation: The ordered 36-effect placement oracle now
+rejects same-count forged stores, unsigned input substitution and output
+reordering. Checked minimum placement and negative interval cases retain
+all seven source blocks and four phi pads. A simultaneous four-edge
+sparse witness checks all 24 copy identities and independently rejects
+reversing each snapshot/commit boundary. These are prelink checks only.
+Adjacent and five-entry scratch-order trials boot both unchanged
+1,263-word images at 140,413/140,466 and 140,193/140,339 steps. All three
+experimental files were restored byte for byte: the modest savings do
+not close the unchanged 100,000-step bound. The retained 140,508/140,574
+frontier passes full optimized replay. All 252 debug and release frontend
+library cases, 50 focused checksum cases, twelve release static-loop
+cases, both frontier planner tests and locked all-features checking pass.
+All three whole-C tests pass by explicit prelink refusal. Pinned wide
+frontend Clippy primary spans fall from 4,305 to 4,149, and checksum
+spans fall from 418 to 262, with none on changed lines. Jig doctor passes;
+check and validate expire without completed native evidence. No validation
+or publication gate is waived.
+All eleven native provenance methods and the transformed-variable release
+control pass (the latter on retry). Scoped formatting and working-tree
+whitespace checks pass. Main matches origin/main with an empty index.
+No commit or push while the mandatory gate remains incomplete.
+The final layout-binary Clippy invocation also fails (778 reported errors).
+
+2026-11-27 continuation: Input-only effect admission now requires the
+exact anchored input operation, not merely a block with an input. The
+red-first regression checks six foreign effects and positive general
+planner and exact-anchor controls. Exact signed/unsigned effects, sparse
+seven-block/four-pad placement, and two actual raw signed-read prefixes
+pass. The latter do not prove complete C23 stores or source publication.
+An opt-in test-only uniform fixed-point seed route saves 591 boot steps
+per state (139,917/139,983 versus 140,508/140,574), preserves all 1,263
+planned words and the entire seed bank, and independently traces 23
+preserving reads per state. Both omission controls, full frozen streams,
+state-zero byte census, and source-route replay pass. Production selection
+and the 100,000-step publication limit remain unchanged. All 253 frontend
+library tests pass in debug and release (51 focused checksum tests), as do
+both optimized release layout tests, the original release frontier, locked
+all-feature workspace check/build, and three whole-C prelink-refusal tests.
+Frontend Clippy primary spans fall from 4,149 to 4,135 (checksum 262 to
+208), none on this session's changed lines. Layout test-profile Clippy
+fails with 1,293 errors elsewhere; both modified layout files are clean.
+Jig doctor exits zero; check times out collecting evidence. No gate waived.
+Jig validate also expires (exit 124) without a receipt. Main matches
+origin/main with an empty index; no commit or push pending validation.
+Both release frontier planner and twelve static-loop integration cases pass.
+
+2026-11-27 continuation: The bounded bridge search now shares the
+straight/split completion policy and the two-through-six paired
+relocation walk. Red-first controls reproduce an invalid output-range
+panic, admission after budget exhaustion, and a forward predecessor
+accepted by reconstruction; all now refuse. Retained frontiers and
+relocation steps fit their complete history budget before any append,
+and reconstructed paths require decreasing predecessor indices and fit
+their source geometry. The independent repeated-address witness writes
+41, 73, 73 and the paired proposal refuses the non-virgin operand.
+A late target route-cost trial passed both 1,263-word bootstrap controls
+at unchanged 139,917/139,983 steps; both experimental files were
+restored byte for byte. The 100,000-step publication bound still blocks
+executable admission. Seven debug budget/history and seven outer tests, plus 89
+focused
+optimized bridge tests pass, plus the explicit ignored padded-terminal
+witness and nine unmasked Fibonacci tests (99 total). The combined
+release search-module run passes all 99 with no ignored cases. All 143
+non-layout bridge release cases pass, including the 99 search cases.
+A full bridge attempt expired after 206 passing
+markers. Locked all-feature checking and build, and all three whole-C
+prelink-refusal tests pass. Scoped pinned bridge
+Clippy fails with 710 errors, 734 primary spans (153 in the search
+module); no primary span overlaps session-changed lines. Jig doctor
+exits zero with degraded status. Check and validate initially refuse
+system LaTeXmk 4.89 against pin 4.88. Check with the installed exact
+pinned LaTeXmk/ChkTeX reaches native/planned evidence but times out,
+as does the pinned exhaustive validate retry. No gate waived, no
+publication, and no commit or push.
+
+2026-11-27 continuation: Sparse revisit layers with out-of-range output
+progress now refuse atomically; retained histories fit their geometry
+budget before appending or invoking completion admission. Variable
+scratch search uses the existing 700,000-record bound and strict shared
+predecessor reconstruction. Revisit operands preserve the prefix's
+read, written and encrypted cells, including the selected jump operand
+when it is revisited. Five new regressions and the refactored variable
+search pass. The optimized search module passes 104 tests and the
+combined non-layout bridge run passes 148, including the complete
+original unmasked Fibonacci guest and ignored witness. Reversible seed
+recovery and six nonzero-trit record placements did not improve the
+retained checksum bootstrap; all experimental files were restored
+byte for byte. The retained two-state guest replay and trace pass at
+139,917/139,983 boot steps for 1,263 words; the 100,000-step publication
+bound still blocks production. Workspace check/build, pinned formatting,
+whitespace and three whole-C refusal tests pass. Scoped bridge Clippy
+remains red (677 errors and 701 primary spans, down from 710 and 734).
+All 105 configured Jig runner unit tests pass. Jig doctor reports
+degraded status; the pinned check connection expires during evidence
+acquisition and pinned validate expires with status 124. No gate
+waived and no executable publication, commit or push is claimed.
+
+2026-11-27 continuation: Pending sibling indices now refuse before
+history mutation; fixed-scratch completion shares the straight/split
+four-check policy and reconstructs the exact claimed phase. Triple,
+quad and longer scratch continuations use checked prefix/operand roles,
+strict reconstruction and independent exact VM admission. Revisit
+pruning preserves the existing bounds and deterministic progress
+quota. Final optimized non-layout bridge replay passes all 157 cases,
+including 113 search cases. All 10 history/budget, 19 unmasked Fibonacci
+and 17 source-scratch debug controls and 105 Jig runner unit tests pass.
+Complementary-target ordering and exact
+target transition/skip boot probes did not improve the retained route;
+both physical files were restored byte for byte. Retained bootstrap
+and trace controls pass at 139,917/139,983 steps for 1,263 words, still
+above the 100,000-step publication cap. Locked all-feature workspace
+check/build and three whole-C prelink-refusal tests pass. The broader
+bridge run timed out. Scoped pinned Clippy remains red at 613 errors,
+637 primary spans (56 search-module spans), down from 677, 701 and 120;
+no primary span overlaps session-changed Rust lines. Scoped formatting
+and whitespace pass. Jig doctor is degraded; pinned check and validate
+expire during evidence acquisition without a receipt. No gate waived,
+no executable publication, commit or push.
+
+2026-11-27 continuation: A red-first control shows truncated decoder
+geometry reaching straight proposal admission; straight and split now
+refuse invalid extents and relocation positions before callback.
+Terminal and split candidate scans share checked geometry, preserving
+bounded ordering and distinct budgets. Straight and paired writes
+share mask enumeration and reconstruction. Test-only one-forward
+scratch relocation enforces pre-insertion history capacity and
+pre-layer predecessors; reconstructed paths strictly decrease and fit
+the effect bound. Its eleven-step witness still passes, along with
+checked scratch VM replay and the bounded scalar negative census.
+The final optimized non-layout run passes 162 cases (118 search),
+with 19 source-scratch and 13 budget/history debug cases passing in
+focused runs. A shared-inverse census found only one existing
+alternative seed among 164/165 direct targets, and both 1,263-word
+boot checks retained 139,917/139,983 steps. Both experimental files
+were restored byte for byte; retained uniform bootstrap and trace,
+frontier, combined-uniform, local seed-entry and shifted-alignment
+controls pass separately. The 100,000-step limit still blocks complete
+checksum publication. Locked all-feature workspace check/build,
+105 Jig runner tests, pinned scoped formatting, whitespace, and
+three whole-C prelink-refusal controls pass. Pinned Clippy remains
+red at 449 errors and 473 primary spans (down from 613/637), with
+zero in the search implementation, scratch tests and budget tests.
+Jig doctor is degraded; pinned check and validate expire with status
+124 during evidence acquisition. No gate waived, no executable
+publication, commit or push.
+
+2026-11-27 continuation: Red-first missing-halt and non-arithmetic
+preview controls now refuse malformed proposals. Shared literal trace
+admission and independent layout/VM replay preserve 44 fixed sources
+and write positions in a temporary optimized audit; five legacy
+triples now pass fresh VM proof. Checked mixed-radix geometry preserves
+the established pair/triple/four-write enumeration and budgets.
+Two obsolete pair/triple refusals were reproduced on the original
+bridge and replaced by bounded real-VM positive controls, with stale
+SSA and profile refusal retained. Optimized non-layout bridge, pair
+and triple runs pass 167, 146 and 145 tests, one ignored each. A
+virgin-inverse physical probe passed both 1,263-word boot controls but
+added 21 steps to each state; both physical files were restored byte
+for byte. A retained-route stage census measures 31,172 cells for
+inverse/direct and 54,587 for final target materialization, making
+these the largest remaining stages. The 139,917/139,983-step startup
+still exceeds the unchanged 100,000-step publication limit. Locked
+workspace check/build, 105 runner tests, scoped formatting, whitespace and
+three whole-C prelink-refusal controls pass. Pinned bridge Clippy is
+red at 303 errors and 327 primary spans, down from 449/473, with zero
+in core bridge, literal admission and cached preview modules. Jig
+doctor is degraded; pinned check and validate expire without receipts after the
+host version mismatch is corrected by selecting provisioned tools.
+The final retained trace passes; its paired bootstrap rerun times out.
+No gate waived, no executable publication, commit or push.
+The four composed C pipeline controls pass; the mixed mutable-input
+suite times out after its first complete-source control passes.
+
+2026-11-27 continuation: Two retained test-only late seed-route
+experiments preserve the 1,263-word image and seed bank. Reusing the
+installed hot/page directory after a frame reset reduces startup from
+139,917/139,983 to 139,597/139,663 steps; exact encoded route ranking
+further reduces it to 138,912/138,978. Independent physical traces
+count 51/10 and 43/24 hot/page shortcuts per state, with no such
+shortcut in the reference. Omission controls reject an altered route.
+All four release trace/bootstrap tests pass in both test targets; both
+bootstrap variants
+retain the frozen stream, full state-zero byte census and source-route
+checks. The unchanged 100,000-step limit still refuses publication.
+Checked mixed-input, Fibonacci and first seven repeated-relocation test
+fixtures retain independent VM and negative controls. Release
+Fibonacci and repeated-relocation suites pass 19 and 23 cases.
+Pinned standalone layout Clippy passes; bridge Clippy remains red
+at 204 errors and 227 primary spans (down from 303/327), with no
+spans in mixed-input and Fibonacci and 43 in repeated relocation
+(down from 79). The rebuilt non-layout suite passes 167 tests, one
+ignored; workspace check/build, 105 Jig runner tests and three
+checksum refusal controls pass. Jig doctor exits zero. Pinned check times out
+without a
+receipt after correction of the host Latexmk version; pinned
+validate expires with status 124. No lint suppression, publication
+relaxation, commit or push.
+
+2026-11-27 continuation: Local earlier-target reuse saved zero steps
+and was restored byte for byte. Three test-only seed-slot ranking
+variants preserved the 1,263-word image; the retained high-reset
+operand route saves 410 steps per state, reaching 138,502/138,568.
+Independent slot inventory, preserved gap/return cells, changed
+allocation, route traces, omitted-seed refusal, frozen stream and
+state-zero byte census checks pass. The original complete C checksum
+still refuses at the unchanged 100,000-step ceiling. Checked
+alternate-terminal and repeated-relocation proof helpers preserve
+the normative guest replays and negative controls. Reusing the
+canonical typed-IR test composition removes duplicate module loading.
+Pinned bridge and standalone layout Clippy pass (previously 204
+bridge diagnostics); 145 non-layout tests and the separately run
+ignored terminal replay pass. This is not production publication.
+Locked workspace check/build, 105 runner tests, three checksum
+refusal tests and exact pinned scoped formatting pass. Jig doctor is
+degraded; check and validate yield no receipt. The bounded global
+Clippy attempt reports 19 primary spans outside the clean bridge and
+layout targets before timing out. Continue the physical startup work
+and repair the global gate findings; no commit or push is made.
+The ten phase-block assertions now report explicit failure context;
+that scoped Clippy target and all three release controls pass. The
+remaining observed global findings still need repair and a full rerun.
+
+2026-11-27 continuation: Eight final-target normalization schedules
+preserve the full 1,263-word state-zero plan. The retained test-only
+gap-16/minimum-two/five-round sweep saves 468 steps in each state,
+reaching 138,034/138,100 from 138,502/138,568. Both complete boot replays,
+seed inventory, physical traces, omitted-seed refusal, six frozen
+streams per state, full state-zero byte census and source-route checks
+pass. The ordinary layout is unchanged and the 100,000-step complete-C
+publication gate still refuses. Guarded third-read and signed-EOF
+conditional-store fixtures pass pinned Clippy and ten direct release
+tests; typed-echo and 26-byte witness targets pass pinned Clippy.
+Typed singleton and pair tests reconcile obsolete negative expectations
+with actual VM-admitted search, retaining repeated-shape, profile,
+zero-pair and no-clobber refusal controls. All 116 direct typed-echo
+release tests and the separate 26-byte witness pass. Locked product
+workspace check/build, 105 Jig runner tests and the three whole-C
+refusal controls pass. Global Clippy remains blocked by inherited test
+diagnostics and mixed-toolchain cache metadata; Jig doctor is degraded
+and pinned check times out at planned evidence. Continue reducing
+physical startup and clearing the remaining global lint/validation
+blockers; no executable publication, commit or push.
+
+Final exact-format review: all seven edited Rust files pass standalone
+pinned formatting. The formatted typed-echo target still has eight
+test-only function-length Clippy findings (zero adapter-source findings);
+the earlier scoped pass preceded formatting. No suppression was added.
+Final formatted direct release replay passes 116 typed-echo tests and
+the 26-byte witness. The working tree is preserved for further repair.
+
+2026-11-27 continuation: Eleven exact-cost final-target ordering trials
+preserve the full state-zero 1,263-word map and seed inventory. Greedy
+windows regress; terminal-preserving prefix permutations save at most
+16 steps (138,018 versus 138,034). No variant is retained, and both
+experimental files are restored byte for byte. The rebuilt retained
+compact-sweep test passes with its full two-state and stream controls;
+138,034/138,100 remain above the unchanged 100,000-step ceiling. Three
+whole-C checksum refusal controls pass. Eight typed-echo function-length
+findings and the preseeded first-fold fixture's scoped diagnostics are
+resolved without new allowances. All 116 typed-echo and three direct
+preseeded-fold release tests pass, as does pinned scoped Clippy for both.
+The broad all-target Clippy attempt remains red/incomplete. The
+experimental startup work and global validation gate remain open.
+The two-saved-input EOF test target also resolves 20 scoped findings;
+its eight direct release tests and explicit 128-candidate census pass.
+All three scoped Rust format checks, locked workspace check/build,
+105 Jig runner tests and three checksum refusal controls pass. Jig
+doctor remains degraded; pinned check and validate time out at planned
+evidence without complete receipts. No gate waived, commit or push.
+The existing 39-byte bridge's eight scoped findings are also resolved;
+its broader release invocation times out. EOF guest-control Clippy
+still reports 180 errors; global validation remains blocked.
+
+2026-11-27 continuation: Three additional late materialization schedules
+boot both complete 1,263-word maps and retain the seed inventory;
+the best saves only two steps per state (138,032/138,098).
+Actual-origin route ranking saves zero steps in either state. Neither
+experiment is retained; both Rust files are restored byte for byte.
+The retained boot costs remain 138,034/138,100 and the 100,000-step
+whole-C publication ceiling is unchanged; three refusal controls pass.
+EOF, repeated loader rotation and C23 zero/input/store scoped Clippy
+are now clean (formerly 180, 140 and 81 reported errors). Five, sixteen
+and sixteen direct release tests pass, including both exhaustive
+257-image zero/input/store witnesses. Eight more literal bridge
+targets pass scoped Clippy, twelve direct tests and two broader
+140-test invocations; five terminal code-cell trace tests, 254
+frontend release unit tests and two whitespace integration tests pass.
+Exact pinned formatting of all fifteen edited Rust files, locked
+workspace compiler check and diff check pass. Global Clippy remains
+red. Jig doctor is degraded; pinned check and validate time out at
+planned evidence after resolving host Latexmk version drift with the
+existing verified bundle. No complete receipt, commit or push.
+Final global Clippy exits 101 with 503 observed source spans across
+six paths, including 321 layout CLI errors. Repair remaining layout
+CLI, normalized output/storage/void and distinct-literal-pair findings
+before retrying the complete gate. Continue physical startup work.
+Final all-feature locked check/build, 105 Jig runner tests and the
+three whole-C refusal controls pass.
+
+2026-11-28 continuation: The frozen two-state no-op origin census
+accounts for all 99,640/99,672 no-ops across 1,702 origins and 2,843
+traversed cells. The five highest-cost origins account for
+37,582/37,589 steps. Even eliminating all five hypothetically leaves
+100,452/100,511 before input, above the unchanged 100,000-step ceiling.
+This is a fixed-trace decomposition, not an attainable optimization.
+The ordinary layout and compiler publication remain unchanged. Final
+release census and pinned scoped EOF Clippy pass. Seven normalized
+parenthesized/storage/void, 19 physical signed-C23 and ten recurrent
+indexed/nibble/modulo-32 direct release tests pass. The two recurrent
+modules no longer appear in the adjacent target lint report; the target
+itself remains red. No lint policy was relaxed. Host temporary/cache
+cleanup removed earlier local logs; the final census and scoped EOF
+lint were rebuilt afterward.
+
+Final adjacent-source review reduces scoped Clippy from 94 to 58
+findings (two in the root test, 56 in relocated first iteration).
+Ten selected direct release tests pass, including the 257-input
+classifier and flag witnesses. Five EOF-operand journal/mutation
+controls pass on the final rebuild. Locked all-feature workspace
+check/build and three whole-C refusal controls pass. Jig doctor is
+degraded; Jig check/validate and the final workspace Clippy retry
+expire without complete receipts. Remaining work: first-iteration
+and broader lint findings, structural startup reduction, and full
+required validation before publication. No commit or push.
+
+2026-11-28 continuation: The retained compact-sweep allocation remains
+104 anchors and 56 pairs. A boot-only 58-pair trial independently
+checks both 1,263-word initial maps in 137,992/138,058 steps, saving 42
+steps each but still above the fixed 100,000-step publication bound.
+The temporary probe is removed byte for byte; the retained two-state
+138,034/138,100 census is rebuilt and passes. The original larger
+allocation grid timed out; isolated batches passed, without full
+stream/source-route evidence for the alternative. Adjacent-source
+scoped pinned Clippy is now clean after 58 findings, and fifteen
+selected direct release witnesses pass. First-storage and 44-/47-byte
+bridge scoped checks resolve 43/8/8 findings and seven direct release
+tests pass. The three whole-C refusal tests pass. Global Clippy
+remains blocked, including 354 ternary-lowering integration findings.
+Continue structural bootstrap reduction and required gate repair.
+Final combined scoped Clippy and exact pinned formatting pass; the
+locked all-feature workspace check/build and 105 Jig runner tests pass.
+Jig doctor is degraded and check/validate time out at planned evidence
+despite pinned external tools. No gate waived.
+The broader relocated first-iteration replay passes all 38 non-census
+tests. The separate inherited ternary integration scope confirms 354
+Clippy errors, including 207 unchecked accesses and 45 function lengths.
+
+2026-11-28 continuation: Fixed-trace route reuse gives hypothetical
+14,863/14,876-step savings. Separate test-only physical re-encoding of
+the straight-line boot suffix realizes 14,861/14,874-step savings:
+123,173/123,226 total steps, complete 1,263-word maps, identical final
+registers, six streams per state and six state-zero source-route checks.
+Three final release tests pass, including the graph boundary control.
+Retain this bounded witness separately from production; the ordinary
+compact boot remains 138,034/138,100 and the 100,000-step ceiling stands.
+Next investigate further startup reduction of at least 23,226 steps,
+with remaining execution budget also required before publication.
+The ternary-lowering fixture clears its final 24 scoped findings;
+21 affected tests pass, all 373 declarations retained. Layout CLI,
+first-read and distinct-literal fixture repairs also pass scoped lint
+and direct controls. Whole-C still refuses at prelink. No admission
+change or gate bypass.
+Final five-byte direct tests (4/4), pinned formatting and diff check
+pass. Workspace Clippy retry times out; Jig gates remain unverified.
+No staging, commit or push; continue full validation and further
+physical startup reduction.
+
+2026-11-28 continuation: A separate test-only semantic rewrite of the
+same two compact boot traces preserves the original route-only test.
+Bounded windows of at most 64 arithmetic operations permit net-zero
+elision, one-word replacement, and idempotent load plus crazy. A dead
+accumulator requires an explicitly retained overwrite; a dropped
+mandatory overwrite mutation is rejected. Exact VM executions reach
+114,883/114,910 steps, with 2,246/2,250 omitted arithmetic operations,
+680/681 replacements and 560/559 relocated unchanged operands. Both
+1,263-word maps, all 2,880 observed route-domain words, final registers,
+six stream cases per state and six state-zero source-route checks pass.
+This saves 23,151/23,190 steps from ordinary compact boot and
+8,290/8,316 from route-only re-encoding. The local load search beats a
+broader search that removed more operations but incurred longer routes.
+The initial unguarded accumulator elision failed physical refusal and
+was discarded. Scoped pinned EOF Clippy and both physical release tests
+pass. Preserve the fixed 100,000-step publication bound: at least
+14,910 more startup steps must be removed, plus an execution allowance.
+No general compiler construction or publication is established.
+Final locked all-feature workspace check and pinned formatting pass.
+Fresh all-target workspace Clippy fails with 288 diagnostics across
+six test fixtures: dynamic checksum (207), normalized zero/unary
+output (26/23), guarded third output (16), and 45-/35-byte ternary
+bridges (8/8). Jig doctor is degraded; check initially detects system
+Latexmk drift, then both check and validate time out at planned
+evidence using the verified Latexmk 4.88/ChkTeX 1.7.10 pair. Full
+validation is still blocked. No staging, commit or push.
+Final locked workspace build, three whole-C explicit-refusal controls,
+and both independent route census/graph-boundary release tests pass.
+
+2026-11-28 continuation: All six previously reported Clippy scopes
+(288 findings) now pass, with 84 direct regression tests passing across
+those fixtures. Frontend unit suite passes 254; full integration times
+out in recurrent EOF-state tests. The corrected character fixture
+preserves inconsistent-metadata refusal and checks consistent distinct
+values as projection only. No source-authentication or emission change.
+All six exact pinned formatter comparisons pass. Workspace Clippy now
+exposes at least 65 additional findings in five other targets before
+its timeout; continue those repairs. Jig still expires at planned
+evidence with the verified external toolchain. Whole-C remains an
+explicit refusal; retain the 100,000-step bound and continue physical
+startup reduction. No staging, commit or push.
+Configured stable Rust 1.97.1 is below the workspace MSRV 1.98.1;
+product-toolchain workspace check also expires during compilation.
+
+
+2026-11-28 continuation: A second test-only arithmetic rewrite of the
+actual first-pass physical source permits two exact operations on one
+or two words, with an optional idempotent load and intermediate-word
+routing. Retain the earlier independent physical test. Both release
+controls pass: startup falls from 114,883/114,910 to 114,114/114,141,
+769 steps each, with the 1,263 planned words, original 2,880-word and
+second 2,629-word route domains, registers, six streams per state and
+six state-zero source-route checks unchanged. A direct first-pass
+pair/chain proposal was worse and not adopted. A state-zero hotspot
+census observes 6,509 arithmetic operations at the scratch word and
+4,643 single-step returns to it. Further structural scratch synthesis
+is necessary: remove at least 14,141 startup steps plus execution
+headroom before the unchanged 100,000-step publication ceiling.
+Whole-C remains explicit refusal, not a published compiler capability.
+Four inherited fixture scopes (57 findings) pass scoped pinned Clippy
+and all thirteen direct release regressions. The locked workspace
+build, three whole-C refusal controls, and scoped compiler EOF Clippy
+pass. No production admission change.
+
+The next workspace Clippy run exposed eight findings in the 30-byte
+bridge, now fixed with both direct release controls and scoped lint
+passing. The window totals 65 cleared findings in five fixtures and
+15 direct fixture regressions. All six changed Rust files match the
+pinned formatter; tracked diff checks pass. A fresh all-feature locked
+workspace check using product Cargo 1.98.1 passes. Workspace Clippy
+retry expires without a complete receipt; Jig doctor is degraded and
+check/validate again expire at planned evidence with the verified
+Latexmk 4.88/ChkTeX 1.7.10 pair. Full validation remains blocked;
+no staging, commit or push. Preserve the working tree for continuation.
+
+
+2026-11-28 continuation: The four remaining observed fixture scopes
+(94 Clippy findings: code-image trace 65, literal pair 13, and 42-/46-byte
+bridges 8 each) now pass scoped pinned Clippy and 26 direct release
+regressions. No new lint allowances or test removal. All four files
+match pinned formatting. Fresh locked all-target/all-feature workspace
+Clippy passes, as do locked all-feature product workspace check and
+build. The three whole-C explicit-refusal controls pass; both physical
+arithmetic rewrite witnesses pass again at 114,114/114,141 steps for
+the second pass. At least 14,141 additional startup steps and execution
+headroom must still be removed under the unchanged 100,000-step ceiling.
+Jig doctor is degraded; check and validate remain incomplete at planned
+evidence. Workspace formatting check times out after reporting at least
+34 other paths. No production admission change or gate bypass.
+
+The separate route-only physical witness, endpoint/outside-shortcut
+control, and fixed-trace pointer-walk census also pass on fresh release
+runs. A broader combined rerun times out after the route-only and first
+arithmetic witnesses pass; the second arithmetic witness has its own
+completed independent receipt.
+
+All 34 observed workspace formatter paths are unchanged relative to HEAD;
+leave those unrelated files intact. A direct configured stable Cargo
+1.97.1 workspace check now passes: the repository Cargo configuration
+selects product rustc 1.98.1. This is not a successful Jig receipt or
+a claim that rustc 1.97.1 meets the declared MSRV.
+
+Four additional scratch controls pass: emitted mask cost, exhaustive
+two-mask transition minimization, ranked shortcut transition minimization,
+and seed capacity. The next structural investigation should target
+physical scratch synthesis and its repeated returns, retaining these
+controls and the existing full-map and stream checks. No new startup
+reduction is claimed in this continuation.
+
+2026-11-28 continuation: Complete the inherited test-only single-fold
+parity frontier (54 states, up to four raw folds per phase), then add
+partial-cycle orientation search with the full cycle as fallback.
+Raw mask costs, 81 word pairs, 729 mixed-high-trit window transitions,
+eligible partial orientations, and the physical guest witnesses pass.
+The original compact two-pass witness remains 114,114/114,141 steps.
+Full-cycle parity reaches 136,237/136,048 startup, or 112,461/112,318
+after two physical arithmetic passes. Partial-cycle parity reaches
+134,134/134,185 startup, or 110,933/110,961 after the two passes.
+Retain exact planned words, register and route-domain checks, six
+streams per state, state-zero source-route checks, and a full-byte
+census for the new partial-cycle variant. At least 10,961 additional
+startup steps plus execution headroom remain under the 100,000-step
+publication ceiling. No production admission change; whole-C controls
+still explicitly refuse unsupported compilation. Scoped pinned EOF
+Clippy and the frozen partial-cycle release suite pass. Jig doctor is
+degraded and check/validate again time out at planned evidence.
+No full gate receipt, staging, commit, or push.
+
+
+2026-11-28 continuation: A bounded third physical arithmetic pass
+over the partial-cycle incumbent saves 47 steps per initial state
+(110,886/110,914 startup). All four frozen partial-parity tests pass
+with planned-word, register, prior and current route-memory, stream,
+source-route and full-byte census checks. The prior two-pass negative
+overwrite witness remains mandatory. Scoped nightly EOF Clippy passes.
+At least 10,914 startup steps plus execution headroom remain under
+the unchanged 100,000-step publication ceiling; whole-C still explicitly
+refuses. Further structural scratch/materialization work is preferred
+over repeated marginal passes. Separately, the Linux generated Clippy
+launcher now selects its pinned nightly Cargo/rustc and isolates its
+build/target caches; 754 bootstrap tests, direct stable workspace
+check and pinned nightly workspace Clippy pass. No gate policy or
+production admission change. Full Jig check remains incomplete.
+
+
+Final targeted checks: 754 project bootstrap tests, three whole-C
+explicit-refusal controls, and the signed-getchar-local,
+guarded-third-read, and getchar-EOF publication suites (eight tests,
+141 subtests) pass. Jig validate again times out at planned evidence
+after scheduling the native gates with the verified external pair.
+No complete global receipt; do not stage, commit or publish this
+inherited worktree until the required gates are satisfied.
+
+Final workspace Clippy retry expires; final scoped EOF Clippy and
+pinned formatting pass. The earlier workspace receipt is not a fresh
+full-worktree validation receipt.
+
+2026-11-28 continuation: Compose the existing uniform zero/one fold
+and ranked four-candidate rotation prelude with the partial-cycle
+parity planner in a separate test-only initializer. Independently replay
+81 word pairs and all shortlisted preludes. Raw startup is
+133,408/133,430; the three physical arithmetic passes reduce it to
+111,015/111,004, 110,423/110,412, and 110,373/110,362. Both frozen
+physical regressions pass with exact planned words, raw seed inventory,
+registers, all prior and current route-memory domains, stream parity,
+state-zero source routes and its full-byte census. The worst observed
+startup still needs at least 10,373 additional steps of reduction plus
+execution headroom under the unchanged 100,000-step publication limit.
+No production admission change. Scoped and full pinned nightly
+workspace Clippy and locked all-feature product check pass.
+
+The final locked product build, eleven adjacent Python publication and EOF
+regressions, four rebuilt release algebra/cost checks, rebuilt zero-state
+physical witness, and scoped pinned formatting pass. Global Jig check
+and validate do not complete with the verified external tool pair; the
+ambient Latexmk also fails version attestation. No global receipt, so
+no staging, commit or publication.
+
+2026-11-28 continuation: A separate physical whole-scratch transfer
+research witness identifies 542/543 contiguous runs with no external
+expanded-memory changes. It uses live idempotently readable masks,
+exact route costs, independent replacement checks and a truncated-path
+negative control. One-fold search reaches 109,714/109,703; two adjacent
+folds reach 108,468/108,457. Two folds with up to seven prefix and
+intermediate rotations each replace 196 runs per state and reach
+107,601/107,588. Physical replay checks exact planned words, the prior
+2,880-word route-memory union, registers, six streams per state,
+state-zero source routes and full-byte census. At least 7,601 additional
+startup steps plus execution headroom remain under the unchanged
+100,000-step publication ceiling. No production admission change.
+
+Final frozen release run: both physical regressions pass (162.93 s
+combined test execution). The final scoped pinned nightly Clippy,
+Jig-configured formatting and tracked diff whitespace checks pass.
+The three complete-C explicit-refusal controls pass. Global Jig check
+again expires at planned evidence with verified Latexmk 4.88 and
+ChkTeX 1.7.10; no global gate receipt, staging, commit or push.
+
+2026-11-28 continuation: Three bounded state-zero discovery probes are
+not adopted. Cross-run dead scratch materialization bypass found eleven
+safe intervening gaps and five profitable pairs (107,601 to 107,561).
+Representative scratch-only window ordering increased raw boot from
+133,408 to 134,167; exact complete-store window ordering with the final
+entry fixed saved only 52 raw steps (133,356). All reached their deliberate
+count sentinel after physical word/register and stream/source-route
+controls; the two ordering probes also preserved seed inventory. Code
+was removed because the gains were marginal or negative. Retained
+startup remains 107,601/107,588 and the publication ceiling is unchanged.
+
+2026-11-28 continuation: Broader corpus regression found inherited
+provenance refusal of the versioned C examples' backslash-continued
+documentation comments. Repair permits only exact line splices into
+an already-commented physical line; negative controls continue to
+refuse splices into active source and ambiguous comment boundaries.
+All 28 focused Rust provenance tests pass, all 11 end-to-end Python
+provenance cases report success across two runs, and all 42 versioned
+C examples reproduce byte-identical capsules in six disjoint shards
+of the existing corpus test. The five individually pinned recompiles
+and comment-relayout test pass. No corpus fixtures changed. Scoped
+pinned nightly Clippy and formatting pass. Global Jig receipt remains
+incomplete (doctor exit zero but degraded); no stage, commit or push.
+
+2026-11-28 continuation: Retain bounded test-only read-only route
+search before each changing store. Exact data-pointer/accumulator
+states and idempotent reads allow alternate accumulators only when
+the consuming store restores the original committed word and
+registers. Both final integrated physical witnesses pass at
+107,294/107,279 startup steps, saving 307/309. They preserve prior
+and current route-memory domains, all 1,263 planned words, registers,
+stream parity, state-zero source routes and full-byte census.
+Negative route controls and scoped pinned EOF Clippy pass.
+At least 7,294 startup steps plus execution headroom remain under
+the unchanged 100,000-step publication limit. No production admission
+change. Pinned formatter repairs in three test files pass 53 direct
+release regressions and scoped Clippy. No complete global receipt.
+
+Final whole-C explicit-refusal controls pass (three tests); the
+bounded Jig retry expires at planned evidence (124).
+
+
+2026-11-28 continuation: A test-only live-accumulator scratch fold
+probe saves 168 steps in state zero (107,601 to 107,433; 196 to 201
+replacements). A focused synthetic positive and negative control
+passes; physical planned words, prior route domain and registers
+are checked before the deliberately frozen count sentinel fails.
+Downstream read-only optimization, streams/source routes and state
+193 are unverified; the experiment is restored byte-for-byte.
+Retained startup is 107,294/107,279. No admission or cap change.
+Eleven runtime adapter/test paths with inherited pinned formatter
+diagnostics receive formatting-only repairs; all pass scoped format.
+Ten blob source-admission release tests pass, and the combined runtime
+test build expires before tiered execution tests. The workspace
+format check reports additional differences and expires. The three
+whole-C refusal controls pass; publication remains blocked.
+
+Follow-up: locked all-feature workspace check, scoped pinned runtime
+Clippy and fresh debug tiered test build pass after test-only
+function structure and Python 3.14.7 launcher-path repairs.
+All 83 focused tests pass, including seven previously unable to
+spawn; the overlapping 33-test process-session selection also passes.
+The restored compiler release target and read-only negative control
+pass. Global Jig retry with the verified tool pair expires (124).
+No staging, commit or push; the inherited worktree is preserved.
+
+Final additional validation: all 19 native process-host tests pass,
+including real POSIX worker execution. Restored scoped EOF Clippy,
+final eleven-file pinned format, tracked whitespace and exact
+scratch-source restoration checks pass.
+
+
+2026-11-28 continuation: Prioritize inherited validation maintenance.
+The retained 107,294/107,279 startup and unchanged 100,000-step limit
+remain blocking. Three fresh whole-C explicit-refusal controls pass.
+Scoped pinned format and Clippy repairs preserve test assertions;
+76 direct compact tests, ten byte-trace tests, four VM library
+tests, 27 decompiler tests, 13 generated-C runtime tests, 16 file
+coordination tests, two void-projection tests, and five literal
+witnesses pass. These are targeted results, not a global receipt.
+The broad compact replay, workspace format check and combined
+release build exceeded their bounds; the nine-target debug build
+and strict scoped Clippy pass. No new compiler admission.
+
+The tiered root formatting discrepancy is repaired; pinned scoped
+format and strict tiered Clippy pass. Ambient Latexmk 4.89 is
+rejected; the verified external 4.88/1.7.10 pair reaches planned
+evidence before the bounded Jig retry expires (124). The Git
+reservation was acquired for inspection and released. No complete
+global receipt, staging, commit or push.
+
+Final locked all-feature workspace check and rebuilt debug tiered
+selection pass (53 tests, including the blob-store regression and
+native process host/session tests). All three whole-C refusal
+controls pass again. The additional source-provenance replay passes
+its first two tests but expires during the third; no full receipt.
+
+2026-11-28 continuation: A bounded known-scratch-pointer route probe
+passes positive and out-of-domain synthetic controls. The state-zero
+physical bootstrap reaches the frozen count sentinel with unchanged
+planned words, prior route-memory union, and registers: 198 versus
+196 replacements and 107,590 versus 107,601 steps. Only eleven steps
+are saved before downstream read-only optimization; stream and
+state-193 replay are unverified. The experimental source is restored
+byte-for-byte and not adopted. Final retained startup remains
+107,294/107,279; the publication ceiling is unchanged. The rebuilt
+compiler passes all three complete-C explicit-refusal controls.
+
+2026-11-28 continuation: The source preflight no longer rejects ordinary
+backslashes in physical C comments. Two genuine normalized programs
+now emit the expected byte on the normative VM; possible escaped
+newlines remain conservatively handled. Pinned Clang rejects the real
+continued line comment, while the real block splice reaches the
+adapter and refuses publication. All 255 adapter unit tests, 14
+source-provenance methods, three checksum refusal controls, and scoped
+pinned Clippy, Ruff and Basedpyright pass. No checksum admission or
+startup ceiling change.
+
+Follow-up: all 42 retained corpus capsules reproduce byte-for-byte;
+corpus digest, relayout, normative VM replay and unused-input
+controls pass. Five controlled frontend/real downstream and six
+pinned native void/NUL methods pass. Locked all-feature workspace
+checking passes. Global Ruff reports 38,215 findings; both bounded
+Jig check and validate expire at planned evidence (124). No complete
+global receipt, staging, commit or push.
+Final native selections pass 13 additional methods; one selected
+integer-to-byte conversion method expires (124), without a result.
