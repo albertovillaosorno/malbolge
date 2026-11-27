@@ -2197,7 +2197,10 @@ def test_host_c_retained_json_parser_types_unexpected_faults(
     "source",
     [
         b'{"schema_version":1,"failures":{"trial":"failed"}}',
-        b'{"schema_version":1,"failures":{"trial":"failed", "trial":"changed"}}',
+        (
+            b'{"schema_version":1,"failures":{"trial":"failed", '
+            b'"trial":"changed"}}'
+        ),
         b'{"schema_version":1,,}',
     ],
 )
