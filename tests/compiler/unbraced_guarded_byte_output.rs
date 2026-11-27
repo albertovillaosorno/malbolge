@@ -23,7 +23,12 @@
 // - Summary:
 //   - Prove odd/even output identities only where each C arm executes.
 
-use super::super::{FrontendJsonError, canonical_guest_typed_ir_with_source};
+use serde_json::json;
+
+use super::guarded_byte_fixture::{
+    FixtureResult, check_guarded_trace, check_refusal, mutate_node,
+    replace_source_token, text_field,
+};
 
 const SOURCE: &[u8] = include_bytes!(
     "c-frontend/accepted/unsigned_unbraced_guarded_live_input.c"
@@ -39,43 +44,26 @@ const MULTILINE_JSON: &[u8] = include_bytes!(
 );
 
 #[test]
-fn unbraced_guarded_calls_emit_one_resident_byte_per_read() {
-    for (source, json) in [(SOURCE, JSON), (MULTILINE_SOURCE, MULTILINE_JSON)] {
-        assert!(matches!(
-            canonical_guest_typed_ir_with_source(json, Some(source)),
-            Err(FrontendJsonError::Unsupported)
-        ));
-    }
+fn unbraced_guarded_calls_emit_one_resident_byte_per_read() -> FixtureResult {
+    check_guarded_trace(JSON, SOURCE, 1)?;
+    check_guarded_trace(MULTILINE_JSON, MULTILINE_SOURCE, 1)
 }
 
 #[test]
-fn unbraced_guarded_calls_reject_forged_source_and_clang() {
-    let mut changed = SOURCE.to_vec();
-    let old = b"current | 1";
-    let at = changed
-        .windows(old.len())
-        .position(|part| part == old)
-        .unwrap();
-    changed[at + 8] = b'^';
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(JSON, Some(&changed)),
-        Err(FrontendJsonError::Unsupported)
-    ));
-    let mut parsed: serde_json::Value = serde_json::from_slice(JSON).unwrap();
-    let operator = parsed["nodes"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|node| {
-            node["kind"] == "binary-expression" && node["operation"] == "|"
-        })
-        .expect("the true arm's bitwise OR");
-    operator["operation"] = serde_json::json!("^");
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(
-            &serde_json::to_vec(&parsed).unwrap(),
-            Some(SOURCE)
+fn unbraced_guarded_calls_reject_forged_source_and_clang() -> FixtureResult {
+    let changed = replace_source_token(SOURCE, b"current | 1", b"current ^ 1")?;
+    check_refusal(JSON, &changed)?;
+    let altered = mutate_node(
+        JSON,
+        (
+            |node| {
+                text_field(node, "kind") == Some("binary-expression")
+                    && text_field(node, "operation") == Some("|")
+            },
+            0,
         ),
-        Err(FrontendJsonError::Unsupported)
-    ));
+        "/operation",
+        json!("^"),
+    )?;
+    check_refusal(&altered, SOURCE)
 }

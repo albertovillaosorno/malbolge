@@ -23,7 +23,12 @@
 // - Summary:
 //   - Refuse changed case labels, hidden effects and output divergence.
 
-use super::super::{FrontendJsonError, canonical_guest_typed_ir_with_source};
+use serde_json::json;
+
+use super::guarded_byte_fixture::{
+    FixtureResult, check_guarded_trace, check_public_refusal, check_refusal,
+    mutate_node, replace_source_token, text_field,
+};
 
 const SOURCE: &[u8] =
     include_bytes!("c-frontend/accepted/unsigned_switch_guarded_live_input.c");
@@ -31,67 +36,29 @@ const JSON: &[u8] =
     include_bytes!("c-frontend/golden/unsigned_switch_guarded_live_input.json");
 
 #[test]
-fn source_proven_switch_preserves_four_real_guest_bytes() {
-    // Successful-byte identities do not implement signed C23 EOF output.
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(JSON, Some(SOURCE)),
-        Err(FrontendJsonError::Unsupported)
-    ));
+fn source_proven_switch_preserves_four_real_guest_bytes() -> FixtureResult {
+    check_guarded_trace(JSON, SOURCE, 1)
 }
 
 #[test]
-fn switch_requires_original_source_and_complete_clang_evidence() {
-    let mut changed_source = SOURCE.to_vec();
-    let needle = b"current | 1";
-    let index = changed_source
-        .windows(needle.len())
-        .position(|part| part == needle)
-        .unwrap();
-    changed_source[index + needle.len() - 1] = 50;
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(JSON, Some(&changed_source)),
-        Err(FrontendJsonError::Unsupported)
-    ));
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(JSON, None),
-        Err(FrontendJsonError::Unsupported)
-    ));
-    for (kind, key, value) in [
-        ("case-statement", "parent", serde_json::json!(2)),
-        (
-            "constant-expression",
-            "constant_integer",
-            serde_json::json!("1"),
-        ),
-        (
-            "default-statement",
-            "kind",
-            serde_json::json!("break-statement"),
-        ),
-        (
-            "break-statement",
-            "kind",
-            serde_json::json!("return-statement"),
-        ),
+fn switch_requires_source_and_complete_clang_evidence() -> FixtureResult {
+    let changed = replace_source_token(SOURCE, b"current | 1", b"current | 2")?;
+    check_refusal(JSON, &changed)?;
+    check_public_refusal(JSON, None)?;
+    for (kind, field, replacement) in [
+        ("case-statement", "/parent", json!(2u32)),
+        ("constant-expression", "/constant_integer", json!("1")),
+        ("default-statement", "/kind", json!("break-statement")),
+        ("break-statement", "/kind", json!("return-statement")),
     ] {
-        let mut parsed: serde_json::Value =
-            serde_json::from_slice(JSON).unwrap();
-        let node = parsed["nodes"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|node| node["kind"] == kind)
-            .unwrap();
-        node[key] = value;
-        assert!(
-            matches!(
-                canonical_guest_typed_ir_with_source(
-                    &serde_json::to_vec(&parsed).unwrap(),
-                    Some(SOURCE)
-                ),
-                Err(FrontendJsonError::Unsupported)
-            ),
-            "accepted forged {kind} {key}"
-        );
+        let altered = mutate_node(
+            JSON,
+            (|node| text_field(node, "kind") == Some(kind), 0),
+            field,
+            replacement,
+        )?;
+        check_refusal(&altered, SOURCE)
+            .map_err(|error| format!("{kind} {field}: {error}"))?;
     }
+    Ok(())
 }

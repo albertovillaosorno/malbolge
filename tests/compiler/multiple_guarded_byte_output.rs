@@ -23,7 +23,12 @@
 // - Summary:
 //   - Authenticate two byte identities per reachable C arm.
 
-use super::super::{FrontendJsonError, canonical_guest_typed_ir_with_source};
+use serde_json::json;
+
+use super::guarded_byte_fixture::{
+    FixtureResult, check_guarded_trace, check_refusal, mutate_node,
+    replace_source_token, text_field,
+};
 
 const SOURCE: &[u8] = include_bytes!(
     "c-frontend/accepted/unsigned_multiple_guarded_live_input.c"
@@ -33,42 +38,26 @@ const JSON: &[u8] = include_bytes!(
 );
 
 #[test]
-fn two_guarded_outputs_preserve_each_real_input_byte() {
-    // Successful-byte identities do not implement signed C23 EOF output.
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(JSON, Some(SOURCE)),
-        Err(FrontendJsonError::Unsupported)
-    ));
+fn two_guarded_outputs_preserve_each_real_input_byte() -> FixtureResult {
+    check_guarded_trace(JSON, SOURCE, 2)
 }
 
 #[test]
-fn two_guarded_outputs_reject_modified_source_and_clang() {
-    let mut changed = SOURCE.to_vec();
-    let old = b"current & -2";
-    let at = changed
-        .windows(old.len())
-        .position(|part| part == old)
-        .unwrap();
-    changed[at + 8] = b'|';
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(JSON, Some(&changed)),
-        Err(FrontendJsonError::Unsupported)
-    ));
-    let mut parsed: serde_json::Value = serde_json::from_slice(JSON).unwrap();
-    let operator = parsed["nodes"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|node| {
-            node["kind"] == "binary-expression" && node["operation"] == "|"
-        })
-        .expect("guarded OR operator");
-    operator["operation"] = serde_json::json!("^");
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(
-            &serde_json::to_vec(&parsed).unwrap(),
-            Some(SOURCE)
+fn two_guarded_outputs_reject_modified_source_and_clang() -> FixtureResult {
+    let changed =
+        replace_source_token(SOURCE, b"current & -2", b"current | -2")?;
+    check_refusal(JSON, &changed)?;
+    let altered = mutate_node(
+        JSON,
+        (
+            |node| {
+                text_field(node, "kind") == Some("binary-expression")
+                    && text_field(node, "operation") == Some("|")
+            },
+            0,
         ),
-        Err(FrontendJsonError::Unsupported)
-    ));
+        "/operation",
+        json!("^"),
+    )?;
+    check_refusal(&altered, SOURCE)
 }

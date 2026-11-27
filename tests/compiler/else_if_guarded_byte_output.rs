@@ -23,7 +23,12 @@
 // - Summary:
 //   - Authenticate three byte-preserving low-bit C branch domains.
 
-use super::super::{FrontendJsonError, canonical_guest_typed_ir_with_source};
+use serde_json::json;
+
+use super::guarded_byte_fixture::{
+    FixtureResult, check_guarded_trace, check_refusal, mutate_node,
+    replace_source_token, text_field,
+};
 
 const SOURCE: &[u8] =
     include_bytes!("c-frontend/accepted/unsigned_else_if_guarded_live_input.c");
@@ -32,63 +37,35 @@ const JSON: &[u8] = include_bytes!(
 );
 
 #[test]
-fn else_if_indented_guard_preserves_live_guest_byte() {
-    // Successful-byte identities do not implement signed C23 EOF output.
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(JSON, Some(SOURCE)),
-        Err(FrontendJsonError::Unsupported)
-    ));
+fn else_if_indented_guard_preserves_live_guest_byte() -> FixtureResult {
+    check_guarded_trace(JSON, SOURCE, 1)
 }
 
 #[test]
-fn else_if_guard_refuses_changed_c_and_forged_clang() {
-    let mut changed = SOURCE.to_vec();
-    let old = b"current & -4";
-    let at = changed
-        .windows(old.len())
-        .position(|window| window == old)
-        .unwrap();
-    changed[at + 8] = b'|';
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(JSON, Some(&changed)),
-        Err(FrontendJsonError::Unsupported)
-    ));
-
-    let mut parsed: serde_json::Value = serde_json::from_slice(JSON).unwrap();
-    let operator = parsed["nodes"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|node| {
-            node["kind"] == "binary-expression" && node["operation"] == "|"
-        })
-        .expect("guarded branch arithmetic exists");
-    operator["operation"] = serde_json::json!("^");
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(
-            &serde_json::to_vec(&parsed).unwrap(),
-            Some(SOURCE)
+fn else_if_guard_refuses_changed_c_and_forged_clang() -> FixtureResult {
+    let changed =
+        replace_source_token(SOURCE, b"current & -4", b"current | -4")?;
+    check_refusal(JSON, &changed)?;
+    let altered = mutate_node(
+        JSON,
+        (
+            |node| {
+                text_field(node, "kind") == Some("binary-expression")
+                    && text_field(node, "operation") == Some("|")
+            },
+            0,
         ),
-        Err(FrontendJsonError::Unsupported)
-    ));
+        "/operation",
+        json!("^"),
+    )?;
+    check_refusal(&altered, SOURCE)?;
 
-    // The inner `if` has a different begin column from the aligned
-    // `else` and its calls. A forged coordinate must not bypass the
-    // source-authenticated indentation and byte-domain proof.
-    let mut parsed: serde_json::Value = serde_json::from_slice(JSON).unwrap();
-    let inner_if = parsed["nodes"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .filter(|node| node["kind"] == "if-statement")
-        .nth(1)
-        .expect("the second low-bit condition");
-    inner_if["span"]["begin"]["column"] = serde_json::json!(15);
-    assert!(matches!(
-        canonical_guest_typed_ir_with_source(
-            &serde_json::to_vec(&parsed).unwrap(),
-            Some(SOURCE)
-        ),
-        Err(FrontendJsonError::Unsupported)
-    ));
+    // The nested if has a different source coordinate from its else.
+    let shifted = mutate_node(
+        JSON,
+        (|node| text_field(node, "kind") == Some("if-statement"), 1),
+        "/span/begin/column",
+        json!(15u32),
+    )?;
+    check_refusal(&shifted, SOURCE)
 }
