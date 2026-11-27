@@ -1,0 +1,366 @@
+{
+  "schema_version": 1,
+  "artifact_id": "malbolge-c-frontend-v1",
+  "clang": {
+    "version": "22.1.8",
+    "target": "wasm32-unknown-unknown",
+    "language": "c23"
+  },
+  "profile": {
+    "abi_id": "malbolge-c32-v1",
+    "target_profile": "malbolge-2026"
+  },
+  "source": {
+    "id": "nested_return_reassignment.c",
+    "sha256": "476681ff8a801d9aaf7d2db4a8a631e42a6841b63a5c938eb4152f8368a4a8c6"
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "parent": 0,
+      "kind": "function-declaration",
+      "span": {
+        "begin": {
+          "byte": 19,
+          "line": 2,
+          "column": 1
+        },
+        "end": {
+          "byte": 112,
+          "line": 5,
+          "column": 2
+        }
+      },
+      "name": "stream",
+      "type": "fn()->void",
+      "definition": "definition",
+      "inline_specified": false,
+      "linkage": "external",
+      "storage_class": "none"
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "kind": "compound-statement",
+      "span": {
+        "begin": {
+          "byte": 37,
+          "line": 2,
+          "column": 19
+        },
+        "end": {
+          "byte": 112,
+          "line": 5,
+          "column": 2
+        }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 2,
+      "kind": "declaration-statement",
+      "span": {
+        "begin": {
+          "byte": 43,
+          "line": 3,
+          "column": 5
+        },
+        "end": {
+          "byte": 67,
+          "line": 3,
+          "column": 29
+        }
+      }
+    },
+    {
+      "id": 4,
+      "parent": 3,
+      "kind": "variable-declaration",
+      "span": {
+        "begin": {
+          "byte": 43,
+          "line": 3,
+          "column": 5
+        },
+        "end": {
+          "byte": 66,
+          "line": 3,
+          "column": 28
+        }
+      },
+      "name": "current",
+      "type": "i32",
+      "reference": "current@47",
+      "definition": "definition",
+      "linkage": "none",
+      "storage_class": "none",
+      "storage_duration": "automatic"
+    },
+    {
+      "id": 5,
+      "parent": 4,
+      "kind": "call-expression",
+      "span": {
+        "begin": {
+          "byte": 57,
+          "line": 3,
+          "column": 19
+        },
+        "end": {
+          "byte": 66,
+          "line": 3,
+          "column": 28
+        }
+      },
+      "type": "i32",
+      "reference": "external:getchar"
+    },
+    {
+      "id": 6,
+      "parent": 5,
+      "kind": "cast-expression",
+      "span": {
+        "begin": {
+          "byte": 57,
+          "line": 3,
+          "column": 19
+        },
+        "end": {
+          "byte": 64,
+          "line": 3,
+          "column": 26
+        }
+      },
+      "type": "ptr(fn()->i32)",
+      "operation": "function-to-pointer"
+    },
+    {
+      "id": 7,
+      "parent": 6,
+      "kind": "declaration-reference-expression",
+      "span": {
+        "begin": {
+          "byte": 57,
+          "line": 3,
+          "column": 19
+        },
+        "end": {
+          "byte": 64,
+          "line": 3,
+          "column": 26
+        }
+      },
+      "type": "fn()->i32",
+      "reference": "external:getchar"
+    },
+    {
+      "id": 8,
+      "parent": 2,
+      "kind": "binary-expression",
+      "span": {
+        "begin": {
+          "byte": 72,
+          "line": 4,
+          "column": 5
+        },
+        "end": {
+          "byte": 109,
+          "line": 4,
+          "column": 42
+        }
+      },
+      "type": "i32",
+      "operation": "="
+    },
+    {
+      "id": 9,
+      "parent": 8,
+      "kind": "declaration-reference-expression",
+      "span": {
+        "begin": {
+          "byte": 72,
+          "line": 4,
+          "column": 5
+        },
+        "end": {
+          "byte": 79,
+          "line": 4,
+          "column": 12
+        }
+      },
+      "type": "i32",
+      "reference": "current@47"
+    },
+    {
+      "id": 10,
+      "parent": 8,
+      "kind": "call-expression",
+      "span": {
+        "begin": {
+          "byte": 82,
+          "line": 4,
+          "column": 15
+        },
+        "end": {
+          "byte": 109,
+          "line": 4,
+          "column": 42
+        }
+      },
+      "type": "i32",
+      "reference": "external:putchar"
+    },
+    {
+      "id": 11,
+      "parent": 10,
+      "kind": "cast-expression",
+      "span": {
+        "begin": {
+          "byte": 82,
+          "line": 4,
+          "column": 15
+        },
+        "end": {
+          "byte": 89,
+          "line": 4,
+          "column": 22
+        }
+      },
+      "type": "ptr(fn(i32)->i32)",
+      "operation": "function-to-pointer"
+    },
+    {
+      "id": 12,
+      "parent": 11,
+      "kind": "declaration-reference-expression",
+      "span": {
+        "begin": {
+          "byte": 82,
+          "line": 4,
+          "column": 15
+        },
+        "end": {
+          "byte": 89,
+          "line": 4,
+          "column": 22
+        }
+      },
+      "type": "fn(i32)->i32",
+      "reference": "external:putchar"
+    },
+    {
+      "id": 13,
+      "parent": 10,
+      "kind": "call-expression",
+      "span": {
+        "begin": {
+          "byte": 90,
+          "line": 4,
+          "column": 23
+        },
+        "end": {
+          "byte": 108,
+          "line": 4,
+          "column": 41
+        }
+      },
+      "type": "i32",
+      "reference": "external:putchar"
+    },
+    {
+      "id": 14,
+      "parent": 13,
+      "kind": "cast-expression",
+      "span": {
+        "begin": {
+          "byte": 90,
+          "line": 4,
+          "column": 23
+        },
+        "end": {
+          "byte": 97,
+          "line": 4,
+          "column": 30
+        }
+      },
+      "type": "ptr(fn(i32)->i32)",
+      "operation": "function-to-pointer"
+    },
+    {
+      "id": 15,
+      "parent": 14,
+      "kind": "declaration-reference-expression",
+      "span": {
+        "begin": {
+          "byte": 90,
+          "line": 4,
+          "column": 23
+        },
+        "end": {
+          "byte": 97,
+          "line": 4,
+          "column": 30
+        }
+      },
+      "type": "fn(i32)->i32",
+      "reference": "external:putchar"
+    },
+    {
+      "id": 16,
+      "parent": 13,
+      "kind": "call-expression",
+      "span": {
+        "begin": {
+          "byte": 98,
+          "line": 4,
+          "column": 31
+        },
+        "end": {
+          "byte": 107,
+          "line": 4,
+          "column": 40
+        }
+      },
+      "type": "i32",
+      "reference": "external:getchar"
+    },
+    {
+      "id": 17,
+      "parent": 16,
+      "kind": "cast-expression",
+      "span": {
+        "begin": {
+          "byte": 98,
+          "line": 4,
+          "column": 31
+        },
+        "end": {
+          "byte": 105,
+          "line": 4,
+          "column": 38
+        }
+      },
+      "type": "ptr(fn()->i32)",
+      "operation": "function-to-pointer"
+    },
+    {
+      "id": 18,
+      "parent": 17,
+      "kind": "declaration-reference-expression",
+      "span": {
+        "begin": {
+          "byte": 98,
+          "line": 4,
+          "column": 31
+        },
+        "end": {
+          "byte": 105,
+          "line": 4,
+          "column": 38
+        }
+      },
+      "type": "fn()->i32",
+      "reference": "external:getchar"
+    }
+  ]
+}
