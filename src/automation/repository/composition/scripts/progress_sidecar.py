@@ -555,6 +555,9 @@ class ProgressWriteLimiter:
 
         A post-commit clock failure retains the committed path for recovery.
 
+        Raises:
+            ProgressSidecarError: Sidecar admission or publication fails.
+
         """
         validated = validate(sidecar)
         now = self._sample()
@@ -784,6 +787,9 @@ def _canonical_json_text(document: object) -> str:
 
     Returns:
         The corroborated canonical JSON text.
+
+    Raises:
+        ProgressSidecarError: Canonical JSON encoding cannot be corroborated.
 
     """
     try:
@@ -2528,7 +2534,12 @@ def _close_writer_lock_preserving_primary(stream: _LockStream) -> None:
 
 
 def _verify_acquired_writer_lock(lock_path: Path, stream: _LockStream) -> None:
-    """Reject a linked or replaced lock after acquiring serialization."""
+    """Reject a linked or replaced lock after acquiring serialization.
+
+    Raises:
+        ProgressSidecarError: The acquired writer lock cannot be attested.
+
+    """
     _reject_path_redirect(lock_path, "progress writer lock")
     try:
         descriptor = _native_writer_lock_descriptor(stream.fileno())
@@ -2880,6 +2891,9 @@ def _open_staged_reader(temporary: Path) -> int:
 
     Returns:
         File descriptor owned by the verifying caller.
+
+    Raises:
+        ProgressSidecarError: Opening the staged reader fails.
 
     """
     flags = os.O_RDONLY
@@ -3381,6 +3395,9 @@ def _find_retained_immutable_stage(
 
     Returns:
         The only matching same-inode staging entry, when it exists.
+
+    Raises:
+        ProgressSidecarError: The retained stage cannot be identified.
 
     """
     matches: list[Path] = []
