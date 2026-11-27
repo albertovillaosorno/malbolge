@@ -807,7 +807,7 @@ def test_source_pin_rejects_late_host_realpath_replacement(
     operation: str,
     mutation: str,
 ) -> None:
-    """Late host resolution cannot attest a different tree or deny valid pins."""
+    """Late host resolution cannot attest another tree or deny valid pins."""
     source = tmp_path / "source"
     foreign = tmp_path / "foreign"
     _write(source, "README", b"requested pinned source")
@@ -852,7 +852,7 @@ def test_source_pin_rejects_host_realpath_swap_during_root_preflight(
     monkeypatch: pytest.MonkeyPatch,
     operation: str,
 ) -> None:
-    """A filesystem callback must not redirect resolution after the first guard."""
+    """Filesystem callbacks cannot redirect resolution after the first guard."""
     source = tmp_path / "source"
     foreign = tmp_path / "foreign"
     _write(source, "README", b"pinned source")
@@ -2333,7 +2333,7 @@ def test_source_pin_hook_guard_ignores_late_builtin_any(
 def test_source_pin_rejects_late_realpath_lstat_symlink_spoof(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
-    """Original realpath must not trust a substituted host lstat/readlink pair."""
+    """Native realpath cannot trust substituted lstat/readlink hooks."""
     source = tmp_path / "source"
     foreign = tmp_path / "foreign"
     linked = tmp_path / "linked"
@@ -2816,7 +2816,7 @@ def test_source_pin_utf8_rejection_survives_unicode_error_alias(
 def test_source_pin_keeps_imported_exact_error_identity_after_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_note: bool
 ) -> None:
-    """Late reader-error aliases cannot leak exact failures or erase diagnostics."""
+    """Late reader aliases cannot leak failures or erase diagnostics."""
     _write(tmp_path, "README", b"trusted source")
     failure = ExactTreeError("native pinned file denied")
     if with_note:

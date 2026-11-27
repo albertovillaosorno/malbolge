@@ -282,7 +282,7 @@ def test_behavior_error_detail_bypasses_late_native_class_getter(
 def test_behavior_snapshot_preserves_native_error_without_late_getter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Candidate snapshot failure retains the real native diagnostic and cause."""
+    """Snapshot failure retains the actual native diagnostic and cause."""
     failure = ExactTreeError("trusted snapshot failure")
     original = ExactTreeError.__getattribute__
     calls = 0
@@ -2013,7 +2013,7 @@ def test_behavior_constructor_writes_original_slots(
 def test_behavior_transcript_map_rejects_late_id_getter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A foreign transcript cannot spoof a requested probe after construction."""
+    """Foreign transcripts cannot spoof a requested probe after creation."""
     expected = _read_program("expected", "identity.txt")
     foreign = ProbeTranscript("foreign", bytes(range(32)), 1)
     calls = 0
@@ -2261,7 +2261,7 @@ def test_behavior_observation_ignores_late_receipt_constructors(
 def test_behavior_mirror_context_ignores_late_constructor(
     tmp_path: Path, hook: str, record_type: type[object]
 ) -> None:
-    """Mirror copy callbacks cannot substitute the admitted execution context."""
+    """Mirror callbacks cannot substitute the admitted execution context."""
     if hook == "__new__" and _isolate_late_receipt_new(
         "test_behavior_mirror_context_ignores_late_constructor", record_type
     ):
@@ -2590,7 +2590,7 @@ def test_behavior_selector_rejects_fabricated_nonboolean_evidence(
 def test_behavior_selector_rejects_uninitialized_probe_slots(
     missing: str,
 ) -> None:
-    """A missing selector field must fail through the typed behavior boundary."""
+    """Missing selector fields fail through the typed behavior boundary."""
     command = object.__new__(ProbeCommand)
     for name in ("digest_stdout", "digest_exit_code"):
         if name == missing:

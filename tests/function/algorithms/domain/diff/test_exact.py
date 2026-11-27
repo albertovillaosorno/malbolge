@@ -1062,7 +1062,7 @@ def test_direct_exact_plan_rejects_impossible_output_lengths_and_digest(
 def test_snapshot_digests_ignore_replaced_global_sha256(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A replaced global hash cannot give different exact trees equal receipts."""
+    """Replaced global hashing cannot equate distinct exact-tree receipts."""
     original = tmp_path / "original"
     changed = tmp_path / "changed"
     _write(original, "src/file.bin", b"trusted")
@@ -3180,7 +3180,7 @@ def test_exact_snapshot_rejects_late_len_size_spoof(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Fail closed on mutable resolver length hooks without altering file bytes."""
+    """Reject mutable resolver length hooks without altering file bytes."""
     root = tmp_path / "source"
     root.mkdir()
     source_bytes = b"abc"
@@ -3661,7 +3661,7 @@ with TemporaryDirectory() as directory:
 def test_exact_internal_records_ignore_late_init_hook(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: str
 ) -> None:
-    """Plan creation cannot reenter a replaced instruction/segment initializer."""
+    """Plan creation cannot reenter replaced instruction initializers."""
     source, oracle = _synthetic_pair(tmp_path)
     expected = build_exact_plan(source, oracle)
     owner: type[object] = {
@@ -3946,7 +3946,7 @@ def test_exact_snapshot_rejects_late_native_formatter_dependencies(
     monkeypatch: pytest.MonkeyPatch,
     hook: str,
 ) -> None:
-    """Mutable native path formatting dependencies cannot select source bytes."""
+    """Mutable native path formatting cannot select source bytes."""
     original = tmp_path / "source"
     foreign = tmp_path / "unrelated"
     _write(original, "file.bin", b"expected")
@@ -3988,7 +3988,7 @@ def test_exact_direct_file_reader_ignores_late_os_fspath_redirection(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Descriptor reads remain bound to the actual file, not an os.fspath hook."""
+    """Descriptor reads bind the actual file, not an os.fspath hook."""
     source = tmp_path / "source.bin"
     foreign = tmp_path / "foreign.bin"
     _ = source.write_bytes(b"admitted")
@@ -4057,7 +4057,7 @@ def _unchecked_exact_record[
     | SourceSlice
     | OracleLiteral
 ](template: T, **changes: object) -> T:
-    """Simulate an exact native slotted record allocated without its validator."""
+    """Simulate a native slotted record allocated without validation."""
     forged = object.__new__(type(template))
     for field in fields(template):
         stored = cast("object", getattr(template, field.name))
@@ -4273,7 +4273,7 @@ def test_exact_snapshot_does_not_call_late_ordering_hooks(
     *,
     excluded: bool,
 ) -> None:
-    """Native snapshot sorting must not invoke mutable path/record comparators."""
+    """Native snapshot sorting cannot invoke mutable path comparators."""
     root = tmp_path / "source"
     _write(root, "a.bin", b"one")
     _write(root, "b.bin", b"two")
@@ -4594,7 +4594,7 @@ def test_exact_rejects_host_dependency_changed_during_path_resolution(
 def test_exact_rejects_late_native_path_factories(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook: str, entrypoint: str
 ) -> None:
-    """Original Path.resolve and joinpath dispatch through late class factories."""
+    """Original Path.resolve and joinpath use late class factories."""
     from pathlib import PurePath
 
     root = tmp_path / "root"
@@ -5070,7 +5070,7 @@ def test_exact_native_error_guards_reject_late_builtin_exception_alias(
 def test_exact_staging_cleanup_ignores_late_exception_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failed post-stage callback cannot bypass cleanup by swapping Exception."""
+    """A failed post-stage callback cannot evade cleanup via Exception swaps."""
     source = tmp_path / "source"
     source.mkdir()
     output = tmp_path / "published"
@@ -5190,7 +5190,7 @@ def test_exact_mkdir_does_not_retry_denied_parent_after_missing_alias(
 def test_exact_unsafe_utf8_label_wraps_native_error_under_late_alias(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Malformed source labels must keep TreeModelError after codec alias swaps."""
+    """Malformed source labels retain TreeModelError after codec alias swaps."""
     native_codec_error = builtins.UnicodeEncodeError
     caught: Exception | None = None
     with monkeypatch.context() as patched:
@@ -5408,7 +5408,7 @@ def test_exact_snapshot_ignores_late_file_classifier_alias(
     classifier: str,
     verdict: bool,
 ) -> None:
-    """Source identity cannot be deleted or denied by a reimported classifier."""
+    """Reimported classifiers cannot delete or deny source identity."""
     source, _ = _synthetic_pair(tmp_path)
     baseline = snapshot_tree(source)
     with monkeypatch.context() as patched:

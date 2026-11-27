@@ -3000,7 +3000,7 @@ def test_generator_domain_collision_ignores_late_path_equality(
     *,
     collision: bool,
 ) -> None:
-    """Late Path equality cannot approve a collision or reject a valid output."""
+    """Late Path equality cannot admit collisions or reject valid output."""
     recipe = _recipe(tmp_path, mode=TransformMode.EXACT_BASELINE)
     module = _domain_module(tmp_path)
     output = module if collision else recipe.output_algorithm

@@ -556,7 +556,7 @@ def test_windows_publication_wraps_unexpected_rename_failure(
     monkeypatch: pytest.MonkeyPatch,
     failure_type: type[Exception],
 ) -> None:
-    """An unexpected host rename failure remains an OSError with a typed cause."""
+    """Unexpected host rename errors remain OSError with typed causes."""
     staging = tmp_path / "staging"
     destination = tmp_path / "destination"
     staging.mkdir()
@@ -944,7 +944,7 @@ def _fake_linux_host(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_linux_publication_ignores_post_import_loader_overwrite_shim(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A replaced global C loader cannot bypass no-replace directory publication."""
+    """Replaced C loaders cannot bypass no-replace directory publication."""
     staging = tmp_path / "staging"
     destination = tmp_path / "destination"
     staging.mkdir()
@@ -1181,7 +1181,7 @@ def test_linux_publication_contains_native_call_errors(
 def test_linux_publication_pins_ctypes_argument_error_after_import(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A consumer cannot hide a native argument failure by swapping its alias."""
+    """Alias swaps cannot hide native argument failures."""
     staging = tmp_path / "staging"
     destination = tmp_path / "destination"
     staging.mkdir()
@@ -1386,7 +1386,7 @@ def test_publication_rejects_late_native_path_cache_descriptor_swap(
 def test_publication_ignores_late_raw_path_fspath_redirection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Fresh multi-part paths cannot let late os.fspath select another target."""
+    """Fresh multipart paths cannot let late os.fspath redirect targets."""
     staging = tmp_path / "staging"
     destination = Path(str(tmp_path), "destination")
     redirected = tmp_path / "redirected"
@@ -1586,7 +1586,7 @@ def test_linux_publication_rejects_late_cdll_class_symbol_redirect(
 def test_linux_publication_rejects_late_cdll_class_dispatch_mutation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook: str
 ) -> None:
-    """Constructor, loader, and function-pointer class hooks are immutable ABI."""
+    """Constructor, loader and function-pointer hooks are immutable ABI."""
     staging = tmp_path / "staging"
     destination = tmp_path / "destination"
     staging.mkdir()
@@ -1694,7 +1694,7 @@ def test_linux_publication_rejects_late_ctypes_dlopen_mutation(
 def test_linux_publication_rejects_late_ctypes_function_pointer_type(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CDLL cannot derive its rename function from a replaced base pointer type."""
+    """CDLL cannot derive rename from a replaced base pointer type."""
     staging = tmp_path / "staging"
     destination = tmp_path / "destination"
     staging.mkdir()

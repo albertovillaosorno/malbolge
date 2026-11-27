@@ -244,7 +244,7 @@ def test_protected_key_schedule_resists_replaced_global_sha256(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Distinct literal streams cannot reuse a key and fixed nonce via a forged hash."""
+    """Forged hashing cannot permit key/nonce reuse for distinct literals."""
     source, oracle, source_files = _fixture(tmp_path)
     original = build_exact_plan(source, oracle)
     _write(oracle, "new.bin", b"different-oracle-literal-stream")
@@ -555,7 +555,7 @@ def test_protected_utf8_admission_preserves_native_unicode_error_catch(
     monkeypatch: pytest.MonkeyPatch,
     location: str,
 ) -> None:
-    """Late exception aliases cannot leak raw errors at protected path admission."""
+    """Late error aliases cannot leak raw protected path admission errors."""
     invalid = "unencodable" + chr(0xD800)
     caught = False
     with monkeypatch.context() as patch:
@@ -1920,7 +1920,7 @@ def test_protected_valid_constructor_uses_original_field_slots(
 def test_protected_payload_builder_ignores_late_buffer_setter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A class setter cannot replace the internal authenticated literal buffer."""
+    """Class setters cannot replace the authenticated literal buffer."""
     buffer = bytearray(b"initial")
     builder_type = protected_module._PayloadBuilder  # pyright: ignore[reportPrivateUsage]
     calls = 0
@@ -2093,7 +2093,7 @@ def test_protected_authoring_ignores_late_payload_builder_append(
 def test_protected_authoring_ignores_late_reference_identity_getters(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook: str, field: str
 ) -> None:
-    """Authenticated key derivation must read sealed canonical identity bytes."""
+    """Authenticated key derivation reads sealed canonical identity bytes."""
     _, _, source_files, exact, baseline = _protected(tmp_path)
     reference = _identity(source_files)
     record: object = reference if field == "files" else reference.files[0]
@@ -2372,7 +2372,7 @@ def test_protected_recovery_rejects_incomplete_native_plan_before_io(
 def test_protected_authoring_revalidates_native_exact_plan(
     tmp_path: Path,
 ) -> None:
-    """An exact plan with forged mutable instruction storage is not admissible."""
+    """Exact plans with forged mutable instruction storage are inadmissible."""
     _, _, source_files, exact, _ = _protected(tmp_path)
     forged = _unvalidated_protected_record(
         exact, instructions=list(exact.instructions)
@@ -2556,7 +2556,7 @@ def test_protected_authoring_ignores_late_exact_instruction_getters(
 def test_protected_authoring_ignores_late_oracle_literal_getter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hook: str
 ) -> None:
-    """A patched byte getter cannot rewrite target-only authenticated material."""
+    """Patched byte getters cannot rewrite target-only authenticated data."""
     _, _, source_files, exact, baseline = _protected(tmp_path)
     record = next(
         segment

@@ -719,7 +719,7 @@ def test_hkdf_ignores_replaced_global_sha256_constructor(
 def test_bound_shares_ignore_replaced_global_hmac_constructor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Untrusted domain hooks cannot expose the plaintext secret as masked shares."""
+    """Untrusted domain hooks cannot expose plaintext as masked shares."""
     reference = _reference()
     calls = 0
 
@@ -1370,7 +1370,7 @@ def test_binding_rejects_nested_anchor_record_changed_after_policy_creation(
 def test_source_binding_rejects_incomplete_nested_anchor_policy(
     role: str, missing: str
 ) -> None:
-    """An incomplete native anchor record must fail closed with a typed error."""
+    """Incomplete native anchor records fail closed with typed errors."""
     unvalidated = object.__new__(AnchorPolicy)
     if missing != "window_bytes":
         object.__setattr__(unvalidated, "window_bytes", 16)
@@ -2549,7 +2549,7 @@ def test_source_binding_share_path_unicode_error_alias_fails_closed(
 def test_source_binding_identity_validator_ignores_late_error_alias(
     monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    """Mutable imported policy error alias must not leak native admission errors."""
+    """Mutable policy error aliases cannot leak native admission errors."""
     reference = _reference()
     invalid = object.__new__(IdentityTree)
     object.__setattr__(invalid, "files", tuple(reversed(reference.files)))

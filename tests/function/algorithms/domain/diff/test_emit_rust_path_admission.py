@@ -45,7 +45,7 @@ import pytest
 def test_emitter_rejects_late_path_getattribute_redirection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An original Path type with replaced getters is not an output authority."""
+    """Native Path with replaced getters is not output authority."""
     destination = tmp_path / "destination.rs"
     redirected = tmp_path / "redirected.rs"
     _ = redirected.write_bytes(b"foreign")

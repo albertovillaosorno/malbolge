@@ -247,7 +247,7 @@ def test_gate_revalidates_forged_exact_evidence(
 
 
 def test_gate_admitted_rejects_uninitialized_native_record() -> None:
-    """A fabricated gate cannot certify admission without any source evidence."""
+    """Fabricated gates cannot certify admission without source evidence."""
     forged = object.__new__(TransformAdmissionEvidence)
     slot = cast(
         "MemberDescriptorType", TransformAdmissionEvidence.__dict__["reasons"]
@@ -643,7 +643,7 @@ def test_gate_constructor_rejects_late_validator_override(
 def test_gate_constructor_keeps_valid_after_validator_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A late class validator cannot reject admitted source/behavior evidence."""
+    """Late class validators cannot reject admitted source/behavior evidence."""
     admitted = combine_admission(
         _source_evidence("reference"), _behavior_evidence()
     )
@@ -809,7 +809,7 @@ else:
 def test_gate_admitted_rejects_foreign_verdict_receiver(
     receiver_kind: str,
 ) -> None:
-    """Only native conjunctive receipts may expose public admission decisions."""
+    """Only native conjunctive receipts expose public admission decisions."""
     native = combine_admission(
         _source_evidence("reference"), _behavior_evidence()
     )
@@ -850,7 +850,7 @@ def test_gate_retains_typed_policy_failure_after_late_exception_alias(
     invalid_field: str,
     entrypoint: str,
 ) -> None:
-    """A late error-class alias cannot leak raw invalid source/behavior receipts."""
+    """Late error aliases cannot leak raw invalid source/behavior receipts."""
     source = _source_evidence("reference")
     behavior = _behavior_evidence()
     valid = source if family == "source" else behavior
@@ -935,7 +935,7 @@ def test_gate_retains_typed_incomplete_receipt_after_late_attribute_error_alias(
 def test_gate_preserves_native_receipts_after_public_class_alias(
     monkeypatch: pytest.MonkeyPatch, alias: str, candidate: str
 ) -> None:
-    """Late imported/public class aliases cannot change conjunctive authority."""
+    """Late imported/public aliases cannot change conjunctive authority."""
     source = _source_evidence(candidate)
     behavior = _behavior_evidence()
     expected = combine_admission(source, behavior)

@@ -707,7 +707,7 @@ def test_behavior_revalidates_forged_native_nested_sources(
 
 
 def test_behavior_profile_rejects_incomplete_exact_nested_probe() -> None:
-    """Missing native child slots fail with policy errors, not AttributeError."""
+    """Missing native child slots raise policy errors, not AttributeError."""
     profile = _profile()
     forged = object.__new__(IdentityProbe)
     slot = cast("MemberDescriptorType", IdentityProbe.__dict__["probe_id"])
@@ -734,7 +734,7 @@ def test_behavior_admitted_rejects_uninitialized_exact_receipt() -> None:
 def test_behavior_admitted_revalidates_fabricated_reasons(
     monkeypatch: pytest.MonkeyPatch, compatible: bool, late_validator: bool
 ) -> None:
-    """Stored unvalidated reasons cannot certify a fabricated behavior verdict."""
+    """Unvalidated stored reasons cannot certify a fabricated verdict."""
     valid = evaluate_behavior(
         _profile(), _observations(compatible=compatible), 1.0
     )
@@ -1583,7 +1583,7 @@ def test_behavior_construction_ignores_late_class_field_setters(
 def test_evaluated_behavior_ignores_late_init_hook(
     monkeypatch: pytest.MonkeyPatch, compatible: bool
 ) -> None:
-    """Late class initialization cannot overwrite evaluated rejection reasons."""
+    """Late class initialization cannot overwrite evaluated denial reasons."""
     profile = _profile()
     observations = _observations(compatible=compatible)
     expected = evaluate_behavior(profile, observations, 0.8)

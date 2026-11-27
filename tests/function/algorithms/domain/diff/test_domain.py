@@ -689,7 +689,7 @@ def test_domain_rejects_late_bootstrap_loader_factories(
     monkeypatch: pytest.MonkeyPatch,
     replacement: str,
 ) -> None:
-    """Native import preparation must not execute redirected loader factories."""
+    """Native import preparation cannot run redirected loader factories."""
     trusted = tmp_path / "trusted.py"
     _write(trusted, _COMPLETE)
     original_loader = bootstrap_external.SourceFileLoader
@@ -1488,7 +1488,7 @@ def test_domain_loader_rejects_linked_parent_directory(
 def test_domain_loader_rejects_linked_parent_after_path_parent_spoof(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Late Path.parent must not remove linked ancestors from module admission."""
+    """Late Path.parent cannot hide linked ancestors from module admission."""
     real_parent = tmp_path / "real"
     real_parent.mkdir()
     module = real_parent / "domain.py"

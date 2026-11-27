@@ -4021,7 +4021,7 @@ def test_compatible_materialization_uses_original_admitted_record_slots(
     monkeypatch: pytest.MonkeyPatch,
     spoof: str,
 ) -> None:
-    """Late class getters cannot redirect publication or substitute plan bytes."""
+    """Late getters cannot redirect publication or substitute plan bytes."""
     plan = _plan(tmp_path)
     candidate = _candidate(tmp_path)
     output = tmp_path / "accepted"
@@ -4195,7 +4195,7 @@ def test_compatible_exact_patch_ignores_late_segment_getters(
 def test_compatible_postcondition_cannot_forge_tree_equality(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Late snapshot equality cannot mask candidate mutation before publication."""
+    """Late snapshot equality cannot mask mutation before publication."""
     plan = _plan(tmp_path)
     candidate = _candidate(tmp_path)
     output = tmp_path / "out"
@@ -4957,7 +4957,7 @@ def test_compatible_authoring_revalidates_native_request_before_io(
 def test_compatible_materialization_revalidates_native_request_before_admission(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, forgery: str
 ) -> None:
-    """Raw native materialization cannot enter gates with invalid destinations."""
+    """Native materialization rejects invalid destinations before gates."""
     plan = _plan(tmp_path)
     candidate = _candidate(tmp_path)
     baseline = _request(candidate, plan, tmp_path / "output")
@@ -5036,7 +5036,7 @@ def test_compatible_binding_revalidates_native_negative_edit_index(
 def test_compatible_instruction_rejects_forged_semantic_evidence(
     corrections: tuple[str, ...], invalid: str
 ) -> None:
-    """Compatible plan admission owns errors for invalid nested semantic data."""
+    """Compatible admission owns errors for invalid nested semantic data."""
     semantic = object.__new__(SemanticAuthoringPlan)
     if invalid != "missing":
         edits: object = []
@@ -5209,7 +5209,7 @@ def test_compatible_status_denial_cannot_be_missing_after_exception_alias(
 def test_compatible_staging_cleanup_denial_is_reported_after_missing_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Cleanup cannot report success when a changed exception name hides denial."""
+    """Cleanup cannot claim success when changed error names hide denial."""
     stage = tmp_path / "staging"
     stage.mkdir()
     original = builtins.FileNotFoundError
@@ -5280,7 +5280,7 @@ def test_compatible_unicode_rejection_stays_typed_after_exception_alias(
 def test_compatible_semantic_rejection_keeps_imported_error_identity(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Malformed native semantic evidence must retain compatible error ownership."""
+    """Malformed native semantic evidence retains compatible error ownership."""
     forged = object.__new__(SemanticAuthoringPlan)
     cast(
         "MemberDescriptorType", SemanticAuthoringPlan.__dict__["edits"]
@@ -5304,7 +5304,7 @@ def test_compatible_semantic_rejection_keeps_imported_error_identity(
 def test_compatible_exact_read_rejection_keeps_imported_error_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A late imported error alias cannot leak a native read denial or its notes."""
+    """Late error aliases cannot leak native read denial or its notes."""
     failure = ExactTreeError("native read denied")
     BaseException.add_note(failure, "trusted reader note")
 

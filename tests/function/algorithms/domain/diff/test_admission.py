@@ -1881,7 +1881,7 @@ def test_admission_rejects_late_aggregate_getter_spoof(
 def test_aggregate_constructor_ignores_late_property_setter(
     monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
-    """Constructing valid intermediate evidence never executes a class setter."""
+    """Valid intermediate evidence never executes a class setter."""
     aggregate_type = admission_module._AggregateEvidence
     calls = 0
 
@@ -2414,7 +2414,7 @@ def test_native_anchor_error_ignores_late_imported_policy_alias(
 def test_admission_accepts_native_policy_after_late_anchor_type_alias(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A consumer class alias cannot reject an unchanged native anchor policy."""
+    """Consumer class aliases cannot reject unchanged native anchor policy."""
     source = identity_tree({"source.c": b"unchanged source"})
     policy = AdmissionPolicy(0.0, 0.0, 1, 1)
     expected = evaluate_admission(source, source, policy)
@@ -2452,7 +2452,7 @@ def test_admission_rejects_foreign_anchor_after_late_type_alias(
 def test_admission_preserves_native_records_after_public_class_alias(
     monkeypatch: pytest.MonkeyPatch, class_name: str
 ) -> None:
-    """Late public class aliases must not redirect native identity or scoring."""
+    """Late public aliases cannot redirect native identity or scoring."""
     source = identity_tree({"source.c": b"unchanged source evidence"})
     policy = AdmissionPolicy(0.0, 0.0, 1, 1)
     expected = evaluate_admission(source, source, policy)

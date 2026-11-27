@@ -225,7 +225,7 @@ def test_selected_commands_reject_late_enumerate_suppression(
 def test_probe_transcripts_ignore_replaced_global_sha256(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A substituted hash cannot give distinct probe outputs identical digests."""
+    """Substituted hashing cannot equate distinct probe output digests."""
     source = tmp_path / "source"
     source.mkdir()
     context = _context(source, tmp_path)
@@ -4705,7 +4705,7 @@ def test_native_filesystem_encoding_captures_platform_errors() -> None:
 def test_probe_record_constructor_rejects_late_validator_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: str
 ) -> None:
-    """Late class post-init hooks cannot admit invalid portable probe records."""
+    """Late post-init hooks cannot admit invalid portable probe records."""
     tool = ToolExecutable(_PYTHON_TOOL)
     command = ProbeCommand(executable=tool)
     base = {
@@ -4749,7 +4749,7 @@ def test_probe_record_constructor_rejects_late_validator_override(
 def test_probe_record_constructor_preserves_valid_after_validator_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: str
 ) -> None:
-    """Late class post-init hooks cannot reject valid portable probe metadata."""
+    """Late post-init hooks cannot reject valid portable probe metadata."""
     tool = ToolExecutable(_PYTHON_TOOL)
     command = ProbeCommand(executable=tool)
     base = {
@@ -4927,7 +4927,7 @@ def test_probe_record_validation_uses_original_fields_not_late_getters(
     field: str,
     invalid: object,
 ) -> None:
-    """A forged class getter must not sanitize malformed stored probe evidence."""
+    """Forged getters cannot sanitize malformed stored probe evidence."""
     tool = ToolExecutable(_PYTHON_TOOL)
     command = ProbeCommand(tool)
     baseline = {
@@ -5964,7 +5964,7 @@ def test_probe_program_rejections_ignore_late_public_error_alias(
     route: str,
     reason: str,
 ) -> None:
-    """Probe admission does not execute a consumer-supplied exception factory."""
+    """Probe admission cannot invoke consumer-supplied exception factories."""
     calls = 0
     command = ProbeCommand(executable=ToolExecutable("python"))
     context = ProbeRunContext(tmp_path, tmp_path, ())

@@ -659,7 +659,7 @@ def test_payload_constructor_ignores_replaced_validator(
 def test_payload_constructor_preserves_valid_metadata_after_validator_swap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A late class validator cannot reject otherwise valid detached payloads."""
+    """Late class validators cannot reject valid detached payloads."""
     calls = 0
 
     def reject_every_payload(_payload: AuthenticatedPayload) -> None:
@@ -869,7 +869,7 @@ assert observed == expected
 def test_encrypt_keeps_native_payload_class_after_public_alias(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A replaced public record name cannot redirect authenticated allocation."""
+    """Replaced public record names cannot redirect authenticated allocation."""
     with monkeypatch.context() as patched:
         patched.setattr(payload_module, "AuthenticatedPayload", object)
         observed = chacha20_poly1305_encrypt(
