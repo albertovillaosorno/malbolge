@@ -25,6 +25,7 @@
 
 //! A physical guest proves data-copy prerequisites, not source CFG linkage.
 
+use std::fmt::Debug;
 use std::slice::from_ref;
 
 use super::super::typed_cfg_adapter::state_relocation::{
@@ -37,6 +38,101 @@ type PhysicalBooleanLayout =
     ([GuestCodeBlockPlacement; 3], [GuestCodeControlEdge; 2]);
 type PhysicalTwoPadLayout =
     ([GuestCodeControlEdge; 2], [GuestCodeBlockPlacement; 3]);
+
+type EffectSkipLayout = (
+    [GuestCodeBlockPlacement; 2],
+    GuestCodeControlEdge,
+    [GuestCodeOperationEffectSite; 2],
+);
+
+type SelfBackedgeLayout = (
+    [GuestCodeBlockPlacement; 1],
+    [GuestCodeFunctionEntry; 1],
+    GuestCodeControlEdge,
+);
+
+type PhiOriginLayout = ([GuestCodeControlEdge; 1], [GuestFramePlacement; 2]);
+type SourceOutputLayout = (
+    [GuestCodeBlockPlacement; 1],
+    GuestCodeOperationEffectSite,
+    GuestCodeOperationEffectSite,
+);
+type SourceVersionLayout = (
+    [GuestCodeBlockPlacement; 1],
+    [GuestCodeOperationEffectSite; 3],
+    [GuestFramePlacement; 1],
+);
+type PhiFreeLayout = ([GuestCodeBlockPlacement; 1], [GuestCodeControlEdge; 1]);
+type CastDependencyLayout = (
+    [GuestCodeOperationSite; 1],
+    [GuestCodeOperationEffectSite; 2],
+    [GuestFramePlacement; 1],
+);
+type BinaryDependencyLayout = (
+    [GuestCodeOperationSite; 1],
+    [GuestCodeOperationEffectSite; 3],
+    [GuestFramePlacement; 1],
+);
+type SeededGuestTrace = (RunOutcome, Vec<ProfileStepTrace>);
+
+fn seeded_phi_guest(
+    opcodes: &[(usize, u8)],
+    seeds: &[(usize, u32)],
+    budget: usize,
+) -> Result<SeededGuestTrace, String> {
+    let mut source = (0..59)
+        .map(|site| graphical(site, b'o'))
+        .collect::<Result<Vec<_>, _>>()?;
+    for &(site, opcode) in opcodes {
+        *source.get_mut(site).ok_or("missing fixture source site")? =
+            graphical(site, opcode)?;
+    }
+    let profile = current_profile();
+    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
+        .map_err(|error| format!("seeded fixture loader: {error:?}"))?;
+    let mut memory = loaded.memory().to_vec();
+    for &(address, value) in seeds {
+        *memory
+            .get_mut(address)
+            .ok_or("missing fixture seed address")? = value;
+    }
+    let mut machine = ProfileMachine::from_state(
+        profile,
+        memory,
+        Vec::new(),
+        malbolge::ProfileRegisters {
+            accumulator: profile.eof_word(),
+            code_pointer: 0,
+            data_pointer: 70,
+        },
+    )
+    .map_err(|error| format!("seeded fixture state: {error:?}"))?;
+    let mut steps = Vec::new();
+    let outcome = machine
+        .run_traced(budget, &mut |step| steps.push(*step))
+        .map_err(|error| {
+            format!("seeded fixture replay: {error:?}; trace: {steps:?}")
+        })?;
+    Ok((outcome, steps))
+}
+
+fn require_phi_equal<T, U>(
+    actual: &T,
+    expected: U,
+    label: &str,
+) -> Result<(), String>
+where
+    T: Debug + PartialEq<U>,
+    U: Debug,
+{
+    if *actual == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "{label}: expected {expected:?}, observed {actual:?}"
+        ))
+    }
+}
 
 fn graphical(site: usize, opcode: u8) -> Result<u8, String> {
     (33..=126u8)
@@ -106,7 +202,15 @@ fn guest_trace_with_snapshot_seed(
     assert_eq!(steps[0].before.registers.data_pointer, 70);
     assert_eq!(steps[2].before.registers.data_pointer, 101);
     assert_eq!(steps[3].before.registers.data_pointer, 102);
-    assert_eq!(steps[0].after.registers.accumulator, eof);
+    assert_eq!(
+        steps
+            .first()
+            .ok_or("missing first guest step")?
+            .after
+            .registers
+            .accumulator,
+        eof
+    );
     Ok(steps)
 }
 
@@ -271,106 +375,110 @@ fn real_guest_phi_copies_require_exact_source_words() -> Result<(), String> {
 // Equal-value phi copies can hide a lost physical data dependency. Both
 // guests store EOF at M70 and write the same two phi words, but only one
 // carries M70's guest write through its accumulator to the snapshot.
-#[test]
-#[expect(
-    clippy::indexing_slicing,
-    clippy::panic_in_result_fn,
-    reason = "paired seven-step normative guest and exact phi site controls"
-)]
-fn real_guest_phi_copy_requires_source_data_provenance() -> Result<(), String> {
-    let trace =
-        |discard_source: bool| -> Result<Vec<ProfileStepTrace>, String> {
-            let mut source = (0..59)
-                .map(|site| graphical(site, b'o'))
-                .collect::<Result<Vec<_>, _>>()?;
-            for (site, opcode) in [
-                (0, b'p'),
-                (
-                    1,
-                    if discard_source {
-                        b'*'
-                    } else {
-                        b'o'
-                    },
-                ),
-                (2, b'j'),
-                (3, b'p'),
-                (4, b'p'),
-                (5, b'i'),
-                (8, b'v'),
-            ] {
-                source[site] = graphical(site, opcode)?;
-            }
-            let profile = current_profile();
-            let loaded =
-                ProfileMachine::from_source(profile, &source, Vec::new())
-                    .map_err(|error| format!("phi origin source: {error:?}"))?;
-            let mut memory = loaded.memory().to_vec();
-            let all_ones = 7_174_453u32;
-            memory[70] = all_ones;
-            memory[71] = profile.eof_word();
-            memory[72] = 100;
-            memory[101] = all_ones;
-            memory[102] = all_ones;
-            memory[103] = 7;
-            let mut machine = ProfileMachine::from_state(
-                profile,
-                memory,
-                Vec::new(),
-                malbolge::ProfileRegisters {
-                    accumulator: profile.eof_word(),
-                    code_pointer: 0,
-                    data_pointer: 70,
+fn source_phi_origin_guest(
+    discard_source: bool,
+) -> Result<Vec<ProfileStepTrace>, String> {
+    let profile = current_profile();
+    let (outcome, steps) = seeded_phi_guest(
+        &[
+            (0, b'p'),
+            (
+                1,
+                if discard_source {
+                    b'*'
+                } else {
+                    b'o'
                 },
-            )
-            .map_err(|error| format!("phi origin state: {error:?}"))?;
-            let mut steps = Vec::new();
-            let outcome = machine
-                .run_traced(7, &mut |step| steps.push(*step))
-                .map_err(|error| format!("phi origin run: {error:?}"))?;
-            assert_eq!(outcome, RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps: 7,
-            });
-            assert_eq!(
-                steps.iter().map(|step| step.decoded).collect::<Vec<_>>(),
-                [
-                    Some(b'p'),
-                    Some(if discard_source {
-                        b'*'
-                    } else {
-                        b'o'
-                    }),
-                    Some(b'j'),
-                    Some(b'p'),
-                    Some(b'p'),
-                    Some(b'i'),
-                    Some(b'v'),
-                ]
-            );
-            for (index, destination) in [(0, 70), (3, 101), (4, 102)] {
-                assert_eq!(
-                    steps[index].before.registers.data_pointer,
-                    destination
-                );
-                assert_eq!(
-                    steps[index].after.registers.accumulator,
-                    profile.eof_word(),
-                );
-            }
-            Ok(steps)
-        };
-    let preserved = trace(false)?;
-    let disconnected = trace(true)?;
+            ),
+            (2, b'j'),
+            (3, b'p'),
+            (4, b'p'),
+            (5, b'i'),
+            (8, b'v'),
+        ],
+        &[
+            (70, 7_174_453),
+            (71, profile.eof_word()),
+            (72, 100),
+            (101, 7_174_453),
+            (102, 7_174_453),
+            (103, 7),
+        ],
+        7,
+    )?;
+    require_phi_equal(
+        &outcome,
+        RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps: 7,
+        },
+        "source phi origin guest",
+    )?;
+    require_phi_equal(
+        &steps.iter().map(|step| step.decoded).collect::<Vec<_>>(),
+        [
+            Some(b'p'),
+            Some(if discard_source {
+                b'*'
+            } else {
+                b'o'
+            }),
+            Some(b'j'),
+            Some(b'p'),
+            Some(b'p'),
+            Some(b'i'),
+            Some(b'v'),
+        ],
+        "source phi origin guest",
+    )?;
+    check_phi_origin_writes(&steps, profile.eof_word())?;
+    Ok(steps)
+}
+
+fn check_phi_origin_writes(
+    steps: &[ProfileStepTrace],
+    eof: u32,
+) -> Result<(), String> {
+    for (index, destination) in [(0, 70), (3, 101), (4, 102)] {
+        require_phi_equal(
+            &steps
+                .get(index)
+                .ok_or("missing fixture trace site")?
+                .before
+                .registers
+                .data_pointer,
+            destination,
+            "source phi origin guest",
+        )?;
+        require_phi_equal(
+            &steps
+                .get(index)
+                .ok_or("missing fixture trace site")?
+                .after
+                .registers
+                .accumulator,
+            eof,
+            "source phi origin guest",
+        )?;
+    }
+    Ok(())
+}
+
+fn phi_origin_layout() -> Result<PhiOriginLayout, String> {
     let mut edge = placed_edge();
     edge.control_address = 2;
     edge.entry_address = 3;
-    edge.snapshot_sites[0].code_address = 3;
-    edge.commit_sites[0].code_address = 4;
+    edge.snapshot_sites
+        .first_mut()
+        .ok_or("missing snapshot_sites")?
+        .code_address = 3;
+    edge.commit_sites
+        .first_mut()
+        .ok_or("missing commit_sites")?
+        .code_address = 4;
     edge.pad_exit_address = Some(5);
     edge.target_address = 8;
     let edges = [edge];
-    let effects = [initial_store(None)];
     let frames = [
         GuestFramePlacement {
             base: 70,
@@ -383,6 +491,19 @@ fn real_guest_phi_copy_requires_source_data_provenance() -> Result<(), String> {
             source_cells: 59,
         },
     ];
+    Ok((edges, frames))
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "paired seven-step normative guest and exact phi site controls"
+)]
+fn real_guest_phi_copy_requires_source_data_provenance() -> Result<(), String> {
+    let preserved = source_phi_origin_guest(false)?;
+    let disconnected = source_phi_origin_guest(true)?;
+    let (edges, frames) = phi_origin_layout()?;
+    let effects = [initial_store(None)];
     let check = |steps: &[ProfileStepTrace], strong| {
         verify_traced_phi_copies_with_transfer_policy(
             PhiTraceContext {
@@ -409,11 +530,11 @@ fn real_guest_phi_copy_requires_source_data_provenance() -> Result<(), String> {
         Err(SourcePhiCopyTraceError::MissingPhiProvenance),
     );
     let blocks = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 3,
         control_start: 2,
+        end_exclusive: 3,
+        function: 0,
+        start: 0,
     }];
     assert_eq!(
         verify_source_branch_choices(
@@ -1198,11 +1319,11 @@ fn real_guest_phi_entry_requires_own_predecessor_control() -> Result<(), String>
     let steps = guest_phi_trace_with_successor(b'i', 7)?;
     let (edge, frame) = linked_phi_edge()?;
     let blocks = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 2,
         control_start: 1,
+        end_exclusive: 2,
+        function: 0,
+        start: 0,
     }];
     // All predecessor, copy and exit addresses come from the actual trace.
     let proof = verify_traced_phi_copies_with_transfer_policy(
@@ -1224,8 +1345,8 @@ fn real_guest_phi_entry_requires_own_predecessor_control() -> Result<(), String>
     // Correct physical copies and C5 -> C8 exit cannot make an instruction
     // outside the declared predecessor's control suffix into a CFG transfer.
     let foreign_control = [GuestCodeBlockPlacement {
-        end_exclusive: 1,
         control_start: 0,
+        end_exclusive: 1,
         ..blocks[0]
     }];
     assert_eq!(
@@ -1370,11 +1491,11 @@ fn real_guest_foreign_predecessor_jump_cannot_authorize_phi_pad()
     edge.pad_exit_address = Some(7);
     edge.target_address = 10;
     let blocks = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 3,
         control_start: 2,
+        end_exclusive: 3,
+        function: 0,
+        start: 0,
     }];
     for steps in [&good, &bypass] {
         let proof = verify_traced_phi_copies_with_transfer_policy(
@@ -1418,11 +1539,11 @@ fn real_guest_source_block_exits_refuse_early_and_wrong_targets()
     phi.control_address = 2;
     phi.entry_address = 3;
     let blocks = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 3,
         control_start: 2,
+        end_exclusive: 3,
+        function: 0,
+        start: 0,
     }];
     assert_eq!(
         verify_source_block_exits(&blocks, from_ref(&phi), &good),
@@ -1442,11 +1563,11 @@ fn real_guest_source_block_exits_refuse_early_and_wrong_targets()
     // edge. A matching output or return would not authenticate C1 -> C3.
     let compact = guest_trace()?;
     let block = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 2,
         control_start: 1,
+        end_exclusive: 2,
+        function: 0,
+        start: 0,
     }];
     let mut direct = placed_edge();
     direct.control_address = 1;
@@ -1545,25 +1666,25 @@ fn physical_boolean_edges() -> [GuestCodeControlEdge; 2] {
 fn physical_boolean_blocks() -> [GuestCodeBlockPlacement; 3] {
     [
         GuestCodeBlockPlacement {
-            function: 0,
             block: 0,
-            start: 0,
-            end_exclusive: 2,
             control_start: 1,
+            end_exclusive: 2,
+            function: 0,
+            start: 0,
         },
         GuestCodeBlockPlacement {
-            function: 0,
             block: 1,
-            start: 2,
-            end_exclusive: 3,
             control_start: 2,
+            end_exclusive: 3,
+            function: 0,
+            start: 2,
         },
         GuestCodeBlockPlacement {
-            function: 0,
             block: 2,
-            start: 4,
-            end_exclusive: 5,
             control_start: 4,
+            end_exclusive: 5,
+            function: 0,
+            start: 4,
         },
     ]
 }
@@ -1582,7 +1703,15 @@ fn real_guest_branch_arm_requires_prior_source_boolean_write()
     let stores = [initial_store(None)];
     let frames = frames();
     for (steps, expected) in [(&false_run, 0), (&true_run, 1)] {
-        assert_eq!(steps[0].after.registers.accumulator, expected);
+        assert_eq!(
+            steps
+                .first()
+                .ok_or("missing first guest step")?
+                .after
+                .registers
+                .accumulator,
+            expected
+        );
         assert_eq!(verify_source_block_exits(&blocks, &edges, steps), Ok(()));
         assert_eq!(
             verify_source_branch_choices(
@@ -1604,35 +1733,59 @@ fn real_guest_branch_arm_requires_prior_source_boolean_write()
             Err(SourcePhiCopyTraceError::InvalidBranchSelection)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn real_guest_boolean_branch_requires_materialization_and_valid_value()
+-> Result<(), String> {
+    let false_run = physical_source_boolean_branch(0, 2)?;
+    let true_run = physical_source_boolean_branch(3, 4)?;
+    let edges = physical_boolean_edges();
+    let blocks = physical_boolean_blocks();
+    let stores = [initial_store(None)];
+    let frames = frames();
     // A loader-seeded condition cannot authorize a branch without the
     // actual source-placed write, even when the same physical guest wrote it
     // earlier in a prefix omitted from the alleged control-flow proof.
-    assert_eq!(
-        verify_source_branch_choices(
+    require_phi_equal(
+        &verify_source_branch_choices(
             &blocks,
             &edges,
             &stores,
             &frames,
             false_run.get(1..).ok_or("missing branch suffix")?,
         ),
-        Err(SourcePhiCopyTraceError::MissingBranchCondition)
-    );
+        Err(SourcePhiCopyTraceError::MissingBranchCondition),
+        "real guest boolean branch requires materialization and valid value",
+    )?;
     let non_boolean = physical_source_boolean_branch(6, 4)?;
-    assert_eq!(non_boolean[0].after.registers.accumulator, 2);
-    assert_eq!(
-        verify_source_branch_choices(
+    require_phi_equal(
+        &non_boolean
+            .first()
+            .ok_or("missing non-Boolean guest step")?
+            .after
+            .registers
+            .accumulator,
+        2,
+        "real guest boolean branch requires materialization and valid value",
+    )?;
+    require_phi_equal(
+        &verify_source_branch_choices(
             &blocks,
             &edges,
             &stores,
             &frames,
-            &non_boolean
+            &non_boolean,
         ),
-        Err(SourcePhiCopyTraceError::InvalidBranchSelection)
-    );
-    assert_eq!(
-        verify_source_branch_choices(&blocks, &edges, &[], &frames, &true_run),
-        Err(SourcePhiCopyTraceError::UnexpectedFrameEffect)
-    );
+        Err(SourcePhiCopyTraceError::InvalidBranchSelection),
+        "real guest boolean branch requires materialization and valid value",
+    )?;
+    require_phi_equal(
+        &verify_source_branch_choices(&blocks, &edges, &[], &frames, &true_run),
+        Err(SourcePhiCopyTraceError::UnexpectedFrameEffect),
+        "real guest boolean branch requires materialization and valid value",
+    )?;
     Ok(())
 }
 
@@ -1648,43 +1801,19 @@ fn real_guest_branch_arm_requires_prior_source_boolean_write()
 fn physical_boolean_dependent_branch(
     seed: u32,
 ) -> Result<Vec<ProfileStepTrace>, String> {
-    let mut source = (0..59)
-        .map(|site| graphical(site, b'o'))
-        .collect::<Result<Vec<_>, _>>()?;
-    for (site, opcode) in [
-        (0, b'*'),
-        (1, b'p'),
-        (2, b'p'),
-        (3, b'j'),
-        (4, b'i'),
-        (7, b'v'),
-        (8, b'v'),
-    ] {
-        source[site] = graphical(site, opcode)?;
-    }
-    let profile = current_profile();
-    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
-        .map_err(|error| format!("dependent branch source load: {error:?}"))?;
-    let mut memory = loaded.memory().to_vec();
-    *memory.get_mut(70).ok_or("missing Boolean store cell")? = seed;
-    *memory.get_mut(71).ok_or("missing first crazy source")? = 0;
-    *memory.get_mut(72).ok_or("missing second crazy source")? = 6;
-    *memory.get_mut(73).ok_or("missing j pointer source")? = 71;
-    let mut machine = ProfileMachine::from_state(
-        profile,
-        memory,
-        Vec::new(),
-        malbolge::ProfileRegisters {
-            accumulator: profile.eof_word(),
-            code_pointer: 0,
-            data_pointer: 70,
-        },
-    )
-    .map_err(|error| format!("dependent branch guest: {error:?}"))?;
-    let mut steps = Vec::new();
-    let outcome = machine
-        .run_traced(7, &mut |step| steps.push(*step))
-        .map_err(|error| format!("dependent branch VM: {error:?}"))?;
+    let (outcome, steps) = seeded_phi_guest(
+        &[
+            (0, b'*'),
+            (1, b'p'),
+            (2, b'p'),
+            (3, b'j'),
+            (4, b'i'),
+            (7, b'v'),
+            (8, b'v'),
+        ],
+        &[(70, seed), (71, 0), (72, 6), (73, 71)],
+        7,
+    )?;
     assert_eq!(outcome, RunOutcome::Terminated {
         reason: Termination::HaltInstruction,
         steps: 6,
@@ -1705,32 +1834,40 @@ fn physical_boolean_dependent_branch(
             7
         }
     );
-    assert_eq!(steps[0].after.registers.accumulator, u32::from(seed == 3));
+    assert_eq!(
+        steps
+            .first()
+            .ok_or("missing first guest step")?
+            .after
+            .registers
+            .accumulator,
+        u32::from(seed == 3)
+    );
     Ok(steps)
 }
 
 fn physical_boolean_dependent_layout() -> PhysicalBooleanLayout {
     let blocks = [
         GuestCodeBlockPlacement {
-            function: 0,
             block: 0,
-            start: 0,
-            end_exclusive: 5,
             control_start: 3,
+            end_exclusive: 5,
+            function: 0,
+            start: 0,
         },
         GuestCodeBlockPlacement {
-            function: 0,
             block: 1,
-            start: 7,
-            end_exclusive: 8,
             control_start: 7,
+            end_exclusive: 8,
+            function: 0,
+            start: 7,
         },
         GuestCodeBlockPlacement {
-            function: 0,
             block: 2,
-            start: 8,
-            end_exclusive: 9,
             control_start: 8,
+            end_exclusive: 9,
+            function: 0,
+            start: 8,
         },
     ];
     let mut edges = physical_boolean_edges();
@@ -1821,9 +1958,9 @@ fn real_guest_source_block_entries_require_own_predecessors()
     let blocks = physical_boolean_blocks();
     let edges = physical_boolean_edges();
     let entry = [GuestCodeFunctionEntry {
-        function: 0,
-        block: 0,
         address: 0,
+        block: 0,
+        function: 0,
     }];
     let false_run = physical_source_boolean_branch(0, 2)?;
     let true_run = physical_source_boolean_branch(3, 4)?;
@@ -1864,6 +2001,16 @@ fn real_guest_source_block_entries_require_own_predecessors()
         Err(SourcePhiCopyTraceError::InvalidBlockEntry)
     );
 
+    Ok(())
+}
+
+#[test]
+fn real_guest_phi_pad_entry_requires_exact_exit() -> Result<(), String> {
+    let entry = [GuestCodeFunctionEntry {
+        address: 0,
+        block: 0,
+        function: 0,
+    }];
     let pad_run = guest_phi_trace_with_predecessor_bypass(false)?;
     let mut phi = linked_phi_edge()?.0;
     phi.control_address = 2;
@@ -1872,101 +2019,59 @@ fn real_guest_source_block_entries_require_own_predecessors()
     phi.target_address = 10;
     let pad_blocks = [
         GuestCodeBlockPlacement {
-            function: 0,
             block: 0,
-            start: 0,
-            end_exclusive: 3,
             control_start: 2,
+            end_exclusive: 3,
+            function: 0,
+            start: 0,
         },
         GuestCodeBlockPlacement {
-            function: 0,
             block: 1,
-            start: 10,
-            end_exclusive: 11,
             control_start: 10,
+            end_exclusive: 11,
+            function: 0,
+            start: 10,
         },
     ];
-    assert_eq!(
-        verify_source_block_entries(
+    require_phi_equal(
+        &verify_source_block_entries(
             &pad_blocks,
             from_ref(&phi),
             &entry,
-            &pad_run
+            &pad_run,
         ),
-        Ok(())
-    );
+        Ok(()),
+        "real guest phi pad entry requires exact exit",
+    )?;
     phi.pad_exit_address = Some(6);
-    assert_eq!(
-        verify_source_block_entries(
+    require_phi_equal(
+        &verify_source_block_entries(
             &pad_blocks,
             from_ref(&phi),
             &entry,
-            &pad_run
+            &pad_run,
         ),
-        Err(SourcePhiCopyTraceError::InvalidBlockEntry)
-    );
+        Err(SourcePhiCopyTraceError::InvalidBlockEntry),
+        "real guest phi pad entry requires exact exit",
+    )?;
     Ok(())
 }
 
 // A physically executed control-suffix jump back to the same block start is
 // a source CFG backedge, not an invisible ordinary setup loop. The post-jump
 // fetch at C0 is a real VM step even though its code was self-encrypted.
-#[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    clippy::indexing_slicing,
-    reason = "fixed three-step N15 control-to-entry backedge"
-)]
-fn real_guest_self_backedge_requires_source_control_edge() -> Result<(), String>
-{
-    let mut source = (0..59)
-        .map(|site| graphical(site, b'o'))
-        .collect::<Result<Vec<_>, _>>()?;
-    source[0] = graphical(0, b'p')?;
-    source[1] = graphical(1, b'i')?;
-    let profile = current_profile();
-    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
-        .map_err(|error| format!("self-backedge loader: {error:?}"))?;
-    let mut memory = loaded.memory().to_vec();
-    memory[70] = 7_174_453;
-    memory[71] = u32::try_from(loaded.memory().len())
-        .map_err(|error| format!("memory bound: {error:?}"))?
-        - 1;
-    let mut machine = ProfileMachine::from_state(
-        profile,
-        memory,
-        Vec::new(),
-        malbolge::ProfileRegisters {
-            accumulator: profile.eof_word(),
-            code_pointer: 0,
-            data_pointer: 70,
-        },
-    )
-    .map_err(|error| format!("self-backedge machine: {error:?}"))?;
-    let mut steps = Vec::new();
-    let _ = machine
-        .run_traced(3, &mut |step| steps.push(*step))
-        .map_err(|error| format!("self-backedge run: {error:?}"))?;
-    assert_eq!(
-        steps
-            .iter()
-            .map(|step| step.before.registers.code_pointer)
-            .collect::<Vec<_>>(),
-        [0, 1, 0]
-    );
-    assert_eq!(steps[1].decoded, Some(b'i'));
-    assert_eq!(steps[1].after.registers.code_pointer, 0);
+fn self_backedge_layout() -> SelfBackedgeLayout {
     let blocks = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 2,
         control_start: 1,
+        end_exclusive: 2,
+        function: 0,
+        start: 0,
     }];
     let entries = [GuestCodeFunctionEntry {
-        function: 0,
-        block: 0,
         address: 0,
+        block: 0,
+        function: 0,
     }];
     let mut backedge = placed_edge();
     backedge.snapshot_sites.clear();
@@ -1979,6 +2084,35 @@ fn real_guest_self_backedge_requires_source_control_edge() -> Result<(), String>
     backedge.entry_address = 0;
     backedge.pad_exit_address = None;
     backedge.target_address = 0;
+    (blocks, entries, backedge)
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    clippy::indexing_slicing,
+    reason = "fixed three-step N15 control-to-entry backedge"
+)]
+fn real_guest_self_backedge_requires_source_control_edge() -> Result<(), String>
+{
+    let (_outcome, steps) = seeded_phi_guest(
+        &[(0, b'p'), (1, b'i')],
+        &[
+            (70, 7_174_453),
+            (71, current_profile().memory_words().saturating_sub(1)),
+        ],
+        3,
+    )?;
+    assert_eq!(
+        steps
+            .iter()
+            .map(|step| step.before.registers.code_pointer)
+            .collect::<Vec<_>>(),
+        [0, 1, 0]
+    );
+    assert_eq!(steps[1].decoded, Some(b'i'));
+    assert_eq!(steps[1].after.registers.code_pointer, 0);
+    let (blocks, entries, backedge) = self_backedge_layout();
     assert_eq!(
         verify_source_block_exits(&blocks, &[], &steps),
         Err(SourcePhiCopyTraceError::InvalidControlTransfer)
@@ -1991,35 +2125,53 @@ fn real_guest_self_backedge_requires_source_control_edge() -> Result<(), String>
         verify_source_block_exits(&blocks, from_ref(&backedge), &steps),
         Ok(())
     );
-    assert_eq!(
-        verify_source_branch_choices(
+    Ok(())
+}
+
+#[test]
+fn real_guest_self_backedge_branch_provenance_requires_control_edge()
+-> Result<(), String> {
+    let (_outcome, steps) = seeded_phi_guest(
+        &[(0, b'p'), (1, b'i')],
+        &[
+            (70, 7_174_453),
+            (71, current_profile().memory_words().saturating_sub(1)),
+        ],
+        3,
+    )?;
+    let (blocks, entries, backedge) = self_backedge_layout();
+    require_phi_equal(
+        &verify_source_branch_choices(
             &blocks,
             &[],
             from_ref(&initial_store(None)),
             &frames(),
-            &steps
+            &steps,
         ),
-        Err(SourcePhiCopyTraceError::InvalidControlTransfer)
-    );
-    assert_eq!(
-        verify_source_branch_choices(
+        Err(SourcePhiCopyTraceError::InvalidControlTransfer),
+        "real guest self backedge branch provenance requires control edge",
+    )?;
+    require_phi_equal(
+        &verify_source_branch_choices(
             &blocks,
             from_ref(&backedge),
             from_ref(&initial_store(None)),
             &frames(),
-            &steps
+            &steps,
         ),
-        Ok(())
-    );
-    assert_eq!(
-        verify_source_block_entries(
+        Ok(()),
+        "real guest self backedge branch provenance requires control edge",
+    )?;
+    require_phi_equal(
+        &verify_source_block_entries(
             &blocks,
             from_ref(&backedge),
             &entries,
-            &steps
+            &steps,
         ),
-        Ok(())
-    );
+        Ok(()),
+        "real guest self backedge branch provenance requires control edge",
+    )?;
     Ok(())
 }
 
@@ -2027,7 +2179,6 @@ fn real_guest_self_backedge_requires_source_control_edge() -> Result<(), String>
 // that skips a prior mandatory operation site. Source-block exit and entry
 // checks alone cannot distinguish that execution from a complete visit.
 #[expect(
-    clippy::indexing_slicing,
     clippy::panic_in_result_fn,
     reason = "fixed N15 op-site skip and normative step assertions"
 )]
@@ -2037,53 +2188,31 @@ fn physical_source_effect_skip(
     setup_opcode: u8,
     early_halt: bool,
 ) -> Result<Vec<ProfileStepTrace>, String> {
-    let mut source = (0..59)
-        .map(|site| graphical(site, b'o'))
-        .collect::<Result<Vec<_>, _>>()?;
-    for (site, opcode) in [
-        (0, store_opcode),
-        (
-            1,
-            if skip {
-                b'i'
-            } else {
-                setup_opcode
-            },
-        ),
-        (2, b'o'),
-        (
-            3,
-            if early_halt {
-                b'v'
-            } else {
-                b'o'
-            },
-        ),
-        (4, b'v'),
-    ] {
-        source[site] = graphical(site, opcode)?;
-    }
-    let profile = current_profile();
-    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
-        .map_err(|error| format!("effect skip loader: {error:?}"))?;
-    let mut memory = loaded.memory().to_vec();
-    *memory.get_mut(70).ok_or("missing source data")? = 7_174_453;
-    *memory.get_mut(71).ok_or("missing skip pointer")? = 2;
-    let mut machine = ProfileMachine::from_state(
-        profile,
-        memory,
-        Vec::new(),
-        malbolge::ProfileRegisters {
-            accumulator: profile.eof_word(),
-            code_pointer: 0,
-            data_pointer: 70,
-        },
-    )
-    .map_err(|error| format!("effect skip VM: {error:?}"))?;
-    let mut steps = Vec::new();
-    let outcome = machine
-        .run_traced(6, &mut |step| steps.push(*step))
-        .map_err(|error| format!("effect skip run: {error:?}"))?;
+    let (outcome, steps) = seeded_phi_guest(
+        &[
+            (0, store_opcode),
+            (
+                1,
+                if skip {
+                    b'i'
+                } else {
+                    setup_opcode
+                },
+            ),
+            (2, b'o'),
+            (
+                3,
+                if early_halt {
+                    b'v'
+                } else {
+                    b'o'
+                },
+            ),
+            (4, b'v'),
+        ],
+        &[(70, 7_174_453), (71, 2)],
+        6,
+    )?;
     assert_eq!(outcome, RunOutcome::Terminated {
         reason: Termination::HaltInstruction,
         steps: if skip || early_halt {
@@ -2108,32 +2237,21 @@ fn physical_source_effect_skip(
     Ok(steps)
 }
 
-#[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "physical CFG op skip and source-order refusals"
-)]
-fn real_guest_cannot_skip_source_operation_inside_same_block()
--> Result<(), String> {
-    let complete = physical_source_effect_skip(false, b'p', b'o', false)?;
-    let skipped = physical_source_effect_skip(true, b'p', b'o', false)?;
-    let wrong_store = physical_source_effect_skip(false, b'o', b'o', false)?;
-    let stray_output = physical_source_effect_skip(false, b'p', b'<', false)?;
-    let stray_input = physical_source_effect_skip(false, b'p', b'/', false)?;
+fn source_effect_skip_layout() -> EffectSkipLayout {
     let blocks = [
         GuestCodeBlockPlacement {
-            function: 0,
             block: 0,
-            start: 0,
-            end_exclusive: 4,
             control_start: 3,
+            end_exclusive: 4,
+            function: 0,
+            start: 0,
         },
         GuestCodeBlockPlacement {
-            function: 0,
             block: 1,
-            start: 4,
-            end_exclusive: 5,
             control_start: 4,
+            end_exclusive: 5,
+            function: 0,
+            start: 4,
         },
     ];
     let mut edge = placed_edge();
@@ -2145,17 +2263,30 @@ fn real_guest_cannot_skip_source_operation_inside_same_block()
     edge.entry_address = 4;
     edge.pad_exit_address = None;
     edge.target_address = 4;
-    let entry = [GuestCodeFunctionEntry {
-        function: 0,
-        block: 0,
-        address: 0,
-    }];
     let effects = [initial_store(None), GuestCodeOperationEffectSite {
         block: 0,
         code_address: 2,
         effect: GuestCodeOperationEffect::Compute,
         function: 0,
         ordinal: 1,
+    }];
+    (blocks, edge, effects)
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "physical CFG op skip and source-order refusals"
+)]
+fn real_guest_cannot_skip_source_operation_inside_same_block()
+-> Result<(), String> {
+    let complete = physical_source_effect_skip(false, b'p', b'o', false)?;
+    let skipped = physical_source_effect_skip(true, b'p', b'o', false)?;
+    let (blocks, edge, effects) = source_effect_skip_layout();
+    let entry = [GuestCodeFunctionEntry {
+        address: 0,
+        block: 0,
+        function: 0,
     }];
     for steps in [&complete, &skipped] {
         assert_eq!(
@@ -2176,19 +2307,18 @@ fn real_guest_cannot_skip_source_operation_inside_same_block()
         verify_source_block_effect_visits(&blocks, &effects, &complete),
         Ok(())
     );
-    // An extra real guest read/write in an unanchored setup cell is not
-    // source-C I/O, even if all declared operation sites still execute.
-    for steps in [&stray_output, &stray_input] {
-        assert_eq!(
-            verify_source_block_effect_visits(&blocks, &effects, steps),
-            Err(SourcePhiCopyTraceError::UnexpectedSourceIo)
-        );
-    }
-    // Conversely, each real I/O opcode is admissible at its exact source
-    // effect site; this alone does not prove guest C dataflow or EOF
-    // conversion.
+    assert_eq!(
+        verify_source_block_effect_visits(&blocks, &effects, &skipped),
+        Err(SourcePhiCopyTraceError::MissingBlockEffect)
+    );
+    Ok(())
+}
+fn source_output_effects(
+    effects: [GuestCodeOperationEffectSite; 2],
+) -> Result<Vec<GuestCodeOperationEffectSite>, String> {
+    let [first_effect, second_effect] = effects;
     let mut sourced_output = vec![
-        effects[0],
+        first_effect,
         GuestCodeOperationEffectSite {
             block: 0,
             code_address: 1,
@@ -2203,18 +2333,46 @@ fn real_guest_cannot_skip_source_operation_inside_same_block()
             function: 0,
             ordinal: 1,
         },
-        effects[1],
+        second_effect,
     ];
-    sourced_output[2].ordinal = 2;
-    assert_eq!(
-        verify_source_block_effect_visits(
+    sourced_output
+        .get_mut(2)
+        .ok_or("missing third output effect")?
+        .ordinal = 2;
+    Ok(sourced_output)
+}
+
+#[test]
+fn real_guest_io_requires_exact_source_effect_site() -> Result<(), String> {
+    let stray_output = physical_source_effect_skip(false, b'p', b'<', false)?;
+    let stray_input = physical_source_effect_skip(false, b'p', b'/', false)?;
+    let (blocks, _edge, effects) = source_effect_skip_layout();
+    // An extra real guest read/write in an unanchored setup cell is not
+    // source-C I/O, even if all declared operation sites still execute.
+    for steps in [&stray_output, &stray_input] {
+        require_phi_equal(
+            &verify_source_block_effect_visits(&blocks, &effects, steps),
+            Err(SourcePhiCopyTraceError::UnexpectedSourceIo),
+            "source I/O site",
+        )?;
+    }
+    // Conversely, each real I/O opcode is admissible at its exact source
+    // effect site; this alone does not prove guest C dataflow or EOF
+    // conversion.
+    let mut sourced_output = source_output_effects(effects)?;
+    require_phi_equal(
+        &verify_source_block_effect_visits(
             &blocks,
             &sourced_output,
-            &stray_output
+            &stray_output,
         ),
-        Ok(())
-    );
-    sourced_output[1].effect = GuestCodeOperationEffect::Input {
+        Ok(()),
+        "source I/O site",
+    )?;
+    sourced_output
+        .get_mut(1)
+        .ok_or("missing second output effect")?
+        .effect = GuestCodeOperationEffect::Input {
         destination: GuestPlacedOperand {
             address: 71,
             type_kind: TernaryCfgScalarKind::U8,
@@ -2223,48 +2381,64 @@ fn real_guest_cannot_skip_source_operation_inside_same_block()
         },
         semantics: GuestCodeInputSemantics::ByteU8,
     };
-    assert_eq!(
-        verify_source_block_effect_visits(
+    require_phi_equal(
+        &verify_source_block_effect_visits(
             &blocks,
             &sourced_output,
-            &stray_input
+            &stray_input,
         ),
-        Ok(())
-    );
-    assert_eq!(
-        verify_source_block_effect_visits(
+        Ok(()),
+        "source I/O site",
+    )?;
+    require_phi_equal(
+        &verify_source_block_effect_visits(
             &blocks,
             &sourced_output,
-            &stray_output
+            &stray_output,
         ),
-        Err(SourcePhiCopyTraceError::UnexpectedSourceIo)
-    );
-    assert_eq!(
-        verify_source_block_effect_visits(&blocks, &effects, &skipped),
-        Err(SourcePhiCopyTraceError::MissingBlockEffect)
-    );
+        Err(SourcePhiCopyTraceError::UnexpectedSourceIo),
+        "source I/O site",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn real_guest_forged_effect_and_order_refuse() -> Result<(), String> {
+    let complete = physical_source_effect_skip(false, b'p', b'o', false)?;
+    let wrong_store = physical_source_effect_skip(false, b'o', b'o', false)?;
+    let (blocks, _edge, effects) = source_effect_skip_layout();
     // A matching code address alone cannot claim a frame Store when the
     // physical guest executed o there, nor can a p to M70 prove a write to M71.
-    assert_eq!(
-        verify_source_block_effect_visits(&blocks, &effects, &wrong_store),
-        Err(SourcePhiCopyTraceError::InvalidBlockEffect)
-    );
+    require_phi_equal(
+        &verify_source_block_effect_visits(&blocks, &effects, &wrong_store),
+        Err(SourcePhiCopyTraceError::InvalidBlockEffect),
+        "forged source effect",
+    )?;
     let mut wrong_destination = effects;
-    wrong_destination[0] = initial_store(None);
-    wrong_destination[0].effect = GuestCodeOperationEffect::Store {
+    *wrong_destination
+        .first_mut()
+        .ok_or("missing destination effect")? = initial_store(None);
+    wrong_destination
+        .first_mut()
+        .ok_or("missing destination effect")?
+        .effect = GuestCodeOperationEffect::Store {
         destination: 71,
         literal: None,
     };
-    assert_eq!(
-        verify_source_block_effect_visits(
+    require_phi_equal(
+        &verify_source_block_effect_visits(
             &blocks,
             &wrong_destination,
-            &complete
+            &complete,
         ),
-        Err(SourcePhiCopyTraceError::InvalidBlockEffect)
-    );
+        Err(SourcePhiCopyTraceError::InvalidBlockEffect),
+        "forged source effect",
+    )?;
     let mut wrong_output = effects;
-    wrong_output[1].effect = GuestCodeOperationEffect::Output {
+    wrong_output
+        .get_mut(1)
+        .ok_or("missing output effect")?
+        .effect = GuestCodeOperationEffect::Output {
         source: GuestPlacedOperand {
             address: 70,
             type_kind: TernaryCfgScalarKind::U8,
@@ -2272,100 +2446,73 @@ fn real_guest_cannot_skip_source_operation_inside_same_block()
             words: 1,
         },
     };
-    assert_eq!(
-        verify_source_block_effect_visits(&blocks, &wrong_output, &complete),
-        Err(SourcePhiCopyTraceError::InvalidBlockEffect)
-    );
+    require_phi_equal(
+        &verify_source_block_effect_visits(&blocks, &wrong_output, &complete),
+        Err(SourcePhiCopyTraceError::InvalidBlockEffect),
+        "forged source effect",
+    )?;
     // Even if every site appears somewhere in the visit, the source order
     // of their first required effects is itself a verifier obligation.
-    let reversed = [effects[1], effects[0]];
-    assert_eq!(
-        verify_source_block_effect_visits(&blocks, &reversed, &complete),
-        Err(SourcePhiCopyTraceError::MissingBlockEffect)
-    );
+    let [first_effect, second_effect] = effects;
+    let reversed = [second_effect, first_effect];
+    require_phi_equal(
+        &verify_source_block_effect_visits(&blocks, &reversed, &complete),
+        Err(SourcePhiCopyTraceError::MissingBlockEffect),
+        "forged source effect",
+    )?;
     Ok(())
 }
 
 // A source-located output still needs the exact live guest-written U8 operand.
 // The real VM can emit a plausible byte from A without first materializing
 // the named SSA cell, or after a different source store changes A.
-#[test]
-#[expect(
-    clippy::indexing_slicing,
-    clippy::panic_in_result_fn,
-    clippy::too_many_lines,
-    reason = "one bounded VM positive and three source-output counterexamples"
-)]
-fn real_guest_source_output_requires_current_frame_operand()
--> Result<(), String> {
-    let trace =
-        |second_word: Option<u32>| -> Result<Vec<ProfileStepTrace>, String> {
-            let mut source = (0..59)
-                .map(|site| graphical(site, b'o'))
-                .collect::<Result<Vec<_>, _>>()?;
-            for (site, opcode) in [
-                (0, b'*'),
-                (
-                    1,
-                    if second_word.is_some() {
-                        b'*'
-                    } else {
-                        b'o'
-                    },
-                ),
-                (2, b'<'),
-                (3, b'v'),
-            ] {
-                source[site] = graphical(site, opcode)?;
-            }
-            let profile = current_profile();
-            let loaded =
-                ProfileMachine::from_source(profile, &source, Vec::new())
-                    .map_err(|error| {
-                        format!("output operand loader: {error:?}")
-                    })?;
-            let mut memory = loaded.memory().to_vec();
-            memory[70] = 3;
-            memory[71] = second_word.unwrap_or(6);
-            let mut machine = ProfileMachine::from_state(
-                profile,
-                memory,
-                Vec::new(),
-                malbolge::ProfileRegisters {
-                    accumulator: profile.eof_word(),
-                    code_pointer: 0,
-                    data_pointer: 70,
-                },
-            )
-            .map_err(|error| format!("output operand VM: {error:?}"))?;
-            let mut steps = Vec::new();
-            let outcome = machine
-                .run_traced(4, &mut |step| steps.push(*step))
-                .map_err(|error| format!("output operand run: {error:?}"))?;
-            assert_eq!(outcome, RunOutcome::Terminated {
-                reason: Termination::HaltInstruction,
-                steps: 4,
-            });
-            assert_eq!(
-                steps.iter().map(|step| step.decoded).collect::<Vec<_>>(),
+fn output_operand_guest(
+    second_word: Option<u32>,
+) -> Result<Vec<ProfileStepTrace>, String> {
+    let (outcome, steps) = seeded_phi_guest(
+        &[
+            (0, b'*'),
+            (
+                1,
                 if second_word.is_some() {
-                    vec![Some(b'*'), Some(b'*'), Some(b'<'), Some(b'v')]
+                    b'*'
                 } else {
-                    vec![Some(b'*'), Some(b'o'), Some(b'<'), Some(b'v')]
-                }
-            );
-            Ok(steps)
-        };
-    let complete = trace(None)?;
-    let other_accumulator = trace(Some(6))?;
-    let same_value_other_source = trace(Some(3))?;
-    let matching_byte_wrong_word = trace(Some(771))?;
+                    b'o'
+                },
+            ),
+            (2, b'<'),
+            (3, b'v'),
+        ],
+        &[(70, 3), (71, second_word.unwrap_or(6))],
+        4,
+    )?;
+    require_phi_equal(
+        &outcome,
+        RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps: 4,
+        },
+        "output operand guest",
+    )?;
+    require_phi_equal(
+        &steps.iter().map(|step| step.decoded).collect::<Vec<_>>(),
+        if second_word.is_some() {
+            vec![Some(b'*'), Some(b'*'), Some(b'<'), Some(b'v')]
+        } else {
+            vec![Some(b'*'), Some(b'o'), Some(b'<'), Some(b'v')]
+        },
+        "output operand guest",
+    )?;
+    Ok(steps)
+}
+
+fn source_output_layout() -> SourceOutputLayout {
     let blocks = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 4,
         control_start: 3,
+        end_exclusive: 4,
+        function: 0,
+        start: 0,
     }];
     let stored = GuestCodeOperationEffectSite {
         block: 0,
@@ -2391,53 +2538,90 @@ fn real_guest_source_output_requires_current_frame_operand()
         function: 0,
         ordinal: 1,
     };
+    (blocks, stored, output)
+}
+
+#[test]
+fn real_guest_source_output_requires_current_frame_operand()
+-> Result<(), String> {
+    let complete = output_operand_guest(None)?;
+    let (blocks, stored, output) = source_output_layout();
     let effects = [stored, output];
     let frames = frames();
-    assert_eq!(complete[0].after.registers.accumulator, 1);
-    assert_eq!(complete[2].output, Some(1));
-    assert_eq!(other_accumulator[1].after.registers.accumulator, 2);
-    assert_eq!(other_accumulator[2].output, Some(2));
-    assert_eq!(same_value_other_source[1].after.registers.accumulator, 1);
-    assert_eq!(same_value_other_source[2].output, Some(1));
-    assert_eq!(matching_byte_wrong_word[1].after.registers.accumulator, 257);
-    assert_eq!(matching_byte_wrong_word[2].output, Some(1));
-    assert_eq!(
-        verify_source_block_effect_visits(&blocks, &effects, &complete),
-        Ok(())
-    );
-    assert_eq!(
-        verify_source_branch_choices(
+    check_output_trace(&complete, 0, 1, 1)?;
+    require_phi_equal(
+        &verify_source_block_effect_visits(&blocks, &effects, &complete),
+        Ok(()),
+        "output site visit",
+    )?;
+    require_phi_equal(
+        &verify_source_branch_choices(
             &blocks,
             &[],
             &effects,
             &frames,
-            &complete
+            &complete,
         ),
-        Ok(())
-    );
-    let mut never_stored = effects;
-    never_stored[1].effect = GuestCodeOperationEffect::Output {
-        source: GuestPlacedOperand {
-            address: 71,
-            type_kind: TernaryCfgScalarKind::U8,
-            value: 1,
-            words: 1,
+        Ok(()),
+        "materialized source output",
+    )?;
+    let never_stored = [stored, GuestCodeOperationEffectSite {
+        effect: GuestCodeOperationEffect::Output {
+            source: GuestPlacedOperand {
+                address: 71,
+                type_kind: TernaryCfgScalarKind::U8,
+                value: 1,
+                words: 1,
+            },
         },
-    };
-    assert_eq!(
-        verify_source_block_effect_visits(&blocks, &never_stored, &complete),
-        Ok(())
-    );
-    assert_eq!(
-        verify_source_branch_choices(
+        ..output
+    }];
+    require_phi_equal(
+        &verify_source_block_effect_visits(&blocks, &never_stored, &complete),
+        Ok(()),
+        "unmaterialized output site visit",
+    )?;
+    require_phi_equal(
+        &verify_source_branch_choices(
             &blocks,
             &[],
             &never_stored,
             &frames,
-            &complete
+            &complete,
         ),
-        Err(SourcePhiCopyTraceError::MissingOutputMaterialization)
-    );
+        Err(SourcePhiCopyTraceError::MissingOutputMaterialization),
+        "unmaterialized output",
+    )?;
+    Ok(())
+}
+
+fn check_output_trace(
+    steps: &[ProfileStepTrace],
+    accumulator_site: usize,
+    accumulator: u32,
+    byte: u8,
+) -> Result<(), String> {
+    require_phi_equal(
+        &steps
+            .get(accumulator_site)
+            .ok_or("missing accumulator step")?
+            .after
+            .registers
+            .accumulator,
+        accumulator,
+        "output accumulator",
+    )?;
+    require_phi_equal(
+        &steps.get(2).ok_or("missing output step")?.output,
+        Some(byte),
+        "output byte",
+    )
+}
+
+#[test]
+fn real_guest_output_rejects_wrong_word_and_unrelated_equal_word()
+-> Result<(), String> {
+    let (blocks, stored, output) = source_output_layout();
     let extra_store = GuestCodeOperationEffectSite {
         block: 0,
         code_address: 1,
@@ -2452,82 +2636,42 @@ fn real_guest_source_output_requires_current_frame_operand()
         ordinal: 2,
         ..output
     }];
-    // The second real * writes an unrelated SSA cell, but happens to load
-    // exactly the same word. Numeric output equality is not source dataflow.
-    assert_eq!(
-        verify_source_block_effect_visits(
-            &blocks,
-            &changed,
-            &same_value_other_source
-        ),
-        Ok(())
-    );
-    assert_eq!(
-        verify_source_branch_choices(
-            &blocks,
-            &[],
-            &changed,
-            &frames,
-            &same_value_other_source
-        ),
-        Err(SourcePhiCopyTraceError::MissingOutputProvenance)
-    );
-    assert_eq!(
-        verify_source_block_effect_visits(
-            &blocks,
-            &changed,
-            &other_accumulator
-        ),
-        Ok(())
-    );
-    assert_eq!(
-        verify_source_branch_choices(
-            &blocks,
-            &[],
-            &changed,
-            &frames,
-            &other_accumulator
-        ),
-        Err(SourcePhiCopyTraceError::InvalidOutputValue)
-    );
-    // The actual byte can agree while the full physical A word is wrong.
-    assert_eq!(
-        verify_source_block_effect_visits(
-            &blocks,
-            &changed,
-            &matching_byte_wrong_word
-        ),
-        Ok(())
-    );
-    assert_eq!(
-        verify_source_branch_choices(
-            &blocks,
-            &[],
-            &changed,
-            &frames,
-            &matching_byte_wrong_word
-        ),
-        Err(SourcePhiCopyTraceError::InvalidOutputValue)
-    );
+    let frames = frames();
+    for (seed, accumulator, byte, expected) in [
+        (3, 1, 1, SourcePhiCopyTraceError::MissingOutputProvenance),
+        (6, 2, 2, SourcePhiCopyTraceError::InvalidOutputValue),
+        (771, 257, 1, SourcePhiCopyTraceError::InvalidOutputValue),
+    ] {
+        let steps = output_operand_guest(Some(seed))?;
+        check_output_trace(&steps, 1, accumulator, byte)?;
+        require_phi_equal(
+            &verify_source_block_effect_visits(&blocks, &changed, &steps),
+            Ok(()),
+            "changed output site visits",
+        )?;
+        require_phi_equal(
+            &verify_source_branch_choices(
+                &blocks,
+                &[],
+                &changed,
+                &frames,
+                &steps,
+            ),
+            Err(expected),
+            "wrong source output",
+        )?;
+    }
     Ok(())
 }
 
 // A second legitimate source-cell write supersedes the provenance of its
 // prior version. Even if an old off-frame copy still emits the same byte,
 // it does not establish a data path from the currently materialized SSA word.
-#[test]
-#[expect(
-    clippy::indexing_slicing,
-    clippy::panic_in_result_fn,
-    reason = "eleven real N15 guest steps and exact source version chronology"
-)]
-fn real_guest_output_rejects_stale_source_write_provenance()
--> Result<(), String> {
-    let trace = |restore_old: bool| -> Result<Vec<ProfileStepTrace>, String> {
-        let mut source = (0..59)
-            .map(|site| graphical(site, b'o'))
-            .collect::<Result<Vec<_>, _>>()?;
-        for (site, opcode) in [
+fn source_version_guest(
+    restore_old: bool,
+) -> Result<Vec<ProfileStepTrace>, String> {
+    let (outcome, steps) = seeded_phi_guest(
+        &[
             (0, b'*'),
             (1, b'j'),
             (2, b'p'),
@@ -2546,80 +2690,42 @@ fn real_guest_output_rejects_stale_source_write_provenance()
             ),
             (9, b'<'),
             (10, b'v'),
-        ] {
-            source[site] = graphical(site, opcode)?;
-        }
-        let profile = current_profile();
-        let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
-            .map_err(|error| format!("source-version loader: {error:?}"))?;
-        let mut memory = loaded.memory().to_vec();
-        memory[70] = 0;
-        memory[71] = 74;
-        memory[75] = 0;
-        memory[76] = 0;
-        memory[77] = 69;
-        let mut machine = ProfileMachine::from_state(
-            profile,
-            memory,
-            Vec::new(),
-            malbolge::ProfileRegisters {
-                accumulator: profile.eof_word(),
-                code_pointer: 0,
-                data_pointer: 70,
-            },
-        )
-        .map_err(|error| format!("source-version VM: {error:?}"))?;
-        let mut steps = Vec::new();
-        let outcome = machine
-            .run_traced(11, &mut |step| steps.push(*step))
-            .map_err(|error| format!("source-version replay: {error:?}"))?;
-        assert_eq!(outcome, RunOutcome::Terminated {
+        ],
+        &[(70, 0), (71, 74), (75, 0), (76, 0), (77, 69)],
+        11,
+    )?;
+    require_phi_equal(
+        &outcome,
+        RunOutcome::Terminated {
             reason: Termination::HaltInstruction,
             steps: 11,
-        });
-        assert_eq!(
-            steps[8].decoded,
-            Some(if restore_old {
-                b'*'
-            } else {
-                b'o'
-            })
-        );
-        assert_eq!(steps[9].output, Some(0));
-        Ok(steps)
-    };
-    let stale = trace(true)?;
-    let fresh = trace(false)?;
-    assert_eq!(
-        stale.iter().map(|step| step.decoded).collect::<Vec<_>>(),
-        vec![
-            Some(b'*'),
-            Some(b'j'),
-            Some(b'p'),
-            Some(b'p'),
-            Some(b'j'),
-            Some(b'*'),
-            Some(b'j'),
-            Some(b'o'),
-            Some(b'*'),
-            Some(b'<'),
-            Some(b'v'),
-        ],
-    );
-    // p at C2/C3 carries provenance of the first M70 write into M76.
-    // A later * really overwrites M70 with the same zero. A * at C8
-    // reloads the old path, while an o at C8 preserves the fresh A path.
-    for steps in [&stale, &fresh] {
-        assert_eq!(steps[3].after.registers.accumulator, 0);
-        assert_eq!(steps[5].before.registers.data_pointer, 70);
-        assert_eq!(steps[8].before.registers.data_pointer, 76);
-    }
+        },
+        "source version guest",
+    )?;
+    require_phi_equal(
+        &steps.get(8).ok_or("missing fixture trace site")?.decoded,
+        Some(if restore_old {
+            b'*'
+        } else {
+            b'o'
+        }),
+        "source version guest",
+    )?;
+    require_phi_equal(
+        &steps.get(9).ok_or("missing fixture trace site")?.output,
+        Some(0),
+        "source version guest",
+    )?;
+    Ok(steps)
+}
+
+fn source_version_layout() -> SourceVersionLayout {
     let blocks = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 11,
         control_start: 10,
+        end_exclusive: 11,
+        function: 0,
+        start: 0,
     }];
     let effects = [
         initial_store(Some(0)),
@@ -2653,6 +2759,44 @@ fn real_guest_output_rejects_stale_source_write_provenance()
         end_exclusive: 71,
         source_cells: 59,
     }];
+    (blocks, effects, frames)
+}
+
+#[test]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::panic_in_result_fn,
+    reason = "eleven real N15 guest steps and exact source version chronology"
+)]
+fn real_guest_output_rejects_stale_source_write_provenance()
+-> Result<(), String> {
+    let stale = source_version_guest(true)?;
+    let fresh = source_version_guest(false)?;
+    assert_eq!(
+        stale.iter().map(|step| step.decoded).collect::<Vec<_>>(),
+        vec![
+            Some(b'*'),
+            Some(b'j'),
+            Some(b'p'),
+            Some(b'p'),
+            Some(b'j'),
+            Some(b'*'),
+            Some(b'j'),
+            Some(b'o'),
+            Some(b'*'),
+            Some(b'<'),
+            Some(b'v'),
+        ],
+    );
+    // p at C2/C3 carries provenance of the first M70 write into M76.
+    // A later * really overwrites M70 with the same zero. A * at C8
+    // reloads the old path, while an o at C8 preserves the fresh A path.
+    for steps in [&stale, &fresh] {
+        assert_eq!(steps[3].after.registers.accumulator, 0);
+        assert_eq!(steps[5].before.registers.data_pointer, 70);
+        assert_eq!(steps[8].before.registers.data_pointer, 76);
+    }
+    let (blocks, effects, frames) = source_version_layout();
     for steps in [&stale, &fresh] {
         assert_eq!(
             verify_source_block_effect_visits(&blocks, &effects, steps),
@@ -2673,19 +2817,12 @@ fn real_guest_output_rejects_stale_source_write_provenance()
 // An interior setup jump can execute the same canonical operation effect
 // twice without crossing a source CFG edge. Source effect sites are not a
 // license for repeated I/O or arithmetic inside a single block visit.
-#[test]
-#[expect(
-    clippy::indexing_slicing,
-    clippy::panic_in_result_fn,
-    reason = "frozen real N15 instruction reentry and exact site counts"
-)]
-fn real_guest_repeated_source_effect_needs_a_new_block_visit()
--> Result<(), String> {
-    let trace = |repeat: bool| -> Result<Vec<ProfileStepTrace>, String> {
-        let mut source = (0..59)
-            .map(|site| graphical(site, b'o'))
-            .collect::<Result<Vec<_>, _>>()?;
-        for (site, opcode) in [
+fn repeated_effect_guest(
+    repeat: bool,
+) -> Result<Vec<ProfileStepTrace>, String> {
+    // First C2 i reaches C1; second C2 i reaches C10 (v).
+    let (outcome, steps) = seeded_phi_guest(
+        &[
             (0, b'o'),
             (1, b'o'),
             (
@@ -2705,99 +2842,79 @@ fn real_guest_repeated_source_effect_needs_a_new_block_visit()
                 },
             ),
             (10, b'v'),
-        ] {
-            source[site] = graphical(site, opcode)?;
-        }
-        let profile = current_profile();
-        let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
-            .map_err(|error| format!("repeated effect loader: {error:?}"))?;
-        let mut memory = loaded.memory().to_vec();
-        memory[72] = 0; // First C2 i reaches C1 inside the source block.
-        memory[74] = 9; // Second C2 i reaches C10, which already contains v.
-        let mut machine = ProfileMachine::from_state(
-            profile,
-            memory,
-            Vec::new(),
-            malbolge::ProfileRegisters {
-                accumulator: profile.eof_word(),
-                code_pointer: 0,
-                data_pointer: 70,
-            },
-        )
-        .map_err(|error| format!("repeated effect guest: {error:?}"))?;
-        let mut steps = Vec::new();
-        let outcome = machine
-            .run_traced(8, &mut |step| steps.push(*step))
-            .map_err(|error| {
-                format!(
-                    "repeated effect run: {error:?}; steps: {:?}",
-                    steps
-                        .iter()
-                        .map(|s| (
-                            s.before.registers.code_pointer,
-                            s.decoded,
-                            s.before.registers.data_pointer,
-                            s.after.registers.code_pointer,
-                        ))
-                        .collect::<Vec<_>>()
-                )
-            })?;
-        let expected = if repeat {
-            vec![0, 1, 2, 1, 2, 10]
-        } else {
-            vec![0, 1, 2, 3]
-        };
-        assert_eq!(
-            steps
-                .iter()
-                .map(|step| step.before.registers.code_pointer)
-                .collect::<Vec<_>>(),
-            expected,
-        );
-        assert_eq!(outcome, RunOutcome::Terminated {
+        ],
+        &[(72, 0), (74, 9)],
+        8,
+    )?;
+    let expected = if repeat {
+        vec![0, 1, 2, 1, 2, 10]
+    } else {
+        vec![0, 1, 2, 3]
+    };
+    require_phi_equal(
+        &steps
+            .iter()
+            .map(|step| step.before.registers.code_pointer)
+            .collect::<Vec<_>>(),
+        expected,
+        "repeated effect guest",
+    )?;
+    require_phi_equal(
+        &outcome,
+        RunOutcome::Terminated {
             reason: Termination::HaltInstruction,
             steps: if repeat {
                 6
             } else {
                 4
             },
-        });
-        Ok(steps)
-    };
+        },
+        "repeated effect guest",
+    )?;
+    Ok(steps)
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "frozen real N15 instruction reentry and exact site counts"
+)]
+fn real_guest_repeated_source_effect_needs_a_new_block_visit()
+-> Result<(), String> {
     let blocks = [
         GuestCodeBlockPlacement {
-            function: 0,
             block: 0,
-            start: 0,
-            end_exclusive: 3,
             control_start: 2,
+            end_exclusive: 3,
+            function: 0,
+            start: 0,
         },
         GuestCodeBlockPlacement {
-            function: 0,
             block: 1,
-            start: 3,
-            end_exclusive: 4,
             control_start: 3,
+            end_exclusive: 4,
+            function: 0,
+            start: 3,
         },
     ];
     let effects = [
         GuestCodeOperationEffectSite {
-            function: 0,
             block: 0,
             code_address: 0,
             effect: GuestCodeOperationEffect::Compute,
+            function: 0,
             ordinal: 0,
         },
         GuestCodeOperationEffectSite {
-            function: 0,
             block: 0,
             code_address: 1,
             effect: GuestCodeOperationEffect::Compute,
+            function: 0,
             ordinal: 1,
         },
     ];
-    let once = trace(false)?;
-    let repeated = trace(true)?;
+    let once = repeated_effect_guest(false)?;
+    let repeated = repeated_effect_guest(true)?;
     assert_eq!(
         verify_source_block_effect_visits(&blocks, &effects, &once),
         Ok(())
@@ -2820,34 +2937,11 @@ fn real_guest_repeated_source_effect_needs_a_new_block_visit()
 )]
 fn real_guest_self_backedge_rechecks_all_source_effect_sites()
 -> Result<(), String> {
-    let mut source = (0..59)
-        .map(|site| graphical(site, b'o'))
-        .collect::<Result<Vec<_>, _>>()?;
-    source[0] = graphical(0, b'o')?;
-    source[1] = graphical(1, b'o')?;
-    source[2] = graphical(2, b'i')?;
-    let profile = current_profile();
-    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
-        .map_err(|error| format!("iteration loader: {error:?}"))?;
-    let mut memory = loaded.memory().to_vec();
-    memory[72] = u32::try_from(memory.len())
-        .map_err(|error| format!("guest capacity: {error:?}"))?
-        - 1;
-    let mut machine = ProfileMachine::from_state(
-        profile,
-        memory,
-        Vec::new(),
-        malbolge::ProfileRegisters {
-            accumulator: profile.eof_word(),
-            code_pointer: 0,
-            data_pointer: 70,
-        },
-    )
-    .map_err(|error| format!("iteration guest: {error:?}"))?;
-    let mut steps = Vec::new();
-    let outcome = machine
-        .run_traced(4, &mut |step| steps.push(*step))
-        .map_err(|error| format!("iteration run: {error:?}"))?;
+    let (outcome, steps) = seeded_phi_guest(
+        &[(0, b'o'), (1, b'o'), (2, b'i')],
+        &[(72, current_profile().memory_words().saturating_sub(1))],
+        4,
+    )?;
     assert_eq!(outcome, RunOutcome::BudgetExhausted { steps: 4 });
     assert_eq!(
         steps
@@ -2858,25 +2952,25 @@ fn real_guest_self_backedge_rechecks_all_source_effect_sites()
     );
     assert_eq!(steps[3].decoded, Some(b'+'));
     let blocks = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 3,
         control_start: 2,
+        end_exclusive: 3,
+        function: 0,
+        start: 0,
     }];
     let effects = [
         GuestCodeOperationEffectSite {
-            function: 0,
             block: 0,
             code_address: 0,
             effect: GuestCodeOperationEffect::Compute,
+            function: 0,
             ordinal: 0,
         },
         GuestCodeOperationEffectSite {
-            function: 0,
             block: 0,
             code_address: 1,
             effect: GuestCodeOperationEffect::Compute,
+            function: 0,
             ordinal: 1,
         },
     ];
@@ -2898,38 +2992,7 @@ fn real_guest_self_backedge_rechecks_all_source_effect_sites()
 fn real_guest_halt_requires_source_return_control() -> Result<(), String> {
     let good = physical_source_effect_skip(false, b'p', b'o', false)?;
     let early = physical_source_effect_skip(false, b'p', b'o', true)?;
-    let blocks = [
-        GuestCodeBlockPlacement {
-            function: 0,
-            block: 0,
-            start: 0,
-            end_exclusive: 4,
-            control_start: 3,
-        },
-        GuestCodeBlockPlacement {
-            function: 0,
-            block: 1,
-            start: 4,
-            end_exclusive: 5,
-            control_start: 4,
-        },
-    ];
-    let mut edge = placed_edge();
-    edge.snapshot_sites.clear();
-    edge.commit_sites.clear();
-    edge.snapshots.clear();
-    edge.commits.clear();
-    edge.control_address = 3;
-    edge.entry_address = 4;
-    edge.pad_exit_address = None;
-    edge.target_address = 4;
-    let effects = [initial_store(None), GuestCodeOperationEffectSite {
-        block: 0,
-        code_address: 2,
-        effect: GuestCodeOperationEffect::Compute,
-        function: 0,
-        ordinal: 1,
-    }];
+    let (blocks, edge, effects) = source_effect_skip_layout();
     for steps in [&good, &early] {
         assert_eq!(
             verify_source_block_exits(&blocks, from_ref(&edge), steps),
@@ -2941,8 +3004,8 @@ fn real_guest_halt_requires_source_return_control() -> Result<(), String> {
         );
     }
     let returns = [GuestCodeReturnSite {
-        block: 1,
         address: 4,
+        block: 1,
         function: 0,
         value: None,
     }];
@@ -3116,25 +3179,25 @@ fn physical_two_phi_pad_layout() -> Result<PhysicalTwoPadLayout, String> {
     second.commits[0] = second.commit_sites[0].copy;
     Ok(([first, second], [
         GuestCodeBlockPlacement {
-            function: 0,
             block: 0,
-            start: 0,
-            end_exclusive: 2,
             control_start: 1,
+            end_exclusive: 2,
+            function: 0,
+            start: 0,
         },
         GuestCodeBlockPlacement {
-            function: 0,
             block: 1,
-            start: 8,
-            end_exclusive: 11,
             control_start: 10,
+            end_exclusive: 11,
+            function: 0,
+            start: 8,
         },
         GuestCodeBlockPlacement {
-            function: 0,
             block: 2,
-            start: 19,
-            end_exclusive: 20,
             control_start: 19,
+            end_exclusive: 20,
+            function: 0,
+            start: 19,
         },
     ]))
 }
@@ -3159,8 +3222,8 @@ fn real_guest_second_phi_pad_cannot_skip_all_its_copies() -> Result<(), String>
                 &blocks,
                 &edges,
                 &[GuestCodeFunctionEntry {
-                    block: 0,
                     address: 0,
+                    block: 0,
                     function: 0,
                 }],
                 steps,
@@ -3217,95 +3280,138 @@ fn real_guest_second_phi_pad_cannot_skip_all_its_copies() -> Result<(), String>
 // strongest CFG gate must still validate block/control provenance without
 // inventing a required phi visit; the copy-only study retains its reached-
 // copy requirement. The unreachable pad remains available on another path.
-#[test]
-fn real_guest_phi_free_return_path_satisfies_cfg_transfer_gate()
--> Result<(), String> {
-    let mut source = (0..8)
+fn simple_halt_guest(
+    length: usize,
+    halt: usize,
+) -> Result<Vec<ProfileStepTrace>, String> {
+    let mut source = (0..length)
         .map(|site| graphical(site, b'o'))
         .collect::<Result<Vec<_>, _>>()?;
-    let halt = source.get_mut(2).ok_or("missing return code cell")?;
-    *halt = graphical(2, b'v')?;
+    *source.get_mut(halt).ok_or("missing halt cell")? = graphical(halt, b'v')?;
     let mut machine =
         ProfileMachine::from_source(current_profile(), &source, Vec::new())
-            .map_err(|error| format!("real return guest: {error:?}"))?;
+            .map_err(|error| format!("halt guest: {error:?}"))?;
     let mut steps = Vec::new();
     let outcome = machine
-        .run_traced(4, &mut |step| steps.push(*step))
-        .map_err(|error| format!("real return trace: {error:?}"))?;
-    assert_eq!(outcome, RunOutcome::Terminated {
-        reason: Termination::HaltInstruction,
-        steps: 3,
-    });
+        .run_traced(halt.saturating_add(2), &mut |step| steps.push(*step))
+        .map_err(|error| format!("halt trace: {error:?}"))?;
+    require_phi_equal(
+        &outcome,
+        RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps: halt.saturating_add(1),
+        },
+        "exact halt",
+    )?;
+    Ok(steps)
+}
+
+fn phi_free_layout() -> Result<PhiFreeLayout, String> {
     let mut unreachable = placed_edge();
     unreachable.entry_address = 4;
     unreachable.pad_exit_address = Some(6);
-    unreachable.snapshot_sites[0].code_address = 4;
-    unreachable.commit_sites[0].code_address = 5;
+    unreachable
+        .snapshot_sites
+        .first_mut()
+        .ok_or("missing snapshot_sites")?
+        .code_address = 4;
+    unreachable
+        .commit_sites
+        .first_mut()
+        .ok_or("missing commit_sites")?
+        .code_address = 5;
     unreachable.target_address = 7;
     let edges = [unreachable];
     let blocks = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 3,
         control_start: 2,
+        end_exclusive: 3,
+        function: 0,
+        start: 0,
     }];
-    assert_eq!(verify_source_block_exits(&blocks, &edges, &steps), Ok(()));
-    assert_eq!(
-        verify_source_block_entries(
+    Ok((blocks, edges))
+}
+
+#[test]
+fn real_guest_phi_free_return_path_satisfies_cfg_transfer_gate()
+-> Result<(), String> {
+    let steps = simple_halt_guest(8, 2)?;
+    let (blocks, edges) = phi_free_layout()?;
+    require_phi_equal(
+        &verify_source_block_exits(&blocks, &edges, &steps),
+        Ok(()),
+        "phi-free return path",
+    )?;
+    require_phi_equal(
+        &verify_source_block_entries(
             &blocks,
             &edges,
             &[GuestCodeFunctionEntry {
-                function: 0,
-                block: 0,
                 address: 0,
+                block: 0,
+                function: 0,
             }],
             &steps,
         ),
-        Ok(())
-    );
-    assert_eq!(
-        verify_source_block_effect_visits(&blocks, &[], &steps),
-        Ok(())
-    );
-    assert_eq!(
-        verify_source_return_sites(
+        Ok(()),
+        "phi-free return path",
+    )?;
+    require_phi_equal(
+        &verify_source_block_effect_visits(&blocks, &[], &steps),
+        Ok(()),
+        "phi-free return path",
+    )?;
+    require_phi_equal(
+        &verify_source_return_sites(
             &blocks,
             &[GuestCodeReturnSite {
-                function: 0,
-                block: 0,
                 address: 2,
+                block: 0,
+                function: 0,
                 value: None,
             }],
             &steps,
         ),
-        Ok(())
-    );
-    assert_eq!(
-        verify_predecessor_phi_entries(&blocks, &edges, &steps),
-        Ok(())
-    );
-    assert_eq!(
-        verify_source_branch_choices(&blocks, &edges, &[], &frames(), &steps),
-        Ok(())
-    );
+        Ok(()),
+        "phi-free return path",
+    )?;
+    require_phi_equal(
+        &verify_predecessor_phi_entries(&blocks, &edges, &steps),
+        Ok(()),
+        "phi-free return path",
+    )?;
+    require_phi_equal(
+        &verify_source_branch_choices(&blocks, &edges, &[], &frames(), &steps),
+        Ok(()),
+        "phi-free return path",
+    )?;
+    verify_phi_free_transfer_policy(&edges, &steps)
+}
+
+fn verify_phi_free_transfer_policy(
+    edges: &[GuestCodeControlEdge],
+    steps: &[ProfileStepTrace],
+) -> Result<(), String> {
     let frame = frames();
     let context = || PhiTraceContext {
-        edges: &edges,
+        edges,
         effects: &[],
         frames: &frame,
     };
     let proof =
-        verify_traced_phi_copies_with_transfer_policy(context(), &steps, true)
+        verify_traced_phi_copies_with_transfer_policy(context(), steps, true)
             .map_err(|error| {
-                format!("unreached phi must not fail CFG: {error:?}")
-            })?;
-    assert_eq!(proof.completed_pads, 0);
-    assert!(proof.copies.is_empty());
-    assert_eq!(
-        verify_traced_phi_copies_with_transfer_policy(context(), &steps, false),
+            format!("unreached phi must not fail CFG: {error:?}")
+        })?;
+    require_phi_equal(&proof.completed_pads, 0, "phi-free return path")?;
+    if !proof.copies.is_empty() {
+        return Err(String::from("unexpected unreached phi copies"));
+    }
+    require_phi_equal(
+        &verify_traced_phi_copies_with_transfer_policy(context(), steps, false),
         Err(SourcePhiCopyTraceError::NoReachedPhiCopy),
-    );
+        "phi-free return path",
+    )?;
     Ok(())
 }
 
@@ -3315,41 +3421,34 @@ fn real_guest_phi_free_return_path_satisfies_cfg_transfer_gate()
 #[test]
 fn real_guest_entered_phi_pad_without_copies_refuses_cfg_transfer()
 -> Result<(), String> {
-    let mut source = (0..10)
-        .map(|site| graphical(site, b'o'))
-        .collect::<Result<Vec<_>, _>>()?;
-    *source.get_mut(4).ok_or("missing phi entry")? = graphical(4, b'v')?;
-    let mut machine =
-        ProfileMachine::from_source(current_profile(), &source, Vec::new())
-            .map_err(|error| format!("early phi halt: {error:?}"))?;
-    let mut steps = Vec::new();
-    let outcome = machine
-        .run_traced(6, &mut |step| steps.push(*step))
-        .map_err(|error| format!("early phi trace: {error:?}"))?;
-    assert_eq!(outcome, RunOutcome::Terminated {
-        reason: Termination::HaltInstruction,
-        steps: 5,
-    });
+    let steps = simple_halt_guest(10, 4)?;
     let mut edge = placed_edge();
     edge.control_address = 3;
     edge.entry_address = 4;
-    edge.snapshot_sites[0].code_address = 5;
-    edge.commit_sites[0].code_address = 6;
+    edge.snapshot_sites
+        .first_mut()
+        .ok_or("missing snapshot_sites")?
+        .code_address = 5;
+    edge.commit_sites
+        .first_mut()
+        .ok_or("missing commit_sites")?
+        .code_address = 6;
     edge.pad_exit_address = Some(7);
     edge.target_address = 8;
     let blocks = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 4,
         control_start: 3,
+        end_exclusive: 4,
+        function: 0,
+        start: 0,
     }];
-    assert_eq!(
-        verify_predecessor_phi_entries(&blocks, from_ref(&edge), &steps),
-        Ok(())
-    );
-    assert_eq!(
-        verify_traced_phi_copies_with_transfer_policy(
+    require_phi_equal(
+        &verify_predecessor_phi_entries(&blocks, from_ref(&edge), &steps),
+        Ok(()),
+        "entered phi pad without copies",
+    )?;
+    require_phi_equal(
+        &verify_traced_phi_copies_with_transfer_policy(
             PhiTraceContext {
                 edges: from_ref(&edge),
                 effects: &[],
@@ -3359,7 +3458,8 @@ fn real_guest_entered_phi_pad_without_copies_refuses_cfg_transfer()
             true,
         ),
         Err(SourcePhiCopyTraceError::InvalidPhiOrder),
-    );
+        "entered phi pad without copies",
+    )?;
     Ok(())
 }
 
@@ -3405,20 +3505,20 @@ fn cast_dependency_guest(second: u8) -> Result<Vec<ProfileStepTrace>, String> {
         reason: Termination::HaltInstruction,
         steps: 3,
     });
-    assert_eq!(steps[0].after.registers.accumulator, 1);
+    assert_eq!(
+        steps
+            .first()
+            .ok_or("missing first guest step")?
+            .after
+            .registers
+            .accumulator,
+        1
+    );
     Ok(steps)
 }
 
-#[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "exact real-VM dependency and numeric result comparisons"
-)]
-fn computation_requires_actual_latest_operand_data_path() -> Result<(), String>
-{
-    use super::super::source_computation_trace as computation_trace;
+fn cast_dependency_layout() -> CastDependencyLayout {
     use super::super::typed_cfg_adapter::typed::CastOp;
-
     let operand = |address| GuestPlacedOperand {
         address,
         type_kind: TernaryCfgScalarKind::U8,
@@ -3432,30 +3532,51 @@ fn computation_requires_actual_latest_operand_data_path() -> Result<(), String>
             source: operand(70),
             result: operand(71),
         }),
-        start: 1,
         end_exclusive: 2,
         function: 0,
         ordinal: 1,
+        start: 1,
     }];
     let effects = [70u32, 71].map(|destination| GuestCodeOperationEffectSite {
         block: 0,
-        code_address: destination - 70,
+        code_address: destination.saturating_sub(70),
         effect: GuestCodeOperationEffect::Store {
             destination,
             literal: None,
         },
         function: 0,
-        ordinal: destination - 70,
+        ordinal: destination.saturating_sub(70),
     });
     let frames = [GuestFramePlacement {
         base: 70,
         end_exclusive: 72,
         source_cells: 59,
     }];
+    (operations, effects, frames)
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "exact real-VM dependency and numeric result comparisons"
+)]
+fn computation_requires_actual_latest_operand_data_path() -> Result<(), String>
+{
+    use super::super::source_computation_trace as computation_trace;
+
+    let (operations, effects, frames) = cast_dependency_layout();
     // This fake cast produces an *exactly correct* numeric result (1) from
     // unrelated loader cells. The old numeric gate cannot detect the spoof.
     let unrelated = cast_dependency_guest(b'*')?;
-    assert_eq!(unrelated[1].after.registers.accumulator, 1);
+    assert_eq!(
+        unrelated
+            .get(1)
+            .ok_or("missing unrelated guest step")?
+            .after
+            .registers
+            .accumulator,
+        1
+    );
     assert_eq!(
         computation_trace::verify_source_computation_values(
             &operations,
@@ -3575,10 +3696,10 @@ fn skipped_low_result_store_cannot_certify_operand_provenance()
             source: source_operand,
             result,
         }),
-        start: 2,
         end_exclusive: 4,
         function: 0,
         ordinal: 1,
+        start: 2,
     }];
     let effects = [(0u32, 70u32, 0u32), (2, 71, 1), (3, 72, 1)].map(
         |(code_address, destination, ordinal)| GuestCodeOperationEffectSite {
@@ -3655,56 +3776,8 @@ fn skipped_low_result_store_cannot_certify_operand_provenance()
 
 // The old typed numeric gate accepted XOR(1, 2) = 3 after three unrelated
 // loader-seeded rotations. Neither source operand reaches the result opcode.
-#[test]
-#[expect(
-    clippy::indexing_slicing,
-    clippy::panic_in_result_fn,
-    reason = "four fixed N15 VM steps authenticate the literal counterexample"
-)]
-fn binary_computation_requires_both_source_operands() -> Result<(), String> {
-    use super::super::source_computation_trace as computation_trace;
+fn binary_dependency_layout() -> BinaryDependencyLayout {
     use super::super::typed_cfg_adapter::typed::BinaryOp;
-
-    let mut source = (0..59)
-        .map(|at| graphical(at, b'o'))
-        .collect::<Result<Vec<_>, _>>()?;
-    for (at, opcode) in [(0, b'*'), (1, b'*'), (2, b'*'), (3, b'v')] {
-        source[at] = graphical(at, opcode)?;
-    }
-    let profile = current_profile();
-    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
-        .map_err(|error| format!("source: {error:?}"))?;
-    let mut memory = loaded.memory().to_vec();
-    for (address, seed) in [(70usize, 3), (71, 6), (72, 9)] {
-        *memory.get_mut(address).ok_or("seed absent")? = seed;
-    }
-    let mut machine = ProfileMachine::from_state(
-        profile,
-        memory,
-        Vec::new(),
-        malbolge::ProfileRegisters {
-            accumulator: profile.eof_word(),
-            code_pointer: 0,
-            data_pointer: 70,
-        },
-    )
-    .map_err(|error| format!("seeded VM: {error:?}"))?;
-    let mut steps = Vec::new();
-    let outcome = machine
-        .run_traced(4, &mut |step| steps.push(*step))
-        .map_err(|error| format!("guest run: {error:?}"))?;
-    assert_eq!(outcome, RunOutcome::Terminated {
-        reason: Termination::HaltInstruction,
-        steps: 4,
-    });
-    assert_eq!(
-        steps
-            .iter()
-            .take(3)
-            .map(|step| step.after.registers.accumulator)
-            .collect::<Vec<_>>(),
-        [1, 2, 3],
-    );
     let operand = |address| GuestPlacedOperand {
         address,
         type_kind: TernaryCfgScalarKind::U8,
@@ -3719,27 +3792,56 @@ fn binary_computation_requires_both_source_operands() -> Result<(), String> {
             right: operand(71),
             result: operand(72),
         }),
-        start: 2,
         end_exclusive: 3,
         function: 0,
         ordinal: 2,
+        start: 2,
     }];
     let effects =
         [70u32, 71, 72].map(|destination| GuestCodeOperationEffectSite {
             block: 0,
-            code_address: destination - 70,
+            code_address: destination.saturating_sub(70),
             effect: GuestCodeOperationEffect::Store {
                 destination,
                 literal: None,
             },
             function: 0,
-            ordinal: destination - 70,
+            ordinal: destination.saturating_sub(70),
         });
     let frames = [GuestFramePlacement {
         base: 70,
         end_exclusive: 73,
         source_cells: 59,
     }];
+    (operations, effects, frames)
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "four fixed N15 VM steps authenticate the literal counterexample"
+)]
+fn binary_computation_requires_both_source_operands() -> Result<(), String> {
+    use super::super::source_computation_trace as computation_trace;
+
+    let (outcome, steps) = seeded_phi_guest(
+        &[(0, b'*'), (1, b'*'), (2, b'*'), (3, b'v')],
+        &[(70, 3), (71, 6), (72, 9)],
+        4,
+    )?;
+    assert_eq!(outcome, RunOutcome::Terminated {
+        reason: Termination::HaltInstruction,
+        steps: 4,
+    });
+    assert_eq!(
+        steps
+            .iter()
+            .take(3)
+            .map(|step| step.after.registers.accumulator)
+            .collect::<Vec<_>>(),
+        [1, 2, 3],
+    );
+    let (operations, effects, frames) = binary_dependency_layout();
     assert_eq!(
         computation_trace::verify_source_computation_values(
             &operations,

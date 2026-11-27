@@ -56,7 +56,7 @@ fn lookup(
     pointer: u32,
 ) -> Result<(), String> {
     let base = &guest.capture;
-    let nibble = u32::from(byte >> 4);
+    let nibble = u32::from(byte >> 4u8);
     let seed = plus(
         SEED_BASE,
         nibble.checked_mul(SEED_STRIDE).ok_or("seed stride")?,
@@ -86,7 +86,7 @@ fn lookup(
         return Err("indexed seed not restored".to_owned());
     }
     let output = effect(vm, base, guest.echo, b'<')?;
-    if output.output != Some(byte >> 4)
+    if output.output != Some(byte >> 4u8)
         || output.before.registers.accumulator != nibble
         || output.input.is_some()
         || output.memory_delta.data.is_some()
@@ -147,8 +147,8 @@ fn byte_lookup(
     {
         return Err("incorrect complemented nibble pointer".to_owned());
     }
-    let rotation = effect(vm, base, base.rotate, b'*')?;
-    check_store(&rotation, 7_175_052, EOF, EOF)?;
+    let lookup_rotation = effect(vm, base, base.rotate, b'*')?;
+    check_store(&lookup_rotation, 7_175_052, EOF, EOF)?;
     lookup(vm, guest, byte, pointer)?;
     reset_operand(vm, base, (base.capture, transformed), CONSTANTS)?;
     reset_operand(vm, base, (guest.pointer, pointer), POINTER_CONSTANTS)?;
@@ -181,14 +181,15 @@ fn run(
     } else {
         EOF_EVEN
     };
-    let _ = cycle(&mut vm, base, &mut state, (TraceInput::EndOfInput, class))?;
+    let _: u32 =
+        cycle(&mut vm, base, &mut state, (TraceInput::EndOfInput, class))?;
     if word(&vm, guest.pointer)? != guest.pointer_mask {
         return Err("EOF touched pointer state".to_owned());
     }
     stop(&mut vm, base, class, u8::from(odd))?;
     let expected = stream
         .iter()
-        .map(|byte| byte >> 4)
+        .map(|byte| byte >> 4u8)
         .chain([u8::from(odd)])
         .collect::<Vec<_>>();
     if vm.input_consumed() != stream.len() || vm.output() != expected {

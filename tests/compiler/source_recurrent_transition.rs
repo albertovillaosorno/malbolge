@@ -667,6 +667,109 @@ fn source_recurrent_transition_rejects_bootstrap_code_trace_mutations()
     Ok(())
 }
 
+// Replay a finite prefix from the fresh source loader. These effects
+// are deliberately outside the reserved recurrent code and table plans.
+#[test]
+fn source_recurrent_transition_authenticates_early_bootstrap_accesses()
+-> Result<(), String> {
+    let wire = checksum_wire()?;
+    let guest = build_relocated_recurrent_checksum_source(current_profile())
+        .map_err(|error| format!("guest: {error:?}"))?;
+    let probe = proposal(&wire, &[], &guest)?;
+    let mut vm = ProfileMachine::from_source(
+        current_profile(),
+        &guest.capture.source,
+        Vec::new(),
+    )
+    .map_err(|error| error.to_string())?;
+    let mut traces = Vec::new();
+    let _outcome = vm
+        .run_traced(128, &mut |trace| traces.push(*trace))
+        .map_err(|error| error.to_string())?;
+    if traces.len() != 128 || traces.iter().any(|trace| trace.input.is_some()) {
+        return Err("unexpected early bootstrap boundary".to_owned());
+    }
+    let initial = ProfileMachine::from_source(
+        current_profile(),
+        &guest.capture.source,
+        Vec::new(),
+    )
+    .map_err(|error| error.to_string())?;
+    let mut baseline = TransitionTrace::with_bootstrap(&probe, &initial)
+        .map_err(|error| format!("geometry: {error:?}"))?;
+    for (index, trace) in traces.iter().enumerate() {
+        baseline.observe(trace, index, None).map_err(|error| {
+            format!("actual bootstrap at {index}: {error:?}")
+        })?;
+    }
+    bootstrap_prefix_controls(&probe, &initial, &traces)
+}
+
+fn bootstrap_prefix_controls(
+    probe: &SourceRecurrentTransitionProbe<'_>,
+    initial: &ProfileMachine,
+    traces: &[ProfileStepTrace],
+) -> Result<(), String> {
+    let first = *traces.first().ok_or("missing first bootstrap step")?;
+    let mut no_fetch = first;
+    no_fetch.memory_reads.fetch = None;
+    let mut wrong_register = first;
+    wrong_register.after.registers.accumulator =
+        first.after.registers.accumulator.saturating_add(1);
+    let mut wrong_access = first;
+    wrong_access.register_accesses.reads.code_pointer = false;
+    let mut wrong_before = first;
+    wrong_before.before.registers.data_pointer = 1;
+    let (data_index, data) = traces
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(_, trace)| trace.memory_reads.data.is_some())
+        .ok_or("missing actual early data read")?;
+    let mut wrong_data = data;
+    let read = wrong_data
+        .memory_reads
+        .data
+        .as_mut()
+        .ok_or("missing actual data read")?;
+    read.value = read.value.saturating_add(1);
+    let (encrypted_index, encrypted) = traces
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(_, trace)| trace.memory_delta.encryption.is_some())
+        .ok_or("missing actual early encryption delta")?;
+    let mut no_encryption = encrypted;
+    no_encryption.memory_delta.encryption = None;
+    for (index, changed) in [
+        (0, no_fetch),
+        (0, wrong_register),
+        (0, wrong_access),
+        (0, wrong_before),
+        (data_index, wrong_data),
+        (encrypted_index, no_encryption),
+    ] {
+        let mut audit = TransitionTrace::with_bootstrap(probe, initial)
+            .map_err(|error| format!("geometry: {error:?}"))?;
+        for (prior, trace) in traces.iter().take(index).enumerate() {
+            audit.observe(trace, prior, None).map_err(|error| {
+                format!("actual prefix at {prior}: {error:?}")
+            })?;
+        }
+        if audit.observe(&changed, index, None)
+            != Err(Error::GuestTransitionMismatch)
+        {
+            return Err(format!("accepted corrupt bootstrap step {index}"));
+        }
+    }
+    let mut skipped = TransitionTrace::with_bootstrap(probe, initial)
+        .map_err(|error| format!("geometry: {error:?}"))?;
+    if skipped.observe(&first, 1, None) != Err(Error::GuestTransitionMismatch) {
+        return Err("accepted non-contiguous bootstrap journal".to_owned());
+    }
+    Ok(())
+}
+
 fn extra_read_controls(
     probe: &SourceRecurrentTransitionProbe<'_>,
     boot: &ProfileMachine,
@@ -712,22 +815,19 @@ fn replay_extra_reads(
             .map_err(|error| format!("geometry: {error:?}"))?;
         Ok(ReplayJournal::new(None, None, source_sha256, Some(audit)))
     })
-    .take(reads.len().saturating_add(1))
+    .take(reads.len().saturating_add(3))
     .collect::<Result<Vec<_>, String>>()?;
     let mut started = false;
     let mut mutated = false;
+    let mut mutated_input = false;
     let outcome = vm
         .run_traced(2_000_000, &mut |trace| {
-            started |= trace.input.is_some();
-            if started && !mutated && trace.decoded == Some(b'o') {
-                for (journal, read) in journals.iter_mut().skip(1).zip(&reads) {
-                    let mut altered = *trace;
-                    altered.memory_reads.data = Some(*read);
-                    journal.observe(&altered, projected);
-                }
-                if let Some(baseline) = journals.first_mut() {
-                    baseline.observe(trace, projected);
-                }
+            if !started && trace.input.is_some() {
+                mutate_first_eof(&mut journals, trace, projected, reads.len());
+                started = true;
+                mutated_input = true;
+            } else if started && !mutated && trace.decoded == Some(b'o') {
+                mutate_post_input(&mut journals, trace, projected, &reads);
                 mutated = true;
             } else {
                 for journal in &mut journals {
@@ -736,10 +836,45 @@ fn replay_extra_reads(
             }
         })
         .map_err(|error| error.to_string())?;
-    if !mutated {
-        return Err("missing post-input no-op for mutation".to_owned());
+    if !mutated || !mutated_input {
+        return Err("missing input or post-input mutation site".to_owned());
     }
     verify_extra_reads(journals, outcome, projected, &vm)
+}
+
+fn mutate_first_eof(
+    journals: &mut [ReplayJournal],
+    trace: &ProfileStepTrace,
+    projected: &SourceProjection,
+    read_count: usize,
+) {
+    for (index, journal) in journals.iter_mut().enumerate() {
+        let mut altered = *trace;
+        if index == read_count.saturating_add(1) {
+            altered.after.input_consumed = 1;
+        }
+        journal.observe(&altered, projected);
+    }
+}
+
+fn mutate_post_input(
+    journals: &mut [ReplayJournal],
+    trace: &ProfileStepTrace,
+    projected: &SourceProjection,
+    reads: &[ProfileMemoryRead],
+) {
+    for (index, journal) in journals.iter_mut().enumerate() {
+        let mut altered = *trace;
+        if index > 0
+            && let Some(read) = reads.get(index.saturating_sub(1))
+        {
+            altered.memory_reads.data = Some(*read);
+        } else if index == reads.len().saturating_add(2) {
+            // No input was consumed or output emitted by this inert step.
+            altered.after.input_consumed = 1;
+        }
+        journal.observe(&altered, projected);
+    }
 }
 
 fn verify_extra_reads(
@@ -754,8 +889,8 @@ fn verify_extra_reads(
         .finish(outcome, projected, vm)
         .map_err(|error| format!("actual trace: {error:?}"))?;
     for (index, journal) in results.enumerate() {
-        // The exact opcode access-role check now also refuses the unused
-        // candidate read immediately: this inert step cannot read data.
+        // The first-input and exact opcode access-role checks must refuse
+        // forged consumption and extra data reads immediately.
         if journal.failed != Some(Error::GuestTransitionMismatch) {
             return Err(format!("wrong immediate result for control {index}"));
         }
@@ -763,7 +898,9 @@ fn verify_extra_reads(
             journal.finish(outcome, projected, vm),
             Err(Error::GuestTransitionMismatch)
         ) {
-            return Err(format!("accepted extra read control {index}"));
+            return Err(format!(
+                "accepted input or extra read control {index}"
+            ));
         }
     }
     Ok(())

@@ -43,31 +43,32 @@ const BOOT_BUDGET: usize = 3_950_000;
 const MOD32_BOOT_BUDGET: usize = 5_500_000;
 const RAW_TABLE: u32 = 7_195_959;
 const RAW_SEEDS: u32 = 7_197_000;
-#[derive(Clone, Copy)]
-struct Projection {
-    mask: u8,
-    row: u32,
-    state_table: u32,
-    state_seeds: u32,
-    rotations: u32,
-}
 const NIBBLE: Projection = Projection {
     mask: 15,
-    row: 27,
-    state_table: 7_199_010,
-    state_seeds: 7_200_000,
     rotations: 3,
+    row: 27,
+    state_seeds: 7_200_000,
+    state_table: 7_199_010,
 };
 const MOD32: Projection = Projection {
     mask: 31,
-    row: 81,
-    state_table: 7_207_056,
-    state_seeds: 7_209_700,
     rotations: 4,
+    row: 81,
+    state_seeds: 7_209_700,
+    state_table: 7_207_056,
 };
 const STATE_CONSTANTS: [u32; 3] = [7_175_060, 7_175_062, 7_175_064];
 const SCRATCH_CONSTANTS: [u32; 3] = [7_175_070, 7_175_072, 7_175_074];
 const POINTER_CONSTANTS: [u32; 3] = [7_175_150, 7_175_152, 7_175_154];
+
+#[derive(Clone, Copy)]
+struct Projection {
+    mask: u8,
+    rotations: u32,
+    row: u32,
+    state_seeds: u32,
+    state_table: u32,
+}
 
 type RawProjection = (u32, u32, u32);
 type StackEntry = (u8, Option<u8>);
@@ -245,8 +246,7 @@ fn restore(
 fn transition(
     vm: &mut ProfileMachine,
     guest: &RelocatedRecurrentProjectionSource,
-    (byte, encoded): (u8, u32),
-    (prior, next): (u8, u8),
+    (byte, encoded, prior, next): (u8, u32, u8, u8),
     projection: Projection,
 ) -> Result<(), String> {
     let base = &guest.capture;
@@ -292,12 +292,13 @@ fn transition(
     }
     reset_operand(vm, base, (guest.scratch, inverse), SCRATCH_CONSTANTS)?;
     reset_operand(vm, base, (guest.pointer, raw_pointer), POINTER_CONSTANTS)?;
-    let inverse = independent_crazy(ONES, raw_mask()?);
-    let prefix = immutable_prefix(inverse)?;
+    let raw_inverse = independent_crazy(ONES, raw_mask()?);
+    let prefix = immutable_prefix(raw_inverse)?;
     let loaded_prefix =
         fold(vm, base, (base.crazy, 7_175_164), (prefix, ONES))?;
-    let loaded = fold(vm, base, (base.crazy, 7_175_160), (inverse, prefix))?;
-    if loaded_prefix != prefix || loaded != inverse {
+    let loaded =
+        fold(vm, base, (base.crazy, 7_175_160), (raw_inverse, prefix))?;
+    if loaded_prefix != prefix || loaded != raw_inverse {
         return Err("immutable raw mask read failed".to_owned());
     }
     let restored = fold(vm, base, (base.crazy, guest.pointer), (ONES, loaded))?;
@@ -311,8 +312,7 @@ fn transition(
 fn check_terminal(
     vm: &mut ProfileMachine,
     guest: &RelocatedRecurrentProjectionSource,
-    class: u32,
-    expected: u8,
+    (class, expected): (u32, u8),
     projection: Projection,
 ) -> Result<(), String> {
     let base = &guest.capture;
@@ -404,8 +404,7 @@ fn run(
         transition(
             &mut vm,
             guest,
-            (byte, encoded),
-            (prior, full & projection.mask),
+            (byte, encoded, prior, full & projection.mask),
             projection,
         )?;
     }
@@ -428,7 +427,12 @@ fn run(
     {
         return Err("EOF changed state or byte path emitted output".to_owned());
     }
-    check_terminal(&mut vm, guest, class, full & projection.mask, projection)?;
+    check_terminal(
+        &mut vm,
+        guest,
+        (class, full & projection.mask),
+        projection,
+    )?;
     if vm.input_consumed() != stream.len()
         || vm.output() != [full & projection.mask]
     {
@@ -521,10 +525,13 @@ fn relocated_recurrent_nibble_immutable_read_and_reset_algebra()
     // The crazy operation acts independently at every trit position.
     for value in [0, ONES, EOF] {
         let prefix = immutable_prefix(value)?;
-        assert_eq!(independent_crazy(prefix, ONES), prefix);
-        assert_eq!(independent_crazy(value, prefix), value);
         let middle = independent_crazy(value, ONES);
-        assert_eq!(independent_crazy(middle, middle), ONES);
+        if independent_crazy(prefix, ONES) != prefix
+            || independent_crazy(value, prefix) != value
+            || independent_crazy(middle, middle) != ONES
+        {
+            return Err(format!("invalid immutable read/reset for {value}"));
+        }
     }
     Ok(())
 }

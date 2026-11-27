@@ -38,7 +38,7 @@ const WIRE: &str = include_str!("typed-ir/golden/mutable-eof-checksum.hex");
 pub(super) const VECTORS: [&[u8]; 5] =
     [&[], &[0], &[255], &[1, 0, 128, 254], &[5, 0, 129]];
 
-pub(super) fn checksum_wire() -> Result<Vec<u8>, String> {
+pub(in super::super::super) fn checksum_wire() -> Result<Vec<u8>, String> {
     let hex = WIRE
         .trim_end()
         .strip_prefix("malbolge-typed-ir-v1:")

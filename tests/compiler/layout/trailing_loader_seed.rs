@@ -29,217 +29,368 @@ use malbolge::{ProfileMemoryRead, Termination, profile_crazy, profile_rotate};
 
 use super::*;
 
-fn halted_seed_plan() -> Vec<LinearOpcode> {
+fn check(condition: bool, message: &str) -> Result<(), String> {
+    if condition {
+        Ok(())
+    } else {
+        Err(message.to_owned())
+    }
+}
+
+fn set<T>(cells: &mut [T], index: usize, value: T) -> Result<(), String> {
+    *cells.get_mut(index).ok_or("missing planned source cell")? = value;
+    Ok(())
+}
+
+fn graphical(position: u32) -> Result<u8, String> {
+    (33..=126u8)
+        .find(|&byte| {
+            decode_profile_instruction(u32::from(byte), position) == Some(b'o')
+        })
+        .ok_or_else(|| format!("no graphical no-op at {position}"))
+}
+
+fn halted_seed_plan() -> Result<Vec<LinearOpcode>, String> {
     let mut operations = vec![LinearOpcode::NoOperation; 91];
-    operations[40] = LinearOpcode::RelocateDataPointer;
-    operations[41] = LinearOpcode::RotateData;
-    operations[42] = LinearOpcode::OutputByte;
-    operations[88] = LinearOpcode::Halt;
     // The decoder admits I as o at 89 and y as input at 90, but neither
     // instruction executes. Both are loadable source data for N15 expansion.
-    operations[89] = LinearOpcode::SkippedDataByte { byte: 73 };
-    operations[90] = LinearOpcode::SkippedDataByte { byte: 121 };
-    operations
+    for (position, opcode) in [
+        (40, LinearOpcode::RelocateDataPointer),
+        (41, LinearOpcode::RotateData),
+        (42, LinearOpcode::OutputByte),
+        (88, LinearOpcode::Halt),
+        (89, LinearOpcode::SkippedDataByte { byte: 73 }),
+        (90, LinearOpcode::SkippedDataByte { byte: 121 }),
+    ] {
+        set(&mut operations, position, opcode)?;
+    }
+    Ok(operations)
+}
+
+fn check_seed_layout(layout: &LinearLayout) -> Result<(), String> {
+    let source = layout.source();
+    check(source.len() == 91, "wrong source length")?;
+    check(source.get(89..) == Some(b"Iy"), "wrong source suffix")?;
+    // An executed j reads its own canonical cell (^ = 94), selecting
+    // expanded address 95; its following * mutates precisely that word.
+    check(source.get(40) == Some(&94), "wrong relocation opcode")?;
+    check(
+        layout.data_pointer_positions().get(41) == Some(&95),
+        "wrong pointer",
+    )?;
+    check(
+        layout.data_write_positions().get(41) == Some(&Some(95)),
+        "wrong write",
+    )?;
+    let executed = layout.executed_code_positions();
+    check(executed.last() == Some(&88), "wrong terminal code position")?;
+    check(!executed.contains(&89), "first seed cell executed")?;
+    check(!executed.contains(&90), "second seed cell executed")?;
+    check(
+        layout.encrypted_code_positions().len() == 88,
+        "wrong encryption count",
+    )
+}
+
+fn check_expanded_seed(
+    machine: &ProfileMachine,
+    source: &[u8],
+) -> Result<[u32; 2], String> {
+    let first = machine.memory_word(95).map_err(|error| error.to_string())?;
+    let second = machine.memory_word(96).map_err(|error| error.to_string())?;
+    let [left, right] = source.get(89..).ok_or("missing loader tail")? else {
+        return Err(String::from("wrong loader tail width"));
+    };
+    let expanded: Vec<u32> = (0u32..6)
+        .scan([u32::from(*left), u32::from(*right)], |words, _| {
+            let [previous, current] = *words;
+            let word = profile_crazy(previous, current, 15);
+            *words = [current, word];
+            Some(word)
+        })
+        .collect();
+    check(
+        expanded.get(4) == Some(&first),
+        "first loader recurrence mismatch",
+    )?;
+    check(
+        expanded.get(5) == Some(&second),
+        "second loader recurrence mismatch",
+    )?;
+    check(
+        [first, second] == [7_174_404, 121],
+        "unexpected expanded seed words",
+    )?;
+    Ok([first, second])
+}
+
+fn check_seed_execution(source: &[u8], input: Vec<u8>) -> Result<(), String> {
+    let profile = current_profile();
+    let mut machine = ProfileMachine::from_source(profile, source, input)
+        .map_err(|error| error.to_string())?;
+    let [first, second] = check_expanded_seed(&machine, source)?;
+    let mut traces = Vec::new();
+    let outcome = machine
+        .run_traced(89, &mut |trace| traces.push(*trace))
+        .map_err(|error| error.to_string())?;
+    check(
+        outcome
+            == RunOutcome::Terminated {
+                reason: Termination::HaltInstruction,
+                steps: 89,
+            },
+        "wrong seed guest termination",
+    )?;
+    check(traces.len() == 89, "wrong trace length")?;
+    let rotation = traces.get(41).ok_or("missing rotation trace")?;
+    check(
+        rotation.memory_reads.data
+            == Some(ProfileMemoryRead {
+                address: 95,
+                value: first,
+            }),
+        "wrong rotation operand",
+    )?;
+    check(rotation.decoded == Some(b'*'), "wrong rotation opcode")?;
+    let rotated = profile_rotate(first, profile.word_modulus());
+    let byte =
+        u8::try_from(rotated & 255).map_err(|error| error.to_string())?;
+    check(
+        machine.memory_word(95) == Ok(rotated),
+        "rotation did not write seed",
+    )?;
+    check(
+        machine.memory_word(96) == Ok(second),
+        "adjacent seed modified",
+    )?;
+    check(machine.output() == [byte], "rotation output differs")?;
+    check(machine.input_consumed() == 0, "seed guest consumed input")
 }
 
 #[test]
 fn halted_source_tail_drives_a_real_loader_expanded_rotation()
 -> Result<(), String> {
-    let profile = current_profile();
-    let operations = halted_seed_plan();
-    let layout = encode_linear_layout(profile, &operations)
+    let operations = halted_seed_plan()?;
+    let layout = encode_linear_layout(current_profile(), &operations)
         .map_err(|error| format!("trailing seed layout: {error:?}"))?;
-    let source = layout.source();
-    assert_eq!(source.len(), 91);
-    assert_eq!(&source[89..], b"Iy");
-    // An executed j reads its own canonical cell (^ = 94), selecting
-    // expanded address 95; its following * mutates precisely that word.
-    assert_eq!(source[40], 94);
-    assert_eq!(layout.data_pointer_positions()[41], 95);
-    assert_eq!(layout.data_write_positions()[41], Some(95));
-    assert_eq!(layout.executed_code_positions().last(), Some(&88));
-    assert!(!layout.executed_code_positions().contains(&89));
-    assert!(!layout.executed_code_positions().contains(&90));
-    assert_eq!(layout.encrypted_code_positions().len(), 88);
-
+    check_seed_layout(&layout)?;
     for input in [Vec::new(), vec![0, 128, 255]] {
-        let mut machine = ProfileMachine::from_source(profile, source, input)
-            .map_err(|error| error.to_string())?;
-        let first =
-            machine.memory_word(95).map_err(|error| error.to_string())?;
-        let second =
-            machine.memory_word(96).map_err(|error| error.to_string())?;
-        let last_two = [u32::from(source[89]), u32::from(source[90])];
-        let expanded: Vec<u32> = (0..6)
-            .scan(last_two, |words, _| {
-                let word = profile_crazy(words[0], words[1], 15);
-                *words = [words[1], word];
-                Some(word)
-            })
-            .collect();
-        assert_eq!(first, expanded[4]);
-        assert_eq!(second, expanded[5]);
-        assert_eq!([first, second], [7_174_404, 121]);
-
-        let mut traces = Vec::new();
-        let outcome = machine
-            .run_traced(89, &mut |trace| traces.push(*trace))
-            .map_err(|error| error.to_string())?;
-        assert_eq!(outcome, RunOutcome::Terminated {
-            reason: Termination::HaltInstruction,
-            steps: 89,
-        },);
-        assert_eq!(traces.len(), 89);
-        assert_eq!(
-            traces[41].memory_reads.data,
-            Some(ProfileMemoryRead {
-                address: 95,
-                value: first,
-            }),
-        );
-        assert_eq!(traces[41].decoded, Some(b'*'));
-        let rotated = profile_rotate(first, profile.word_modulus());
-        assert_eq!(machine.memory_word(95), Ok(rotated));
-        assert_eq!(machine.memory_word(96), Ok(second));
-        assert_eq!(machine.output(), [(rotated % 256) as u8]);
-        assert_eq!(machine.input_consumed(), 0);
+        check_seed_execution(layout.source(), input)?;
     }
     Ok(())
 }
 
 #[test]
-fn only_two_loader_data_cells_may_follow_a_reached_halt() {
+fn only_two_loader_data_cells_may_follow_a_reached_halt() -> Result<(), String>
+{
     let profile = current_profile();
-    let valid = halted_seed_plan();
+    let valid = halted_seed_plan()?;
     let encoded = encode_linear_layout(profile, &valid)
-        .expect("valid source tail must admit")
+        .map_err(|error| format!("valid seed tail: {error:?}"))?
         .source()
         .to_vec();
     let identity = LinearProfileIdentity {
-        id: profile.id(),
         fingerprint: profile.fingerprint(),
+        id: profile.id(),
     };
-    let mut forged = encoded.clone();
-    forged[90] = 120;
-    assert_eq!(
-        admit_linear_layout(profile, &valid, &forged, identity),
-        Err(LinearLayoutError::DecodeMismatch { position: 90 }),
-    );
-    let mut single = valid.clone();
-    let _ = single.pop();
-    assert!(encode_linear_layout(profile, &single).is_err());
+    let mut forged = encoded;
+    set(&mut forged, 90, 120)?;
+    check(
+        admit_linear_layout(profile, &valid, &forged, identity)
+            == Err(LinearLayoutError::DecodeMismatch { position: 90 }),
+        "forged tail admitted",
+    )?;
+    let single = valid.get(..90).ok_or("missing single-tail plan")?;
+    check(
+        encode_linear_layout(profile, single).is_err(),
+        "single seed admitted",
+    )?;
     let mut three = valid.clone();
     three.push(LinearOpcode::SkippedDataByte { byte: 73 });
-    assert!(encode_linear_layout(profile, &three).is_err());
-    let mut invalid = valid.clone();
-    invalid[90] = LinearOpcode::SkippedDataByte { byte: 127 };
-    assert_eq!(
-        encode_linear_layout(profile, &invalid),
-        Err(LinearLayoutError::NoEncoding { position: 90 }),
-    );
-    let mut premature = valid.clone();
-    premature[87] = LinearOpcode::Halt;
-    assert_eq!(
-        encode_linear_layout(profile, &premature),
-        Err(LinearLayoutError::EarlyHalt { position: 87 }),
-    );
-    let mut live_skipped = valid;
-    live_skipped[50] = LinearOpcode::SkippedDataByte { byte: 73 };
-    assert_eq!(
-        encode_linear_layout(profile, &live_skipped),
-        Err(LinearLayoutError::JumpPathUnsupported),
-    );
+    check(
+        encode_linear_layout(profile, &three).is_err(),
+        "three seeds admitted",
+    )?;
+    for (position, opcode, expected) in [
+        (
+            90,
+            LinearOpcode::SkippedDataByte { byte: 127 },
+            LinearLayoutError::NoEncoding { position: 90 },
+        ),
+        (87, LinearOpcode::Halt, LinearLayoutError::EarlyHalt {
+            position: 87,
+        }),
+        (
+            50,
+            LinearOpcode::SkippedDataByte { byte: 73 },
+            LinearLayoutError::JumpPathUnsupported,
+        ),
+    ] {
+        let mut altered = valid.clone();
+        set(&mut altered, position, opcode)?;
+        check(
+            encode_linear_layout(profile, &altered) == Err(expected),
+            &format!("wrong rejection for modified position {position}"),
+        )?;
+    }
+    Ok(())
+}
+
+fn logical_prefix(
+    operations: &[LinearOpcode],
+    length: usize,
+) -> Result<Vec<PaddedForwardStep>, String> {
+    Ok(operations
+        .get(..length)
+        .ok_or("missing logical source prefix")?
+        .iter()
+        .copied()
+        .map(PaddedForwardStep::Instruction)
+        .collect())
+}
+
+fn check_padded_seed(
+    padded: &layout::PaddedForwardLayout,
+    manual: &LinearLayout,
+    logical_length: usize,
+) -> Result<(), String> {
+    check(
+        padded.layout() == manual,
+        "padded and manual layouts differ",
+    )?;
+    check(
+        padded.logical_code_positions().len() == logical_length,
+        "wrong logical length",
+    )?;
+    check(
+        padded.source_cell_origins().get(logical_length..)
+            == Some(&[
+                PaddedCellOrigin::LoaderSeed,
+                PaddedCellOrigin::LoaderSeed,
+            ]),
+        "wrong loader seed origins",
+    )?;
+    verify_bidirectional_source_map(padded)
 }
 
 #[test]
 fn padded_planner_keeps_loader_seeds_outside_reached_logical_steps()
 -> Result<(), String> {
     let profile = current_profile();
-    let manually_planned = halted_seed_plan();
-    let logical: Vec<PaddedForwardStep> = manually_planned[..89]
-        .iter()
-        .copied()
-        .map(PaddedForwardStep::Instruction)
-        .collect();
+    let manually_planned = halted_seed_plan()?;
+    let logical = logical_prefix(&manually_planned, 89)?;
     let padded = layout::encode_auto_padded_forward_layout_with_loader_seed(
         profile, &logical, *b"Iy",
     )
     .map_err(|error| format!("padded seed plan: {error:?}"))?;
     let manual = encode_linear_layout(profile, &manually_planned)
         .map_err(|error| format!("manual seed plan: {error:?}"))?;
-    assert_eq!(padded.layout(), &manual);
-    assert_eq!(padded.operations(), &manually_planned);
-    assert_eq!(padded.logical_code_positions().len(), 89);
-    assert_eq!(padded.logical_code_positions().last(), Some(&88));
-    assert_eq!(&padded.source_cell_origins()[89..], &[
-        PaddedCellOrigin::LoaderSeed,
-        PaddedCellOrigin::LoaderSeed
-    ],);
-    verify_bidirectional_source_map(&padded)?;
+    check_padded_seed(&padded, &manual, 89)?;
+    check(
+        padded.operations() == manually_planned,
+        "padded operation mismatch",
+    )?;
+    check(
+        padded.logical_code_positions().last() == Some(&88),
+        "wrong logical halt",
+    )?;
     let mut vm =
         ProfileMachine::from_source(profile, padded.layout().source(), vec![
             255,
         ])
         .map_err(|error| error.to_string())?;
     verify_execution_witness(&mut vm, padded.layout())?;
-    assert_eq!(vm.input_consumed(), 0);
-
-    // The same fixed loader tail must be available to online relocation
-    // selection, not only to a hand-placed `j` instruction.
+    check(vm.input_consumed() == 0, "padded seed guest consumed input")?;
+    // The same fixed loader tail must be available to online relocation.
     let mut auto = logical;
-    auto[40] = PaddedForwardStep::AutoRelocate;
+    set(&mut auto, 40, PaddedForwardStep::AutoRelocate)?;
     let automatically_relocated =
         layout::encode_auto_padded_forward_layout_with_loader_seed(
             profile, &auto, *b"Iy",
         )
         .map_err(|error| format!("automatic seed relocation: {error:?}"))?;
-    assert_eq!(automatically_relocated.layout(), &manual);
-    assert_eq!(automatically_relocated.logical_code_positions().len(), 89);
-    verify_bidirectional_source_map(&automatically_relocated)?;
-    Ok(())
+    check_padded_seed(&automatically_relocated, &manual, 89)
+}
+
+fn check_minimal_padded_seed(
+    logical: &[PaddedForwardStep],
+    seed: [u8; 2],
+) -> Result<(), String> {
+    let profile = current_profile();
+    let safe = layout::encode_auto_padded_forward_layout_with_loader_seed(
+        profile, logical, seed,
+    )
+    .map_err(|error| format!("minimal loader seed: {error:?}"))?;
+    check(
+        safe.layout().source().len() == 4,
+        "wrong minimal source length",
+    )?;
+    check(
+        safe.logical_code_positions() == [0, 1],
+        "wrong minimal logical positions",
+    )?;
+    check(
+        safe.source_cell_origins()
+            == [
+                PaddedCellOrigin::Logical(0),
+                PaddedCellOrigin::Logical(1),
+                PaddedCellOrigin::LoaderSeed,
+                PaddedCellOrigin::LoaderSeed,
+            ],
+        "wrong minimal seed origins",
+    )?;
+    let mut guest =
+        ProfileMachine::from_source(profile, safe.layout().source(), vec![])
+            .map_err(|error| error.to_string())?;
+    check(
+        guest.run(2)
+            == Ok(RunOutcome::Terminated {
+                reason: Termination::HaltInstruction,
+                steps: 2,
+            }),
+        "minimal seed guest did not halt",
+    )
+}
+
+fn refuse_nonterminal_seed_paths(seed: [u8; 2]) -> Result<(), String> {
+    let profile = current_profile();
+    let wrong_terminal = [
+        PaddedForwardStep::Instruction(LinearOpcode::Halt),
+        PaddedForwardStep::Instruction(LinearOpcode::NoOperation),
+    ];
+    check(
+        layout::encode_auto_padded_forward_layout_with_loader_seed(
+            profile,
+            &wrong_terminal,
+            seed,
+        ) == Err(LinearLayoutError::MissingHalt),
+        "wrong terminal accepted",
+    )?;
+    let early_halt = [
+        PaddedForwardStep::Instruction(LinearOpcode::Halt),
+        PaddedForwardStep::Instruction(LinearOpcode::NoOperation),
+        PaddedForwardStep::Instruction(LinearOpcode::Halt),
+    ];
+    check(
+        layout::encode_auto_padded_forward_layout_with_loader_seed(
+            profile,
+            &early_halt,
+            [graphical(3)?, graphical(4)?],
+        ) == Err(LinearLayoutError::EarlyHalt { position: 0 }),
+        "early halt accepted",
+    )
 }
 
 #[test]
-fn padded_loader_seed_api_rejects_unreachable_or_invalid_logical_paths() {
+fn padded_loader_seed_api_rejects_unreachable_or_invalid_logical_paths()
+-> Result<(), String> {
     let profile = current_profile();
     let logical = [
         PaddedForwardStep::Instruction(LinearOpcode::NoOperation),
         PaddedForwardStep::Instruction(LinearOpcode::Halt),
     ];
-    let graphical = |position| {
-        (33..=126u8)
-            .find(|&byte| {
-                decode_profile_instruction(u32::from(byte), position)
-                    == Some(b'o')
-            })
-            .expect("one loadable graphical cell at each source address")
-    };
-    let seed = [graphical(2), graphical(3)];
-    let safe = layout::encode_auto_padded_forward_layout_with_loader_seed(
-        profile, &logical, seed,
-    )
-    .expect("a reached halt must preserve two loadable suffix cells");
-    assert_eq!(safe.layout().source().len(), 4);
-    assert_eq!(safe.logical_code_positions(), [0, 1]);
-    assert_eq!(safe.source_cell_origins(), [
-        PaddedCellOrigin::Logical(0),
-        PaddedCellOrigin::Logical(1),
-        PaddedCellOrigin::LoaderSeed,
-        PaddedCellOrigin::LoaderSeed
-    ]);
-    let mut guest =
-        ProfileMachine::from_source(profile, safe.layout().source(), vec![])
-            .expect(
-                "the canonical loader must accept its exact graphical suffix",
-            );
-    assert_eq!(
-        guest.run(2),
-        Ok(RunOutcome::Terminated {
-            reason: Termination::HaltInstruction,
-            steps: 2,
-        })
-    );
-
+    let seed = [graphical(2)?, graphical(3)?];
+    check_minimal_padded_seed(&logical, seed)?;
     let bad_byte = (33..=126u8)
         .find(|&byte| {
             !matches!(
@@ -247,53 +398,73 @@ fn padded_loader_seed_api_rejects_unreachable_or_invalid_logical_paths() {
                 Some(b'j' | b'i' | b'*' | b'p' | b'v' | b'o' | b'<' | b'/')
             )
         })
-        .expect("some graphical bytes are not loadable at address two");
-    assert_eq!(
+        .ok_or("no invalid graphical byte at position two")?;
+    let [left, right] = seed;
+    check(
         layout::encode_auto_padded_forward_layout_with_loader_seed(
             profile,
             &logical,
-            [bad_byte, seed[1]],
-        ),
-        Err(LinearLayoutError::NoEncoding { position: 2 }),
-    );
-    assert_eq!(
+            [bad_byte, right],
+        ) == Err(LinearLayoutError::NoEncoding { position: 2 }),
+        "invalid graphical seed accepted",
+    )?;
+    let [first, second] = logical;
+    check(
         encode_auto_padded_forward_layout(profile, &[
-            logical[0],
-            logical[1],
+            first,
+            second,
             PaddedForwardStep::Instruction(LinearOpcode::SkippedDataByte {
-                byte: u32::from(seed[0]),
+                byte: u32::from(left),
             }),
             PaddedForwardStep::Instruction(LinearOpcode::SkippedDataByte {
-                byte: u32::from(seed[1]),
+                byte: u32::from(right),
             }),
-        ]),
-        Err(LinearLayoutError::JumpPathUnsupported),
-    );
-    let wrong_terminal = [
-        PaddedForwardStep::Instruction(LinearOpcode::Halt),
-        PaddedForwardStep::Instruction(LinearOpcode::NoOperation),
-    ];
-    assert_eq!(
-        layout::encode_auto_padded_forward_layout_with_loader_seed(
-            profile,
-            &wrong_terminal,
-            seed,
-        ),
-        Err(LinearLayoutError::MissingHalt),
-    );
-    let early_halt = [
-        PaddedForwardStep::Instruction(LinearOpcode::Halt),
-        PaddedForwardStep::Instruction(LinearOpcode::NoOperation),
-        PaddedForwardStep::Instruction(LinearOpcode::Halt),
-    ];
-    assert_eq!(
-        layout::encode_auto_padded_forward_layout_with_loader_seed(
-            profile,
-            &early_halt,
-            [graphical(3), graphical(4)],
-        ),
-        Err(LinearLayoutError::EarlyHalt { position: 0 }),
-    );
+        ]) == Err(LinearLayoutError::JumpPathUnsupported),
+        "logical seed data accepted",
+    )?;
+    refuse_nonterminal_seed_paths(seed)
+}
+
+fn check_jump_origins(
+    padded: &layout::PaddedForwardLayout,
+    target: u32,
+) -> Result<(), String> {
+    let position =
+        usize::try_from(target).map_err(|error| error.to_string())?;
+    let after_target = target.checked_add(1).ok_or("target overflow")?;
+    check(
+        padded.operations().len()
+            == position.checked_add(4).ok_or("length overflow")?,
+        "wrong jumped source length",
+    )?;
+    check(
+        padded.logical_code_positions() == [0, target, after_target],
+        "wrong jumped logical positions",
+    )?;
+    let origins = padded.source_cell_origins();
+    check(
+        origins.first() == Some(&PaddedCellOrigin::Logical(0)),
+        "wrong jump origin",
+    )?;
+    check(
+        origins
+            .get(1..position)
+            .ok_or("missing padding")?
+            .iter()
+            .all(|origin| *origin == PaddedCellOrigin::SkippedPadding),
+        "wrong padding origins",
+    )?;
+    check(
+        origins.get(position..)
+            == Some(&[
+                PaddedCellOrigin::Logical(1),
+                PaddedCellOrigin::Logical(2),
+                PaddedCellOrigin::LoaderSeed,
+                PaddedCellOrigin::LoaderSeed,
+            ]),
+        "wrong post-jump origin sequence",
+    )?;
+    verify_bidirectional_source_map(padded)
 }
 
 // A forward-jump gap and a post-halt loader suffix are different kinds
@@ -309,22 +480,11 @@ fn loader_seed_provenance_does_not_confuse_forward_jump_gaps()
     let source_byte = (33..=126u32)
         .find(|&byte| decode_profile_instruction(byte, 0) == Some(b'i'))
         .ok_or("no inverse graphical first-instruction jump")?;
-    let target =
-        usize::try_from(source_byte + 1).map_err(|error| error.to_string())?;
-    let graphical = |position: u32| {
-        (33..=126u8)
-            .find(|&byte| {
-                decode_profile_instruction(u32::from(byte), position)
-                    == Some(b'o')
-            })
-            .ok_or("no inverse graphical no-op")
-    };
-    let first_seed = graphical(
-        u32::try_from(target + 2).map_err(|error| error.to_string())?,
-    )?;
-    let second_seed = graphical(
-        u32::try_from(target + 3).map_err(|error| error.to_string())?,
-    )?;
+    let target = source_byte.checked_add(1).ok_or("jump target overflow")?;
+    let first_seed =
+        graphical(target.checked_add(2).ok_or("seed address overflow")?)?;
+    let second_seed =
+        graphical(target.checked_add(3).ok_or("seed address overflow")?)?;
     for profile in [current_profile(), historical_profile()] {
         let padded =
             layout::encode_auto_padded_forward_layout_with_loader_seed(
@@ -333,34 +493,7 @@ fn loader_seed_provenance_does_not_confuse_forward_jump_gaps()
                 [first_seed, second_seed],
             )
             .map_err(|error| format!("jumped loader seed: {error:?}"))?;
-        assert_eq!(padded.operations().len(), target + 4);
-        assert_eq!(padded.logical_code_positions(), [
-            0,
-            target as u32,
-            target as u32 + 1
-        ]);
-        assert_eq!(
-            padded.source_cell_origins()[0],
-            PaddedCellOrigin::Logical(0)
-        );
-        assert!(
-            padded.source_cell_origins()[1..target]
-                .iter()
-                .all(|origin| { *origin == PaddedCellOrigin::SkippedPadding })
-        );
-        assert_eq!(
-            padded.source_cell_origins()[target],
-            PaddedCellOrigin::Logical(1)
-        );
-        assert_eq!(
-            padded.source_cell_origins()[target + 1],
-            PaddedCellOrigin::Logical(2)
-        );
-        assert_eq!(&padded.source_cell_origins()[target + 2..], &[
-            PaddedCellOrigin::LoaderSeed,
-            PaddedCellOrigin::LoaderSeed
-        ],);
-        verify_bidirectional_source_map(&padded)?;
+        check_jump_origins(&padded, target)?;
         let mut vm = ProfileMachine::from_source(
             profile,
             padded.layout().source(),
@@ -368,10 +501,110 @@ fn loader_seed_provenance_does_not_confuse_forward_jump_gaps()
         )
         .map_err(|error| format!("jumped guest load: {error:?}"))?;
         verify_execution_witness(&mut vm, padded.layout())?;
-        assert_eq!(vm.input_consumed(), 0);
-        assert!(vm.output().is_empty());
+        check(vm.input_consumed() == 0, "jumped seed guest consumed input")?;
+        check(vm.output().is_empty(), "jumped seed guest emitted output")?;
     }
     Ok(())
+}
+
+fn final_relocation_plan() -> Result<Vec<LinearOpcode>, String> {
+    let mut operations = vec![LinearOpcode::NoOperation; 130];
+    set(&mut operations, 126, LinearOpcode::RelocateDataPointer)?;
+    set(&mut operations, 127, LinearOpcode::Halt)?;
+    for position in [128u32, 129] {
+        let index =
+            usize::try_from(position).map_err(|error| error.to_string())?;
+        set(&mut operations, index, LinearOpcode::SkippedDataByte {
+            byte: u32::from(graphical(position)?),
+        })?;
+    }
+    Ok(operations)
+}
+
+fn check_terminal_relocation_planner(
+    profile: &'static malbolge::ProfileDescriptor,
+    logical: &[PaddedForwardStep],
+    with_seed: &LinearLayout,
+) -> Result<(), String> {
+    let seed: [u8; 2] = with_seed
+        .source()
+        .get(128..)
+        .ok_or("missing terminal seed")?
+        .try_into()
+        .map_err(|error| format!("wrong terminal seed width: {error}"))?;
+    let planned = layout::encode_auto_padded_forward_layout_with_loader_seed(
+        profile, logical, seed,
+    )
+    .map_err(|error| format!("padded final relocation: {error:?}"))?;
+    check_padded_seed(&planned, with_seed, 128)?;
+    let mut automatic = logical.to_vec();
+    set(&mut automatic, 126, PaddedForwardStep::AutoRelocate)?;
+    let auto = layout::encode_auto_padded_forward_layout_with_loader_seed(
+        profile, &automatic, seed,
+    )
+    .map_err(|error| format!("terminal auto relocation: {error:?}"))?;
+    check_padded_seed(&auto, with_seed, 128)?;
+    // The exemption must not admit a relocation before an actual output.
+    automatic.insert(
+        127,
+        PaddedForwardStep::Instruction(LinearOpcode::OutputByte),
+    );
+    check(
+        layout::encode_auto_padded_forward_layout_with_loader_seed(
+            profile,
+            &automatic,
+            [graphical(129)?, graphical(130)?],
+        ) == Err(LinearLayoutError::UnsafeDataPlacement),
+        "effectful relocation accepted",
+    )
+}
+
+fn check_terminal_relocation_layout(
+    with_seed: &LinearLayout,
+) -> Result<(), String> {
+    check(
+        with_seed.executed_code_positions().last() == Some(&127),
+        "wrong terminal relocation halt",
+    )?;
+    check(
+        with_seed.data_pointer_positions().get(126) == Some(&126),
+        "wrong terminal relocation entry",
+    )?;
+    check(
+        with_seed
+            .data_pointer_positions()
+            .get(127)
+            .is_some_and(|&pointer| pointer < 130),
+        "wrong terminal pointer",
+    )?;
+    check(
+        with_seed.data_write_positions().iter().flatten().count() == 0,
+        "terminal relocation wrote data",
+    )
+}
+
+fn check_terminal_relocation_run(
+    profile: &'static malbolge::ProfileDescriptor,
+    source: &[u8],
+) -> Result<(), String> {
+    let mut machine = ProfileMachine::from_source(profile, source, vec![255])
+        .map_err(|error| format!("guest load: {error}"))?;
+    check(
+        machine.run(128)
+            == Ok(RunOutcome::Terminated {
+                reason: Termination::HaltInstruction,
+                steps: 128,
+            }),
+        "terminal relocation guest did not halt",
+    )?;
+    check(
+        machine.input_consumed() == 0,
+        "terminal relocation guest consumed input",
+    )?;
+    check(
+        machine.output().is_empty(),
+        "terminal relocation guest emitted output",
+    )
 }
 
 #[test]
@@ -379,93 +612,24 @@ fn final_relocation_before_halt_remains_safe_with_a_loader_seed()
 -> Result<(), String> {
     // A trailing seed changes physical source length, not the last reached
     // instruction: j followed immediately by halt cannot alias a later read.
-    let mut operations = vec![LinearOpcode::NoOperation; 130];
-    operations[126] = LinearOpcode::RelocateDataPointer;
-    operations[127] = LinearOpcode::Halt;
-    let graphical_seed = |position| {
-        (33..=126u8)
-            .find(|&byte| {
-                decode_profile_instruction(u32::from(byte), position)
-                    == Some(b'o')
-            })
-            .ok_or("missing source-loadable seed")
-    };
-    for position in [128usize, 129] {
-        let address =
-            u32::try_from(position).map_err(|error| error.to_string())?;
-        let byte = graphical_seed(address)?;
-        operations[position] =
-            LinearOpcode::SkippedDataByte { byte: u32::from(byte) };
-    }
+    let operations = final_relocation_plan()?;
+    let prefix = operations
+        .get(..128)
+        .ok_or("missing terminal relocation prefix")?;
+    let logical = logical_prefix(&operations, 128)?;
     for profile in [current_profile(), historical_profile()] {
-        let without_seed = encode_linear_layout(profile, &operations[..128])
+        let without_seed = encode_linear_layout(profile, prefix)
             .map_err(|error| format!("unseeded final relocation: {error:?}"))?;
         let with_seed = encode_linear_layout(profile, &operations)
             .map_err(|error| format!("seeded final relocation: {error:?}"))?;
-        assert_eq!(&with_seed.source()[..128], without_seed.source());
-        let logical: Vec<PaddedForwardStep> = operations[..128]
-            .iter()
-            .copied()
-            .map(PaddedForwardStep::Instruction)
-            .collect();
-        let seed = [with_seed.source()[128], with_seed.source()[129]];
-        let planned =
-            layout::encode_auto_padded_forward_layout_with_loader_seed(
-                profile, &logical, seed,
-            )
-            .map_err(|error| format!("padded final relocation: {error:?}"))?;
-        assert_eq!(planned.layout(), &with_seed);
-        assert_eq!(planned.logical_code_positions().len(), 128);
-        assert_eq!(&planned.source_cell_origins()[128..], &[
-            PaddedCellOrigin::LoaderSeed,
-            PaddedCellOrigin::LoaderSeed,
-        ]);
-        verify_bidirectional_source_map(&planned)?;
-        let mut automatic = logical;
-        automatic[126] = PaddedForwardStep::AutoRelocate;
-        let auto = layout::encode_auto_padded_forward_layout_with_loader_seed(
-            profile, &automatic, seed,
-        )
-        .map_err(|error| format!("terminal auto relocation: {error:?}"))?;
-        assert_eq!(auto.layout(), &with_seed);
-        assert_eq!(auto.logical_code_positions().len(), 128);
-        verify_bidirectional_source_map(&auto)?;
-        // This exemption must not admit a relocation before an actual
-        // output: D would point inside source instead of safe scratch.
-        let mut effectful_suffix = automatic.clone();
-        effectful_suffix.insert(
-            127,
-            PaddedForwardStep::Instruction(LinearOpcode::OutputByte),
-        );
-        let nonterminal_seed = [graphical_seed(129)?, graphical_seed(130)?];
-        assert_eq!(
-            layout::encode_auto_padded_forward_layout_with_loader_seed(
-                profile,
-                &effectful_suffix,
-                nonterminal_seed,
-            ),
-            Err(LinearLayoutError::UnsafeDataPlacement),
-        );
-        assert_eq!(with_seed.executed_code_positions().last(), Some(&127));
-        assert_eq!(with_seed.data_pointer_positions()[126], 126);
-        assert!(with_seed.data_pointer_positions()[127] < 130);
-        assert_eq!(
-            with_seed.data_write_positions().iter().flatten().count(),
-            0
-        );
+        check(
+            with_seed.source().get(..128) == Some(without_seed.source()),
+            "seed changed source prefix",
+        )?;
+        check_terminal_relocation_planner(profile, &logical, &with_seed)?;
+        check_terminal_relocation_layout(&with_seed)?;
         for source in [without_seed.source(), with_seed.source()] {
-            let mut machine =
-                ProfileMachine::from_source(profile, source, vec![255])
-                    .map_err(|error| format!("guest load: {error}"))?;
-            assert_eq!(
-                machine.run(128),
-                Ok(RunOutcome::Terminated {
-                    reason: Termination::HaltInstruction,
-                    steps: 128,
-                })
-            );
-            assert_eq!(machine.input_consumed(), 0);
-            assert!(machine.output().is_empty());
+            check_terminal_relocation_run(profile, source)?;
         }
     }
     Ok(())

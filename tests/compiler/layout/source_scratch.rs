@@ -25,22 +25,121 @@
 
 use super::*;
 
+fn scratch_check(condition: bool, message: &str) -> Result<(), String> {
+    if condition {
+        Ok(())
+    } else {
+        Err(message.to_owned())
+    }
+}
+
+fn scratch_forward_plan(
+    target: u32,
+    prefix_length: usize,
+    suffix: &[LinearOpcode],
+) -> Result<Vec<LinearOpcode>, String> {
+    let mut operations = vec![LinearOpcode::NoOperation; prefix_length];
+    replace_scratch_operation(&mut operations, 0, LinearOpcode::JumpForward {
+        target,
+    })?;
+    operations.extend_from_slice(suffix);
+    Ok(operations)
+}
+
 fn scratch_guest() -> Result<Vec<LinearOpcode>, String> {
-    let target =
-        usize::try_from(jump_target(0)?).map_err(|error| error.to_string())?;
-    if target <= 5 {
+    let target = jump_target(0)?;
+    let length = usize::try_from(target).map_err(|error| error.to_string())?;
+    if length <= 5 {
         return Err(String::from("forward jump leaves insufficient scratch"));
     }
-    let mut operations = vec![LinearOpcode::NoOperation; target + 5];
-    operations[0] = LinearOpcode::JumpForward {
-        target: u32::try_from(target).map_err(|error| error.to_string())?,
-    };
-    operations[target] = LinearOpcode::CrazyData;
-    operations[target + 1] = LinearOpcode::OutputByte;
-    operations[target + 2] = LinearOpcode::RotateData;
-    operations[target + 3] = LinearOpcode::OutputByte;
-    operations[target + 4] = LinearOpcode::Halt;
-    Ok(operations)
+    scratch_forward_plan(target, length, &[
+        LinearOpcode::CrazyData,
+        LinearOpcode::OutputByte,
+        LinearOpcode::RotateData,
+        LinearOpcode::OutputByte,
+        LinearOpcode::Halt,
+    ])
+}
+
+fn low_byte(word: u32) -> Result<u8, String> {
+    u8::try_from(word & 255).map_err(|error| error.to_string())
+}
+
+fn scalar_scratch_rotation(word: u32, trits: u8) -> Result<u32, String> {
+    let exponent = u32::from(trits.checked_sub(1).ok_or("zero trit width")?);
+    let high_place = 3u32
+        .checked_pow(exponent)
+        .ok_or("rotation place overflow")?;
+    let high = word
+        .checked_rem(3)
+        .and_then(|digit| digit.checked_mul(high_place))
+        .ok_or("scratch rotation high digit overflow")?;
+    word.checked_div(3)
+        .and_then(|low| low.checked_add(high))
+        .ok_or_else(|| String::from("scratch rotation overflow"))
+}
+
+fn refuse_forged_scratch_source(
+    profile: &'static malbolge::ProfileDescriptor,
+    operations: &[LinearOpcode],
+    source: &[u8],
+) -> Result<(), String> {
+    let mut forged = source.to_vec();
+    *forged.get_mut(1).ok_or("missing forged scratch cell")? ^= 1;
+    scratch_check(
+        admit_linear_layout(
+            profile,
+            operations,
+            &forged,
+            LinearProfileIdentity {
+                fingerprint: profile.fingerprint(),
+                id: profile.id(),
+            },
+        ) == Err(LinearLayoutError::DecodeMismatch { position: 1 }),
+        "forged source scratch admitted",
+    )
+}
+
+fn check_scratch_arithmetic(
+    profile: &'static malbolge::ProfileDescriptor,
+    layout: &LinearLayout,
+) -> Result<(), String> {
+    scratch_check(
+        layout.data_write_positions().get(1) == Some(&Some(1)),
+        "wrong first scratch write",
+    )?;
+    scratch_check(
+        layout.data_write_positions().get(3) == Some(&Some(3)),
+        "wrong third scratch write",
+    )?;
+    scratch_check(
+        layout.executed_code_positions().len() == 6,
+        "wrong scratch path length",
+    )?;
+    let source = layout.source();
+    let first = u32::from(*source.get(1).ok_or("missing first scratch cell")?);
+    let third = u32::from(*source.get(3).ok_or("missing third scratch cell")?);
+    let crazy = malbolge::profile_crazy(first, 0, profile.word_trits());
+    let rotated = scalar_scratch_rotation(third, profile.word_trits())?;
+    let expected = [low_byte(crazy)?, low_byte(rotated)?];
+    for input in [Vec::new(), vec![0, 255, 42]] {
+        let mut vm = ProfileMachine::from_source(profile, source, input)
+            .map_err(|error| format!("source-scratch VM load: {error:?}"))?;
+        scratch_check(
+            matches!(vm.run(6), Ok(RunOutcome::Terminated { steps: 6, .. })),
+            "wrong scratch halt",
+        )?;
+        scratch_check(vm.output() == expected, "scratch output differs")?;
+        scratch_check(
+            vm.input_consumed() == 0,
+            "scratch guest consumed input",
+        )?;
+        let written = vm
+            .memory_word(1)
+            .map_err(|error| format!("scratch write: {error:?}"))?;
+        scratch_check(written != first, "first scratch cell did not change")?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -50,50 +149,8 @@ fn forward_jump_allows_source_scratch_arithmetic_behind_code()
     for profile in [current_profile(), historical_profile()] {
         let layout = encode_linear_layout(profile, &operations)
             .map_err(|error| format!("source-scratch layout: {error:?}"))?;
-        assert_eq!(layout.data_write_positions()[1], Some(1));
-        assert_eq!(layout.data_write_positions()[3], Some(3));
-        assert_eq!(layout.executed_code_positions().len(), 6);
-        let source = layout.source().to_vec();
-        let first = malbolge::profile_crazy(
-            u32::from(source[1]),
-            0,
-            profile.word_trits(),
-        );
-        let third = u32::from(source[3]);
-        let rotated = third / 3
-            + (third % 3) * (3u32.pow(u32::from(profile.word_trits()) - 1));
-        let expected = [first as u8, rotated as u8];
-        for input in [Vec::new(), vec![0, 255, 42]] {
-            let mut vm = ProfileMachine::from_source(profile, &source, input)
-                .map_err(|error| {
-                format!("source-scratch VM load: {error:?}")
-            })?;
-            assert!(matches!(
-                vm.run(6),
-                Ok(RunOutcome::Terminated { steps: 6, .. })
-            ));
-            assert_eq!(vm.output(), expected);
-            assert_eq!(vm.input_consumed(), 0);
-            assert_ne!(
-                vm.memory_word(1)
-                    .map_err(|error| format!("scratch write: {error:?}"))?,
-                u32::from(source[1])
-            );
-        }
-        let mut forged = source.clone();
-        forged[1] ^= 1;
-        assert!(matches!(
-            admit_linear_layout(
-                profile,
-                &operations,
-                &forged,
-                LinearProfileIdentity {
-                    id: profile.id(),
-                    fingerprint: profile.fingerprint(),
-                },
-            ),
-            Err(LinearLayoutError::DecodeMismatch { position: 1 })
-        ));
+        check_scratch_arithmetic(profile, &layout)?;
+        refuse_forged_scratch_source(profile, &operations, layout.source())?;
     }
     Ok(())
 }
@@ -693,7 +750,11 @@ fn fixed_tail_expanded_written_word_drives_symbolic_relocation()
                 original,
                 written,
             )?;
-            refuse_tainted_expanded_symbolic_control(profile, &logical, &operations)?;
+            refuse_tainted_expanded_symbolic_control(
+                profile,
+                &logical,
+                &operations,
+            )?;
         }
     }
     Ok(())
@@ -812,39 +873,55 @@ fn source_scratch_refuses_writes_at_pending_code() {
 #[test]
 fn jump_encrypted_skip_cell_is_a_real_guest_operand() -> Result<(), String> {
     let profile = current_profile();
-    let target =
-        usize::try_from(jump_target(0)?).map_err(|error| error.to_string())?;
-    let mut operations = vec![LinearOpcode::NoOperation; target + target + 1];
-    operations[0] = LinearOpcode::JumpForward {
-        target: u32::try_from(target).map_err(|error| error.to_string())?,
-    };
-    operations[target + target - 2] = LinearOpcode::RotateData;
-    operations[target + target - 1] = LinearOpcode::OutputByte;
-    operations[target + target] = LinearOpcode::Halt;
+    let target = jump_target(0)?;
+    let target_index =
+        usize::try_from(target).map_err(|error| error.to_string())?;
+    let prefix_length = target_index
+        .checked_mul(2)
+        .and_then(|value| value.checked_sub(2))
+        .ok_or("encrypted scratch plan length overflow")?;
+    let operations = scratch_forward_plan(target, prefix_length, &[
+        LinearOpcode::RotateData,
+        LinearOpcode::OutputByte,
+        LinearOpcode::Halt,
+    ])?;
     let layout = encode_linear_layout(profile, &operations)
         .map_err(|error| format!("encrypted scratch layout: {error:?}"))?;
-    let cell = u32::from(layout.source()[target - 1]);
+    let scratch = target.checked_sub(1).ok_or("invalid scratch address")?;
+    let scratch_index =
+        usize::try_from(scratch).map_err(|error| error.to_string())?;
+    let cell = u32::from(
+        *layout
+            .source()
+            .get(scratch_index)
+            .ok_or("missing encrypted scratch cell")?,
+    );
     let encrypted =
         encrypt_profile_cell(cell).ok_or("missing jump encryption")?;
     let expected = malbolge::profile_rotate(encrypted, profile.memory_words());
-    assert_eq!(
-        layout.data_write_positions().iter().flatten().last(),
-        Some(&(target as u32 - 1))
-    );
+    scratch_check(
+        layout.data_write_positions().iter().flatten().last() == Some(&scratch),
+        "wrong encrypted scratch write",
+    )?;
     for input in [Vec::new(), vec![255, 0, 128]] {
         let mut vm =
             ProfileMachine::from_source(profile, layout.source(), input)
                 .map_err(|error| format!("guest load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(layout.executed_code_positions().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(vm.output(), [expected as u8]);
-        assert_eq!(
-            vm.memory_word(target as u32 - 1)
-                .map_err(|error| format!("guest scratch: {error:?}"))?,
-            expected
-        );
+        scratch_check(
+            matches!(
+                vm.run(layout.executed_code_positions().len()),
+                Ok(RunOutcome::Terminated { .. })
+            ),
+            "encrypted scratch guest did not halt",
+        )?;
+        scratch_check(
+            vm.output() == [low_byte(expected)?],
+            "encrypted scratch output differs",
+        )?;
+        scratch_check(
+            vm.memory_word(scratch) == Ok(expected),
+            "encrypted scratch memory differs",
+        )?;
     }
     Ok(())
 }
@@ -853,118 +930,130 @@ fn jump_encrypted_skip_cell_is_a_real_guest_operand() -> Result<(), String> {
 fn skipped_graphical_data_requires_valid_loader_opcode_and_unreachable_cell()
 -> Result<(), String> {
     let profile = current_profile();
-    let target =
-        usize::try_from(jump_target(0)?).map_err(|error| error.to_string())?;
-    let mut operations = vec![LinearOpcode::NoOperation; target + 2];
-    operations[0] = LinearOpcode::JumpForward {
-        target: u32::try_from(target).map_err(|error| error.to_string())?,
-    };
-    operations[target] = LinearOpcode::OutputByte;
-    operations[target + 1] = LinearOpcode::Halt;
+    let target = jump_target(0)?;
+    let length = usize::try_from(target).map_err(|error| error.to_string())?;
+    let mut operations = scratch_forward_plan(target, length, &[
+        LinearOpcode::OutputByte,
+        LinearOpcode::Halt,
+    ])?;
     // ASCII '2' is graphical at address one but does not decode to a
     // legal source instruction. Never publish a guest the VM cannot load.
-    operations[1] = LinearOpcode::SkippedDataByte { byte: 50 };
-    assert_eq!(
-        encode_linear_layout(profile, &operations),
-        Err(LinearLayoutError::NoEncoding { position: 1 })
-    );
+    replace_scratch_operation(
+        &mut operations,
+        1,
+        LinearOpcode::SkippedDataByte { byte: 50 },
+    )?;
+    scratch_check(
+        encode_linear_layout(profile, &operations)
+            == Err(LinearLayoutError::NoEncoding { position: 1 }),
+        "unloadable skipped cell admitted",
+    )?;
     // Position one is not unreachable when no forward jump skips over it.
     let reachable = [
         LinearOpcode::NoOperation,
         LinearOpcode::SkippedDataByte { byte: 50 },
         LinearOpcode::Halt,
     ];
-    assert_eq!(
-        encode_linear_layout(profile, &reachable),
-        Err(LinearLayoutError::JumpPathUnsupported)
+    scratch_check(
+        encode_linear_layout(profile, &reachable)
+            == Err(LinearLayoutError::JumpPathUnsupported),
+        "reachable skipped data admitted",
+    )
+}
+
+fn check_past_source_layout(
+    profile: &'static malbolge::ProfileDescriptor,
+    layout: &LinearLayout,
+    target: u32,
+    scratch: u32,
+) -> Result<(), String> {
+    let code = [
+        0,
+        target,
+        target.checked_add(1).ok_or("target overflow")?,
+        target.checked_add(2).ok_or("target overflow")?,
+        target.checked_add(3).ok_or("target overflow")?,
+    ];
+    scratch_check(
+        layout.executed_code_positions() == code,
+        "wrong past-source code path",
+    )?;
+    scratch_check(
+        layout.data_write_positions()
+            == [None, None, Some(scratch), None, None],
+        "wrong past-source scratch write",
+    )?;
+    scratch_check(scratch < target, "scratch overlaps pending code")?;
+    let index = usize::try_from(scratch).map_err(|error| error.to_string())?;
+    let word = u32::from(
+        *layout
+            .source()
+            .get(index)
+            .ok_or("missing scratch operand")?,
     );
+    let expected = malbolge::profile_crazy(word, 0, profile.word_trits());
+    for input in [Vec::new(), vec![255, 0, 128]] {
+        let mut vm =
+            ProfileMachine::from_source(profile, layout.source(), input)
+                .map_err(|error| format!("past-source VM load: {error:?}"))?;
+        scratch_check(
+            matches!(vm.run(5), Ok(RunOutcome::Terminated { steps: 5, .. })),
+            "past-source guest did not halt",
+        )?;
+        scratch_check(
+            vm.output() == [low_byte(expected)?],
+            "past-source output differs",
+        )?;
+        scratch_check(
+            vm.input_consumed() == 0,
+            "past-source guest consumed input",
+        )?;
+        scratch_check(
+            vm.memory_word(scratch) == Ok(expected),
+            "past-source memory differs",
+        )?;
+    }
     Ok(())
 }
 
 #[test]
 fn forward_jump_then_data_relocation_reuses_only_past_source_scratch()
 -> Result<(), String> {
-    let target =
-        usize::try_from(jump_target(0)?).map_err(|error| error.to_string())?;
+    let target = jump_target(0)?;
+    let length = usize::try_from(target).map_err(|error| error.to_string())?;
     let operand = (33u8..=126)
         .find(|&byte| {
             decode_profile_instruction(u32::from(byte), 1) == Some(b'o')
-                && usize::from(byte).saturating_add(1) < target
+                && u32::from(byte).saturating_add(1) < target
         })
         .ok_or("no backwards graphical scratch operand")?;
-    let scratch_address = usize::from(operand) + 1;
-    let mut operations = vec![LinearOpcode::NoOperation; target + 4];
-    operations[0] = LinearOpcode::JumpForward {
-        target: u32::try_from(target).map_err(|error| error.to_string())?,
-    };
-    operations[1] = LinearOpcode::SkippedDataByte { byte: u32::from(operand) };
-    operations[target] = LinearOpcode::RelocateDataPointer;
-    operations[target + 1] = LinearOpcode::CrazyData;
-    operations[target + 2] = LinearOpcode::OutputByte;
-    operations[target + 3] = LinearOpcode::Halt;
+    let scratch = u32::from(operand)
+        .checked_add(1)
+        .ok_or("scratch address overflow")?;
+    let mut operations = scratch_forward_plan(target, length, &[
+        LinearOpcode::RelocateDataPointer,
+        LinearOpcode::CrazyData,
+        LinearOpcode::OutputByte,
+        LinearOpcode::Halt,
+    ])?;
+    replace_scratch_operation(
+        &mut operations,
+        1,
+        LinearOpcode::SkippedDataByte { byte: u32::from(operand) },
+    )?;
     for profile in [current_profile(), historical_profile()] {
         let layout = encode_linear_layout(profile, &operations)
             .map_err(|error| format!("past-source relocation: {error:?}"))?;
-        assert_eq!(layout.executed_code_positions(), [
-            0,
-            target as u32,
-            target as u32 + 1,
-            target as u32 + 2,
-            target as u32 + 3
-        ],);
-        assert_eq!(layout.data_write_positions(), [
-            None,
-            None,
-            Some(scratch_address as u32),
-            None,
-            None
-        ],);
-        assert!(scratch_address < target);
-        let expected_word = malbolge::profile_crazy(
-            u32::from(layout.source()[scratch_address]),
-            0,
-            profile.word_trits(),
-        );
-        for input in [Vec::new(), vec![255, 0, 128]] {
-            let mut vm =
-                ProfileMachine::from_source(profile, layout.source(), input)
-                    .map_err(|error| {
-                        format!("past-source VM load: {error:?}")
-                    })?;
-            assert!(matches!(
-                vm.run(5),
-                Ok(RunOutcome::Terminated { steps: 5, .. })
-            ));
-            assert_eq!(vm.output(), [expected_word as u8]);
-            assert_eq!(vm.input_consumed(), 0);
-            assert_eq!(
-                vm.memory_word(scratch_address as u32)
-                    .map_err(|error| format!("scratch memory: {error:?}"))?,
-                expected_word,
-            );
-        }
-        let mut forged = layout.source().to_vec();
-        forged[1] ^= 1;
-        assert!(matches!(
-            admit_linear_layout(
-                profile,
-                &operations,
-                &forged,
-                LinearProfileIdentity {
-                    id: profile.id(),
-                    fingerprint: profile.fingerprint(),
-                },
-            ),
-            Err(LinearLayoutError::DecodeMismatch { position: 1 })
-        ));
+        check_past_source_layout(profile, &layout, target, scratch)?;
+        refuse_forged_scratch_source(profile, &operations, layout.source())?;
     }
     Ok(())
 }
 
 #[test]
 fn source_data_relocation_refuses_pending_code_writes() -> Result<(), String> {
-    let target =
-        usize::try_from(jump_target(0)?).map_err(|error| error.to_string())?;
+    let target = jump_target(0)?;
+    let index = usize::try_from(target).map_err(|error| error.to_string())?;
     let operand = (33u8..=126)
         .filter(|&byte| {
             decode_profile_instruction(u32::from(byte), 1).is_some_and(|op| {
@@ -972,24 +1061,38 @@ fn source_data_relocation_refuses_pending_code_writes() -> Result<(), String> {
                     op,
                     b'o' | b'j' | b'i' | b'*' | b'p' | b'v' | b'<' | b'/'
                 )
-            }) && usize::from(byte) + 1 >= target
+            }) && u32::from(byte).saturating_add(1) >= target
         })
         .max()
         .ok_or("no forward-looking graphical operand")?;
-    let length = usize::from(operand) + 6;
+    let length = usize::from(operand)
+        .checked_add(6)
+        .ok_or("scratch plan overflow")?;
     let mut operations = vec![LinearOpcode::NoOperation; length];
-    operations[0] = LinearOpcode::JumpForward {
-        target: u32::try_from(target).map_err(|error| error.to_string())?,
-    };
-    operations[1] = LinearOpcode::SkippedDataByte { byte: u32::from(operand) };
-    operations[target] = LinearOpcode::RelocateDataPointer;
-    operations[target + 1] = LinearOpcode::CrazyData;
-    operations[length - 1] = LinearOpcode::Halt;
-    assert_eq!(
-        encode_linear_layout(current_profile(), &operations),
-        Err(LinearLayoutError::UnsafeDataPlacement)
-    );
-    Ok(())
+    replace_scratch_operation(&mut operations, 0, LinearOpcode::JumpForward {
+        target,
+    })?;
+    replace_scratch_operation(
+        &mut operations,
+        1,
+        LinearOpcode::SkippedDataByte { byte: u32::from(operand) },
+    )?;
+    replace_scratch_operation(
+        &mut operations,
+        index,
+        LinearOpcode::RelocateDataPointer,
+    )?;
+    replace_scratch_operation(
+        &mut operations,
+        index.checked_add(1).ok_or("index overflow")?,
+        LinearOpcode::CrazyData,
+    )?;
+    *operations.last_mut().ok_or("missing halt cell")? = LinearOpcode::Halt;
+    scratch_check(
+        encode_linear_layout(current_profile(), &operations)
+            == Err(LinearLayoutError::UnsafeDataPlacement),
+        "pending code write admitted",
+    )
 }
 
 fn verify_auto_source_scratch_guest(
@@ -1083,8 +1186,7 @@ fn auto_relocation_uses_source_scratch_after_a_forward_jump()
 }
 
 #[test]
-fn auto_padding_jumps_after_source_scratch_relocation()
--> Result<(), String> {
+fn auto_padding_jumps_after_source_scratch_relocation() -> Result<(), String> {
     use PaddedForwardStep::{AutoRelocate, Instruction, Jump};
     let mut logical = vec![Instruction(LinearOpcode::NoOperation); 4];
     logical.extend([
@@ -1104,13 +1206,19 @@ fn auto_padding_jumps_after_source_scratch_relocation()
                 != [0, 1, 2, 3, 4, 5, 64, 65, 66, 67]
             || expanded.layout().source().get(64) != Some(&98)
         {
-            return Err(String::from("post-relocation auto jump geometry differs"));
+            return Err(String::from(
+                "post-relocation auto jump geometry differs",
+            ));
         }
         verify_bidirectional_source_map(&expanded)?;
         let independent = encode_linear_layout(profile, expanded.operations())
-            .map_err(|error| format!("independent post-relocation layout: {error:?}"))?;
+            .map_err(|error| {
+                format!("independent post-relocation layout: {error:?}")
+            })?;
         if expanded.layout() != &independent {
-            return Err(String::from("post-relocation independent proof differs"));
+            return Err(String::from(
+                "post-relocation independent proof differs",
+            ));
         }
         for byte in [0x00, 0xff] {
             let mut vm = ProfileMachine::from_source(
@@ -1118,10 +1226,14 @@ fn auto_padding_jumps_after_source_scratch_relocation()
                 independent.source(),
                 vec![byte],
             )
-            .map_err(|error| format!("post-relocation guest load: {error:?}"))?;
+            .map_err(|error| {
+                format!("post-relocation guest load: {error:?}")
+            })?;
             verify_execution_witness(&mut vm, &independent)?;
             if vm.input_consumed() != 1 || vm.output() != [byte] {
-                return Err(String::from("post-relocation guest byte parity differs"));
+                return Err(String::from(
+                    "post-relocation guest byte parity differs",
+                ));
             }
         }
     }
@@ -1150,13 +1262,14 @@ fn auto_padding_jump_reads_previously_encrypted_source_after_relocation()
             .get(90..)
             .ok_or("missing post-relocation logical steps")?;
         if tail != [90, 103, 104, 125, 126, 127]
-            || artifact.layout().data_pointer_positions().get(92)
-                != Some(&72)
+            || artifact.layout().data_pointer_positions().get(92) != Some(&72)
             || artifact.layout().source().get(72).and_then(|source_byte| {
                 encrypt_profile_cell(u32::from(*source_byte))
             }) != Some(124)
         {
-            return Err(String::from("encrypted auto operand geometry differs"));
+            return Err(String::from(
+                "encrypted auto operand geometry differs",
+            ));
         }
         let mut wrong_target = artifact.operations().to_vec();
         replace_scratch_operation(
@@ -1178,7 +1291,9 @@ fn auto_padding_jump_reads_previously_encrypted_source_after_relocation()
             .map_err(|error| format!("encrypted auto jump VM: {error:?}"))?;
             verify_execution_witness(&mut vm, artifact.layout())?;
             if vm.input_consumed() != 1 || vm.output() != [input] {
-                return Err(String::from("encrypted auto jump byte parity differs"));
+                return Err(String::from(
+                    "encrypted auto jump byte parity differs",
+                ));
             }
         }
     }
@@ -1186,8 +1301,7 @@ fn auto_padding_jump_reads_previously_encrypted_source_after_relocation()
 }
 
 #[test]
-fn auto_padding_jump_skips_past_input_written_scratch()
--> Result<(), String> {
+fn auto_padding_jump_skips_past_input_written_scratch() -> Result<(), String> {
     use PaddedForwardStep::{AutoRelocate, Instruction, Jump};
     let mut logical = vec![Instruction(LinearOpcode::NoOperation); 6];
     logical.extend([
@@ -1234,8 +1348,137 @@ fn auto_padding_jump_skips_past_input_written_scratch()
                 || vm.output() != [expected_byte]
                 || vm.memory_word(63) != Ok(expected)
             {
-                return Err(String::from("source-write auto jump VM parity differs"));
+                return Err(String::from(
+                    "source-write auto jump VM parity differs",
+                ));
             }
+        }
+    }
+    Ok(())
+}
+
+fn check_second_relocation_boundary(
+    profile: &'static malbolge::ProfileDescriptor,
+    logical: &[PaddedForwardStep],
+) -> Result<(), String> {
+    use PaddedForwardStep::Instruction;
+    // The earlier explicit second j reads source operand 98 and moves
+    // D to 99, exactly the first expanded word of the 99-cell guest.
+    // Requiring the raw operand to exceed source length incorrectly
+    // rejected this safe case. One extra source cell creates a genuine
+    // pending-code alias and must still be refused.
+    let mut boundary = logical.to_vec();
+    *boundary.get_mut(10).ok_or("missing second relocation")? =
+        Instruction(LinearOpcode::RelocateDataPointer);
+    let just_safe = encode_auto_padded_forward_layout(profile, &boundary)
+        .map_err(|error| format!("boundary second j: {error:?}"))?;
+    scratch_check(
+        just_safe.operations().len() == 99,
+        "wrong boundary source length",
+    )?;
+    scratch_check(
+        just_safe.layout().data_pointer_positions().get(11) == Some(&99),
+        "wrong boundary pointer",
+    )?;
+    let mut invalid = boundary;
+    let terminal = invalid.len().checked_sub(1).ok_or("missing terminal")?;
+    invalid.insert(terminal, Instruction(LinearOpcode::NoOperation));
+    scratch_check(
+        encode_auto_padded_forward_layout(profile, &invalid)
+            == Err(LinearLayoutError::UnsafeDataPlacement),
+        "boundary alias admitted",
+    )?;
+    Ok(())
+}
+
+fn check_second_relocation_route(
+    profile: &'static malbolge::ProfileDescriptor,
+    artifact: &layout::PaddedForwardLayout,
+) -> Result<(), String> {
+    use PaddedForwardStep::{AutoRelocate, Instruction, Jump};
+    let relocation_count = artifact
+        .layout()
+        .executed_code_positions()
+        .iter()
+        .copied()
+        .filter(|&address| {
+            artifact
+                .operations()
+                .get(usize::try_from(address).unwrap_or_default())
+                == Some(&LinearOpcode::RelocateDataPointer)
+        })
+        .count();
+    if relocation_count != 2 {
+        return Err(String::from("expected two reached data relocations"));
+    }
+    // The selected second j also has an explicit address-sensitive plan.
+    // Only reached no-ops are inserted, so both must encode identically.
+    let mut explicit = vec![Instruction(LinearOpcode::NoOperation); 6];
+    explicit.extend([
+        Jump,
+        AutoRelocate,
+        Instruction(LinearOpcode::InputWord),
+        Instruction(LinearOpcode::CrazyData),
+        Instruction(LinearOpcode::NoOperation),
+        Instruction(LinearOpcode::NoOperation),
+        Instruction(LinearOpcode::RelocateDataPointer),
+        Instruction(LinearOpcode::OutputByte),
+        Instruction(LinearOpcode::Halt),
+    ]);
+    let independent = encode_auto_padded_forward_layout(profile, &explicit)
+        .map_err(|error| format!("explicit second relocation: {error:?}"))?;
+    if independent.layout() != artifact.layout()
+        || artifact.logical_code_positions().get(10) != Some(&98)
+    {
+        return Err(String::from("symbolic and explicit second j differ"));
+    }
+    Ok(())
+}
+
+fn replay_second_source_relocation(
+    profile: &'static malbolge::ProfileDescriptor,
+    artifact: &layout::PaddedForwardLayout,
+) -> Result<(), String> {
+    let write_address = artifact
+        .layout()
+        .data_write_positions()
+        .iter()
+        .flatten()
+        .copied()
+        .next()
+        .ok_or("missing source scratch write")?;
+    let operand = u32::from(
+        *artifact
+            .layout()
+            .source()
+            .get(
+                usize::try_from(write_address)
+                    .map_err(|error| error.to_string())?,
+            )
+            .ok_or("missing source scratch operand")?,
+    );
+    for input in [0x00u8, 0xff] {
+        let expected = scalar_crazy_reference(
+            operand,
+            u32::from(input),
+            profile.word_trits(),
+        );
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            artifact.layout().source(),
+            vec![input],
+        )
+        .map_err(|error| format!("repeated relocation VM load: {error:?}"))?;
+        verify_execution_witness(&mut vm, artifact.layout())?;
+        if vm.input_consumed() != 1
+            || vm.output()
+                != [u8::try_from(expected & 255)
+                    .map_err(|error| error.to_string())?]
+            || vm.memory_word(write_address) != Ok(expected)
+        {
+            return Err(String::from(
+                "repeated relocation guest parity differs",
+            ));
         }
     }
     Ok(())
@@ -1256,118 +1499,93 @@ fn auto_padding_relocates_twice_using_known_source_after_input_scratch()
         Instruction(LinearOpcode::Halt),
     ]);
     for profile in [current_profile(), historical_profile()] {
-        // The earlier explicit second j reads source operand 98 and moves
-        // D to 99, exactly the first expanded word of the 99-cell guest.
-        // Requiring the raw operand to exceed source length incorrectly
-        // rejected this safe case. One extra source cell creates a genuine
-        // pending-code alias and must still be refused.
-        let mut boundary = logical.clone();
-        *boundary.get_mut(10).ok_or("missing second relocation")? =
-            Instruction(LinearOpcode::RelocateDataPointer);
-        let just_safe = encode_auto_padded_forward_layout(profile, &boundary)
-            .map_err(|error| format!("boundary second j: {error:?}"))?;
-        assert_eq!(just_safe.operations().len(), 99);
-        assert_eq!(
-            just_safe.layout().data_pointer_positions().get(11),
-            Some(&99),
-        );
-        let mut invalid = boundary.clone();
-        invalid.insert(
-            invalid.len() - 1,
-            Instruction(LinearOpcode::NoOperation),
-        );
-        assert_eq!(
-            encode_auto_padded_forward_layout(profile, &invalid),
-            Err(LinearLayoutError::UnsafeDataPlacement),
-        );
+        check_second_relocation_boundary(profile, &logical)?;
         let artifact = encode_auto_padded_forward_layout(profile, &logical)
             .map_err(|error| format!("second source relocation: {error:?}"))?;
         verify_bidirectional_source_map(&artifact)?;
-        let relocation_positions: Vec<_> = artifact
-            .layout()
-            .executed_code_positions()
-            .iter()
-            .copied()
-            .filter(|&address| {
-                artifact
-                    .operations()
-                    .get(usize::try_from(address).unwrap_or_default())
-                    == Some(&LinearOpcode::RelocateDataPointer)
-            })
-            .collect();
-        if relocation_positions.len() != 2 {
-            return Err(String::from("expected two reached data relocations"));
-        }
-        // The selected second j also has an explicit address-sensitive plan.
-        // Only reached no-ops are inserted, so both must encode identically.
-        let mut explicit = vec![Instruction(LinearOpcode::NoOperation); 6];
-        explicit.extend([
-            Jump,
-            AutoRelocate,
-            Instruction(LinearOpcode::InputWord),
-            Instruction(LinearOpcode::CrazyData),
-            Instruction(LinearOpcode::NoOperation),
-            Instruction(LinearOpcode::NoOperation),
-            Instruction(LinearOpcode::RelocateDataPointer),
-            Instruction(LinearOpcode::OutputByte),
-            Instruction(LinearOpcode::Halt),
-        ]);
-        let explicit = encode_auto_padded_forward_layout(profile, &explicit)
-            .map_err(|error| {
-                format!("explicit second relocation: {error:?}")
-            })?;
-        if explicit.layout() != artifact.layout()
-            || artifact.logical_code_positions().get(10) != Some(&98)
-        {
-            return Err(String::from("symbolic and explicit second j differ"));
-        }
-        let write_address = artifact
+        check_second_relocation_route(profile, &artifact)?;
+        replay_second_source_relocation(profile, &artifact)?;
+    }
+    Ok(())
+}
+fn third_relocation_manual(
+    profile: &'static malbolge::ProfileDescriptor,
+    prefix: &[PaddedForwardStep],
+) -> Result<Vec<LinearOpcode>, String> {
+    let baseline = encode_auto_padded_forward_layout(profile, prefix)
+        .map_err(|error| format!("known rotation baseline: {error:?}"))?;
+    if baseline.layout().source().get(81) != Some(&111)
+        || baseline
             .layout()
             .data_write_positions()
             .iter()
             .flatten()
             .copied()
-            .next()
-            .ok_or("missing source scratch write")?;
-        let operand = u32::from(
-            *artifact
-                .layout()
-                .source()
-                .get(
-                    usize::try_from(write_address)
-                        .map_err(|error| error.to_string())?,
-                )
-                .ok_or("missing source scratch operand")?,
-        );
-        for input in [0x00u8, 0xff] {
-            let expected = scalar_crazy_reference(
-                operand,
-                u32::from(input),
-                profile.word_trits(),
-            );
-            let mut vm = ProfileMachine::from_source(
-                profile,
-                artifact.layout().source(),
-                vec![input],
-            )
-            .map_err(|error| {
-                format!("repeated relocation VM load: {error:?}")
-            })?;
-            verify_execution_witness(&mut vm, artifact.layout())?;
-            if vm.input_consumed() != 1
-                || vm.output()
-                    != [u8::try_from(expected & 255)
-                        .map_err(|error| error.to_string())?]
-                || vm.memory_word(write_address) != Ok(expected)
-            {
-                return Err(String::from(
-                    "repeated relocation guest parity differs",
-                ));
-            }
+            .collect::<Vec<_>>()
+            != [81]
+        || baseline.layout().data_pointer_positions().last() != Some(&82)
+    {
+        return Err(String::from("unexpected deterministic rotation geometry"));
+    }
+    let mut manual = baseline.operations().to_vec();
+    *manual.get_mut(115).ok_or("missing manual third j")? =
+        LinearOpcode::RelocateDataPointer;
+    *manual.get_mut(116).ok_or("missing manual output")? =
+        LinearOpcode::OutputByte;
+    manual.push(LinearOpcode::Halt);
+    Ok(manual)
+}
+
+fn refuse_tainted_third_relocation(
+    profile: &'static malbolge::ProfileDescriptor,
+    logical: &[PaddedForwardStep],
+    manual: &[LinearOpcode],
+) -> Result<(), String> {
+    use PaddedForwardStep::Instruction;
+    // A preceding real input makes A unknown, but * depends only on D.
+    // A p at the same point would remain input-tainted and its value
+    // must not be used by this third relocation.
+    let mut unresolved = logical.to_vec();
+    *unresolved.get_mut(83).ok_or("missing unresolved p")? =
+        Instruction(LinearOpcode::CrazyData);
+    if encode_auto_padded_forward_layout(profile, &unresolved)
+        != Err(LinearLayoutError::UnsafeDataPlacement)
+    {
+        return Err(String::from("input-tainted third j was admitted"));
+    }
+    let mut tainted_manual = manual.to_vec();
+    *tainted_manual.get_mut(113).ok_or("missing manual p")? =
+        LinearOpcode::CrazyData;
+    if encode_linear_layout(profile, &tainted_manual)
+        != Err(LinearLayoutError::UnsafeDataPlacement)
+    {
+        return Err(String::from("independent tainted third j admitted"));
+    }
+    Ok(())
+}
+
+fn replay_third_source_relocation(
+    profile: &'static malbolge::ProfileDescriptor,
+    independent: &LinearLayout,
+) -> Result<(), String> {
+    for input in [Vec::new(), vec![0xff, 0x00]] {
+        let consumed = usize::from(!input.is_empty());
+        let mut vm =
+            ProfileMachine::from_source(profile, independent.source(), input)
+                .map_err(|error| format!("third j guest load: {error:?}"))?;
+        verify_execution_witness(&mut vm, independent)?;
+        if vm.output() != [37]
+            || vm.memory_word(81) != Ok(37)
+            || vm.input_consumed() != consumed
+        {
+            return Err(String::from(
+                "third j guest output or scratch differs",
+            ));
         }
     }
     Ok(())
 }
+
 #[test]
 fn automatic_third_relocation_reads_deterministically_rotated_scratch()
 -> Result<(), String> {
@@ -1388,29 +1606,7 @@ fn automatic_third_relocation_reads_deterministically_rotated_scratch()
         Instruction(LinearOpcode::Halt),
     ]);
     for profile in [current_profile(), historical_profile()] {
-        let baseline = encode_auto_padded_forward_layout(profile, &prefix)
-            .map_err(|error| format!("known rotation baseline: {error:?}"))?;
-        if baseline.layout().source().get(81) != Some(&111)
-            || baseline
-                .layout()
-                .data_write_positions()
-                .iter()
-                .flatten()
-                .copied()
-                .collect::<Vec<_>>()
-                != [81]
-            || baseline.layout().data_pointer_positions().last() != Some(&82)
-        {
-            return Err(String::from(
-                "unexpected deterministic rotation geometry",
-            ));
-        }
-        let mut manual = baseline.operations().to_vec();
-        *manual.get_mut(115).ok_or("missing manual third j")? =
-            LinearOpcode::RelocateDataPointer;
-        *manual.get_mut(116).ok_or("missing manual output")? =
-            LinearOpcode::OutputByte;
-        manual.push(LinearOpcode::Halt);
+        let manual = third_relocation_manual(profile, &prefix)?;
         let independent = encode_linear_layout(profile, &manual)
             .map_err(|error| format!("third j independent proof: {error:?}"))?;
         if independent.data_pointer_positions().get(85..)
@@ -1421,53 +1617,16 @@ fn automatic_third_relocation_reads_deterministically_rotated_scratch()
             ));
         }
         let mut logical = prefix.clone();
-        logical.insert(
-            logical.len() - 2,
-            Instruction(LinearOpcode::RelocateDataPointer),
-        );
+        let output = logical.len().checked_sub(2).ok_or("missing output")?;
+        logical.insert(output, Instruction(LinearOpcode::RelocateDataPointer));
         let artifact = encode_auto_padded_forward_layout(profile, &logical)
             .map_err(|error| format!("third j auto proof: {error:?}"))?;
         if artifact.layout() != &independent {
             return Err(String::from("auto and independent third j differ"));
         }
         verify_bidirectional_source_map(&artifact)?;
-        // A preceding real input makes A unknown, but * depends only on D.
-        // A p at the same point would remain input-tainted and its value
-        // must not be used by this third relocation.
-        let mut unresolved = logical.clone();
-        *unresolved.get_mut(83).ok_or("missing unresolved p")? =
-            Instruction(LinearOpcode::CrazyData);
-        if encode_auto_padded_forward_layout(profile, &unresolved)
-            != Err(LinearLayoutError::UnsafeDataPlacement)
-        {
-            return Err(String::from("input-tainted third j was admitted"));
-        }
-        let mut tainted_manual = manual.clone();
-        *tainted_manual.get_mut(113).ok_or("missing manual p")? =
-            LinearOpcode::CrazyData;
-        if encode_linear_layout(profile, &tainted_manual)
-            != Err(LinearLayoutError::UnsafeDataPlacement)
-        {
-            return Err(String::from("independent tainted third j admitted"));
-        }
-        for input in [Vec::new(), vec![0xff, 0x00]] {
-            let consumed = usize::from(!input.is_empty());
-            let mut vm = ProfileMachine::from_source(
-                profile,
-                independent.source(),
-                input,
-            )
-            .map_err(|error| format!("third j guest load: {error:?}"))?;
-            verify_execution_witness(&mut vm, &independent)?;
-            if vm.output() != [37]
-                || vm.memory_word(81) != Ok(37)
-                || vm.input_consumed() != consumed
-            {
-                return Err(String::from(
-                    "third j guest output or scratch differs",
-                ));
-            }
-        }
+        refuse_tainted_third_relocation(profile, &logical, &manual)?;
+        replay_third_source_relocation(profile, &independent)?;
     }
     Ok(())
 }
@@ -1498,8 +1657,8 @@ fn replay_expanded_second_relocation_guest(
         )
         .map_err(|error| format!("expanded second j guest: {error:?}"))?;
         verify_execution_witness(&mut vm, independent)?;
-        let byte = u8::try_from(rotated & 255)
-            .map_err(|error| error.to_string())?;
+        let byte =
+            u8::try_from(rotated & 255).map_err(|error| error.to_string())?;
         if vm.output() != [byte]
             || vm.memory_word(101) != Ok(rotated)
             || vm.input_consumed() != 0
@@ -1574,6 +1733,70 @@ fn auto_second_relocation_uses_proven_source_to_reach_expanded_memory()
     Ok(())
 }
 
+fn replay_expanded_third_relocation(
+    profile: &'static malbolge::ProfileDescriptor,
+    independent: &LinearLayout,
+) -> Result<(), String> {
+    // Independently expand the final two original source words to find
+    // the control operand, then the fourth region's rotated data word.
+    let source = independent.source();
+    let scalar_loader = |address: usize| -> Result<u32, String> {
+        if address < source.len() {
+            return Err(String::from("scalar expanded address in source"));
+        }
+        let [.., previous_byte, latest_byte] = source else {
+            return Err(String::from("missing scalar loader tail"));
+        };
+        let mut previous = u32::from(*previous_byte);
+        let mut latest = u32::from(*latest_byte);
+        let phase = address
+            .checked_sub(source.len())
+            .and_then(|offset| offset.checked_rem(6))
+            .ok_or("invalid scalar loader phase")?;
+        for _phase in 0..=phase {
+            let next =
+                scalar_crazy_reference(previous, latest, profile.word_trits());
+            previous = latest;
+            latest = next;
+        }
+        Ok(latest)
+    };
+    let third_operand = scalar_loader(101)?;
+    let rotated_address = third_operand
+        .checked_add(1)
+        .and_then(|address| address.checked_rem(profile.memory_words()))
+        .ok_or("invalid rotated address")?;
+    let expected_word = malbolge::profile_rotate(
+        scalar_loader(
+            usize::try_from(rotated_address)
+                .map_err(|error| error.to_string())?,
+        )?,
+        profile.memory_words(),
+    );
+    if independent.data_pointer_positions().get(10) != Some(&rotated_address)
+        || independent.data_write_positions().get(10)
+            != Some(&Some(rotated_address))
+    {
+        return Err(String::from("expanded j did not read scalar control"));
+    }
+    for input in [Vec::new(), vec![0, 255]] {
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            independent.source(),
+            input,
+        )
+        .map_err(|error| format!("expanded third-j VM load: {error:?}"))?;
+        verify_execution_witness(&mut vm, independent)?;
+        if vm.input_consumed() != 0
+            || vm.output() != [low_byte(expected_word)?]
+            || vm.memory_word(rotated_address) != Ok(expected_word)
+        {
+            return Err(String::from("expanded third-j VM parity differs"));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn auto_relocation_reads_untouched_expanded_loader_operand()
 -> Result<(), String> {
@@ -1622,54 +1845,7 @@ fn auto_relocation_reads_untouched_expanded_loader_operand()
             ));
         }
         verify_bidirectional_source_map(&artifact)?;
-        // Independently expand the final two original source words to find
-        // the control operand, then the fourth region's rotated data word.
-        let source = independent.source();
-        let scalar_loader = |address: usize| -> Result<u32, String> {
-            if address < source.len() {
-                return Err(String::from("scalar expanded address in source"));
-            }
-            let mut previous = u32::from(source[source.len() - 2]);
-            let mut latest = u32::from(source[source.len() - 1]);
-            for _ in 0..=((address - source.len()) % 6) {
-                let next = scalar_crazy_reference(
-                    previous,
-                    latest,
-                    profile.word_trits(),
-                );
-                previous = latest;
-                latest = next;
-            }
-            Ok(latest)
-        };
-        let third_operand = scalar_loader(101)?;
-        let rotated_address = (third_operand + 1) % profile.memory_words();
-        let expected_word = malbolge::profile_rotate(
-            scalar_loader(rotated_address as usize)?,
-            profile.memory_words(),
-        );
-        if independent.data_pointer_positions().get(10)
-            != Some(&rotated_address)
-            || independent.data_write_positions().get(10)
-                != Some(&Some(rotated_address))
-        {
-            return Err(String::from("expanded j did not read scalar control"));
-        }
-        for input in [Vec::new(), vec![0, 255]] {
-            let mut vm = ProfileMachine::from_source(
-                profile,
-                independent.source(),
-                input,
-            )
-            .map_err(|error| format!("expanded third-j VM load: {error:?}"))?;
-            verify_execution_witness(&mut vm, &independent)?;
-            if vm.input_consumed() != 0
-                || vm.output() != [expected_word as u8]
-                || vm.memory_word(rotated_address) != Ok(expected_word)
-            {
-                return Err(String::from("expanded third-j VM parity differs"));
-            }
-        }
+        replay_expanded_third_relocation(profile, &independent)?;
         let mut unknown_tail = logical.clone();
         *unknown_tail.get_mut(11).ok_or("missing suffix opcode")? = Jump;
         if encode_auto_padded_forward_layout(profile, &unknown_tail)
@@ -1684,6 +1860,65 @@ fn auto_relocation_reads_untouched_expanded_loader_operand()
 // An untouched expanded loader word can relocate D back into skipped
 // graphical source scratch behind the executing C. Its origin need not be
 // another source cell: the independent VM still proves the same write.
+fn refuse_expanded_source_alias(
+    profile: &'static malbolge::ProfileDescriptor,
+    explicit: &[LinearOpcode],
+) -> Result<(), String> {
+    // Enlarging the source makes the second j's address 101 into
+    // future source code instead of verified expanded loader memory.
+    let mut aliased_source = explicit.to_vec();
+    replace_scratch_operation(
+        &mut aliased_source,
+        99,
+        LinearOpcode::NoOperation,
+    )?;
+    aliased_source.extend(vec![LinearOpcode::NoOperation; 39]);
+    aliased_source.push(LinearOpcode::Halt);
+    if encode_linear_layout(profile, &aliased_source)
+        != Err(LinearLayoutError::UnsafeDataPlacement)
+    {
+        return Err(String::from("future source operand was admitted"));
+    }
+    Ok(())
+}
+
+fn replay_expanded_to_source(
+    profile: &'static malbolge::ProfileDescriptor,
+    independent: &LinearLayout,
+) -> Result<(), String> {
+    let source = independent.source();
+    let mut older = u32::from(*source.get(98).ok_or("tail older")?);
+    let mut latest = u32::from(*source.get(99).ok_or("tail newest")?);
+    for _address in 100u32..=101 {
+        let next = scalar_crazy_reference(older, latest, profile.word_trits());
+        older = latest;
+        latest = next;
+    }
+    if latest != 67 {
+        return Err(String::from("expanded source-scratch loader differs"));
+    }
+    let original_word = u32::from(*source.get(68).ok_or("source word")?);
+    let rotated =
+        malbolge::profile_rotate(original_word, profile.memory_words());
+    for input in [Vec::new(), vec![0, 255]] {
+        let mut vm = ProfileMachine::from_source(profile, source, input)
+            .map_err(|error| {
+                format!("expanded source-scratch VM: {error:?}")
+            })?;
+        if vm.memory_word(101) != Ok(latest) {
+            return Err(String::from("initial expanded operand differs"));
+        }
+        verify_execution_witness(&mut vm, independent)?;
+        if vm.input_consumed() != 0
+            || vm.memory_word(68) != Ok(rotated)
+            || vm.output() != [low_byte(rotated)?]
+        {
+            return Err(String::from("expanded source-scratch guest differs"));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn auto_expanded_relocation_into_past_source_scratch() -> Result<(), String> {
     use PaddedForwardStep::{AutoRelocate, Instruction, Jump};
@@ -1731,54 +1966,8 @@ fn auto_expanded_relocation_into_past_source_scratch() -> Result<(), String> {
             ));
         }
         verify_bidirectional_source_map(&artifact)?;
-        // Enlarging the source makes the second j's address 101 into
-        // future source code instead of verified expanded loader memory.
-        let mut aliased_source = explicit.clone();
-        replace_scratch_operation(
-            &mut aliased_source,
-            99,
-            LinearOpcode::NoOperation,
-        )?;
-        aliased_source.extend(vec![LinearOpcode::NoOperation; 39]);
-        aliased_source.push(LinearOpcode::Halt);
-        if encode_linear_layout(profile, &aliased_source)
-            != Err(LinearLayoutError::UnsafeDataPlacement)
-        {
-            return Err(String::from("future source operand was admitted"));
-        }
-        let source = independent.source();
-        let mut older = u32::from(*source.get(98).ok_or("tail older")?);
-        let mut latest = u32::from(*source.get(99).ok_or("tail newest")?);
-        for _address in 100..=101 {
-            let next =
-                scalar_crazy_reference(older, latest, profile.word_trits());
-            older = latest;
-            latest = next;
-        }
-        if latest != 67 {
-            return Err(String::from("expanded source-scratch loader differs"));
-        }
-        let original_word = u32::from(*source.get(68).ok_or("source word")?);
-        let rotated =
-            malbolge::profile_rotate(original_word, profile.memory_words());
-        for input in [Vec::new(), vec![0, 255]] {
-            let mut vm = ProfileMachine::from_source(profile, source, input)
-                .map_err(|error| {
-                    format!("expanded source-scratch VM: {error:?}")
-                })?;
-            if vm.memory_word(101) != Ok(latest) {
-                return Err(String::from("initial expanded operand differs"));
-            }
-            verify_execution_witness(&mut vm, &independent)?;
-            if vm.input_consumed() != 0
-                || vm.memory_word(68) != Ok(rotated)
-                || vm.output() != [rotated as u8]
-            {
-                return Err(String::from(
-                    "expanded source-scratch guest differs",
-                ));
-            }
-        }
+        refuse_expanded_source_alias(profile, &explicit)?;
+        replay_expanded_to_source(profile, &independent)?;
     }
     Ok(())
 }
@@ -1786,6 +1975,84 @@ fn auto_expanded_relocation_into_past_source_scratch() -> Result<(), String> {
 // A deterministic expanded word can be transformed by * and p, then reused
 // as a later i operand after j restores D. The eventual jump gap fixes the
 // loader tail; a partial prefix alone cannot prove the write or relocation.
+fn refuse_written_expanded_jump(
+    profile: &'static malbolge::ProfileDescriptor,
+    explicit: &[LinearOpcode],
+    logical: &[PaddedForwardStep],
+) -> Result<(), String> {
+    use PaddedForwardStep::Instruction;
+    let mut wrong_target = explicit.to_vec();
+    replace_scratch_operation(
+        &mut wrong_target,
+        15,
+        LinearOpcode::JumpForward { target: 39 },
+    )?;
+    if encode_linear_layout(profile, &wrong_target)
+        != Err(LinearLayoutError::JumpPathUnsupported)
+    {
+        return Err(String::from("forged written control jump admitted"));
+    }
+    let mut tainted = explicit.to_vec();
+    replace_scratch_operation(&mut tainted, 11, LinearOpcode::InputWord)?;
+    if encode_linear_layout(profile, &tainted)
+        != Err(LinearLayoutError::JumpPathUnsupported)
+    {
+        return Err(String::from("input-derived expanded jump admitted"));
+    }
+    let mut tainted_logical = logical.to_vec();
+    *tainted_logical.get_mut(11).ok_or("missing taint slot")? =
+        Instruction(LinearOpcode::InputWord);
+    if encode_auto_padded_forward_layout(profile, &tainted_logical)
+        != Err(LinearLayoutError::UnsafeDataPlacement)
+    {
+        return Err(String::from("unproven expanded jump proposal admitted"));
+    }
+    let mut overlapping = explicit.to_vec();
+    replace_scratch_operation(&mut overlapping, 58, LinearOpcode::NoOperation)?;
+    overlapping.extend([LinearOpcode::NoOperation; 70]);
+    overlapping.push(LinearOpcode::Halt);
+    if encode_linear_layout(profile, &overlapping)
+        != Err(LinearLayoutError::UnsafeDataPlacement)
+    {
+        return Err(String::from("expanded write overlaps extended source"));
+    }
+    Ok(())
+}
+
+fn replay_written_expanded_jump(
+    profile: &'static malbolge::ProfileDescriptor,
+    independent: &LinearLayout,
+    automatic: &layout::PaddedForwardLayout,
+) -> Result<(), String> {
+    let original = scalar_expanded_word_127(independent.source(), profile)?;
+    let rotated = malbolge::profile_rotate(original, profile.memory_words());
+    let written =
+        scalar_crazy_reference(rotated, rotated, profile.word_trits());
+    if written != 37 {
+        return Err(String::from("independent expanded scalar differs"));
+    }
+    for input in [Vec::new(), vec![0, 255]] {
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            automatic.layout().source(),
+            input,
+        )
+        .map_err(|error| format!("expanded i VM load: {error:?}"))?;
+        if vm.memory_word(128) != Ok(126) || vm.memory_word(127) != Ok(original)
+        {
+            return Err(String::from("expanded i loader differs"));
+        }
+        verify_execution_witness(&mut vm, automatic.layout())?;
+        if vm.output() != [37]
+            || vm.memory_word(127) != Ok(37)
+            || vm.input_consumed() != 0
+        {
+            return Err(String::from("expanded i guest effects differ"));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn symbolic_jump_uses_written_expanded_word_with_fixed_final_tail()
 -> Result<(), String> {
@@ -1803,10 +2070,22 @@ fn symbolic_jump_uses_written_expanded_word_with_fixed_final_tail()
     ] {
         replace_scratch_operation(&mut explicit, position, operation)?;
     }
-    let mut logical: Vec<_> =
-        explicit[..15].iter().copied().map(Instruction).collect();
+    let mut logical: Vec<_> = explicit
+        .get(..15)
+        .ok_or("missing written expanded prefix")?
+        .iter()
+        .copied()
+        .map(Instruction)
+        .collect();
     logical.push(Jump);
-    logical.extend(explicit[38..].iter().copied().map(Instruction));
+    logical.extend(
+        explicit
+            .get(38..)
+            .ok_or("missing written expanded suffix")?
+            .iter()
+            .copied()
+            .map(Instruction),
+    );
     for profile in [current_profile(), historical_profile()] {
         let independent = encode_linear_layout(profile, &explicit)
             .map_err(|error| format!("independent expanded i: {error:?}"))?;
@@ -1816,49 +2095,7 @@ fn symbolic_jump_uses_written_expanded_word_with_fixed_final_tail()
         {
             return Err(String::from("incorrect expanded i witness"));
         }
-        let mut wrong_target = explicit.clone();
-        replace_scratch_operation(
-            &mut wrong_target,
-            15,
-            LinearOpcode::JumpForward { target: 39 },
-        )?;
-        if encode_linear_layout(profile, &wrong_target)
-            != Err(LinearLayoutError::JumpPathUnsupported)
-        {
-            return Err(String::from("forged written control jump admitted"));
-        }
-        let mut tainted = explicit.clone();
-        replace_scratch_operation(&mut tainted, 11, LinearOpcode::InputWord)?;
-        if encode_linear_layout(profile, &tainted)
-            != Err(LinearLayoutError::JumpPathUnsupported)
-        {
-            return Err(String::from("input-derived expanded jump admitted"));
-        }
-        let mut tainted_logical = logical.clone();
-        *tainted_logical.get_mut(11).ok_or("missing taint slot")? =
-            Instruction(LinearOpcode::InputWord);
-        if encode_auto_padded_forward_layout(profile, &tainted_logical)
-            != Err(LinearLayoutError::UnsafeDataPlacement)
-        {
-            return Err(String::from(
-                "unproven expanded jump proposal admitted",
-            ));
-        }
-        let mut overlapping = explicit.clone();
-        replace_scratch_operation(
-            &mut overlapping,
-            58,
-            LinearOpcode::NoOperation,
-        )?;
-        overlapping.extend([LinearOpcode::NoOperation; 70]);
-        overlapping.push(LinearOpcode::Halt);
-        if encode_linear_layout(profile, &overlapping)
-            != Err(LinearLayoutError::UnsafeDataPlacement)
-        {
-            return Err(String::from(
-                "expanded write overlaps extended source",
-            ));
-        }
+        refuse_written_expanded_jump(profile, &explicit, &logical)?;
         let automatic = encode_auto_padded_forward_layout(profile, &logical)
             .map_err(|error| format!("symbolic expanded i: {error:?}"))?;
         if automatic.layout() != &independent
@@ -1868,34 +2105,7 @@ fn symbolic_jump_uses_written_expanded_word_with_fixed_final_tail()
             return Err(String::from("symbolic expanded i layout differs"));
         }
         verify_bidirectional_source_map(&automatic)?;
-        let original = scalar_expanded_word_127(independent.source(), profile)?;
-        let rotated =
-            malbolge::profile_rotate(original, profile.memory_words());
-        let written =
-            scalar_crazy_reference(rotated, rotated, profile.word_trits());
-        if written != 37 {
-            return Err(String::from("independent expanded scalar differs"));
-        }
-        for input in [Vec::new(), vec![0, 255]] {
-            let mut vm = ProfileMachine::from_source(
-                profile,
-                automatic.layout().source(),
-                input,
-            )
-            .map_err(|error| format!("expanded i VM load: {error:?}"))?;
-            if vm.memory_word(128) != Ok(126)
-                || vm.memory_word(127) != Ok(original)
-            {
-                return Err(String::from("expanded i loader differs"));
-            }
-            verify_execution_witness(&mut vm, automatic.layout())?;
-            if vm.output() != [37]
-                || vm.memory_word(127) != Ok(37)
-                || vm.input_consumed() != 0
-            {
-                return Err(String::from("expanded i guest effects differ"));
-            }
-        }
+        replay_written_expanded_jump(profile, &independent, &automatic)?;
     }
     Ok(())
 }
@@ -2016,9 +2226,7 @@ fn symbolic_expanded_jump_after_input_independent_arithmetic()
     Ok(())
 }
 
-#[test]
-fn relocation_to_first_expanded_word_preserves_guest_control()
--> Result<(), String> {
+fn first_expanded_relocation_plan() -> Vec<LinearOpcode> {
     // j at code position seven reads 33, then increments D to 34. This is
     // exactly the first loader-expanded word of the 34-cell source.
     let mut operations = vec![LinearOpcode::NoOperation; 7];
@@ -2035,78 +2243,132 @@ fn relocation_to_first_expanded_word_preserves_guest_control()
         LinearOpcode::OutputByte,
         LinearOpcode::Halt,
     ]);
-    assert_eq!(operations.len(), 34);
+    operations
+}
+
+fn first_expanded_relocation_oracle(
+    profile: &'static malbolge::ProfileDescriptor,
+    layout: &LinearLayout,
+) -> Result<Vec<u8>, String> {
+    let source = layout.source();
+    let pointer =
+        usize::from(*source.get(7).ok_or("missing first expanded relocation")?)
+            .checked_add(1)
+            .ok_or("first expanded pointer overflow")?;
+    scratch_check(
+        pointer == source.len(),
+        "relocation does not enter first expanded word",
+    )?;
+    let writes: Vec<u32> = layout
+        .data_write_positions()
+        .iter()
+        .flatten()
+        .copied()
+        .collect();
+    scratch_check(
+        writes == [36, 40, 47, 57],
+        "wrong first-expanded write positions",
+    )?;
+    // Expand the immutable source tail using the independent scalar oracle,
+    // then evaluate the four real crazy operations in order.
+    let mut memory: Vec<u32> =
+        source.iter().map(|&byte| u32::from(byte)).collect();
+    for _address in memory.len()..=57 {
+        let [.., older, latest] = memory.as_slice() else {
+            return Err(String::from("missing scalar memory recurrence tail"));
+        };
+        memory.push(scalar_crazy_reference(
+            *older,
+            *latest,
+            profile.word_trits(),
+        ));
+    }
+    let mut accumulator = 0;
+    let mut expected = Vec::new();
+    for (index, address) in writes.into_iter().enumerate() {
+        let position =
+            usize::try_from(address).map_err(|error| error.to_string())?;
+        let operand = *memory
+            .get(position)
+            .ok_or("missing scalar arithmetic operand")?;
+        accumulator =
+            scalar_crazy_reference(operand, accumulator, profile.word_trits());
+        if index > 0 {
+            expected.push(low_byte(accumulator)?);
+        }
+    }
+    if profile.id() == current_profile().id() {
+        scratch_check(
+            expected == [63, 44, 18],
+            "current-profile scalar output differs",
+        )?;
+    }
+    Ok(expected)
+}
+
+fn replay_first_expanded_relocation(
+    profile: &'static malbolge::ProfileDescriptor,
+    layout: &LinearLayout,
+) -> Result<(), String> {
+    let expected = first_expanded_relocation_oracle(profile, layout)?;
+    for input in [Vec::new(), vec![255, 0, 128]] {
+        let mut vm =
+            ProfileMachine::from_source(profile, layout.source(), input)
+                .map_err(|error| format!("expanded VM load: {error:?}"))?;
+        scratch_check(
+            matches!(vm.run(34), Ok(RunOutcome::Terminated { steps: 34, .. })),
+            "first-expanded guest did not halt",
+        )?;
+        scratch_check(
+            vm.output() == expected,
+            "first-expanded guest output differs",
+        )?;
+        scratch_check(
+            vm.input_consumed() == 0,
+            "first-expanded guest consumed input",
+        )?;
+    }
+    Ok(())
+}
+
+fn check_first_expanded_readmission(
+    profile: &'static malbolge::ProfileDescriptor,
+    operations: &[LinearOpcode],
+    layout: &LinearLayout,
+) -> Result<(), String> {
+    let readmitted = admit_linear_layout(
+        profile,
+        operations,
+        layout.source(),
+        LinearProfileIdentity {
+            fingerprint: profile.fingerprint(),
+            id: profile.id(),
+        },
+    )
+    .map_err(|error| format!("first expanded readmission: {error:?}"))?;
+    scratch_check(&readmitted == layout, "first-expanded readmission differs")?;
+    let mut overlap = operations.to_vec();
+    let halt = overlap.pop().ok_or("missing terminal halt")?;
+    overlap.extend([LinearOpcode::NoOperation; 3]);
+    overlap.push(halt);
+    // The same j then points inside pending source, before a real write.
+    scratch_check(
+        encode_linear_layout(profile, &overlap)
+            == Err(LinearLayoutError::UnsafeDataPlacement),
+        "first-expanded source overlap admitted",
+    )
+}
+
+#[test]
+fn relocation_to_first_expanded_word_preserves_guest_control()
+-> Result<(), String> {
+    let operations = first_expanded_relocation_plan();
+    scratch_check(operations.len() == 34, "wrong first-expanded plan length")?;
     for profile in [current_profile(), historical_profile()] {
         let layout = encode_linear_layout(profile, &operations)
             .map_err(|error| format!("first expanded layout: {error:?}"))?;
-        let source = layout.source();
-        assert_eq!(usize::from(source[7]) + 1, source.len());
-        let writes: Vec<usize> = layout
-            .data_write_positions()
-            .iter()
-            .flatten()
-            .map(|&address| address as usize)
-            .collect();
-        assert_eq!(writes, [36, 40, 47, 57]);
-        // Separate scalar oracle: expand the full, immutable source tail
-        // and evaluate each of the four real crazy operations in order.
-        let mut memory: Vec<u32> =
-            source.iter().map(|&byte| u32::from(byte)).collect();
-        for index in memory.len()..=57 {
-            let next = malbolge::profile_crazy(
-                memory[index - 2],
-                memory[index - 1],
-                profile.word_trits(),
-            );
-            memory.push(next);
-        }
-        let mut accumulator = 0;
-        let mut expected = Vec::new();
-        for (index, &address) in writes.iter().enumerate() {
-            accumulator = malbolge::profile_crazy(
-                memory[address],
-                accumulator,
-                profile.word_trits(),
-            );
-            if index > 0 {
-                expected.push(accumulator as u8);
-            }
-        }
-        if profile.id() == current_profile().id() {
-            assert_eq!(expected, [63, 44, 18]);
-        }
-        for input in [Vec::new(), vec![255, 0, 128]] {
-            let mut vm = ProfileMachine::from_source(profile, source, input)
-                .map_err(|error| format!("expanded VM load: {error:?}"))?;
-            let finished = match vm.run(operations.len()) {
-                Ok(RunOutcome::Terminated { steps, .. }) => steps == 34,
-                _ => false,
-            };
-            assert!(finished);
-            assert_eq!(vm.output(), expected);
-            assert_eq!(vm.input_consumed(), 0);
-        }
-        let readmitted = admit_linear_layout(
-            profile,
-            &operations,
-            source,
-            LinearProfileIdentity {
-                id: profile.id(),
-                fingerprint: profile.fingerprint(),
-            },
-        )
-        .map_err(|error| format!("first expanded readmission: {error:?}"))?;
-        assert_eq!(readmitted, layout);
-
-        let mut overlap = operations.clone();
-        let halt = overlap.pop().ok_or("missing terminal halt")?;
-        overlap.extend([LinearOpcode::NoOperation; 3]);
-        overlap.push(halt);
-        // The same j then points inside pending source, before a real write.
-        assert_eq!(
-            encode_linear_layout(profile, &overlap),
-            Err(LinearLayoutError::UnsafeDataPlacement),
-        );
+        replay_first_expanded_relocation(profile, &layout)?;
+        check_first_expanded_readmission(profile, &operations, &layout)?;
     }
     Ok(())
 }

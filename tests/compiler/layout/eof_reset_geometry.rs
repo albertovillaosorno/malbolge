@@ -83,9 +83,11 @@ fn every_phase_compatible_short_reset_seed_is_unloadable() {
         assert_eq!(
             layout::select_rotated_loader_seed(
                 profile,
-                source_length,
-                FIRST_DATA_ADDRESS,
-                ROTATIONS,
+                layout::RotatedLoaderSeedGeometry {
+                    first_data_address: FIRST_DATA_ADDRESS,
+                    first_rotations: ROTATIONS,
+                    source_length,
+                },
                 [FIRST_OPERAND, SECOND_OPERAND],
             ),
             Err(layout::LoaderSeedSelectionError::NoLoadableSeed),
@@ -96,10 +98,15 @@ fn every_phase_compatible_short_reset_seed_is_unloadable() {
     // The accepted length-91 seed places the same pair at D=95 instead:
     // after a rotate its adjacent j operand 121 jumps to D=122, not 95.
     assert_eq!(
-        layout::select_rotated_loader_seed(profile, 91, 95, ROTATIONS, [
-            FIRST_OPERAND,
-            SECOND_OPERAND
-        ]),
+        layout::select_rotated_loader_seed(
+            profile,
+            layout::RotatedLoaderSeedGeometry {
+                first_data_address: 95,
+                first_rotations: ROTATIONS,
+                source_length: 91
+            },
+            [FIRST_OPERAND, SECOND_OPERAND]
+        ),
         Ok(*b"Iy"),
     );
 }

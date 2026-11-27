@@ -25,20 +25,31 @@
 
 //! Source path ordering is a necessary condition, not a guest branch proof.
 
+use std::collections::BTreeMap;
+use std::iter::once;
 use std::str;
 
 use malbolge::TraceInput;
 
-use super::super::typed_cfg_adapter::lower_canonical_dynamic_cfg;
+use super::super::indirect_source_suffix::{
+    SourceBoundIndirectGuestError as BoundError, SourceBoundIndirectGuestProbe,
+    SourceBoundIndirectGuestProof, SourceInputPointerOrigin,
+    SourceWrittenIndirectGuestError as PointerError,
+    SourceWrittenIndirectGuestVerifier,
+};
 use super::super::typed_cfg_adapter::ternary::{
     TernaryCfgBlock, TernaryCfgFunction, TernaryCfgScalarKind,
     TernaryCfgTerminator, TernaryI32Scalar, TernaryOperation,
     TernarySourcePosition, TernarySourceSpan, TernaryU8Scalar,
 };
+use super::super::typed_cfg_adapter::{
+    lower_canonical_dynamic_cfg, state_relocation as relocation,
+};
 use super::{
     GuestCodeInputSemantics, GuestPlacedOperand, SourceBranchLanding,
-    SourceInputIoEvent, SourceInputPrefixProof, SourceInputSiteObservation,
-    SourceInputTraceError, SourceOutputSiteObservation,
+    SourceInputIoEvent, SourceInputPrefixProof, SourceInputProbe,
+    SourceInputSiteObservation, SourceInputTraceError,
+    SourceOutputSiteObservation, SourceWalkObligations,
     source_path_matches_input_observables, source_path_matches_input_prefix,
     source_path_matches_input_trace, source_path_matches_input_walk,
     verify_source_branch_io_landing, verify_source_cfg_input_order,
@@ -50,6 +61,221 @@ const CHECKSUM_TYPED: &str =
 // Real N15 binary-input + actual M73 store + addressed output guest.
 const BYTE_INPUT_STORE_OUTPUT_PHYSICAL: &[u8] =
     b"DCBA@?>=<;:98hx/v-210/p-K+*)ji&%$#\"!~}|{zyxwvutsrqponmlkjihgs%H";
+
+const FIRST_GETCHAR: SourceInputPointerOrigin = SourceInputPointerOrigin {
+    block: 0,
+    function: 0,
+    ordinal: 1,
+};
+const SECOND_GETCHAR: SourceInputPointerOrigin = SourceInputPointerOrigin {
+    block: 5,
+    function: 0,
+    ordinal: 2,
+};
+
+type ChecksumOutputIdentity = (u32, u32);
+
+type SingleByteFixtureIdentity = (&'static str, &'static str, [u8; 32]);
+
+struct ArithmeticBranchCase {
+    byte: u8,
+    first: SourceInputSiteObservation,
+    second: SourceInputSiteObservation,
+}
+
+struct ExpandedReadCase<'fixture> {
+    joined: SourceBoundIndirectGuestProof,
+    requested: SourceBoundIndirectGuestProbe<'fixture>,
+    verifier: &'fixture SourceWrittenIndirectGuestVerifier,
+}
+
+struct ExpandedReadFixture {
+    blocks: [relocation::GuestCodeBlockPlacement; 7],
+    operation_anchors: [relocation::GuestCodeOperationAnchor; 2],
+    pads: [relocation::GuestCodeEdgePadPlacement; 4],
+    physical: Vec<u8>,
+    read_sites: [relocation::GuestCodeInputAnchor; 2],
+    verifier: SourceWrittenIndirectGuestVerifier,
+    wire: Vec<u8>,
+}
+
+impl ArithmeticBranchCase {
+    fn check(
+        &self,
+        function: &TernaryCfgFunction,
+        true_arm: bool,
+        proposal: (usize, u8),
+    ) -> Result<bool, SourceInputTraceError> {
+        use super::SourceBranchObligation;
+        let (cut, output) = proposal;
+        source_path_matches_input_walk(
+            function,
+            &[&self.first, &self.second],
+            SourceWalkObligations {
+                expected_branch: Some(SourceBranchObligation {
+                    after_inputs: 1,
+                    block: 0,
+                    expected_true: true_arm,
+                    io_before_transfer: Some(cut),
+                }),
+                expected_io: Some(&[
+                    SourceInputIoEvent::Input { observation_index: 0 },
+                    SourceInputIoEvent::Output(self.byte),
+                    SourceInputIoEvent::Input { observation_index: 1 },
+                ]),
+                expected_output: Some(&[output]),
+                expected_sites: None,
+                max_states: 128,
+                require_return: true,
+            },
+        )
+    }
+
+    fn new(
+        input: TraceInput,
+        raw_accumulator: u32,
+        true_arm: bool,
+        byte: u8,
+    ) -> Self {
+        Self {
+            byte,
+            first: SourceInputSiteObservation {
+                input,
+                raw_accumulator,
+                ..observed(0, 0)
+            },
+            second: SourceInputSiteObservation {
+                block: if true_arm {
+                    2
+                } else {
+                    1
+                },
+                input: TraceInput::EndOfInput,
+                raw_accumulator: 14_348_906,
+                ..observed(0, 0)
+            },
+        }
+    }
+}
+
+impl ExpandedReadFixture {
+    fn new() -> Result<Self, String> {
+        use super::super::signed_eof_branch_source as signed_source;
+        let wire = checksum_wire()?;
+        let physical =
+            signed_source::build_guarded_signed_eof_second_read_source(
+                malbolge::current_profile(),
+            )
+            .map_err(|error| format!("{error:?}"))?;
+        if physical.len() != 132 {
+            return Err(format!(
+                "expected 132 source cells, got {}",
+                physical.len()
+            ));
+        }
+        let verifier = SourceWrittenIndirectGuestVerifier::new(
+            malbolge::current_profile(),
+            &physical,
+        )
+        .map_err(|error| format!("physical guest source: {error:?}"))?;
+        Ok(Self {
+            blocks: expanded_read_blocks(),
+            operation_anchors: expanded_read_operations(),
+            pads: expanded_read_pads(),
+            physical,
+            read_sites: expanded_read_sites(),
+            verifier,
+            wire,
+        })
+    }
+
+    fn probe<'fixture>(
+        &'fixture self,
+        input: &'fixture [u8],
+    ) -> SourceInputProbe<'fixture> {
+        SourceInputProbe {
+            anchors: &self.read_sites,
+            canonical: &self.wire,
+            frame_base: 256,
+            input,
+            physical_source: &self.physical,
+            step_budget: 175,
+        }
+    }
+
+    fn proposals(&self) -> relocation::GuestCodeProposals<'_> {
+        relocation::GuestCodeProposals {
+            code_blocks: &self.blocks,
+            edge_pads: &self.pads,
+        }
+    }
+
+    fn requested<'fixture>(
+        &'fixture self,
+        input: &'fixture [u8],
+    ) -> SourceBoundIndirectGuestProbe<'fixture> {
+        SourceBoundIndirectGuestProbe {
+            allowed_landings: &[45, 126],
+            indirect_code_cell: 114,
+            operation_anchors: &self.operation_anchors,
+            origins: &[FIRST_GETCHAR],
+            pointer_cell: 143,
+            proposals: self.proposals(),
+            source_input: self.probe(input),
+        }
+    }
+}
+
+fn root_code_block(
+    control_start: u32,
+    end_exclusive: u32,
+) -> relocation::GuestCodeBlockPlacement {
+    relocation::GuestCodeBlockPlacement {
+        block: 0,
+        control_start,
+        end_exclusive,
+        function: 0,
+        start: 0,
+    }
+}
+
+fn root_operation(
+    ordinal: u32,
+    code_address: u32,
+) -> relocation::GuestCodeOperationAnchor {
+    relocation::GuestCodeOperationAnchor {
+        block: 0,
+        code_address,
+        function: 0,
+        ordinal,
+    }
+}
+
+fn root_input(
+    ordinal: u32,
+    code_address: u32,
+) -> relocation::GuestCodeInputAnchor {
+    relocation::GuestCodeInputAnchor {
+        block: 0,
+        code_address,
+        function: 0,
+        ordinal,
+    }
+}
+
+fn root_effect(
+    ordinal: u32,
+    effect_index: u32,
+    code_address: u32,
+) -> relocation::GuestCodeEffectAnchor {
+    relocation::GuestCodeEffectAnchor {
+        block: 0,
+        code_address,
+        effect_index,
+        function: 0,
+        ordinal,
+    }
+}
 
 fn checksum_wire() -> Result<Vec<u8>, String> {
     let hex = CHECKSUM_TYPED
@@ -206,13 +432,7 @@ fn checksum_source_first_eof_guard_is_exact_for_all_byte_classes()
     use super::{SourceBranchLanding, verify_source_branch_landing};
 
     let wire = checksum_wire()?;
-    let branch = SourceBranchLanding {
-        after_inputs: 1,
-        block: 1,
-        false_landing: 126,
-        function: 0,
-        true_landing: 45,
-    };
+    let branch = checksum_guard_binding();
     let first_eof = SourceInputSiteObservation {
         input: TraceInput::EndOfInput,
         raw_accumulator: 14_348_906,
@@ -312,24 +532,31 @@ fn dummy_span() -> TernarySourceSpan {
 
 fn guarded_inequality_fixture() -> TernaryCfgFunction {
     let span = dummy_span();
+    guarded_fixture_with_operations(vec![
+        TernaryOperation::GetcharI32 { result: 0, span },
+        TernaryOperation::MaterializeI32 {
+            result: 1,
+            scalar: TernaryI32Scalar::from_bits(u32::MAX),
+            span,
+        },
+        TernaryOperation::NotEqualI32 {
+            left: 0,
+            result: 2,
+            right: 1,
+            span,
+        },
+    ])
+}
+
+fn guarded_fixture_with_operations(
+    operations: Vec<TernaryOperation>,
+) -> TernaryCfgFunction {
+    let span = dummy_span();
     TernaryCfgFunction {
         blocks: vec![
             TernaryCfgBlock {
                 id: 0,
-                operations: vec![
-                    TernaryOperation::GetcharI32 { result: 0, span },
-                    TernaryOperation::MaterializeI32 {
-                        result: 1,
-                        scalar: TernaryI32Scalar::from_bits(u32::MAX),
-                        span,
-                    },
-                    TernaryOperation::NotEqualI32 {
-                        left: 0,
-                        result: 2,
-                        right: 1,
-                        span,
-                    },
-                ],
+                operations,
                 phis: Vec::new(),
                 terminator: TernaryCfgTerminator::Branch {
                     condition: 2,
@@ -457,9 +684,7 @@ fn source_known_inequality_discriminates_high_byte_and_true_eof() {
 
 #[test]
 fn source_branch_arm_requires_a_known_guard_and_the_exact_input_occurrence() {
-    use super::{
-        SourceBranchObligation, source_path_matches_input_walk_with_branch,
-    };
+    use super::SourceBranchObligation;
 
     let known = guarded_inequality_fixture();
     let first = SourceInputSiteObservation {
@@ -471,20 +696,22 @@ fn source_branch_arm_requires_a_known_guard_and_the_exact_input_occurrence() {
     let returns = [&first, &second];
     let proof =
         |function: &TernaryCfgFunction, block, after_inputs, true_arm| {
-            source_path_matches_input_walk_with_branch(
+            source_path_matches_input_walk(
                 function,
                 &returns,
-                128,
-                true,
-                None,
-                None,
-                None,
-                Some(SourceBranchObligation {
-                    after_inputs,
-                    io_before_transfer: None,
-                    block,
-                    expected_true: true_arm,
-                }),
+                SourceWalkObligations {
+                    expected_branch: Some(SourceBranchObligation {
+                        after_inputs,
+                        block,
+                        expected_true: true_arm,
+                        io_before_transfer: None,
+                    }),
+                    expected_io: None,
+                    expected_output: None,
+                    expected_sites: None,
+                    max_states: 128,
+                    require_return: true,
+                },
             )
         };
     assert_eq!(proof(&known, 0, 1, true), Ok(true));
@@ -493,25 +720,29 @@ fn source_branch_arm_requires_a_known_guard_and_the_exact_input_occurrence() {
     assert_eq!(proof(&known, 1, 1, true), Ok(false));
     // The source branch's input-dependent predicate is no longer defined:
     // matching one plausible CFG successor is not a proof of its truth.
-    let mut unknown = known.clone();
-    let _removed = unknown.blocks[0].operations.pop();
+    let span = dummy_span();
+    let unknown = guarded_fixture_with_operations(vec![
+        TernaryOperation::GetcharI32 { result: 0, span },
+        TernaryOperation::MaterializeI32 {
+            result: 1,
+            scalar: TernaryI32Scalar::from_bits(u32::MAX),
+            span,
+        },
+    ]);
     assert_eq!(proof(&unknown, 0, 1, true), Ok(false));
 }
 
 // A source conditional may precede *all* input effects. A physical guest
 // pointer can branch at I/O cut zero, then execute the selected source read;
 // forcing after_inputs >= 1 incorrectly rules out that legal source order.
-fn branch_before_first_read_wire(truth: bool) -> Result<Vec<u8>, String> {
+fn branch_before_read_blocks(
+    truth: bool,
+    span: super::super::typed_cfg_adapter::typed::SourceSpan,
+) -> Vec<super::super::typed_cfg_adapter::typed::BasicBlock> {
     use super::super::typed_cfg_adapter::typed::{
-        BasicBlock, BasicBlockSpec, BlockId, Function, FunctionId,
-        FunctionSpec, Instruction, IntegerConstant, LocatedInstruction, Module,
-        ModuleSpec, SourcePosition, SourceSpan, Terminator, TypeDef, TypeEntry,
-        TypeId, ValueId, canonical_bytes, validate_module,
+        BasicBlock, BasicBlockSpec, BlockId, Instruction, IntegerConstant,
+        LocatedInstruction, Terminator, TypeId, ValueId,
     };
-    let span = SourceSpan::new(
-        SourcePosition::new(0, 1, 1),
-        SourcePosition::new(1, 1, 2),
-    );
     let block = |id, instructions, terminator| {
         BasicBlock::new(BasicBlockSpec {
             id: BlockId::new(id),
@@ -522,43 +753,54 @@ fn branch_before_first_read_wire(truth: bool) -> Result<Vec<u8>, String> {
             terminator_span: span,
         })
     };
+    vec![
+        block(
+            0,
+            vec![LocatedInstruction::new(
+                Instruction::ConstantInteger {
+                    constant: IntegerConstant::new(1, vec![u8::from(truth)]),
+                    result: ValueId::new(0),
+                    type_id: TypeId::new(0),
+                },
+                span,
+            )],
+            Terminator::Branch {
+                condition: ValueId::new(0),
+                false_target: BlockId::new(2),
+                true_target: BlockId::new(1),
+            },
+        ),
+        block(
+            1,
+            vec![LocatedInstruction::new(
+                Instruction::Getchar {
+                    result: ValueId::new(1),
+                    type_id: TypeId::new(1),
+                },
+                span,
+            )],
+            Terminator::Return { value: None },
+        ),
+        block(2, Vec::new(), Terminator::Return { value: None }),
+    ]
+}
+
+fn branch_before_first_read_wire(truth: bool) -> Result<Vec<u8>, String> {
+    use super::super::typed_cfg_adapter::typed::{
+        BlockId, Function, FunctionId, FunctionSpec, Module, ModuleSpec,
+        SourcePosition, SourceSpan, TypeDef, TypeEntry, TypeId,
+        canonical_bytes, validate_module,
+    };
+    let span = SourceSpan::new(
+        SourcePosition::new(0, 1, 1),
+        SourcePosition::new(1, 1, 2),
+    );
     let module = Module::new(ModuleSpec {
         abi_id: String::from("malbolge-c32-v1"),
         format_version:
             super::super::typed_cfg_adapter::typed::TYPED_IR_VERSION,
         functions: vec![Function::new(FunctionSpec {
-            blocks: vec![
-                block(
-                    0,
-                    vec![LocatedInstruction::new(
-                        Instruction::ConstantInteger {
-                            constant: IntegerConstant::new(1, vec![u8::from(
-                                truth,
-                            )]),
-                            result: ValueId::new(0),
-                            type_id: TypeId::new(0),
-                        },
-                        span,
-                    )],
-                    Terminator::Branch {
-                        condition: ValueId::new(0),
-                        false_target: BlockId::new(2),
-                        true_target: BlockId::new(1),
-                    },
-                ),
-                block(
-                    1,
-                    vec![LocatedInstruction::new(
-                        Instruction::Getchar {
-                            result: ValueId::new(1),
-                            type_id: TypeId::new(1),
-                        },
-                        span,
-                    )],
-                    Terminator::Return { value: None },
-                ),
-                block(2, Vec::new(), Terminator::Return { value: None }),
-            ],
+            blocks: branch_before_read_blocks(truth, span),
             entry: BlockId::new(0),
             id: FunctionId::new(0),
             name: String::from("branch_before_first_read"),
@@ -619,19 +861,19 @@ fn first_source_branch_can_precede_every_guest_read() -> Result<(), String> {
         bytes_consumed: 1,
         guest_output: Vec::new(),
         io_events: vec![SourceInputIoEvent::Input { observation_index: 0 }],
-        output_sites: Vec::new(),
         observations: vec![read],
         outcome: malbolge::RunOutcome::Terminated {
             reason: malbolge::Termination::HaltInstruction,
             steps: 1,
         },
+        output_sites: Vec::new(),
     };
     assert_eq!(
-        verify_source_branch_io_landing(&true_wire, &proof, binding, 45, 0),
+        verify_source_branch_io_landing(&true_wire, &proof, binding, (45, 0)),
         Ok(()),
     );
     assert_eq!(
-        verify_source_branch_io_landing(&true_wire, &proof, binding, 45, 1),
+        verify_source_branch_io_landing(&true_wire, &proof, binding, (45, 1)),
         Err(SourceInputTraceError::SourceOutputNotProven),
     );
     let false_wire = branch_before_first_read_wire(false)?;
@@ -646,18 +888,138 @@ fn first_source_branch_can_precede_every_guest_read() -> Result<(), String> {
     Ok(())
 }
 
-// A source-computed unsigned product must drive both a byte effect and the
-// branch direction on the *same* return path. Raw EOF is 0xffffffff as C23
-// i32; its u32 product wraps, unlike a successful high byte (255).
-#[test]
-fn unsigned_guest_input_product_controls_source_output_and_branch() {
-    use super::{
-        SourceBranchObligation, source_path_matches_input_walk_with_branch,
-    };
+fn low_u32_byte(value: u32) -> u8 {
+    let [byte, ..] = value.to_le_bytes();
+    byte
+}
 
+fn low_i32_byte(value: i32) -> u8 {
+    let [byte, ..] = value.to_le_bytes();
+    byte
+}
+
+fn all_c23_input_classes() -> impl Iterator<Item = TraceInput> {
+    once(TraceInput::EndOfInput)
+        .chain((u8::MIN..=u8::MAX).map(TraceInput::Byte))
+}
+
+fn replace_cfg_operation(
+    function: &mut TernaryCfgFunction,
+    block_index: usize,
+    ordinal: usize,
+    replacement: TernaryOperation,
+) -> bool {
+    function
+        .blocks
+        .get_mut(block_index)
+        .and_then(|block| block.operations.get_mut(ordinal))
+        .map(|operation| *operation = replacement)
+        .is_some()
+}
+
+fn c23_unsigned_input(input: TraceInput) -> u32 {
+    match input {
+        TraceInput::Byte(byte) => u32::from(byte),
+        TraceInput::EndOfInput => u32::MAX,
+    }
+}
+
+fn c23_signed_input(input: TraceInput) -> i32 {
+    match input {
+        TraceInput::Byte(byte) => i32::from(byte),
+        TraceInput::EndOfInput => -1,
+    }
+}
+
+fn check_unsigned_arithmetic_case(
+    source: &TernaryCfgFunction,
+    case: &ArithmeticBranchCase,
+    true_arm: bool,
+) {
+    for (arm, cut, output, expected) in [
+        (true_arm, 2, case.byte, true),
+        (!true_arm, 2, case.byte, false),
+        (true_arm, 1, case.byte, false),
+        (true_arm, 2, case.byte ^ 1, false),
+    ] {
+        assert_eq!(
+            case.check(source, arm, (cut, output)),
+            Ok(expected),
+            "input {:?}, arm={arm}, cut={cut}, output={output}",
+            case.first.input
+        );
+    }
+}
+
+fn check_signed_arithmetic_branch(
+    source: &TernaryCfgFunction,
+    input: TraceInput,
+    true_arm: bool,
+    byte: u8,
+) -> Result<bool, SourceInputTraceError> {
+    let raw = match input {
+        TraceInput::Byte(value) => u32::from(value),
+        TraceInput::EndOfInput => 14_348_906,
+    };
+    ArithmeticBranchCase::new(input, raw, true_arm, byte).check(
+        source,
+        true_arm,
+        (2, byte),
+    )
+}
+
+fn signed_shift_fixture(
+    count: u32,
+    right_shift_operand: u32,
+) -> TernaryCfgFunction {
     let span = dummy_span();
-    let mut source = guarded_inequality_fixture();
-    source.blocks[0].operations = vec![
+    guarded_fixture_with_operations(vec![
+        TernaryOperation::GetcharI32 { result: 0, span },
+        TernaryOperation::MaterializeI32 {
+            result: 10,
+            scalar: TernaryI32Scalar::from_bits(count),
+            span,
+        },
+        TernaryOperation::ShiftLeftI32 {
+            left: 0,
+            result: 11,
+            right: 10,
+            span,
+        },
+        TernaryOperation::MaterializeI32 {
+            result: 12,
+            scalar: TernaryI32Scalar::from_bits(3),
+            span,
+        },
+        TernaryOperation::ShiftRightArithmeticI32 {
+            left: right_shift_operand,
+            result: 13,
+            right: 12,
+            span,
+        },
+        TernaryOperation::MaterializeI32 {
+            result: 14,
+            scalar: TernaryI32Scalar::from_bits(100),
+            span,
+        },
+        TernaryOperation::LessSignedI32 {
+            left: 13,
+            result: 2,
+            right: 14,
+            span,
+        },
+        TernaryOperation::TruncateI32ToU8 {
+            result: 15,
+            value: 13,
+            span,
+        },
+        TernaryOperation::ByteOutput { value: 15, span },
+    ])
+}
+
+fn unsigned_product_fixture() -> TernaryCfgFunction {
+    let span = dummy_span();
+    guarded_fixture_with_operations(vec![
         TernaryOperation::GetcharI32 { result: 0, span },
         TernaryOperation::BitcastI32ToU32 {
             result: 10,
@@ -692,83 +1054,16 @@ fn unsigned_guest_input_product_controls_source_output_and_branch() {
             span,
         },
         TernaryOperation::ByteOutput { value: 14, span },
-    ];
-    for first in std::iter::once(TraceInput::EndOfInput)
-        .chain((u8::MIN..=u8::MAX).map(TraceInput::Byte))
-    {
-        let raw = match first {
-            TraceInput::Byte(byte) => u32::from(byte),
-            TraceInput::EndOfInput => u32::MAX,
-        };
-        let product = raw.wrapping_mul(3);
-        let true_arm = product < 600;
-        let observed_first = SourceInputSiteObservation {
-            input: first,
-            raw_accumulator: raw,
-            ..observed(0, 0)
-        };
-        let observed_second = SourceInputSiteObservation {
-            block: if true_arm {
-                2
-            } else {
-                1
-            },
-            input: TraceInput::EndOfInput,
-            raw_accumulator: 14_348_906,
-            ordinal: 0,
-            ..observed(0, 0)
-        };
-        let reads = [&observed_first, &observed_second];
-        let byte = product as u8;
-        let ordered = [
-            SourceInputIoEvent::Input { observation_index: 0 },
-            SourceInputIoEvent::Output(byte),
-            SourceInputIoEvent::Input { observation_index: 1 },
-        ];
-        for (expected_arm, cut, events, expected_output, expected) in [
-            (true_arm, 2, &ordered[..], byte, true),
-            (!true_arm, 2, &ordered[..], byte, false),
-            (true_arm, 1, &ordered[..], byte, false),
-            (true_arm, 2, &ordered[..], byte ^ 1, false),
-        ] {
-            assert_eq!(
-                source_path_matches_input_walk_with_branch(
-                    &source,
-                    &reads,
-                    128,
-                    true,
-                    Some(&[expected_output]),
-                    Some(events),
-                    None,
-                    Some(SourceBranchObligation {
-                        after_inputs: 1,
-                        io_before_transfer: Some(cut),
-                        block: 0,
-                        expected_true: expected_arm,
-                    }),
-                ),
-                Ok(expected),
-                "product {first:?}, arm={expected_arm}, cut={cut}",
-            );
-        }
-    }
+    ])
 }
 
-// C23 signed operations are defined only when their mathematical result
-// fits i32. A source branch cannot be certified by host integer wraparound.
-#[test]
-fn signed_source_product_and_checked_overflow_affect_branch_proof() {
-    use super::{
-        SourceBranchObligation, source_path_matches_input_walk_with_branch,
-    };
-
+fn signed_product_fixture(multiplier: u32) -> TernaryCfgFunction {
     let span = dummy_span();
-    let mut source = guarded_inequality_fixture();
-    source.blocks[0].operations = vec![
+    guarded_fixture_with_operations(vec![
         TernaryOperation::GetcharI32 { result: 0, span },
         TernaryOperation::MaterializeI32 {
             result: 10,
-            scalar: TernaryI32Scalar::from_bits(10),
+            scalar: TernaryI32Scalar::from_bits(multiplier),
             span,
         },
         TernaryOperation::MultiplyI32 {
@@ -805,97 +1100,22 @@ fn signed_source_product_and_checked_overflow_affect_branch_proof() {
             span,
         },
         TernaryOperation::ByteOutput { value: 15, span },
-    ];
-    let check = |function: &TernaryCfgFunction, first, true_arm, byte| {
-        let first_read = SourceInputSiteObservation {
-            input: first,
-            raw_accumulator: match first {
-                TraceInput::Byte(byte) => u32::from(byte),
-                TraceInput::EndOfInput => 14_348_906,
-            },
-            ..observed(0, 0)
-        };
-        let second_read = SourceInputSiteObservation {
-            block: if true_arm {
-                2
-            } else {
-                1
-            },
-            input: TraceInput::EndOfInput,
-            raw_accumulator: 14_348_906,
-            ..observed(0, 0)
-        };
-        source_path_matches_input_walk_with_branch(
-            function,
-            &[&first_read, &second_read],
-            128,
-            true,
-            Some(&[byte]),
-            Some(&[
-                SourceInputIoEvent::Input { observation_index: 0 },
-                SourceInputIoEvent::Output(byte),
-                SourceInputIoEvent::Input { observation_index: 1 },
-            ]),
-            None,
-            Some(SourceBranchObligation {
-                after_inputs: 1,
-                io_before_transfer: Some(2),
-                block: 0,
-                expected_true: true_arm,
-            }),
-        )
-    };
-    for first in std::iter::once(TraceInput::EndOfInput)
-        .chain((u8::MIN..=u8::MAX).map(TraceInput::Byte))
-    {
-        let number = match first {
-            TraceInput::Byte(byte) => i32::from(byte),
-            TraceInput::EndOfInput => -1,
-        };
-        let result = number * 10 + 1;
-        let truth = result < 1000;
-        assert_eq!(
-            check(&source, first, truth, result as u8),
-            Ok(true),
-            "signed product source control for {first:?}",
-        );
-        assert_eq!(
-            check(&source, first, !truth, result as u8),
-            Ok(false),
-            "signed product wrong branch for {first:?}",
-        );
-    }
+    ])
+}
 
-    // A signed multiplication or subtraction overflow cannot borrow
-    // the wrapped physical byte or a made-up definite source branch.
-    source.blocks[0].operations[1] = TernaryOperation::MaterializeI32 {
-        result: 10,
-        scalar: TernaryI32Scalar::from_bits(0x7fff_ffff),
-        span,
-    };
-    for invalid in [1, 2] {
-        assert_eq!(
-            check(&source, TraceInput::Byte(invalid), false, 0),
-            Ok(false),
-            "signed source overflow for first byte {invalid}",
-        );
-    }
-
-    // Replace the product with signed addition of INT_MAX. Only the
-    // successful zero byte is defined; adding one would overflow C i32.
-    source.blocks[0].operations = vec![
+fn signed_boundary_fixture(
+    boundary: u32,
+    arithmetic: TernaryOperation,
+) -> TernaryCfgFunction {
+    let span = dummy_span();
+    guarded_fixture_with_operations(vec![
         TernaryOperation::GetcharI32 { result: 0, span },
         TernaryOperation::MaterializeI32 {
             result: 10,
-            scalar: TernaryI32Scalar::from_bits(0x7fff_ffff),
+            scalar: TernaryI32Scalar::from_bits(boundary),
             span,
         },
-        TernaryOperation::AddI32 {
-            left: 0,
-            result: 11,
-            right: 10,
-            span,
-        },
+        arithmetic,
         TernaryOperation::MaterializeI32 {
             result: 12,
             scalar: TernaryI32Scalar::from_bits(0),
@@ -913,47 +1133,12 @@ fn signed_source_product_and_checked_overflow_affect_branch_proof() {
             span,
         },
         TernaryOperation::ByteOutput { value: 15, span },
-    ];
-    assert_eq!(check(&source, TraceInput::Byte(0), false, 255), Ok(true));
-    assert_eq!(check(&source, TraceInput::Byte(1), false, 0), Ok(false));
-
-    // INT_MIN minus EOF (-1) is representable; subtracting one
-    // successful byte instead crosses the signed minimum boundary.
-    source.blocks[0].operations[1] = TernaryOperation::MaterializeI32 {
-        result: 10,
-        scalar: TernaryI32Scalar::from_bits(i32::MIN as u32),
-        span,
-    };
-    source.blocks[0].operations[2] = TernaryOperation::SubtractI32 {
-        left: 10,
-        result: 11,
-        right: 0,
-        span,
-    };
-    assert_eq!(check(&source, TraceInput::EndOfInput, true, 1), Ok(true));
-    assert_eq!(check(&source, TraceInput::Byte(0), true, 0), Ok(true));
-    assert_eq!(check(&source, TraceInput::Byte(1), true, 255), Ok(false));
+    ])
 }
 
-// The physical branch must agree with the same source return that emits a
-// shifted input byte. Unsigned C32 left shifts wrap; logical right shifts
-// retain all 32 input bits, including true EOF as 0xffffffff.
-#[test]
-fn defined_unsigned_shifts_bind_source_output_and_branch() -> Result<(), String>
-{
-    use std::iter::once;
-
-    use super::{
-        SourceBranchObligation, source_path_matches_input_walk_with_branch,
-    };
-
+fn unsigned_shift_fixture(count: u32) -> TernaryCfgFunction {
     let span = dummy_span();
-    let mut source = guarded_inequality_fixture();
-    source
-        .blocks
-        .first_mut()
-        .ok_or("missing source block")?
-        .operations = vec![
+    guarded_fixture_with_operations(vec![
         TernaryOperation::GetcharI32 { result: 0, span },
         TernaryOperation::BitcastI32ToU32 {
             result: 10,
@@ -962,7 +1147,7 @@ fn defined_unsigned_shifts_bind_source_output_and_branch() -> Result<(), String>
         },
         TernaryOperation::MaterializeU32 {
             result: 11,
-            scalar: TernaryI32Scalar::from_bits(3),
+            scalar: TernaryI32Scalar::from_bits(count),
             span,
         },
         TernaryOperation::ShiftLeftU32 {
@@ -1000,85 +1185,256 @@ fn defined_unsigned_shifts_bind_source_output_and_branch() -> Result<(), String>
             span,
         },
         TernaryOperation::ByteOutput { value: 16, span },
-    ];
-    for input in once(TraceInput::EndOfInput)
-        .chain((u8::MIN..=u8::MAX).map(TraceInput::Byte))
-    {
-        let raw = match input {
-            TraceInput::Byte(byte) => u32::from(byte),
-            TraceInput::EndOfInput => u32::MAX,
-        };
-        let shifted = raw.wrapping_shl(3u32) ^ raw.wrapping_shr(3u32);
-        let expected = u8::try_from(shifted & 0xffu32)
-            .map_err(|error| error.to_string())?;
-        let true_arm = raw.wrapping_shr(3u32) < 16u32;
-        let first = SourceInputSiteObservation {
+    ])
+}
+
+fn unsigned_quotient_fixture(divisor: u32) -> TernaryCfgFunction {
+    let span = dummy_span();
+    guarded_fixture_with_operations(vec![
+        TernaryOperation::GetcharI32 { result: 0, span },
+        TernaryOperation::BitcastI32ToU32 {
+            result: 10,
+            value: 0,
+            span,
+        },
+        TernaryOperation::MaterializeU32 {
+            result: 11,
+            scalar: TernaryI32Scalar::from_bits(divisor),
+            span,
+        },
+        TernaryOperation::DivideU32 {
+            left: 10,
+            result: 12,
+            right: 11,
+            span,
+        },
+        TernaryOperation::RemainderU32 {
+            left: 10,
+            result: 13,
+            right: 11,
+            span,
+        },
+        TernaryOperation::AddU32 {
+            left: 12,
+            result: 14,
+            right: 13,
+            span,
+        },
+        TernaryOperation::MaterializeU32 {
+            result: 15,
+            scalar: TernaryI32Scalar::from_bits(80),
+            span,
+        },
+        TernaryOperation::LessUnsignedU32 {
+            left: 12,
+            result: 2,
+            right: 15,
+            span,
+        },
+        TernaryOperation::TruncateU32ToU8 {
+            result: 16,
+            value: 14,
+            span,
+        },
+        TernaryOperation::ByteOutput { value: 16, span },
+    ])
+}
+
+fn signed_quotient_fixture(
+    constant: u32,
+    left: u32,
+    right: u32,
+) -> TernaryCfgFunction {
+    let span = dummy_span();
+    guarded_fixture_with_operations(vec![
+        TernaryOperation::GetcharI32 { result: 0, span },
+        TernaryOperation::MaterializeI32 {
+            result: 10,
+            scalar: TernaryI32Scalar::from_bits(constant),
+            span,
+        },
+        TernaryOperation::DivideI32 {
+            left,
+            result: 11,
+            right,
+            span,
+        },
+        TernaryOperation::RemainderI32 {
+            left,
+            result: 12,
+            right,
+            span,
+        },
+        TernaryOperation::MaterializeI32 {
+            result: 13,
+            scalar: TernaryI32Scalar::from_bits(0),
+            span,
+        },
+        TernaryOperation::LessSignedI32 {
+            left: 12,
+            result: 2,
+            right: 13,
+            span,
+        },
+        TernaryOperation::BitcastI32ToU32 {
+            result: 14,
+            value: 12,
+            span,
+        },
+        TernaryOperation::TruncateU32ToU8 {
+            result: 15,
+            value: 14,
+            span,
+        },
+        TernaryOperation::ByteOutput { value: 15, span },
+    ])
+}
+
+// A source-computed unsigned product must drive both a byte effect and the
+// branch direction on the *same* return path. Raw EOF is 0xffffffff as C23
+// i32; its u32 product wraps, unlike a successful high byte (255).
+#[test]
+fn unsigned_guest_input_product_controls_source_output_and_branch() {
+    let source = unsigned_product_fixture();
+    for input in all_c23_input_classes() {
+        let raw = c23_unsigned_input(input);
+        let product = raw.wrapping_mul(3);
+        let true_arm = product < 600;
+        let case = ArithmeticBranchCase::new(
             input,
-            raw_accumulator: raw,
-            ..observed(0, 0)
-        };
-        let second = SourceInputSiteObservation {
-            block: if true_arm {
-                2
-            } else {
-                1
-            },
-            input: TraceInput::EndOfInput,
-            raw_accumulator: 14_348_906,
-            ..observed(0, 0)
-        };
-        let observations = [&first, &second];
-        let events = [
-            SourceInputIoEvent::Input { observation_index: 0 },
-            SourceInputIoEvent::Output(expected),
-            SourceInputIoEvent::Input { observation_index: 1 },
-        ];
-        let check = |function: &TernaryCfgFunction, arm, cut, output| {
-            source_path_matches_input_walk_with_branch(
-                function,
-                &observations,
-                128,
-                true,
-                Some(&[output]),
-                Some(&events),
-                None,
-                Some(SourceBranchObligation {
-                    after_inputs: 1,
-                    io_before_transfer: Some(cut),
-                    block: 0,
-                    expected_true: arm,
-                }),
-            )
-        };
-        assert_eq!(check(&source, true_arm, 2, expected), Ok(true));
-        assert_eq!(check(&source, !true_arm, 2, expected), Ok(false));
-        assert_eq!(check(&source, true_arm, 1, expected), Ok(false));
-        assert_eq!(check(&source, true_arm, 2, expected ^ 1), Ok(false));
-        *source
-            .blocks
-            .first_mut()
-            .and_then(|block| block.operations.get_mut(2))
-            .ok_or("missing shift count")? = TernaryOperation::MaterializeU32 {
-            result: 11,
-            scalar: TernaryI32Scalar::from_bits(32),
-            span,
-        };
-        assert_eq!(
-            check(&source, true_arm, 2, expected),
-            Ok(false),
-            "undefined unsigned shift count for {input:?}",
+            raw,
+            true_arm,
+            low_u32_byte(product),
         );
-        *source
-            .blocks
-            .first_mut()
-            .and_then(|block| block.operations.get_mut(2))
-            .ok_or("missing shift count")? = TernaryOperation::MaterializeU32 {
-            result: 11,
-            scalar: TernaryI32Scalar::from_bits(3),
-            span,
-        };
+        check_unsigned_arithmetic_case(&source, &case, true_arm);
     }
-    Ok(())
+}
+
+// C23 signed operations are defined only when their mathematical result
+// fits i32. A source branch cannot be certified by host integer wraparound.
+#[test]
+fn signed_source_product_and_checked_overflow_affect_branch_proof() {
+    let source = signed_product_fixture(10);
+    for input in all_c23_input_classes() {
+        let result =
+            c23_signed_input(input).saturating_mul(10).saturating_add(1);
+        let truth = result < 1000i32;
+        let byte = low_i32_byte(result);
+        assert_eq!(
+            check_signed_arithmetic_branch(&source, input, truth, byte),
+            Ok(true),
+            "signed product source control for {input:?}"
+        );
+        assert_eq!(
+            check_signed_arithmetic_branch(&source, input, !truth, byte),
+            Ok(false),
+            "signed product wrong branch for {input:?}"
+        );
+    }
+    // A signed multiplication or subtraction overflow cannot borrow
+    // the wrapped physical byte or a made-up definite source branch.
+    let overflow = signed_product_fixture(0x7fff_ffff);
+    for invalid in [1, 2] {
+        assert_eq!(
+            check_signed_arithmetic_branch(
+                &overflow,
+                TraceInput::Byte(invalid),
+                false,
+                0
+            ),
+            Ok(false),
+            "signed source overflow for first byte {invalid}"
+        );
+    }
+}
+
+#[test]
+fn signed_addition_and_subtraction_respect_i32_boundaries() {
+    let span = dummy_span();
+    let addition =
+        signed_boundary_fixture(0x7fff_ffff, TernaryOperation::AddI32 {
+            left: 0,
+            result: 11,
+            right: 10,
+            span,
+        });
+    assert_eq!(
+        check_signed_arithmetic_branch(
+            &addition,
+            TraceInput::Byte(0),
+            false,
+            255
+        ),
+        Ok(true)
+    );
+    assert_eq!(
+        check_signed_arithmetic_branch(
+            &addition,
+            TraceInput::Byte(1),
+            false,
+            0
+        ),
+        Ok(false)
+    );
+
+    // INT_MIN minus EOF (-1) is representable; subtracting one
+    // successful byte instead crosses the signed minimum boundary.
+    let subtraction =
+        signed_boundary_fixture(0x8000_0000, TernaryOperation::SubtractI32 {
+            left: 10,
+            result: 11,
+            right: 0,
+            span,
+        });
+    assert_eq!(
+        check_signed_arithmetic_branch(
+            &subtraction,
+            TraceInput::EndOfInput,
+            true,
+            1
+        ),
+        Ok(true)
+    );
+    assert_eq!(
+        check_signed_arithmetic_branch(
+            &subtraction,
+            TraceInput::Byte(0),
+            true,
+            0
+        ),
+        Ok(true)
+    );
+    assert_eq!(
+        check_signed_arithmetic_branch(
+            &subtraction,
+            TraceInput::Byte(1),
+            true,
+            255
+        ),
+        Ok(false)
+    );
+}
+
+// The physical branch must agree with the same source return that emits a
+// shifted input byte. Unsigned C32 left shifts wrap; logical right shifts
+// retain all 32 input bits, including true EOF as 0xffffffff.
+#[test]
+fn defined_unsigned_shifts_bind_source_output_and_branch() {
+    let source = unsigned_shift_fixture(3);
+    let invalid = unsigned_shift_fixture(32);
+    for input in all_c23_input_classes() {
+        let raw = c23_unsigned_input(input);
+        let shifted = raw.wrapping_shl(3) ^ raw.wrapping_shr(3);
+        let expected = low_u32_byte(shifted);
+        let true_arm = raw.wrapping_shr(3) < 16;
+        let case = ArithmeticBranchCase::new(input, raw, true_arm, expected);
+        check_unsigned_arithmetic_case(&source, &case, true_arm);
+        assert_eq!(
+            case.check(&invalid, true_arm, (2, expected)),
+            Ok(false),
+            "undefined unsigned shift count for {input:?}"
+        );
+    }
 }
 
 // Signed left shifts require nonnegative, representable results. Arithmetic
@@ -1086,164 +1442,79 @@ fn defined_unsigned_shifts_bind_source_output_and_branch() -> Result<(), String>
 // so this source proof does not select its value. Neither failure can pass
 // by coincidentally matching a physical output byte or proposed branch arm.
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "signed shift variants must share one input and branch oracle"
-)]
-fn signed_shifts_refuse_overflow_negative_values_and_invalid_counts()
--> Result<(), String> {
-    use super::{
-        SourceBranchObligation, source_path_matches_input_walk_with_branch,
-    };
-    let span = dummy_span();
-    let mut source = guarded_inequality_fixture();
-    source
-        .blocks
-        .first_mut()
-        .ok_or("missing source block")?
-        .operations = vec![
-        TernaryOperation::GetcharI32 { result: 0, span },
-        TernaryOperation::MaterializeI32 {
-            result: 10,
-            scalar: TernaryI32Scalar::from_bits(4),
-            span,
-        },
-        TernaryOperation::ShiftLeftI32 {
-            left: 0,
-            result: 11,
-            right: 10,
-            span,
-        },
-        TernaryOperation::MaterializeI32 {
-            result: 12,
-            scalar: TernaryI32Scalar::from_bits(3),
-            span,
-        },
-        TernaryOperation::ShiftRightArithmeticI32 {
-            left: 11,
-            result: 13,
-            right: 12,
-            span,
-        },
-        TernaryOperation::MaterializeI32 {
-            result: 14,
-            scalar: TernaryI32Scalar::from_bits(100),
-            span,
-        },
-        TernaryOperation::LessSignedI32 {
-            left: 13,
-            result: 2,
-            right: 14,
-            span,
-        },
-        TernaryOperation::TruncateI32ToU8 {
-            result: 15,
-            value: 13,
-            span,
-        },
-        TernaryOperation::ByteOutput { value: 15, span },
-    ];
-    let check = |function: &TernaryCfgFunction, input, true_arm, byte| {
-        let first = SourceInputSiteObservation {
-            input,
-            raw_accumulator: match input {
-                TraceInput::Byte(input_byte) => u32::from(input_byte),
-                TraceInput::EndOfInput => 14_348_906,
-            },
-            ..observed(0, 0)
-        };
-        let second = SourceInputSiteObservation {
-            block: if true_arm {
-                2
-            } else {
-                1
-            },
-            input: TraceInput::EndOfInput,
-            raw_accumulator: 14_348_906,
-            ..observed(0, 0)
-        };
-        source_path_matches_input_walk_with_branch(
-            function,
-            &[&first, &second],
-            128,
-            true,
-            Some(&[byte]),
-            Some(&[
-                SourceInputIoEvent::Input { observation_index: 0 },
-                SourceInputIoEvent::Output(byte),
-                SourceInputIoEvent::Input { observation_index: 1 },
-            ]),
-            None,
-            Some(SourceBranchObligation {
-                after_inputs: 1,
-                io_before_transfer: Some(2),
-                block: 0,
-                expected_true: true_arm,
-            }),
-        )
-    };
+fn signed_shifts_refuse_overflow_negative_values_and_invalid_counts() {
+    let source = signed_shift_fixture(4, 11);
     for byte in u8::MIN..=u8::MAX {
         let expected = byte.wrapping_mul(2);
         let arm = u16::from(byte).saturating_mul(2u16) < 100u16;
         assert_eq!(
-            check(&source, TraceInput::Byte(byte), arm, expected),
+            check_signed_arithmetic_branch(
+                &source,
+                TraceInput::Byte(byte),
+                arm,
+                expected
+            ),
             Ok(true),
-            "defined signed shift for {byte}",
+            "defined signed shift for {byte}"
         );
         assert_eq!(
-            check(&source, TraceInput::Byte(byte), !arm, expected),
-            Ok(false),
+            check_signed_arithmetic_branch(
+                &source,
+                TraceInput::Byte(byte),
+                !arm,
+                expected
+            ),
+            Ok(false)
         );
     }
     assert_eq!(
-        check(&source, TraceInput::EndOfInput, true, 254),
+        check_signed_arithmetic_branch(
+            &source,
+            TraceInput::EndOfInput,
+            true,
+            254
+        ),
         Ok(false),
-        "negative C signed left shift cannot select a return",
+        "negative C signed left shift cannot select a return"
     );
+}
+
+#[test]
+fn signed_shift_counts_respect_c23_definedness() {
     for invalid_count in [32u32, u32::MAX] {
-        *source
-            .blocks
-            .first_mut()
-            .and_then(|block| block.operations.get_mut(1))
-            .ok_or("missing signed shift count")? =
-            TernaryOperation::MaterializeI32 {
-                result: 10,
-                scalar: TernaryI32Scalar::from_bits(invalid_count),
-                span,
-            };
+        let invalid = signed_shift_fixture(invalid_count, 11);
         assert_eq!(
-            check(&source, TraceInput::Byte(1), true, 0),
+            check_signed_arithmetic_branch(
+                &invalid,
+                TraceInput::Byte(1),
+                true,
+                0
+            ),
             Ok(false),
-            "invalid signed count {invalid_count}",
+            "invalid signed count {invalid_count}"
         );
     }
-    *source
-        .blocks
-        .first_mut()
-        .and_then(|block| block.operations.get_mut(1))
-        .ok_or("missing signed shift count")? =
-        TernaryOperation::MaterializeI32 {
-            result: 10,
-            scalar: TernaryI32Scalar::from_bits(31),
-            span,
-        };
-    assert_eq!(check(&source, TraceInput::Byte(0), true, 0), Ok(true));
-    assert_eq!(check(&source, TraceInput::Byte(1), true, 0), Ok(false));
+    let boundary = signed_shift_fixture(31, 11);
+    assert_eq!(
+        check_signed_arithmetic_branch(&boundary, TraceInput::Byte(0), true, 0),
+        Ok(true)
+    );
+    assert_eq!(
+        check_signed_arithmetic_branch(&boundary, TraceInput::Byte(1), true, 0),
+        Ok(false)
+    );
     // The right shift must not silently adopt the host's arithmetic shift
     // when its signed left operand is negative.
-    *source
-        .blocks
-        .first_mut()
-        .and_then(|block| block.operations.get_mut(4))
-        .ok_or("missing arithmetic shift")? =
-        TernaryOperation::ShiftRightArithmeticI32 {
-            left: 0,
-            result: 13,
-            right: 12,
-            span,
-        };
-    assert_eq!(check(&source, TraceInput::EndOfInput, true, 255), Ok(false),);
-    Ok(())
+    let negative_right = signed_shift_fixture(31, 0);
+    assert_eq!(
+        check_signed_arithmetic_branch(
+            &negative_right,
+            TraceInput::EndOfInput,
+            true,
+            255
+        ),
+        Ok(false)
+    );
 }
 
 // Revisited source blocks must not keep a past defined shift result when a
@@ -1251,8 +1522,6 @@ fn signed_shifts_refuse_overflow_negative_values_and_invalid_counts()
 // This is essential for the original checksum's backedge path accounting.
 #[test]
 fn undefined_shift_redefinition_removes_stale_source_scalar() {
-    use std::collections::BTreeMap;
-
     use super::advance_known_source_scalar;
 
     let span = dummy_span();
@@ -1266,16 +1535,24 @@ fn undefined_shift_redefinition_removes_stale_source_scalar() {
     };
     assert!(advance_known_source_scalar(&unsigned, &mut known));
     assert_eq!(known.get(&3), Some(&2040));
-    let _prior = known.insert(2, 32);
+    let _old_count = known.insert(2, 32);
     assert!(!advance_known_source_scalar(&unsigned, &mut known));
     assert!(!known.contains_key(&3));
-    let _prior = known.insert(2, 1);
+    let _invalid_count = known.insert(2, 1);
     assert!(advance_known_source_scalar(&unsigned, &mut known));
     assert_eq!(known.get(&3), Some(&510));
-    let _prior = known.remove(&1);
+    let _removed_input = known.remove(&1);
     assert!(advance_known_source_scalar(&unsigned, &mut known));
     assert!(!known.contains_key(&3));
 
+    check_signed_shift_invalidation(&mut known, span);
+}
+
+fn check_signed_shift_invalidation(
+    known: &mut BTreeMap<u32, u32>,
+    span: TernarySourceSpan,
+) {
+    use super::advance_known_source_scalar;
     // The same invalidation is required for negative signed inputs even
     // when an earlier execution of the same result produced a known byte.
     let signed = TernaryOperation::ShiftRightArithmeticI32 {
@@ -1284,16 +1561,16 @@ fn undefined_shift_redefinition_removes_stale_source_scalar() {
         right: 2,
         span,
     };
-    let _prior = known.insert(1, 255);
-    let _prior = known.insert(2, 1);
-    assert!(advance_known_source_scalar(&signed, &mut known));
+    let _previous_input = known.insert(1, 255);
+    let _previous_count = known.insert(2, 1);
+    assert!(advance_known_source_scalar(&signed, known));
     assert_eq!(known.get(&3), Some(&127));
-    let _prior = known.insert(1, u32::MAX);
-    assert!(advance_known_source_scalar(&signed, &mut known));
+    let _previous_signed_input = known.insert(1, u32::MAX);
+    assert!(advance_known_source_scalar(&signed, known));
     assert!(!known.contains_key(&3));
-    let _prior = known.insert(1, 255);
-    let _prior = known.insert(2, u32::MAX);
-    assert!(!advance_known_source_scalar(&signed, &mut known));
+    let _restored_input = known.insert(1, 255);
+    let _invalid_count = known.insert(2, u32::MAX);
+    assert!(!advance_known_source_scalar(&signed, known));
     assert!(!known.contains_key(&3));
 }
 
@@ -1352,84 +1629,39 @@ fn dead_result_source_path(
 #[test]
 fn executed_undefined_shift_cannot_certify_unrelated_guest_output() {
     let span = dummy_span();
+    let unsigned_left = TernaryOperation::ShiftLeftU32 {
+        left: 1,
+        result: 3,
+        right: 2,
+        span,
+    };
+    let shift_right_logical_u32 = TernaryOperation::ShiftRightLogicalU32 {
+        left: 1,
+        result: 3,
+        right: 2,
+        span,
+    };
+    let signed_left = TernaryOperation::ShiftLeftI32 {
+        left: 1,
+        result: 3,
+        right: 2,
+        span,
+    };
+    let shift_right_arithmetic_i32 =
+        TernaryOperation::ShiftRightArithmeticI32 {
+            left: 1,
+            result: 3,
+            right: 2,
+            span,
+        };
     for (operation, lhs, count, expected) in [
-        (
-            TernaryOperation::ShiftLeftU32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            1,
-            31,
-            true,
-        ),
-        (
-            TernaryOperation::ShiftLeftU32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            1,
-            32,
-            false,
-        ),
-        (
-            TernaryOperation::ShiftRightLogicalU32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            1,
-            u32::MAX,
-            false,
-        ),
-        (
-            TernaryOperation::ShiftLeftI32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            u32::MAX,
-            1,
-            false,
-        ),
-        (
-            TernaryOperation::ShiftLeftI32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            255,
-            24,
-            false,
-        ),
-        (
-            TernaryOperation::ShiftRightArithmeticI32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            17,
-            32,
-            false,
-        ),
-        (
-            TernaryOperation::ShiftRightArithmeticI32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            u32::MAX,
-            1,
-            true,
-        ),
+        (unsigned_left, 1, 31, true),
+        (unsigned_left, 1, 32, false),
+        (shift_right_logical_u32, 1, u32::MAX, false),
+        (signed_left, u32::MAX, 1, false),
+        (signed_left, 255, 24, false),
+        (shift_right_arithmetic_i32, 17, 32, false),
+        (shift_right_arithmetic_i32, u32::MAX, 1, true),
     ] {
         assert_eq!(
             dead_result_source_path(operation, lhs, count),
@@ -1444,117 +1676,78 @@ fn executed_undefined_shift_cannot_certify_unrelated_guest_output() {
 #[test]
 fn executed_undefined_arithmetic_cannot_certify_unrelated_output() {
     let span = dummy_span();
+    let checked_sum = TernaryOperation::AddI32 {
+        left: 1,
+        result: 3,
+        right: 2,
+        span,
+    };
+    let subtract_i32 = TernaryOperation::SubtractI32 {
+        left: 1,
+        result: 3,
+        right: 2,
+        span,
+    };
+    let multiply_i32 = TernaryOperation::MultiplyI32 {
+        left: 1,
+        result: 3,
+        right: 2,
+        span,
+    };
+    let wrapping_sum = TernaryOperation::AddU32 {
+        left: 1,
+        result: 3,
+        right: 2,
+        span,
+    };
     for (operation, lhs, rhs, expected) in [
-        (
-            TernaryOperation::AddI32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            0x7fff_ffff,
-            1,
-            false,
-        ),
-        (
-            TernaryOperation::AddI32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            10,
-            1,
-            true,
-        ),
-        (
-            TernaryOperation::SubtractI32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            0x8000_0000,
-            1,
-            false,
-        ),
-        (
-            TernaryOperation::MultiplyI32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            0x7fff_ffff,
-            2,
-            false,
-        ),
-        (
-            TernaryOperation::DivideI32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            1,
-            0,
-            false,
-        ),
-        (
-            TernaryOperation::DivideI32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            9,
-            3,
-            true,
-        ),
-        (
-            TernaryOperation::DivideU32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            1,
-            0,
-            false,
-        ),
-        (
-            TernaryOperation::RemainderI32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            0x8000_0000,
-            u32::MAX,
-            false,
-        ),
-        (
-            TernaryOperation::RemainderU32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            1,
-            0,
-            false,
-        ),
-        (
-            TernaryOperation::AddU32 {
-                left: 1,
-                result: 3,
-                right: 2,
-                span,
-            },
-            u32::MAX,
-            1,
-            true,
-        ),
+        (checked_sum, 0x7fff_ffff, 1, false),
+        (checked_sum, 10, 1, true),
+        (subtract_i32, 0x8000_0000, 1, false),
+        (multiply_i32, 0x7fff_ffff, 2, false),
+        (wrapping_sum, u32::MAX, 1, true),
+    ] {
+        assert_eq!(
+            dead_result_source_path(operation, lhs, rhs),
+            Ok(expected),
+            "dead arithmetic {operation:?}, lhs={lhs}, rhs={rhs}",
+        );
+    }
+}
+
+#[test]
+fn executed_undefined_division_cannot_certify_unrelated_output() {
+    let span = dummy_span();
+    let signed_quotient = TernaryOperation::DivideI32 {
+        left: 1,
+        result: 3,
+        right: 2,
+        span,
+    };
+    let unsigned_division = TernaryOperation::DivideU32 {
+        left: 1,
+        result: 3,
+        right: 2,
+        span,
+    };
+    let signed_modulus = TernaryOperation::RemainderI32 {
+        left: 1,
+        result: 3,
+        right: 2,
+        span,
+    };
+    let unsigned_remainder = TernaryOperation::RemainderU32 {
+        left: 1,
+        result: 3,
+        right: 2,
+        span,
+    };
+    for (operation, lhs, rhs, expected) in [
+        (signed_quotient, 1, 0, false),
+        (signed_quotient, 9, 3, true),
+        (unsigned_division, 1, 0, false),
+        (signed_modulus, 0x8000_0000, u32::MAX, false),
+        (unsigned_remainder, 1, 0, false),
     ] {
         assert_eq!(
             dead_result_source_path(operation, lhs, rhs),
@@ -1645,7 +1838,7 @@ fn source_selected_arm_must_execute_before_undefined_arithmetic_refusal() {
         name: "selected_undefined_arm".to_owned(),
         span,
     };
-    let check = |source: &TernaryCfgFunction, input, output: &[u8]| {
+    let check = |source: &TernaryCfgFunction, input, proposed: &[u8]| {
         let actual = SourceInputSiteObservation {
             input,
             raw_accumulator: match input {
@@ -1654,11 +1847,11 @@ fn source_selected_arm_must_execute_before_undefined_arithmetic_refusal() {
             },
             ..observed(0, 0)
         };
-        source_path_matches_input_observables(source, &[&actual], output, 128)
+        source_path_matches_input_observables(source, &[&actual], proposed, 128)
     };
     for input in (u8::MIN..=u8::MAX)
         .map(TraceInput::Byte)
-        .chain(std::iter::once(TraceInput::EndOfInput))
+        .chain(once(TraceInput::EndOfInput))
     {
         assert_eq!(
             check(&function, input, b"A"),
@@ -1666,14 +1859,22 @@ fn source_selected_arm_must_execute_before_undefined_arithmetic_refusal() {
             "selected invalid division {input:?}",
         );
     }
-    function.blocks[1].operations[0] = TernaryOperation::MaterializeU32 {
-        result: 3,
-        scalar: TernaryI32Scalar::from_bits(1),
-        span,
-    };
+    assert!(
+        replace_cfg_operation(
+            &mut function,
+            1,
+            0,
+            TernaryOperation::MaterializeU32 {
+                result: 3,
+                scalar: TernaryI32Scalar::from_bits(1),
+                span,
+            }
+        ),
+        "missing selected arm divisor"
+    );
     for input in (u8::MIN..=u8::MAX)
         .map(TraceInput::Byte)
-        .chain(std::iter::once(TraceInput::EndOfInput))
+        .chain(once(TraceInput::EndOfInput))
     {
         assert_eq!(
             check(&function, input, b"A"),
@@ -1798,15 +1999,18 @@ fn source_known_unsigned_shift_loop_rederives_each_read_before_eof() {
         SourceInputIoEvent::Output(0xf8),
         SourceInputIoEvent::Input { observation_index: 3 },
     ];
-    let check = |function: &TernaryCfgFunction, observed: &[_], output, io| {
+    let check = |source: &TernaryCfgFunction, observed: &[_], output, io| {
         source_path_matches_input_walk(
-            function,
+            source,
             observed,
-            4096,
-            true,
-            Some(output),
-            Some(io),
-            None,
+            SourceWalkObligations {
+                expected_branch: None,
+                expected_io: Some(io),
+                expected_output: Some(output),
+                expected_sites: None,
+                max_states: 4096,
+                require_return: true,
+            },
         )
     };
     assert_eq!(check(&function, &refs, &expected, &events), Ok(true));
@@ -1862,292 +2066,89 @@ fn source_known_unsigned_shift_loop_rederives_each_read_before_eof() {
 // 255 as -1; zero divisors and signed MIN / -1 stay unprovable.
 #[test]
 fn defined_unsigned_quotient_remainder_preserve_source_branch_and_io() {
-    use super::{
-        SourceBranchObligation, source_path_matches_input_walk_with_branch,
-    };
-    let span = dummy_span();
-    let mut source = guarded_inequality_fixture();
-    source.blocks[0].operations = vec![
-        TernaryOperation::GetcharI32 { result: 0, span },
-        TernaryOperation::BitcastI32ToU32 {
-            result: 10,
-            value: 0,
-            span,
-        },
-        TernaryOperation::MaterializeU32 {
-            result: 11,
-            scalar: TernaryI32Scalar::from_bits(3),
-            span,
-        },
-        TernaryOperation::DivideU32 {
-            left: 10,
-            result: 12,
-            right: 11,
-            span,
-        },
-        TernaryOperation::RemainderU32 {
-            left: 10,
-            result: 13,
-            right: 11,
-            span,
-        },
-        TernaryOperation::AddU32 {
-            left: 12,
-            result: 14,
-            right: 13,
-            span,
-        },
-        TernaryOperation::MaterializeU32 {
-            result: 15,
-            scalar: TernaryI32Scalar::from_bits(80),
-            span,
-        },
-        TernaryOperation::LessUnsignedU32 {
-            left: 12,
-            result: 2,
-            right: 15,
-            span,
-        },
-        TernaryOperation::TruncateU32ToU8 {
-            result: 16,
-            value: 14,
-            span,
-        },
-        TernaryOperation::ByteOutput { value: 16, span },
-    ];
-    for input in std::iter::once(TraceInput::EndOfInput)
-        .chain((u8::MIN..=u8::MAX).map(TraceInput::Byte))
-    {
-        let raw = match input {
-            TraceInput::Byte(byte) => u32::from(byte),
-            TraceInput::EndOfInput => u32::MAX,
-        };
-        let expected = (raw / 3 + raw % 3) as u8;
-        let true_arm = raw / 3 < 80;
-        let first = SourceInputSiteObservation {
-            input,
-            raw_accumulator: raw,
-            ..observed(0, 0)
-        };
-        let second = SourceInputSiteObservation {
-            block: if true_arm {
-                2
-            } else {
-                1
-            },
-            input: TraceInput::EndOfInput,
-            raw_accumulator: 14_348_906,
-            ..observed(0, 0)
-        };
-        let reads = [&first, &second];
-        let io = [
-            SourceInputIoEvent::Input { observation_index: 0 },
-            SourceInputIoEvent::Output(expected),
-            SourceInputIoEvent::Input { observation_index: 1 },
-        ];
-        let check = |function: &TernaryCfgFunction, arm, cut, output| {
-            source_path_matches_input_walk_with_branch(
-                function,
-                &reads,
-                128,
-                true,
-                Some(&[output]),
-                Some(&io),
-                None,
-                Some(SourceBranchObligation {
-                    after_inputs: 1,
-                    io_before_transfer: Some(cut),
-                    block: 0,
-                    expected_true: arm,
-                }),
-            )
-        };
-        assert_eq!(check(&source, true_arm, 2, expected), Ok(true));
-        assert_eq!(check(&source, !true_arm, 2, expected), Ok(false));
-        assert_eq!(check(&source, true_arm, 1, expected), Ok(false));
-        assert_eq!(check(&source, true_arm, 2, expected ^ 1), Ok(false));
-        source.blocks[0].operations[2] = TernaryOperation::MaterializeU32 {
-            result: 11,
-            scalar: TernaryI32Scalar::from_bits(0),
-            span,
-        };
-        assert_eq!(check(&source, true_arm, 2, expected), Ok(false));
-        source.blocks[0].operations[2] = TernaryOperation::MaterializeU32 {
-            result: 11,
-            scalar: TernaryI32Scalar::from_bits(3),
-            span,
-        };
+    let source = unsigned_quotient_fixture(3);
+    let invalid = unsigned_quotient_fixture(0);
+    for input in all_c23_input_classes() {
+        let raw = c23_unsigned_input(input);
+        let quotient = raw.div_euclid(3);
+        let remainder = raw.rem_euclid(3);
+        let expected = low_u32_byte(quotient.saturating_add(remainder));
+        let true_arm = quotient < 80;
+        let case = ArithmeticBranchCase::new(input, raw, true_arm, expected);
+        check_unsigned_arithmetic_case(&source, &case, true_arm);
+        assert_eq!(case.check(&invalid, true_arm, (2, expected)), Ok(false));
     }
 }
 
 #[test]
 fn signed_quotient_and_remainder_distinguish_eof_from_high_byte() {
-    use super::{
-        SourceBranchObligation, source_path_matches_input_walk_with_branch,
-    };
-    let span = dummy_span();
-    let mut source = guarded_inequality_fixture();
-    source.blocks[0].operations = vec![
-        TernaryOperation::GetcharI32 { result: 0, span },
-        TernaryOperation::MaterializeI32 {
-            result: 10,
-            scalar: TernaryI32Scalar::from_bits(3),
-            span,
-        },
-        TernaryOperation::DivideI32 {
-            left: 0,
-            result: 11,
-            right: 10,
-            span,
-        },
-        TernaryOperation::RemainderI32 {
-            left: 0,
-            result: 12,
-            right: 10,
-            span,
-        },
-        TernaryOperation::MaterializeI32 {
-            result: 13,
-            scalar: TernaryI32Scalar::from_bits(0),
-            span,
-        },
-        TernaryOperation::LessSignedI32 {
-            left: 12,
-            result: 2,
-            right: 13,
-            span,
-        },
-        TernaryOperation::BitcastI32ToU32 {
-            result: 14,
-            value: 12,
-            span,
-        },
-        TernaryOperation::TruncateU32ToU8 {
-            result: 15,
-            value: 14,
-            span,
-        },
-        TernaryOperation::ByteOutput { value: 15, span },
-    ];
-    let check = |function: &TernaryCfgFunction, first_input, true_arm, byte| {
-        let first = SourceInputSiteObservation {
-            input: first_input,
-            raw_accumulator: match first_input {
-                TraceInput::Byte(value) => u32::from(value),
-                TraceInput::EndOfInput => 14_348_906,
-            },
-            ..observed(0, 0)
+    let source = signed_quotient_fixture(3, 0, 10);
+    for input in all_c23_input_classes() {
+        // Successful inputs are nonnegative; EOF is -1 and its C23
+        // remainder by three is -1, unlike Euclidean remainder.
+        let remainder = match input {
+            TraceInput::Byte(byte) => i32::from(byte.rem_euclid(3)),
+            TraceInput::EndOfInput => -1i32,
         };
-        let second = SourceInputSiteObservation {
-            block: if true_arm {
-                2
-            } else {
-                1
-            },
-            input: TraceInput::EndOfInput,
-            raw_accumulator: 14_348_906,
-            ..observed(0, 0)
-        };
-        source_path_matches_input_walk_with_branch(
-            function,
-            &[&first, &second],
-            128,
-            true,
-            Some(&[byte]),
-            Some(&[
-                SourceInputIoEvent::Input { observation_index: 0 },
-                SourceInputIoEvent::Output(byte),
-                SourceInputIoEvent::Input { observation_index: 1 },
-            ]),
-            None,
-            Some(SourceBranchObligation {
-                after_inputs: 1,
-                io_before_transfer: Some(2),
-                block: 0,
-                expected_true: true_arm,
-            }),
-        )
-    };
-    for input in std::iter::once(TraceInput::EndOfInput)
-        .chain((u8::MIN..=u8::MAX).map(TraceInput::Byte))
-    {
-        let signed = match input {
-            TraceInput::Byte(byte) => i32::from(byte),
-            TraceInput::EndOfInput => -1,
-        };
-        let result = (signed % 3) as u8;
-        let arm = signed % 3 < 0;
-        assert_eq!(check(&source, input, arm, result), Ok(true));
-        assert_eq!(check(&source, input, !arm, result), Ok(false));
+        let byte = low_i32_byte(remainder);
+        let arm = remainder < 0i32;
+        assert_eq!(
+            check_signed_arithmetic_branch(&source, input, arm, byte),
+            Ok(true)
+        );
+        assert_eq!(
+            check_signed_arithmetic_branch(&source, input, !arm, byte),
+            Ok(false)
+        );
     }
-    source.blocks[0].operations[1] = TernaryOperation::MaterializeI32 {
-        result: 10,
-        scalar: TernaryI32Scalar::from_bits(0),
-        span,
-    };
-    assert_eq!(check(&source, TraceInput::Byte(1), false, 0), Ok(false),);
+    let zero_divisor = signed_quotient_fixture(0, 0, 10);
+    assert_eq!(
+        check_signed_arithmetic_branch(
+            &zero_divisor,
+            TraceInput::Byte(1),
+            false,
+            0
+        ),
+        Ok(false)
+    );
     // The first source input remains real and reaches both operations.
     // MIN divided by successful byte 1 is defined; EOF=-1 overflows,
     // while a successful NUL creates a zero divisor instead.
-    source.blocks[0].operations = vec![
-        TernaryOperation::GetcharI32 { result: 0, span },
-        TernaryOperation::MaterializeI32 {
-            result: 10,
-            scalar: TernaryI32Scalar::from_bits(i32::MIN as u32),
-            span,
-        },
-        TernaryOperation::DivideI32 {
-            left: 10,
-            result: 11,
-            right: 0,
-            span,
-        },
-        TernaryOperation::RemainderI32 {
-            left: 10,
-            result: 12,
-            right: 0,
-            span,
-        },
-        TernaryOperation::MaterializeI32 {
-            result: 13,
-            scalar: TernaryI32Scalar::from_bits(0),
-            span,
-        },
-        TernaryOperation::LessSignedI32 {
-            left: 12,
-            result: 2,
-            right: 13,
-            span,
-        },
-        TernaryOperation::BitcastI32ToU32 {
-            result: 14,
-            value: 12,
-            span,
-        },
-        TernaryOperation::TruncateU32ToU8 {
-            result: 15,
-            value: 14,
-            span,
-        },
-        TernaryOperation::ByteOutput { value: 15, span },
-    ];
-    assert_eq!(check(&source, TraceInput::Byte(1), false, 0), Ok(true));
-    assert_eq!(check(&source, TraceInput::Byte(0), false, 0), Ok(false));
-    assert_eq!(check(&source, TraceInput::EndOfInput, false, 0), Ok(false));
+    let minimum = signed_quotient_fixture(0x8000_0000, 10, 0);
+    assert_eq!(
+        check_signed_arithmetic_branch(&minimum, TraceInput::Byte(1), false, 0),
+        Ok(true)
+    );
+    assert_eq!(
+        check_signed_arithmetic_branch(&minimum, TraceInput::Byte(0), false, 0),
+        Ok(false)
+    );
+    assert_eq!(
+        check_signed_arithmetic_branch(
+            &minimum,
+            TraceInput::EndOfInput,
+            false,
+            0
+        ),
+        Ok(false)
+    );
 }
 
-// A valid source branch may follow an output effect. The full-I/O cut gate
-// must admit that ordering while rejecting the same final bytes if the guest
-// transfers before the source's preceding output has occurred.
-#[test]
-fn source_branch_io_cut_can_follow_output_on_one_known_path() {
-    use super::{
-        SourceBranchObligation, source_path_matches_input_walk_with_branch,
-    };
-
+fn branch_after_output_fixture() -> TernaryCfgFunction {
     let span = dummy_span();
-    let mut function = guarded_inequality_fixture();
-    function.blocks[0].operations.extend([
+    guarded_fixture_with_operations(vec![
+        TernaryOperation::GetcharI32 { result: 0, span },
+        TernaryOperation::MaterializeI32 {
+            result: 1,
+            scalar: TernaryI32Scalar::from_bits(u32::MAX),
+            span,
+        },
+        TernaryOperation::NotEqualI32 {
+            left: 0,
+            result: 2,
+            right: 1,
+            span,
+        },
         TernaryOperation::BitcastI32ToU32 {
             result: 5,
             value: 0,
@@ -2159,7 +2160,17 @@ fn source_branch_io_cut_can_follow_output_on_one_known_path() {
             span,
         },
         TernaryOperation::ByteOutput { value: 6, span },
-    ]);
+    ])
+}
+
+// A valid source branch may follow an output effect. The full-I/O cut gate
+// must admit that ordering while rejecting the same final bytes if the guest
+// transfers before the source's preceding output has occurred.
+#[test]
+fn source_branch_io_cut_can_follow_output_on_one_known_path() {
+    use super::SourceBranchObligation;
+
+    let function = branch_after_output_fixture();
     let first = observed(0, 0);
     let second = observed(2, 0);
     let observations = [&first, &second];
@@ -2177,20 +2188,22 @@ fn source_branch_io_cut_can_follow_output_on_one_known_path() {
         (2, &reordered[..], false),
     ] {
         assert_eq!(
-            source_path_matches_input_walk_with_branch(
+            source_path_matches_input_walk(
                 &function,
                 &observations,
-                128,
-                true,
-                Some(&[3]),
-                Some(events),
-                None,
-                Some(SourceBranchObligation {
-                    after_inputs: 1,
-                    io_before_transfer: Some(cut),
-                    block: 0,
-                    expected_true: true,
-                }),
+                SourceWalkObligations {
+                    expected_branch: Some(SourceBranchObligation {
+                        after_inputs: 1,
+                        block: 0,
+                        expected_true: true,
+                        io_before_transfer: Some(cut),
+                    }),
+                    expected_io: Some(events),
+                    expected_output: Some(&[3]),
+                    expected_sites: None,
+                    max_states: 128,
+                    require_return: true
+                }
             ),
             Ok(expected),
             "source output and physical branch cut {cut}; events {events:?}",
@@ -2308,14 +2321,43 @@ fn source_known_c23_casts_preserve_zero_and_truncate_eof() {
     }
 }
 
-// The source path must preserve signed narrow values through widening.
-// Comparing a source i8 promoted to i32 with -1 must recognize that both
-// real EOF and byte 255 map to -1, while byte 128 maps to -128. This is a
-// typed C path check; the guest arithmetic still needs a physical linker.
-#[test]
-fn source_known_signed_byte_promotions_select_the_exact_c23_arm() {
+fn narrow_output_return_block(
+    id: u32,
+    result: u32,
+    byte: u8,
+    span: TernarySourceSpan,
+) -> TernaryCfgBlock {
+    TernaryCfgBlock {
+        id,
+        operations: vec![
+            TernaryOperation::MaterializeU8 {
+                result,
+                scalar: TernaryU8Scalar::from_bits(byte),
+                span,
+            },
+            TernaryOperation::ByteOutput { value: result, span },
+        ],
+        phis: Vec::new(),
+        terminator: TernaryCfgTerminator::Return(
+            TernaryOperation::ReturnVoid { span },
+        ),
+    }
+}
+
+fn empty_return_block(id: u32, span: TernarySourceSpan) -> TernaryCfgBlock {
+    TernaryCfgBlock {
+        id,
+        operations: Vec::new(),
+        phis: Vec::new(),
+        terminator: TernaryCfgTerminator::Return(
+            TernaryOperation::ReturnVoid { span },
+        ),
+    }
+}
+
+fn narrow_promotion_fixture() -> TernaryCfgFunction {
     let span = dummy_span();
-    let function = TernaryCfgFunction {
+    TernaryCfgFunction {
         blocks: vec![
             TernaryCfgBlock {
                 id: 0,
@@ -2356,45 +2398,26 @@ fn source_known_signed_byte_promotions_select_the_exact_c23_arm() {
                     true_target: 2,
                 },
             },
-            TernaryCfgBlock {
-                id: 1,
-                operations: vec![
-                    TernaryOperation::MaterializeU8 {
-                        result: 6,
-                        scalar: TernaryU8Scalar::from_bits(0),
-                        span,
-                    },
-                    TernaryOperation::ByteOutput { value: 6, span },
-                ],
-                phis: Vec::new(),
-                terminator: TernaryCfgTerminator::Return(
-                    TernaryOperation::ReturnVoid { span },
-                ),
-            },
-            TernaryCfgBlock {
-                id: 2,
-                operations: vec![
-                    TernaryOperation::MaterializeU8 {
-                        result: 7,
-                        scalar: TernaryU8Scalar::from_bits(1),
-                        span,
-                    },
-                    TernaryOperation::ByteOutput { value: 7, span },
-                ],
-                phis: Vec::new(),
-                terminator: TernaryCfgTerminator::Return(
-                    TernaryOperation::ReturnVoid { span },
-                ),
-            },
+            narrow_output_return_block(1, 6, 0, span),
+            narrow_output_return_block(2, 7, 1, span),
         ],
         entry: 0,
         id: 0,
         name: "signed_narrow_c23_promotion".to_owned(),
         span,
-    };
+    }
+}
+
+// The source path must preserve signed narrow values through widening.
+// Comparing a source i8 promoted to i32 with -1 must recognize that both
+// real EOF and byte 255 map to -1, while byte 128 maps to -128. This is a
+// typed C path check; the guest arithmetic still needs a physical linker.
+#[test]
+fn source_known_signed_byte_promotions_select_the_exact_c23_arm() {
+    let function = narrow_promotion_fixture();
     for input in (u8::MIN..=u8::MAX)
         .map(TraceInput::Byte)
-        .chain(std::iter::once(TraceInput::EndOfInput))
+        .chain(once(TraceInput::EndOfInput))
     {
         let observation = SourceInputSiteObservation {
             input,
@@ -2439,8 +2462,6 @@ fn source_known_signed_byte_promotions_select_the_exact_c23_arm() {
     reason = "typed narrow casts and unknown-value controls"
 )]
 fn source_known_narrow_casts_preserve_signedness_and_invalidate_unknowns() {
-    use std::collections::BTreeMap;
-
     use super::super::typed_cfg_adapter::ternary::TernaryU16Scalar;
     use super::advance_known_source_scalar;
 
@@ -2812,17 +2833,9 @@ fn source_known_narrow_casts_preserve_signedness_and_invalidate_unknowns() {
     assert_eq!(known.get(&101), Some(&0));
 }
 
-// Backedges revisit the same narrow source SSA IDs. An old known-byte value
-// must never stand in for the next signed input; 255 and true EOF both narrow
-// to i8 -1, while 0x80 widens to i32 -128 and outputs its original low byte.
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "typed three-block loop with exhaustive source input chronology"
-)]
-fn source_signed_narrow_loop_rechecks_every_byte_before_eof() {
+fn narrow_signed_loop_fixture() -> TernaryCfgFunction {
     let span = dummy_span();
-    let function = TernaryCfgFunction {
+    TernaryCfgFunction {
         blocks: vec![
             TernaryCfgBlock {
                 id: 0,
@@ -2871,32 +2884,90 @@ fn source_signed_narrow_loop_rechecks_every_byte_before_eof() {
                 phis: Vec::new(),
                 terminator: TernaryCfgTerminator::Jump { target: 0, span },
             },
-            TernaryCfgBlock {
-                id: 2,
-                operations: Vec::new(),
-                phis: Vec::new(),
-                terminator: TernaryCfgTerminator::Return(
-                    TernaryOperation::ReturnVoid { span },
-                ),
-            },
+            empty_return_block(2, span),
         ],
         entry: 0,
         id: 0,
         name: "narrow_signed_source_loop".to_owned(),
         span,
+    }
+}
+
+fn signed_loop_events(
+    inputs: &[TraceInput],
+    output: &[u8],
+) -> Vec<SourceInputIoEvent> {
+    let mut events = Vec::new();
+    for (index, input) in inputs.iter().enumerate() {
+        events.push(SourceInputIoEvent::Input {
+            observation_index: u16::try_from(index).unwrap_or(u16::MAX),
+        });
+        if let Some(byte) = output.get(index) {
+            assert!(matches!(input, TraceInput::Byte(_)));
+            events.push(SourceInputIoEvent::Output(*byte));
+        }
+    }
+    events
+}
+
+fn check_signed_narrow_loop(
+    function: &TernaryCfgFunction,
+    references: &[&SourceInputSiteObservation],
+    output: &[u8],
+    events: &[SourceInputIoEvent],
+) {
+    let check = |observed: &[_], bytes: &[u8], io: &[_]| {
+        source_path_matches_input_walk(
+            function,
+            observed,
+            SourceWalkObligations {
+                expected_branch: None,
+                expected_io: Some(io),
+                expected_output: Some(bytes),
+                expected_sites: None,
+                max_states: 512,
+                require_return: true,
+            },
+        )
     };
+    assert_eq!(
+        check(references, output, events),
+        Ok(true),
+        "correct signed-loop C23 case",
+    );
+    let mut incorrect_output = output.to_vec();
+    if let Some(byte) = incorrect_output.first_mut() {
+        *byte ^= 1;
+    }
+    assert_eq!(
+        check(references, &incorrect_output, events),
+        Ok(false),
+        "forged source byte after",
+    );
+    let mut wrong_io = events.to_vec();
+    wrong_io.swap(1, 2);
+    assert_eq!(
+        check(references, output, &wrong_io),
+        Ok(false),
+        "guest output must precede next signed read for",
+    );
+}
+
+// Backedges revisit the same narrow source SSA IDs. An old known-byte value
+// must never stand in for the next signed input; 255 and true EOF both narrow
+// to i8 -1, while 0x80 widens to i32 -128 and outputs its original low byte.
+#[test]
+fn source_signed_narrow_loop_rechecks_every_byte_before_eof() {
+    let function = narrow_signed_loop_fixture();
     for second in (u8::MIN..=u8::MAX)
         .map(TraceInput::Byte)
-        .chain(std::iter::once(TraceInput::EndOfInput))
+        .chain(once(TraceInput::EndOfInput))
     {
-        let stops_on_second =
-            matches!(second, TraceInput::Byte(255) | TraceInput::EndOfInput);
         let mut inputs = vec![TraceInput::Byte(128), second];
         let mut output = vec![128u8];
-        if !stops_on_second {
-            let TraceInput::Byte(byte) = second else {
-                unreachable!("only bytes continue after the source guard");
-            };
+        if let TraceInput::Byte(byte) = second
+            && byte != u8::MAX
+        {
             output.push(byte);
             inputs.push(TraceInput::EndOfInput);
         }
@@ -2912,48 +2983,8 @@ fn source_signed_narrow_loop_rechecks_every_byte_before_eof() {
             })
             .collect::<Vec<_>>();
         let references = observations.iter().collect::<Vec<_>>();
-        let mut events = Vec::new();
-        for (index, input) in inputs.iter().enumerate() {
-            events.push(SourceInputIoEvent::Input {
-                observation_index: u16::try_from(index).unwrap_or(u16::MAX),
-            });
-            if index < output.len() {
-                assert!(matches!(input, TraceInput::Byte(_)));
-                events.push(SourceInputIoEvent::Output(output[index]));
-            }
-        }
-        let check = |observed: &[_], bytes: &[u8], io: &[_]| {
-            source_path_matches_input_walk(
-                &function,
-                observed,
-                512,
-                true,
-                Some(bytes),
-                Some(io),
-                None,
-            )
-        };
-        assert_eq!(
-            check(&references, &output, &events),
-            Ok(true),
-            "correct signed-loop C23 case {second:?}",
-        );
-        let mut incorrect_output = output.clone();
-        if let Some(byte) = incorrect_output.first_mut() {
-            *byte ^= 1;
-        }
-        assert_eq!(
-            check(&references, &incorrect_output, &events),
-            Ok(false),
-            "forged source byte after {second:?}",
-        );
-        let mut wrong_io = events.clone();
-        wrong_io.swap(1, 2);
-        assert_eq!(
-            check(&references, &output, &wrong_io),
-            Ok(false),
-            "guest output must precede next signed read for {second:?}",
-        );
+        let events = signed_loop_events(&inputs, &output);
+        check_signed_narrow_loop(&function, &references, &output, &events);
     }
 }
 
@@ -3070,18 +3101,17 @@ fn source_parallel_phi_exchange_survives_loop_and_unknown_backedge() {
             })
             .collect::<Vec<_>>();
         io.extend(output.iter().copied().map(SourceInputIoEvent::Output));
-        source_path_matches_input_walk(
-            source,
-            &refs,
-            4096,
-            true,
-            Some(output),
-            Some(&io),
-            None,
-        )
+        source_path_matches_input_walk(source, &refs, SourceWalkObligations {
+            expected_branch: None,
+            expected_io: Some(&io),
+            expected_output: Some(output),
+            expected_sites: None,
+            max_states: 4096,
+            require_return: true,
+        })
     };
     for iteration_count in 0..=7 {
-        let expected = if iteration_count % 2 == 0 {
+        let expected = if iteration_count & 1 == 0 {
             &[1u8, 2u8][..]
         } else {
             &[2u8, 1u8][..]
@@ -3097,13 +3127,17 @@ fn source_parallel_phi_exchange_survives_loop_and_unknown_backedge() {
             "forged source phi result {iteration_count}",
         );
     }
-    let Some(loop_header) = function.blocks.get_mut(1) else {
-        panic!("symbolic loop header is present");
-    };
-    let Some(phi) = loop_header.phis.get_mut(1) else {
-        panic!("second loop phi is present");
-    };
-    phi.incoming = vec![(0, 1), (2, 999)];
+    assert!(
+        function
+            .blocks
+            .get_mut(1)
+            .and_then(|block| block.phis.get_mut(1))
+            .map(|phi| {
+                phi.incoming = vec![(0, 1), (2, 999)];
+            })
+            .is_some(),
+        "missing second loop phi"
+    );
     assert_eq!(
         check(&function, 1, &[2, 1]),
         Ok(false),
@@ -3252,6 +3286,34 @@ fn source_known_signed_and_unsigned_thresholds_separate_eof_from_bytes() {
 // This oracle walks the original normalized C CFG, not the guest VM. Every
 // real source input (including true EOF) must reach exactly the one C output
 // byte; arbitrary output guesses must not satisfy the authenticated path.
+fn checksum_observations(input: &[u8]) -> Vec<SourceInputSiteObservation> {
+    let first = observed(0, 1);
+    let next = observed(5, 2);
+    let mut reads = Vec::new();
+    for (index, byte) in input.iter().copied().enumerate() {
+        let site = if index == 0 {
+            first
+        } else {
+            next
+        };
+        reads.push(SourceInputSiteObservation {
+            input: TraceInput::Byte(byte),
+            raw_accumulator: u32::from(byte),
+            ..site
+        });
+    }
+    reads.push(SourceInputSiteObservation {
+        input: TraceInput::EndOfInput,
+        raw_accumulator: 14_348_906,
+        ..if input.is_empty() {
+            first
+        } else {
+            next
+        }
+    });
+    reads
+}
+
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
@@ -3265,30 +3327,7 @@ fn complete_checksum_source_paths_require_exact_output_bytes()
     for input in [vec![], vec![0], vec![0xff], vec![1, 0, 0x80, 0xfe], vec![
         5, 0, 0x81,
     ]] {
-        let first = observed(0, 1);
-        let next = observed(5, 2);
-        let mut reads = Vec::new();
-        for (index, byte) in input.iter().copied().enumerate() {
-            let site = if index == 0 {
-                first
-            } else {
-                next
-            };
-            reads.push(SourceInputSiteObservation {
-                input: TraceInput::Byte(byte),
-                raw_accumulator: u32::from(byte),
-                ..site
-            });
-        }
-        reads.push(SourceInputSiteObservation {
-            input: TraceInput::EndOfInput,
-            raw_accumulator: 14_348_906,
-            ..if input.is_empty() {
-                first
-            } else {
-                next
-            }
-        });
+        let reads = checksum_observations(&input);
         let observations = reads.iter().collect::<Vec<_>>();
         let mut checksum = 0u8;
         for byte in &input {
@@ -3353,18 +3392,20 @@ fn synthetic_checksum_receipt(
             .count(),
         guest_output: vec![output],
         io_events: input_events
-            .chain(std::iter::once(SourceInputIoEvent::Output(output)))
+            .chain(once(SourceInputIoEvent::Output(output)))
             .collect(),
-        output_sites,
         observations,
         outcome: malbolge::RunOutcome::Terminated {
             reason: malbolge::Termination::HaltInstruction,
             steps: 1,
         },
+        output_sites,
     }
 }
 
-fn checksum_source_output_identity(wire: &[u8]) -> Result<(u32, u32), String> {
+fn checksum_source_output_identity(
+    wire: &[u8],
+) -> Result<ChecksumOutputIdentity, String> {
     let cfg = lower_canonical_dynamic_cfg(wire)
         .map_err(|error| format!("{error:?}"))?;
     let function = cfg.functions.first().ok_or("missing checksum function")?;
@@ -3437,11 +3478,11 @@ fn checksum_first_eof_guard_and_output_share_a_source_return()
     );
     let branch = checksum_guard_binding();
     assert_eq!(
-        verify_source_branch_io_landing(&wire, &proof, branch, 126, 1),
+        verify_source_branch_io_landing(&wire, &proof, branch, (126, 1)),
         Ok(()),
     );
     assert_eq!(
-        verify_source_branch_io_landing(&wire, &proof, branch, 45, 1),
+        verify_source_branch_io_landing(&wire, &proof, branch, (45, 1)),
         Err(SourceInputTraceError::SourceOutputNotProven),
     );
     // Correct output bytes cannot certify a branch executed before its
@@ -3450,7 +3491,10 @@ fn checksum_first_eof_guard_and_output_share_a_source_return()
     for wrong_cut in [0, 2, 3] {
         assert_eq!(
             verify_source_branch_io_landing(
-                &wire, &proof, branch, 126, wrong_cut,
+                &wire,
+                &proof,
+                branch,
+                (126, wrong_cut)
             ),
             Err(SourceInputTraceError::SourceOutputNotProven),
             "physical transfer after {wrong_cut} I/O events",
@@ -3459,7 +3503,7 @@ fn checksum_first_eof_guard_and_output_share_a_source_return()
     let mut malformed = proof;
     malformed.io_events.reverse();
     assert_eq!(
-        verify_source_branch_io_landing(&wire, &malformed, branch, 126, 1),
+        verify_source_branch_io_landing(&wire, &malformed, branch, (126, 1)),
         Err(SourceInputTraceError::SourceOutputNotProven),
     );
     malformed.io_events = vec![
@@ -3468,7 +3512,7 @@ fn checksum_first_eof_guard_and_output_share_a_source_return()
     ];
     malformed.guest_output = vec![30];
     assert_eq!(
-        verify_source_branch_io_landing(&wire, &malformed, branch, 126, 1),
+        verify_source_branch_io_landing(&wire, &malformed, branch, (126, 1)),
         Err(SourceInputTraceError::SourceOutputNotProven),
     );
     Ok(())
@@ -3487,12 +3531,12 @@ fn checksum_first_byte_guard_and_output_share_a_source_return()
     for first in [0u8, 1, 254, 255] {
         let proof = byte_then_eof_checksum_receipt(first, output_identity);
         assert_eq!(
-            verify_source_branch_io_landing(&wire, &proof, branch, 45, 1),
+            verify_source_branch_io_landing(&wire, &proof, branch, (45, 1)),
             Ok(()),
             "first byte {first} followed by actual EOF",
         );
         assert_eq!(
-            verify_source_branch_io_landing(&wire, &proof, branch, 126, 1),
+            verify_source_branch_io_landing(&wire, &proof, branch, (126, 1)),
             Err(SourceInputTraceError::SourceOutputNotProven),
             "a successful first byte cannot select the EOF arm",
         );
@@ -3517,7 +3561,7 @@ fn checksum_source_output_identity_and_eof_order_cannot_be_forged()
         .ok_or("missing synthetic source output site")?;
     output_site.ordinal = output_identity.1.saturating_add(1);
     assert_eq!(
-        verify_source_branch_io_landing(&wire, &proof, branch, 45, 1),
+        verify_source_branch_io_landing(&wire, &proof, branch, (45, 1)),
         Err(SourceInputTraceError::SourceOutputNotProven),
         "the same byte from a different source output is not interchangeable",
     );
@@ -3528,7 +3572,7 @@ fn checksum_source_output_identity_and_eof_order_cannot_be_forged()
         .ordinal = output_identity.1;
     proof.io_events.swap(1, 2);
     assert_eq!(
-        verify_source_branch_io_landing(&wire, &proof, branch, 45, 1),
+        verify_source_branch_io_landing(&wire, &proof, branch, (45, 1)),
         Err(SourceInputTraceError::SourceOutputNotProven),
         "the C checksum output must follow the final EOF read",
     );
@@ -3537,17 +3581,16 @@ fn checksum_source_output_identity_and_eof_order_cannot_be_forged()
 
 // Undefined C division must not be promoted into a known byte merely
 // because a guest happened to emit a particular result.
-#[test]
-fn undefined_source_division_cannot_certify_guest_output() {
+fn source_division_fixture(divisor: u32) -> TernaryCfgFunction {
     let span = dummy_span();
-    let function = TernaryCfgFunction {
+    TernaryCfgFunction {
         blocks: vec![TernaryCfgBlock {
             id: 0,
             operations: vec![
                 TernaryOperation::GetcharI32 { result: 0, span },
                 TernaryOperation::MaterializeU32 {
                     result: 1,
-                    scalar: TernaryI32Scalar::from_bits(0),
+                    scalar: TernaryI32Scalar::from_bits(divisor),
                     span,
                 },
                 TernaryOperation::DivideU32 {
@@ -3572,7 +3615,12 @@ fn undefined_source_division_cannot_certify_guest_output() {
         id: 0,
         name: "unknown_output".to_owned(),
         span,
-    };
+    }
+}
+
+#[test]
+fn undefined_source_division_cannot_certify_guest_output() {
+    let function = source_division_fixture(0);
     let first = observed(0, 0);
     assert_eq!(
         source_path_matches_input_observables(&function, &[&first], &[0], 128),
@@ -3588,12 +3636,7 @@ fn undefined_source_division_cannot_certify_guest_output() {
         source_path_matches_input_trace(&function, &[&first], 128, true),
         Ok(false),
     );
-    let mut defined = function;
-    defined.blocks[0].operations[1] = TernaryOperation::MaterializeU32 {
-        result: 1,
-        scalar: TernaryI32Scalar::from_bits(1),
-        span,
-    };
+    let defined = source_division_fixture(1);
     assert_eq!(
         source_path_matches_input_observables(&defined, &[&first], &[3], 128),
         Ok(true),
@@ -3691,11 +3734,14 @@ fn checksum_source_io_requires_output_after_final_eof() -> Result<(), String> {
             source_path_matches_input_walk(
                 source,
                 &observed,
-                16_384,
-                true,
-                Some(&[4]),
-                Some(events),
-                None,
+                SourceWalkObligations {
+                    expected_branch: None,
+                    expected_io: Some(events),
+                    expected_output: Some(&[4]),
+                    expected_sites: None,
+                    max_states: 16_384,
+                    require_return: true
+                }
             ),
             Ok(valid),
             "I/O order {events:?}"
@@ -3704,39 +3750,8 @@ fn checksum_source_io_requires_output_after_final_eof() -> Result<(), String> {
     Ok(())
 }
 
-// The same physical 132-cell byte/EOF branch can host two source-identified
-// input effect sites even when their proposed code blocks reserve extra room
-// for operand setup. This is input-only, not source-C state or CFG linkage.
-#[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "bounded source-locked and normative-guest input admission"
-)]
-fn physically_reached_input_effects_allow_expanded_code_block_anchors()
--> Result<(), String> {
-    use malbolge::{RunOutcome, Termination, current_profile};
-
-    use super::super::indirect_source_suffix::{
-        SourceBoundIndirectGuestError as BoundError,
-        SourceBoundIndirectGuestProbe, SourceInputPointerOrigin,
-        SourceWrittenIndirectGuestError as PointerError,
-        SourceWrittenIndirectGuestVerifier,
-    };
-    use super::super::signed_eof_branch_source as signed_source;
-    use super::super::typed_cfg_adapter::state_relocation::{
-        GuestCodeBlockPlacement, GuestCodeEdgeKind, GuestCodeEdgePadPlacement,
-        GuestCodeEffectAnchor, GuestCodeInputAnchor, GuestCodeOperationAnchor,
-        GuestCodeProposals,
-    };
-    use super::{SourceBranchLanding, SourceInputProbe};
-
-    let wire = checksum_wire()?;
-    let physical = signed_source::build_guarded_signed_eof_second_read_source(
-        current_profile(),
-    )
-    .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(physical.len(), 132);
-    let blocks = [
+fn expanded_read_blocks() -> [relocation::GuestCodeBlockPlacement; 7] {
+    [
         (0, 40, 66, 67),
         (1, 0, 1, 2),
         (2, 2, 5, 6),
@@ -3746,86 +3761,506 @@ fn physically_reached_input_effects_allow_expanded_code_block_anchors()
         (6, 16, 18, 19),
     ]
     .map(|(block, start, control_start, end_exclusive)| {
-        GuestCodeBlockPlacement {
+        relocation::GuestCodeBlockPlacement {
             block,
             control_start,
             end_exclusive,
             function: 0,
             start,
         }
-    });
-    let pads = [
+    })
+}
+
+fn expanded_read_pads() -> [relocation::GuestCodeEdgePadPlacement; 4] {
+    [
         (0, 1, 19, 28),
         (3, 5, 28, 33),
         (4, 5, 33, 38),
         (5, 1, 105, 114),
     ]
     .map(|(predecessor, successor, start, end_exclusive)| {
-        GuestCodeEdgePadPlacement {
+        relocation::GuestCodeEdgePadPlacement {
             end_exclusive,
             function: 0,
-            kind: GuestCodeEdgeKind::Jump,
+            kind: relocation::GuestCodeEdgeKind::Jump,
             predecessor,
             start,
             successor,
         }
-    });
-    let proposals = GuestCodeProposals {
-        code_blocks: &blocks,
-        edge_pads: &pads,
+    })
+}
+
+fn expanded_read_sites() -> [relocation::GuestCodeInputAnchor; 2] {
+    [
+        relocation::GuestCodeInputAnchor {
+            block: 0,
+            code_address: 53,
+            function: 0,
+            ordinal: 1,
+        },
+        relocation::GuestCodeInputAnchor {
+            block: 5,
+            code_address: 101,
+            function: 0,
+            ordinal: 2,
+        },
+    ]
+}
+
+fn expanded_read_operations() -> [relocation::GuestCodeOperationAnchor; 2] {
+    [
+        relocation::GuestCodeOperationAnchor {
+            block: 0,
+            code_address: 53,
+            function: 0,
+            ordinal: 1,
+        },
+        relocation::GuestCodeOperationAnchor {
+            block: 5,
+            code_address: 101,
+            function: 0,
+            ordinal: 2,
+        },
+    ]
+}
+
+fn expanded_read_case<'fixture>(
+    fixture: &'fixture ExpandedReadFixture,
+    input: &'fixture [u8],
+    expected: &[(u32, TraceInput)],
+    steps: usize,
+) -> Result<ExpandedReadCase<'fixture>, String> {
+    let requested = fixture.requested(input);
+    let proof = requested
+        .source_input
+        .verify_with_operation_anchors(
+            requested.proposals,
+            requested.operation_anchors,
+        )
+        .map_err(|error| format!("source-bound guest: {error:?}"))?;
+    if proof.outcome
+        != (malbolge::RunOutcome::Terminated {
+            reason: malbolge::Termination::HaltInstruction,
+            steps,
+        })
+        || proof
+            .observations
+            .iter()
+            .map(|event| (event.code_address, event.input))
+            .collect::<Vec<_>>()
+            != expected
+    {
+        return Err(format!("source-bound input mismatch for {input:?}"));
+    }
+    let joined = fixture
+        .verifier
+        .verify_source_bound(&requested)
+        .map_err(|error| format!("typed C input to guest i: {error:?}"))?;
+    if joined.source_input() != &proof
+        || joined.guest_pointer().pointer_input_steps() != [53]
+        || joined.guest_pointer().pointer_write_step() != 82
+        || joined.guest_pointer().transfer_step() != 114
+        || joined.guest_pointer().steps() != steps
+    {
+        return Err(format!("source-bound pointer mismatch for {input:?}"));
+    }
+    Ok(ExpandedReadCase {
+        joined,
+        requested,
+        verifier: &fixture.verifier,
+    })
+}
+
+fn check_expanded_source_return(case: &ExpandedReadCase<'_>) {
+    let pointer_verifier = case.verifier;
+    let requested = case.requested;
+    let input = requested.source_input.input;
+    let joined = &case.joined;
+    // A source input prefix alone can accept a guest that halts before
+    // the C EOF loop would consume the next byte. Require a separate
+    // typed source-return-compatible path before treating reads as final.
+    let source_return = pointer_verifier.verify_source_return_bound(&requested);
+    if input.len() >= 2 {
+        assert_eq!(
+            source_return,
+            Err(BoundError::SourceInput(
+                SourceInputTraceError::UnreachedSourceInput,
+            )),
+        );
+    } else {
+        assert_eq!(source_return.as_ref(), Ok(joined));
+    }
+}
+
+fn check_expanded_source_branch(case: &ExpandedReadCase<'_>) {
+    let pointer_verifier = case.verifier;
+    let requested = case.requested;
+    let source_first_guard = checksum_guard_binding();
+    let input = requested.source_input.input;
+    let joined = &case.joined;
+    let source_branch = pointer_verifier
+        .verify_source_return_branch_bound(&requested, source_first_guard);
+    if input.len() >= 2 {
+        assert_eq!(
+            source_branch,
+            Err(BoundError::SourceInput(
+                SourceInputTraceError::UnreachedSourceInput,
+            )),
+        );
+    } else {
+        assert_eq!(source_branch.as_ref(), Ok(joined));
+        check_expanded_forged_branches(case);
+    }
+}
+
+fn check_expanded_forged_branches(case: &ExpandedReadCase<'_>) {
+    let pointer_verifier = case.verifier;
+    let requested = case.requested;
+    let source_first_guard = checksum_guard_binding();
+    let input = requested.source_input.input;
+    for (wrong, refusal) in [
+        (
+            SourceBranchLanding {
+                false_landing: 45,
+                true_landing: 126,
+                ..source_first_guard
+            },
+            SourceInputTraceError::SourceBranchMismatch,
+        ),
+        (
+            SourceBranchLanding {
+                after_inputs: 2,
+                ..source_first_guard
+            },
+            if input.is_empty() {
+                SourceInputTraceError::InvalidBranchBinding
+            } else {
+                SourceInputTraceError::SourceBranchMismatch
+            },
+        ),
+        (
+            SourceBranchLanding {
+                block: 5,
+                ..source_first_guard
+            },
+            SourceInputTraceError::InvalidBranchBinding,
+        ),
+        (
+            SourceBranchLanding {
+                false_landing: 45,
+                true_landing: 45,
+                ..source_first_guard
+            },
+            SourceInputTraceError::InvalidBranchBinding,
+        ),
+    ] {
+        assert_eq!(
+            pointer_verifier
+                .verify_source_return_branch_bound(&requested, wrong),
+            Err(BoundError::SourceInput(refusal)),
+            "forged typed branch {wrong:?}",
+        );
+    }
+}
+
+fn check_expanded_branch_chronology(case: &ExpandedReadCase<'_>) {
+    let pointer_verifier = case.verifier;
+    let requested = case.requested;
+    let source_first_guard = checksum_guard_binding();
+    let input = requested.source_input.input;
+    let joined = &case.joined;
+    // Source branch sequencing is checked using actual transition
+    // indexes, not the C101 code address. The second read executes at
+    // trace step 171, *after* the C114 indirect transfer at step 114.
+    // Both EOF and successful-byte cases respect first-guard ordering.
+    assert_eq!(
+        pointer_verifier
+            .verify_source_return_branch_ordered(
+                &requested,
+                source_first_guard,
+            )
+            .map(|_proof| ()),
+        if input.len() <= 1 {
+            Ok(())
+        } else {
+            Err(BoundError::SourceInput(
+                SourceInputTraceError::UnreachedSourceInput,
+            ))
+        },
+        "guest branch input chronology for {input:?}",
+    );
+    // The reached C114 guest branch, like the source first guard,
+    // occurs after exactly one read and before any output. Source/guest
+    // chronology is necessary, but the later class-marker bytes still
+    // cannot satisfy the C checksum's complete I/O contract.
+    let early_io = joined
+        .guest_pointer()
+        .trace()
+        .iter()
+        .take(joined.guest_pointer().transfer_step())
+        .filter(|step| step.input.is_some() || step.output.is_some())
+        .count();
+    assert_eq!(early_io, 1, "real pre-transfer guest I/O cut");
+}
+
+fn check_expanded_io_chronology(case: &ExpandedReadCase<'_>) {
+    let pointer_verifier = case.verifier;
+    let requested = case.requested;
+    let source_first_guard = checksum_guard_binding();
+    let input = requested.source_input.input;
+    let joined = &case.joined;
+    // A correct input-dependent arm does not justify the physical class
+    // marker as the checksum's source ByteOutput. Require both effects
+    // on a *single* source return path to expose that real C gap.
+    assert_eq!(
+        pointer_verifier
+            .verify_source_return_branch_io_ordered(
+                &requested,
+                source_first_guard,
+            )
+            .map(|_proof| ()),
+        if input.len() <= 1 {
+            Err(BoundError::SourceInput(
+                SourceInputTraceError::SourceOutputNotProven,
+            ))
+        } else {
+            Err(BoundError::SourceInput(
+                SourceInputTraceError::UnreachedSourceInput,
+            ))
+        },
+        "class markers are not the C23 checksum for {input:?}",
+    );
+    if input.len() == 1 {
+        assert_eq!(
+            joined
+                .source_input()
+                .observations
+                .get(1)
+                .map(|site| site.trace_index),
+            Some(171)
+        );
+    }
+}
+
+fn check_expanded_output_anchors(
+    case: &ExpandedReadCase<'_>,
+    output_identity: ChecksumOutputIdentity,
+) {
+    let pointer_verifier = case.verifier;
+    let requested = case.requested;
+    let source_first_guard = checksum_guard_binding();
+    let input = requested.source_input.input;
+    // An input/branch proof cannot borrow an unplaced marker output
+    // as a source-identical checksum effect. The new strict option
+    // independently checks each reached guest output opcode address.
+    assert_eq!(
+        pointer_verifier
+            .verify_source_return_branch_io_effect_anchored(
+                &requested,
+                source_first_guard,
+                &[],
+            )
+            .map(|_proof| ()),
+        Err(BoundError::SourceInput(
+            SourceInputTraceError::UnexpectedGuestOutput,
+        )),
+        "real N15 marker output has no source effect anchor for {input:?}",
+    );
+    if input.is_empty() {
+        let (block, ordinal) = output_identity;
+        // Naming the physical C128 marker as the checksum ByteOutput
+        // cannot place it inside the source block's bounded interval.
+        // A forged identity is refused before it can authenticate bytes.
+        let forged = [relocation::GuestCodeEffectAnchor {
+            block,
+            code_address: 128,
+            effect_index: 0,
+            function: 0,
+            ordinal,
+        }];
+        assert_eq!(
+            pointer_verifier
+                .verify_source_return_branch_io_effect_anchored(
+                    &requested,
+                    source_first_guard,
+                    &forged,
+                )
+                .map(|_proof| ()),
+            Err(BoundError::SourceInput(
+                SourceInputTraceError::InvalidSourcePlacement,
+            )),
+            "the real C128 marker is outside its claimed source output",
+        );
+    }
+}
+
+fn check_expanded_pointer_origins(case: &ExpandedReadCase<'_>) {
+    let pointer_verifier = case.verifier;
+    let requested = case.requested;
+    let input = requested.source_input.input;
+    // The second C23 getchar is a real input on non-EOF paths, but
+    // cannot be borrowed as an ancestor of this earlier pointer.
+    for origins in [&[][..], &[FIRST_GETCHAR, FIRST_GETCHAR][..]] {
+        assert_eq!(
+            pointer_verifier.verify_source_bound(
+                &SourceBoundIndirectGuestProbe { origins, ..requested }
+            ),
+            Err(BoundError::InvalidOriginSelection),
+        );
+    }
+    assert_eq!(
+        pointer_verifier.verify_source_bound(&SourceBoundIndirectGuestProbe {
+            origins: &[SECOND_GETCHAR],
+            ..requested
+        }),
+        if input.is_empty() {
+            Err(BoundError::MissingSourceInputOrigin)
+        } else {
+            Err(BoundError::GuestPointer(
+                PointerError::MissingRequiredInputProvenance,
+            ))
+        },
+    );
+}
+
+fn check_expanded_single_arm(case: &ExpandedReadCase<'_>) {
+    let pointer_verifier = case.verifier;
+    let requested = case.requested;
+    let source_first_guard = checksum_guard_binding();
+    let joined = &case.joined;
+    assert_eq!(
+        pointer_verifier.verify_source_bound(&SourceBoundIndirectGuestProbe {
+            allowed_landings: &[126],
+            ..requested
+        }),
+        Err(BoundError::GuestPointer(PointerError::UnexpectedLanding)),
+    );
+    // The actual byte arm C45 is allowed in isolation, but a
+    // source-branch binding must reserve *both* stated physical
+    // successors. A missing EOF-arm C126 cannot be tacitly accepted.
+    let one_arm_only = SourceBoundIndirectGuestProbe {
+        allowed_landings: &[45],
+        ..requested
     };
-    let read_sites = [
-        GuestCodeInputAnchor {
-            block: 0,
-            code_address: 53,
-            function: 0,
-            ordinal: 1,
-        },
-        GuestCodeInputAnchor {
+    assert_eq!(
+        pointer_verifier
+            .verify_source_return_bound(&one_arm_only)
+            .as_ref(),
+        Ok(joined),
+    );
+    assert_eq!(
+        pointer_verifier.verify_source_return_branch_bound(
+            &one_arm_only,
+            source_first_guard,
+        ),
+        Err(BoundError::SourceInput(
+            SourceInputTraceError::InvalidBranchBinding,
+        )),
+    );
+}
+
+fn check_expanded_source_mutations(
+    case: &ExpandedReadCase<'_>,
+    changed_source: &[u8],
+) {
+    let pointer_verifier = case.verifier;
+    let requested = case.requested;
+    let wrong_anchors = [
+        root_operation(1, 52),
+        relocation::GuestCodeOperationAnchor {
             block: 5,
             code_address: 101,
             function: 0,
             ordinal: 2,
         },
     ];
-    let operation_anchors = [
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 53,
-            function: 0,
-            ordinal: 1,
-        },
-        GuestCodeOperationAnchor {
-            block: 5,
-            code_address: 101,
-            function: 0,
-            ordinal: 2,
-        },
-    ];
-    // Independently bind the first real C23 getchar SSA operation to the
-    // physical guest-written M143 pointer and reached C114 i branch.
-    let pointer_verifier =
-        SourceWrittenIndirectGuestVerifier::new(current_profile(), &physical)
-            .map_err(|error| format!("physical guest source: {error:?}"))?;
-    let first_getchar = [SourceInputPointerOrigin {
-        block: 0,
-        function: 0,
-        ordinal: 1,
-    }];
-    let second_getchar = [SourceInputPointerOrigin {
+    assert_eq!(
+        pointer_verifier.verify_source_bound(&SourceBoundIndirectGuestProbe {
+            operation_anchors: &wrong_anchors,
+            ..requested
+        }),
+        Err(BoundError::SourceInput(
+            SourceInputTraceError::InvalidSourcePlacement,
+        )),
+    );
+    assert_eq!(
+        pointer_verifier.verify_source_bound(&SourceBoundIndirectGuestProbe {
+            source_input: SourceInputProbe {
+                physical_source: changed_source,
+                ..requested.source_input
+            },
+            ..requested
+        }),
+        Err(BoundError::SourceMismatch),
+    );
+}
+
+fn check_expanded_read_only_refusals(fixture: &ExpandedReadFixture) {
+    // Reached signed reads alone do not implement the source checksum.
+    // The unchanged physical helper emits a class marker, not the source
+    // checksum byte, and one branch outputs before the final EOF read.
+    for input in [&[][..], &[0][..], &[255][..]] {
+        assert_eq!(
+            fixture.probe(input).verify_output_with_operation_anchors(
+                fixture.proposals(),
+                &fixture.operation_anchors,
+            ),
+            Err(SourceInputTraceError::UnexpectedGuestOutput),
+        );
+    }
+    assert_eq!(
+        fixture
+            .probe(&[255, 0, 44])
+            .verify_output_with_operation_anchors(
+                fixture.proposals(),
+                &fixture.operation_anchors
+            ),
+        Err(SourceInputTraceError::UnexpectedGuestOutput),
+        "unsourced guest output refuses before checking the missing loop input",
+    );
+    // The 132-cell guest reads real bytes, but it does not write the
+    // source-C32 signed result into both authenticated SSA frame words.
+    // Passing the input-placement and source-return gates is insufficient.
+    for input in [&[][..], &[0][..], &[255][..]] {
+        assert_eq!(
+            fixture.probe(input).verify_stored_with_operation_anchors(
+                fixture.proposals(),
+                &fixture.operation_anchors,
+            ),
+            Err(SourceInputTraceError::MissingInputResultStore),
+        );
+    }
+    let changed = [root_input(1, 52), relocation::GuestCodeInputAnchor {
         block: 5,
+        code_address: 101,
         function: 0,
         ordinal: 2,
     }];
-    // The real first getchar guards a typed source branch. These two
-    // physical destinations have independent runtime pointer provenance.
-    let source_first_guard = SourceBranchLanding {
-        after_inputs: 1,
-        block: 1,
-        false_landing: 126,
-        function: 0,
-        true_landing: 45,
-    };
+    assert_eq!(
+        SourceInputProbe {
+            anchors: &changed,
+            ..fixture.probe(&[0])
+        }
+        .verify_with_operation_anchors(
+            fixture.proposals(),
+            &fixture.operation_anchors
+        ),
+        Err(SourceInputTraceError::InvalidSourcePlacement),
+    );
+}
+
+// The same physical 132-cell byte/EOF branch can host two source-identified
+// input effect sites even when their proposed code blocks reserve extra room
+// for operand setup. This is input-only, not source-C state or CFG linkage.
+#[test]
+fn physically_reached_input_effects_allow_expanded_code_block_anchors()
+-> Result<(), String> {
+    let fixture = ExpandedReadFixture::new()?;
+    let output_identity = checksum_source_output_identity(&fixture.wire)?;
+    let changed_source = fixture
+        .physical
+        .get(1..)
+        .ok_or("missing changed physical source")?;
     for (input, expected, steps) in [
         (&[][..], vec![(53, TraceInput::EndOfInput)], 119),
         (
@@ -3849,406 +4284,70 @@ fn physically_reached_input_effects_allow_expanded_code_block_anchors()
             175,
         ),
     ] {
-        let proof = SourceInputProbe {
-            anchors: &read_sites,
-            canonical: &wire,
-            frame_base: 256,
-            input,
-            physical_source: &physical,
-            step_budget: 175,
-        }
-        .verify_with_operation_anchors(proposals, &operation_anchors)
-        .map_err(|error| format!("source-bound guest: {error:?}"))?;
-        assert_eq!(proof.outcome, RunOutcome::Terminated {
-            reason: Termination::HaltInstruction,
-            steps,
-        });
-        assert_eq!(
-            proof
-                .observations
-                .iter()
-                .map(|event| (event.code_address, event.input))
-                .collect::<Vec<_>>(),
-            expected
-        );
-        let source_input = SourceInputProbe {
-            anchors: &read_sites,
-            canonical: &wire,
-            frame_base: 256,
-            input,
-            physical_source: &physical,
-            step_budget: 175,
-        };
-        let requested = SourceBoundIndirectGuestProbe {
-            allowed_landings: &[45, 126],
-            indirect_code_cell: 114,
-            operation_anchors: &operation_anchors,
-            origins: &first_getchar,
-            pointer_cell: 143,
-            proposals,
-            source_input,
-        };
-        let joined = pointer_verifier
-            .verify_source_bound(&requested)
-            .map_err(|error| format!("typed C input to guest i: {error:?}"))?;
-        assert_eq!(joined.source_input(), &proof);
-        assert_eq!(joined.guest_pointer().pointer_input_steps(), &[53]);
-        assert_eq!(joined.guest_pointer().pointer_write_step(), 82);
-        assert_eq!(joined.guest_pointer().transfer_step(), 114);
-        assert_eq!(joined.guest_pointer().steps(), steps);
-        // A source input prefix alone can accept a guest that halts before
-        // the C EOF loop would consume the next byte. Require a separate
-        // typed source-return-compatible path before treating reads as final.
-        let source_return =
-            pointer_verifier.verify_source_return_bound(&requested);
-        if input.len() >= 2 {
-            assert_eq!(
-                source_return,
-                Err(BoundError::SourceInput(
-                    SourceInputTraceError::UnreachedSourceInput,
-                )),
-            );
-        } else {
-            assert_eq!(
-                source_return.map_err(|error| format!("{error:?}"))?,
-                joined,
-            );
-        }
-        let source_branch = pointer_verifier
-            .verify_source_return_branch_bound(&requested, source_first_guard);
-        if input.len() >= 2 {
-            assert_eq!(
-                source_branch,
-                Err(BoundError::SourceInput(
-                    SourceInputTraceError::UnreachedSourceInput,
-                )),
-            );
-        } else {
-            assert_eq!(
-                source_branch.map_err(|error| format!("{error:?}"))?,
-                joined,
-            );
-            for (wrong, expected) in [
-                (
-                    SourceBranchLanding {
-                        false_landing: 45,
-                        true_landing: 126,
-                        ..source_first_guard
-                    },
-                    SourceInputTraceError::SourceBranchMismatch,
-                ),
-                (
-                    SourceBranchLanding {
-                        after_inputs: 2,
-                        ..source_first_guard
-                    },
-                    if input.is_empty() {
-                        SourceInputTraceError::InvalidBranchBinding
-                    } else {
-                        SourceInputTraceError::SourceBranchMismatch
-                    },
-                ),
-                (
-                    SourceBranchLanding {
-                        block: 5,
-                        ..source_first_guard
-                    },
-                    SourceInputTraceError::InvalidBranchBinding,
-                ),
-                (
-                    SourceBranchLanding {
-                        false_landing: 45,
-                        true_landing: 45,
-                        ..source_first_guard
-                    },
-                    SourceInputTraceError::InvalidBranchBinding,
-                ),
-            ] {
-                assert_eq!(
-                    pointer_verifier
-                        .verify_source_return_branch_bound(&requested, wrong),
-                    Err(BoundError::SourceInput(expected)),
-                    "forged typed branch {wrong:?}",
-                );
-            }
-        }
-        // Source branch sequencing is checked using actual transition
-        // indexes, not the C101 code address. The second read executes at
-        // trace step 171, *after* the C114 indirect transfer at step 114.
-        // Both EOF and successful-byte cases respect first-guard ordering.
-        assert_eq!(
-            pointer_verifier
-                .verify_source_return_branch_ordered(
-                    &requested,
-                    source_first_guard,
-                )
-                .map(|_proof| ()),
-            if input.len() <= 1 {
-                Ok(())
-            } else {
-                Err(BoundError::SourceInput(
-                    SourceInputTraceError::UnreachedSourceInput,
-                ))
-            },
-            "guest branch input chronology for {input:?}",
-        );
-        // The reached C114 guest branch, like the source first guard,
-        // occurs after exactly one read and before any output. Source/guest
-        // chronology is necessary, but the later class-marker bytes still
-        // cannot satisfy the C checksum's complete I/O contract.
-        let early_io = joined
-            .guest_pointer()
-            .trace()
-            .iter()
-            .take(joined.guest_pointer().transfer_step())
-            .filter(|step| step.input.is_some() || step.output.is_some())
-            .count();
-        assert_eq!(early_io, 1, "real pre-transfer guest I/O cut");
-        // A correct input-dependent arm does not justify the physical class
-        // marker as the checksum's source ByteOutput. Require both effects
-        // on a *single* source return path to expose that real C gap.
-        assert_eq!(
-            pointer_verifier
-                .verify_source_return_branch_io_ordered(
-                    &requested,
-                    source_first_guard,
-                )
-                .map(|_proof| ()),
-            if input.len() <= 1 {
-                Err(BoundError::SourceInput(
-                    SourceInputTraceError::SourceOutputNotProven,
-                ))
-            } else {
-                Err(BoundError::SourceInput(
-                    SourceInputTraceError::UnreachedSourceInput,
-                ))
-            },
-            "class markers are not the C23 checksum for {input:?}",
-        );
-        if input.len() == 1 {
-            assert_eq!(joined.source_input().observations[1].trace_index, 171);
-        }
-        // An input/branch proof cannot borrow an unplaced marker output
-        // as a source-identical checksum effect. The new strict option
-        // independently checks each reached guest output opcode address.
-        assert_eq!(
-            pointer_verifier
-                .verify_source_return_branch_io_effect_anchored(
-                    &requested,
-                    source_first_guard,
-                    &[],
-                )
-                .map(|_proof| ()),
-            Err(BoundError::SourceInput(
-                SourceInputTraceError::UnexpectedGuestOutput,
-            )),
-            "real N15 marker output has no source effect anchor for {input:?}",
-        );
-        if input.is_empty() {
-            let (block, ordinal) = checksum_source_output_identity(&wire)?;
-            // Naming the physical C128 marker as the checksum ByteOutput
-            // cannot place it inside the source block's bounded interval.
-            // A forged identity is refused before it can authenticate bytes.
-            let forged = [GuestCodeEffectAnchor {
-                block,
-                code_address: 128,
-                effect_index: 0,
-                function: 0,
-                ordinal,
-            }];
-            assert_eq!(
-                pointer_verifier
-                    .verify_source_return_branch_io_effect_anchored(
-                        &requested,
-                        source_first_guard,
-                        &forged,
-                    )
-                    .map(|_proof| ()),
-                Err(BoundError::SourceInput(
-                    SourceInputTraceError::InvalidSourcePlacement,
-                )),
-                "the real C128 marker is outside its claimed source output",
-            );
-        }
-        // The second C23 getchar is a real input on non-EOF paths, but
-        // cannot be borrowed as an ancestor of this earlier pointer.
-        for origins in [&[][..], &[first_getchar[0], first_getchar[0]][..]] {
-            assert_eq!(
-                pointer_verifier.verify_source_bound(
-                    &SourceBoundIndirectGuestProbe { origins, ..requested }
-                ),
-                Err(BoundError::InvalidOriginSelection),
-            );
-        }
-        assert_eq!(
-            pointer_verifier.verify_source_bound(
-                &SourceBoundIndirectGuestProbe {
-                    origins: &second_getchar,
-                    ..requested
-                }
-            ),
-            if input.is_empty() {
-                Err(BoundError::MissingSourceInputOrigin)
-            } else {
-                Err(BoundError::GuestPointer(
-                    PointerError::MissingRequiredInputProvenance,
-                ))
-            },
-        );
+        let case = expanded_read_case(&fixture, input, &expected, steps)?;
+        check_expanded_source_return(&case);
+        check_expanded_source_branch(&case);
+        check_expanded_branch_chronology(&case);
+        check_expanded_io_chronology(&case);
+        check_expanded_output_anchors(&case, output_identity);
+        check_expanded_pointer_origins(&case);
         if input == [0] {
-            assert_eq!(
-                pointer_verifier.verify_source_bound(
-                    &SourceBoundIndirectGuestProbe {
-                        allowed_landings: &[126],
-                        ..requested
-                    }
-                ),
-                Err(BoundError::GuestPointer(PointerError::UnexpectedLanding)),
-            );
-            // The actual byte arm C45 is allowed in isolation, but a
-            // source-branch binding must reserve *both* stated physical
-            // successors. A missing EOF-arm C126 cannot be tacitly accepted.
-            let one_arm_only = SourceBoundIndirectGuestProbe {
-                allowed_landings: &[45],
-                ..requested
-            };
-            assert_eq!(
-                pointer_verifier
-                    .verify_source_return_bound(&one_arm_only)
-                    .map_err(|error| format!("{error:?}"))?,
-                joined,
-            );
-            assert_eq!(
-                pointer_verifier.verify_source_return_branch_bound(
-                    &one_arm_only,
-                    source_first_guard,
-                ),
-                Err(BoundError::SourceInput(
-                    SourceInputTraceError::InvalidBranchBinding,
-                )),
-            );
-            let wrong_anchors = [
-                GuestCodeOperationAnchor {
-                    code_address: 52,
-                    ..operation_anchors[0]
-                },
-                operation_anchors[1],
-            ];
-            assert_eq!(
-                pointer_verifier.verify_source_bound(
-                    &SourceBoundIndirectGuestProbe {
-                        operation_anchors: &wrong_anchors,
-                        ..requested
-                    }
-                ),
-                Err(BoundError::SourceInput(
-                    SourceInputTraceError::InvalidSourcePlacement,
-                )),
-            );
-            let changed_source = &physical[1..];
-            assert_eq!(
-                pointer_verifier.verify_source_bound(
-                    &SourceBoundIndirectGuestProbe {
-                        source_input: SourceInputProbe {
-                            physical_source: changed_source,
-                            ..source_input
-                        },
-                        ..requested
-                    }
-                ),
-                Err(BoundError::SourceMismatch),
-            );
+            check_expanded_single_arm(&case);
+            check_expanded_source_mutations(&case, changed_source);
         }
     }
-    // Reached signed reads alone do not implement the source checksum.
-    // The unchanged physical helper emits a class marker, not the source
-    // checksum byte, and one branch outputs before the final EOF read.
-    for input in [&[][..], &[0][..], &[255][..]] {
-        assert_eq!(
-            SourceInputProbe {
-                anchors: &read_sites,
-                canonical: &wire,
-                frame_base: 256,
-                input,
-                physical_source: &physical,
-                step_budget: 175,
-            }
-            .verify_output_with_operation_anchors(
-                proposals,
-                &operation_anchors,
-            ),
-            Err(SourceInputTraceError::UnexpectedGuestOutput),
-        );
-    }
-    assert_eq!(
-        SourceInputProbe {
-            anchors: &read_sites,
-            canonical: &wire,
-            frame_base: 256,
-            input: &[255, 0, 44],
-            physical_source: &physical,
-            step_budget: 175,
-        }
-        .verify_output_with_operation_anchors(proposals, &operation_anchors),
-        Err(SourceInputTraceError::UnexpectedGuestOutput),
-        "unsourced guest output refuses before checking the missing loop input",
-    );
-    // The 132-cell guest reads real bytes, but it does not write the
-    // source-C32 signed result into both authenticated SSA frame words.
-    // Passing the input-placement and source-return gates is insufficient.
-    for input in [&[][..], &[0][..], &[255][..]] {
-        assert_eq!(
-            SourceInputProbe {
-                anchors: &read_sites,
-                canonical: &wire,
-                frame_base: 256,
-                input,
-                physical_source: &physical,
-                step_budget: 175,
-            }
-            .verify_stored_with_operation_anchors(
-                proposals,
-                &operation_anchors,
-            ),
-            Err(SourceInputTraceError::MissingInputResultStore),
-        );
-    }
-    let changed = [
-        GuestCodeInputAnchor {
-            code_address: 52,
-            ..read_sites[0]
-        },
-        read_sites[1],
-    ];
-    assert_eq!(
-        SourceInputProbe {
-            anchors: &changed,
-            canonical: &wire,
-            frame_base: 256,
-            input: &[0],
-            physical_source: &physical,
-            step_budget: 175,
-        }
-        .verify_with_operation_anchors(proposals, &operation_anchors),
-        Err(SourceInputTraceError::InvalidSourcePlacement),
-    );
+    check_expanded_read_only_refusals(&fixture);
     Ok(())
 }
 
 // One source-typed byte trace has two real inputs and one source-located
 // output. This checks physical effect-site provenance, *not* the missing
 // source SSA stores or a compiled C function.
-fn two_input_byte_output_wire() -> Result<Vec<u8>, String> {
+fn two_input_instructions(
+    byte_type: super::super::typed_cfg_adapter::typed::TypeId,
+) -> Vec<super::super::typed_cfg_adapter::typed::LocatedInstruction> {
     use super::super::typed_cfg_adapter::typed::{
-        BasicBlock, BasicBlockSpec, BlockId, Function, FunctionId,
-        FunctionSpec, Instruction, LocatedInstruction, Module, ModuleSpec,
-        SourcePosition, SourceSpan, Terminator, TypeDef, TypeEntry, TypeId,
-        ValueId, canonical_bytes, validate_module,
+        Instruction, LocatedInstruction, SourcePosition, SourceSpan, ValueId,
     };
     let span = |start: u32, end: u32| {
         SourceSpan::new(
-            SourcePosition::new(start, 1, start + 1),
-            SourcePosition::new(end, 1, end + 1),
+            SourcePosition::new(start, 1, start.saturating_add(1)),
+            SourcePosition::new(end, 1, end.saturating_add(1)),
+        )
+    };
+    vec![
+        LocatedInstruction::new(
+            Instruction::ByteInput {
+                result: ValueId::new(0),
+                type_id: byte_type,
+            },
+            span(0, 1),
+        ),
+        LocatedInstruction::new(
+            Instruction::ByteInput {
+                result: ValueId::new(1),
+                type_id: byte_type,
+            },
+            span(1, 2),
+        ),
+        LocatedInstruction::new(
+            Instruction::ByteOutput { value: ValueId::new(1) },
+            span(2, 3),
+        ),
+    ]
+}
+
+fn two_input_byte_output_wire() -> Result<Vec<u8>, String> {
+    use super::super::typed_cfg_adapter::typed::{
+        BasicBlock, BasicBlockSpec, BlockId, Function, FunctionId,
+        FunctionSpec, Module, ModuleSpec, SourcePosition, SourceSpan,
+        Terminator, TypeDef, TypeEntry, TypeId, canonical_bytes,
+        validate_module,
+    };
+    let span = |start: u32, end: u32| {
+        SourceSpan::new(
+            SourcePosition::new(start, 1, start.saturating_add(1)),
+            SourcePosition::new(end, 1, end.saturating_add(1)),
         )
     };
     let byte_type = TypeId::new(0);
@@ -4259,26 +4358,7 @@ fn two_input_byte_output_wire() -> Result<Vec<u8>, String> {
         functions: vec![Function::new(FunctionSpec {
             blocks: vec![BasicBlock::new(BasicBlockSpec {
                 id: BlockId::new(0),
-                instructions: vec![
-                    LocatedInstruction::new(
-                        Instruction::ByteInput {
-                            result: ValueId::new(0),
-                            type_id: byte_type,
-                        },
-                        span(0, 1),
-                    ),
-                    LocatedInstruction::new(
-                        Instruction::ByteInput {
-                            result: ValueId::new(1),
-                            type_id: byte_type,
-                        },
-                        span(1, 2),
-                    ),
-                    LocatedInstruction::new(
-                        Instruction::ByteOutput { value: ValueId::new(1) },
-                        span(2, 3),
-                    ),
-                ],
+                instructions: two_input_instructions(byte_type),
                 phis: Vec::new(),
                 span: span(0, 4),
                 terminator: Terminator::Return { value: None },
@@ -4331,21 +4411,15 @@ fn single_byte_constant_output_wire() -> Result<Vec<u8>, String> {
     single_byte_program_with_output_source(1, true)
 }
 
-fn single_byte_program_with_output_source(
+fn single_byte_instructions(
     outputs: usize,
     constant_output: bool,
-) -> Result<Vec<u8>, String> {
+    span: super::super::typed_cfg_adapter::typed::SourceSpan,
+    byte_type: super::super::typed_cfg_adapter::typed::TypeId,
+) -> Vec<super::super::typed_cfg_adapter::typed::LocatedInstruction> {
     use super::super::typed_cfg_adapter::typed::{
-        BasicBlock, BasicBlockSpec, BlockId, Function, FunctionId,
-        FunctionSpec, Instruction, IntegerConstant, LocatedInstruction, Module,
-        ModuleSpec, SourcePosition, SourceSpan, Terminator, TypeDef, TypeEntry,
-        TypeId, ValueId, canonical_bytes, validate_module,
+        Instruction, IntegerConstant, LocatedInstruction, ValueId,
     };
-    let span = SourceSpan::new(
-        SourcePosition::new(0, 1, 1),
-        SourcePosition::new(1, 1, 2),
-    );
-    let byte_type = TypeId::new(0);
     let mut instructions = vec![LocatedInstruction::new(
         Instruction::ByteInput {
             result: ValueId::new(0),
@@ -4371,6 +4445,56 @@ fn single_byte_program_with_output_source(
             span,
         ));
     }
+    instructions
+}
+
+fn single_byte_fixture_identity(
+    outputs: usize,
+    constant_output: bool,
+) -> SingleByteFixtureIdentity {
+    match (outputs, constant_output) {
+        (1, true) => (
+            "single_byte_constant_output",
+            "fixtures/single-byte-constant-output.c",
+            [0x56; 32],
+        ),
+        (0, false) => (
+            "single_byte_input",
+            "fixtures/single-byte-input.c",
+            [0x53; 32],
+        ),
+        (1, false) => (
+            "single_byte_input_output",
+            "fixtures/single-byte-input-output.c",
+            [0x54; 32],
+        ),
+        _ => (
+            "single_byte_input_two_outputs",
+            "fixtures/single-byte-input-two-outputs.c",
+            [0x55; 32],
+        ),
+    }
+}
+
+fn single_byte_program_with_output_source(
+    outputs: usize,
+    constant_output: bool,
+) -> Result<Vec<u8>, String> {
+    use super::super::typed_cfg_adapter::typed::{
+        BasicBlock, BasicBlockSpec, BlockId, Function, FunctionId,
+        FunctionSpec, Module, ModuleSpec, SourcePosition, SourceSpan,
+        Terminator, TypeDef, TypeEntry, TypeId, canonical_bytes,
+        validate_module,
+    };
+    let span = SourceSpan::new(
+        SourcePosition::new(0, 1, 1),
+        SourcePosition::new(1, 1, 2),
+    );
+    let byte_type = TypeId::new(0);
+    let instructions =
+        single_byte_instructions(outputs, constant_output, span, byte_type);
+    let (name, source_id, source_sha256) =
+        single_byte_fixture_identity(outputs, constant_output);
     let module = Module::new(ModuleSpec {
         abi_id: String::from("malbolge-c32-v1"),
         format_version:
@@ -4386,30 +4510,15 @@ fn single_byte_program_with_output_source(
             })],
             entry: BlockId::new(0),
             id: FunctionId::new(0),
-            name: String::from(match (outputs, constant_output) {
-                (1, true) => "single_byte_constant_output",
-                (0, false) => "single_byte_input",
-                (1, false) => "single_byte_input_output",
-                _ => "single_byte_input_two_outputs",
-            }),
+            name: name.to_owned(),
             parameters: Vec::new(),
             signature: TypeId::new(1),
             span,
         })],
         globals: Vec::new(),
         proof_obligations: Vec::new(),
-        source_id: String::from(match (outputs, constant_output) {
-            (1, true) => "fixtures/single-byte-constant-output.c",
-            (0, false) => "fixtures/single-byte-input.c",
-            (1, false) => "fixtures/single-byte-input-output.c",
-            _ => "fixtures/single-byte-input-two-outputs.c",
-        }),
-        source_sha256: match (outputs, constant_output) {
-            (1, true) => [0x56; 32],
-            (0, false) => [0x53; 32],
-            (1, false) => [0x54; 32],
-            _ => [0x55; 32],
-        },
+        source_id: source_id.to_owned(),
+        source_sha256,
         target_profile: String::from("malbolge-2026"),
         types: vec![
             TypeEntry::new(byte_type, TypeDef::U8),
@@ -4460,46 +4569,34 @@ fn identical_source_outputs_refuse_reversed_physical_effect_identity()
         trace_index: 24,
     };
     let second = SourceOutputSiteObservation {
-        block: 0,
-        byte: 37,
         code_address: 26,
-        function: 0,
         ordinal: 2,
         trace_index: 26,
+        ..first
     };
-    assert_eq!(
-        source_path_matches_input_walk(
-            function,
-            &[&observation],
-            128,
-            true,
-            Some(&[37, 37]),
-            Some(&[
-                input,
-                SourceInputIoEvent::Output(37),
-                SourceInputIoEvent::Output(37)
-            ]),
-            Some(&[first, second]),
-        ),
-        Ok(true),
-    );
-    assert_eq!(
-        source_path_matches_input_walk(
-            function,
-            &[&observation],
-            128,
-            true,
-            Some(&[37, 37]),
-            Some(&[
-                input,
-                SourceInputIoEvent::Output(37),
-                SourceInputIoEvent::Output(37)
-            ]),
-            Some(&[second, first]),
-        ),
-        Ok(false),
-        "two identical output bytes cannot swap source effect identities",
-    );
+    for (sites, expected) in [([first, second], true), ([second, first], false)]
+    {
+        assert_eq!(
+            source_path_matches_input_walk(
+                function,
+                &[&observation],
+                SourceWalkObligations {
+                    expected_branch: None,
+                    expected_io: Some(&[
+                        input,
+                        SourceInputIoEvent::Output(37),
+                        SourceInputIoEvent::Output(37)
+                    ]),
+                    expected_output: Some(&[37, 37]),
+                    expected_sites: Some(&sites),
+                    max_states: 128,
+                    require_return: true
+                }
+            ),
+            Ok(expected),
+            "identical output bytes must retain source effect identity",
+        );
+    }
     Ok(())
 }
 
@@ -4510,11 +4607,7 @@ fn identical_source_outputs_refuse_reversed_physical_effect_identity()
 )]
 fn actual_guest_two_identical_outputs_keep_distinct_source_effects()
 -> Result<(), String> {
-    use super::super::typed_cfg_adapter::state_relocation::{
-        GuestCodeBlockPlacement, GuestCodeInputAnchor,
-        GuestCodeOperationAnchor, GuestCodeProposals,
-    };
-    use super::SourceInputProbe;
+    use super::super::typed_cfg_adapter::state_relocation::GuestCodeProposals;
 
     let mut physical =
         b"DCBA@?>=<;:98hx/v-210/p-K+*)ji&%$#\"!~}|{zyxwvutsrqponmlkjihgs%H"
@@ -4527,43 +4620,17 @@ fn actual_guest_two_identical_outputs_keep_distinct_source_effects()
         .ok_or("no graphical second output")?;
     *physical.get_mut(26).ok_or("missing second output cell")? = output_code;
     let wire = single_byte_program_with_outputs(2)?;
-    let blocks = [GuestCodeBlockPlacement {
-        function: 0,
-        block: 0,
-        start: 0,
-        end_exclusive: 61,
-        control_start: 60,
-    }];
+    let blocks = [root_code_block(60, 61)];
     let proposals = GuestCodeProposals {
         code_blocks: &blocks,
         edge_pads: &[],
     };
     let operations = [
-        GuestCodeOperationAnchor {
-            function: 0,
-            block: 0,
-            ordinal: 0,
-            code_address: 13,
-        },
-        GuestCodeOperationAnchor {
-            function: 0,
-            block: 0,
-            ordinal: 1,
-            code_address: 24,
-        },
-        GuestCodeOperationAnchor {
-            function: 0,
-            block: 0,
-            ordinal: 2,
-            code_address: 26,
-        },
+        root_operation(0, 13),
+        root_operation(1, 24),
+        root_operation(2, 26),
     ];
-    let inputs = [GuestCodeInputAnchor {
-        function: 0,
-        block: 0,
-        ordinal: 0,
-        code_address: 13,
-    }];
+    let inputs = [root_input(0, 13)];
     for stream in [&[0u8][..], &[37, 99][..], &[255][..]] {
         let probe = SourceInputProbe {
             anchors: &inputs,
@@ -4579,14 +4646,82 @@ fn actual_guest_two_identical_outputs_keep_distinct_source_effects()
                 format!("two-output guest {stream:?}: {error:?}")
             })?;
         assert_eq!(proof.bytes_consumed, 1);
-        assert_eq!(proof.guest_output, [stream[0], stream[0]]);
-        assert_eq!(proof.output_sites.len(), 2);
-        assert_eq!(proof.output_sites[0].code_address, 24);
-        assert_eq!(proof.output_sites[0].ordinal, 1);
-        assert_eq!(proof.output_sites[1].code_address, 26);
-        assert_eq!(proof.output_sites[1].ordinal, 2);
+        let byte = *stream.first().ok_or("empty byte stream fixture")?;
+        assert_eq!(proof.guest_output, [byte, byte]);
+        let [first, second] = proof.output_sites.as_slice() else {
+            return Err("expected exactly two output sites".to_owned());
+        };
+        assert_eq!((first.code_address, first.ordinal), (24, 1));
+        assert_eq!((second.code_address, second.ordinal), (26, 2));
     }
     Ok(())
+}
+
+fn check_actual_byte_store(
+    probe: &SourceInputProbe<'_>,
+    proposals: relocation::GuestCodeProposals<'_>,
+    operations: &[relocation::GuestCodeOperationAnchor],
+    effects: &[relocation::GuestCodeEffectAnchor],
+) -> Result<(), String> {
+    let proof = probe
+        .verify_stored_with_effect_anchors(proposals, operations, effects)
+        .map_err(|error| {
+            format!("source store {:?}: {error:?}", probe.input)
+        })?;
+    if proof.prefix.bytes_consumed != 1 || !proof.prefix.guest_output.is_empty()
+    {
+        return Err("wrong input store prefix I/O".to_owned());
+    }
+    let [store] = proof.stores.as_slice() else {
+        return Err("expected one input store".to_owned());
+    };
+    let [cell] = store.cells.as_slice() else {
+        return Err("expected one stored input cell".to_owned());
+    };
+    let byte = *probe.input.first().ok_or("empty input stream fixture")?;
+    if (
+        cell.code_address,
+        cell.address,
+        cell.trace_index,
+        cell.value,
+    ) != (11, 55, 11, u32::from(byte))
+    {
+        return Err(format!("wrong input store cell for byte {byte}"));
+    }
+    Ok(())
+}
+
+fn refuse_wrong_byte_store_site(
+    probe: &SourceInputProbe<'_>,
+    proposals: relocation::GuestCodeProposals<'_>,
+    operations: &[relocation::GuestCodeOperationAnchor],
+) {
+    // Matching stored bytes, dependencies and return are insufficient
+    // if the only source-identified store code site is C10, not C11.
+    let wrong_site = [root_effect(0, 1, 10)];
+    assert!(
+        probe
+            .verify_return_with_effect_anchors(
+                proposals,
+                operations,
+                &wrong_site,
+            )
+            .is_ok()
+    );
+    assert_eq!(
+        probe.verify_stored_with_effect_anchors(
+            proposals,
+            operations,
+            &wrong_site,
+        ),
+        Err(SourceInputTraceError::UnexpectedGuestStoreSite),
+    );
+    // Without a sparse store anchor, an adjacent C8 proposal also
+    // cannot authenticate the genuine C11 word write.
+    assert_eq!(
+        probe.verify_stored_with_effect_anchors(proposals, operations, &[],),
+        Err(SourceInputTraceError::UnexpectedGuestStoreSite),
+    );
 }
 
 #[test]
@@ -4596,11 +4731,7 @@ fn actual_guest_two_identical_outputs_keep_distinct_source_effects()
 )]
 fn actual_guest_byte_store_requires_its_source_effect_address()
 -> Result<(), String> {
-    use super::super::typed_cfg_adapter::state_relocation::{
-        GuestCodeBlockPlacement, GuestCodeEffectAnchor, GuestCodeInputAnchor,
-        GuestCodeOperationAnchor, GuestCodeProposals,
-    };
-    use super::{SourceInputProbe, SourceInputTraceError};
+    use super::super::typed_cfg_adapter::state_relocation::GuestCodeProposals;
 
     // Pinned source bytes are independently decoded and proven in the
     // byte-exact guest test; avoid regenerating the bounded search here.
@@ -4614,36 +4745,14 @@ fn actual_guest_byte_store_requires_its_source_effect_address()
         Some(b'p'),
     );
     let wire = single_byte_input_wire()?;
-    let blocks = [GuestCodeBlockPlacement {
-        block: 0,
-        control_start: 12,
-        end_exclusive: 13,
-        function: 0,
-        start: 0,
-    }];
+    let blocks = [root_code_block(12, 13)];
     let proposals = GuestCodeProposals {
         code_blocks: &blocks,
         edge_pads: &[],
     };
-    let operations = [GuestCodeOperationAnchor {
-        block: 0,
-        code_address: 7,
-        function: 0,
-        ordinal: 0,
-    }];
-    let effects = [GuestCodeEffectAnchor {
-        block: 0,
-        code_address: 11,
-        effect_index: 1,
-        function: 0,
-        ordinal: 0,
-    }];
-    let inputs = [GuestCodeInputAnchor {
-        block: 0,
-        code_address: 7,
-        function: 0,
-        ordinal: 0,
-    }];
+    let operations = [root_operation(0, 7)];
+    let effects = [root_effect(0, 1, 11)];
+    let inputs = [root_input(0, 7)];
     for stream in [&[0][..], &[255, 99][..]] {
         let probe = SourceInputProbe {
             anchors: &inputs,
@@ -4653,22 +4762,7 @@ fn actual_guest_byte_store_requires_its_source_effect_address()
             physical_source: physical,
             step_budget: 13,
         };
-        let proof = probe
-            .verify_stored_with_effect_anchors(proposals, &operations, &effects)
-            .map_err(|error| format!("source store {stream:?}: {error:?}"))?;
-        assert_eq!(proof.prefix.bytes_consumed, 1);
-        assert!(proof.prefix.guest_output.is_empty());
-        assert_eq!(proof.stores.len(), 1);
-        assert_eq!(proof.stores[0].cells.len(), 1);
-        assert_eq!(
-            (
-                proof.stores[0].cells[0].code_address,
-                proof.stores[0].cells[0].address,
-                proof.stores[0].cells[0].trace_index,
-                proof.stores[0].cells[0].value,
-            ),
-            (11, 55, 11, u32::from(stream[0])),
-        );
+        check_actual_byte_store(&probe, proposals, &operations, &effects)?;
     }
     let probe = SourceInputProbe {
         anchors: &inputs,
@@ -4678,45 +4772,10 @@ fn actual_guest_byte_store_requires_its_source_effect_address()
         physical_source: physical,
         step_budget: 13,
     };
-    // Matching stored bytes, dependencies and return are insufficient
-    // if the only source-identified store code site is C10, not C11.
-    let wrong_site = [GuestCodeEffectAnchor {
-        code_address: 10,
-        ..effects[0]
-    }];
-    assert!(
-        probe
-            .verify_return_with_effect_anchors(
-                proposals,
-                &operations,
-                &wrong_site,
-            )
-            .is_ok()
-    );
+    refuse_wrong_byte_store_site(&probe, proposals, &operations);
+    let eof_probe = SourceInputProbe { input: &[], ..probe };
     assert_eq!(
-        probe.verify_stored_with_effect_anchors(
-            proposals,
-            &operations,
-            &wrong_site,
-        ),
-        Err(SourceInputTraceError::UnexpectedGuestStoreSite),
-    );
-    // Without a sparse store anchor, an adjacent C8 proposal also
-    // cannot authenticate the genuine C11 word write.
-    assert_eq!(
-        probe.verify_stored_with_effect_anchors(proposals, &operations, &[],),
-        Err(SourceInputTraceError::UnexpectedGuestStoreSite),
-    );
-    let probe = SourceInputProbe {
-        anchors: &inputs,
-        canonical: &wire,
-        frame_base: 55,
-        input: &[],
-        physical_source: physical,
-        step_budget: 13,
-    };
-    assert_eq!(
-        probe.verify_stored_with_effect_anchors(
+        eof_probe.verify_stored_with_effect_anchors(
             proposals,
             &operations,
             &effects,
@@ -4737,57 +4796,21 @@ fn actual_guest_byte_store_requires_its_source_effect_address()
 )]
 fn source_output_requires_a_prior_physical_write_to_its_own_ssa_cell()
 -> Result<(), String> {
-    use super::super::typed_cfg_adapter::state_relocation::{
-        GuestCodeBlockPlacement, GuestCodeEffectAnchor, GuestCodeInputAnchor,
-        GuestCodeOperationAnchor, GuestCodeProposals,
-    };
-    use super::{SourceInputProbe, SourceInputTraceError};
+    use super::super::typed_cfg_adapter::state_relocation::GuestCodeProposals;
 
     let wire = single_byte_constant_output_wire()?;
-    let blocks = [GuestCodeBlockPlacement {
-        function: 0,
-        block: 0,
-        start: 0,
-        end_exclusive: 61,
-        control_start: 60,
-    }];
+    let blocks = [root_code_block(60, 61)];
     let proposals = GuestCodeProposals {
         code_blocks: &blocks,
         edge_pads: &[],
     };
     let operations = [
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 13,
-            function: 0,
-            ordinal: 0,
-        },
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 18,
-            function: 0,
-            ordinal: 1,
-        },
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 24,
-            function: 0,
-            ordinal: 2,
-        },
+        root_operation(0, 13),
+        root_operation(1, 18),
+        root_operation(2, 24),
     ];
-    let effects = [GuestCodeEffectAnchor {
-        block: 0,
-        code_address: 17,
-        effect_index: 1,
-        function: 0,
-        ordinal: 0,
-    }];
-    let inputs = [GuestCodeInputAnchor {
-        block: 0,
-        code_address: 13,
-        function: 0,
-        ordinal: 0,
-    }];
+    let effects = [root_effect(0, 1, 17)];
+    let inputs = [root_input(0, 13)];
     let probe = SourceInputProbe {
         anchors: &inputs,
         canonical: &wire,
@@ -4801,13 +4824,23 @@ fn source_output_requires_a_prior_physical_write_to_its_own_ssa_cell()
         .verify_output_with_operation_anchors(proposals, &operations)
         .map_err(|error| format!("raw output gate: {error:?}"))?;
     assert_eq!(output.guest_output, [37]);
-    assert_eq!(output.output_sites[0].ordinal, 2);
+    assert_eq!(
+        output.output_sites.first().map(|site| site.ordinal),
+        Some(2)
+    );
     // The store-only API intentionally does not promise source output
     // operand materialization; it authenticates the genuine input store.
     let stored = probe
         .verify_stored_with_effect_anchors(proposals, &operations, &effects)
         .map_err(|error| format!("store-only gate: {error:?}"))?;
-    assert_eq!(stored.stores[0].cells[0].value, 37);
+    assert_eq!(
+        stored
+            .stores
+            .first()
+            .and_then(|store| store.cells.first())
+            .map(|cell| cell.value),
+        Some(37)
+    );
     assert_eq!(
         probe.verify_output_and_stored_with_effect_anchors(
             proposals,
@@ -4829,51 +4862,17 @@ fn source_output_requires_a_prior_physical_write_to_its_own_ssa_cell()
 )]
 fn source_combined_frame_write_gate_accepts_one_real_guest_stream()
 -> Result<(), String> {
-    use super::super::typed_cfg_adapter::state_relocation::{
-        GuestCodeBlockPlacement, GuestCodeEffectAnchor, GuestCodeInputAnchor,
-        GuestCodeOperationAnchor, GuestCodeProposals,
-    };
-    use super::SourceInputProbe;
+    use super::super::typed_cfg_adapter::state_relocation::GuestCodeProposals;
 
     let wire = single_byte_input_output_wire()?;
-    let blocks = [GuestCodeBlockPlacement {
-        function: 0,
-        block: 0,
-        start: 0,
-        end_exclusive: 61,
-        control_start: 60,
-    }];
+    let blocks = [root_code_block(60, 61)];
     let proposals = GuestCodeProposals {
         code_blocks: &blocks,
         edge_pads: &[],
     };
-    let operations = [
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 13,
-            function: 0,
-            ordinal: 0,
-        },
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 24,
-            function: 0,
-            ordinal: 1,
-        },
-    ];
-    let effects = [GuestCodeEffectAnchor {
-        block: 0,
-        code_address: 17,
-        effect_index: 1,
-        function: 0,
-        ordinal: 0,
-    }];
-    let inputs = [GuestCodeInputAnchor {
-        block: 0,
-        code_address: 13,
-        function: 0,
-        ordinal: 0,
-    }];
+    let operations = [root_operation(0, 13), root_operation(1, 24)];
+    let effects = [root_effect(0, 1, 17)];
+    let inputs = [root_input(0, 13)];
     let probe = SourceInputProbe {
         anchors: &inputs,
         canonical: &wire,
@@ -4916,7 +4915,6 @@ fn real_guest_byte_store_and_source_output_require_both_effect_sites()
         GuestCodeBlockPlacement, GuestCodeEffectAnchor, GuestCodeInputAnchor,
         GuestCodeOperationAnchor, GuestCodeProposals,
     };
-    use super::{SourceInputProbe, SourceInputTraceError};
 
     // Frozen source-loaded N15 guest derived from the independent
     // byte-exact two-read/reentry generator, with C25/C26 replaced by
@@ -4925,11 +4923,11 @@ fn real_guest_byte_store_and_source_output_require_both_effect_sites()
     let physical = BYTE_INPUT_STORE_OUTPUT_PHYSICAL;
     let wire = single_byte_input_output_wire()?;
     let blocks = [GuestCodeBlockPlacement {
-        function: 0,
         block: 0,
-        start: 0,
-        end_exclusive: 61,
         control_start: 60,
+        end_exclusive: 61,
+        function: 0,
+        start: 0,
     }];
     let proposals = GuestCodeProposals {
         code_blocks: &blocks,
@@ -5133,109 +5131,11 @@ fn real_guest_byte_store_and_source_output_require_both_effect_sites()
     Ok(())
 }
 
-#[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "source-locked sparse guest effect placement refusals"
-)]
-fn sparse_input_effect_anchors_allow_real_setup_gaps_but_not_reordering()
--> Result<(), String> {
-    use super::super::typed_cfg_adapter::state_relocation::{
-        GuestCodeBlockPlacement, GuestCodeEffectAnchor,
-        GuestCodeOperationAnchor, GuestCodeOperationEffect,
-        GuestCodePlacementError, GuestCodeProposals,
-        bind_source_locked_cfg_code_targets_with_effect_anchors,
-    };
-
-    let wire = two_input_byte_output_wire()?;
-    let blocks = [GuestCodeBlockPlacement {
-        block: 0,
-        control_start: 15,
-        end_exclusive: 16,
-        function: 0,
-        start: 0,
-    }];
-    let proposals = GuestCodeProposals {
-        code_blocks: &blocks,
-        edge_pads: &[],
-    };
-    let operations = [
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 0,
-            function: 0,
-            ordinal: 0,
-        },
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 7,
-            function: 0,
-            ordinal: 1,
-        },
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 14,
-            function: 0,
-            ordinal: 2,
-        },
-    ];
-    let stores = [
-        GuestCodeEffectAnchor {
-            block: 0,
-            code_address: 5,
-            effect_index: 1,
-            function: 0,
-            ordinal: 0,
-        },
-        GuestCodeEffectAnchor {
-            block: 0,
-            code_address: 12,
-            effect_index: 1,
-            function: 0,
-            ordinal: 1,
-        },
-    ];
-    let bind = |effects: &[GuestCodeEffectAnchor]| {
-        bind_source_locked_cfg_code_targets_with_effect_anchors(
-            &wire,
-            16,
-            256,
-            proposals,
-            &operations,
-            effects,
-        )
-    };
-    let plan = bind(&stores).map_err(|error| format!("layout: {error:?}"))?;
-    assert_eq!(
-        plan.operation_effect_sites
-            .iter()
-            .map(|site| (site.code_address, site.ordinal, site.effect))
-            .collect::<Vec<_>>(),
-        vec![
-            (0, 0, plan.operation_effect_sites[0].effect),
-            (5, 0, plan.operation_effect_sites[1].effect),
-            (7, 1, plan.operation_effect_sites[2].effect),
-            (12, 1, plan.operation_effect_sites[3].effect),
-            (14, 2, plan.operation_effect_sites[4].effect),
-        ],
-    );
-    assert!(matches!(
-        plan.operation_effect_sites[1].effect,
-        GuestCodeOperationEffect::Store { .. }
-    ));
-    assert!(matches!(
-        plan.operation_effect_sites[3].effect,
-        GuestCodeOperationEffect::Store { .. }
-    ));
-    assert_eq!(
-        plan.operation_sites
-            .iter()
-            .map(|site| (site.start, site.end_exclusive))
-            .collect::<Vec<_>>(),
-        [(0, 6), (7, 13), (14, 15)],
-    );
-    let refusal = Err(GuestCodePlacementError::InvalidCodePlacement);
-    for invalid in [
+fn invalid_sparse_store_anchors(
+    stores: [relocation::GuestCodeEffectAnchor; 2],
+) -> [Vec<relocation::GuestCodeEffectAnchor>; 8] {
+    use relocation::GuestCodeEffectAnchor;
+    [
         vec![stores[0], stores[0]],
         vec![GuestCodeEffectAnchor {
             code_address: 0,
@@ -5259,14 +5159,82 @@ fn sparse_input_effect_anchors_allow_real_setup_gaps_but_not_reordering()
             function: 99,
             ..stores[0]
         }],
-    ] {
+    ]
+}
+
+fn check_sparse_store_plan(plan: &relocation::GuestAddressedCfgPlan) {
+    use relocation::GuestCodeOperationEffect;
+    assert_eq!(
+        plan.operation_effect_sites
+            .iter()
+            .map(|site| (site.code_address, site.ordinal))
+            .collect::<Vec<_>>(),
+        [(0, 0), (5, 0), (7, 1), (12, 1), (14, 2)],
+    );
+    assert!(matches!(
+        plan.operation_effect_sites.get(1).map(|site| site.effect),
+        Some(GuestCodeOperationEffect::Store { .. })
+    ));
+    assert!(matches!(
+        plan.operation_effect_sites.get(3).map(|site| site.effect),
+        Some(GuestCodeOperationEffect::Store { .. })
+    ));
+    assert_eq!(
+        plan.operation_sites
+            .iter()
+            .map(|site| (site.start, site.end_exclusive))
+            .collect::<Vec<_>>(),
+        [(0, 6), (7, 13), (14, 15)],
+    );
+}
+
+#[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "source-locked sparse guest effect placement refusals"
+)]
+fn sparse_input_effect_anchors_allow_real_setup_gaps_but_not_reordering()
+-> Result<(), String> {
+    use super::super::typed_cfg_adapter::state_relocation::{
+        GuestCodeEffectAnchor, GuestCodePlacementError, GuestCodeProposals,
+        GuestCodeSourcePlacement,
+        bind_source_locked_cfg_code_targets_with_effect_anchors,
+        bind_source_locked_cfg_code_targets_with_operation_anchors,
+    };
+
+    let wire = two_input_byte_output_wire()?;
+    let blocks = [root_code_block(15, 16)];
+    let proposals = GuestCodeProposals {
+        code_blocks: &blocks,
+        edge_pads: &[],
+    };
+    let operations = [
+        root_operation(0, 0),
+        root_operation(1, 7),
+        root_operation(2, 14),
+    ];
+    let stores = [root_effect(0, 1, 5), root_effect(1, 1, 12)];
+    let bind = |effects: &[GuestCodeEffectAnchor]| {
+        bind_source_locked_cfg_code_targets_with_effect_anchors(
+            GuestCodeSourcePlacement::new(&wire, 16, 256),
+            proposals,
+            &operations,
+            effects,
+        )
+    };
+    let plan = bind(&stores).map_err(|error| format!("layout: {error:?}"))?;
+    check_sparse_store_plan(&plan);
+    let refusal = Err(GuestCodePlacementError::InvalidCodePlacement);
+    for invalid in invalid_sparse_store_anchors(stores) {
         assert_eq!(bind(&invalid), refusal);
     }
     // The old operation-only entrypoint keeps its adjacent effect layout.
-    let ordinary = super::super::typed_cfg_adapter::state_relocation::
-        bind_source_locked_cfg_code_targets_with_operation_anchors(
-            &wire, 16, 256, proposals, &operations,
-        ).map_err(|error| format!("adjacent layout: {error:?}"))?;
+    let ordinary = bind_source_locked_cfg_code_targets_with_operation_anchors(
+        GuestCodeSourcePlacement::new(&wire, 16, 256),
+        proposals,
+        &operations,
+    )
+    .map_err(|error| format!("adjacent layout: {error:?}"))?;
     assert_eq!(
         ordinary
             .operation_effect_sites
@@ -5278,6 +5246,82 @@ fn sparse_input_effect_anchors_allow_real_setup_gaps_but_not_reordering()
     Ok(())
 }
 
+fn encode_output_anchor_guest(operations: &[u8]) -> Result<Vec<u8>, String> {
+    use malbolge::decode_profile_instruction;
+    operations
+        .iter()
+        .enumerate()
+        .map(|(address, &opcode)| {
+            let code_address =
+                u32::try_from(address).map_err(|error| error.to_string())?;
+            (33u8..=126)
+                .find(|&byte| {
+                    decode_profile_instruction(u32::from(byte), code_address)
+                        == Some(opcode)
+                })
+                .ok_or_else(|| {
+                    format!("no graphical opcode {opcode} at {address}")
+                })
+        })
+        .collect()
+}
+
+fn check_output_anchor_case(
+    probe: &SourceInputProbe<'_>,
+    proposals: relocation::GuestCodeProposals<'_>,
+    operation_anchors: &[relocation::GuestCodeOperationAnchor],
+    shifted_source: (&[u8], u8),
+) -> Result<(), String> {
+    let (mislocated, expected) = shifted_source;
+    let proof = probe
+        .verify_output_with_operation_anchors(proposals, operation_anchors)
+        .map_err(|error| format!("source-placed guest output: {error:?}"))?;
+    if proof.guest_output != [expected]
+        || proof.bytes_consumed != 2
+        || proof.io_events
+            != [
+                SourceInputIoEvent::Input { observation_index: 0 },
+                SourceInputIoEvent::Input { observation_index: 1 },
+                SourceInputIoEvent::Output(expected),
+            ]
+        || proof.output_sites
+            != [SourceOutputSiteObservation {
+                block: 0,
+                byte: expected,
+                code_address: 4,
+                function: 0,
+                ordinal: 2,
+                trace_index: 4,
+            }]
+    {
+        return Err(format!(
+            "source-placed output witness differs for {:?}",
+            probe.input
+        ));
+    }
+    let shifted = SourceInputProbe {
+        physical_source: mislocated,
+        ..*probe
+    };
+    let raw_output = shifted
+        .verify_with_operation_anchors(proposals, operation_anchors)
+        .map_err(|error| format!("raw I/O compatibility: {error:?}"))?
+        .guest_output;
+    if raw_output != [expected] {
+        return Err("raw output parity differs for shifted guest".to_owned());
+    }
+    if shifted
+        .verify_output_with_operation_anchors(proposals, operation_anchors)
+        != Err(SourceInputTraceError::UnexpectedGuestOutput)
+    {
+        return Err(
+            "raw byte parity incorrectly authenticated shifted output site"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
@@ -5285,82 +5329,26 @@ fn sparse_input_effect_anchors_allow_real_setup_gaps_but_not_reordering()
 )]
 fn explicit_output_anchors_require_reached_guest_output_site()
 -> Result<(), String> {
-    use malbolge::{current_profile, decode_profile_instruction};
+    use malbolge::current_profile;
 
-    use super::super::typed_cfg_adapter::state_relocation::{
-        GuestCodeBlockPlacement, GuestCodeInputAnchor,
-        GuestCodeOperationAnchor, GuestCodeProposals,
-    };
-    use super::SourceInputProbe;
+    use super::super::typed_cfg_adapter::state_relocation::GuestCodeProposals;
 
     let wire = two_input_byte_output_wire()?;
-    let encoded = |operations: &[u8]| -> Result<Vec<u8>, String> {
-        operations
-            .iter()
-            .enumerate()
-            .map(|(address, &opcode)| {
-                (33u8..=126)
-                    .find(|&byte| {
-                        decode_profile_instruction(
-                            u32::from(byte),
-                            address as u32,
-                        ) == Some(opcode)
-                    })
-                    .ok_or_else(|| {
-                        format!("no graphical opcode {opcode} at {address}")
-                    })
-            })
-            .collect()
-    };
-    let correct = encoded(b"/o/o<v")?;
-    let mislocated = encoded(b"/o/<ov")?;
-    let blocks = [GuestCodeBlockPlacement {
-        block: 0,
-        control_start: 5,
-        end_exclusive: 6,
-        function: 0,
-        start: 0,
-    }];
+    let correct = encode_output_anchor_guest(b"/o/o<v")?;
+    let mislocated = encode_output_anchor_guest(b"/o/<ov")?;
+    let blocks = [root_code_block(5, 6)];
     let proposals = GuestCodeProposals {
         code_blocks: &blocks,
         edge_pads: &[],
     };
     let operation_anchors = [
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 0,
-            function: 0,
-            ordinal: 0,
-        },
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 2,
-            function: 0,
-            ordinal: 1,
-        },
-        GuestCodeOperationAnchor {
-            block: 0,
-            code_address: 4,
-            function: 0,
-            ordinal: 2,
-        },
+        root_operation(0, 0),
+        root_operation(1, 2),
+        root_operation(2, 4),
     ];
-    let inputs = [
-        GuestCodeInputAnchor {
-            block: 0,
-            code_address: 0,
-            function: 0,
-            ordinal: 0,
-        },
-        GuestCodeInputAnchor {
-            block: 0,
-            code_address: 2,
-            function: 0,
-            ordinal: 1,
-        },
-    ];
+    let inputs = [root_input(0, 0), root_input(1, 2)];
     for stream in [&[0, 0xff][..], &[0xff, 0][..], &[23, 42, 99][..]] {
-        let expected = stream[1];
+        let expected = *stream.get(1).ok_or("missing second fixture byte")?;
         let probe = SourceInputProbe {
             anchors: &inputs,
             canonical: &wire,
@@ -5369,45 +5357,12 @@ fn explicit_output_anchors_require_reached_guest_output_site()
             physical_source: &correct,
             step_budget: 6,
         };
-        let proof = probe
-            .verify_output_with_operation_anchors(proposals, &operation_anchors)
-            .map_err(|error| {
-                format!("source-placed guest output: {error:?}")
-            })?;
-        assert_eq!(proof.guest_output, [expected]);
-        assert_eq!(proof.bytes_consumed, 2);
-        assert_eq!(proof.io_events, [
-            SourceInputIoEvent::Input { observation_index: 0 },
-            SourceInputIoEvent::Input { observation_index: 1 },
-            SourceInputIoEvent::Output(expected),
-        ]);
-        assert_eq!(proof.output_sites, [SourceOutputSiteObservation {
-            block: 0,
-            byte: expected,
-            code_address: 4,
-            function: 0,
-            ordinal: 2,
-            trace_index: 4,
-        }]);
-        let shifted = SourceInputProbe {
-            physical_source: &mislocated,
-            ..probe
-        };
-        assert_eq!(
-            shifted
-                .verify_with_operation_anchors(proposals, &operation_anchors)
-                .map_err(|error| format!("raw I/O compatibility: {error:?}"))?
-                .guest_output,
-            [expected],
-            "raw byte parity does not authenticate output sites",
-        );
-        assert_eq!(
-            shifted.verify_output_with_operation_anchors(
-                proposals,
-                &operation_anchors
-            ),
-            Err(SourceInputTraceError::UnexpectedGuestOutput),
-        );
+        check_output_anchor_case(
+            &probe,
+            proposals,
+            &operation_anchors,
+            (&mislocated, expected),
+        )?;
     }
     // An EOF cannot masquerade as a successful byte-typed source input.
     assert_eq!(
@@ -5440,37 +5395,17 @@ fn complete_cfg_strict_mode_checks_source_input_result_materialization()
     use super::super::source_phi_copy_trace::{
         SourcePhiCopyProbe, SourcePhiCopyTraceError,
     };
-    use super::super::typed_cfg_adapter::state_relocation::{
-        GuestCodeBlockPlacement, GuestCodeEffectAnchor,
-        GuestCodeOperationAnchor, GuestCodeProposals,
-    };
+    use super::super::typed_cfg_adapter::state_relocation::GuestCodeProposals;
 
     let physical = b"DCBA@?>n~5|3Ex6";
     let wire = single_byte_input_wire()?;
-    let blocks = [GuestCodeBlockPlacement {
-        block: 0,
-        control_start: 12,
-        end_exclusive: 13,
-        function: 0,
-        start: 0,
-    }];
+    let blocks = [root_code_block(12, 13)];
     let proposals = GuestCodeProposals {
         code_blocks: &blocks,
         edge_pads: &[],
     };
-    let operations = [GuestCodeOperationAnchor {
-        block: 0,
-        code_address: 7,
-        function: 0,
-        ordinal: 0,
-    }];
-    let effects = [GuestCodeEffectAnchor {
-        block: 0,
-        code_address: 11,
-        effect_index: 1,
-        function: 0,
-        ordinal: 0,
-    }];
+    let operations = [root_operation(0, 7)];
+    let effects = [root_effect(0, 1, 11)];
     for stream in [&[0u8][..], &[255u8, 10][..]] {
         let probe = SourcePhiCopyProbe {
             canonical: &wire,

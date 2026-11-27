@@ -52,6 +52,7 @@ use super::super::layout::{
 use super::{at, check_transfer, check_write, word};
 
 const ITERATION_BUDGET: usize = 700_000;
+const ODD_XOR_BUDGET: usize = 4_750_164;
 const SECOND_ADD_BUDGET: usize = 2_600_000;
 const SECOND_PARITY_ADD_BUDGET: usize = 4_400_000;
 const SECOND_MASK_BUDGET: usize = 3_400_000;
@@ -61,6 +62,14 @@ type MaskTraceBuffers<'trace> =
     (&'trace mut Vec<ProfileStepTrace>, &'trace mut ScratchReplay);
 type MaskTraceSites<'sites> = (&'sites [u32], &'sites [u32]);
 type PhiWordSets = ([u32; 4], [u32; 4]);
+type XorReplay = (RunOutcome, OddXorTrace);
+
+#[derive(Default)]
+struct OddXorTrace {
+    effects: Vec<ProfileStepTrace>,
+    last_write: BTreeMap<u32, u32>,
+    previous: BTreeMap<u32, u32>,
+}
 
 #[derive(Default)]
 struct ScratchReplay {
@@ -2843,18 +2852,9 @@ fn relocated_second_odd_half_algebra_covers_all_pairs() -> Result<(), String> {
     Ok(())
 }
 
-const ODD_XOR_BUDGET: usize = 4_750_164;
-
 fn odd_xor_source() -> Result<RelocatedSecondOddXorSource, String> {
     build_relocated_second_odd_xor_source(current_profile())
         .map_err(|error| format!("odd XOR source: {error:?}"))
-}
-
-#[derive(Default)]
-struct OddXorTrace {
-    effects: Vec<ProfileStepTrace>,
-    previous: BTreeMap<u32, u32>,
-    last_write: BTreeMap<u32, u32>,
 }
 
 fn xor_reset_sites(guest: &RelocatedSecondOddXorSource) -> BTreeMap<u32, u32> {
@@ -2927,15 +2927,19 @@ fn xor_effect_sites(guest: &RelocatedSecondOddXorSource) -> BTreeSet<u32> {
 fn trace_xor(
     guest: &RelocatedSecondOddXorSource,
     machine: &mut ProfileMachine,
-) -> Result<(RunOutcome, OddXorTrace), String> {
-    trace_xor_effects(machine, xor_reset_sites(guest), xor_effect_sites(guest))
+) -> Result<XorReplay, String> {
+    trace_xor_effects(
+        machine,
+        &xor_reset_sites(guest),
+        &xor_effect_sites(guest),
+    )
 }
 
 fn trace_xor_effects(
     machine: &mut ProfileMachine,
-    reset_sites: BTreeMap<u32, u32>,
-    wanted: BTreeSet<u32>,
-) -> Result<(RunOutcome, OddXorTrace), String> {
+    reset_sites: &BTreeMap<u32, u32>,
+    wanted: &BTreeSet<u32>,
+) -> Result<XorReplay, String> {
     let addresses = reset_sites.values().copied().collect::<BTreeSet<_>>();
     let mut trace = OddXorTrace::default();
     let outcome = machine
@@ -2980,9 +2984,9 @@ fn check_xor_copy(
     guest: &RelocatedSecondOddXorSource,
     trace: &OddXorTrace,
     copy: DirtyPhiCopySites,
-    destination: u32,
-    value: u32,
+    expected: (u32, u32),
 ) -> Result<(), String> {
+    let (destination, value) = expected;
     let temp = guest.copy_temporary_address;
     check_xor_reset(trace, ScratchResetSite {
         address: temp,
@@ -3019,7 +3023,8 @@ fn check_xor_step(
     let counts = [132, 132, 104, 104, 104, 76, 76, 48];
     assert_eq!(
         stage.scratch_resets.len(),
-        *counts.get(index).ok_or("stage size")?
+        *counts.get(index).ok_or("stage size")?,
+        "scratch resets at stage {index}"
     );
     assert_eq!(
         stage.mask_restores.len(),
@@ -3027,7 +3032,8 @@ fn check_xor_step(
             0
         } else {
             16
-        }
+        },
+        "mask restores at stage {index}"
     );
     for reset in &stage.scratch_resets {
         check_xor_reset(trace, *reset)?;
@@ -3044,9 +3050,9 @@ fn check_xor_step(
     let [left, right] = operands;
     let bit = (left ^ right) & 1;
     for ((address, site), value) in stage.result_words.into_iter().zip([
-        left >> 1,
+        left >> 1u32,
         left & 1,
-        right >> 1,
+        right >> 1u32,
         right & 1,
         bit,
     ]) {
@@ -3056,19 +3062,25 @@ fn check_xor_step(
         .quotient_copies
         .into_iter()
         .zip(guest.quotient_addresses)
-        .zip([left >> 1, right >> 1])
+        .zip([left >> 1u32, right >> 1u32])
     {
-        check_xor_copy(guest, trace, copy, dest, value)?;
+        check_xor_copy(guest, trace, copy, (dest, value))?;
     }
-    check_xor_copy(guest, trace, stage.bit_copy, bit_address, bit)
+    check_xor_copy(guest, trace, stage.bit_copy, (bit_address, bit))
 }
 
-fn xor_lookup_address(base: u32, nibble: u32) -> u32 {
+fn xor_lookup_address(base: u32, nibble: u32) -> Result<u32, String> {
     // Independent positional encoding, not the builder's implementation.
-    let index = (0..4)
+    let index = (0..4u32)
         .rev()
-        .fold(0u32, |acc, shift| acc * 3 + 2 * ((nibble >> shift) & 1));
-    base + 1 + 3 * index
+        .try_fold(0u32, |acc, shift| {
+            let trit = ((nibble >> shift) & 1).checked_mul(2)?;
+            acc.checked_mul(3)?.checked_add(trit)
+        })
+        .ok_or("nibble index overflow")?;
+    base.checked_add(1)
+        .and_then(|start| start.checked_add(index.checked_mul(3)?))
+        .ok_or_else(|| "nibble address overflow".to_owned())
 }
 
 #[expect(
@@ -3087,9 +3099,9 @@ fn check_xor_tables(
             .zip(guest.table_lookups)
             .zip(guest.nibble_results)
     {
-        let nibble = (xor / scale) & 15;
-        let value = nibble * scale;
-        let address = xor_lookup_address(base, nibble);
+        let nibble = xor.checked_div(scale).ok_or("table scale")? & 15;
+        let value = nibble.checked_mul(scale).ok_or("table value")?;
+        let address = xor_lookup_address(base, nibble)?;
         let [first, second] = sites;
         let encoded = independent_crazy(value, 14_348_906);
         assert_eq!(
@@ -3098,16 +3110,17 @@ fn check_xor_tables(
                 .data
                 .ok_or("lookup read")?
                 .value,
-            value
+            value,
+            "live table value"
         );
         check_write(&trace.effects, first, address, encoded)?;
         check_write(&trace.effects, second, address, value)?;
         check_write(&trace.effects, store, word_address, value)?;
-        assert_eq!(word(machine, word_address)?, value);
+        assert_eq!(word(machine, word_address)?, value, "nibble result");
         for index in 0..16 {
             assert_eq!(
-                word(machine, xor_lookup_address(base, index))?,
-                index * scale,
+                word(machine, xor_lookup_address(base, index)?)?,
+                index.checked_mul(scale).ok_or("table entry")?,
                 "table entry must be restored"
             );
         }
@@ -3136,7 +3149,7 @@ fn check_xor_vector(
         }),
         "{outcome:?}"
     );
-    check_xor_result(guest, &machine, &trace, [first, second], 1_610_000)
+    check_xor_result(guest, &machine, &trace, ([first, second], 1_610_000))
 }
 
 #[expect(
@@ -3147,10 +3160,9 @@ fn check_xor_result(
     guest: &RelocatedSecondOddXorSource,
     machine: &ProfileMachine,
     trace: &OddXorTrace,
-    input: [u8; 2],
-    odd_entry: u32,
+    input: ([u8; 2], u32),
 ) -> Result<(), String> {
-    let [first, second] = input;
+    let ([first, second], odd_entry) = input;
     check_transfer(
         &trace.effects,
         guest.branch_code_address,
@@ -3159,7 +3171,8 @@ fn check_xor_result(
     )?;
     assert_eq!(
         at(&trace.effects, guest.odd_halt_code_address)?.decoded,
-        Some(b'v')
+        Some(b'v'),
+        "odd-arm halt"
     );
     let left = u32::from(first.wrapping_add(3));
     let right = u32::from(second);
@@ -3171,13 +3184,26 @@ fn check_xor_result(
         check_xor_reset(trace, *reset)?;
     }
     check_xor_tables(guest, machine, trace, xor)?;
-    check_xor_copy(guest, trace, guest.xor_copy, guest.xor_address, xor)?;
-    assert_eq!(word(machine, guest.xor_address)?, xor);
+    check_xor_copy(guest, trace, guest.xor_copy, (guest.xor_address, xor))?;
+    check_xor_final_words(guest, machine, [left, right, xor])
+}
+
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "exact final guest words"
+)]
+fn check_xor_final_words(
+    guest: &RelocatedSecondOddXorSource,
+    machine: &ProfileMachine,
+    values: [u32; 3],
+) -> Result<(), String> {
+    let [left, right, xor] = values;
+    assert_eq!(word(machine, guest.xor_address)?, xor, "reconstructed XOR");
     for (index, address) in guest.bit_addresses.into_iter().enumerate() {
-        assert_eq!(word(machine, address)?, (xor >> index) & 1);
+        assert_eq!(word(machine, address)?, (xor >> index) & 1, "bit {index}");
     }
     for address in guest.quotient_addresses {
-        assert_eq!(word(machine, address)?, 0);
+        assert_eq!(word(machine, address)?, 0, "exhausted quotient");
     }
     for (address, value) in guest
         .iteration
@@ -3185,10 +3211,10 @@ fn check_xor_result(
         .into_iter()
         .zip([right, 0, left, 0])
     {
-        assert_eq!(word(machine, address)?, value);
+        assert_eq!(word(machine, address)?, value, "header word {address}");
     }
-    assert_eq!(machine.input_consumed(), 2);
-    assert!(machine.output().is_empty());
+    assert_eq!(machine.input_consumed(), 2, "only two reads");
+    assert!(machine.output().is_empty(), "no premature output");
     Ok(())
 }
 
@@ -3331,18 +3357,18 @@ fn relocated_second_odd_xor_rejects_omitted_effects() -> Result<(), String> {
     Ok(())
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "exhaust all shrinking operand domains"
-)]
 #[test]
-fn relocated_second_odd_xor_bounded_prefix_algebra() -> Result<(), String> {
-    for (stage, rounds) in [3, 3, 2, 2, 2, 1, 1, 0].into_iter().enumerate() {
+fn relocated_second_odd_xor_bounded_prefix_algebra() {
+    for (stage, rounds) in [3usize, 3, 2, 2, 2, 1, 1, 0].into_iter().enumerate()
+    {
         for word in 0..=(255u32 >> stage) {
-            assert_eq!(half_word_bounded(word, rounds), [word >> 1, word & 1]);
+            assert_eq!(
+                half_word_bounded(word, rounds),
+                [word >> 1u32, word & 1],
+                "bounded division at stage {stage}, word {word}"
+            );
         }
     }
-    Ok(())
 }
 
 fn odd_update_source() -> Result<RelocatedSecondOddUpdateSource, String> {
@@ -3353,7 +3379,7 @@ fn odd_update_source() -> Result<RelocatedSecondOddUpdateSource, String> {
 fn trace_odd_update(
     guest: &RelocatedSecondOddUpdateSource,
     machine: &mut ProfileMachine,
-) -> Result<(RunOutcome, OddXorTrace), String> {
+) -> Result<XorReplay, String> {
     let mut resets = xor_reset_sites(&guest.xor);
     let mut wanted = xor_effect_sites(&guest.xor);
     for reset in guest.predicate_resets.iter().chain(&guest.increment_resets) {
@@ -3367,7 +3393,7 @@ fn trace_odd_update(
         wanted.extend(dirty_sites(copy));
     }
     wanted.extend([guest.branch_code_address, guest.flag.1, guest.residual.1]);
-    trace_xor_effects(machine, resets, wanted)
+    trace_xor_effects(machine, &resets, &wanted)
 }
 
 #[expect(
@@ -3391,14 +3417,19 @@ fn check_odd_update(
         }),
         "{outcome:?}"
     );
-    check_xor_result(&guest.xor, &machine, &trace, [first, second], 1_640_000)?;
+    check_xor_result(
+        &guest.xor,
+        &machine,
+        &trace,
+        ([first, second], 1_640_000),
+    )?;
     let xor = u32::from(first.wrapping_add(3) ^ second);
-    let sum = xor + 3;
+    let sum = xor.checked_add(3).ok_or("checksum sum")?;
     let flag = u32::from(sum > 255);
     let residual = if xor & 2 == 0 {
         0
     } else {
-        1 + (xor & 1)
+        1u32.checked_add(xor & 1).ok_or("residual")?
     };
     for reset in guest.predicate_resets.iter().chain(&guest.increment_resets) {
         check_xor_reset(&trace, *reset)?;
@@ -3411,18 +3442,35 @@ fn check_odd_update(
         (7_174_973, 4_590_000)
     };
     check_transfer(&trace.effects, guest.branch_code_address, pointer, entry)?;
-    assert_eq!(word(&machine, guest.incremented_address)?, sum);
+    assert_eq!(
+        word(&machine, guest.incremented_address)?,
+        sum,
+        "increment result"
+    );
+    check_odd_update_copies(guest, &machine, &trace, sum)
+}
+
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "physical result copy journal"
+)]
+fn check_odd_update_copies(
+    guest: &RelocatedSecondOddUpdateSource,
+    machine: &ProfileMachine,
+    trace: &OddXorTrace,
+    sum: u32,
+) -> Result<(), String> {
     for ((copy, address), expected) in guest
         .result_copies
         .into_iter()
         .zip(guest.result_pair)
         .zip([sum & 255, 0])
     {
-        check_xor_reset(&trace, ScratchResetSite {
+        check_xor_reset(trace, ScratchResetSite {
             address: 7_174_633,
             code_addresses: copy.temporary_resets,
         })?;
-        check_xor_reset(&trace, ScratchResetSite {
+        check_xor_reset(trace, ScratchResetSite {
             address,
             code_addresses: copy.destination_resets,
         })?;
@@ -3433,7 +3481,11 @@ fn check_odd_update(
             independent_crazy(7_174_453, expected),
         )?;
         check_write(&trace.effects, copy.destination_store, address, expected)?;
-        assert_eq!(word(&machine, address)?, expected);
+        assert_eq!(
+            word(machine, address)?,
+            expected,
+            "committed word {address}"
+        );
     }
     Ok(())
 }
@@ -3563,12 +3615,8 @@ fn relocated_second_odd_update_rejects_omissions() -> Result<(), String> {
     Ok(())
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "exhaustive byte predicate and residual algebra"
-)]
 #[test]
-fn relocated_second_odd_update_algebra() -> Result<(), String> {
+fn relocated_second_odd_update_algebra() {
     let and = |x, y| {
         independent_crazy(
             x,
@@ -3600,7 +3648,6 @@ fn relocated_second_odd_update_algebra() -> Result<(), String> {
         };
         assert_eq!(selected, (xor + 3) & 255);
     }
-    Ok(())
 }
 
 fn odd_third_sites(guest: &RelocatedSecondOddReadSource) -> BTreeSet<u32> {
@@ -3636,17 +3683,18 @@ fn check_odd_third_result(
     input: (u8, u8, Option<u8>),
 ) -> Result<(), String> {
     let (first, second, third) = input;
-    let previous = [u32::from(second), 0, u32::from(first.wrapping_add(3)), 0];
     let checksum = (first.wrapping_add(3) ^ second).wrapping_add(3);
     let pair = third.map_or([4_644_102, 299], |byte| [u32::from(byte), 0]);
     let step = at(trace, guest.third_input_code_address)?;
     assert_eq!(
         step.input,
-        Some(third.map_or(TraceInput::EndOfInput, TraceInput::Byte))
+        Some(third.map_or(TraceInput::EndOfInput, TraceInput::Byte)),
+        "third input event"
     );
     assert_eq!(
         step.after.registers.accumulator,
-        third.map_or(14_348_906, u32::from)
+        third.map_or(14_348_906, u32::from),
+        "raw input word"
     );
     check_write(
         trace,
@@ -3654,6 +3702,21 @@ fn check_odd_third_result(
         7_175_033,
         u32::from(third.is_none()),
     )?;
+    check_odd_third_input_arm(guest, trace, (second, third), pair)?;
+    let previous = [u32::from(second), 0, u32::from(first.wrapping_add(3)), 0];
+    let [low, high] = pair;
+    let next = [low, high, u32::from(checksum), 0];
+    check_odd_third_phi(guest, machine, trace, (previous, next))?;
+    check_odd_third_terminal(guest, machine, trace, (checksum, third))
+}
+
+fn check_odd_third_input_arm(
+    guest: &RelocatedSecondOddReadSource,
+    trace: &[ProfileStepTrace],
+    input: (u8, Option<u8>),
+    pair: [u32; 2],
+) -> Result<(), String> {
+    let (second, third) = input;
     let [byte_transfer, eof_transfer] = guest.third_phi_transfers;
     let transfer = if third.is_some() {
         check_transfer(
@@ -3693,8 +3756,20 @@ fn check_odd_third_result(
         }
         eof_transfer
     };
-    check_transfer(trace, transfer, 7_175_057, 4_480_000)?;
-    let next = [pair[0], pair[1], u32::from(checksum), 0];
+    check_transfer(trace, transfer, 7_175_057, 4_480_000)
+}
+
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "physical phi memory journal"
+)]
+fn check_odd_third_phi(
+    guest: &RelocatedSecondOddReadSource,
+    machine: &ProfileMachine,
+    trace: &[ProfileStepTrace],
+    words: PhiWordSets,
+) -> Result<(), String> {
+    let (previous, next) = words;
     let addresses = [
         7_174_456, 7_174_457, 7_174_458, 7_174_459, 7_174_431, 7_174_432,
         7_174_433, 7_174_434,
@@ -3720,8 +3795,22 @@ fn check_odd_third_result(
             new,
             independent_crazy(7_174_453, old),
         ])?;
-        assert_eq!(word(machine, dest)?, new);
+        assert_eq!(word(machine, dest)?, new, "phi destination {dest}");
     }
+    Ok(())
+}
+
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "physical terminal arm and output"
+)]
+fn check_odd_third_terminal(
+    guest: &RelocatedSecondOddReadSource,
+    machine: &ProfileMachine,
+    trace: &[ProfileStepTrace],
+    expected: (u8, Option<u8>),
+) -> Result<(), String> {
+    let (checksum, third) = expected;
     check_write(
         trace,
         guest.third_header_class_store,
@@ -3743,11 +3832,15 @@ fn check_odd_third_result(
         )?;
         assert_eq!(
             at(trace, guest.third_eof_output_code_address)?.output,
-            Some(checksum)
+            Some(checksum),
+            "EOF output event"
         );
-        assert_eq!(machine.output(), &[checksum]);
-        assert_eq!(machine.input_consumed(), 2);
-        assert!(at(trace, guest.third_eof_halt_code_address).is_ok());
+        assert_eq!(machine.output(), &[checksum], "committed checksum");
+        assert_eq!(machine.input_consumed(), 2, "EOF after two bytes");
+        assert!(
+            at(trace, guest.third_eof_halt_code_address).is_ok(),
+            "EOF halt"
+        );
     } else {
         check_transfer(
             trace,
@@ -3755,9 +3848,12 @@ fn check_odd_third_result(
             7_175_093,
             4_550_000,
         )?;
-        assert!(machine.output().is_empty());
-        assert_eq!(machine.input_consumed(), 3);
-        assert!(at(trace, guest.third_byte_halt_code_address).is_ok());
+        assert!(machine.output().is_empty(), "no output on byte arm");
+        assert_eq!(machine.input_consumed(), 3, "third byte consumed");
+        assert!(
+            at(trace, guest.third_byte_halt_code_address).is_ok(),
+            "byte halt"
+        );
     }
     Ok(())
 }
@@ -3771,15 +3867,29 @@ fn relocated_second_odd_read_boundaries() -> Result<(), String> {
     let guest = build_relocated_second_odd_read_source(current_profile())
         .map_err(|error| format!("{error:?}"))?;
     let source = &guest.update.xor.iteration.addition.source;
-    assert_eq!(source.len(), ODD_XOR_BUDGET);
+    assert_eq!(source.len(), ODD_XOR_BUDGET, "physical geometry");
     assert_eq!(
         build_relocated_second_odd_read_source(historical_profile()),
-        Err(ZeroCellSourceError::UnsupportedProfile)
+        Err(ZeroCellSourceError::UnsupportedProfile),
+        "N15 only"
     );
     let initial =
         ProfileMachine::from_source(current_profile(), source, vec![])
             .map_err(|error| error.to_string())?;
     let sites = odd_third_sites(&guest);
+    check_odd_third_vectors(&guest, &initial, &sites)?;
+    check_odd_third_bypasses(&initial, &sites)
+}
+
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "exact input and physical phi"
+)]
+fn check_odd_third_vectors(
+    guest: &RelocatedSecondOddReadSource,
+    initial: &ProfileMachine,
+    sites: &BTreeSet<u32>,
+) -> Result<(), String> {
     for input in [
         (100u8, 127u8, None),
         (253, 255, None),
@@ -3821,10 +3931,22 @@ fn relocated_second_odd_read_boundaries() -> Result<(), String> {
                 TraceInput::Byte(first),
                 TraceInput::Byte(second),
                 third.map_or(TraceInput::EndOfInput, TraceInput::Byte)
-            ]
+            ],
+            "exact input journal"
         );
-        check_odd_third_result(&guest, &machine, &trace, input)?;
+        check_odd_third_result(guest, &machine, &trace, input)?;
     }
+    Ok(())
+}
+
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "earlier EOF and even bypass"
+)]
+fn check_odd_third_bypasses(
+    initial: &ProfileMachine,
+    sites: &BTreeSet<u32>,
+) -> Result<(), String> {
     for (input, expected, count) in [
         (vec![], vec![0], 0),
         (vec![252], vec![255], 1),
@@ -3839,13 +3961,16 @@ fn relocated_second_odd_read_boundaries() -> Result<(), String> {
                 reached |= sites.contains(&step.before.registers.code_pointer);
             })
             .map_err(|error| error.to_string())?;
-        assert!(matches!(outcome, RunOutcome::Terminated {
-            reason: Termination::HaltInstruction,
-            ..
-        }));
-        assert!(!reached);
-        assert_eq!(machine.output(), expected);
-        assert_eq!(machine.input_consumed(), count);
+        assert!(
+            matches!(outcome, RunOutcome::Terminated {
+                reason: Termination::HaltInstruction,
+                ..
+            }),
+            "earlier arm outcome {outcome:?}"
+        );
+        assert!(!reached, "odd third arm skipped");
+        assert_eq!(machine.output(), expected, "earlier arm output");
+        assert_eq!(machine.input_consumed(), count, "earlier arm consumption");
     }
     Ok(())
 }
@@ -4052,10 +4177,6 @@ fn check_combined_third(
     check_combined_terminal(guest, machine, trace, (checksum, third))
 }
 
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "exact terminal arm and output"
-)]
 fn check_combined_terminal(
     guest: &RelocatedSecondCombinedReadSource,
     machine: &ProfileMachine,
@@ -4063,26 +4184,46 @@ fn check_combined_terminal(
     expected: (u8, Option<u8>),
 ) -> Result<(), String> {
     let (checksum, third) = expected;
-    let [output, halt] = guest.third_eof;
     if third.is_none() {
-        assert_eq!(machine.output(), &[checksum], "committed checksum");
-        assert_eq!(machine.input_consumed(), 2, "third read is EOF");
-        assert_eq!(at(trace, output)?.output, Some(checksum), "actual output");
-        assert!(at(trace, halt).is_ok(), "EOF halt reached");
-        assert!(
-            at(trace, guest.third_byte_halt).is_err(),
-            "byte halt skipped"
-        );
+        check_combined_eof(guest, machine, trace, checksum)
     } else {
-        assert!(machine.output().is_empty(), "no premature output");
-        assert_eq!(machine.input_consumed(), 3, "fourth byte remains unread");
-        assert!(
-            at(trace, guest.third_byte_halt).is_ok(),
-            "byte halt reached"
-        );
-        assert!(at(trace, output).is_err(), "EOF output skipped");
+        check_combined_byte(guest, machine, trace);
+        Ok(())
     }
+}
+
+#[expect(clippy::panic_in_result_fn, reason = "exact EOF arm")]
+fn check_combined_eof(
+    guest: &RelocatedSecondCombinedReadSource,
+    machine: &ProfileMachine,
+    trace: &[ProfileStepTrace],
+    checksum: u8,
+) -> Result<(), String> {
+    let [output, halt] = guest.third_eof;
+    assert_eq!(machine.output(), &[checksum], "committed checksum");
+    assert_eq!(machine.input_consumed(), 2, "third read is EOF");
+    assert_eq!(at(trace, output)?.output, Some(checksum), "actual output");
+    assert!(at(trace, halt).is_ok(), "EOF halt reached");
+    assert!(
+        at(trace, guest.third_byte_halt).is_err(),
+        "byte halt skipped"
+    );
     Ok(())
+}
+
+fn check_combined_byte(
+    guest: &RelocatedSecondCombinedReadSource,
+    machine: &ProfileMachine,
+    trace: &[ProfileStepTrace],
+) {
+    let [output, _] = guest.third_eof;
+    assert!(machine.output().is_empty(), "no premature output");
+    assert_eq!(machine.input_consumed(), 3, "fourth byte remains unread");
+    assert!(
+        at(trace, guest.third_byte_halt).is_ok(),
+        "byte halt reached"
+    );
+    assert!(at(trace, output).is_err(), "EOF output skipped");
 }
 
 fn combined_source() -> Result<RelocatedSecondCombinedReadSource, String> {

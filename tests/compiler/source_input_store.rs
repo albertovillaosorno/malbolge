@@ -187,12 +187,12 @@ fn synthetic_tracker(
         .collect::<Result<_, _>>()?;
     Ok(StoreTracker {
         error: None,
+        frame_writes: Vec::new(),
         influence: GuestInfluence::default(),
         next_input: 1,
         pending: vec![pending],
         trace_index: 54,
         words,
-        frame_writes: Vec::new(),
     })
 }
 
@@ -206,7 +206,7 @@ fn physical_store_accounting_refuses_loader_values_and_partial_c32_writes()
     let input = input_observation(TraceInput::Byte(0), signed_c23(), 2);
     let mut partial = synthetic_tracker(input)?;
     // Even if the loader state happened to be zero, no write occurred there.
-    partial.observe_data_write(256, 54, 54, &BTreeSet::from([0]));
+    partial.observe_data_write(256, (54, 54), &BTreeSet::from([0]));
     assert_eq!(
         partial
             .pending
@@ -220,8 +220,8 @@ fn physical_store_accounting_refuses_loader_values_and_partial_c32_writes()
     );
 
     let mut complete = synthetic_tracker(input)?;
-    complete.observe_data_write(257, 54, 54, &BTreeSet::from([0]));
-    complete.observe_data_write(256, 55, 55, &BTreeSet::from([0]));
+    complete.observe_data_write(257, (54, 54), &BTreeSet::from([0]));
+    complete.observe_data_write(256, (55, 55), &BTreeSet::from([0]));
     let stores = complete.complete()?;
     assert_eq!(stores.len(), 1);
     assert_eq!(
@@ -250,9 +250,9 @@ fn physical_store_accounting_rejects_wrong_eof_high_word_until_corrected()
     let input = input_observation(TraceInput::EndOfInput, signed_c23(), 2);
     let mut corrected = synthetic_tracker(input)?;
     let _previous_low = corrected.words.insert(256, 4_644_102);
-    corrected.observe_data_write(256, 54, 54, &BTreeSet::from([0]));
+    corrected.observe_data_write(256, (54, 54), &BTreeSet::from([0]));
     let _previous_high = corrected.words.insert(257, 298);
-    corrected.observe_data_write(257, 55, 55, &BTreeSet::from([0]));
+    corrected.observe_data_write(257, (55, 55), &BTreeSet::from([0]));
     assert_eq!(
         corrected
             .pending
@@ -268,7 +268,7 @@ fn physical_store_accounting_rejects_wrong_eof_high_word_until_corrected()
         Some([Some((54, 54)), Some((55, 55))].as_slice()),
     );
     let _previous_corrected_high = corrected.words.insert(257, 299);
-    corrected.observe_data_write(257, 56, 56, &BTreeSet::from([0]));
+    corrected.observe_data_write(257, (56, 56), &BTreeSet::from([0]));
     let stores = corrected.complete()?;
     let result = stores.first();
     assert_eq!(result.map(|store| store.cells.len()), Some(2));
@@ -291,9 +291,9 @@ fn physical_store_accounting_rejects_wrong_eof_high_word_until_corrected()
 
     let mut wrong = synthetic_tracker(input)?;
     let _wrong_low = wrong.words.insert(256, 4_644_102);
-    wrong.observe_data_write(256, 54, 54, &BTreeSet::from([0]));
+    wrong.observe_data_write(256, (54, 54), &BTreeSet::from([0]));
     let _wrong_high = wrong.words.insert(257, 298);
-    wrong.observe_data_write(257, 55, 55, &BTreeSet::from([0]));
+    wrong.observe_data_write(257, (55, 55), &BTreeSet::from([0]));
     assert_eq!(
         wrong.complete().err(),
         Some(SourceInputTraceError::InputResultMismatch),
@@ -310,8 +310,8 @@ fn matching_constant_writes_are_not_input_stores()
 -> Result<(), SourceInputTraceError> {
     let input = input_observation(TraceInput::Byte(0), signed_c23(), 2);
     let mut unrelated = synthetic_tracker(input)?;
-    unrelated.observe_data_write(256, 54, 54, &BTreeSet::new());
-    unrelated.observe_data_write(257, 55, 55, &BTreeSet::new());
+    unrelated.observe_data_write(256, (54, 54), &BTreeSet::new());
+    unrelated.observe_data_write(257, (55, 55), &BTreeSet::new());
     assert_eq!(
         unrelated.complete().err(),
         Some(SourceInputTraceError::InputResultUnrelatedToInput)
@@ -320,13 +320,13 @@ fn matching_constant_writes_are_not_input_stores()
     // C23's successful-byte high word may correctly be fixed zero, but
     // the low word must genuinely depend on this physical read.
     let mut mixed = synthetic_tracker(input)?;
-    mixed.observe_data_write(256, 54, 54, &BTreeSet::from([0]));
-    mixed.observe_data_write(257, 55, 55, &BTreeSet::new());
+    mixed.observe_data_write(256, (54, 54), &BTreeSet::from([0]));
+    mixed.observe_data_write(257, (55, 55), &BTreeSet::new());
     assert_eq!(mixed.complete()?.len(), 1);
 
     let mut wrong_read = synthetic_tracker(input)?;
-    wrong_read.observe_data_write(256, 54, 54, &BTreeSet::from([1]));
-    wrong_read.observe_data_write(257, 55, 55, &BTreeSet::from([1]));
+    wrong_read.observe_data_write(256, (54, 54), &BTreeSet::from([1]));
+    wrong_read.observe_data_write(257, (55, 55), &BTreeSet::from([1]));
     assert_eq!(
         wrong_read.complete().err(),
         Some(SourceInputTraceError::InputResultUnrelatedToInput),
@@ -345,8 +345,8 @@ fn c23_finite_low_word_cannot_borrow_high_word_dependence()
     let input = input_observation(TraceInput::Byte(37), signed_c23(), 2);
     let mut forged = synthetic_tracker(input)?;
     let _low_seed = forged.words.insert(256, 37);
-    forged.observe_data_write(256, 54, 54, &BTreeSet::new());
-    forged.observe_data_write(257, 55, 55, &BTreeSet::from([0]));
+    forged.observe_data_write(256, (54, 54), &BTreeSet::new());
+    forged.observe_data_write(257, (55, 55), &BTreeSet::from([0]));
     assert_eq!(
         forged.complete().err(),
         Some(SourceInputTraceError::InputResultUnrelatedToInput),
@@ -355,8 +355,8 @@ fn c23_finite_low_word_cannot_borrow_high_word_dependence()
 
     let mut valid = synthetic_tracker(input)?;
     let _valid_low_seed = valid.words.insert(256, 37);
-    valid.observe_data_write(256, 54, 54, &BTreeSet::from([0]));
-    valid.observe_data_write(257, 55, 55, &BTreeSet::new());
+    valid.observe_data_write(256, (54, 54), &BTreeSet::from([0]));
+    valid.observe_data_write(257, (55, 55), &BTreeSet::new());
     assert_eq!(valid.complete()?.len(), 1);
     Ok(())
 }
@@ -371,9 +371,9 @@ fn c23_eof_high_word_cannot_be_an_unrelated_constant()
     let input = input_observation(TraceInput::EndOfInput, signed_c23(), 2);
     let mut forged = synthetic_tracker(input)?;
     let _low = forged.words.insert(256, 4_644_102);
-    forged.observe_data_write(256, 54, 54, &BTreeSet::from([0]));
+    forged.observe_data_write(256, (54, 54), &BTreeSet::from([0]));
     let _high = forged.words.insert(257, 299);
-    forged.observe_data_write(257, 55, 55, &BTreeSet::new());
+    forged.observe_data_write(257, (55, 55), &BTreeSet::new());
     assert_eq!(
         forged.complete().err(),
         Some(SourceInputTraceError::InputResultUnrelatedToInput),
@@ -382,9 +382,9 @@ fn c23_eof_high_word_cannot_be_an_unrelated_constant()
 
     let mut dependent = synthetic_tracker(input)?;
     let _dependent_low = dependent.words.insert(256, 4_644_102);
-    dependent.observe_data_write(256, 54, 54, &BTreeSet::from([0]));
+    dependent.observe_data_write(256, (54, 54), &BTreeSet::from([0]));
     let _dependent_high = dependent.words.insert(257, 299);
-    dependent.observe_data_write(257, 55, 55, &BTreeSet::from([0]));
+    dependent.observe_data_write(257, (55, 55), &BTreeSet::from([0]));
     assert_eq!(dependent.complete()?.len(), 1);
     Ok(())
 }
@@ -442,12 +442,12 @@ fn real_guest_cannot_forge_c23_eof_high_word_with_a_rotate()
         bytes_consumed: 0,
         guest_output: Vec::new(),
         io_events: Vec::new(),
-        output_sites: Vec::new(),
         observations: vec![observation],
         outcome: malbolge::RunOutcome::Terminated {
             reason: malbolge::Termination::HaltInstruction,
             steps: 4,
         },
+        output_sites: Vec::new(),
     };
     let mut tracker = StoreTracker::from_machine(&vm, &prefix)
         .map_err(|error| format!("{error:?}"))?;
@@ -623,16 +623,16 @@ fn stored_input_value_must_survive_until_return()
         1,
     );
     let mut corrupted = synthetic_tracker(input)?;
-    let _prior = corrupted.words.insert(256, 37);
-    corrupted.observe_data_write(256, 54, 11, &BTreeSet::from([0]));
+    let _initial = corrupted.words.insert(256, 37);
+    corrupted.observe_data_write(256, (54, 11), &BTreeSet::from([0]));
     assert!(
         corrupted
             .pending
             .first()
             .is_some_and(|store| store.completed.is_some())
     );
-    let _prior = corrupted.words.insert(256, 38);
-    corrupted.observe_data_write(256, 55, 12, &BTreeSet::new());
+    let _overwritten = corrupted.words.insert(256, 38);
+    corrupted.observe_data_write(256, (55, 12), &BTreeSet::new());
     assert_eq!(
         corrupted
             .frame_writes
@@ -648,15 +648,17 @@ fn stored_input_value_must_survive_until_return()
 
     let mut restored = synthetic_tracker(input)?;
     for (step, site, value) in [(54, 11, 37), (55, 12, 38), (56, 13, 37)] {
-        let _prior = restored.words.insert(256, value);
-        restored.observe_data_write(256, step, site, &BTreeSet::from([0]));
+        let _replaced = restored.words.insert(256, value);
+        restored.observe_data_write(256, (step, site), &BTreeSet::from([0]));
     }
     assert_eq!(restored.frame_writes.len(), 3);
-    let stores = restored.complete()?;
-    assert_eq!(stores.len(), 1);
-    let cell = stores.first().and_then(|store| store.cells.first());
-    assert_eq!(cell.map(|cell| cell.code_address), Some(11));
-    assert_eq!(cell.map(|cell| cell.value), Some(37));
+    let restored_stores = restored.complete()?;
+    assert_eq!(restored_stores.len(), 1);
+    let restored_cell = restored_stores
+        .first()
+        .and_then(|store| store.cells.first());
+    assert_eq!(restored_cell.map(|cell| cell.code_address), Some(11));
+    assert_eq!(restored_cell.map(|cell| cell.value), Some(37));
     Ok(())
 }
 
@@ -669,19 +671,19 @@ fn synthetic_completed_proof(
     let frame_writes = tracker.frame_writes.clone();
     let stores = tracker.complete()?;
     Ok(SourceInputStoredProof {
+        frame_writes,
         prefix: SourceInputPrefixProof {
             bytes_consumed: 1,
             guest_output: Vec::new(),
             io_events: Vec::new(),
-            output_sites: Vec::new(),
             observations: vec![input],
             outcome: malbolge::RunOutcome::Terminated {
                 reason: malbolge::Termination::HaltInstruction,
                 steps: 55,
             },
+            output_sites: Vec::new(),
         },
         stores,
-        frame_writes,
     })
 }
 
@@ -700,7 +702,7 @@ fn full_frame_journal_refuses_repeated_authorized_store_site()
         1,
     );
     let mut tracker = synthetic_tracker(input)?;
-    tracker.observe_data_write(256, 54, 55, &BTreeSet::from([0]));
+    tracker.observe_data_write(256, (54, 55), &BTreeSet::from([0]));
     let proof = synthetic_completed_proof(input, tracker)?;
     assert_eq!(verify_complete_frame_write_journal(&proof), Ok(()));
     let cell = *proof
@@ -749,8 +751,8 @@ fn complete_frame_journal_accepts_reverse_c23_word_order()
 -> Result<(), SourceInputTraceError> {
     let input = input_observation(TraceInput::Byte(0), signed_c23(), 2);
     let mut tracker = synthetic_tracker(input)?;
-    tracker.observe_data_write(257, 54, 55, &BTreeSet::from([0]));
-    tracker.observe_data_write(256, 55, 56, &BTreeSet::from([0]));
+    tracker.observe_data_write(257, (54, 55), &BTreeSet::from([0]));
+    tracker.observe_data_write(256, (55, 56), &BTreeSet::from([0]));
     let proof = synthetic_completed_proof(input, tracker)?;
     assert_eq!(verify_complete_frame_write_journal(&proof), Ok(()));
     Ok(())
@@ -772,10 +774,11 @@ fn real_frame_write_requires_an_attributed_physical_effect_site()
     for (site, opcode) in
         [(0, b'j'), (1, b'p'), (2, b'j'), (3, b'p'), (4, b'v')]
     {
-        source[site] = encode(site, opcode)?;
+        *source.get_mut(site).ok_or("missing opcode source cell")? =
+            encode(site, opcode)?;
     }
     for (site, byte) in [(41, 40), (42, 56), (57, 60)] {
-        source[site] = byte;
+        *source.get_mut(site).ok_or("missing seed source cell")? = byte;
     }
     let mut machine =
         ProfileMachine::from_source(current_profile(), &source, vec![])
@@ -788,12 +791,17 @@ fn real_frame_write_requires_an_attributed_physical_effect_site()
         reason: malbolge::Termination::HaltInstruction,
         steps: 5,
     });
+    let idempotent = steps.get(3).ok_or("missing guest p step")?;
+    check_idempotent_frame_site(idempotent);
+    Ok(())
+}
+
+fn check_idempotent_frame_site(idempotent: &ProfileStepTrace) {
     let frame = GuestFramePlacement {
         base: 57,
         end_exclusive: 58,
         source_cells: 59,
     };
-    let idempotent = steps.get(3).ok_or("missing guest p step")?;
     assert_eq!(idempotent.decoded, Some(b'p'));
     assert_eq!(idempotent.before.registers.data_pointer, 57);
     assert!(idempotent.memory_delta.data.is_none());
@@ -823,7 +831,7 @@ fn real_frame_write_requires_an_attributed_physical_effect_site()
         verify_source_frame_write_step(
             idempotent,
             &[frame],
-            &BTreeMap::from([((3, 57), Some(actual + 1))]),
+            &BTreeMap::from([((3, 57), Some(61))]),
         ),
         Err(SourceInputTraceError::InputResultMismatch),
     );
@@ -837,7 +845,6 @@ fn real_frame_write_requires_an_attributed_physical_effect_site()
         ),
         Err(SourceInputTraceError::UnexpectedGuestStoreSite),
     );
-    Ok(())
 }
 
 // A reached indirect jump encrypts its destination even when that cell was
@@ -852,7 +859,9 @@ fn real_indirect_target_encryption_must_not_enter_source_frame()
     let mut source = (0..59)
         .map(|site| source_cell(site, b'o'))
         .collect::<Result<Vec<_>, _>>()?;
-    source[1] = source_cell(1, b'i')?;
+    *source
+        .get_mut(1)
+        .ok_or("missing indirect opcode source cell")? = source_cell(1, b'i')?;
     let loader =
         ProfileMachine::from_source(current_profile(), &source, vec![])
             .map_err(|error| error.to_string())?;

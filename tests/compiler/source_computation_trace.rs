@@ -114,10 +114,10 @@ fn operations(
     [GuestCodeOperationSite {
         block: 0,
         computation: Some(computation),
-        start: 2,
         end_exclusive: 3,
         function: 0,
         ordinal: 2,
+        start: 2,
     }]
 }
 
@@ -251,10 +251,10 @@ fn real_guest_two_word_computation_rejects_wrong_high_result_word()
             source,
             result,
         }),
-        start: 1,
         end_exclusive: 3,
         function: 0,
         ordinal: 1,
+        start: 1,
     }];
     let effects = [
         GuestCodeOperationEffectSite {
@@ -375,10 +375,10 @@ fn real_guest_skipped_low_word_store_cannot_certify_a_c32_result()
             source: operand(70, 0),
             result,
         }),
-        start: 2,
         end_exclusive: 4,
         function: 0,
         ordinal: 1,
+        start: 2,
     }];
     let effects = [
         GuestCodeOperationEffectSite {
@@ -512,10 +512,10 @@ fn real_guest_high_word_before_low_word_authenticates_c32_result()
             source: operand(70, 0),
             result,
         }),
-        start: 2,
         end_exclusive: 5,
         function: 0,
         ordinal: 1,
+        start: 2,
     }];
     let effects = [(0u32, 70u32, 0u32), (2, 101, 1), (4, 100, 1)].map(
         |(code_address, destination, ordinal)| GuestCodeOperationEffectSite {
@@ -674,6 +674,7 @@ fn typed_casts_refuse_invalid_signedness_and_bool_truncation() {
 )]
 fn real_guest_cast_extension_requires_correct_destination_category()
 -> Result<(), String> {
+    use TernaryCfgScalarKind::{Bool, I8, I16, U8, U16};
     let trace = traced_three_stores_with_seeds([3, 3, 3])?;
     let typed = |address, type_kind| GuestPlacedOperand {
         address,
@@ -695,7 +696,6 @@ fn real_guest_cast_extension_requires_correct_destination_category()
             &trace,
         )
     };
-    use TernaryCfgScalarKind::{Bool, I8, I16, U8, U16};
     let unsupported = Err(SourcePhiCopyTraceError::UnsupportedComputation);
     assert_eq!(check(CastOp::SignExtend, I8, U16), unsupported);
     assert_eq!(check(CastOp::ZeroExtend, U8, I16), unsupported);
@@ -1649,10 +1649,10 @@ fn real_guest_c32_shift_requires_both_result_words() -> Result<(), String> {
         let operation = [GuestCodeOperationSite {
             block: 0,
             computation: Some(computation(kind)),
-            start: 4,
             end_exclusive: 6,
             function: 0,
             ordinal: 2,
+            start: 4,
         }];
         verify_source_computation_values(
             &operation,

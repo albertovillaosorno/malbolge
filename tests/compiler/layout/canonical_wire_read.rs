@@ -31,13 +31,14 @@
 //
 
 //! Deterministic read-time mutation regressions for canonical compiler input.
-use super::{MAX_CANONICAL_WIRE_BYTES, read_canonical_wire_with_reader};
 use std::fs::{self, File};
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::id;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
+
+use super::{MAX_CANONICAL_WIRE_BYTES, read_canonical_wire_with_reader};
 
 static SEQUENCE: AtomicUsize = AtomicUsize::new(0);
 
@@ -85,20 +86,24 @@ fn read_and_then(
 }
 
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "test asserts admission behavior")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test asserts admission behavior"
+)]
 fn admitted_file_must_not_change_in_place_after_read() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let wire = fixture.path("wire.mctr");
     fs::write(&wire, b"abcdefgh").map_err(|error| error.to_string())?;
-    let result = read_canonical_wire_with_reader(&wire, "ternary", |file, bytes| {
-        read_and_then(file, bytes, || {
-            fs::write(&wire, b"12345678")?;
-            File::options()
-                .write(true)
-                .open(&wire)?
-                .set_modified(SystemTime::UNIX_EPOCH)
-        })
-    });
+    let result =
+        read_canonical_wire_with_reader(&wire, "ternary", |file, bytes| {
+            read_and_then(file, bytes, || {
+                fs::write(&wire, b"12345678")?;
+                File::options()
+                    .write(true)
+                    .open(&wire)?
+                    .set_modified(SystemTime::UNIX_EPOCH)
+            })
+        });
     assert!(
         result
             .as_ref()
@@ -110,16 +115,20 @@ fn admitted_file_must_not_change_in_place_after_read() -> Result<(), String> {
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "test asserts admission behavior")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test asserts admission behavior"
+)]
 fn admitted_file_must_not_change_path_inode_after_read() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let wire = fixture.path("wire.mctr");
     let replacement = fixture.path("replacement.mctr");
     fs::write(&wire, b"abcdefgh").map_err(|error| error.to_string())?;
     fs::write(&replacement, b"12345678").map_err(|error| error.to_string())?;
-    let result = read_canonical_wire_with_reader(&wire, "ternary", |file, bytes| {
-        read_and_then(file, bytes, || fs::rename(&replacement, &wire))
-    });
+    let result =
+        read_canonical_wire_with_reader(&wire, "ternary", |file, bytes| {
+            read_and_then(file, bytes, || fs::rename(&replacement, &wire))
+        });
     assert!(
         result
             .as_ref()
@@ -131,24 +140,31 @@ fn admitted_file_must_not_change_path_inode_after_read() -> Result<(), String> {
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "test asserts admission behavior")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test asserts admission behavior"
+)]
 fn stable_regular_file_symlink_remains_admitted() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let target = fixture.path("target.mctr");
     let wire = fixture.path("linked.mctr");
     fs::write(&target, b"abcdefgh").map_err(|error| error.to_string())?;
-    std::os::unix::fs::symlink(&target, &wire).map_err(|error| error.to_string())?;
-    let bytes = read_canonical_wire_with_reader(&wire, "ternary", |file, bytes| {
-        read_and_then(file, bytes, || Ok(()))
-    })?;
+    std::os::unix::fs::symlink(&target, &wire)
+        .map_err(|error| error.to_string())?;
+    let bytes =
+        read_canonical_wire_with_reader(&wire, "ternary", |file, bytes| {
+            read_and_then(file, bytes, || Ok(()))
+        })?;
     assert_eq!(bytes, b"abcdefgh");
     Ok(())
 }
 
-
 #[cfg(target_os = "linux")]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "test asserts path provenance")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test asserts path provenance"
+)]
 fn redirected_parent_equal_inode_must_not_admit_wire() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let parent = fixture.path("inside");
@@ -160,12 +176,13 @@ fn redirected_parent_equal_inode_must_not_admit_wire() -> Result<(), String> {
     fs::write(&wire, b"abcdefgh").map_err(|error| error.to_string())?;
     fs::hard_link(&wire, outside.join("wire.mctr"))
         .map_err(|error| error.to_string())?;
-    let result = read_canonical_wire_with_reader(&wire, "ternary", |file, bytes| {
-        read_and_then(file, bytes, || {
-            fs::rename(&parent, &parked)?;
-            std::os::unix::fs::symlink(&outside, &parent)
-        })
-    });
+    let result =
+        read_canonical_wire_with_reader(&wire, "ternary", |file, bytes| {
+            read_and_then(file, bytes, || {
+                fs::rename(&parent, &parked)?;
+                std::os::unix::fs::symlink(&outside, &parent)
+            })
+        });
     fs::remove_file(&parent).map_err(|error| error.to_string())?;
     fs::rename(&parked, &parent).map_err(|error| error.to_string())?;
     assert!(
@@ -181,30 +198,38 @@ fn redirected_parent_equal_inode_must_not_admit_wire() -> Result<(), String> {
     Ok(())
 }
 
-
 #[cfg(target_os = "linux")]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "assert requested path stability")]
-fn rebound_symlink_parent_to_same_inode_hardlink_must_not_admit_wire() -> Result<(), String> {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "assert requested path stability"
+)]
+fn rebound_symlink_parent_to_same_inode_hardlink_must_not_admit_wire()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let original = fixture.path("original");
     let alternate = fixture.path("alternate");
     fs::create_dir_all(&original).map_err(|error| error.to_string())?;
     fs::create_dir_all(&alternate).map_err(|error| error.to_string())?;
     let original_wire = original.join("wire.mctr");
-    fs::write(&original_wire, b"abcdefgh").map_err(|error| error.to_string())?;
+    fs::write(&original_wire, b"abcdefgh")
+        .map_err(|error| error.to_string())?;
     fs::hard_link(&original_wire, alternate.join("wire.mctr"))
         .map_err(|error| error.to_string())?;
     let alias = fixture.path("alias");
     std::os::unix::fs::symlink(&original, &alias)
         .map_err(|error| error.to_string())?;
     let requested = alias.join("wire.mctr");
-    let result = read_canonical_wire_with_reader(&requested, "ternary", |file, bytes| {
-        read_and_then(file, bytes, || {
-            fs::remove_file(&alias)?;
-            std::os::unix::fs::symlink(&alternate, &alias)
-        })
-    });
+    let result = read_canonical_wire_with_reader(
+        &requested,
+        "ternary",
+        |file, bytes| {
+            read_and_then(file, bytes, || {
+                fs::remove_file(&alias)?;
+                std::os::unix::fs::symlink(&alternate, &alias)
+            })
+        },
+    );
     assert!(
         result
             .as_ref()
@@ -220,7 +245,10 @@ fn rebound_symlink_parent_to_same_inode_hardlink_must_not_admit_wire() -> Result
 
 #[cfg(target_os = "linux")]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "test asserts stable parent alias")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test asserts stable parent alias"
+)]
 fn stable_parent_symlink_remains_admitted() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let directory = fixture.path("actual");
@@ -240,7 +268,10 @@ fn stable_parent_symlink_remains_admitted() -> Result<(), String> {
 }
 
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "test asserts exact read receipt")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test asserts exact read receipt"
+)]
 fn rejects_mismatched_canonical_read_receipts() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let wire = fixture.path("wire.mctr");
@@ -249,16 +280,18 @@ fn rejects_mismatched_canonical_read_receipts() -> Result<(), String> {
     // receipt, whether it understates or overstates the collected byte count.
     for kind in ["ternary", "typed"] {
         for forged in [0, 7, 9, usize::MAX] {
-            let result = read_canonical_wire_with_reader(&wire, kind, |file, bytes| {
-                let count = read_and_then(file, bytes, || Ok(()))?;
-                assert_eq!(count, 8);
-                Ok(forged)
-            });
+            let result =
+                read_canonical_wire_with_reader(&wire, kind, |file, bytes| {
+                    let count = read_and_then(file, bytes, || Ok(()))?;
+                    assert_eq!(count, 8);
+                    Ok(forged)
+                });
             assert!(
                 result
                     .as_ref()
                     .is_err_and(|error| error.contains("read count")),
-                "forged {kind} wire read receipt {forged} was admitted: {result:?}"
+                "forged {kind} wire read receipt {forged} \
+                 was admitted: {result:?}"
             );
         }
     }
@@ -274,26 +307,29 @@ fn rejects_mismatched_canonical_read_receipts() -> Result<(), String> {
     clippy::panic_in_result_fn,
     reason = "test rejects foreign reader bytes"
 )]
-fn forged_equal_length_reader_bytes_cannot_replace_opened_wire() -> Result<(), String> {
+fn forged_equal_length_reader_bytes_cannot_replace_opened_wire()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let wire = fixture.path("wire.mctr");
     fs::write(&wire, b"abcdefgh").map_err(|error| error.to_string())?;
     for kind in ["ternary", "typed"] {
         for after_real_read in [false, true] {
-            let result = read_canonical_wire_with_reader(&wire, kind, |file, bytes| {
-                if after_real_read {
-                    let count = read_and_then(file, bytes, || Ok(()))?;
-                    assert_eq!(count, 8);
-                    bytes.clear();
-                }
-                bytes.extend_from_slice(b"ABCDEFGH");
-                Ok(8)
-            });
+            let result =
+                read_canonical_wire_with_reader(&wire, kind, |file, bytes| {
+                    if after_real_read {
+                        let count = read_and_then(file, bytes, || Ok(()))?;
+                        assert_eq!(count, 8);
+                        bytes.clear();
+                    }
+                    bytes.extend_from_slice(b"ABCDEFGH");
+                    Ok(8)
+                });
             assert!(
                 result
                     .as_ref()
                     .is_err_and(|error| error.contains("reader bytes")),
-                "foreign {kind} bytes (read first: {after_real_read}) admitted: {result:?}"
+                "foreign {kind} bytes (read first: {after_real_read}) \
+                 admitted: {result:?}"
             );
         }
     }
@@ -305,14 +341,18 @@ fn forged_equal_length_reader_bytes_cannot_replace_opened_wire() -> Result<(), S
 }
 
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "test asserts admission behavior")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "test asserts admission behavior"
+)]
 fn unchanged_file_remains_admitted() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let wire = fixture.path("wire.mctr");
     fs::write(&wire, b"abcdefgh").map_err(|error| error.to_string())?;
-    let bytes = read_canonical_wire_with_reader(&wire, "ternary", |file, bytes| {
-        read_and_then(file, bytes, || Ok(()))
-    })?;
+    let bytes =
+        read_canonical_wire_with_reader(&wire, "ternary", |file, bytes| {
+            read_and_then(file, bytes, || Ok(()))
+        })?;
     assert_eq!(bytes, b"abcdefgh");
     Ok(())
 }

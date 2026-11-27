@@ -33,6 +33,7 @@ use super::layout::typed_cfg_adapter::state_relocation::{
     GuestAddressedCfgPlan, GuestCodeBlockPlacement, GuestCodeEdgeKind,
     GuestCodeEdgePadPlacement, GuestCodeEffectAnchor, GuestCodeInputAnchor,
     GuestCodeOperationAnchor, GuestCodeOperationEffect, GuestCodeProposals,
+    GuestCodeSourcePlacement,
     bind_source_locked_cfg_code_targets_with_effect_anchors,
 };
 use super::layout::{
@@ -108,11 +109,11 @@ const fn block(
     end: u32,
 ) -> GuestCodeBlockPlacement {
     GuestCodeBlockPlacement {
-        function: 0,
         block: id,
-        start,
-        end_exclusive: end,
         control_start: control,
+        end_exclusive: end,
+        function: 0,
+        start,
     }
 }
 
@@ -238,9 +239,7 @@ fn relocated_source_reservations_match_branch_and_eof_output()
 -> Result<(), String> {
     let wire = checksum_wire()?;
     let plan = bind_source_locked_cfg_code_targets_with_effect_anchors(
-        &wire,
-        156,
-        FRAME,
+        GuestCodeSourcePlacement::new(&wire, 156, FRAME),
         PROPOSALS,
         &OPERATIONS,
         &EFFECTS,
@@ -519,7 +518,10 @@ fn second_source_input_cannot_borrow_loop_entry() -> Result<(), String> {
     ];
     assert!(
         bind_source_locked_cfg_code_targets_with_effect_anchors(
-            &wire, 156, FRAME, PROPOSALS, &misplaced, &EFFECTS,
+            GuestCodeSourcePlacement::new(&wire, 156, FRAME),
+            PROPOSALS,
+            &misplaced,
+            &EFFECTS,
         )
         .is_err(),
         "C120 belongs to block 2, not block 5's second source getchar"

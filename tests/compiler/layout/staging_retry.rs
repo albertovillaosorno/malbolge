@@ -32,17 +32,17 @@
 
 //! Crash-stale temporary-name collision regression coverage.
 
-use super::{
-    MAX_STAGE_NAME_ATTEMPTS, publish_new, publish_new_with_hooks,
-    publish_new_with_stage_hook,
-};
-use std::fs;
-use std::io;
 #[cfg(target_os = "linux")]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::id;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{fs, io};
+
+use super::{
+    MAX_STAGE_NAME_ATTEMPTS, publish_new, publish_new_with_hooks,
+    publish_new_with_stage_hook,
+};
 
 static SEQUENCE: AtomicUsize = AtomicUsize::new(0);
 
@@ -54,7 +54,10 @@ impl Fixture {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(".temp")
             .join(format!("layout-stale-stage-{}-{sequence}", id()));
-        #[expect(clippy::create_dir, reason = "never reuse a fixture directory")]
+        #[expect(
+            clippy::create_dir,
+            reason = "never reuse a fixture directory"
+        )]
         fs::create_dir(&root)?;
         Ok(Self(root))
     }
@@ -88,7 +91,8 @@ fn stage(output: &Path, sequence: Option<usize>) -> PathBuf {
     clippy::panic_in_result_fn,
     reason = "valid long output filenames must publish"
 )]
-fn long_valid_output_names_have_bounded_unique_stage_names() -> Result<(), String> {
+fn long_valid_output_names_have_bounded_unique_stage_names()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let common = "x".repeat(235);
     let first = fixture.0.join(format!("{common}a.malbolge"));
@@ -120,7 +124,8 @@ fn long_valid_output_names_have_bounded_unique_stage_names() -> Result<(), Strin
     clippy::panic_in_result_fn,
     reason = "preserve occupied compact staging name"
 )]
-fn long_output_retries_occupied_compact_stage_without_overwriting() -> Result<(), String> {
+fn long_output_retries_occupied_compact_stage_without_overwriting()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let name = format!("{}.malbolge", "m".repeat(236));
     let output = fixture.0.join(&name);
@@ -128,7 +133,8 @@ fn long_output_retries_occupied_compact_stage_without_overwriting() -> Result<()
     assert!(basename.starts_with(".layout-"));
     assert!(basename.len() <= super::MAX_STAGE_BASENAME_BYTES);
     let stale = output.with_file_name(&basename);
-    fs::write(&stale, b"existing-stale-bytes").map_err(|error| error.to_string())?;
+    fs::write(&stale, b"existing-stale-bytes")
+        .map_err(|error| error.to_string())?;
     publish_new(&output, b"ctO")?;
     assert_eq!(
         fs::read(&output).map_err(|error| error.to_string())?,
@@ -143,8 +149,12 @@ fn long_output_retries_occupied_compact_stage_without_overwriting() -> Result<()
 }
 
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "assert exact publication bytes")]
-fn stale_process_id_stage_is_preserved_during_successful_retry() -> Result<(), String> {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "assert exact publication bytes"
+)]
+fn stale_process_id_stage_is_preserved_during_successful_retry()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let stale = stage(&output, None);
@@ -163,7 +173,10 @@ fn stale_process_id_stage_is_preserved_during_successful_retry() -> Result<(), S
 }
 
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "assert exact publication bytes")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "assert exact publication bytes"
+)]
 fn multiple_stale_stages_preserve_every_occupied_path() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
@@ -193,7 +206,8 @@ fn multiple_stale_stages_preserve_every_occupied_path() -> Result<(), String> {
     clippy::panic_in_result_fn,
     reason = "existing output must never be replaced"
 )]
-fn stale_stage_fallback_cannot_clobber_existing_final_output() -> Result<(), String> {
+fn stale_stage_fallback_cannot_clobber_existing_final_output()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let stale = stage(&output, None);
@@ -217,11 +231,12 @@ fn stale_stage_fallback_cannot_clobber_existing_final_output() -> Result<(), Str
     clippy::panic_in_result_fn,
     reason = "assert bounded fail-closed retry"
 )]
-fn bounded_retry_exhaustion_preserves_all_occupied_stages() -> Result<(), String> {
+fn retry_exhaustion_preserves_all_occupied_stages() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     for attempt in 0..MAX_STAGE_NAME_ATTEMPTS {
-        let marker = u8::try_from(attempt).map_err(|error| error.to_string())?;
+        let marker =
+            u8::try_from(attempt).map_err(|error| error.to_string())?;
         let occupied = stage(&output, (attempt != 0).then_some(attempt));
         fs::write(&occupied, [marker]).map_err(|error| error.to_string())?;
     }
@@ -234,12 +249,12 @@ fn bounded_retry_exhaustion_preserves_all_occupied_stages() -> Result<(), String
     );
     assert!(!output.exists());
     for attempt in 0..MAX_STAGE_NAME_ATTEMPTS {
-        let marker = u8::try_from(attempt).map_err(|error| error.to_string())?;
+        let marker =
+            u8::try_from(attempt).map_err(|error| error.to_string())?;
         let occupied = stage(&output, (attempt != 0).then_some(attempt));
-        assert_eq!(
-            fs::read(&occupied).map_err(|error| error.to_string())?,
-            [marker]
-        );
+        assert_eq!(fs::read(&occupied).map_err(|error| error.to_string())?, [
+            marker
+        ]);
     }
     assert!(!stage(&output, Some(MAX_STAGE_NAME_ATTEMPTS)).exists());
     Ok(())
@@ -247,14 +262,18 @@ fn bounded_retry_exhaustion_preserves_all_occupied_stages() -> Result<(), String
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "stale symlink must be preserved")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "stale symlink must be preserved"
+)]
 fn stale_symlink_stage_is_not_followed() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let sensitive = output.with_file_name("sensitive.txt");
     let stale = stage(&output, None);
     fs::write(&sensitive, b"unchanged").map_err(|error| error.to_string())?;
-    std::os::unix::fs::symlink(&sensitive, &stale).map_err(|error| error.to_string())?;
+    std::os::unix::fs::symlink(&sensitive, &stale)
+        .map_err(|error| error.to_string())?;
     publish_new(&output, b"ctO")?;
     assert_eq!(
         fs::read(&output).map_err(|error| error.to_string())?,
@@ -275,7 +294,10 @@ fn stale_symlink_stage_is_not_followed() -> Result<(), String> {
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "assert stage identity gate")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "assert stage identity gate"
+)]
 fn replaced_equal_byte_stage_is_rejected_and_preserved() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
@@ -296,7 +318,10 @@ fn replaced_equal_byte_stage_is_rejected_and_preserved() -> Result<(), String> {
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "assert stage identity gate")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "assert stage identity gate"
+)]
 fn substituted_stage_symlink_is_rejected_and_preserved() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
@@ -304,7 +329,8 @@ fn substituted_stage_symlink_is_rejected_and_preserved() -> Result<(), String> {
     fs::write(&foreign, b"ctO").map_err(|error| error.to_string())?;
     let result = publish_new_with_stage_hook(&output, b"ctO", |staged| {
         fs::remove_file(staged).map_err(|error| error.to_string())?;
-        std::os::unix::fs::symlink(&foreign, staged).map_err(|error| error.to_string())
+        std::os::unix::fs::symlink(&foreign, staged)
+            .map_err(|error| error.to_string())
     });
     assert!(result.is_err(), "foreign symlink was published: {result:?}");
     assert!(!output.exists());
@@ -318,7 +344,10 @@ fn substituted_stage_symlink_is_rejected_and_preserved() -> Result<(), String> {
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "reject foreign stage aliases")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "reject foreign stage aliases"
+)]
 fn linked_stage_is_rejected_before_publication() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
@@ -333,17 +362,17 @@ fn linked_stage_is_rejected_before_publication() -> Result<(), String> {
         "linked staging inode reached publication: {result:?}"
     );
     assert!(!output.exists());
-    assert_eq!(
-        fs::read(&alias).map_err(|error| error.to_string())?,
-        b"ctO"
-    );
+    assert_eq!(fs::read(&alias).map_err(|error| error.to_string())?, b"ctO");
     assert!(!stage(&output, None).exists());
     Ok(())
 }
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "reject late foreign aliases")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "reject late foreign aliases"
+)]
 fn linked_published_stage_cannot_report_success() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
@@ -364,17 +393,17 @@ fn linked_published_stage_cannot_report_success() -> Result<(), String> {
         fs::read(&output).map_err(|error| error.to_string())?,
         b"ctO"
     );
-    assert_eq!(
-        fs::read(&alias).map_err(|error| error.to_string())?,
-        b"ctO"
-    );
+    assert_eq!(fs::read(&alias).map_err(|error| error.to_string())?, b"ctO");
     assert!(!stage(&output, None).exists());
     Ok(())
 }
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "admit unchanged parent alias")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "admit unchanged parent alias"
+)]
 fn stable_symlinked_parent_remains_publishable() -> Result<(), String> {
     use std::os::unix::fs::symlink;
 
@@ -401,8 +430,11 @@ fn stable_symlinked_parent_remains_publishable() -> Result<(), String> {
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "reject redirected stage parent")]
-fn parent_rebound_to_same_inode_after_sync_cannot_publish() -> Result<(), String> {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "reject redirected stage parent"
+)]
+fn parent_rebound_to_same_inode_after_sync_refuses() -> Result<(), String> {
     use std::os::unix::fs::symlink;
 
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
@@ -433,7 +465,8 @@ fn parent_rebound_to_same_inode_after_sync_cannot_publish() -> Result<(), String
     clippy::panic_in_result_fn,
     reason = "reject redirected published parent"
 )]
-fn parent_rebound_to_same_inode_after_link_cannot_report_success() -> Result<(), String> {
+fn parent_rebound_to_same_inode_after_link_cannot_report_success()
+-> Result<(), String> {
     use std::os::unix::fs::symlink;
 
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
@@ -468,7 +501,10 @@ fn parent_rebound_to_same_inode_after_link_cannot_report_success() -> Result<(),
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "assert bounded stage reread")]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "assert bounded stage reread"
+)]
 fn grown_stage_rejects_before_an_unbounded_reread() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
@@ -523,8 +559,12 @@ fn published_same_inode_content_rewrite_cannot_report_success()
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "recheck source after sync hook")]
-fn publication_sync_in_place_rewrite_cannot_report_success() -> Result<(), String> {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "recheck source after sync hook"
+)]
+fn publication_sync_in_place_rewrite_cannot_report_success()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let result = super::publish_new_with_directory_sync_hook(
@@ -532,7 +572,9 @@ fn publication_sync_in_place_rewrite_cannot_report_success() -> Result<(), Strin
         b"ctO",
         |_staged| Ok(()),
         |_published| Ok(()),
-        |_directory| fs::write(&output, b"ctX").map_err(|error| error.to_string()),
+        |_directory| {
+            fs::write(&output, b"ctX").map_err(|error| error.to_string())
+        },
     );
     assert!(
         result.is_err(),
@@ -548,8 +590,12 @@ fn publication_sync_in_place_rewrite_cannot_report_success() -> Result<(), Strin
 
 #[cfg(unix)]
 #[test]
-#[expect(clippy::panic_in_result_fn, reason = "recheck inode after sync hook")]
-fn publication_sync_equal_byte_inode_swap_cannot_report_success() -> Result<(), String> {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "recheck inode after sync hook"
+)]
+fn publication_sync_equal_byte_inode_swap_cannot_report_success()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let moved = fixture.0.join("original-published-link");
@@ -571,10 +617,7 @@ fn publication_sync_equal_byte_inode_swap_cannot_report_success() -> Result<(), 
         fs::read(&output).map_err(|error| error.to_string())?,
         b"ctO"
     );
-    assert_eq!(
-        fs::read(&moved).map_err(|error| error.to_string())?,
-        b"ctO"
-    );
+    assert_eq!(fs::read(&moved).map_err(|error| error.to_string())?, b"ctO");
     assert!(!stage(&output, None).exists());
     Ok(())
 }
@@ -585,7 +628,8 @@ fn publication_sync_equal_byte_inode_swap_cannot_report_success() -> Result<(), 
     clippy::panic_in_result_fn,
     reason = "already-unlinked stage must retain one verified final link"
 )]
-fn postverification_removed_stage_with_single_final_link_is_safe() -> Result<(), String> {
+fn postverification_removed_stage_with_single_final_link_is_safe()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let staged = stage(&output, None);
@@ -595,7 +639,9 @@ fn postverification_removed_stage_with_single_final_link_is_safe() -> Result<(),
         |_staged| Ok(()),
         |_published| Ok(()),
         super::sync_published_directory,
-        |saved_stage| fs::remove_file(saved_stage).map_err(|error| error.to_string()),
+        |saved_stage| {
+            fs::remove_file(saved_stage).map_err(|error| error.to_string())
+        },
     )?;
     assert!(!staged.exists());
     assert_eq!(
@@ -611,7 +657,8 @@ fn postverification_removed_stage_with_single_final_link_is_safe() -> Result<(),
     clippy::panic_in_result_fn,
     reason = "postverification stage replacement cannot leave an alias"
 )]
-fn postverification_stage_substitution_must_not_report_success() -> Result<(), String> {
+fn postverification_stage_substitution_must_not_report_success()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let staged = stage(&output, None);
@@ -624,8 +671,10 @@ fn postverification_stage_substitution_must_not_report_success() -> Result<(), S
         super::sync_published_directory,
         |saved_stage| {
             assert_eq!(saved_stage, staged);
-            fs::rename(saved_stage, &moved).map_err(|error| error.to_string())?;
-            fs::write(saved_stage, b"foreign-stage").map_err(|error| error.to_string())
+            fs::rename(saved_stage, &moved)
+                .map_err(|error| error.to_string())?;
+            fs::write(saved_stage, b"foreign-stage")
+                .map_err(|error| error.to_string())
         },
     );
     assert!(
@@ -652,7 +701,7 @@ fn postverification_stage_substitution_must_not_report_success() -> Result<(), S
     clippy::panic_in_result_fn,
     reason = "a late hard link must not survive a successful cleanup"
 )]
-fn postverification_new_hard_link_must_not_report_success() -> Result<(), String> {
+fn postverification_hard_link_must_not_report_success() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let alias = fixture.0.join("late-foreign-stage-link");
@@ -662,7 +711,10 @@ fn postverification_new_hard_link_must_not_report_success() -> Result<(), String
         |_staged| Ok(()),
         |_published| Ok(()),
         super::sync_published_directory,
-        |saved_stage| fs::hard_link(saved_stage, &alias).map_err(|error| error.to_string()),
+        |saved_stage| {
+            fs::hard_link(saved_stage, &alias)
+                .map_err(|error| error.to_string())
+        },
     );
     assert!(
         result
@@ -683,9 +735,9 @@ fn postverification_new_hard_link_must_not_report_success() -> Result<(), String
 #[test]
 #[expect(
     clippy::panic_in_result_fn,
-    reason = "the final output must still match its verified bytes after cleanup"
+    reason = "final output must match verified bytes after cleanup"
 )]
-fn postverification_final_rewrite_must_not_report_success() -> Result<(), String> {
+fn postverification_rewrite_must_not_report_success() -> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let result = super::publish_new_with_postverify_hook(
@@ -694,7 +746,9 @@ fn postverification_final_rewrite_must_not_report_success() -> Result<(), String
         |_staged| Ok(()),
         |_published| Ok(()),
         super::sync_published_directory,
-        |_saved_stage| fs::write(&output, b"ctX").map_err(|error| error.to_string()),
+        |_saved_stage| {
+            fs::write(&output, b"ctX").map_err(|error| error.to_string())
+        },
     );
     assert!(
         result.is_err(),
@@ -714,7 +768,8 @@ fn postverification_final_rewrite_must_not_report_success() -> Result<(), String
     clippy::panic_in_result_fn,
     reason = "an equal-byte substituted final inode cannot be called verified"
 )]
-fn postverification_final_inode_substitution_must_not_report_success() -> Result<(), String> {
+fn postverification_final_inode_substitution_must_not_report_success()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let foreign = fixture.0.join("equal-byte-foreign-final");
@@ -748,7 +803,8 @@ fn postverification_final_inode_substitution_must_not_report_success() -> Result
     clippy::panic_in_result_fn,
     reason = "a substituted staging path cannot authorize publication"
 )]
-fn stage_replaced_after_final_sync_cannot_report_success() -> Result<(), String> {
+fn stage_replaced_after_final_sync_cannot_report_success() -> Result<(), String>
+{
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let staged = stage(&output, None);
@@ -761,7 +817,8 @@ fn stage_replaced_after_final_sync_cannot_report_success() -> Result<(), String>
         |directory| {
             super::sync_published_directory(directory)?;
             fs::rename(&staged, &moved).map_err(|error| error.to_string())?;
-            fs::write(&staged, b"foreign-stage").map_err(|error| error.to_string())
+            fs::write(&staged, b"foreign-stage")
+                .map_err(|error| error.to_string())
         },
     );
     assert!(
@@ -788,7 +845,8 @@ fn stage_replaced_after_final_sync_cannot_report_success() -> Result<(), String>
     clippy::panic_in_result_fn,
     reason = "must reject a failed postpublication stage cleanup"
 )]
-fn stage_unlink_denied_after_directory_sync_cannot_report_success() -> Result<(), String> {
+fn stage_unlink_denied_after_directory_sync_cannot_report_success()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let staged = stage(&output, None);
@@ -834,7 +892,8 @@ fn stage_unlink_denied_after_directory_sync_cannot_report_success() -> Result<()
     clippy::panic_in_result_fn,
     reason = "original failure must survive a denied stage cleanup"
 )]
-fn stage_cleanup_failure_preserves_earlier_publication_error() -> Result<(), String> {
+fn stage_cleanup_failure_preserves_earlier_publication_error()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let staged = stage(&output, None);
@@ -871,16 +930,19 @@ fn stage_cleanup_failure_preserves_earlier_publication_error() -> Result<(), Str
     clippy::panic_in_result_fn,
     reason = "durability needs a directory inode"
 )]
-fn publication_sync_does_not_admit_a_regular_file_as_directory() -> Result<(), String> {
+fn publication_sync_does_not_admit_a_regular_file_as_directory()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let wrong_kind = fixture.0.join("not-a-directory");
-    fs::write(&wrong_kind, b"unrelated-data").map_err(|error| error.to_string())?;
+    fs::write(&wrong_kind, b"unrelated-data")
+        .map_err(|error| error.to_string())?;
     let observed = super::sync_published_directory(&wrong_kind);
     assert!(
         observed
             .as_ref()
             .is_err_and(|error| error.contains("not a directory")),
-        "fsync of a regular file falsely certified directory durability: {observed:?}",
+        "fsync of a regular file falsely certified \
+         directory durability: {observed:?}",
     );
     assert_eq!(
         fs::read(&wrong_kind).map_err(|error| error.to_string())?,
@@ -896,10 +958,12 @@ fn publication_sync_does_not_admit_a_regular_file_as_directory() -> Result<(), S
     clippy::panic_in_result_fn,
     reason = "wrong durability inode cannot certify output"
 )]
-fn unrelated_regular_file_sync_cannot_certify_published_target() -> Result<(), String> {
+fn unrelated_regular_file_sync_cannot_certify_published_target()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let wrong_kind = fixture.0.join("unrelated-regular");
-    fs::write(&wrong_kind, b"not a directory").map_err(|error| error.to_string())?;
+    fs::write(&wrong_kind, b"not a directory")
+        .map_err(|error| error.to_string())?;
     let output = fixture.output();
     let observed = super::publish_new_with_directory_sync_hook(
         &output,
@@ -912,7 +976,8 @@ fn unrelated_regular_file_sync_cannot_certify_published_target() -> Result<(), S
         observed
             .as_ref()
             .is_err_and(|error| error.contains("not a directory")),
-        "unrelated file fsync falsely certified artifact durability: {observed:?}",
+        "unrelated file fsync falsely certified \
+         artifact durability: {observed:?}",
     );
     assert_eq!(
         fs::read(&output).map_err(|error| error.to_string())?,
@@ -928,7 +993,8 @@ fn unrelated_regular_file_sync_cannot_certify_published_target() -> Result<(), S
     clippy::panic_in_result_fn,
     reason = "foreign FIFO cannot stall directory sync"
 )]
-fn publication_sync_rejects_writerless_fifo_without_waiting() -> Result<(), String> {
+fn publication_sync_rejects_writerless_fifo_without_waiting()
+-> Result<(), String> {
     use std::time::{Duration, Instant};
 
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
@@ -959,7 +1025,8 @@ fn publication_sync_rejects_writerless_fifo_without_waiting() -> Result<(), Stri
     clippy::panic_in_result_fn,
     reason = "publication-directory sync failure must not report success"
 )]
-fn publication_directory_sync_failure_preserves_linked_output() -> Result<(), String> {
+fn publication_directory_sync_failure_preserves_linked_output()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let result = super::publish_new_with_directory_sync_hook(
@@ -970,7 +1037,8 @@ fn publication_directory_sync_failure_preserves_linked_output() -> Result<(), St
         |directory| {
             assert_eq!(
                 directory,
-                fs::canonicalize(&fixture.0).map_err(|error| error.to_string())?
+                fs::canonicalize(&fixture.0)
+                    .map_err(|error| error.to_string())?
             );
             assert_eq!(
                 fs::read(&output).map_err(|error| error.to_string())?,
@@ -980,9 +1048,10 @@ fn publication_directory_sync_failure_preserves_linked_output() -> Result<(), St
         },
     );
     assert!(
-        result
-            .as_ref()
-            .is_err_and(|error| error.contains("parent directory sync failure")),
+        result.as_ref().is_err_and(|error| error.contains(
+            "parent directory sync \
+                failure"
+        )),
         "unsynced published target reported success: {result:?}"
     );
     assert_eq!(
@@ -999,7 +1068,8 @@ fn publication_directory_sync_failure_preserves_linked_output() -> Result<(), St
     clippy::panic_in_result_fn,
     reason = "stage unlink must have its own durable directory barrier"
 )]
-fn postcleanup_directory_sync_failure_cannot_report_success() -> Result<(), String> {
+fn postcleanup_directory_sync_failure_cannot_report_success()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let syncs = std::cell::Cell::new(0_usize);
@@ -1011,16 +1081,18 @@ fn postcleanup_directory_sync_failure_cannot_report_success() -> Result<(), Stri
         |directory| {
             syncs.set(syncs.get().saturating_add(1));
             if syncs.get() == 2 {
-                return Err(String::from("injected postcleanup directory sync failure"));
+                return Err(String::from(
+                    "injected postcleanup directory sync failure",
+                ));
             }
             super::sync_published_directory(directory)
         },
     );
     assert_eq!(syncs.get(), 2, "stage unlink was not sync-admitted");
     assert!(
-        result
-            .as_ref()
-            .is_err_and(|error| error.contains("postcleanup directory sync failure")),
+        result.as_ref().is_err_and(
+            |error| error.contains("postcleanup directory sync failure")
+        ),
         "unsynced stage unlink falsely succeeded: {result:?}"
     );
     assert_eq!(
@@ -1037,7 +1109,8 @@ fn postcleanup_directory_sync_failure_cannot_report_success() -> Result<(), Stri
     clippy::panic_in_result_fn,
     reason = "sync may only run after final integrity admission"
 )]
-fn publication_directory_sync_runs_only_after_final_admission() -> Result<(), String> {
+fn publication_directory_sync_runs_only_after_final_admission()
+-> Result<(), String> {
     let fixture = Fixture::new().map_err(|error| error.to_string())?;
     let output = fixture.output();
     let sync_called = std::cell::Cell::new(false);
@@ -1045,7 +1118,9 @@ fn publication_directory_sync_runs_only_after_final_admission() -> Result<(), St
         &output,
         b"ctO",
         |_staged| Ok(()),
-        |published| fs::write(published, b"ctX").map_err(|error| error.to_string()),
+        |published| {
+            fs::write(published, b"ctX").map_err(|error| error.to_string())
+        },
         |_directory| {
             sync_called.set(true);
             Ok(())
