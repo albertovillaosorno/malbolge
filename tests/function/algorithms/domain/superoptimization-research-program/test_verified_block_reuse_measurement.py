@@ -171,8 +171,7 @@ def test_reuse_measurement_retains_all_five_fixed_order_pairs(
         assert pair.reused.summary.independent_verifier_calls == _REUSE_CALLS
         assert pair.reused.summary.reused_request_count == _REUSED_REQUESTS
         assert (
-            pair.baseline.summary.quality_map
-            == pair.reused.summary.quality_map
+            pair.baseline.summary.quality_map == pair.reused.summary.quality_map
         )
         assert pair.baseline.elapsed_nanoseconds == _ELAPSED
         assert pair.reused.elapsed_nanoseconds == _ELAPSED

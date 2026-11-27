@@ -121,8 +121,9 @@ def test_history_measurement_protocol_has_retained_provenance() -> None:
     assert gate["results_allowed"] is True
 
 
-def test_history_canonicalization_plan_binds_existing_formal_equations(
-) -> None:
+def test_history_canonicalization_plan_binds_existing_formal_equations() -> (
+    None
+):
     """Keep the plan bound to its proved formal equations."""
     document = tomllib.loads(_PLAN.read_text(encoding="utf-8"))
     formal = cast("dict[str, object]", document["formal_basis"])
@@ -134,8 +135,9 @@ def test_history_canonicalization_plan_binds_existing_formal_equations(
     assert rf"\label{{{_ROTATE_HISTORY}}}" in source
 
 
-def test_history_canonicalization_plan_keeps_applicability_fail_closed(
-) -> None:
+def test_history_canonicalization_plan_keeps_applicability_fail_closed() -> (
+    None
+):
     """Require stable address identity and no intervening write."""
     document = tomllib.loads(_PLAN.read_text(encoding="utf-8"))
     applicability = cast("dict[str, object]", document["applicability"])

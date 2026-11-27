@@ -132,8 +132,7 @@ def text_section(object_bytes: bytes) -> bytes:
         section_table + index * COFF_SECTION_HEADER_SIZE
         for index in range(section_count)
         if object_bytes[
-            section_table
-            + index * COFF_SECTION_HEADER_SIZE : section_table
+            section_table + index * COFF_SECTION_HEADER_SIZE : section_table
             + index * COFF_SECTION_HEADER_SIZE
             + 8
         ].rstrip(b"\0")
@@ -218,12 +217,16 @@ def test_native_process_windows_alignment_simulation(
             "-std=c23",
             *STRICT_WARNINGS,
             *(("-D__aarch64__=1",) if arm64_entry_alignment else ()),
-            *((
-                "-O1",
-                "-g",
-                "-fno-omit-frame-pointer",
-                "-fsanitize=address,undefined",
-            ) if sanitized else ()),
+            *(
+                (
+                    "-O1",
+                    "-g",
+                    "-fno-omit-frame-pointer",
+                    "-fsanitize=address,undefined",
+                )
+                if sanitized
+                else ()
+            ),
             f"-I{NATIVE_INCLUDE}",
             str(WINDOWS_ALIGNMENT_HARNESS),
             "-o",
@@ -255,12 +258,16 @@ def test_native_process_posix_staging_allocation_failures(
             str(CLANG),
             "-std=c23",
             *STRICT_WARNINGS,
-            *(((
-                "-O1",
-                "-g",
-                "-fno-omit-frame-pointer",
-                "-fsanitize=address,undefined",
-            )) if sanitized else ()),
+            *(
+                ((
+                    "-O1",
+                    "-g",
+                    "-fno-omit-frame-pointer",
+                    "-fsanitize=address,undefined",
+                ))
+                if sanitized
+                else ()
+            ),
             f"-I{NATIVE_INCLUDE}",
             str(POSIX_STAGING_HARNESS),
             "-o",

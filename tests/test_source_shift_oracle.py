@@ -300,7 +300,9 @@ def test_native_rejects_out_of_range_unsigned_shift() -> None:
 
 def test_native_rejects_signed_left_overflow() -> None:
     """A positive signed value with an unrepresentable shift is undefined."""
-    _assert_native_rejects_undefined_arithmetic(UNDEFINED_SIGNED_OVERFLOW_SOURCE)
+    _assert_native_rejects_undefined_arithmetic(
+        UNDEFINED_SIGNED_OVERFLOW_SOURCE
+    )
 
 
 def test_native_rejects_dead_shift_before_output() -> None:

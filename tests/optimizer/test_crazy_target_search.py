@@ -218,8 +218,7 @@ def _independent_crazy(data: int, accumulator: int) -> int:
     place = 1
     for _ in range(10):
         result += (
-            _INDEPENDENT_CRAZY_TRIT[data % _RADIX][accumulator % _RADIX]
-            * place
+            _INDEPENDENT_CRAZY_TRIT[data % _RADIX][accumulator % _RADIX] * place
         )
         data //= _RADIX
         accumulator //= _RADIX
@@ -292,8 +291,7 @@ def test_full_domain_preimage_count_has_tight_global_bound() -> None:
         observed_maximum = max(observed_maximum, maximum)
     assert observed_maximum == MULTI_PREIMAGE_COUNT
     assert (
-        crazy_target_full_domain_preimage_count(ALL_ONES, 0)
-        == observed_maximum
+        crazy_target_full_domain_preimage_count(ALL_ONES, 0) == observed_maximum
     )
 
 
@@ -414,8 +412,7 @@ def _independent_target_preimage_class_counts(
     counts: dict[int, int] = {}
     for target_trit in range(_RADIX):
         multiplicity = sum(
-            _INDEPENDENT_CRAZY_TRIT[data_trit][accumulator_trit]
-            == target_trit
+            _INDEPENDENT_CRAZY_TRIT[data_trit][accumulator_trit] == target_trit
             for data_trit in range(_RADIX)
         )
         if multiplicity == 0:
@@ -433,8 +430,7 @@ def _expand_target_preimage_histogram(
         for multiplicity, trit_target_count in per_trit:
             combined = preimage_count * multiplicity
             expanded[combined] = (
-                expanded.get(combined, 0)
-                + target_count * trit_target_count
+                expanded.get(combined, 0) + target_count * trit_target_count
             )
     return expanded
 
@@ -514,8 +510,7 @@ def test_profile_width_fixed_accumulator_preimage_distribution() -> None:
             expected_targets *= _independent_integer_power(3, two_trits)
             assert sum(histogram.values()) == expected_targets
             assert sum(
-                preimages * targets
-                for preimages, targets in histogram.items()
+                preimages * targets for preimages, targets in histogram.items()
             ) == _independent_integer_power(_RADIX, trit_count)
 
 
@@ -586,9 +581,10 @@ def test_global_preimage_pair_classes_match_independent_relation() -> None:
     assert sum(item.pair_count for item in classes) == (
         crazy_target_full_domain_reachable_pair_count()
     )
-    assert sum(
-        item.preimage_count * item.pair_count for item in classes
-    ) == FULL_DOMAIN_COUNT * FULL_DOMAIN_COUNT
+    assert (
+        sum(item.preimage_count * item.pair_count for item in classes)
+        == FULL_DOMAIN_COUNT * FULL_DOMAIN_COUNT
+    )
 
 
 def _independent_integer_power(base: int, exponent: int) -> int:
@@ -605,9 +601,7 @@ def test_profile_width_preimage_pair_distribution_matches_closed_form() -> None:
         for exponent in range(trit_count + 1):
             expected = _independent_binomial(trit_count, exponent)
             expected *= _independent_integer_power(2, exponent)
-            expected *= _independent_integer_power(
-                5, trit_count - exponent
-            )
+            expected *= _independent_integer_power(5, trit_count - exponent)
             assert histogram[1 << exponent] == expected
         reachable = _independent_integer_power(
             _REACHABLE_PAIRS_PER_TRIT, trit_count
@@ -616,9 +610,10 @@ def test_profile_width_preimage_pair_distribution_matches_closed_form() -> None:
             _PAIR_DOMAIN_PER_TRIT, trit_count
         )
         assert sum(histogram.values()) == reachable
-        assert sum(
-            preimages * pairs for preimages, pairs in histogram.items()
-        ) == pair_domain
+        assert (
+            sum(preimages * pairs for preimages, pairs in histogram.items())
+            == pair_domain
+        )
         assert pair_domain - reachable >= 0
 
 
@@ -638,9 +633,7 @@ def test_profile_width_mean_preimage_count_matches_input_mass() -> None:
         )
         assert reachable == expected_reachable
         assert weighted == expected_weighted
-        assert weighted * expected_reachable == (
-            reachable * expected_weighted
-        )
+        assert weighted * expected_reachable == (reachable * expected_weighted)
 
 
 def test_profile_width_preimage_variance_matches_weighted_classes() -> None:
@@ -689,8 +682,12 @@ def test_profile_width_log_preimage_exponent_is_binomial() -> None:
         expected_reachable = _independent_integer_power(
             _REACHABLE_PAIRS_PER_TRIT, trit_count
         )
-        expected_first = 2 * trit_count * _independent_integer_power(
-            _REACHABLE_PAIRS_PER_TRIT, trit_count - 1
+        expected_first = (
+            2
+            * trit_count
+            * _independent_integer_power(
+                _REACHABLE_PAIRS_PER_TRIT, trit_count - 1
+            )
         )
         variance_numerator = (
             second_moment_numerator * reachable
@@ -726,9 +723,7 @@ def _independent_budget_closed_form(trit_count: int, budget: int) -> int:
         if preimage_count > budget:
             pair_count = _independent_binomial(trit_count, exponent)
             pair_count *= _independent_integer_power(2, exponent)
-            pair_count *= _independent_integer_power(
-                5, trit_count - exponent
-            )
+            pair_count *= _independent_integer_power(5, trit_count - exponent)
             total += pair_count
     return total
 
@@ -751,9 +746,9 @@ def test_profile_width_preimage_budget_exceedance_matches_closed_form() -> None:
         assert _independent_budget_closed_form(trit_count, 0) == (
             _independent_integer_power(_REACHABLE_PAIRS_PER_TRIT, trit_count)
         )
-        assert _independent_budget_closed_form(
-            trit_count, maximum_preimages
-        ) == 0
+        assert (
+            _independent_budget_closed_form(trit_count, maximum_preimages) == 0
+        )
 
 
 def test_preimage_budget_pair_count_matches_independent_histogram() -> None:

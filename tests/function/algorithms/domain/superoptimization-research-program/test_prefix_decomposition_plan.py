@@ -145,8 +145,9 @@ def test_prefix_decomposition_requires_proof_before_reuse() -> None:
     assert _PROOF_REJECTION in conditions
 
 
-def test_prefix_decomposition_protocol_is_registered_before_measurement(
-) -> None:
+def test_prefix_decomposition_protocol_is_registered_before_measurement() -> (
+    None
+):
     """Freeze paired retention and timing mechanics before real-clock runs."""
     measurement = cast("dict[str, object]", _document()["measurement"])
 

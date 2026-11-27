@@ -95,9 +95,7 @@ def _cos_interval(value: Fraction, terms: int) -> tuple[Fraction, Fraction]:
         total = total - term if (index + 1) & 1 else total + term
     last = terms - 1
     omitted = term * square / (((2 * last) + 1) * ((2 * last) + 2))
-    return (
-        (total - omitted, total) if terms & 1 else (total, total + omitted)
-    )
+    return (total - omitted, total) if terms & 1 else (total, total + omitted)
 
 
 def _fixed_value(words: list[int], negative: int) -> Fraction:
@@ -224,9 +222,20 @@ def test_normalized_sincos_contains_independent_original_angle_bounds(
     _ = harness.write_text(_source(), encoding="utf-8")
     compiled = _run(
         [
-            str(CLANG), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin",
-            "-Wall", "-Wextra", "-Wpedantic", "-Werror", f"-I{CONTRACT}",
-            str(SOURCE), str(harness), "-o", str(executable),
+            str(CLANG),
+            "-std=c23",
+            "-O2",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-Wall",
+            "-Wextra",
+            "-Wpedantic",
+            "-Werror",
+            f"-I{CONTRACT}",
+            str(SOURCE),
+            str(harness),
+            "-o",
+            str(executable),
         ],
         ROOT,
     )

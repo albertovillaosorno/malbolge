@@ -35,7 +35,6 @@
 
 """Bounded caller-owned memory lineage secret-provider tests."""
 
-
 from __future__ import annotations
 
 from dataclasses import replace

@@ -35,7 +35,6 @@
 
 """Inline async adapter tests for bounded memory lineage secrets."""
 
-
 from __future__ import annotations
 
 import asyncio

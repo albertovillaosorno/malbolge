@@ -65,8 +65,9 @@ def _q_candidate(candidate_index: int) -> bool:
     return _Q_ROW_START <= candidate_index < _Q_ROW_END
 
 
-def test_prefix_decomposition_preserves_complete_quality_map_and_reduces_calls(
-) -> None:
+def test_prefix_decomposition_preserves_complete_quality_map_and_reduces_calls() -> (
+    None
+):
     """The sole proved prefix removes exactly 94 full-verifier calls."""
     result = runner.run_comparison(challenge.verified_quality)
 
@@ -118,6 +119,7 @@ def test_decomposed_strategy_never_calls_verifier_for_proved_q_row() -> None:
 
 def test_prefix_comparison_rejects_forged_q_quality() -> None:
     """Structural proof cannot silently disagree with the final baseline map."""
+
     def forged_verifier(candidate_index: int) -> int | None:
         if candidate_index == _Q_ROW_START:
             return 2
@@ -135,6 +137,7 @@ def test_prefix_runner_rejects_malformed_verifier_quality(
     malformed: object,
 ) -> None:
     """A callback cannot smuggle non-quality values into either strategy."""
+
     def malformed_verifier(candidate_index: int) -> int | None:
         _ = candidate_index
         return cast("int | None", malformed)

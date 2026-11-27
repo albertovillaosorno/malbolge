@@ -187,7 +187,8 @@ def test_history_workload_rejects_substituted_json_providers(
     """Frozen source identity cannot be rewritten by a public JSON provider."""
     baseline = _CHALLENGE.workload_bytes()
     forged = baseline.decode().replace(
-        '"candidate_count":10000', '"candidate_count":9999',
+        '"candidate_count":10000',
+        '"candidate_count":9999',
     )
     assert forged.encode() != baseline
 
@@ -216,6 +217,7 @@ def test_history_workload_contains_json_provider_failure(
     provider: str,
 ) -> None:
     """Faulty public providers do not leak untyped provenance exceptions."""
+
     class FailingEncoder:
         def __init__(self, **_options: object) -> None:
             raise RuntimeError("encoder failure")

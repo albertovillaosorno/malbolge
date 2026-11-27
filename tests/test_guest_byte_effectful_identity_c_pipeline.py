@@ -200,13 +200,11 @@ class GuestByteEffectfulIdentityCPipelineTests(unittest.TestCase):
                         rejected = PROJECT(forged, guest, program)
                         self.assertNotEqual(rejected.returncode, 0)
                         self.assertFalse(guest.exists())
-            for index, (old, new) in enumerate(
-                (
-                    ("+ 0", "+ 1"),
-                    ("^ 0", "^ 1"),
-                    ("putchar(getchar())", "putchar(getchax())"),
-                )
-            ):
+            for index, (old, new) in enumerate((
+                ("+ 0", "+ 1"),
+                ("^ 0", "^ 1"),
+                ("putchar(getchar())", "putchar(getchax())"),
+            )):
                 witness = root / f"altered-{index}.c"
                 altered = source().replace(old, new)
                 _ = witness.write_text(altered, encoding="utf-8")

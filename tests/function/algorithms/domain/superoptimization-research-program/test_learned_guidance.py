@@ -55,8 +55,7 @@ _LEARNED_SHA = (
 )
 
 
-def test_holdout_mapping_matches_preregistered_hashes(
-) -> None:
+def test_holdout_mapping_matches_preregistered_hashes() -> None:
     """Selection and workload bytes close before any holdout outcome exists."""
     payload = "".join(
         f"{holdout.raw_candidate_index(i)}\n"
@@ -91,12 +90,12 @@ def test_static_and_learned_orders_are_unique_fixed_budget() -> None:
     assert len(learned) == _BUDGET == len(set(learned))
     assert static == guidance.static_order()
     assert learned == guidance.learned_order(model)
-    static_payload = "".join(
-        f"{candidate}\n" for candidate in static
-    ).encode("ascii")
-    learned_payload = "".join(
-        f"{candidate}\n" for candidate in learned
-    ).encode("ascii")
+    static_payload = "".join(f"{candidate}\n" for candidate in static).encode(
+        "ascii"
+    )
+    learned_payload = "".join(f"{candidate}\n" for candidate in learned).encode(
+        "ascii"
+    )
     assert sha256(static_payload).hexdigest() == _STATIC_SHA
     assert sha256(learned_payload).hexdigest() == _LEARNED_SHA
 

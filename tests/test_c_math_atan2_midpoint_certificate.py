@@ -163,9 +163,7 @@ def _next_down(bits: int) -> int:
     return bits + 1 if bits & SIGN_BIT else bits - 1
 
 
-def _sin_interval(
-    value: Fraction, terms: int
-) -> tuple[Fraction, Fraction]:
+def _sin_interval(value: Fraction, terms: int) -> tuple[Fraction, Fraction]:
     negative = value < 0
     magnitude = abs(value)
     square = magnitude * magnitude
@@ -177,16 +175,18 @@ def _sin_interval(
         total = total - term if (index + 1) & 1 else total + term
     last = terms - 1
     omitted = term * square / (((2 * last) + 2) * ((2 * last) + 3))
-    lower, upper = (total - omitted, total) if terms & 1 else (
-        total,
-        total + omitted,
+    lower, upper = (
+        (total - omitted, total)
+        if terms & 1
+        else (
+            total,
+            total + omitted,
+        )
     )
     return (-upper, -lower) if negative else (lower, upper)
 
 
-def _cos_interval(
-    value: Fraction, terms: int
-) -> tuple[Fraction, Fraction]:
+def _cos_interval(value: Fraction, terms: int) -> tuple[Fraction, Fraction]:
     square = value * value
     term = Fraction(1)
     total = term
@@ -196,9 +196,13 @@ def _cos_interval(
         total = total - term if (index + 1) & 1 else total + term
     last = terms - 1
     omitted = term * square / (((2 * last) + 1) * ((2 * last) + 2))
-    return (total - omitted, total) if terms & 1 else (
-        total,
-        total + omitted,
+    return (
+        (total - omitted, total)
+        if terms & 1
+        else (
+            total,
+            total + omitted,
+        )
     )
 
 
@@ -365,9 +369,7 @@ int main(void) {{
 """
 
 
-def _certify_rounding_cell(
-    y_bits: int, x_bits: int, output_bits: int
-) -> int:
+def _certify_rounding_cell(y_bits: int, x_bits: int, output_bits: int) -> int:
     output = _binary64_fraction(output_bits)
     lower_midpoint = (_binary64_fraction(_next_down(output_bits)) + output) / 2
     upper_midpoint = (output + _binary64_fraction(_next_up(output_bits))) / 2

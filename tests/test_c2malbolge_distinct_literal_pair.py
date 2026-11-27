@@ -45,12 +45,15 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
-FRONTEND = ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+FRONTEND = (
+    ROOT / ".dependencies/compiler-c-frontend/22.1.8/bin/malbolge-c-frontend"
+)
 GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 RUST = Path(
     os.environ.get(
-        "MALBOLGE_DISTINCT_PAIR_BIN_ROOT", str(ROOT / ".cache/rust/target/debug")
+        "MALBOLGE_DISTINCT_PAIR_BIN_ROOT",
+        str(ROOT / ".cache/rust/target/debug"),
     )
 )
 ADAPTER = RUST / "c2malbolge_json"
@@ -66,7 +69,10 @@ class DistinctLiteralPairNativeTests(unittest.TestCase):
         if (
             not GUEST_INCLUDE.is_dir()
             or not RESOURCE.is_dir()
-            or any(not item.is_file() or not os.access(item, os.X_OK) for item in tools)
+            or any(
+                not item.is_file() or not os.access(item, os.X_OK)
+                for item in tools
+            )
         ):
             if "MALBOLGE_DISTINCT_PAIR_BIN_ROOT" in os.environ:
                 self.fail("explicit compiler or guest tools unavailable")
@@ -109,7 +115,9 @@ class DistinctLiteralPairNativeTests(unittest.TestCase):
         )
         return result, guest
 
-    def test_real_c_distinct_printable_bytes_from_guest_arithmetic(self) -> None:
+    def test_real_c_distinct_printable_bytes_from_guest_arithmetic(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory_name:
             directory = Path(directory_name)
             for name, text, expected, steps in (
@@ -126,7 +134,9 @@ class DistinctLiteralPairNativeTests(unittest.TestCase):
                 ),
             ):
                 with self.subTest(name=name):
-                    result, artifact = self.compile_source(directory, name, text)
+                    result, artifact = self.compile_source(
+                        directory, name, text
+                    )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertTrue(artifact.is_file())
                     guest = subprocess.run(

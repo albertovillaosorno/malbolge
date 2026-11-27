@@ -172,8 +172,7 @@ def test_qp_fixture_is_accepted_by_research_certificate_checker() -> None:
     assert certificate.source_bytes == (81, 80)
     assert certificate.inputs == {"byte-a5": (165,), "eof": ()}
     assert (
-        certificate.wide.initial["byte-a5"]
-        != certificate.wide.initial["eof"]
+        certificate.wide.initial["byte-a5"] != certificate.wide.initial["eof"]
     )
     assert (
         certificate.narrow.initial["byte-a5"]
@@ -367,9 +366,7 @@ def test_projection_theorems_accept_wider_references() -> None:
 
 def test_up_fixture_certifies_input_then_halt_projection() -> None:
     """UP binds byte and EOF input effects while preserving width projection."""
-    certificate = parse_finite_width_certificate(
-        _fixture_value(_UP_FIXTURE_V2)
-    )
+    certificate = parse_finite_width_certificate(_fixture_value(_UP_FIXTURE_V2))
     assert certificate is not None
     assert certificate.proof_kind == INPUT_THEN_HALT_PROOF_KIND
     assert finite_width_certificate_valid(certificate)
@@ -399,9 +396,7 @@ def test_input_then_halt_checker_matches_verifier_decode_pairs() -> None:
 
 def test_dp_fixture_certifies_two_step_noop_then_halt_projection() -> None:
     """DP carries a bound two-step proof through no-op, encryption, and halt."""
-    certificate = parse_finite_width_certificate(
-        _fixture_value(_DP_FIXTURE_V2)
-    )
+    certificate = parse_finite_width_certificate(_fixture_value(_DP_FIXTURE_V2))
     assert certificate is not None
     assert certificate.proof_kind == NOOP_PREFIX_HALT_PROOF_KIND
     assert certificate.source_bytes == (68, 80)
@@ -595,9 +590,13 @@ def test_straight_line_checker_uses_exact_memory_for_repeated_jumps() -> None:
         REFERENCE_WIDTH,
         inputs=inputs,
     )
-    losing_exact_d = _encoded_source(
-        (ord("j"), ord("j"), ord("p"), ord("o"), ord("v"))
-    )
+    losing_exact_d = _encoded_source((
+        ord("j"),
+        ord("j"),
+        ord("p"),
+        ord("o"),
+        ord("v"),
+    ))
     assert not straight_line_projection_certifiable(
         losing_exact_d,
         MINIMUM_WIDTH,
@@ -690,12 +689,10 @@ def test_composed_certificate_supports_each_candidate_width() -> None:
     )
     candidates = range(MINIMUM_WIDTH, REFERENCE_WIDTH)
     certificates = {
-        width: replace(certificate, narrow_width=width)
-        for width in candidates
+        width: replace(certificate, narrow_width=width) for width in candidates
     }
     all_valid = all(
-        bound_width_certificate_valid(item)
-        for item in certificates.values()
+        bound_width_certificate_valid(item) for item in certificates.values()
     )
     assert all_valid
     for selected_width in candidates:
@@ -708,10 +705,13 @@ def test_composed_certificate_supports_each_candidate_width() -> None:
         geometry = minimum_geometry_from_certificates(subject, decisions)
         assert geometry is not None
         assert geometry.word_trits == selected_width
-    assert minimum_width_from_certificates(
-        subject,
-        dict.fromkeys(candidates, False),
-    ) == REFERENCE_WIDTH
+    assert (
+        minimum_width_from_certificates(
+            subject,
+            dict.fromkeys(candidates, False),
+        )
+        == REFERENCE_WIDTH
+    )
 
 
 def test_composed_fixture_cannot_authorize_shorter_input_subject() -> None:

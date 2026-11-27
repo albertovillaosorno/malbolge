@@ -114,9 +114,7 @@ def test_branch_cutoffs_bound_denominator_factorization() -> None:
 
     # On the negative-x, non-swapped branch, ratios at or below 2^-52 are
     # resolved at the axis. A survivor therefore has exponent delta >= -52.
-    assert (
-        SIGNIFICAND_TRAILING_ZERO_MAX + 52 == NEGATIVE_DIRECT_DYADIC_MAX
-    )
+    assert SIGNIFICAND_TRAILING_ZERO_MAX + 52 == NEGATIVE_DIRECT_DYADIC_MAX
 
     # On positive x, ratios outside the small-atan identity have exponent
     # delta >= -27, yielding at most 52+27 = 79 dyadic denominator bits.

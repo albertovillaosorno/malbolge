@@ -82,8 +82,7 @@ def test_every_comparison_resolves_to_complete_retained_evidence() -> None:
         evidence = _ROOT / str(row["evidence"])
         assert evidence.is_dir()
         assert all(
-            (evidence / name).is_file()
-            for name in _REQUIRED_EVIDENCE_FILES
+            (evidence / name).is_file() for name in _REQUIRED_EVIDENCE_FILES
         )
 
 

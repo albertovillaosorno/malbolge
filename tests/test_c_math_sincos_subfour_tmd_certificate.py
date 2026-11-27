@@ -90,9 +90,13 @@ def _atan_bounds(denominator: int, terms: int) -> tuple[Fraction, Fraction]:
         total = total + contribution if index % 2 == 0 else total - contribution
         term *= square
     omitted = term / (2 * terms + 1)
-    return (total, total + omitted) if terms % 2 == 0 else (
-        total - omitted,
-        total,
+    return (
+        (total, total + omitted)
+        if terms % 2 == 0
+        else (
+            total - omitted,
+            total,
+        )
     )
 
 

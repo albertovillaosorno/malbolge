@@ -372,9 +372,20 @@ int main(void) {
     )
     compiled = _run(
         [
-            str(CLANG), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin",
-            "-Wall", "-Wextra", "-Wpedantic", "-Werror", f"-I{CONTRACT}",
-            str(SOURCE), str(harness), "-o", str(executable),
+            str(CLANG),
+            "-std=c23",
+            "-O2",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-Wall",
+            "-Wextra",
+            "-Wpedantic",
+            "-Werror",
+            f"-I{CONTRACT}",
+            str(SOURCE),
+            str(harness),
+            "-o",
+            str(executable),
         ],
         ROOT,
     )

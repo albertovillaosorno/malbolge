@@ -91,15 +91,22 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
             for data in (
                 bytes((0, 255)),
                 bytes((255, 0)),
-                *(hashlib.shake_256(bytes((61, i))).digest(2) for i in range(12)),
+                *(
+                    hashlib.shake_256(bytes((61, i))).digest(2)
+                    for i in range(12)
+                ),
             ):
                 with self.subTest(data=data):
                     guest = RUN(guest_path, data)
                     self.assertEqual(guest.returncode, 0, guest.stderr)
-                    self.assertEqual(guest.stdout, bytes((data[0],) * 6 + (data[1],)))
+                    self.assertEqual(
+                        guest.stdout, bytes((data[0],) * 6 + (data[1],))
+                    )
                     self.assertEqual(guest.stderr, b"malbolge-steps-v1:10\n")
 
-    def test_nested_returns_and_final_assignment_do_not_read_again(self) -> None:
+    def test_nested_returns_and_final_assignment_do_not_read_again(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             for depth, expression, count in (
@@ -110,10 +117,13 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
                     path = root / f"nested-{depth}-{count}.c"
                     guest_path = root / f"nested-{depth}-{count}.malbolge"
                     path.write_text(
-                        source(depth=depth, expression=expression), encoding="utf-8"
+                        source(depth=depth, expression=expression),
+                        encoding="utf-8",
                     )
                     compiled = COMPILE(path, guest_path)
-                    if not guest_or_explicit_eof_refusal(self, compiled, guest_path):
+                    if not guest_or_explicit_eof_refusal(
+                        self, compiled, guest_path
+                    ):
                         continue
                     for data in (bytes((0, 255)), bytes((255, 0))):
                         guest = RUN(guest_path, data)
@@ -138,7 +148,10 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
             for data in (
                 bytes((0, 255, 128, 1)),
                 bytes((255, 0, 1, 128)),
-                *(hashlib.shake_256(bytes((62, i))).digest(4) for i in range(12)),
+                *(
+                    hashlib.shake_256(bytes((62, i))).digest(4)
+                    for i in range(12)
+                ),
             ):
                 guest = RUN(guest_path, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -180,7 +193,9 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
                         root / f"invalid-{index}.c",
                         root / f"invalid-{index}.malbolge",
                     )
-                    path.write_text(source(expression=expression), encoding="utf-8")
+                    path.write_text(
+                        source(expression=expression), encoding="utf-8"
+                    )
                     rejected = COMPILE(path, guest_path)
                     self.assertNotEqual(rejected.returncode, 0)
                     self.assertFalse(guest_path.exists())
@@ -199,12 +214,15 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
                 for field in ("parent", "span"):
                     with self.subTest(node=node["id"], field=field):
                         forged = copy.deepcopy(normalized)
-                        changed = cast("list[dict[str, object]]", forged["nodes"])
+                        changed = cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
                         if field == "parent":
                             changed[index]["parent"] = 2
                         else:
                             extent = cast(
-                                "dict[str, dict[str, int]]", changed[index]["span"]
+                                "dict[str, dict[str, int]]",
+                                changed[index]["span"],
                             )
                             extent["begin"]["column"] += 1
                         target = root / f"{field}-{index}.malbolge"
@@ -215,15 +233,15 @@ class CommaResidentOutputReturnCPipelineTests(unittest.TestCase):
             rejected = PROJECT(normalized, target, None)
             self.assertNotEqual(rejected.returncode, 0)
             self.assertFalse(target.exists())
-            for index, (original, substitute) in enumerate(
-                (
-                    ("current = putchar(current)", "current + putchar(current)"),
-                    ("current = putchar(current)", "currenz = putchar(current)"),
-                    ("putchar(current)", "putchar(currenz)"),
-                )
-            ):
+            for index, (original, substitute) in enumerate((
+                ("current = putchar(current)", "current + putchar(current)"),
+                ("current = putchar(current)", "currenz = putchar(current)"),
+                ("putchar(current)", "putchar(currenz)"),
+            )):
                 alternate = root / f"spoof-{index}.c"
-                alternate.write_text(source().replace(original, substitute), encoding="utf-8")
+                alternate.write_text(
+                    source().replace(original, substitute), encoding="utf-8"
+                )
                 forged = copy.deepcopy(normalized)
                 cast("dict[str, object]", forged["source"])["sha256"] = (
                     hashlib.sha256(alternate.read_bytes()).hexdigest()

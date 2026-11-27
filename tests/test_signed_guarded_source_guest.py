@@ -47,7 +47,9 @@ FRONTEND: Final = (
 )
 CLANG: Final = ROOT / ".dependencies/llvm/22.1.8/bin/clang"
 ADAPTER: Final = ROOT / ".cache/rust/target/debug/c2malbolge_json"
-DRIVER: Final = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+DRIVER: Final = (
+    ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
+)
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
 VECTORS: Final = (b"", b"\x00", b"\xff", b"\x00\x80\xff", b"\x05\x00\x81")
 EXPECTED: Final = b"\x0b"
@@ -78,7 +80,9 @@ def normalize(source: Path) -> subprocess.CompletedProcess[bytes]:
     )
 
 
-def compile_guest(source: Path, target: Path) -> subprocess.CompletedProcess[bytes]:
+def compile_guest(
+    source: Path, target: Path
+) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         [
             sys.executable,
@@ -103,7 +107,9 @@ def compile_guest(source: Path, target: Path) -> subprocess.CompletedProcess[byt
 class SignedGuardedSourceGuestTests(unittest.TestCase):
     def test_source_typed_projection_and_mutated_branch_refusal(self) -> None:
         self.assertEqual(len(VECTORS), 5)
-        self.assertTrue(all(path.is_file() for path in (CLANG, FRONTEND, ADAPTER, VM)))
+        self.assertTrue(
+            all(path.is_file() for path in (CLANG, FRONTEND, ADAPTER, VM))
+        )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as raw:
             directory = Path(raw)
             original = normalize(SOURCE)
@@ -141,7 +147,9 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
                     self.assertEqual(content.count(before), 1)
                     mutated.write_bytes(content.replace(before, after))
                     normalized = normalize(mutated)
-                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    self.assertEqual(
+                        normalized.returncode, 0, normalized.stderr
+                    )
                     refused = subprocess.run(
                         [
                             str(ADAPTER),
@@ -157,7 +165,9 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
                         check=False,
                         timeout=20,
                     )
-                    self.assertIn(b"normalized frontend rejected", refused.stderr)
+                    self.assertIn(
+                        b"normalized frontend rejected", refused.stderr
+                    )
                     self.assertFalse(artifact.exists())
             # A valid normalized AST from a different source must also refuse.
             forged = directory / "same-ast-new-source.c"
@@ -211,7 +221,9 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
                 with self.subTest(node_id=index + 1, field=key):
                     altered = json.loads(normalized.stdout)
                     altered["nodes"][index][key] = replacement
-                    payload = json.dumps(altered, separators=(",", ":")).encode()
+                    payload = json.dumps(
+                        altered, separators=(",", ":")
+                    ).encode()
                     refused = subprocess.run(
                         [
                             str(ADAPTER),
@@ -227,7 +239,9 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
                         check=False,
                         timeout=20,
                     )
-                    self.assertIn(b"normalized frontend rejected", refused.stderr)
+                    self.assertIn(
+                        b"normalized frontend rejected", refused.stderr
+                    )
                     self.assertFalse(destination.exists())
 
     def test_forged_coordinates_refuse_without_publication(self) -> None:
@@ -263,10 +277,14 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
                             check=False,
                             timeout=20,
                         )
-                        self.assertIn(b"normalized frontend rejected", refused.stderr)
+                        self.assertIn(
+                            b"normalized frontend rejected", refused.stderr
+                        )
                         self.assertFalse(destination.exists())
 
-    def test_physical_newline_coordinates_preserve_source_admission(self) -> None:
+    def test_physical_newline_coordinates_preserve_source_admission(
+        self,
+    ) -> None:
         original = SOURCE.read_bytes()
         begin = original.index(b"void emit(void)")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as raw:
@@ -278,10 +296,13 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
             for newline in (b"\n", b"\r", b"\r\n", b"\n\r"):
                 with self.subTest(newline=newline):
                     source.write_bytes(
-                        original[:begin].replace(b"\n", newline) + original[begin:]
+                        original[:begin].replace(b"\n", newline)
+                        + original[begin:]
                     )
                     normalized = normalize(source)
-                    self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                    self.assertEqual(
+                        normalized.returncode, 0, normalized.stderr
+                    )
                     admitted = subprocess.run(
                         [
                             str(ADAPTER),
@@ -310,15 +331,18 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
                 for comparison in (b"==", b"!="):
                     with self.subTest(operator=operator, comparison=comparison):
                         variant = directory / (
-                            f"variant-{'sub' if operator == b'-' else 'xor'}"
-                            f"-{'eq' if comparison == b'==' else 'ne'}.c"
+                            f"variant-{"sub" if operator == b"-" else "xor"}"
+                            f"-{"eq" if comparison == b"==" else "ne"}.c"
                         )
                         alternate = content.replace(
-                            b"current - current", b"current " + operator + b" current"
+                            b"current - current",
+                            b"current " + operator + b" current",
                         ).replace(b"== 0", comparison + b" 0")
                         variant.write_bytes(alternate)
                         normalized = normalize(variant)
-                        self.assertEqual(normalized.returncode, 0, normalized.stderr)
+                        self.assertEqual(
+                            normalized.returncode, 0, normalized.stderr
+                        )
                         target = directory / "not-published.malbolge"
                         typed = subprocess.run(
                             [
@@ -336,7 +360,8 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
                             timeout=20,
                         )
                         self.assertIn(
-                            b"layout backend exited unsuccessfully", typed.stderr
+                            b"layout backend exited unsuccessfully",
+                            typed.stderr,
                         )
                         self.assertFalse(target.exists())
                         expected = EXPECTED if comparison == b"==" else b"\x05"
@@ -383,7 +408,8 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
             directory = Path(raw)
             alternate = directory / "xor-inequality.c"
             alternate.write_bytes(
-                SOURCE.read_bytes()
+                SOURCE
+                .read_bytes()
                 .replace(b"current - current", b"current ^ current")
                 .replace(b"== 0", b"!= 0")
             )

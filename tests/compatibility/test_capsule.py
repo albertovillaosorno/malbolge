@@ -41,11 +41,7 @@ FIXTURE = (
     ROOT / "tests" / "compatibility" / "capsule" / "current-profile-capsule.hex"
 )
 VERSIONED_FIXTURE = (
-    ROOT
-    / "tests"
-    / "compatibility"
-    / "capsule"
-    / "malbolge-2026.3-capsule.hex"
+    ROOT / "tests" / "compatibility" / "capsule" / "malbolge-2026.3-capsule.hex"
 )
 HISTORICAL_C = (
     ROOT / "src/interoperability/historical-malbolge/adapter-outbound/main.c"

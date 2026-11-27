@@ -36,7 +36,6 @@
 
 """Explicit synchronous HTTPS Authorization credential-provider tests."""
 
-
 from __future__ import annotations
 
 from dataclasses import replace

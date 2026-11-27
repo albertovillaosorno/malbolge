@@ -156,8 +156,7 @@ def test_history_measurement_retains_all_five_fixed_order_pairs() -> None:
         assert pair.canonicalized.summary.strategy_id == _CANONICAL_ID
         assert pair.baseline.summary.unique_search_states == _BASELINE_STATES
         assert (
-            pair.canonicalized.summary.unique_search_states
-            == _CANONICAL_STATES
+            pair.canonicalized.summary.unique_search_states == _CANONICAL_STATES
         )
         assert pair.baseline.summary.semantic_sha256 == _SEMANTIC_SHA256
         assert pair.canonicalized.summary.semantic_sha256 == _SEMANTIC_SHA256

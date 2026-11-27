@@ -140,17 +140,17 @@ def _principal_interval(y_bits: int, x_bits: int) -> tuple[Fraction, Fraction]:
         return _alternating_atan_interval(ratio, ATAN_TERMS)
     transformed = (1 - ratio) / (1 + ratio)
     assert 0 < transformed < ATAN_CUT
-    atan_lower, atan_upper = _alternating_atan_interval(
-        transformed, ATAN_TERMS
-    )
+    atan_lower, atan_upper = _alternating_atan_interval(transformed, ATAN_TERMS)
     quarter_lower, quarter_upper = _quarter_pi_interval()
     return quarter_lower - atan_upper, quarter_upper - atan_lower
 
 
 def _floor_log2(value: Fraction) -> int:
     exponent = value.numerator.bit_length() - value.denominator.bit_length()
-    power = Fraction(1 << exponent, 1) if exponent >= 0 else Fraction(
-        1, 1 << -exponent
+    power = (
+        Fraction(1 << exponent, 1)
+        if exponent >= 0
+        else Fraction(1, 1 << -exponent)
     )
     return exponent - 1 if value < power else exponent
 
@@ -259,12 +259,8 @@ def _scaled_bounds(lower: Fraction, upper: Fraction) -> tuple[int, int]:
 
 
 def _limbs(value: int) -> str:
-    encoded = (
-        (value >> (32 * index)) & 0xFFFFFFFF for index in range(8)
-    )
-    return "{" + ", ".join(
-        f"UINT32_C(0x{limb:08x})" for limb in encoded
-    ) + "}"
+    encoded = ((value >> (32 * index)) & 0xFFFFFFFF for index in range(8))
+    return "{" + ", ".join(f"UINT32_C(0x{limb:08x})" for limb in encoded) + "}"
 
 
 def _row(y_bits: int, x_bits: int) -> str:

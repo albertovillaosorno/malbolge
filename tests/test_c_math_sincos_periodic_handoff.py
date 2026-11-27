@@ -123,9 +123,20 @@ def test_periodic_handoff_retries_q256_then_resolves_q512(
     _ = harness.write_text(_source(), encoding="utf-8")
     compiled = _run(
         [
-            str(CLANG), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin",
-            "-Wall", "-Wextra", "-Wpedantic", "-Werror", f"-I{CONTRACT}",
-            str(SOURCE), str(harness), "-o", str(binary),
+            str(CLANG),
+            "-std=c23",
+            "-O2",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-Wall",
+            "-Wextra",
+            "-Wpedantic",
+            "-Werror",
+            f"-I{CONTRACT}",
+            str(SOURCE),
+            str(harness),
+            "-o",
+            str(binary),
         ],
         ROOT,
     )

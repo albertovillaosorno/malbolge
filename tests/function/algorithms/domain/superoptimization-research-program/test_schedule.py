@@ -95,14 +95,8 @@ _SCHEDULE_MODULE = _load_schedule()
 
 def test_schedule_algorithm_identities_are_stable() -> None:
     """Run manifests can bind exact versioned candidate-order algorithms."""
-    assert (
-        _SCHEDULE_MODULE.ENUMERATION_SCHEDULE_ID
-        == _EXPECTED_ENUMERATION_ID
-    )
-    assert (
-        _SCHEDULE_MODULE.SEEDED_PROPOSAL_SCHEDULE_ID
-        == _EXPECTED_SEEDED_ID
-    )
+    assert _SCHEDULE_MODULE.ENUMERATION_SCHEDULE_ID == _EXPECTED_ENUMERATION_ID
+    assert _SCHEDULE_MODULE.SEEDED_PROPOSAL_SCHEDULE_ID == _EXPECTED_SEEDED_ID
 
 
 def test_enumeration_order_is_budget_bounded_natural_prefix() -> None:

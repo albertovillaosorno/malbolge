@@ -35,7 +35,6 @@
 
 """Caller-offloaded async HTTPS detached public-key bundle fetch tests."""
 
-
 from __future__ import annotations
 
 import asyncio

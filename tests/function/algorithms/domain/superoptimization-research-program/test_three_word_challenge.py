@@ -136,8 +136,9 @@ def _digest(accepted: tuple[tuple[int, int], ...]) -> str:
     return sha256(payload).hexdigest()
 
 
-def test_three_word_candidate_encoding_is_complete_lexicographic_bijection(
-) -> None:
+def test_three_word_candidate_encoding_is_complete_lexicographic_bijection() -> (
+    None
+):
     """Stable base-94 indexing covers all and only graphical triples."""
     assert challenge.THREE_WORD_CANDIDATE_COUNT == _CANDIDATES
     assert challenge.candidate_source(0) == _FIRST_SOURCE
@@ -213,8 +214,9 @@ def test_three_word_workload_matches_preregistered_identity() -> None:
     assert sha256(challenge.workload_bytes()).hexdigest() == _WORKLOAD_SHA256
 
 
-def test_three_word_holdout_matches_independent_bounded_static_analysis(
-) -> None:
+def test_three_word_holdout_matches_independent_bounded_static_analysis() -> (
+    None
+):
     """Characterize every holdout candidate only after preregistration."""
     accepted = _accepted()
     assert len(accepted) == _ACCEPTED_COUNT

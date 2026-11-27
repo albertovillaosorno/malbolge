@@ -147,8 +147,9 @@ def _absolute_residual_lower(
     return Fraction(0)
 
 
-def test_core_math_wc_reproduction_keeps_periodic_outputs_away_from_zero(
-) -> None:
+def test_core_math_wc_reproduction_keeps_periodic_outputs_away_from_zero() -> (
+    None
+):
     """Reproduce the source-owned closest-per-binade construction."""
     pi_lower, pi_upper = _pi_bounds()
     half_pi = (pi_lower + pi_upper) / 4

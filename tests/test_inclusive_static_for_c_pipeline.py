@@ -89,7 +89,11 @@ def program(start: int = 1, operator: str = "<=", bound: int = 4) -> str:
 
 
 def oracle(
-    start: int, operator: str, bound: int, *, data: bytes,
+    start: int,
+    operator: str,
+    bound: int,
+    *,
+    data: bytes,
 ) -> tuple[bytes, int]:
     """Compute C control flow independently of the normalized Clang tree.
 
@@ -238,7 +242,8 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
         return cast("dict[str, object]", json.loads(result.stdout))
 
     def assert_guest_parity(
-        self, cases: tuple[tuple[int, str, int], ...],
+        self,
+        cases: tuple[tuple[int, str, int], ...],
     ) -> None:
         """Compare compiled guest traces to a separate bounded C oracle."""
         streams = (
@@ -249,7 +254,7 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             for start, operator, bound in cases:
                 path = root / (
-                    f"start-{start}-{operator.replace('=', 'e')}-{bound}.c"
+                    f"start-{start}-{operator.replace("=", "e")}-{bound}.c"
                 )
                 target = path.with_suffix(".malbolge")
                 _ = path.write_text(

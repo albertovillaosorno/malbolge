@@ -933,9 +933,7 @@ int main(void) {{
 """
 
 
-def _next_normal_margin_pair(
-    state: int, exponent: int
-) -> tuple[int, int, int]:
+def _next_normal_margin_pair(state: int, exponent: int) -> tuple[int, int, int]:
     while True:
         state = (state * LCG_MULTIPLIER + LCG_INCREMENT) & ALL_BITS
         x_significand = HIDDEN_BIT | (state & FRACTION_MASK)

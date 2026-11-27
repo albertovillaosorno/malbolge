@@ -266,9 +266,20 @@ def test_full_range_binary64_rounds_whole_certified_residual(
     _ = source.write_text(_source(), encoding="utf-8")
     compiled = _run(
         [
-            str(CLANG), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin",
-            "-Wall", "-Wextra", "-Wpedantic", "-Werror", f"-I{CONTRACT}",
-            str(SOURCE), str(source), "-o", str(binary),
+            str(CLANG),
+            "-std=c23",
+            "-O2",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-Wall",
+            "-Wextra",
+            "-Wpedantic",
+            "-Werror",
+            f"-I{CONTRACT}",
+            str(SOURCE),
+            str(source),
+            "-o",
+            str(binary),
         ],
         ROOT,
     )

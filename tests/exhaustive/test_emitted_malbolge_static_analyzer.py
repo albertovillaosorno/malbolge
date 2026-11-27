@@ -114,9 +114,7 @@ _ENTRY_WRAP_POINTER_PATH = (
 )
 _ENTRY_WRAP_RESULT_CODE_POINTER = 6
 _ENTRY_WRAP_OBSERVATION_SOURCE_POSITION = _ENTRY_WRAP_POINTER_PATH[-1][0]
-_ENTRY_WRAP_OBSERVATION_SOURCE_OFFSET = (
-    _ENTRY_WRAP_OBSERVATION_SOURCE_POSITION
-)
+_ENTRY_WRAP_OBSERVATION_SOURCE_OFFSET = _ENTRY_WRAP_OBSERVATION_SOURCE_POSITION
 _ENTRY_MUTATION_ACCUMULATOR = 1
 _ENTRY_MUTATION_ADDRESS = 40
 _ENTRY_MUTATION_PREVIOUS_VALUE = 29_524
@@ -131,20 +129,14 @@ _ENTRY_MUTATION_RESULT_DOMAIN_COUNT = 256
 _MULTI_MUTATION_SECOND_ADDRESS = 41
 _MULTI_MUTATION_SECOND_PREVIOUS_VALUES = (29_409,)
 _MULTI_MUTATION_SECOND_RESULT_VALUES = (9_803,)
-_LOADED_MUTATION_SOURCE = (
-    b"u'<%$#>=<;:987654321NN"
-    b".-,+*)('&%$#\"!~}|{z"
-)
+_LOADED_MUTATION_SOURCE = b"u'<%$#>=<;:987654321NN.-,+*)('&%$#\"!~}|{z"
 _LOADED_MUTATION_SOURCE_WITH_WHITESPACE = b" \n" + _LOADED_MUTATION_SOURCE
 _LOADED_MUTATION_ADDRESS = 40
 _LOADED_MUTATION_BYTE_OFFSET = 42
 _LOADED_MUTATION_SOURCE_BYTE = 122
 _LOADED_MUTATION_PREVIOUS_VALUE = 122
 _LOADED_MUTATION_RESULT_VALUE = 29_525
-_MULTI_MUTATION_SOURCE = (
-    b"u'<$$#>=<;:987654321NN"
-    b".-,+*)('&%$#\"!~}|{z"
-)
+_MULTI_MUTATION_SOURCE = b"u'<$$#>=<;:987654321NN.-,+*)('&%$#\"!~}|{z"
 _MULTI_MUTATION_SOURCE_WITH_WHITESPACE = b" \n" + _MULTI_MUTATION_SOURCE
 _MULTI_MUTATION_ADDRESSES = (40, 41)
 _MULTI_MUTATION_LOADED_ADDRESS = 40
@@ -160,16 +152,14 @@ _WORKLIST_TRUNCATED_LIMIT = (
     "input-dependent-reachability:257-state-worklist-truncated"
 )
 _WORKLIST_WRAP_LIMIT = (
-    "wraparound-reachability:16-transition-prefix-and-"
-    "258-state-worklist-closed"
+    "wraparound-reachability:16-transition-prefix-and-258-state-worklist-closed"
 )
 _WORKLIST_ALIAS_LIMIT = (
     "code-data-aliasing:16-transition-prefix-and-"
     "258-state-worklist-closed-explored-only"
 )
 _WORKLIST_DATAFLOW_LIMIT = (
-    "dataflow:16-transition-prefix-and-"
-    "258-state-worklist-closed-explored-only"
+    "dataflow:16-transition-prefix-and-258-state-worklist-closed-explored-only"
 )
 _WORKLIST_MUTATION_LIMIT = (
     "self-modification:16-transition-prefix-and-"
@@ -232,25 +222,21 @@ _NEAR_CAP_INPUT_CYCLE_POINTER_PATH = (
     (15, 29_405),
 )
 _NEAR_CAP_INPUT_CYCLE_DATA_POINTER_ADDRESSES = (0, 1, 40, 121, 29_405)
-_MERGED_INPUT_CYCLE_SOURCE = b"".join(
-    (
-        b"u'%%$#\"!~}|{zyxwvutsrqponmlkjihgfedcba`_^]\\",
-        b"[ZYXWVUTSRQPONMLKJIHGFED",
-    )
-)
+_MERGED_INPUT_CYCLE_SOURCE = b"".join((
+    b"u'%%$#\"!~}|{zyxwvutsrqponmlkjihgfedcba`_^]\\",
+    b"[ZYXWVUTSRQPONMLKJIHGFED",
+))
 _MERGED_INPUT_CYCLE_STATE_LIMIT = 591
 _MERGED_INPUT_CYCLE_PATH_LENGTH = 41
 _MERGED_INPUT_CYCLE_STATE_MERGES = 255
 _MERGED_INPUT_CYCLE_CYCLE_CLOSING_REPEATS = 2
 _MERGED_INPUT_CYCLE_MERGE_SOURCE_POINTER = (2, 40)
 _MERGED_INPUT_CYCLE_MERGE_TARGET_POINTER = (3, 41)
-_DOUBLE_JUMP_MERGED_CYCLE_SOURCE = b"".join(
-    (
-        b"u'&$@?>=<;:9876543210/.-,+*)('&%$#\"!~}|{zyxw",
-        b"vutsrqponmlkjihgfedcba`_^]\\[ZYXWVUTSRQPONMLK",
-        b"JIHGFEDCBA@?>=<;:9876543210/.-,+*)(",
-    )
-)
+_DOUBLE_JUMP_MERGED_CYCLE_SOURCE = b"".join((
+    b"u'&$@?>=<;:9876543210/.-,+*)('&%$#\"!~}|{zyxw",
+    b"vutsrqponmlkjihgfedcba`_^]\\[ZYXWVUTSRQPONMLK",
+    b"JIHGFEDCBA@?>=<;:9876543210/.-,+*)(",
+))
 _DOUBLE_JUMP_MERGED_CYCLE_STATE_LIMIT = 1_012
 _DOUBLE_JUMP_MERGED_CYCLE_PATH_LENGTH = 124
 _DOUBLE_JUMP_MERGED_NON_GRAPHICAL_FETCH_COUNT = 2
@@ -853,20 +839,14 @@ class _WorklistCycleComponentSourceMap(Protocol):
 
 
 class _WorklistCycleClosingRepeatedEdgeSourceContext(Protocol):
-    source_entry_path_source_map: tuple[
-        _WorklistControlPathSourceContext, ...
-    ]
+    source_entry_path_source_map: tuple[_WorklistControlPathSourceContext, ...]
     target_entry_path_state_index: int
     target_state_source_context: _WorklistControlPathSourceContext
 
 
 class _WorklistStateMergeSourceContext(Protocol):
-    source_entry_path_source_map: tuple[
-        _WorklistControlPathSourceContext, ...
-    ]
-    target_entry_path_source_map: tuple[
-        _WorklistControlPathSourceContext, ...
-    ]
+    source_entry_path_source_map: tuple[_WorklistControlPathSourceContext, ...]
+    target_entry_path_source_map: tuple[_WorklistControlPathSourceContext, ...]
 
 
 class _WorklistCodeDataAliasObservationSourceContext(Protocol):
@@ -1023,12 +1003,10 @@ class _WorklistAnalysis(Protocol):
     known_graph_cyclic_component_count: int
     known_graph_cyclic_state_count: int
     known_graph_largest_cyclic_component_states: int
-    known_graph_cyclic_components: tuple[
-        tuple[_WorklistCycleState, ...], ...
+    known_graph_cyclic_components: tuple[tuple[_WorklistCycleState, ...], ...]
+    known_graph_cyclic_component_minimum_entry_path_state_counts: tuple[
+        int, ...
     ]
-    known_graph_cyclic_component_minimum_entry_path_state_counts: (
-        tuple[int, ...]
-    )
     closed_recurrent_component_count: int | None
     closed_recurrent_state_count: int | None
     closed_recurrent_largest_component_states: int | None
@@ -1308,9 +1286,9 @@ class _Report(Protocol):
     bounded_worklist_initial_encryption_input_observation_source_contexts: (
         tuple[_WorklistInitialValueObservationSourceContext, ...]
     )
-    bounded_worklist_changed_encryption_input_value_source_map: (
-        tuple[_WorklistValueSourceContext, ...]
-    )
+    bounded_worklist_changed_encryption_input_value_source_map: tuple[
+        _WorklistValueSourceContext, ...
+    ]
     bounded_worklist_changed_encryption_input_observation_source_contexts: (
         tuple[_WorklistChangedEncryptionInputObservationSourceContext, ...]
     )
@@ -1905,10 +1883,20 @@ def _assert_evolved_fetch_control_source_map(report: _Report) -> None:
     path_indexes = tuple(context.entry_path_state_index for context in contexts)
     assert path_indexes == tuple(range(len(contexts)))
     assert tuple(context.code_pointer for context in contexts) == (
-        0, 1, 2, 3, 4, 95
+        0,
+        1,
+        2,
+        3,
+        4,
+        95,
     )
     assert tuple(context.source_byte_offset for context in contexts) == (
-        0, 1, 2, 3, 4, None
+        0,
+        1,
+        2,
+        3,
+        4,
+        None,
     )
     assert tuple(context.initial_source_byte for context in contexts) == (
         *_LINEAGE_WRITE_SOURCE,
@@ -1919,13 +1907,19 @@ def _assert_evolved_fetch_control_source_map(report: _Report) -> None:
 def _assert_evolved_data_control_source_map(report: _Report) -> None:
     contexts = report.bounded_worklist_evolved_data_read_entry_path_source_map
     assert tuple(context.entry_path_state_index for context in contexts) == (
-        0, 1, 2, 3
+        0,
+        1,
+        2,
+        3,
     )
     assert tuple(context.code_pointer for context in contexts) == (0, 1, 2, 3)
     source_positions = tuple(context.source_position for context in contexts)
     assert source_positions == (0, 1, 2, 3)
     assert tuple(context.source_byte_offset for context in contexts) == (
-        0, 1, 2, 3
+        0,
+        1,
+        2,
+        3,
     )
 
 
@@ -2015,10 +2009,7 @@ def _assert_evolved_read_observation_source_maps() -> None:
         b" \n" + _DATA_LINEAGE_WRITE_SOURCE,
         worklist_state_limit=_DATA_LINEAGE_WORKLIST_STATE_LIMIT,
     )
-    data = (
-        data_report
-        .bounded_worklist_evolved_data_read_observation_source_contexts
-    )
+    data = data_report.bounded_worklist_evolved_data_read_observation_source_contexts
     assert len(data) == 1
     assert data[0].source_position == _DATA_LINEAGE_OBSERVATION_SOURCE_POSITION
     assert data[0].source_byte_offset == _DATA_LINEAGE_OBSERVATION_SOURCE_OFFSET
@@ -2532,9 +2523,7 @@ def test_second_transition_resolves_known_fixture() -> None:
     assert transition.code_data_alias
     assert transition.encryption_address == 1
     assert transition.encryption_input == _FIXTURE_SECOND_VALUE
-    expected_encryption = _TEST_XLAT2[
-        _FIXTURE_SECOND_VALUE - _GRAPHICAL_START
-    ]
+    expected_encryption = _TEST_XLAT2[_FIXTURE_SECOND_VALUE - _GRAPHICAL_START]
     assert transition.encryption_output == expected_encryption
     assert transition.input_dependent_accumulator
     assert transition.result_accumulator is None
@@ -2683,9 +2672,7 @@ def test_snapshot_transfer_replays_reported_evolved_state() -> None:
         source,
         transition_limit=_DATA_LINEAGE_TRANSITION_LIMIT,
     )
-    snapshot = report.bounded_state_snapshots[
-        _DATA_LINEAGE_READ_TRANSITION - 1
-    ]
+    snapshot = report.bounded_state_snapshots[_DATA_LINEAGE_READ_TRANSITION - 1]
     step = _ANALYZER_MODULE.prefix_transfer.analyze_state_snapshot(
         tuple(source),
         snapshot,
@@ -2693,9 +2680,10 @@ def test_snapshot_transfer_replays_reported_evolved_state() -> None:
     assert step.transition == report.fourth_transition
     successor = step.successor
     assert successor is not None
-    assert successor == report.bounded_state_snapshots[
-        _DATA_LINEAGE_READ_TRANSITION
-    ]
+    assert (
+        successor
+        == report.bounded_state_snapshots[_DATA_LINEAGE_READ_TRANSITION]
+    )
 
 
 def test_snapshot_transfer_rejects_noncanonical_memory() -> None:
@@ -2749,9 +2737,7 @@ def test_next_transfer_rejects_forged_entry_decode() -> None:
     report = _ANALYZER_MODULE.analyze_source(source)
     entry = report.entry_transition
     assert entry is not None
-    alternate_decoded = (
-        ord("o") if entry.decoded_byte != ord("o") else ord("<")
-    )
+    alternate_decoded = ord("o") if entry.decoded_byte != ord("o") else ord("<")
     assert alternate_decoded != entry.decoded_byte
     forged = _ANALYZER_MODULE.entry_transfer.analyze_entry_transition(
         words,
@@ -2888,8 +2874,7 @@ def test_second_transition_halt_is_exact_terminal_state() -> None:
 
 def _sequential_output_source(words: int) -> bytes:
     return bytes(
-        _source_byte_for_decode(ord("<"), position)
-        for position in range(words)
+        _source_byte_for_decode(ord("<"), position) for position in range(words)
     )
 
 
@@ -2961,9 +2946,11 @@ def test_exact_cycle_certificate_causes_cli_failure(
         return cycled
 
     monkeypatch.setattr(_ANALYZER_MODULE, "analyze_source", analyze_cycle)
-    result = _ANALYZER_MODULE.main(
-        ["--transition-limit", str(_TWO_SOURCE_WORDS), str(source_path)]
-    )
+    result = _ANALYZER_MODULE.main([
+        "--transition-limit",
+        str(_TWO_SOURCE_WORDS),
+        str(source_path),
+    ])
     assert result == 1
     document = cast(
         "dict[str, object]",
@@ -2980,8 +2967,7 @@ def _assert_closed_recurrent_cycle_json(
         == _WORKLIST_INPUT_VALUE_COUNT
     )
     assert (
-        bounded["closed_recurrent_state_count"]
-        == _WORKLIST_INPUT_VALUE_COUNT
+        bounded["closed_recurrent_state_count"] == _WORKLIST_INPUT_VALUE_COUNT
     )
     assert bounded["closed_recurrent_largest_component_states"] == 1
     recurrent = cast(
@@ -3064,8 +3050,7 @@ def test_worklist_cycle_detection_causes_cli_failure(tmp_path: Path) -> None:
         == _WORKLIST_INPUT_VALUE_COUNT
     )
     assert (
-        bounded["known_graph_cyclic_state_count"]
-        == _WORKLIST_INPUT_VALUE_COUNT
+        bounded["known_graph_cyclic_state_count"] == _WORKLIST_INPUT_VALUE_COUNT
     )
     assert bounded["known_graph_largest_cyclic_component_states"] == 1
     _assert_closed_recurrent_cycle_json(bounded)
@@ -3185,10 +3170,7 @@ def _assert_planned_write_matches_changed_encryption(
     planned = (
         report.bounded_worklist_planned_data_write_observation_source_contexts
     )
-    changed = (
-        report
-        .bounded_worklist_changed_encryption_input_observation_source_contexts
-    )
+    changed = report.bounded_worklist_changed_encryption_input_observation_source_contexts
     assert len(planned) == _WORKLIST_INPUT_VALUE_COUNT
     assert len(changed) == len(planned)
     assert tuple(item.observation_index for item in planned) == tuple(
@@ -3230,8 +3212,7 @@ def _assert_single_committed_self_encryption_source_context(
     assert context.data_source_byte_offset == _SOURCE_WHITESPACE_PREFIX_BYTES
     assert context.encryption_source_position == 0
     assert (
-        context.encryption_source_byte_offset
-        == _SOURCE_WHITESPACE_PREFIX_BYTES
+        context.encryption_source_byte_offset == _SOURCE_WHITESPACE_PREFIX_BYTES
     )
 
 
@@ -3249,8 +3230,7 @@ def _assert_input_crazy_initial_value_source_contexts(
     )
     assert first_fetch.source_byte_offset == _SOURCE_WHITESPACE_PREFIX_BYTES
     assert (
-        first_fetch.value_source_byte_offset
-        == _SOURCE_WHITESPACE_PREFIX_BYTES
+        first_fetch.value_source_byte_offset == _SOURCE_WHITESPACE_PREFIX_BYTES
     )
     branch_fetches = fetches[1:]
     assert len(branch_fetches) == _WORKLIST_INPUT_VALUE_COUNT
@@ -3264,10 +3244,7 @@ def _assert_input_crazy_initial_value_source_contexts(
         item.value_source_byte_offset == _SECOND_LOADED_SOURCE_BYTE_OFFSET
         for item in branch_fetches
     )
-    reads = (
-        report
-        .bounded_worklist_initial_value_data_read_observation_source_contexts
-    )
+    reads = report.bounded_worklist_initial_value_data_read_observation_source_contexts
     assert len(reads) == _WORKLIST_INPUT_VALUE_COUNT
     assert all(item.address == 1 for item in reads)
     assert all(item.value == _INPUT_CRAZY_SOURCE[1] for item in reads)
@@ -3275,10 +3252,7 @@ def _assert_input_crazy_initial_value_source_contexts(
         item.value_source_byte_offset == _SECOND_LOADED_SOURCE_BYTE_OFFSET
         for item in reads
     )
-    encryption = (
-        report
-        .bounded_worklist_initial_encryption_input_observation_source_contexts
-    )
+    encryption = report.bounded_worklist_initial_encryption_input_observation_source_contexts
     assert len(encryption) == 1
     assert (encryption[0].address, encryption[0].value) == (
         0,
@@ -3293,10 +3267,7 @@ def _assert_input_crazy_initial_value_source_contexts(
 def _assert_changed_encryption_input_observation_source_map(
     report: _Report,
 ) -> None:
-    contexts = (
-        report
-        .bounded_worklist_changed_encryption_input_observation_source_contexts
-    )
+    contexts = report.bounded_worklist_changed_encryption_input_observation_source_contexts
     assert len(contexts) == _INPUT_CRAZY_CHANGED_ENCRYPTION_INPUT_COUNT
     assert tuple(item.observation_index for item in contexts) == tuple(
         range(_INPUT_CRAZY_CHANGED_ENCRYPTION_INPUT_COUNT)
@@ -3311,9 +3282,7 @@ def _assert_changed_encryption_input_observation_source_map(
         for item in contexts
     )
     assert all(item.data_source_position == 1 for item in contexts)
-    assert all(
-        item.encryption_source_position == 1 for item in contexts
-    )
+    assert all(item.encryption_source_position == 1 for item in contexts)
     assert all(
         item.encryption_source_byte_offset == _SECOND_LOADED_SOURCE_BYTE_OFFSET
         for item in contexts
@@ -3379,8 +3348,7 @@ def _assert_alias_observation_source_contexts(report: _Report) -> None:
     assert len(remaining) == _WORKLIST_INPUT_VALUE_COUNT
     assert all(item.address == 1 for item in remaining)
     assert all(
-        item.memory_value == _INPUT_CRAZY_SOURCE[1]
-        for item in remaining
+        item.memory_value == _INPUT_CRAZY_SOURCE[1] for item in remaining
     )
     assert all(
         item.source_byte_offset == _SECOND_LOADED_SOURCE_BYTE_OFFSET
@@ -3532,10 +3500,7 @@ def _assert_entry_evolved_data_observation_source_map(
 
 
 def _assert_entry_mutation_observation_source_map(report: _Report) -> None:
-    contexts = (
-        report
-        .bounded_worklist_effective_data_mutation_observation_source_contexts
-    )
+    contexts = report.bounded_worklist_effective_data_mutation_observation_source_contexts
     assert len(contexts) == _ENTRY_EFFECTIVE_DATA_MUTATION_COUNT
     assert tuple(item.observation_index for item in contexts) == tuple(
         range(_ENTRY_EFFECTIVE_DATA_MUTATION_COUNT)
@@ -3634,14 +3599,23 @@ def _assert_entry_wrap_control_source_maps(report: _Report) -> None:
     mutation_offsets = tuple(context.source_byte_offset for context in mutation)
     assert mutation_offsets == (2, 3, 4)
     assert tuple(context.data_source_byte_offset for context in noop) == (
-        2, 3, None
+        2,
+        3,
+        None,
     )
     assert tuple(context.data_source_byte_offset for context in mutation) == (
-        2, 3, None
+        2,
+        3,
+        None,
     )
     assert tuple(context.code_pointer for context in wrap) == (0, 1, 2, 3, 4, 5)
     assert tuple(context.source_byte_offset for context in wrap) == (
-        2, 3, 4, 5, 6, 7
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
     )
 
 
@@ -3695,9 +3669,13 @@ def test_report_worklist_observes_entry_reachable_eof_wrap() -> None:
     _assert_data_only_wrap_witness(worklist)
     witness = worklist.explored_wraparound_witness
     assert witness is not None
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in witness.entry_path
-    ) == _ENTRY_WRAP_POINTER_PATH
+    assert (
+        tuple(
+            (state.code_pointer, state.data_pointer)
+            for state in witness.entry_path
+        )
+        == _ENTRY_WRAP_POINTER_PATH
+    )
     assert witness.entry_path[-1] == witness.state
     assert witness.result_code_pointer == _ENTRY_WRAP_RESULT_CODE_POINTER
     assert witness.result_data_pointer == 0
@@ -4009,9 +3987,10 @@ def test_report_worklist_proves_long_input_dependent_cycle() -> None:
     assert worklist.unique_states == _LONG_INPUT_CYCLE_STATE_LIMIT
     assert worklist.reachable_cycle_detected
     path = worklist.reachable_cycle_entry_path
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in path
-    ) == _LONG_INPUT_CYCLE_POINTER_PATH
+    assert (
+        tuple((state.code_pointer, state.data_pointer) for state in path)
+        == _LONG_INPUT_CYCLE_POINTER_PATH
+    )
     assert path[-1] == worklist.reachable_cycle_witness[0]
     assert worklist.closed_all_paths_terminate is False
     assert worklist.closed_all_paths_halt is False
@@ -4032,9 +4011,10 @@ def test_report_worklist_proves_deeper_input_dependent_cycle() -> None:
         _DEEP_INPUT_CYCLE_POINTER_PATH
     )
     path = worklist.reachable_cycle_entry_path
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in path
-    ) == _DEEP_INPUT_CYCLE_POINTER_PATH
+    assert (
+        tuple((state.code_pointer, state.data_pointer) for state in path)
+        == _DEEP_INPUT_CYCLE_POINTER_PATH
+    )
     assert path[-1] == worklist.reachable_cycle_witness[0]
     assert worklist.closed_all_paths_terminate is False
     assert worklist.closed_all_paths_halt is False
@@ -4276,13 +4256,17 @@ def test_worklist_maps_loaded_cycle_body_with_recurrence_data_pointer() -> None:
 def _assert_over_cap_frontier_source_contexts(report: _Report) -> None:
     contexts = report.bounded_worklist_frontier_state_source_contexts
     assert len(contexts) == _WORKLIST_TRUNCATED_STATE_LIMIT
-    assert sum(
-        item.source_position == _OVER_CAP_FRONTIER_LOADED_SOURCE_POSITION
-        for item in contexts
-    ) == _OVER_CAP_FRONTIER_LOADED_STATE_COUNT
-    assert sum(
-        item.source_position is None for item in contexts
-    ) == _OVER_CAP_FRONTIER_RECURRENCE_STATE_COUNT
+    assert (
+        sum(
+            item.source_position == _OVER_CAP_FRONTIER_LOADED_SOURCE_POSITION
+            for item in contexts
+        )
+        == _OVER_CAP_FRONTIER_LOADED_STATE_COUNT
+    )
+    assert (
+        sum(item.source_position is None for item in contexts)
+        == _OVER_CAP_FRONTIER_RECURRENCE_STATE_COUNT
+    )
     assert all(item.data_source_position is None for item in contexts)
 
 
@@ -4360,7 +4344,8 @@ def test_worklist_maps_terminal_control_path_with_status() -> None:
     assert tuple(context.code_pointer for context in contexts) == (0, 1)
     assert tuple(context.source_byte_offset for context in contexts) == (2, 3)
     assert tuple(context.data_source_byte_offset for context in contexts) == (
-        2, 3
+        2,
+        3,
     )
     assert report.bounded_worklist_cycle_entry_path_source_map == ()
     assert report.bounded_worklist_frontier_entry_path_source_map == ()
@@ -4467,9 +4452,10 @@ def test_report_worklist_proves_near_cap_input_cycle() -> None:
         _NEAR_CAP_INPUT_CYCLE_POINTER_PATH
     )
     path = worklist.reachable_cycle_entry_path
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in path
-    ) == _NEAR_CAP_INPUT_CYCLE_POINTER_PATH
+    assert (
+        tuple((state.code_pointer, state.data_pointer) for state in path)
+        == _NEAR_CAP_INPUT_CYCLE_POINTER_PATH
+    )
     assert path[-1] == worklist.reachable_cycle_witness[0]
     assert worklist.closed_all_paths_terminate is False
     assert worklist.closed_all_paths_halt is False
@@ -4642,8 +4628,7 @@ def _assert_late_input_loaded_path(
 ) -> None:
     assert len(contexts) == path_states
     assert all(
-        context.code_pointer == index
-        for index, context in enumerate(contexts)
+        context.code_pointer == index for index, context in enumerate(contexts)
     )
     assert all(
         context.source_position == index
@@ -4900,8 +4885,7 @@ def _assert_restored_deep_frontier_source_map(report: _Report) -> None:
     path = report.bounded_worklist_frontier_entry_path_source_map
     assert len(path) == _RESTORED_DEEP_CYCLE_PATH_STATES
     assert all(
-        context.source_position == index
-        for index, context in enumerate(path)
+        context.source_position == index for index, context in enumerate(path)
     )
     assert path[-1].code_pointer == _RESTORED_DEEP_CYCLE_SOURCE_WORDS
     assert path[-1].source_position == _RESTORED_DEEP_CYCLE_SOURCE_WORDS
@@ -4994,9 +4978,10 @@ def test_report_worklist_truncates_at_reviewed_maximum() -> None:
     assert witness.accumulator == _OVER_CAP_FRONTIER_ACCUMULATOR
     assert not witness.eof_seen
     assert path[-1] == witness
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in path
-    ) == _OVER_CAP_FRONTIER_POINTER_PATH
+    assert (
+        tuple((state.code_pointer, state.data_pointer) for state in path)
+        == _OVER_CAP_FRONTIER_POINTER_PATH
+    )
     assert _MAX_WORKLIST_TRUNCATED_LIMIT in report.analysis_limits
 
 
@@ -5157,7 +5142,9 @@ def test_report_rendering_rejects_forged_json_provider(
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
         if providers != "encoder-only":
             patch.setattr(json, "dumps", lambda *_args, **_kwargs: forged_text)
-        with pytest.raises(ValueError, match="serializer disagrees with source"):
+        with pytest.raises(
+            ValueError, match="serializer disagrees with source"
+        ):
             _ = _ANALYZER_MODULE.render_report(report)
 
 
@@ -5174,7 +5161,9 @@ def test_report_rendering_rejects_mutating_json_writer(
 
     with monkeypatch.context() as patch:
         patch.setattr(json, "dumps", altered_writer)
-        with pytest.raises(ValueError, match="serializer disagrees with source"):
+        with pytest.raises(
+            ValueError, match="serializer disagrees with source"
+        ):
             _ = _ANALYZER_MODULE.render_report(report)
 
 
@@ -5197,7 +5186,9 @@ def test_report_rendering_rejects_foreign_json_writer_receipt(
     report = _ANALYZER_MODULE.analyze_source(_FIXTURE.read_bytes())
     with monkeypatch.context() as patch:
         patch.setattr(json, "dumps", lambda *_args, **_kwargs: receipt)
-        with pytest.raises(ValueError, match="serializer disagrees with source"):
+        with pytest.raises(
+            ValueError, match="serializer disagrees with source"
+        ):
             _ = _ANALYZER_MODULE.render_report(report)
 
 
@@ -5579,10 +5570,12 @@ def test_cli_rejects_statically_invalid_second_transition(
 ) -> None:
     """CLI failure includes a reachable second-step rejection in JSON."""
     source = tmp_path / "invalid-second-step.malbolge"
-    _ = source.write_bytes(bytes((
-        _source_byte_for_decode(ord("<"), 0),
-        _source_byte_for_decode(ord("*"), 1),
-    )))
+    _ = source.write_bytes(
+        bytes((
+            _source_byte_for_decode(ord("<"), 0),
+            _source_byte_for_decode(ord("*"), 1),
+        ))
+    )
     completed = sp.run(
         [sys.executable, str(_ANALYZER), str(source)],
         cwd=_ROOT,

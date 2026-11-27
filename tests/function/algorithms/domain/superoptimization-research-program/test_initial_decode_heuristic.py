@@ -81,9 +81,7 @@ def _halt_source_bytes() -> tuple[int, ...]:
 
 
 def _index(source: tuple[int, int, int]) -> int:
-    first, second, third = (
-        value - _GRAPHICAL_START for value in source
-    )
+    first, second, third = (value - _GRAPHICAL_START for value in source)
     return (
         (first * _GRAPHICAL_VALUES * _GRAPHICAL_VALUES)
         + (second * _GRAPHICAL_VALUES)
@@ -126,8 +124,9 @@ def test_heuristic_order_is_exact_score_then_index_prefix() -> None:
     assert {score for score, _ in keys}.issubset({0, 1, 2, 3})
 
 
-def test_heuristic_module_has_no_holdout_verifier_or_outcome_dependency(
-) -> None:
+def test_heuristic_module_has_no_holdout_verifier_or_outcome_dependency() -> (
+    None
+):
     """Static schedule source cannot import challenge or outcome knowledge."""
     source = _SOURCE.read_text(encoding="utf-8")
     assert all(marker not in source for marker in _FORBIDDEN_SOURCE_MARKERS)

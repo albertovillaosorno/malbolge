@@ -777,16 +777,18 @@ def test_fourth_transition_matches_independent_recurrence_model(
     assert second["data_value"] == _initial_memory(
         _FOURTH_SOURCE, _FOURTH_SECOND_DATA_ADDRESS
     )
-    assert second["encryption_output"] == _XLAT2[
-        _FOURTH_SOURCE[1] - _GRAPHICAL_START
-    ]
+    assert (
+        second["encryption_output"]
+        == _XLAT2[_FOURTH_SOURCE[1] - _GRAPHICAL_START]
+    )
     assert third["data_address"] == _FOURTH_THIRD_DATA_ADDRESS
     assert third["data_value"] == _initial_memory(
         _FOURTH_SOURCE, _FOURTH_THIRD_DATA_ADDRESS
     )
-    assert third["encryption_output"] == _XLAT2[
-        _FOURTH_SOURCE[2] - _GRAPHICAL_START
-    ]
+    assert (
+        third["encryption_output"]
+        == _XLAT2[_FOURTH_SOURCE[2] - _GRAPHICAL_START]
+    )
     expected_fetch = _initial_memory(_FOURTH_SOURCE, _FOURTH_FETCH_ADDRESS)
     _assert_fourth_reference_transition(fourth, expected_fetch=expected_fetch)
     assert report["fifth_transition"] is None

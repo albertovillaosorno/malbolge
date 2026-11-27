@@ -102,8 +102,7 @@ def test_model_is_training_only_and_integer_deterministic() -> None:
     assert model["uses_candidate_quality_as_feature"] is False
 
 
-def test_comparison_uses_equal_first_hit_budget_and_training_cost(
-) -> None:
+def test_comparison_uses_equal_first_hit_budget_and_training_cost() -> None:
     """Learned guidance keeps equal work bounds and visible fit cost."""
     comparison = _table("comparison")
     measurement = _table("measurement")

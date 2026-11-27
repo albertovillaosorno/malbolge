@@ -94,17 +94,15 @@ class TwoCrazySeedRotationBoundTests(unittest.TestCase):
                     for count in range(15):
                         for second_phase, second in enumerate(phases):
                             if exact_c23_low_byte(rotated, second):
-                                witnesses.append(
-                                    (
-                                        first_seed,
-                                        second_seed,
-                                        first_phase,
-                                        count,
-                                        second_phase,
-                                        rotated,
-                                        second,
-                                    )
-                                )
+                                witnesses.append((
+                                    first_seed,
+                                    second_seed,
+                                    first_phase,
+                                    count,
+                                    second_phase,
+                                    rotated,
+                                    second,
+                                ))
                         rotated = scalar_rotate(rotated)
         self.assertEqual(len(witnesses), 12)
         self.assertEqual({item[3] for item in witnesses}, {9})

@@ -5151,7 +5151,7 @@ def test_probe_transient_runtime_ignores_late_class_field_hooks(
         arguments=(
             "-c",
             "import sys; data=sys.stdin.buffer.read(); "
-             "sys.stdout.buffer.write(data); sys.stderr.buffer.write(b'err')",
+            "sys.stdout.buffer.write(data); sys.stderr.buffer.write(b'err')",
         ),
         stdin=b"trusted",
         max_stdout_bytes=7,

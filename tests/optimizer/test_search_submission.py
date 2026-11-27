@@ -475,8 +475,7 @@ def test_foreign_preferred_result_closes_and_falls_back() -> None:
     assert result.capability == CPU_WORK_CAPABILITY
     assert counters == _Counters(closes=1, reference_calls=1, waits=1)
     assert (
-        submission.status().fallback
-        is SearchSubmissionFallback.RESULT_INVALID
+        submission.status().fallback is SearchSubmissionFallback.RESULT_INVALID
     )
 
 

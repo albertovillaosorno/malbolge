@@ -149,9 +149,13 @@ def _positive_taylor_bounds(
     left = 2 * next_index - 1 if cosine else 2 * next_index
     right = 2 * next_index if cosine else 2 * next_index + 1
     omitted = term * square / (left * right)
-    return (total, total + omitted) if ORACLE_TERMS % 2 == 0 else (
-        total - omitted,
-        total,
+    return (
+        (total, total + omitted)
+        if ORACLE_TERMS % 2 == 0
+        else (
+            total - omitted,
+            total,
+        )
     )
 
 
@@ -271,9 +275,20 @@ def test_subfour_q512_contains_fraction_and_rounds_uniquely(
     _ = harness.write_text(_source(), encoding="utf-8")
     compiled = _run(
         [
-            str(CLANG), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin",
-            "-Wall", "-Wextra", "-Wpedantic", "-Werror", f"-I{CONTRACT}",
-            str(SOURCE), str(harness), "-o", str(binary),
+            str(CLANG),
+            "-std=c23",
+            "-O2",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-Wall",
+            "-Wextra",
+            "-Wpedantic",
+            "-Werror",
+            f"-I{CONTRACT}",
+            str(SOURCE),
+            str(harness),
+            "-o",
+            str(binary),
         ],
         ROOT,
     )

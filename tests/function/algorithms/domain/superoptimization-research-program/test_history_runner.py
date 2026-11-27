@@ -151,8 +151,9 @@ def test_history_runner_replays_identically() -> None:
     assert first == second
 
 
-def test_history_runner_exposes_each_registered_strategy_independently(
-) -> None:
+def test_history_runner_exposes_each_registered_strategy_independently() -> (
+    None
+):
     """Measurement callers can execute either frozen arm without private API."""
     baseline = _RUNNER.run_history_strategy(_BASELINE_ID)
     canonicalized = _RUNNER.run_history_strategy(_CANONICAL_ID)

@@ -17069,8 +17069,9 @@ def test_writer_publication_lock_rejects_suppressed_body_failure(
         context.setattr(
             progress, "_writer_lock", lambda _: SuppressingWriterLock()
         )
-        with pytest.raises(failure_type) as caught, cast(
-            "AbstractContextManager[object]", publication_lock(lock_path)
+        with (
+            pytest.raises(failure_type) as caught,
+            cast("AbstractContextManager[object]", publication_lock(lock_path)),
         ):
             raise primary
     assert caught.value is primary
@@ -17133,8 +17134,9 @@ def test_writer_publication_lock_preserves_body_error_over_foreign_exit_fault(
     )
     with monkeypatch.context() as context:
         context.setattr(progress, "_writer_lock", lambda _: FailingWriterLock())
-        with pytest.raises(ERROR) as caught, cast(
-            "AbstractContextManager[object]", publication_lock(tmp_path)
+        with (
+            pytest.raises(ERROR) as caught,
+            cast("AbstractContextManager[object]", publication_lock(tmp_path)),
         ):
             raise primary
     assert observed

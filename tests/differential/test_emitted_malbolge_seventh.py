@@ -512,14 +512,12 @@ def test_seventh_transition_cli_matches_independent_historical_model(
         continuations, expected.transitions[1:], strict=True
     ):
         _assert_followup(observed, transition)
-    for index, key in enumerate(
-        (
-            "second_transition",
-            "third_transition",
-            "fourth_transition",
-            "fifth_transition",
-        )
-    ):
+    for index, key in enumerate((
+        "second_transition",
+        "third_transition",
+        "fourth_transition",
+        "fifth_transition",
+    )):
         assert document[key] == continuations[index]
     final_status = expected.transitions[-1].status
     expected_success = final_status in {_STATUS_CONTINUED, _STATUS_HALTED}

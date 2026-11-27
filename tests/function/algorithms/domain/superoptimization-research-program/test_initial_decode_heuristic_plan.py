@@ -98,8 +98,9 @@ def test_heuristic_feature_cannot_consume_verifier_or_dynamic_state() -> None:
     assert heuristic["uses_training_data"] is False
 
 
-def test_heuristic_plan_results_gate_opens_only_after_retained_provenance(
-) -> None:
+def test_heuristic_plan_results_gate_opens_only_after_retained_provenance() -> (
+    None
+):
     """Results become admissible only with registered retained provenance."""
     gate = _table("measurement_gate")
     assert gate["challenge_status"] == _REGISTERED

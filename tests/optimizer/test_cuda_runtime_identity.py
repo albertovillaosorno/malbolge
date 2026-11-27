@@ -380,9 +380,10 @@ def test_live_linux_cuda_runtime_identity_uses_selected_toolchain() -> None:
         NVRTC_MAJOR,
         NVRTC_MINOR,
     )
-    assert identity.toolchain_manifest_sha256 == sha256(
-        LINUX_TOOLCHAIN_MANIFEST.read_bytes()
-    ).hexdigest()
+    assert (
+        identity.toolchain_manifest_sha256
+        == sha256(LINUX_TOOLCHAIN_MANIFEST.read_bytes()).hexdigest()
+    )
 
 
 def _measured_manifest(path: Path) -> object:
@@ -422,9 +423,7 @@ def test_cuda_runtime_identity_rejects_redirected_manifest(
     except (OSError, NotImplementedError) as error:
         pytest.skip(f"symlinks unavailable: {error}")
     path = alias if redirect == FILE_REDIRECT else alias / source.name
-    with pytest.raises(
-        AcceleratorUnavailableError, match=r"regular|redirect"
-    ):
+    with pytest.raises(AcceleratorUnavailableError, match=r"regular|redirect"):
         _ = _measured_manifest(path)
 
 

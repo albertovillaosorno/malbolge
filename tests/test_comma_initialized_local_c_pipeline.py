@@ -140,20 +140,20 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
                 target = root / "scoped.malbolge"
                 _ = source.write_text(
                     "#include <stdio.h>\n"
-                     "void stream(void) {\n"
-                     "    int anchor = getchar();\n"
-                     f"    if ({selected}) {{\n"
-                     "        int seen = (putchar(getchar()), getchar());\n"
-                     "        putchar(seen);\n"
-                     "    } else {\n"
-                     "        putchar(anchor);\n"
-                     "    }\n"
-                     "    for (int i = 0; i < 2; ++i) {\n"
-                     "        int stage = (getchar(), putchar(getchar()));\n"
-                     "        putchar(stage);\n"
-                     "    }\n"
-                     "    putchar(getchar());\n"
-                     "}\n",
+                    "void stream(void) {\n"
+                    "    int anchor = getchar();\n"
+                    f"    if ({selected}) {{\n"
+                    "        int seen = (putchar(getchar()), getchar());\n"
+                    "        putchar(seen);\n"
+                    "    } else {\n"
+                    "        putchar(anchor);\n"
+                    "    }\n"
+                    "    for (int i = 0; i < 2; ++i) {\n"
+                    "        int stage = (getchar(), putchar(getchar()));\n"
+                    "        putchar(stage);\n"
+                    "    }\n"
+                    "    putchar(getchar());\n"
+                    "}\n",
                     encoding="utf-8",
                 )
                 compiled = COMPILE(source, target)
@@ -169,17 +169,15 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     skipped_prefix = (data[0], data[2], data[2])
                     expected = (
-                        bytes(
-                            (
-                                data[1],
-                                data[2],
-                                data[4],
-                                data[4],
-                                data[6],
-                                data[6],
-                                data[7],
-                            )
-                        )
+                        bytes((
+                            data[1],
+                            data[2],
+                            data[4],
+                            data[4],
+                            data[6],
+                            data[6],
+                            data[7],
+                        ))
                         if selected
                         else bytes(
                             skipped_prefix + (data[4], data[4], data[5]),
@@ -245,20 +243,21 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
     def test_previous_input_is_stale_after_comma_initialization(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
-            for index, initializer in enumerate(
-                ("(getchar(), getchar())", "(putchar(getchar()), getchar())")
-            ):
+            for index, initializer in enumerate((
+                "(getchar(), getchar())",
+                "(putchar(getchar()), getchar())",
+            )):
                 with self.subTest(initializer=initializer):
                     source = root / f"stale-{index}.c"
                     target = root / f"stale-{index}.malbolge"
                     _ = source.write_text(
                         "#include <stdio.h>\n"
-                         "void stream(void) {\n"
-                         "    int before = getchar();\n"
-                         f"    int seen = {initializer};\n"
-                         "    putchar(before);\n"
-                         "    putchar(seen);\n"
-                         "}\n",
+                        "void stream(void) {\n"
+                        "    int before = getchar();\n"
+                        f"    int seen = {initializer};\n"
+                        "    putchar(before);\n"
+                        "    putchar(seen);\n"
+                        "}\n",
                         encoding="utf-8",
                     )
                     result = COMPILE(source, target)
@@ -271,20 +270,18 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
             source = root / "original.c"
             _ = source.write_text(program(), encoding="utf-8")
             original = StaticForBreakCPipelineTests.normalized(source)
-            for index, (node, field, value) in enumerate(
-                (
-                    (4, "parent", 2),
-                    (5, "kind", "binary-expression"),
-                    (5, "operation", ","),
-                    (6, "parent", 4),
-                    (6, "operation", "+"),
-                    (7, "parent", 5),
-                    (7, "reference", "external:getchar"),
-                    (8, "operation", "lvalue-to-rvalue"),
-                    (10, "reference", "external:putchar"),
-                    (13, "reference", "external:putchar"),
-                )
-            ):
+            for index, (node, field, value) in enumerate((
+                (4, "parent", 2),
+                (5, "kind", "binary-expression"),
+                (5, "operation", ","),
+                (6, "parent", 4),
+                (6, "operation", "+"),
+                (7, "parent", 5),
+                (7, "reference", "external:getchar"),
+                (8, "operation", "lvalue-to-rvalue"),
+                (10, "reference", "external:putchar"),
+                (13, "reference", "external:putchar"),
+            )):
                 with self.subTest(node=node, field=field, value=value):
                     forged = copy.deepcopy(original)
                     nodes = cast("list[dict[str, object]]", forged["nodes"])

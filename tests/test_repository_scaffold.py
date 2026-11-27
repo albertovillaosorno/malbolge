@@ -130,9 +130,7 @@ def _function_directories() -> tuple[Path, ...]:
 
 
 def _composition_paths(text: str) -> tuple[str, ...]:
-    return tuple(
-        match.group(1) for match in COMPOSITION_PATH.finditer(text)
-    )
+    return tuple(match.group(1) for match in COMPOSITION_PATH.finditer(text))
 
 
 def _toml_table(value: object) -> dict[str, object]:
@@ -186,10 +184,7 @@ def _is_workspace_dependency(declaration: object) -> bool:
         return False
     table = cast("dict[str, object]", declaration)
     allowed_keys = frozenset({"features", "optional", "workspace"})
-    return (
-        table.get("workspace") is True
-        and frozenset(table) <= allowed_keys
-    )
+    return table.get("workspace") is True and frozenset(table) <= allowed_keys
 
 
 def _manifest_dependency_violations(manifest: Path) -> tuple[str, ...]:
@@ -229,18 +224,14 @@ def test_source_root_matches_declared_responsibility_domains() -> None:
     assert actual_domains == EXPECTED_DOMAINS
     assert not FORBIDDEN_LANGUAGE_ROOTS.intersection(actual_domains)
 
-    source_files = {
-        path.name for path in SRC_ROOT.iterdir() if path.is_file()
-    }
+    source_files = {path.name for path in SRC_ROOT.iterdir() if path.is_file()}
     assert source_files == {SOURCE_CATALOG.name}
 
     catalog = SOURCE_CATALOG.read_text(encoding="utf-8")
     for domain in EXPECTED_DOMAINS:
         assert f"[`{domain}/`]({domain}/): governed semantic domain." in catalog
         assert (SRC_ROOT / domain / "README.md").is_file()
-        assert (
-            GRAPH_MIRROR_ROOT / "src" / domain / "README.md.yml"
-        ).is_file()
+        assert (GRAPH_MIRROR_ROOT / "src" / domain / "README.md.yml").is_file()
 
 
 def test_every_function_has_one_governed_manifest() -> None:

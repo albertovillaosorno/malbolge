@@ -35,7 +35,6 @@
 
 """Concrete synchronous HTTPS detached public-key bundle fetch tests."""
 
-
 from __future__ import annotations
 
 from dataclasses import replace
@@ -916,9 +915,7 @@ def test_builder_retains_exact_caller_owned_tls_context() -> None:
 
 def test_tampered_fetcher_identity_is_detected_on_use() -> None:
     concrete = _fetcher()
-    object.__setattr__(
-        concrete, "fetcher_id", "unsupported"
-    )
+    object.__setattr__(concrete, "fetcher_id", "unsupported")
 
     with pytest.raises(HttpsError, match="fetcher identity is unsupported"):
         _ = concrete(_request())

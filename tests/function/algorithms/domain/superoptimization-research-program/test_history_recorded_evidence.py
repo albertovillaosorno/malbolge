@@ -96,8 +96,9 @@ def test_history_evidence_satisfies_shared_authorities_and_source_pin() -> None:
     assert _SOURCE_COMMIT.read_text(encoding="utf-8").strip() == _COMMIT
 
 
-def test_history_evidence_retains_exact_structural_and_semantic_result(
-) -> None:
+def test_history_evidence_retains_exact_structural_and_semantic_result() -> (
+    None
+):
     """Every row preserves corpus work counts and one exact semantic digest."""
     rows = _rows()
     assert len(rows) == _ROWS

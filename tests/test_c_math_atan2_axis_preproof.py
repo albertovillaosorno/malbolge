@@ -138,12 +138,10 @@ def _vectors() -> tuple[tuple[int, int, int, int], ...]:
 
 def _source() -> str:
     rows = ",\n".join(
-        "".join(
-            (
-                f"  {{UINT64_C(0x{y:016x}), UINT64_C(0x{x:016x}), ",
-                f"UINT32_C({status}), UINT64_C(0x{bits:016x})}}",
-            )
-        )
+        "".join((
+            f"  {{UINT64_C(0x{y:016x}), UINT64_C(0x{x:016x}), ",
+            f"UINT32_C({status}), UINT64_C(0x{bits:016x})}}",
+        ))
         for y, x, status, bits in _vectors()
     )
     return f"""#include \"math_transcendental_bits.h\"

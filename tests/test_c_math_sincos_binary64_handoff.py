@@ -116,9 +116,7 @@ def _binary64_bits(value: Fraction) -> int:
         if quantized == 1 << 53:
             quantized >>= 1
             exponent += 1
-        bits = ((exponent + MAX_EXPONENT) << 52) | (
-            quantized & FRACTION_MASK
-        )
+        bits = ((exponent + MAX_EXPONENT) << 52) | (quantized & FRACTION_MASK)
     return bits | (SIGN if negative else 0)
 
 
@@ -258,9 +256,20 @@ def test_sub_four_handoff_matches_fraction_authority(tmp_path: Path) -> None:
     _ = harness.write_text(_source(), encoding="utf-8")
     compiled = _run(
         [
-            str(CLANG), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin",
-            "-Wall", "-Wextra", "-Wpedantic", "-Werror", f"-I{CONTRACT}",
-            str(SOURCE), str(harness), "-o", str(executable),
+            str(CLANG),
+            "-std=c23",
+            "-O2",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-Wall",
+            "-Wextra",
+            "-Wpedantic",
+            "-Werror",
+            f"-I{CONTRACT}",
+            str(SOURCE),
+            str(harness),
+            "-o",
+            str(executable),
         ],
         ROOT,
     )

@@ -138,8 +138,9 @@ def _independent_period(start: int) -> int:
     raise AssertionError(message)
 
 
-def test_historical_encryption_visits_reduce_over_every_graphical_cell(
-) -> None:
+def test_historical_encryption_visits_reduce_over_every_graphical_cell() -> (
+    None
+):
     """All 94 historical cells reduce by their independently walked orbit."""
     observed_periods: set[int] = set()
     for start in range(_GRAPHICAL_START, _GRAPHICAL_END + 1):
@@ -202,6 +203,7 @@ def test_history_reduction_rejects_invalid_visit_counts(visits: int) -> None:
 
 def test_encryption_reduction_rejects_invalid_orbit_evidence() -> None:
     """Injected successor must remain graphical and close back to the start."""
+
     def escaped(cell: int) -> int | None:
         assert cell >= _GRAPHICAL_START
         return None

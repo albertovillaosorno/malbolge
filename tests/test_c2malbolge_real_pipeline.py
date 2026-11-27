@@ -114,10 +114,16 @@ def real_binaries() -> tuple[Path, Path, Path] | None:
                 "MALBOLGE_JSON_ADAPTER_BIN", str(default / "c2malbolge_json")
             )
         ),
-        Path(os.environ.get("MALBOLGE_LAYOUT_BIN", str(default / "malbolge_layout"))),
+        Path(
+            os.environ.get(
+                "MALBOLGE_LAYOUT_BIN", str(default / "malbolge_layout")
+            )
+        ),
         Path(os.environ.get("MALBOLGE_VM_BIN", str(default / "malbolge"))),
     )
-    if all(binary.is_file() and os.access(binary, os.X_OK) for binary in binaries):
+    if all(
+        binary.is_file() and os.access(binary, os.X_OK) for binary in binaries
+    ):
         return binaries
     return None
 
@@ -199,19 +205,28 @@ class CToMalbolgeRealPipelineTests(unittest.TestCase):
     def test_bounded_normalized_void_compiles_and_runs_on_real_vm(self) -> None:
         binaries = real_binaries()
         if binaries is None or os.name != "posix":
-            self.skipTest("real Rust compiler/layout/VM binaries on POSIX required")
+            self.skipTest(
+                "real Rust compiler/layout/VM binaries on POSIX required"
+            )
         adapter, layout, vm = binaries
         for empty_body in (False, True):
             for capsule in (False, True):
                 with (
                     self.subTest(empty_body=empty_body, capsule=capsule),
-                    tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary,
+                    tempfile.TemporaryDirectory(
+                        dir=ROOT / ".temp"
+                    ) as temporary,
                 ):
                     frontend, source, target = fixture_files(
                         Path(temporary), empty_body=empty_body
                     )
                     compiled = run_compiler(
-                        frontend, source, target, adapter, layout, capsule=capsule
+                        frontend,
+                        source,
+                        target,
+                        adapter,
+                        layout,
+                        capsule=capsule,
                     )
                     self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(target.is_file())
@@ -234,7 +249,9 @@ class CToMalbolgeRealPipelineTests(unittest.TestCase):
     def test_null_statements_produce_verified_capsule_on_real_vm(self) -> None:
         binaries = real_binaries()
         if binaries is None or os.name != "posix":
-            self.skipTest("real Rust compiler/layout/VM binaries on POSIX required")
+            self.skipTest(
+                "real Rust compiler/layout/VM binaries on POSIX required"
+            )
         adapter, layout, vm = binaries
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             frontend, source, target = fixture_files(
@@ -258,7 +275,9 @@ class CToMalbolgeRealPipelineTests(unittest.TestCase):
     ) -> None:
         binaries = real_binaries()
         if binaries is None or os.name != "posix":
-            self.skipTest("real Rust compiler/layout/VM binaries on POSIX required")
+            self.skipTest(
+                "real Rust compiler/layout/VM binaries on POSIX required"
+            )
         adapter, layout, vm = binaries
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temporary:
             frontend, source, target = fixture_files(
@@ -280,7 +299,9 @@ class CToMalbolgeRealPipelineTests(unittest.TestCase):
     def test_return_span_cannot_include_semicolon(self) -> None:
         binaries = real_binaries()
         if binaries is None or os.name != "posix":
-            self.skipTest("real Rust compiler/layout/VM binaries on POSIX required")
+            self.skipTest(
+                "real Rust compiler/layout/VM binaries on POSIX required"
+            )
         adapter, layout, _ = binaries
         for nulls, nested in ((False, False), (True, False), (False, True)):
             with (
@@ -291,16 +312,25 @@ class CToMalbolgeRealPipelineTests(unittest.TestCase):
                     Path(temporary), null_statements=nulls, nested_scopes=nested
                 )
                 compiled = run_compiler(
-                    frontend, source, target, adapter, layout, invalid_return_span=True
+                    frontend,
+                    source,
+                    target,
+                    adapter,
+                    layout,
+                    invalid_return_span=True,
                 )
                 self.assertNotEqual(compiled.returncode, 0)
                 self.assertIn(b"normalized frontend rejected", compiled.stderr)
                 self.assertFalse(target.exists())
 
-    def test_extra_normalized_call_is_rejected_before_guest_publication(self) -> None:
+    def test_extra_normalized_call_is_rejected_before_guest_publication(
+        self,
+    ) -> None:
         binaries = real_binaries()
         if binaries is None or os.name != "posix":
-            self.skipTest("real Rust compiler/layout/VM binaries on POSIX required")
+            self.skipTest(
+                "real Rust compiler/layout/VM binaries on POSIX required"
+            )
         adapter, layout, _ = binaries
         for empty_body in (False, True):
             with (

@@ -81,7 +81,9 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
     @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
-            self.skipTest("pinned C compiler pipeline and normative VM required")
+            self.skipTest(
+                "pinned C compiler pipeline and normative VM required"
+            )
 
     def test_complete_source_rebinds_inside_comma_output(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
@@ -94,7 +96,10 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
             samples = (
                 bytes((0, 255, 128, 1, 42, 0)),
                 bytes((255, 0, 1, 128, 0, 255)),
-                *(hashlib.shake_256(bytes((51, i))).digest(6) for i in range(12)),
+                *(
+                    hashlib.shake_256(bytes((51, i))).digest(6)
+                    for i in range(12)
+                ),
             )
             for data in samples:
                 with self.subTest(data=data):
@@ -102,17 +107,15 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
                     self.assertEqual(actual.returncode, 0, actual.stderr)
                     self.assertEqual(
                         actual.stdout,
-                        bytes(
-                            (
-                                data[2],
-                                data[2],
-                                data[2],
-                                data[4],
-                                data[4],
-                                data[4],
-                                data[5],
-                            )
-                        ),
+                        bytes((
+                            data[2],
+                            data[2],
+                            data[2],
+                            data[4],
+                            data[4],
+                            data[4],
+                            data[5],
+                        )),
                     )
                     self.assertEqual(actual.stderr, b"malbolge-steps-v1:14\n")
 
@@ -128,31 +131,30 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
             for data in (
                 bytes((0, 255, 128, 1, 42, 0)),
                 bytes((255, 0, 1, 128, 0, 255)),
-                *(hashlib.shake_256(bytes((52, i))).digest(6) for i in range(4)),
+                *(
+                    hashlib.shake_256(bytes((52, i))).digest(6)
+                    for i in range(4)
+                ),
             ):
                 with self.subTest(data=data):
                     actual = RUN(guest_path, data)
                     self.assertEqual(actual.returncode, 0, actual.stderr)
                     self.assertEqual(
                         actual.stdout,
-                        bytes(
-                            (
-                                data[2],
-                                data[2],
-                                data[2],
-                                data[4],
-                                data[4],
-                                data[4],
-                                data[5],
-                            )
-                        ),
+                        bytes((
+                            data[2],
+                            data[2],
+                            data[2],
+                            data[4],
+                            data[4],
+                            data[4],
+                            data[5],
+                        )),
                     )
                     self.assertEqual(actual.stderr, b"malbolge-steps-v1:14\n")
 
     def test_final_comma_output_reuses_the_rebound_byte(self) -> None:
-        expression = (
-            "current = getchar(), putchar(current = getchar()), putchar(current)"
-        )
+        expression = "current = getchar(), putchar(current = getchar()), putchar(current)"
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path, guest_path = root / "middle.c", root / "middle.malbolge"
@@ -163,26 +165,27 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
             for data in (
                 bytes((0, 255, 128, 1, 42, 0)),
                 bytes((255, 0, 1, 128, 0, 255)),
-                *(hashlib.shake_256(bytes((53, i))).digest(6) for i in range(4)),
+                *(
+                    hashlib.shake_256(bytes((53, i))).digest(6)
+                    for i in range(4)
+                ),
             ):
                 with self.subTest(data=data):
                     actual = RUN(guest_path, data)
                     self.assertEqual(actual.returncode, 0, actual.stderr)
                     self.assertEqual(
                         actual.stdout,
-                        bytes(
-                            (
-                                data[2],
-                                data[2],
-                                data[2],
-                                data[2],
-                                data[4],
-                                data[4],
-                                data[4],
-                                data[4],
-                                data[5],
-                            )
-                        ),
+                        bytes((
+                            data[2],
+                            data[2],
+                            data[2],
+                            data[2],
+                            data[4],
+                            data[4],
+                            data[4],
+                            data[4],
+                            data[5],
+                        )),
                     )
                     self.assertEqual(actual.stderr, b"malbolge-steps-v1:16\n")
 
@@ -198,7 +201,9 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
                     guest_path = root / f"loop-{bound}.malbolge"
                     path.write_text(source(bound=bound), encoding="utf-8")
                     compiled = COMPILE(path, guest_path)
-                    if not guest_or_explicit_eof_refusal(self, compiled, guest_path):
+                    if not guest_or_explicit_eof_refusal(
+                        self, compiled, guest_path
+                    ):
                         continue
                     for data in (
                         bytes((0, 255, 128, 1)),
@@ -229,7 +234,9 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
                 with self.subTest(expression=expression):
                     path = root / f"invalid-{index}.c"
                     guest_path = root / f"invalid-{index}.malbolge"
-                    path.write_text(source(expression=expression), encoding="utf-8")
+                    path.write_text(
+                        source(expression=expression), encoding="utf-8"
+                    )
                     result = COMPILE(path, guest_path)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(guest_path.exists())
@@ -256,7 +263,9 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
                 with self.subTest(span=node["id"]):
                     forged = copy.deepcopy(normalized)
                     changed = cast("list[dict[str, object]]", forged["nodes"])
-                    extent = cast("dict[str, dict[str, int]]", changed[index]["span"])
+                    extent = cast(
+                        "dict[str, dict[str, int]]", changed[index]["span"]
+                    )
                     extent["begin"]["column"] += 1
                     target = root / f"span-{index}.malbolge"
                     rejected = PROJECT(forged, target, path)
@@ -267,12 +276,10 @@ class CommaNestedAssignmentOutputCPipelineTests(unittest.TestCase):
             self.assertNotEqual(rejected.returncode, 0)
             self.assertFalse(missing.exists())
             original = "putchar(current = getchar())"
-            for index, replacement in enumerate(
-                (
-                    "putchar(current + getchar())",
-                    "putchar(currenz = getchar())",
-                )
-            ):
+            for index, replacement in enumerate((
+                "putchar(current + getchar())",
+                "putchar(currenz = getchar())",
+            )):
                 with self.subTest(replacement=replacement):
                     alternate = root / f"spoof-{index}.c"
                     alternate.write_text(

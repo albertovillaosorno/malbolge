@@ -157,8 +157,7 @@ def test_prefix_measurement_retains_all_five_fixed_order_pairs(
         assert pair.baseline.summary.strategy_id == _BASELINE_ID
         assert pair.decomposed.summary.strategy_id == _DECOMPOSED_ID
         assert (
-            pair.baseline.summary.independent_verifier_calls
-            == _BASELINE_CALLS
+            pair.baseline.summary.independent_verifier_calls == _BASELINE_CALLS
         )
         assert (
             pair.decomposed.summary.independent_verifier_calls

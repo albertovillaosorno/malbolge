@@ -317,8 +317,7 @@ def _assert_float_formatting(formatting: dict[str, object]) -> None:
     assert formatting["floating_hex_rounding"] == FORMAT_FLOAT_HEX_ROUNDING
     assert formatting["floating_hex_nonzero_style"] == FORMAT_FLOAT_HEX_STYLE
     assert (
-        formatting["floating_hex_default_precision"]
-        == FORMAT_FLOAT_HEX_DEFAULT
+        formatting["floating_hex_default_precision"] == FORMAT_FLOAT_HEX_DEFAULT
     )
     assert formatting["floating_decimal_binary64_exact"] == FORMAT_DECIMAL_EXACT
     assert (

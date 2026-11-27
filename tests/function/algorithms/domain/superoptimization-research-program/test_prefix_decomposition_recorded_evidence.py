@@ -45,8 +45,7 @@ from scripts.validate import experiment_manifest
 
 _ROOT = Path(__file__).resolve().parents[5]
 _EVIDENCE = _ROOT / (
-    "benchmarks/research/evidence/"
-    "2026-09-04-classic-prefix-decomposition-linux"
+    "benchmarks/research/evidence/2026-09-04-classic-prefix-decomposition-linux"
 )
 _BENCHMARK = _EVIDENCE / "benchmark.toml"
 _EXPERIMENT = _EVIDENCE / "experiment.toml"
@@ -68,9 +67,7 @@ _DECOMPOSED_MEDIAN = 835_180_632
 _BASELINE_RANGE = (809_975_223, 850_855_502)
 _DECOMPOSED_RANGE = (818_562_725, 970_178_389)
 _DECOMPOSED_PAIRED_WINS = 2
-_MAP_SHA256 = (
-    "33d23f934b0541140e51716f6f814d42697773f64788c9f778238c8dc7b64335"
-)
+_MAP_SHA256 = "33d23f934b0541140e51716f6f814d42697773f64788c9f778238c8dc7b64335"
 _RAW_PATH = (
     "benchmarks/research/evidence/"
     "2026-09-04-classic-prefix-decomposition-linux/raw.csv"

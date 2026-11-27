@@ -500,8 +500,26 @@ def _assert_followup(
 def test_twenty_second_transition_cli_matches_independent_historical_model(
     tmp_path: Path,
     history: tuple[
-        int, int, int, int, int, int, int, int, int, int, int, int, int, int,
-        int, int, int, int, int, int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
+        int,
     ],
     twenty_second: int,
 ) -> None:
@@ -532,14 +550,12 @@ def test_twenty_second_transition_cli_matches_independent_historical_model(
         continuations, expected.transitions[1:], strict=True
     ):
         _assert_followup(observed, transition)
-    for index, key in enumerate(
-        (
-            "second_transition",
-            "third_transition",
-            "fourth_transition",
-            "fifth_transition",
-        )
-    ):
+    for index, key in enumerate((
+        "second_transition",
+        "third_transition",
+        "fourth_transition",
+        "fifth_transition",
+    )):
         assert document[key] == continuations[index]
     for key in (
         "sixth_transition",

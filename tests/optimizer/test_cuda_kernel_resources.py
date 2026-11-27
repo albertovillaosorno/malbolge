@@ -155,9 +155,7 @@ def test_kernel_resource_probe_maps_reviewed_driver_attributes() -> None:
         resources.max_threads_per_multiprocessor
         == EXPECTED_MAX_THREADS_PER_MULTIPROCESSOR
     )
-    assert occupancy_calls == [
-        (KERNEL_ADDRESS, EXPECTED_LAUNCH_THREADS, 0)
-    ]
+    assert occupancy_calls == [(KERNEL_ADDRESS, EXPECTED_LAUNCH_THREADS, 0)]
     assert resources.max_threads_per_block == EXPECTED_MAX_THREADS
     assert resources.static_shared_memory_bytes == EXPECTED_SHARED_BYTES
     assert resources.constant_memory_bytes == EXPECTED_CONSTANT_BYTES

@@ -35,7 +35,6 @@
 
 """Bounded caller-owned public-key lineage signature trust tests."""
 
-
 from __future__ import annotations
 
 from dataclasses import dataclass

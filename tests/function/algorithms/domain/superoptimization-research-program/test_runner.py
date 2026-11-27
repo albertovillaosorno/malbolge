@@ -49,8 +49,7 @@ if TYPE_CHECKING:
 
 _ROOT = Path(__file__).resolve().parents[5]
 _RUNNER = _ROOT / (
-    "src/research/algorithms/composition/algorithms/"
-    "superoptimization/runner.py"
+    "src/research/algorithms/composition/algorithms/superoptimization/runner.py"
 )
 _EXPECTED_COMPARISON_ID = "finite-verifier-gated-comparison-v1"
 _EXPECTED_BOUNDED_ID = "finite-verifier-gated-dual-bound-comparison-v1"

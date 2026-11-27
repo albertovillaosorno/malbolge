@@ -3200,18 +3200,17 @@ class CompoundCPipelineTests(unittest.TestCase):
             ).replace(odd_expression, "((next ^ 0x1AU) / 0U)"),
             "unbraced-else-if": source_text.replace(
                 "} else if ((next & 2U) != 0U) {\n"
-                 "            putchar((int)((next ^ 0x1AU) & 31U));\n"
-                 "        } else {",
+                "            putchar((int)((next ^ 0x1AU) & 31U));\n"
+                "        } else {",
                 "} else if ((next & 2U) != 0U)\n"
-                 "            putchar((int)((next ^ 0x1AU) & 31U));\n"
-                 "        else {",
+                "            putchar((int)((next ^ 0x1AU) & 31U));\n"
+                "        else {",
             ),
             "excessive-chain-depth": source_text.replace(
-                "} else {\n"
-                 "            putchar((int)((next & 31U) ^ 0x1AU));",
+                "} else {\n            putchar((int)((next & 31U) ^ 0x1AU));",
                 (
                     "} else if ((next & 4U) != 0U) {\n"
-                     "            putchar((int)((next ^ 0x1AU) & 31U));\n"
+                    "            putchar((int)((next ^ 0x1AU) & 31U));\n"
                 )
                 * 4
                 + "        } else {\n"
@@ -13433,7 +13432,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
                 "missing-braces": source.replace(
                     "if (next & 8U) {\n"
-                     "            a = (next >> 3U) ^ 1U;\n        }",
+                    "            a = (next >> 3U) ^ 1U;\n        }",
                     "if (next & 8U) a = (next >> 3U) ^ 1U;",
                 ),
                 "undefined-arithmetic": source.replace(

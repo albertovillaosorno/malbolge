@@ -43,8 +43,7 @@ from scripts.validate import experiment_manifest
 
 _ROOT = Path(__file__).resolve().parents[5]
 _EVIDENCE = _ROOT / (
-    "benchmarks/research/evidence/"
-    "2026-08-11-classic-superopt-pilot-windows"
+    "benchmarks/research/evidence/2026-08-11-classic-superopt-pilot-windows"
 )
 _BENCHMARK = _EVIDENCE / "benchmark.toml"
 _EXPERIMENT = _EVIDENCE / "experiment.toml"

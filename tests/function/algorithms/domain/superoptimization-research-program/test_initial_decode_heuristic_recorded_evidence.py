@@ -104,8 +104,7 @@ def test_heuristic_evidence_locks_search_outcome() -> None:
     assert all(int(row["verified_candidate_count"]) == 0 for row in baseline)
     assert all(not row["first_verified_evaluation"] for row in baseline)
     assert all(
-        int(row["verified_candidate_count"]) == _ACCEPTED
-        for row in heuristic
+        int(row["verified_candidate_count"]) == _ACCEPTED for row in heuristic
     )
     assert all(
         int(row["first_verified_evaluation"]) == _FIRST_EVALUATION
@@ -126,8 +125,7 @@ def test_heuristic_evidence_locks_timing_tradeoff() -> None:
     }
     for strategy, (expected_median, expected_range) in expected.items():
         elapsed = [
-            int(row["elapsed_nanoseconds"])
-            for row in _strategy_rows(strategy)
+            int(row["elapsed_nanoseconds"]) for row in _strategy_rows(strategy)
         ]
         assert median(elapsed) == expected_median
         assert (min(elapsed), max(elapsed)) == expected_range

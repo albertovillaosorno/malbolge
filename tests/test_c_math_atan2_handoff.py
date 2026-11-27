@@ -141,8 +141,7 @@ def _compile(tmp_path: Path, source: str, name: str) -> Path:
 
 def _fast_source() -> str:
     rows = ",\n".join(
-        f"  {{UINT64_C(0x{y:016x}), UINT64_C(0x{x:016x})}}"
-        for y, x in _pairs()
+        f"  {{UINT64_C(0x{y:016x}), UINT64_C(0x{x:016x})}}" for y, x in _pairs()
     )
     return f"""#include "math_transcendental_bits.h"
 #include <stdint.h>

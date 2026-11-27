@@ -972,6 +972,7 @@ def test_cpu_candidate_handler_output_is_validated_before_return() -> None:
     foreign_payload: object = "output"
 
     for payload in (mutable_payload, foreign_payload):
+
         def malformed_handler(
             value: bytes,
             payload: object = payload,
@@ -1217,11 +1218,14 @@ def test_synchronous_backends_require_exact_result_records() -> None:
         items=(CandidateWorkItem(logical_id="a", payload=b"abc"),),
     )
     reference = CpuCandidateEvaluationAdapter("reverse-bytes-v1", _reverse)
-    assert evaluate_candidates(
-        batch,
-        reference,
-        _ForeignCandidateResultBackend(),
-    ).capability == CPU_WORK_CAPABILITY
+    assert (
+        evaluate_candidates(
+            batch,
+            reference,
+            _ForeignCandidateResultBackend(),
+        ).capability
+        == CPU_WORK_CAPABILITY
+    )
     _expect_error(
         InvalidAcceleratorResultError,
         "candidate backend result has wrong type",
@@ -1238,11 +1242,14 @@ def test_synchronous_backends_require_exact_result_records() -> None:
         "deterministic-enumeration-v1",
         _search,
     )
-    assert execute_search(
-        request,
-        search_reference,
-        _ForeignSearchResultBackend(),
-    ).capability == CPU_WORK_CAPABILITY
+    assert (
+        execute_search(
+            request,
+            search_reference,
+            _ForeignSearchResultBackend(),
+        ).capability
+        == CPU_WORK_CAPABILITY
+    )
     _expect_error(
         InvalidAcceleratorResultError,
         "search backend result has wrong type",
@@ -1253,10 +1260,13 @@ def test_synchronous_backends_require_exact_result_records() -> None:
         items=(CandidateWorkItem(logical_id="a", payload=b"abc"),),
         verifier_id="verification-v1",
     )
-    assert request_verification_hints(
-        assist,
-        _ForeignVerificationResultBackend(),
-    ) == ()
+    assert (
+        request_verification_hints(
+            assist,
+            _ForeignVerificationResultBackend(),
+        )
+        == ()
+    )
 
 
 def test_synchronous_adapter_protocol_surfaces_fail_closed() -> None:
@@ -1270,11 +1280,14 @@ def test_synchronous_adapter_protocol_surfaces_fail_closed() -> None:
         "reverse-bytes-v1",
         _reverse,
     )
-    assert evaluate_candidates(
-        batch,
-        candidate_reference,
-        cast("CandidateEvaluationAdapter", foreign),
-    ).capability == CPU_WORK_CAPABILITY
+    assert (
+        evaluate_candidates(
+            batch,
+            candidate_reference,
+            cast("CandidateEvaluationAdapter", foreign),
+        ).capability
+        == CPU_WORK_CAPABILITY
+    )
     _expect_error(
         InvalidAcceleratorResultError,
         "candidate evaluation adapter has wrong type",
@@ -1294,11 +1307,14 @@ def test_synchronous_adapter_protocol_surfaces_fail_closed() -> None:
         "deterministic-enumeration-v1",
         _search,
     )
-    assert execute_search(
-        request,
-        search_reference,
-        cast("SearchExecutionAdapter", foreign),
-    ).capability == CPU_WORK_CAPABILITY
+    assert (
+        execute_search(
+            request,
+            search_reference,
+            cast("SearchExecutionAdapter", foreign),
+        ).capability
+        == CPU_WORK_CAPABILITY
+    )
     _expect_error(
         InvalidAcceleratorResultError,
         "search execution adapter has wrong type",
@@ -1312,10 +1328,13 @@ def test_synchronous_adapter_protocol_surfaces_fail_closed() -> None:
         items=(CandidateWorkItem(logical_id="a", payload=b"abc"),),
         verifier_id="verification-v1",
     )
-    assert request_verification_hints(
-        assist,
-        cast("VerificationAssistAdapter", foreign),
-    ) == ()
+    assert (
+        request_verification_hints(
+            assist,
+            cast("VerificationAssistAdapter", foreign),
+        )
+        == ()
+    )
 
 
 @final
@@ -1392,9 +1411,12 @@ def test_hostile_protocol_property_lookup_falls_back_and_rejects() -> None:
         "reverse-bytes-v1", _reverse
     )
     bad_candidate = cast("CandidateEvaluationAdapter", cast("object", hostile))
-    assert evaluate_candidates(
-        batch, candidate_reference, bad_candidate
-    ).capability == CPU_WORK_CAPABILITY
+    assert (
+        evaluate_candidates(
+            batch, candidate_reference, bad_candidate
+        ).capability
+        == CPU_WORK_CAPABILITY
+    )
     _expect_error(
         InvalidAcceleratorResultError,
         "candidate evaluation adapter has wrong type",
@@ -1406,9 +1428,10 @@ def test_hostile_protocol_property_lookup_falls_back_and_rejects() -> None:
         "deterministic-enumeration-v1", _search
     )
     bad_search = cast("SearchExecutionAdapter", cast("object", hostile))
-    assert execute_search(
-        request, search_reference, bad_search
-    ).capability == CPU_WORK_CAPABILITY
+    assert (
+        execute_search(request, search_reference, bad_search).capability
+        == CPU_WORK_CAPABILITY
+    )
     _expect_error(
         InvalidAcceleratorResultError,
         "search execution adapter has wrong type",
@@ -1419,9 +1442,12 @@ def test_hostile_protocol_property_lookup_falls_back_and_rejects() -> None:
         items=(CandidateWorkItem(logical_id="a", payload=b"abc"),),
         verifier_id="verification-v1",
     )
-    assert request_verification_hints(
-        assist, cast("VerificationAssistAdapter", cast("object", hostile))
-    ) == ()
+    assert (
+        request_verification_hints(
+            assist, cast("VerificationAssistAdapter", cast("object", hostile))
+        )
+        == ()
+    )
     result = execute_search(request, search_reference)
     _expect_error(
         InvalidAcceleratorResultError,

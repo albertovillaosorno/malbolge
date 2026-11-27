@@ -184,12 +184,10 @@ def _polynomial_height_exponent(midpoint: Fraction) -> int:
 
 def _harness_source() -> str:
     rows = ",\n".join(
-        "".join(
-            (
-                f"  {{UINT32_C({op}), UINT64_C(0x{input_bits:016x}), ",
-                f"UINT64_C(0x{candidate:016x})}}",
-            )
-        )
+        "".join((
+            f"  {{UINT32_C({op}), UINT64_C(0x{input_bits:016x}), ",
+            f"UINT64_C(0x{candidate:016x})}}",
+        ))
         for op, input_bits, candidate in CASES
     )
     return f"""#include \"math_transcendental_bits.h\"
@@ -328,7 +326,10 @@ def test_sincos_exponential_bridge_extrema_are_tight() -> None:
         == POLYNOMIAL_HEIGHT_EXPONENT_MAX
     )
     one_lower, one_upper = _cell_midpoints(ONE)
-    assert max(
-        abs(one_lower.numerator).bit_length(),
-        abs(one_upper.numerator).bit_length(),
-    ) == MIDPOINT_NUMERATOR_BITS_MAX
+    assert (
+        max(
+            abs(one_lower.numerator).bit_length(),
+            abs(one_upper.numerator).bit_length(),
+        )
+        == MIDPOINT_NUMERATOR_BITS_MAX
+    )

@@ -141,7 +141,7 @@ CASES: tuple[int, ...] = (
     0xC1D7681CC9B2DF95,
     0xC1D7681CC9B2DF96,
     0xC1D7681CC9B2DF97,
-    0xC1D7681CC9B2DF98
+    0xC1D7681CC9B2DF98,
 )
 
 
@@ -198,9 +198,20 @@ def test_range_binary64_matches_unique_interval_composition(
     _ = harness.write_text(_source(), encoding="utf-8")
     compiled = _run(
         [
-            str(CLANG), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin",
-            "-Wall", "-Wextra", "-Wpedantic", "-Werror", f"-I{CONTRACT}",
-            str(SOURCE), str(harness), "-o", str(executable),
+            str(CLANG),
+            "-std=c23",
+            "-O2",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-Wall",
+            "-Wextra",
+            "-Wpedantic",
+            "-Werror",
+            f"-I{CONTRACT}",
+            str(SOURCE),
+            str(harness),
+            "-o",
+            str(executable),
         ],
         ROOT,
     )

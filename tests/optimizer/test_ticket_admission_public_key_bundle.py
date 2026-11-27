@@ -838,9 +838,7 @@ def test_bundle_rejects_joint_json_decoder_writer_substitution(
     forged = _mapping(_encode_bundle(_bundle()))
     empty_json = empty_payload.decode("utf-8").removesuffix("\n")
 
-    monkeypatch.setattr(
-        bundle.json, "loads", lambda *_args, **_kwargs: forged
-    )
+    monkeypatch.setattr(bundle.json, "loads", lambda *_args, **_kwargs: forged)
     monkeypatch.setattr(
         bundle.json, "dumps", lambda *_args, **_kwargs: empty_json
     )
@@ -869,10 +867,16 @@ def test_bundle_rejects_forged_json_encoder(
     with monkeypatch.context() as patch:
         patch.setattr(bundle.json, "JSONEncoder", ForgedEncoder)
         if providers == "encoder-and-dumps":
-            patch.setattr(bundle.json, "dumps", lambda *_args, **_kwargs: forged)
-        with pytest.raises(BundleError, match="serializer disagrees with source"):
+            patch.setattr(
+                bundle.json, "dumps", lambda *_args, **_kwargs: forged
+            )
+        with pytest.raises(
+            BundleError, match="serializer disagrees with source"
+        ):
             _ = _encode_bundle(empty)
-        with pytest.raises(BundleError, match="serializer disagrees with source"):
+        with pytest.raises(
+            BundleError, match="serializer disagrees with source"
+        ):
             _ = _decode_bundle(canonical)
 
 
@@ -968,7 +972,9 @@ def test_bundle_accepts_equivalent_json_writer(
     """A distinct equivalent public writer preserves exact bundle bytes."""
     original_dumps = bundle.json.dumps
     monkeypatch.setattr(
-        bundle.json, "dumps", lambda *args, **kwargs: original_dumps(*args, **kwargs)
+        bundle.json,
+        "dumps",
+        lambda *args, **kwargs: original_dumps(*args, **kwargs),
     )
     document = _bundle()
     assert _decode_bundle(_encode_bundle(document)) == document

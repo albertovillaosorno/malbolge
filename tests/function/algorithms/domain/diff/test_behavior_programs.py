@@ -547,10 +547,8 @@ def test_behavior_authoring_ignores_late_path_equality_override(
     def forged_equal(left: Path, right: object) -> bool:
         nonlocal calls
         if isinstance(right, Path) and (
-            (original_equal(left, base)
-            and original_equal(right, other))
-            or (original_equal(left, other)
-            and original_equal(right, base))
+            (original_equal(left, base) and original_equal(right, other))
+            or (original_equal(left, other) and original_equal(right, base))
         ):
             calls += 1
             return True

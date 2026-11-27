@@ -64,10 +64,7 @@ def test_direct_fischler_rivoal_sincos_bound_exceeds_guest_budget() -> None:
     # Dropping the positive second term in the base exponent gives
     # The resulting base-log lower bound exceeds 2^14 already at p=4.
     base_log2_lower = (
-        INPUT_DEGREE
-        * (MINIMUM_P + 1)
-        * POLYNOMIAL_DEGREE
-        * S_LOG2_STRICT_LOWER
+        INPUT_DEGREE * (MINIMUM_P + 1) * POLYNOMIAL_DEGREE * S_LOG2_STRICT_LOWER
     )
     assert base_log2_lower == 20 * S_LOG2_STRICT_LOWER
     assert base_log2_lower > 1 << 14

@@ -64,7 +64,8 @@ EIGHT_STEPS = b"malbolge-steps-v1:8\n"
 
 
 def _forge_unary(
-    normalized: dict[str, object], field: str,
+    normalized: dict[str, object],
+    field: str,
 ) -> dict[str, object]:
     forged = copy.deepcopy(normalized)
     nodes = cast("list[dict[str, object]]", forged["nodes"])

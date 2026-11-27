@@ -607,7 +607,6 @@ def test_mirror_git_probe_rejects_nonprocess_receipts(
 
     monkeypatch.setattr(sp, "run", forged_run)
     with pytest.raises(validator.ResearchMirrorError, match="malformed Git"):
-
         _ = validator._out_is_ignored(entry)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -632,7 +631,6 @@ def test_mirror_git_probe_rejects_noninteger_exit_receipts(
 
     monkeypatch.setattr(sp, "run", forged_run)
     with pytest.raises(validator.ResearchMirrorError, match="malformed Git"):
-
         _ = validator._out_is_ignored(entry)  # pyright: ignore[reportPrivateUsage]
 
 

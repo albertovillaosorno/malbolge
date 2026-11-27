@@ -59,9 +59,7 @@ def _heuristic_order(candidate_count: int, budget: int) -> tuple[int, ...]:
     assert budget == _BUDGET
     prefix = (_HIT_CANDIDATE, _BEST_CANDIDATE)
     rest = tuple(
-        candidate
-        for candidate in range(_BUDGET)
-        if candidate not in prefix
+        candidate for candidate in range(_BUDGET) if candidate not in prefix
     )
     return (*prefix, *rest)
 

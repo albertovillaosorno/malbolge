@@ -122,7 +122,7 @@ class ComposedCByteEchoPipelineTests(unittest.TestCase):
         wrapper = source.with_suffix(".entry.c")
         _ = wrapper.write_text(
             f'#include "{source.name}"\n'
-             "int main(void) { emit(); return 0; }\n",
+            "int main(void) { emit(); return 0; }\n",
             encoding="utf-8",
         )
         env = os.environ.copy()

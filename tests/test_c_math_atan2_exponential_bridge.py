@@ -232,9 +232,7 @@ def _assert_bridge_row(pair: tuple[int, int], row: list[str]) -> None:
     assert values[10] <= ALPHA_HEIGHT_EXPONENT_LIMIT
     assert values[11] <= INVERSE_DENOMINATOR_BITS_LIMIT
     assert max(lower[2], upper[2]) <= INVERSE_HOUSE_EXPONENT_LIMIT
-    assert (
-        values[12] <= INVERSE_DENOMINATOR_HOUSE_PRODUCT_EXPONENT_LIMIT
-    )
+    assert values[12] <= INVERSE_DENOMINATOR_HOUSE_PRODUCT_EXPONENT_LIMIT
 
 
 def test_exponential_bridge_bounds_match_integer_geometry(

@@ -43,8 +43,7 @@ from scripts.validate import experiment_manifest
 
 _ROOT = Path(__file__).resolve().parents[5]
 _EVIDENCE = _ROOT / (
-    "benchmarks/research/evidence/"
-    "2026-09-04-classic-verified-block-reuse-linux"
+    "benchmarks/research/evidence/2026-09-04-classic-verified-block-reuse-linux"
 )
 _BENCHMARK = _EVIDENCE / "benchmark.toml"
 _EXPERIMENT = _EVIDENCE / "experiment.toml"
@@ -68,9 +67,7 @@ _BASELINE_RANGE = (1_611_357_982, 1_733_219_224)
 _REUSE_RANGE = (824_892_050, 866_041_992)
 _REUSE_PAIRED_WINS = 5
 _MINIMUM_MEDIAN_SPEEDUP = 1.9
-_MAP_SHA256 = (
-    "9dfe349bf961baf7c0f507fcff549198a3dffe687b1ea23714769e9105f36fdd"
-)
+_MAP_SHA256 = "9dfe349bf961baf7c0f507fcff549198a3dffe687b1ea23714769e9105f36fdd"
 _WORKLOAD_SHA256 = (
     "d86f190a512b64724b9546c72f2ee56973292e6ef5707378f8c9a9ba2050bbc7"
 )

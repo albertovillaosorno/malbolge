@@ -160,7 +160,7 @@ def _cases() -> tuple[Case, ...]:
 
 def _limbs(magnitude: int, count: int) -> str:
     return ", ".join(
-        f"UINT32_C(0x{((magnitude >> (32 * index)) & 0xffffffff):08x})"
+        f"UINT32_C(0x{((magnitude >> (32 * index)) & 0xFFFFFFFF):08x})"
         for index in range(count)
     )
 

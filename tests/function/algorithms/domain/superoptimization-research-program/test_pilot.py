@@ -138,10 +138,7 @@ def _plan_text() -> str:
 def test_preregistered_request_matches_concrete_challenge() -> None:
     """Checked-in plan projects to one exact finite dual-bound request."""
     request = _PILOT_MODULE.preregistered_request(_plan_text())
-    assert (
-        request.candidate_count
-        == _CANDIDATE_COUNT
-    )
+    assert request.candidate_count == _CANDIDATE_COUNT
     assert request.evaluation_budget == _EVALUATIONS
     assert request.wall_clock_budget_nanoseconds == _WALL_NANOSECONDS
     assert request.seed == _SEED

@@ -148,12 +148,10 @@ _NEAR_CAP_INPUT_CYCLE_POINTER_PATH = (
 )
 _NEAR_CAP_INPUT_CYCLE_DATA_POINTER_ADDRESSES = (0, 1, 40, 121, 29_405)
 _MERGED_INPUT_CYCLE_SOURCE = tuple(
-    b"".join(
-        (
-            b"u'%%$#\"!~}|{zyxwvutsrqponmlkjihgfedcba`_^]\\",
-            b"[ZYXWVUTSRQPONMLKJIHGFED",
-        )
-    )
+    b"".join((
+        b"u'%%$#\"!~}|{zyxwvutsrqponmlkjihgfedcba`_^]\\",
+        b"[ZYXWVUTSRQPONMLKJIHGFED",
+    ))
 )
 _MERGED_INPUT_CYCLE_STATE_LIMIT = 591
 _MERGED_INPUT_CYCLE_PATH_LENGTH = 41
@@ -165,13 +163,11 @@ _MERGED_INPUT_CYCLE_CYCLE_CLOSING_REPEATS = (
 _MERGED_INPUT_CYCLE_MERGE_SOURCE_POINTER = (2, 40)
 _MERGED_INPUT_CYCLE_MERGE_TARGET_POINTER = (3, 41)
 _DOUBLE_JUMP_MERGED_CYCLE_SOURCE = tuple(
-    b"".join(
-        (
-            b"u'&$@?>=<;:9876543210/.-,+*)('&%$#\"!~}|{zyxw",
-            b"vutsrqponmlkjihgfedcba`_^]\\[ZYXWVUTSRQPONMLK",
-            b"JIHGFEDCBA@?>=<;:9876543210/.-,+*)(",
-        )
-    )
+    b"".join((
+        b"u'&$@?>=<;:9876543210/.-,+*)('&%$#\"!~}|{zyxw",
+        b"vutsrqponmlkjihgfedcba`_^]\\[ZYXWVUTSRQPONMLK",
+        b"JIHGFEDCBA@?>=<;:9876543210/.-,+*)(",
+    ))
 )
 _DOUBLE_JUMP_MERGED_CYCLE_STATE_LIMIT = 1_012
 _DOUBLE_JUMP_MERGED_CYCLE_PATH_LENGTH = 124
@@ -647,12 +643,10 @@ class _WorklistAnalysis(Protocol):
     known_graph_cyclic_component_count: int
     known_graph_cyclic_state_count: int
     known_graph_largest_cyclic_component_states: int
-    known_graph_cyclic_components: tuple[
-        tuple[_WorklistCycleState, ...], ...
+    known_graph_cyclic_components: tuple[tuple[_WorklistCycleState, ...], ...]
+    known_graph_cyclic_component_minimum_entry_path_state_counts: tuple[
+        int, ...
     ]
-    known_graph_cyclic_component_minimum_entry_path_state_counts: (
-        tuple[int, ...]
-    )
     closed_recurrent_component_count: int | None
     closed_recurrent_state_count: int | None
     closed_recurrent_largest_component_states: int | None
@@ -989,9 +983,7 @@ class _WorklistModule(Protocol):
     def _assert_observation_value_domains(
         self,
         values: dict[int, set[int]],
-        observations: tuple[
-            dict[_WorklistStateKey, tuple[int, int]], ...
-        ],
+        observations: tuple[dict[_WorklistStateKey, tuple[int, int]], ...],
         *,
         label: str,
     ) -> None: ...
@@ -1340,18 +1332,14 @@ class _WorklistModule(Protocol):
 
     def _assert_wrap_observation_semantics(
         self,
-        observations: dict[
-            _WorklistStateKey, _WorklistWrapTransitionSignature
-        ],
+        observations: dict[_WorklistStateKey, _WorklistWrapTransitionSignature],
         initial_memory: tuple[int, ...],
     ) -> None: ...
 
     def _assert_wrap_witness_binding(
         self,
         binding: tuple[_WorklistWrapWitness | None, bool, bool, str],
-        observations: dict[
-            _WorklistStateKey, _WorklistWrapTransitionSignature
-        ],
+        observations: dict[_WorklistStateKey, _WorklistWrapTransitionSignature],
         graph: tuple[
             dict[_WorklistStateKey, set[_WorklistStateKey]],
             set[_WorklistStateKey],
@@ -1397,8 +1385,7 @@ def _assert_no_closed_recurrence(result: _WorklistAnalysis) -> None:
     assert result.closed_recurrent_largest_component_states == 0
     assert result.closed_recurrent_components == ()
     assert (
-        result.closed_recurrent_component_minimum_entry_path_state_counts
-        == ()
+        result.closed_recurrent_component_minimum_entry_path_state_counts == ()
     )
     assert result.closed_recurrent_cycle_witness == ()
     assert result.closed_recurrent_entry_path == ()
@@ -1457,10 +1444,12 @@ def test_input_halt_worklist_closes_all_byte_and_eof_states() -> None:
     _assert_no_closed_recurrence(result)
     _assert_initial_input_branch_state(result)
     assert result.terminal_status_counts == (("halted", _INPUT_VALUE_COUNT),)
-    assert result.closed_terminal_status_counts == ((
-        "halted",
-        _INPUT_VALUE_COUNT,
-    ),)
+    assert result.closed_terminal_status_counts == (
+        (
+            "halted",
+            _INPUT_VALUE_COUNT,
+        ),
+    )
     assert result.closed_all_paths_terminate is True
     assert result.closed_all_paths_halt is True
     _assert_input_halt_terminal_state_set(result)
@@ -1624,8 +1613,8 @@ def test_input_crazy_reports_exact_encryption_input_domain() -> None:
         result.explored_changed_from_initial_encryption_input_transition_count
         == _INPUT_CRAZY_CHANGED_ENCRYPTION_INPUT_COUNT
     )
-    assert (
-        result.explored_changed_from_initial_encryption_input_addresses == (1,)
+    assert result.explored_changed_from_initial_encryption_input_addresses == (
+        1,
     )
     changed = _domain_values(
         result.explored_changed_from_initial_encryption_input_value_domains, 1
@@ -1774,8 +1763,7 @@ def test_worklist_memory_requirement_includes_recurrence_reads() -> None:
     )
     assert result.explored_minimum_words == _RECURRENCE_MINIMUM_WORDS
     assert (
-        result.explored_highest_accessed_address
-        == _RECURRENCE_HIGHEST_ADDRESS
+        result.explored_highest_accessed_address == _RECURRENCE_HIGHEST_ADDRESS
     )
     assert result.explored_accessed_addresses == _RECURRENCE_ACCESSES
 
@@ -1906,9 +1894,7 @@ def test_minimum_cap_reports_exact_first_unexplored_frontier_path() -> None:
     assert not witness.eof_seen
     assert witness in result.frontier_state_set
     assert path[-1] == witness
-    pointers = tuple(
-        (state.code_pointer, state.data_pointer) for state in path
-    )
+    pointers = tuple((state.code_pointer, state.data_pointer) for state in path)
     assert pointers == ((0, 0), (1, 1))
     assert result.explored_committed_write_count == 1
     assert result.explored_self_encryption_transition_count == 1
@@ -1928,8 +1914,7 @@ def test_double_input_merges_are_not_silently_discarded() -> None:
     assert not result.reachable_cycle_detected
     assert result.reachable_cycle_witness == ()
     assert (
-        result.known_graph_strong_component_count
-        == _DOUBLE_INPUT_UNIQUE_STATES
+        result.known_graph_strong_component_count == _DOUBLE_INPUT_UNIQUE_STATES
     )
     assert result.known_graph_cyclic_component_count == 0
     assert result.known_graph_cyclic_state_count == 0
@@ -1941,9 +1926,7 @@ def test_double_input_merges_are_not_silently_discarded() -> None:
     second_branch_states = result.input_branch_states[1:]
     assert all(state.code_pointer == 1 for state in second_branch_states)
     assert all(not state.eof_seen for state in result.input_branch_states)
-    assert result.terminal_status_counts == (
-        ("halted", _INPUT_VALUE_COUNT),
-    )
+    assert result.terminal_status_counts == (("halted", _INPUT_VALUE_COUNT),)
     assert not result.truncated
 
 
@@ -2054,17 +2037,19 @@ def test_read_value_domains_reject_missing_observed_value() -> None:
 def test_fetch_observation_address_rejects_non_code_pointer() -> None:
     """Every exact fetch address must equal its state's code pointer."""
     with pytest.raises(AssertionError, match="exact code pointer"):
-        worklist._assert_fetch_observation_addresses(
-            ({_GRAPH_KEY_A: (_GRAPH_KEY_A[0] + 1, 1)}, {})
-        )
+        worklist._assert_fetch_observation_addresses((
+            {_GRAPH_KEY_A: (_GRAPH_KEY_A[0] + 1, 1)},
+            {},
+        ))
 
 
 def test_data_read_observation_address_rejects_non_data_pointer() -> None:
     """Every exact semantic read address must equal its state's data pointer."""
     with pytest.raises(AssertionError, match="exact data pointer"):
-        worklist._assert_data_read_observation_addresses(
-            ({_GRAPH_KEY_A: (_GRAPH_KEY_A[1] + 1, 1)}, {})
-        )
+        worklist._assert_data_read_observation_addresses((
+            {_GRAPH_KEY_A: (_GRAPH_KEY_A[1] + 1, 1)},
+            {},
+        ))
 
 
 def test_read_value_evidence_rejects_fetch_state_memory_drift() -> None:
@@ -2175,9 +2160,13 @@ def test_fetch_derived_evidence_rejects_missing_input_branch() -> None:
 def test_planned_write_observation_invariant_rejects_count_drift() -> None:
     """Planned-write counts must match exact explored write states."""
     with pytest.raises(AssertionError, match="exact states"):
-        worklist._assert_planned_data_write_observations(
-            (1, {0}, {0: {1}}, {}, {_GRAPH_KEY_A})
-        )
+        worklist._assert_planned_data_write_observations((
+            1,
+            {0},
+            {0: {1}},
+            {},
+            {_GRAPH_KEY_A},
+        ))
 
 
 def test_planned_write_semantics_rejects_crazy_value_drift() -> None:
@@ -2485,77 +2474,75 @@ def test_committed_write_partition_rejects_terminal_overlap() -> None:
 def test_write_partition_rejects_committed_count_drift() -> None:
     """Committed mutation slots must equal data-write plus encryption slots."""
     with pytest.raises(AssertionError, match="mutation classes"):
-        worklist._assert_committed_write_count_partition(
-            (2, 1, 0, 0, 1)
-        )
+        worklist._assert_committed_write_count_partition((2, 1, 0, 0, 1))
 
 
 def test_write_partition_rejects_committed_address_drift() -> None:
     """Committed addresses must equal data-write/self-encryption union."""
     with pytest.raises(AssertionError, match="addresses disagree"):
-        worklist._assert_committed_write_address_partition(
-            ({0}, {40}, set(), {0}, {40})
-        )
+        worklist._assert_committed_write_address_partition((
+            {0},
+            {40},
+            set(),
+            {0},
+            {40},
+        ))
 
 
 def test_write_partition_rejects_unclassified_data_write_address() -> None:
     """Every committed data-write address must belong to its final class."""
     with pytest.raises(AssertionError, match="no-op/effective classes"):
-        worklist._assert_committed_write_address_partition(
-            ({0, 40}, {40}, set(), {0}, set())
-        )
+        worklist._assert_committed_write_address_partition((
+            {0, 40},
+            {40},
+            set(),
+            {0},
+            set(),
+        ))
 
 
 def test_write_state_partition_rejects_overlapping_outcomes() -> None:
     """A committed data-write state cannot be both no-op and effective."""
     with pytest.raises(AssertionError, match="exact state classes overlap"):
-        worklist._assert_committed_data_write_state_partition(
-            (
-                {_GRAPH_KEY_A: (40, 29_524)},
-                {_GRAPH_KEY_A: (40, 29_524, 29_524, 29_524, False)},
-                {_GRAPH_KEY_A: (40, 29_524, 29_524, 29_523, False)},
-                {40: {29_524}},
-            )
-        )
+        worklist._assert_committed_data_write_state_partition((
+            {_GRAPH_KEY_A: (40, 29_524)},
+            {_GRAPH_KEY_A: (40, 29_524, 29_524, 29_524, False)},
+            {_GRAPH_KEY_A: (40, 29_524, 29_524, 29_523, False)},
+            {40: {29_524}},
+        ))
 
 
 def test_write_state_partition_rejects_unplanned_commit() -> None:
     """Every committed data-write state must have exact planning evidence."""
     with pytest.raises(AssertionError, match="states escape planned writes"):
-        worklist._assert_committed_data_write_state_partition(
-            (
-                {_GRAPH_KEY_A: (40, 29_524)},
-                {},
-                {_GRAPH_KEY_B: (40, 29_524, 29_523, 29_522, False)},
-                {40: {29_523}},
-            )
-        )
+        worklist._assert_committed_data_write_state_partition((
+            {_GRAPH_KEY_A: (40, 29_524)},
+            {},
+            {_GRAPH_KEY_B: (40, 29_524, 29_523, 29_522, False)},
+            {40: {29_523}},
+        ))
 
 
 def test_write_state_partition_rejects_planned_value_drift() -> None:
     """Committed address/value evidence must match its exact planned write."""
     with pytest.raises(AssertionError, match="disagrees with planned write"):
-        worklist._assert_committed_data_write_state_partition(
-            (
-                {_GRAPH_KEY_A: (40, 29_523)},
-                {_GRAPH_KEY_A: (40, 29_524, 29_524, 29_524, False)},
-                {},
-                {40: {29_524}},
-            )
-        )
+        worklist._assert_committed_data_write_state_partition((
+            {_GRAPH_KEY_A: (40, 29_523)},
+            {_GRAPH_KEY_A: (40, 29_524, 29_524, 29_524, False)},
+            {},
+            {40: {29_524}},
+        ))
 
 
 def test_write_state_partition_rejects_committed_value_domain_drift() -> None:
     """Committed value domains must project from exact final observations."""
     with pytest.raises(AssertionError, match="domains disagree"):
-        worklist._assert_committed_data_write_state_partition(
-            (
-                {_GRAPH_KEY_A: (40, 29_524)},
-                {_GRAPH_KEY_A: (40, 29_524, 29_524, 29_524, False)},
-                {},
-                {40: {29_523}},
-            )
-        )
+        worklist._assert_committed_data_write_state_partition((
+            {_GRAPH_KEY_A: (40, 29_524)},
+            {_GRAPH_KEY_A: (40, 29_524, 29_524, 29_524, False)},
+            {},
+            {40: {29_523}},
+        ))
 
 
 def test_read_partition_rejects_overlapping_exact_state_classes() -> None:
@@ -2591,23 +2578,25 @@ def test_initial_value_observations_reject_changed_value() -> None:
 def test_self_encryption_observations_reject_count_drift() -> None:
     """Committed self-encryption counts must match exact explored states."""
     with pytest.raises(AssertionError, match="exact committed states"):
-        worklist._assert_self_encryption_observations(
-            (1, {0}, {0: {111}}, {}, {_GRAPH_KEY_A})
-        )
+        worklist._assert_self_encryption_observations((
+            1,
+            {0},
+            {0: {111}},
+            {},
+            {_GRAPH_KEY_A},
+        ))
 
 
 def test_self_encryption_observations_reject_output_drift() -> None:
     """Committed self-encryption output must match classic encryption."""
     with pytest.raises(AssertionError, match="classic encryption"):
-        worklist._assert_self_encryption_observations(
-            (
-                1,
-                {0},
-                {0: {111}},
-                {_GRAPH_KEY_A: (0, 117, 112, False)},
-                {_GRAPH_KEY_A},
-            )
-        )
+        worklist._assert_self_encryption_observations((
+            1,
+            {0},
+            {0: {111}},
+            {_GRAPH_KEY_A: (0, 117, 112, False)},
+            {_GRAPH_KEY_A},
+        ))
 
 
 def test_self_encryption_semantics_rejects_missing_valid_commit() -> None:
@@ -2663,30 +2652,36 @@ def test_committed_write_semantics_rejects_aliased_final_value_drift() -> None:
 def test_data_write_noop_observations_reject_count_drift() -> None:
     """Final no-op counts must match exact explored states."""
     with pytest.raises(AssertionError, match="exact states"):
-        worklist._assert_data_write_noop_observations(
-            (1, {40}, {}, {_GRAPH_KEY_A})
-        )
+        worklist._assert_data_write_noop_observations((
+            1,
+            {40},
+            {},
+            {_GRAPH_KEY_A},
+        ))
 
 
 def test_data_write_noop_observations_reject_memory_change() -> None:
     """Final no-op observations cannot retain an effective mutation."""
     with pytest.raises(AssertionError, match="changed memory"):
-        worklist._assert_data_write_noop_observations(
-            (
-                1,
-                {40},
-                {_GRAPH_KEY_A: (40, 29_524, 29_523, 29_523, False)},
-                {_GRAPH_KEY_A},
-            )
-        )
+        worklist._assert_data_write_noop_observations((
+            1,
+            {40},
+            {_GRAPH_KEY_A: (40, 29_524, 29_523, 29_523, False)},
+            {_GRAPH_KEY_A},
+        ))
 
 
 def test_data_mutation_observations_reject_count_drift() -> None:
     """Effective mutation counts must match exact explored states."""
     with pytest.raises(AssertionError, match="exact states"):
-        worklist._assert_data_mutation_observations(
-            (1, {40}, {40: {29_524}}, {40: {29_523}}, {}, {_GRAPH_KEY_A})
-        )
+        worklist._assert_data_mutation_observations((
+            1,
+            {40},
+            {40: {29_524}},
+            {40: {29_523}},
+            {},
+            {_GRAPH_KEY_A},
+        ))
 
 
 def test_data_mutation_domains_reject_result_address_drift() -> None:
@@ -2846,8 +2841,7 @@ def test_fixed_fetch_becomes_an_exact_worklist_self_cycle() -> None:
     _assert_fixed_cycle_entry_path(result.reachable_cycle_entry_path, cycle)
     _assert_fixed_non_graphical_fetch_evidence(result)
     assert (
-        result.known_graph_strong_component_count
-        == _DOUBLE_INPUT_UNIQUE_STATES
+        result.known_graph_strong_component_count == _DOUBLE_INPUT_UNIQUE_STATES
     )
     assert result.known_graph_cyclic_component_count == _INPUT_VALUE_COUNT
     assert result.known_graph_cyclic_state_count == _INPUT_VALUE_COUNT
@@ -2896,9 +2890,10 @@ def test_long_input_dependent_jump_chain_reaches_exact_cycle() -> None:
     assert result.closed_all_paths_halt is False
     assert not result.truncated
     path = result.reachable_cycle_entry_path
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in path
-    ) == _LONG_INPUT_CYCLE_POINTER_PATH
+    assert (
+        tuple((state.code_pointer, state.data_pointer) for state in path)
+        == _LONG_INPUT_CYCLE_POINTER_PATH
+    )
     assert path[-1] == result.reachable_cycle_witness[0]
     recurrent = result.closed_recurrent_entry_path
     assert recurrent is not None
@@ -2922,9 +2917,10 @@ def test_deeper_input_dependent_jump_chain_closes_exact_cycle() -> None:
     assert result.closed_all_paths_halt is False
     assert not result.truncated
     path = result.reachable_cycle_entry_path
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in path
-    ) == _DEEP_INPUT_CYCLE_POINTER_PATH
+    assert (
+        tuple((state.code_pointer, state.data_pointer) for state in path)
+        == _DEEP_INPUT_CYCLE_POINTER_PATH
+    )
     assert path[-1] == result.reachable_cycle_witness[0]
     recurrent = result.closed_recurrent_entry_path
     assert recurrent is not None
@@ -2972,17 +2968,16 @@ def test_near_cap_input_dependent_jump_chain_closes_exact_cycle() -> None:
     assert result.closed_all_paths_halt is False
     assert not result.truncated
     path = result.reachable_cycle_entry_path
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in path
-    ) == _NEAR_CAP_INPUT_CYCLE_POINTER_PATH
+    assert (
+        tuple((state.code_pointer, state.data_pointer) for state in path)
+        == _NEAR_CAP_INPUT_CYCLE_POINTER_PATH
+    )
     assert path[-1] == result.reachable_cycle_witness[0]
     assert result.closed_recurrent_entry_path == path
     assert result.closed_recurrent_component_count == _INPUT_VALUE_COUNT
     assert (
         result.known_graph_cyclic_component_minimum_entry_path_state_counts
-        == (
-            (len(_NEAR_CAP_INPUT_CYCLE_POINTER_PATH),) * _INPUT_VALUE_COUNT
-        )
+        == ((len(_NEAR_CAP_INPUT_CYCLE_POINTER_PATH),) * _INPUT_VALUE_COUNT)
     )
     assert (
         result.closed_recurrent_component_minimum_entry_path_state_counts
@@ -3077,9 +3072,7 @@ def test_double_jump_branch_merge_closes_124_state_cycle() -> None:
     assert path[-1] == result.reachable_cycle_witness[0]
     assert (
         result.known_graph_cyclic_component_minimum_entry_path_state_counts
-        == (
-            (_DOUBLE_JUMP_MERGED_CYCLE_PATH_LENGTH,) * 2
-        )
+        == ((_DOUBLE_JUMP_MERGED_CYCLE_PATH_LENGTH,) * 2)
     )
     assert (
         result.closed_recurrent_component_minimum_entry_path_state_counts
@@ -3104,14 +3097,20 @@ def test_double_jump_branch_merge_closes_124_state_cycle() -> None:
 def _assert_over_cap_frontier_state_set(result: _WorklistAnalysis) -> None:
     frontier = result.frontier_state_set
     assert len(frontier) == _INPUT_VALUE_COUNT
-    assert sum(
-        state.code_pointer == _OVER_CAP_FRONTIER_LOADED_CODE_POINTER
-        for state in frontier
-    ) == _OVER_CAP_FRONTIER_LOADED_STATE_COUNT
-    assert sum(
-        state.code_pointer == _OVER_CAP_FRONTIER_RECURRENCE_CODE_POINTER
-        for state in frontier
-    ) == _OVER_CAP_FRONTIER_RECURRENCE_STATE_COUNT
+    assert (
+        sum(
+            state.code_pointer == _OVER_CAP_FRONTIER_LOADED_CODE_POINTER
+            for state in frontier
+        )
+        == _OVER_CAP_FRONTIER_LOADED_STATE_COUNT
+    )
+    assert (
+        sum(
+            state.code_pointer == _OVER_CAP_FRONTIER_RECURRENCE_CODE_POINTER
+            for state in frontier
+        )
+        == _OVER_CAP_FRONTIER_RECURRENCE_STATE_COUNT
+    )
 
 
 def test_reviewed_state_ceiling_truncates_deeper_jump_chain() -> None:
@@ -3149,9 +3148,10 @@ def test_reviewed_state_ceiling_truncates_deeper_jump_chain() -> None:
     assert witness.accumulator == _OVER_CAP_FRONTIER_ACCUMULATOR
     assert not witness.eof_seen
     assert path[-1] == witness
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in path
-    ) == _OVER_CAP_FRONTIER_POINTER_PATH
+    assert (
+        tuple((state.code_pointer, state.data_pointer) for state in path)
+        == _OVER_CAP_FRONTIER_POINTER_PATH
+    )
 
 
 def test_input_domain_becomes_eof_only_after_eof() -> None:
@@ -3209,7 +3209,8 @@ def test_alias_witness_invariant_rejects_later_fifo_observation() -> None:
         maximum_states=_FULL_STATE_LIMIT,
     )
     witness = next(
-        item for item in result.explored_code_data_alias_witnesses
+        item
+        for item in result.explored_code_data_alias_witnesses
         if item.address == 1
     )
     key = worklist._cycle_state_key(witness.state)
@@ -3430,9 +3431,12 @@ def test_known_graph_semantics_accepts_exact_transfer_graph() -> None:
     """A complete exact graph satisfies independently replayed semantics."""
     initial_memory, edges = _input_halt_semantic_successor_graph()
     worklist._assert_known_graph_integrity(edges, set(edges))
-    worklist._assert_known_graph_semantics(
-        (initial_memory, edges, set(edges), None)
-    )
+    worklist._assert_known_graph_semantics((
+        initial_memory,
+        edges,
+        set(edges),
+        None,
+    ))
 
 
 def test_known_graph_semantics_rejects_missing_transfer_edge() -> None:
@@ -3440,9 +3444,12 @@ def test_known_graph_semantics_rejects_missing_transfer_edge() -> None:
     initial_memory, edges = _input_halt_semantic_successor_graph()
     edges[_GRAPH_KEY_A].remove(next(iter(edges[_GRAPH_KEY_A])))
     with pytest.raises(AssertionError, match="exact transfer semantics"):
-        worklist._assert_known_graph_semantics(
-            (initial_memory, edges, set(edges), None)
-        )
+        worklist._assert_known_graph_semantics((
+            initial_memory,
+            edges,
+            set(edges),
+            None,
+        ))
 
 
 def test_known_graph_semantics_rejects_forged_terminal_edge() -> None:
@@ -3452,9 +3459,12 @@ def test_known_graph_semantics_rejects_forged_terminal_edge() -> None:
     edges[terminal].add(_GRAPH_KEY_A)
     worklist._assert_known_graph_integrity(edges, set(edges))
     with pytest.raises(AssertionError, match="exact transfer semantics"):
-        worklist._assert_known_graph_semantics(
-            (initial_memory, edges, set(edges), None)
-        )
+        worklist._assert_known_graph_semantics((
+            initial_memory,
+            edges,
+            set(edges),
+            None,
+        ))
 
 
 def test_known_graph_semantics_rejects_pending_state_edge() -> None:
@@ -3464,9 +3474,12 @@ def test_known_graph_semantics_rejects_pending_state_edge() -> None:
     edges[pending].add(_GRAPH_KEY_A)
     worklist._assert_known_graph_integrity(edges, set(edges))
     with pytest.raises(AssertionError, match="unexplored state"):
-        worklist._assert_known_graph_semantics(
-            (initial_memory, edges, {_GRAPH_KEY_A}, None)
-        )
+        worklist._assert_known_graph_semantics((
+            initial_memory,
+            edges,
+            {_GRAPH_KEY_A},
+            None,
+        ))
 
 
 def test_known_graph_semantics_rejects_forged_frontier_block() -> None:
@@ -3477,9 +3490,12 @@ def test_known_graph_semantics_rejects_forged_frontier_block() -> None:
     }
     stop: _FrontierStop = (_GRAPH_KEY_A, _GRAPH_KEY_B, (_GRAPH_KEY_B,))
     with pytest.raises(AssertionError, match="exact transfer semantics"):
-        worklist._assert_known_graph_semantics(
-            (initial_memory, edges, {_GRAPH_KEY_A}, stop)
-        )
+        worklist._assert_known_graph_semantics((
+            initial_memory,
+            edges,
+            {_GRAPH_KEY_A},
+            stop,
+        ))
 
 
 def test_known_graph_integrity_rejects_missing_admitted_node() -> None:
@@ -3762,9 +3778,7 @@ def test_closed_recurrence_path_targets_sink_cycle_not_first_cycle() -> None:
     ) == ((2,),)
     assert (
         result.known_graph_cyclic_component_minimum_entry_path_state_counts
-        == (
-            _ESCAPING_CYCLIC_COMPONENT_ENTRY_COUNTS
-        )
+        == (_ESCAPING_CYCLIC_COMPONENT_ENTRY_COUNTS)
     )
     assert (
         result.closed_recurrent_component_minimum_entry_path_state_counts
@@ -3963,9 +3977,13 @@ def _assert_evolved_read_witness(
     assert witness.observed_value == observed_value
     assert witness.origin_value == observed_value
     assert witness.entry_path[-1] == witness.state
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in witness.entry_path
-    ) == pointer_path
+    assert (
+        tuple(
+            (state.code_pointer, state.data_pointer)
+            for state in witness.entry_path
+        )
+        == pointer_path
+    )
 
 
 def test_worklist_witnesses_fetch_from_evolved_memory() -> None:
@@ -4123,9 +4141,13 @@ def _assert_entry_noop_witness(result: _WorklistAnalysis) -> None:
     assert witness.result_value == _ENTRY_MUTATION_PREVIOUS_VALUE
     assert not witness.aliases_self_encryption
     assert witness.entry_path[-1] == witness.state
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in witness.entry_path
-    ) == _ENTRY_NOOP_POINTER_PATH
+    assert (
+        tuple(
+            (state.code_pointer, state.data_pointer)
+            for state in witness.entry_path
+        )
+        == _ENTRY_NOOP_POINTER_PATH
+    )
 
 
 def _assert_entry_mutation_observations(
@@ -4252,7 +4274,14 @@ def _assert_entry_evolved_read_counts(result: _WorklistAnalysis) -> None:
 
 def _assert_entry_data_mutation_evidence(result: _WorklistAnalysis) -> None:
     assert result.explored_committed_write_addresses == (
-        0, 1, 2, 3, 4, 5, 6, 40
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        40,
     )
     assert result.explored_self_encryption_addresses == (0, 1, 2, 3, 4, 5, 6)
     assert result.explored_committed_data_write_transition_count == (
@@ -4285,10 +4314,13 @@ def _assert_entry_data_mutation_evidence(result: _WorklistAnalysis) -> None:
     _assert_entry_write_value_domains(result)
     mutation = result.explored_data_mutation_witness
     assert mutation is not None
-    assert tuple(
-        (state.code_pointer, state.data_pointer)
-        for state in mutation.entry_path
-    ) == _ENTRY_MUTATION_POINTER_PATH
+    assert (
+        tuple(
+            (state.code_pointer, state.data_pointer)
+            for state in mutation.entry_path
+        )
+        == _ENTRY_MUTATION_POINTER_PATH
+    )
     assert mutation.entry_path[-1] == mutation.state
     assert mutation.state.accumulator == _ENTRY_MUTATION_ACCUMULATOR
     assert not mutation.state.eof_seen
@@ -4369,9 +4401,13 @@ def test_entry_reachable_wrap_publishes_exact_event_witness() -> None:
     assert result.explored_code_pointer_wrap_witness is None
     assert result.explored_data_pointer_wrap_witness == witness
     assert result.explored_simultaneous_pointer_wrap_witness is None
-    assert tuple(
-        (state.code_pointer, state.data_pointer) for state in witness.entry_path
-    ) == _ENTRY_WRAP_POINTER_PATH
+    assert (
+        tuple(
+            (state.code_pointer, state.data_pointer)
+            for state in witness.entry_path
+        )
+        == _ENTRY_WRAP_POINTER_PATH
+    )
     assert witness.entry_path[-1] == witness.state
     assert witness.state.eof_seen
     assert witness.result_code_pointer == _ENTRY_WRAP_RESULT_CODE_POINTER

@@ -37,7 +37,6 @@
 
 """Caller-offloaded async explicit file-secret adapter tests."""
 
-
 from __future__ import annotations
 
 import asyncio

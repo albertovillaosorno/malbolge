@@ -74,8 +74,7 @@ def test_first_hit_follow_up_authorities_and_outcome() -> None:
     assert all(not row["candidate"] for row in baseline)
     assert all(int(row["evaluations"]) == _BUDGET for row in baseline)
     assert all(
-        int(row["evaluations"]) == _HEUR_EVALUATIONS
-        for row in heuristic
+        int(row["evaluations"]) == _HEUR_EVALUATIONS for row in heuristic
     )
     assert all(int(row["candidate"]) == _HEUR_CANDIDATE for row in heuristic)
     assert all(int(row["quality"]) == 1 for row in heuristic)
@@ -96,7 +95,5 @@ def test_first_hit_follow_up_locks_medians_ranges_and_wins() -> None:
     assert (min(by[_BASE]), max(by[_BASE])) == _BASE_RANGE
     assert median(by[_HEUR]) == _HEUR_MEDIAN
     assert (min(by[_HEUR]), max(by[_HEUR])) == _HEUR_RANGE
-    paired_wins = sum(
-        h < b for h, b in zip(by[_HEUR], by[_BASE], strict=True)
-    )
+    paired_wins = sum(h < b for h, b in zip(by[_HEUR], by[_BASE], strict=True))
     assert paired_wins == _REPETITIONS

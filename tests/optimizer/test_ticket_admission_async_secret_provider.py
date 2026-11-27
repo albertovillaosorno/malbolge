@@ -35,7 +35,6 @@
 
 """Sequential caller-driven async lineage secret-provider tests."""
 
-
 from __future__ import annotations
 
 import asyncio

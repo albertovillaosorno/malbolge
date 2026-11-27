@@ -80,9 +80,7 @@ def _atan_bounds(denominator: int, terms: int) -> tuple[Fraction, Fraction]:
         term *= square
     omitted = term / (2 * terms + 1)
     return (
-        (total, total + omitted)
-        if terms % 2 == 0
-        else (total - omitted, total)
+        (total, total + omitted) if terms % 2 == 0 else (total - omitted, total)
     )
 
 
@@ -234,9 +232,20 @@ def _compile_and_run(tmp_path: Path) -> tuple[tuple[str, ...], ...]:
     _ = source.write_text(_source(), encoding="utf-8")
     compiled = _run(
         [
-            str(CLANG), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin",
-            "-Wall", "-Wextra", "-Wpedantic", "-Werror", f"-I{CONTRACT}",
-            str(SOURCE), str(source), "-o", str(binary),
+            str(CLANG),
+            "-std=c23",
+            "-O2",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-Wall",
+            "-Wextra",
+            "-Wpedantic",
+            "-Werror",
+            f"-I{CONTRACT}",
+            str(SOURCE),
+            str(source),
+            "-o",
+            str(binary),
         ],
         ROOT,
     )
@@ -255,7 +264,7 @@ def test_q512_half_pi_and_payne_hanek_match_fraction_machin(
 ) -> None:
     """Match the Q512 constant, quadrant, and residual through max-finite."""
     records = _compile_and_run(tmp_path)
-    half_lo = (PI_LOWER * Q512 // 2)
+    half_lo = PI_LOWER * Q512 // 2
     half_hi_value = PI_UPPER * Q512 / 2
     half_hi = (
         half_hi_value.numerator + half_hi_value.denominator - 1
