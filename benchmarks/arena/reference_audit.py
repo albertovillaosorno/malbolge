@@ -99,6 +99,9 @@ MAX_ARTIFACT_INDEX_BYTES = 1024 * 1024
 PART_COUNT = 3
 ROOT_PART = ".temp"
 GIT_COMMIT_TYPE = b"commit"
+_ERRNO_ARGUMENT_COUNT = 2
+_NUL = "\0"
+_EMPTY_STDERR = b""
 UNDERSCORE = "_"
 STUDY_LEAF = "study.json"
 ARTIFACT_LEAF = "artifacts.json"
@@ -226,14 +229,20 @@ def _safe_error_detail(error: Exception) -> str:
             return arguments[0]
         if (
             error_type in _SOURCE_OS_DIAGNOSTIC_ERRORS
-            and _NATIVE_LEN(arguments) == 2
-            and _NATIVE_TYPE(arguments[0]) is _NATIVE_INT
-            and _NATIVE_TYPE(arguments[1]) is _NATIVE_STR
+            and _NATIVE_LEN(arguments) == _ERRNO_ARGUMENT_COUNT
+            and _native_errno_arguments(arguments)
         ):
             return (
                 f"{error_type.__name__}: [Errno {arguments[0]}] {arguments[1]}"
             )
     return error_type.__name__
+
+
+def _native_errno_arguments(arguments: tuple[object, ...]) -> bool:
+    return (
+        _NATIVE_TYPE(arguments[0]) is _NATIVE_INT
+        and _NATIVE_TYPE(arguments[1]) is _NATIVE_STR
+    )
 
 
 def _admit_options(options: AuditOptions) -> None:
@@ -285,7 +294,11 @@ def _reject_nonfinite(value: str) -> Never:
 
 
 def _read_bounded_evidence(relative: str, *, limit: int) -> bytes:
-    """Admit exact bounded native reader bytes before hashing or interpretation."""
+    """Admit exact bounded native reader bytes.
+
+    Returns:
+        Source bytes within the requested limit.
+    """
     raw = evidence.read_bounded_regular(_ROOT, relative, limit=limit)
     if _NATIVE_TYPE(raw) is not _NATIVE_BYTES or _NATIVE_LEN(raw) > limit:
         _fail(
@@ -301,9 +314,11 @@ _SOURCE_SHA256_DIGEST_BYTES = SHA256_DIGEST_BYTES
 def _source_fingerprint(raw: bytes) -> bytes:
     """Require agreement with the import-bound SHA-256 source constructor.
 
-    Return exactly one native SHA-256 digest. Joint substitutions of the two
-    mutable runtime constructors cannot relabel retained evidence bytes;
-    ordinary dependency faults remain typed and preserve their cause.
+    Joint substitutions of the two mutable runtime constructors cannot
+    relabel retained evidence bytes; ordinary dependency faults remain typed.
+
+    Returns:
+        Exactly one corroborated native SHA-256 digest.
     """
     if _NATIVE_TYPE(raw) is not _NATIVE_BYTES:
         _fail("host-C audit SHA-256 requires exact native source bytes")
@@ -320,14 +335,21 @@ def _source_fingerprint(raw: bytes) -> bytes:
         _NATIVE_TYPE(result) is not _NATIVE_BYTES
         or _NATIVE_TYPE(reference) is not _NATIVE_BYTES
         or _NATIVE_TYPE(source_bound) is not _NATIVE_BYTES
-        or _NATIVE_LEN(result) != _SOURCE_SHA256_DIGEST_BYTES
-        or _NATIVE_LEN(reference) != _SOURCE_SHA256_DIGEST_BYTES
-        or _NATIVE_LEN(source_bound) != _SOURCE_SHA256_DIGEST_BYTES
-        or result != reference
-        or result != source_bound
+        or not _matching_digest_values(result, reference, source_bound)
     ):
         _fail("host-C audit SHA-256 fingerprint receipt differs from source")
     return result
+
+
+def _matching_digest_values(
+    result: bytes, reference: bytes, source_bound: bytes
+) -> bool:
+    lengths_match = (
+        _NATIVE_LEN(result) == _SOURCE_SHA256_DIGEST_BYTES
+        and _NATIVE_LEN(reference) == _SOURCE_SHA256_DIGEST_BYTES
+        and _NATIVE_LEN(source_bound) == _SOURCE_SHA256_DIGEST_BYTES
+    )
+    return lengths_match and result == reference and result == source_bound
 
 
 def _matches_native_json_tree(received: object, original: object) -> bool:
@@ -341,40 +363,53 @@ def _matches_native_json_tree(received: object, original: object) -> bool:
     if _NATIVE_TYPE(received) is not kind:
         return False
     if kind is _NATIVE_DICT:
-        received_map = cast("dict[object, object]", received)
-        original_map = cast("dict[object, object]", original)
-        if _NATIVE_ANY(
-            _NATIVE_TYPE(key) is not _NATIVE_STR for key in received_map
-        ):
-            _fail("host-C retained JSON decoder returned non-native key")
-        return _NATIVE_LEN(received_map) == _NATIVE_LEN(
-            original_map
-        ) and _NATIVE_ALL(
-            key in received_map
-            and _matches_native_json_tree(received_map[key], value)
-            for key, value in original_map.items()
+        return _matches_json_map(
+            cast("dict[object, object]", received),
+            cast("dict[object, object]", original),
         )
+    return _matches_json_value(kind, received, original)
+
+
+def _matches_json_map(
+    received_map: dict[object, object], original_map: dict[object, object]
+) -> bool:
+    if _NATIVE_ANY(
+        _NATIVE_TYPE(key) is not _NATIVE_STR for key in received_map
+    ):
+        _fail("host-C retained JSON decoder returned non-native key")
+    return _NATIVE_LEN(received_map) == _NATIVE_LEN(
+        original_map
+    ) and _NATIVE_ALL(
+        key in received_map
+        and _matches_native_json_tree(received_map[key], value)
+        for key, value in original_map.items()
+    )
+
+
+def _matches_json_value(kind: type, received: object, original: object) -> bool:
     if kind is _NATIVE_LIST:
         received_items = cast("list[object]", received)
         original_items = cast("list[object]", original)
         return _NATIVE_LEN(received_items) == _NATIVE_LEN(
             original_items
         ) and _NATIVE_ALL(
-            starmap(_matches_native_json_tree, _NATIVE_ZIP(received_items, original_items, strict=True))
+            starmap(
+                _matches_native_json_tree,
+                _NATIVE_ZIP(received_items, original_items, strict=True),
+            )
         )
     if kind is _NATIVE_FLOAT:
         left = cast("float", received)
         right = cast("float", original)
         return left == right and (
-            right != 0.0
-            or _NATIVE_COPYSIGN(1.0, left) == _NATIVE_COPYSIGN(1.0, right)
+            _NATIVE_COPYSIGN(1.0, left) == _NATIVE_COPYSIGN(1.0, right)
         )
-    return kind in (
+    return kind in {
         _NATIVE_STR,
         _NATIVE_INT,
         _NATIVE_BOOL,
         _NATIVE_NONE_TYPE,
-    ) and (received == original)
+    } and (received == original)
 
 
 def _require_source_json_decoder() -> None:
@@ -383,13 +418,23 @@ def _require_source_json_decoder() -> None:
         _NATIVE_JSON_DECODER.__init__ is not _NATIVE_JSON_DECODER_INIT
         or _NATIVE_JSON_DECODER.decode is not _NATIVE_JSON_DECODER_DECODE
         or _NATIVE_JSON_DECODER.raw_decode is not _NATIVE_JSON_DECODER_RAW
-        or getattr(json.decoder, _JSON_OBJECT_PARSER_NAME)
+    ):
+        _fail("host-C retained JSON decoder provider differs from source")
+    _require_source_json_parsers()
+
+
+def _require_source_json_parsers() -> None:
+    if (
+        getattr(json.decoder, _JSON_OBJECT_PARSER_NAME)
         is not _NATIVE_JSON_OBJECT_PARSER
         or getattr(json.decoder, _JSON_ARRAY_PARSER_NAME)
         is not _NATIVE_JSON_ARRAY_PARSER
         or getattr(json.decoder, _JSON_STRING_PARSER_NAME)
         is not _NATIVE_JSON_STRING_PARSER
-        or getattr(json.decoder, _JSON_SCANNER_MODULE_NAME)
+    ):
+        _fail("host-C retained JSON decoder provider differs from source")
+    if (
+        getattr(json.decoder, _JSON_SCANNER_MODULE_NAME)
         is not _NATIVE_JSON_SCANNER_MODULE
         or getattr(
             getattr(json, _JSON_SCANNER_MODULE_NAME), _JSON_SCANNER_FACTORY_NAME
@@ -404,29 +449,7 @@ def _read_json(
 ) -> object:
     raw = _read_bounded_evidence(relative, limit=limit)
     try:
-        source_text = raw.decode("utf-8")
-        _require_source_json_decoder()
-        decoder = json.loads
-        parsed = decoder(
-            source_text,
-            object_pairs_hook=_unique_pairs,
-            parse_constant=_reject_nonfinite,
-        )
-        _require_source_json_decoder()
-        # Even the saved json.loads function resolves the current mutable
-        # json.JSONDecoder class. Independently decode with the class bound at
-        # import so a forged class cannot certify its own output.
-        original = _NATIVE_JSON_DECODER(
-            object_pairs_hook=_unique_pairs,
-            parse_constant=_reject_nonfinite,
-        ).decode(source_text)
-        _require_source_json_decoder()
-        if not _matches_native_json_tree(parsed, original):
-            _fail(
-                f"host-C retained JSON decoder differs from source: {relative}"
-            )
-        # Never return a mutable object still owned by a substituted decoder.
-        parsed = original
+        parsed = _decode_corroborated_json(raw, relative)
     except _SOURCE_REFERENCE_AUDIT_ERROR:
         raise
     except Exception as error:
@@ -435,6 +458,30 @@ def _read_json(
         raise _SOURCE_REFERENCE_AUDIT_ERROR(message) from error
     fingerprints[relative] = _source_fingerprint(raw)
     return parsed
+
+
+def _decode_corroborated_json(raw: bytes, relative: str) -> object:
+    source_text = raw.decode("utf-8")
+    _require_source_json_decoder()
+    decoder = json.loads
+    parsed = decoder(
+        source_text,
+        object_pairs_hook=_unique_pairs,
+        parse_constant=_reject_nonfinite,
+    )
+    _require_source_json_decoder()
+    # Even the saved json.loads function resolves the current mutable
+    # json.JSONDecoder class. Independently decode with the class bound at
+    # import so a forged class cannot certify its own output.
+    original = _NATIVE_JSON_DECODER(
+        object_pairs_hook=_unique_pairs,
+        parse_constant=_reject_nonfinite,
+    ).decode(source_text)
+    _require_source_json_decoder()
+    if not _matches_native_json_tree(parsed, original):
+        _fail(f"host-C retained JSON decoder differs from source: {relative}")
+    # Never return a mutable object still owned by a substituted decoder.
+    return original
 
 
 def _load_study(relative: str) -> tuple[dict[str, Any], bytes]:
@@ -675,7 +722,7 @@ def _require_unchanged_sidecars(
             _fail(f"host-C retained sidecar changed during audit: {relative}")
 
 
-def _require_git_commit(commit: str) -> None:
+def _resolve_git_executable() -> str:
     try:
         executable = shutil.which("git", path=os.defpath)
     except Exception as error:
@@ -687,9 +734,10 @@ def _require_git_commit(commit: str) -> None:
     if (
         _NATIVE_TYPE(executable) is not str
         or not executable
-        or "\0" in executable
-        or not Path(executable).is_absolute()
+        or _NUL in executable
     ):
+        _fail("host-C source commit admission requires absolute Git executable")
+    if not Path(executable).is_absolute():
         _fail("host-C source commit admission requires absolute Git executable")
     try:
         _ = os.fsencode(executable)
@@ -709,6 +757,10 @@ def _require_git_commit(commit: str) -> None:
         _fail("host-C source commit has invalid Git metadata")
     if not _NATIVE_S_ISREG(metadata.st_mode) or is_executable is not True:
         _fail("host-C source commit requires physical executable Git")
+    return executable
+
+
+def _git_environment() -> dict[str, str]:
     # Foreign GIT_DIR and object alternates cannot satisfy local admission.
     try:
         clean_env: dict[str, str] = {}
@@ -724,6 +776,12 @@ def _require_git_commit(commit: str) -> None:
     except Exception as error:
         message = "host-C source commit Git environment unavailable"
         raise _SOURCE_REFERENCE_AUDIT_ERROR(message) from error
+    return clean_env
+
+
+def _require_git_commit(commit: str) -> None:
+    executable = _resolve_git_executable()
+    clean_env = _git_environment()
     command = [executable, "cat-file", "-t", commit]
     # Retain the original prepared argv object: an equal copied completion
     # cannot establish that it came from this particular subprocess request.
@@ -744,6 +802,31 @@ def _require_git_commit(commit: str) -> None:
         # formatting.
         message = "host-C source commit object lookup failed"
         raise _SOURCE_REFERENCE_AUDIT_ERROR(message) from error
+    _admit_git_completion(completed, prepared, command)
+
+
+def _matching_git_arguments(
+    arguments: list[object], command: list[str]
+) -> bool:
+    return (
+        not _NATIVE_ANY(
+            _NATIVE_TYPE(argument) is not str for argument in arguments
+        )
+        and arguments == command
+    )
+
+
+def _matching_git_output(stdout: object, stderr: object) -> bool:
+    return (
+        _NATIVE_TYPE(stdout) is bytes
+        and stdout == GIT_COMMIT_TYPE + b"\n"
+        and _NATIVE_TYPE(stderr) is bytes
+    ) and stderr == _EMPTY_STDERR
+
+
+def _admit_git_completion(
+    completed: object, prepared: list[str], command: list[str]
+) -> None:
     if _NATIVE_TYPE(completed) is not _NATIVE_COMPLETED_PROCESS:
         _fail("host-C recorded source commit is not a local Git commit object")
     returncode = completed.returncode
@@ -751,16 +834,13 @@ def _require_git_commit(commit: str) -> None:
     if (
         _NATIVE_TYPE(completed.args) is not list
         or completed.args is not prepared
-        or _NATIVE_ANY(
-            _NATIVE_TYPE(argument) is not str for argument in completed.args
-        )
-        or completed.args != command
-        or _NATIVE_TYPE(returncode) is not int
+        or not _matching_git_arguments(completed.args, command)
+    ):
+        _fail("host-C recorded source commit is not a local Git commit object")
+    if (
+        _NATIVE_TYPE(returncode) is not int
         or returncode != 0
-        or _NATIVE_TYPE(stdout) is not bytes
-        or stdout != GIT_COMMIT_TYPE + b"\n"
-        or _NATIVE_TYPE(completed.stderr) is not bytes
-        or completed.stderr != b""
+        or not _matching_git_output(stdout, completed.stderr)
     ):
         _fail("host-C recorded source commit is not a local Git commit object")
 
