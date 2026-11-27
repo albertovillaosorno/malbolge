@@ -33,7 +33,6 @@
 
 """Auditable three-stage RSS receipts for optional v6 target experiments."""
 
-
 from __future__ import annotations
 
 from dataclasses import replace

@@ -32,7 +32,6 @@
 
 """Exact independent binomial checks for optional success uncertainty."""
 
-
 from __future__ import annotations
 
 from fractions import Fraction

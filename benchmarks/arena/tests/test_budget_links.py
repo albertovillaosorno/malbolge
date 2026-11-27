@@ -32,7 +32,6 @@
 
 """Independent source-stable arena budget-unit semantics."""
 
-
 from __future__ import annotations
 
 from typing import Never

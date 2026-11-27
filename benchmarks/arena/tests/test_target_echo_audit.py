@@ -3973,8 +3973,7 @@ def test_target_audit_reader_retains_native_length_boundary(
             audit._native_regular_bytes(Path(), "raw/sample", limit=5)
     else:
         assert (
-            audit._native_regular_bytes(Path(), "raw/sample", limit=6)
-            == source
+            audit._native_regular_bytes(Path(), "raw/sample", limit=6) == source
         )
 
 

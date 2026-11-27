@@ -32,7 +32,6 @@
 
 """Real bounded target RSS measurements with fail-closed evidence checks."""
 
-
 from __future__ import annotations
 
 import copy

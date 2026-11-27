@@ -32,7 +32,6 @@
 
 """Run physically limited real classic study and verify exact audit policy."""
 
-
 from __future__ import annotations
 
 from collections import Counter

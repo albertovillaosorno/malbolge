@@ -32,7 +32,6 @@
 
 """Real source-and-second-VM replay verification and cost admission tests."""
 
-
 from __future__ import annotations
 
 from collections import Counter

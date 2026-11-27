@@ -32,7 +32,6 @@
 
 """Test logical CSV record delimiters without materializing CSV fields."""
 
-
 from __future__ import annotations
 
 import csv

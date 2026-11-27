@@ -32,7 +32,6 @@
 
 """Independent combinatorial checks of opt-in median uncertainty bounds."""
 
-
 from __future__ import annotations
 
 from fractions import Fraction

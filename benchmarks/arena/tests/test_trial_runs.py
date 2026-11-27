@@ -32,7 +32,6 @@
 
 """Source-stable per-trial run digest policy regressions."""
 
-
 from __future__ import annotations
 
 from typing import Never

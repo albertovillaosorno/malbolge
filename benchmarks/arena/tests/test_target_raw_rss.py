@@ -32,7 +32,6 @@
 
 """Retained raw GNU time stage readings and independent classic admission."""
 
-
 from __future__ import annotations
 
 from dataclasses import replace

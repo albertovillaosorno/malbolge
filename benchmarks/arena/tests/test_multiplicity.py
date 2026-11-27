@@ -32,7 +32,6 @@
 
 """Synthetic regression checks for exact Holm family-wise adjustment."""
 
-
 from __future__ import annotations
 
 from fractions import Fraction
