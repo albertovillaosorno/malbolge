@@ -221,6 +221,9 @@ def _path_lstat(path: Path, relative: str) -> os.stat_result:
     Returns:
         Admitted metadata for the named physical path.
 
+    Raises:
+        FileNotFoundError: The named path does not exist.
+
     """
     try:
         details = path.lstat()
@@ -247,6 +250,9 @@ def regular_path(
 
     Returns:
         A canonical file path entirely inside the caller-supplied root.
+
+    Raises:
+        FileNotFoundError: The root or a named file component does not exist.
 
     """
     if limit is not None:
