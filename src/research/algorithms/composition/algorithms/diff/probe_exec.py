@@ -466,6 +466,8 @@ def _require_fs_encodable(value: str, context: str) -> None:
 
 
 def _validate_argv_strings(arguments: tuple[ProbeArgument, ...]) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject impossible platform argv bytes at record admission.
 
     Raises:
@@ -632,6 +634,8 @@ class ProbeProgram:
         _PROBE_PROGRAM_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require an identifier and at least one command.
 
         Raises:
@@ -743,6 +747,8 @@ class ProbeRunContext:
         _PROBE_RUN_CONTEXT_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require deterministic unique tool bindings.
 
         Raises:
@@ -802,6 +808,8 @@ class ProbeTranscript:
         _PROBE_TRANSCRIPT_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require exact immutable and coherent transcript metadata.
 
         Raises:
@@ -1165,6 +1173,8 @@ def _tool_map(context: ProbeRunContext) -> dict[str, Path]:
 
 
 def _native_executable_status(receipt: object) -> os.stat_result:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Validate a host tool status before admitting executable file mode.
 
     Returns:
@@ -1535,6 +1545,8 @@ def _kill_direct_probe_child(
 
 
 def _stop_child(process: subprocess.Popen[bytes]) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Stop descendants and reap the direct child even if group signal fails.
 
     Raises:
@@ -1581,6 +1593,8 @@ def _stop_child(process: subprocess.Popen[bytes]) -> None:
 def _spawn_probe(
     argv: list[str], scratch_root: Path
 ) -> subprocess.Popen[bytes]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Start a no-shell probe, normalizing host launch errors.
 
     Returns:
@@ -1616,6 +1630,8 @@ def _spawn_probe(
 def _capture_pipes(
     process: subprocess.Popen[bytes],
 ) -> tuple[IO[bytes], IO[bytes]]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Recover required process pipe handles or reject the probe.
 
     Returns:
@@ -1638,6 +1654,8 @@ def _start_writer(
     *,
     completed: threading.Event,
 ) -> threading.Thread | None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Close empty stdin immediately or send input asynchronously.
 
     Returns:
@@ -1767,6 +1785,8 @@ def _start_capture(
 
 
 def _require_healthy_pipes(running: _RunningProbe) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject output quotas and pipe errors before consuming more memory.
 
     Raises:
@@ -1792,6 +1812,8 @@ def _require_healthy_pipes(running: _RunningProbe) -> None:
 
 
 def _require_finished_workers(running: _RunningProbe) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject capture workers that terminate without clean completion.
 
     Raises:
@@ -1842,6 +1864,8 @@ def _capture_complete(running: _RunningProbe) -> bool:
 
 
 def _wait_for_bounded_pipes(running: _RunningProbe, deadline: float) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Monitor pipe quotas against the deadline established before launch.
 
     Raises:
@@ -1861,6 +1885,8 @@ def _wait_for_bounded_pipes(running: _RunningProbe, deadline: float) -> None:
 def _start_capture_checked(
     process: subprocess.Popen[bytes], command: ProbeCommand
 ) -> _RunningProbe:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Normalize worker startup failures to the probe execution boundary.
 
     Returns:
@@ -1901,6 +1927,8 @@ def _close_failed_running_pipes(
 
 
 def _probe_wall_deadline(timeout_ms: int) -> float:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Compute a bounded deadline without leaking integer conversion errors.
 
     Returns:
@@ -2161,6 +2189,8 @@ def _validate_probe_batch(
 
 
 def _snapshot_probe_tree(root: Path, context: str) -> TreeSnapshot:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Validate a byte-tree before any probe or source mirror can use it.
 
     Returns:
@@ -2192,6 +2222,8 @@ def _native_inode_status(receipt: object, context: str) -> os.stat_result:
 
 
 def _source_file_inode_keys(source: Path) -> frozenset[tuple[int, int]]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Read the stat identities of admitted regular source files.
 
     Returns:
@@ -2226,6 +2258,8 @@ def _source_file_inode_keys(source: Path) -> frozenset[tuple[int, int]]:
 
 
 def _repository_inode_status(path: Path) -> os.stat_result | None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Inspect an existing repository file without requiring its existence.
 
     Returns:
@@ -2252,6 +2286,8 @@ def _repository_inode_status(path: Path) -> os.stat_result | None:
 
 
 def _require_disjoint_source_inode(source: Path, path: Path) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject a repository hardlink to an admitted source file inode.
 
     Raises:
@@ -2273,6 +2309,8 @@ def _require_repository_argument_disjoint(
     context: ProbeRunContext,
     original_source: Path,
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject structured repository paths aliasing the original source.
 
     Raises:
@@ -2353,6 +2391,8 @@ def _snapshots_match_native(left: TreeSnapshot, right: TreeSnapshot) -> bool:
 
 
 def _require_mirror_unchanged(root: Path, baseline: TreeSnapshot) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject a persistent mirror change after every executed command.
 
     Raises:
@@ -2447,6 +2487,8 @@ def _run_isolated_batch(
 def _require_original_source_unchanged(
     context: ProbeRunContext, baseline: TreeSnapshot | None
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Verify original source after success and after child execution failure.
 
     Raises:

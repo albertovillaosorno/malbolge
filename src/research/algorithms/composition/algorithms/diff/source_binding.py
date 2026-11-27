@@ -197,6 +197,8 @@ class SourceBindingPolicy:
         _SOURCE_BINDING_POLICY_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Reject invalid threshold or anchor-distribution policy.
 
         Raises:
@@ -664,6 +666,8 @@ def _hmac_sha256(key: bytes, message: bytes) -> bytes:
 
 
 def hkdf_extract_sha256(salt: bytes, input_key_material: bytes) -> bytes:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Apply RFC 5869 HKDF-Extract with SHA-256.
 
     Returns:
@@ -688,6 +692,8 @@ def hkdf_expand_sha256(
     info: bytes,
     length: int,
 ) -> bytes:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Apply RFC 5869 HKDF-Expand with SHA-256.
 
     Returns:
@@ -1088,6 +1094,8 @@ def bind_secret(
     policy: SourceBindingPolicy,
     context: bytes,
 ) -> ThresholdBinding:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Bind high-entropy secret bytes to a threshold of reference anchors.
 
     The returned object contains only masked shares and a commitment. It does
@@ -1442,6 +1450,8 @@ def recover_secret(
     binding: ThresholdBinding,
     candidate: IdentityTree,
 ) -> bytes:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Recover source-bound key material after the configured threshold exists.
 
     Returns:

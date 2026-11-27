@@ -872,6 +872,8 @@ def source_snapshot_evidence(
 
 
 def require_source_pin(root: Path, pin: SourcePin) -> SourcePinEvidence:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require exact selected-tree identity for a named external revision.
 
     Returns:

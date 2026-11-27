@@ -203,6 +203,8 @@ _NATIVE_WINDOWS_HOST = os.name == "nt"
 
 
 def _require_native_context_resolver() -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject late helpers that can redirect realpath or its Path result.
 
     Raises:
@@ -363,6 +365,8 @@ def _behavior_error_detail(error: BaseException) -> str:
 
 
 def _require_selected_program(program: ProbeProgram, context: str) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require at least one observation in an identity or bug program.
 
     Raises:
@@ -422,6 +426,8 @@ class BugProgram:
         _BUG_PROGRAM_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require a named correction for the bug probe.
 
         Raises:
@@ -446,6 +452,8 @@ _BUG_CORRECTION_SLOT = cast(
 
 
 def read_bug_program(program: BugProgram) -> tuple[ProbeProgram, str]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Read native bug fields through original slots.
 
     Returns:
@@ -519,6 +527,8 @@ class BehaviorPrograms:
         _BEHAVIOR_PROGRAMS_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require sorted unique identifiers and at least one identity program.
 
         Raises:
@@ -571,6 +581,8 @@ def read_behavior_programs(
 ) -> tuple[
     tuple[ProbeProgram, ...], tuple[ProbeProgram, ...], tuple[BugProgram, ...]
 ]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Read native identity, compatibility and bug program groups.
 
     Returns:
@@ -655,6 +667,8 @@ class AuthoredBugProgram:
         _AUTHORED_BUG_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require exact unambiguous authored bug evidence.
 
         Raises:
@@ -699,6 +713,8 @@ _AUTHORED_BUG_FIXED_SLOT = cast(
 def read_authored_bug(
     bug: AuthoredBugProgram,
 ) -> tuple[ProbeProgram, str, bytes, bytes]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Read original authored bug program and digest evidence.
 
     Returns:
@@ -756,6 +772,8 @@ class AuthoredBehaviorPrograms:
         _AUTHORED_BEHAVIOR_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require exact programs aligned with the behavior profile.
 
         Raises:
@@ -807,6 +825,8 @@ def read_authored_behavior(
     tuple[ProbeProgram, ...],
     tuple[AuthoredBugProgram, ...],
 ]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Read stored profile, identity, compatibility, and correction programs.
 
     Returns:
@@ -1162,6 +1182,8 @@ def _author_bug_programs(
 def _require_authoring_trees_unchanged(
     admitted: tuple[tuple[Path, TreeSnapshot], ...],
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Verify cross-stage source and oracle byte trees stay admitted.
 
     Raises:
@@ -1236,6 +1258,8 @@ def author_behavior_programs(
     source_context: ProbeRunContext,
     oracle_context: ProbeRunContext,
 ) -> AuthoredBehaviorPrograms:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Generate behavior baselines from source and local corrected oracle.
 
     Identity baselines come from the source. Compatibility programs must execute
@@ -1398,6 +1422,8 @@ def _observe_bugs(
 
 
 def _snapshot_observed_source(root: Path) -> TreeSnapshot:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Normalize tree snapshot failures to the behavior execution boundary.
 
     Returns:
@@ -1418,6 +1444,8 @@ def _snapshot_observed_source(root: Path) -> TreeSnapshot:
 def _require_observed_source_unchanged(
     root: Path, admitted: TreeSnapshot
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require the entire candidate tree to retain its admitted bytes.
 
     Raises:
@@ -1432,6 +1460,8 @@ def _require_observed_source_unchanged(
 def _admit_observation_mirror(
     context: ProbeRunContext, mirror: Path, admitted: TreeSnapshot
 ) -> ProbeRunContext:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Freeze the observed source for all identity and bug probes.
 
     Returns:
@@ -1537,6 +1567,8 @@ def observe_behavior_programs(
     authored: AuthoredBehaviorPrograms,
     context: ProbeRunContext,
 ) -> BehaviorObservations:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Execute authored portable programs against one candidate source tree.
 
     Returns:

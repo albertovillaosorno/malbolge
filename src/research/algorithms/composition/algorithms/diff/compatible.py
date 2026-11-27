@@ -331,6 +331,8 @@ class CompatibleCorrectionBinding:
         _CORRECTION_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require deterministic path, edit index, and correction identity.
 
         Raises:
@@ -1312,6 +1314,8 @@ def bind_compatible_corrections(
     plan: CompatibleAuthoringPlan,
     bindings: tuple[CompatibleCorrectionBinding, ...],
 ) -> CompatibleAuthoringPlan:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Attach named behavior corrections to deterministic semantic edit indexes.
 
     Returns:
@@ -2194,6 +2198,8 @@ def _require_tree_unchanged(
     *,
     phase: str = "staging",
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject observable tree changes during authoring or publication.
 
     Raises:

@@ -169,6 +169,8 @@ def _is_portable_relative_path(path: str) -> bool:
 
 
 def _require_file_path_topology(paths: tuple[str, ...]) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject file labels that also name another file's ancestor directory.
 
     Raises:
@@ -202,6 +204,8 @@ class IdentityFile:
         _IDENTITY_FILE_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require one normalized portable relative file path.
 
         Raises:
@@ -257,6 +261,8 @@ class IdentityTree:
         _IDENTITY_TREE_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require sorted unique paths for deterministic evidence.
 
         Raises:
@@ -281,6 +287,8 @@ class IdentityTree:
 
 
 def _require_valid_identity_files(files: tuple[IdentityFile, ...]) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Rerun original validators on each nested native file record.
 
     Raises:
@@ -343,6 +351,8 @@ class AdmissionPolicy:
         _ADMISSION_POLICY_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Validate threshold and positive-count requirements.
 
         Raises:
@@ -372,6 +382,8 @@ class AdmissionPolicy:
 def _require_valid_anchor_policies(
     structural: AnchorPolicy, anchors: AnchorPolicy
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject uninitialized native anchor policies nested in admission.
 
     Raises:
@@ -446,6 +458,8 @@ def _policy_fields(
 
 
 def _require_valid_admission_policy(policy: AdmissionPolicy) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Rerun original admission checks on an exact native policy.
 
     Raises:
@@ -541,6 +555,8 @@ def _validate_file_admission_evidence(evidence: FileAdmissionEvidence) -> None:
 def _require_valid_file_evidence(
     files: tuple[FileAdmissionEvidence, ...],
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Revalidate each exact nested file score before aggregation.
 
     Raises:
@@ -829,6 +845,8 @@ class TreeAdmissionEvidence:
 
     @property
     def admitted(self) -> bool:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Whether every source-lineage requirement passed.
 
         Returns:
@@ -907,6 +925,8 @@ def _tree_evidence_fields(
 
 
 def identity_tree(files: dict[str, bytes]) -> IdentityTree:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Build a sorted explicit identity tree from consumer-canonicalized bytes.
 
     Returns:
@@ -1220,6 +1240,8 @@ def _require_valid_evaluation_inputs(
     candidate: IdentityTree,
     policy: AdmissionPolicy,
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require complete native records before computing source lineage.
 
     Raises:
@@ -1241,6 +1263,8 @@ def evaluate_admission(
     candidate: IdentityTree,
     policy: AdmissionPolicy,
 ) -> TreeAdmissionEvidence:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Evaluate structural and distributed-anchor source lineage.
 
     Every reference file receives equal weight. Consumers choose which files
@@ -1320,6 +1344,8 @@ def require_admission(
     candidate: IdentityTree,
     policy: AdmissionPolicy,
 ) -> TreeAdmissionEvidence:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require tree admission and return its evidence.
 
     Returns:

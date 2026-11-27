@@ -351,6 +351,8 @@ class RangeLocator:
         _LOCATOR_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Reject malformed range locators.
 
         Raises:
@@ -437,6 +439,8 @@ class RelocatableSourceRange:
         _SOURCE_RANGE_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require one exact admitted range locator.
 
         Raises:
@@ -505,6 +509,8 @@ def _validate_relocatable_payload(instruction: RelocatableInstruction) -> None:
 
 
 def _require_valid_segments(segments: tuple[RelocatableSegment, ...]) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Check captured constructor guards on native nested segments.
 
     Raises:
@@ -634,6 +640,8 @@ class RelocatableAuthoringPlan:
         _PLAN_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require immutable exact relocation instructions.
 
         Raises:
@@ -672,6 +680,8 @@ class RelocatableAuthoringPlan:
 def _require_valid_relocatable_instructions(
     instructions: tuple[RelocatableInstruction, ...],
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Revalidate nested instructions even after raw slot fabrication.
 
     Raises:
@@ -1122,6 +1132,8 @@ def _validate_path(value: object, context: str) -> None:
 def _require_exact_source_snapshot(
     source_root: Path, exact_plan: ExactAuthoringPlan
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require the authoring tree to match the bound exact source evidence.
 
     Raises:
@@ -1144,6 +1156,8 @@ def build_relocatable_plan(
     source_root: Path,
     exact_plan: ExactAuthoringPlan,
 ) -> RelocatableAuthoringPlan:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Replace exact source offsets with deterministic hash-only range locators.
 
     Returns:
@@ -1405,6 +1419,8 @@ def _publish_relocatable_output(staging: Path, destination: Path) -> None:
 def _require_external_output_root(
     candidate_root: Path, output_root: Path
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject a destination inside the candidate before staging writes.
 
     Raises:
@@ -1441,6 +1457,8 @@ def _require_external_output_root(
 def _require_valid_native_relocatable_plan(
     plan: RelocatableAuthoringPlan,
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require exact native plan storage before materialization starts.
 
     Raises:
@@ -1459,6 +1477,8 @@ def materialize_relocatable_plan(
     plan: RelocatableAuthoringPlan,
     output_root: Path,
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Materialize a relocatable authoring plan transactionally.
 
     This function intentionally performs placement only. Admission, protected

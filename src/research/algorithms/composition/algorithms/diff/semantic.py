@@ -105,6 +105,8 @@ class SemanticLocator:
         _LOCATOR_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require at least one source or context digest.
 
         Raises:
@@ -147,6 +149,8 @@ _LOCATOR_AFTER_SLOT = cast(
 def _stored_semantic_locator(
     locator: SemanticLocator,
 ) -> tuple[tuple[bytes, ...], tuple[bytes, ...], tuple[bytes, ...]]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Read immutable source/context hashes through original slot storage.
 
     Returns:
@@ -213,6 +217,8 @@ class SemanticEdit:
         _EDIT_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require exact locator, replacement, and target digest metadata.
 
         Raises:
@@ -258,6 +264,8 @@ _EDIT_DIGESTS_SLOT = cast(
 def _stored_semantic_edit(
     edit: SemanticEdit,
 ) -> tuple[SemanticLocator, bytes, tuple[bytes, ...]]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Read the stored source locator and replacement evidence directly.
 
     Returns:
@@ -315,6 +323,8 @@ class SemanticAuthoringPlan:
         _PLAN_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require one immutable sequence of exact semantic edits.
 
         Raises:
@@ -347,6 +357,8 @@ _PLAN_EDITS_SLOT = cast(
 def _stored_semantic_plan(
     plan: SemanticAuthoringPlan,
 ) -> tuple[SemanticEdit, ...]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Read the original immutable edit sequence, not late class getters.
 
     Returns:
@@ -1137,6 +1149,8 @@ def build_semantic_plan(
     *,
     context_units: int = _DEFAULT_CONTEXT_UNITS,
 ) -> SemanticAuthoringPlan:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Build semantic edits without plaintext source canonical units.
 
     Returns:
@@ -1360,6 +1374,8 @@ def apply_semantic_plan(
     plan: SemanticAuthoringPlan,
     mapper: Callable[[bytes], MappedView],
 ) -> bytes:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Apply mapped semantic edits while preserving unaffected candidate bytes.
 
     Returns:

@@ -827,6 +827,8 @@ def _write_exact_algorithm(recipe: _RecipeLike) -> None:
 
 
 def _require_source_provenance_evidence(value: object) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Revalidate the original native receipt after consumer callbacks.
 
     Raises:
@@ -874,6 +876,8 @@ def _preflight_domain(recipe: _RecipeLike) -> None:
 
 
 def write_algorithm(recipe: DiffRecipe) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Generate one requested transform mode or fail closed.
 
     Exact-baseline mode is implemented and may exclude explicit passthrough

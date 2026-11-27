@@ -282,6 +282,8 @@ class DiffDomain:
         _DIFF_DOMAIN_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require every trusted consumer hook to remain callable.
 
         Raises:
@@ -375,6 +377,8 @@ def _module_is_junction(path: Path) -> bool:
 def _require_native_module_status(
     receipt: object, description: str
 ) -> os.stat_result:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject foreign filesystem metadata before consumer code executes.
 
     Returns:
@@ -420,6 +424,8 @@ def _reject_linked_module_ancestors(path: Path) -> None:
 def _resolved_native_module_path(
     path: Path, admitted: os.stat_result | None = None
 ) -> Path:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require a native canonical path before import machinery receives it.
 
     Returns:
@@ -517,6 +523,8 @@ def _restore_domain_registration(
 def _prepare_module(
     resolved: Path, name: str
 ) -> tuple[ModuleType, Callable[[ModuleType], object]]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Build a loader-bound module before publishing any registration.
 
     Returns:
@@ -639,6 +647,8 @@ def _callable(module: ModuleType, name: str) -> Callable[..., object]:
 
 
 def load_diff_domain(path: object) -> DiffDomain:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Load and validate the trusted local consumer module used for authoring.
 
     Returns:

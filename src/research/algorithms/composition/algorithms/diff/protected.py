@@ -269,6 +269,8 @@ class PayloadSlice:
         _PAYLOAD_SLICE_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Reject negative protected-payload ranges.
 
         Raises:
@@ -342,6 +344,8 @@ class ProtectedInstruction:
         _PROTECTED_INSTRUCTION_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Reject foreign metadata or fields inconsistent with the kind.
 
         Raises:
@@ -543,6 +547,8 @@ class ProtectedMetadata:
         _PROTECTED_METADATA_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require exact immutable authenticated metadata records.
 
         Raises:
@@ -666,6 +672,8 @@ class ProtectedExactPlan:
         _PROTECTED_EXACT_PLAN_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require exact immutable protected-plan envelope types.
 
         Raises:
@@ -1023,6 +1031,8 @@ def protected_plan_aad(
     *,
     context: bytes,
 ) -> bytes:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Serialize deterministic authenticated metadata for one protected plan.
 
     Returns:
@@ -1394,6 +1404,8 @@ def materialize_protected_exact_plan(
     plan: ProtectedExactPlan,
     output_root: Path,
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Recover and authenticate literals before publishing exact output.
 
     Raises:

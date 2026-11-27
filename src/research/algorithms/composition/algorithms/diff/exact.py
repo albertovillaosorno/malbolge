@@ -548,6 +548,8 @@ def _sha256(data: bytes) -> str:
 
 
 def _require_portable_path_label(value: object) -> str:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Admit one UTF-8 relative-path label before filesystem use.
 
     Returns:
@@ -572,6 +574,8 @@ def _require_portable_path_label(value: object) -> str:
 
 
 def _validate_relative_path(relative_path: str) -> str:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Validate and normalize one portable relative file path.
 
     Returns:
@@ -768,6 +772,8 @@ def _is_redirect(path: Path, mode: int) -> bool:
 
 
 def _require_native_status(receipt: object, context: str) -> os.stat_result:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require exact native file-status metadata at trust boundaries.
 
     Returns:
@@ -810,6 +816,8 @@ def _admit_opened_file(
 
 
 def _read_native_chunk(descriptor: int, count: int, context: str) -> bytes:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require exact host byte receipts, including the EOF observation.
 
     Returns:
@@ -884,6 +892,8 @@ def _safe_host_error_detail(error: BaseException) -> str:
 def _verify_closed_source(
     path: Path, context: str, before_close: os.stat_result
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject pathname replacement or metadata mutation after descriptor close.
 
     Raises:
@@ -1027,6 +1037,8 @@ def _require_filesystem_root(value: object, context: str) -> None:
 
 
 def _require_native_resolved_path(value: object, context: str) -> Path:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject a foreign path returned by a host resolution callback.
 
     Returns:
@@ -1326,6 +1338,8 @@ def build_exact_plan(
     *,
     passthrough_roots: tuple[str, ...] = (),
 ) -> ExactAuthoringPlan:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Build a deterministic exact-baseline plan from two local trees.
 
     Exact target bytes are represented by whole-file source copies, source
@@ -1740,6 +1754,8 @@ def materialize_exact_plan(
     plan: ExactAuthoringPlan,
     output_root: Path,
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Verify an exact plan completely before publishing its output tree.
 
     The candidate source must match the authoring snapshot exactly. Fuzzy

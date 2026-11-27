@@ -170,6 +170,8 @@ class FileRecord:
         _FILE_RECORD_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require exact immutable snapshot metadata types.
 
         Raises:
@@ -227,6 +229,8 @@ class TreeSnapshot:
         _TREE_SNAPSHOT_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require immutable exact records in deterministic path order.
 
         Raises:
@@ -305,6 +309,8 @@ class SourceSlice:
         _SOURCE_SLICE_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Reject nonsensical source ranges.
 
         Raises:
@@ -361,6 +367,8 @@ class OracleLiteral:
         _ORACLE_LITERAL_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require exact immutable target bytes.
 
         Raises:
@@ -469,6 +477,8 @@ class ExactInstruction:
         _EXACT_INSTRUCTION_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Reject ambiguous or incomplete instruction payloads.
 
         Raises:
@@ -589,6 +599,8 @@ class ExactAuthoringPlan:
         _EXACT_AUTHORING_PLAN_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require exact snapshots and immutable plan metadata.
 
         Raises:
@@ -680,6 +692,8 @@ def _require_static_source_entry(
     source_by_path: dict[str, FileRecord],
     passthrough_roots: tuple[str, ...],
 ) -> FileRecord | None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Find a static source file, or permit an explicit dynamic path.
 
     Returns:
@@ -704,6 +718,8 @@ def _require_static_instruction_consistency(
     source: FileRecord,
     target: FileRecord,
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require copy and patch references to fit their static snapshots.
 
     Raises:
@@ -747,6 +763,8 @@ def _exact_segment_length(segment: ExactSegment) -> int:
 def _require_literal_output_consistency(
     literal: bytes | None, target: FileRecord
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Validate complete oracle literals against static output metadata.
 
     Raises:
@@ -769,6 +787,8 @@ def _require_literal_patch_digest(
     target_path: str,
     target_digest: str,
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Check a patch's digest when no source bytes are needed.
 
     Raises:
@@ -789,6 +809,8 @@ def _require_exact_output_consistency(
     instruction: ExactInstruction,
     target: FileRecord,
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Validate target sizes and hashes that need no source bytes.
 
     Raises:

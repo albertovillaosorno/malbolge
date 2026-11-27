@@ -578,6 +578,8 @@ def emit_rust_transform(
     profile: str,
     output_path: Path = _DEFAULT_OUTPUT_PATH,
 ) -> str:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Render one standalone Rust exact-transform source file.
 
     Returns:
@@ -634,6 +636,8 @@ def _safe_emission_error_detail(error: Exception) -> str:
 def _require_native_output_status(
     receipt: object, description: str
 ) -> os.stat_result:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject foreign output status before trusting its file-mode claims.
 
     Returns:
@@ -804,6 +808,8 @@ def _raise_publication_error(
 
 
 def _verify_rust_source_bytes(path: Path, expected: bytes, phase: str) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reattest the physical UTF-8 source before trusting publication.
 
     Raises:
@@ -822,6 +828,8 @@ def _verify_rust_source_bytes(path: Path, expected: bytes, phase: str) -> None:
 
 
 def _require_native_host_realpath() -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Pin the resolver's host and pathlib dependencies before resolution.
 
     Raises:
@@ -855,6 +863,8 @@ def _require_native_host_realpath() -> None:
 
 
 def _require_output_not_runtime_template(output_path: Path) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Protect the source template needed for future deterministic emission.
 
     Raises:
@@ -890,6 +900,8 @@ def write_rust_transform(
     profile: str,
     output_path: Path,
 ) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Write one generated transform atomically.
 
     Raises:

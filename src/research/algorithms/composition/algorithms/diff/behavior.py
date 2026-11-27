@@ -335,6 +335,8 @@ class BehaviorProfile:
         _BEHAVIOR_PROFILE_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require deterministic unique probe identifiers.
 
         Raises:
@@ -482,6 +484,8 @@ class CompatibilityObservation:
         _COMPATIBILITY_OBSERVATION_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require canonical identity and exact tri-state compatibility.
 
         Raises:
@@ -543,6 +547,8 @@ class BugObservation:
         _BUG_OBSERVATION_VALIDATOR(self)
 
     def __post_init__(self) -> None:
+        # Ruff does not resolve the captured exception class alias.
+        # ruff: ignore[docstring-extraneous-exception]
         """Require canonical identity and exact bug-state enum metadata.
 
         Raises:
@@ -1273,6 +1279,8 @@ def evaluate_behavior(
     observations: BehaviorObservations,
     minimum_similarity: float,
 ) -> BehaviorEvidence:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Evaluate mandatory identity, compatibility, and bug-probe semantics.
 
     Identity probes must all execute. Their matching results are aggregated
@@ -1321,6 +1329,8 @@ def require_behavior(
     observations: BehaviorObservations,
     minimum_similarity: float,
 ) -> BehaviorEvidence:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Require behavior admission and return passing evidence.
 
     Returns:
