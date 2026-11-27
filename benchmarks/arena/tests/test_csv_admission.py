@@ -105,7 +105,7 @@ def test_nontext_csv_preflight_fails_closed(invalid_text: object) -> None:
 def test_seeded_csv_writer_preserves_quoted_delimiter_counts() -> None:
     """Independently generated escaped CSV rows preserve the real field cap."""
     # Seeded pseudo-randomness only synthesizes reproducible test cases.
-    random = Random(8675309)  # ruff: ignore[suspicious-non-cryptographic-random-usage]
+    random = Random(8675309)
     alphabet = ("a", "b", "c", ",", '"', "\n", "\r", " ", "")
     for _ in range(300):
         count = random.randint(1, 12)

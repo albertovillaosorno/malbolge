@@ -35,7 +35,6 @@
 """Python target-profile requirement and capability-preflight regressions."""
 
 # jig-ignore-next-line: indivisible reviewed identifier
-# ruff: file-ignore[pytest-raises-too-broad]
 
 from __future__ import annotations
 

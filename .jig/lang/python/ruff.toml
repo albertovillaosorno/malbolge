@@ -85,6 +85,12 @@ ignore = [
   "undocumented-public-class",
   "undocumented-public-method",
   "undocumented-public-function",
+  # Test helpers and fault doubles need no public API docstring sections.
+  "docstring-missing-returns",
+  "docstring-missing-exception",
+  "docstring-extraneous-exception",
+  # Seeded generators produce reproducible test cases, not secrets.
+  "suspicious-non-cryptographic-random-usage",
 ]
 # Benchmark tests have the same contract as the root test suite.
 "benchmarks/**/tests/**/*.py" = [
@@ -103,6 +109,12 @@ ignore = [
   "undocumented-public-class",
   "undocumented-public-method",
   "undocumented-public-function",
+  # Test helpers and fault doubles need no public API docstring sections.
+  "docstring-missing-returns",
+  "docstring-missing-exception",
+  "docstring-extraneous-exception",
+  # Seeded generators produce reproducible test cases, not secrets.
+  "suspicious-non-cryptographic-random-usage",
 ]
 # Test modules retain framework-driven signatures and test-double methods.
 # The number of unittest test methods is not a production class API budget.
@@ -201,9 +213,19 @@ mark-parentheses = false
 parametrize-names-type = "tuple"
 parametrize-values-type = "list"
 parametrize-values-row-type = "tuple"
-# Exception and warning assertions must prove the expected message, not merely
-# the broad exception class.
-raises-require-match-for = ["*Error", "*Exception"]
+# Generic built-in exceptions require a diagnostic or predicate assertion.
+# A specific domain exception may itself identify the rejected operation.
+raises-require-match-for = [
+  "BaseException",
+  "Exception",
+  "ValueError",
+  "TypeError",
+  "RuntimeError",
+  "OSError",
+  "IOError",
+  "EnvironmentError",
+  "socket.error",
+]
 warns-require-match-for = ["*Warning"]
 
 [lint.flake8-tidy-imports]
