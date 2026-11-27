@@ -208,15 +208,19 @@ def test_cuda_selector_json_reference_rejects_forged_loader(
         patch.setattr(json, "JSONDecoder", ForgedDecoder)
         if providers == "joint":
             patch.setattr(json, "loads", forged_loads)
-        with pytest.raises(
-            toolchain.CudaToolchainSelectionError,
-            match="JSON decoder differs from source",
-        ):
-            if entrypoint == "reader":
+        if entrypoint == "reader":
+            with pytest.raises(
+                toolchain.CudaToolchainSelectionError,
+                match="JSON decoder differs from source",
+            ):
                 _ = toolchain._read_document_and_bytes(
                     index, "CUDA toolchain index"
                 )
-            else:
+        else:
+            with pytest.raises(
+                toolchain.CudaToolchainSelectionError,
+                match="JSON decoder differs from source",
+            ):
                 _ = toolchain.select_cuda_toolchain(tmp_path, LINUX_PLATFORM)
 
 
