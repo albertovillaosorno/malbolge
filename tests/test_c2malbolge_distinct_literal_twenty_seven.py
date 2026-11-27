@@ -27,7 +27,8 @@
 # - Description:
 #   - Verifies capsule/raw parity and rejects incomplete or forged C traces.
 # - Usage:
-#   - python3 -B -m unittest tests.test_c2malbolge_distinct_literal_twenty_seven -v
+#   - python3 -B -m unittest \
+#     tests.test_c2malbolge_distinct_literal_twenty_seven -v
 # - Defaults:
 #   - No other twenty-seven-byte source trace is supported by this witness.
 

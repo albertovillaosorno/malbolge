@@ -25,7 +25,8 @@
 # - Description:
 #   - Tests exact three independently observed guest arithmetic outputs.
 # - Usage:
-#   - python3.14 -B -m unittest tests.test_c2malbolge_distinct_literal_triplet -v
+#   - python3.14 -B -m unittest \
+#     tests.test_c2malbolge_distinct_literal_triplet -v
 # - Defaults:
 #   - Reject unproved mixed source outputs without publishing an artifact.
 

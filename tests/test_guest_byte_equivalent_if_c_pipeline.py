@@ -220,7 +220,6 @@ class GuestByteEquivalentIfCPipelineTests(unittest.TestCase):
                         n
                         for n in nodes
                         if n.get("operation") == "&"
-                        # jig-ignore-next-line: pinned Ruff formats at 88 columns
                         and cast("dict[str, dict[str, int]]", n["span"])[
                             "begin"
                         ]["line"]
@@ -240,7 +239,6 @@ class GuestByteEquivalentIfCPipelineTests(unittest.TestCase):
                         elif field == "literal":
                             node[field] = "2"
                         else:
-                            # jig-ignore-next-line: pinned Ruff formats at 88 columns
                             span = cast(
                                 "dict[str, dict[str, int]]", node[field]
                             )

@@ -106,7 +106,6 @@ class GuestByteRangeConditionalCPipelineTests(unittest.TestCase):
                 with self.subTest(data=data):
                     outcome = RUN(guest, data)
                     self.assertEqual(outcome.returncode, 0, outcome.stderr)
-                    # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
                     self.assertEqual(
                         outcome.stdout, bytes((data[0],) * 5 + (data[1],))
                     )
@@ -129,7 +128,6 @@ class GuestByteRangeConditionalCPipelineTests(unittest.TestCase):
                 with self.subTest(expression=expression):
                     program = root / f"variant-{index}.c"
                     guest = root / f"variant-{index}.malbolge"
-                    # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
                     _ = program.write_text(
                         _source(expression, bound), encoding="utf-8"
                     )
@@ -167,7 +165,6 @@ class GuestByteRangeConditionalCPipelineTests(unittest.TestCase):
                 with self.subTest(expression=expression):
                     program = root / f"invalid-{index}.c"
                     guest = root / f"invalid-{index}.malbolge"
-                    # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
                     _ = program.write_text(
                         _source(expression), encoding="utf-8"
                     )
@@ -204,14 +201,12 @@ class GuestByteRangeConditionalCPipelineTests(unittest.TestCase):
                         if field == "parent":
                             nodes[index]["parent"] = 1
                         else:
-                            # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
                             cast(
                                 "dict[str, dict[str, int]]",
                                 nodes[index]["span"],
                             )["begin"]["column"] += 1
                         guest = root / f"forged-{index}-{field}.malbolge"
                         result = PROJECT(forged, guest, program)
-                        # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
                         self.assertNotEqual(
                             result.returncode, 0, (index, field)
                         )
@@ -263,7 +258,6 @@ class GuestByteRangeConditionalCPipelineTests(unittest.TestCase):
                 with self.subTest(expression=expression):
                     program = root / f"proof-{index}.c"
                     guest = root / f"proof-{index}.malbolge"
-                    # jig-ignore-next-line: pinned Ruff formatting uses 88 columns
                     _ = program.write_text(
                         _source(expression), encoding="utf-8"
                     )
