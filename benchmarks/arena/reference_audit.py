@@ -1052,6 +1052,8 @@ def audit(
     *,
     options: AuditOptions = DEFAULT_AUDIT_OPTIONS,
 ) -> dict[str, Any]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reopen and validate all retained host-C reference evidence.
 
     The optional independent source oracle check only compiles regenerated

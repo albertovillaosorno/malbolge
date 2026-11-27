@@ -393,6 +393,8 @@ def _open_evidence(path: Path) -> IO[bytes]:
 
 
 def _read_complete(stream: IO[bytes], *, size: int, relative: str) -> bytes:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Consume the exact admitted inode length across bounded short reads.
 
     Returns:
@@ -1106,6 +1108,8 @@ def validate_links(
     policy: EvidencePolicy = DEFAULT_EVIDENCE_POLICY,
     _snapshot_out: list[EvidenceSnapshot] | None = None,
 ) -> dict[str, Any]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Cross-check reported trials with bounded canonical run files.
 
     Returns:

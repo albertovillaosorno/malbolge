@@ -840,6 +840,8 @@ def _check_provenance(document: dict[str, Any], prefix: str) -> str:
 
 
 def _require_git_commit(commit: str) -> None:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Check a local Git commit through an admitted physical executable.
 
     Raises:
@@ -2059,6 +2061,8 @@ def audit(
     *,
     options: AuditOptions = DEFAULT_AUDIT_OPTIONS,
 ) -> dict[str, Any]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Read retained target evidence and optionally replay successful sources.
 
     Returns:

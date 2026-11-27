@@ -1605,6 +1605,8 @@ def _retained_study_sha256(raw: bytes) -> str:
 
 
 def _audit_retained_study(path: Path) -> dict[str, Any]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Admit the complete retained source graph before returning a study.
 
     Returns:

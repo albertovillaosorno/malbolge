@@ -460,6 +460,8 @@ def _manifest(row: dict[str, Any], meta: _ManifestMeta) -> str:
 
 
 def _read_source_bundle_json(manifest: bytes) -> tuple[object, object]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Compare native JSON decode providers before returning either receipt.
 
     Returns:
