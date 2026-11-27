@@ -5780,7 +5780,7 @@ def test_cuda_nonposix_overlay_rejects_linked_destination_directory(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="redirect"
         ):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source,
                 destination,
                 (status.st_dev, status.st_ino),
@@ -5827,7 +5827,7 @@ def test_cuda_nonposix_overlay_rejects_foreign_source_member(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="source member"
         ):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source, destination, (status.st_dev, status.st_ino)
             )
     assert sentinel.read_bytes() == b"outside archive"
@@ -5863,7 +5863,7 @@ def test_cuda_nonposix_overlay_preserves_contained_source_symlink(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
-        cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+        cuda_validation._copy_cuda_overlay(
             source, destination, (status.st_dev, status.st_ino)
         )
     copied = destination / link.relative_to(source)
@@ -5916,7 +5916,7 @@ def test_cuda_nonposix_overlay_does_not_write_through_late_file_link(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="collision"
         ):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source, destination, (status.st_dev, status.st_ino)
             )
     assert inserted
@@ -5946,7 +5946,7 @@ def test_cuda_nonposix_overlay_does_not_rewrite_identical_existing_file(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
-        cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+        cuda_validation._copy_cuda_overlay(
             source, destination, (status.st_dev, status.st_ino)
         )
     assert target.read_bytes() == b"matching"
@@ -6012,7 +6012,7 @@ def test_cuda_nonposix_overlay_rejects_source_link_swapped_during_copy(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="source member"
         ):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source, destination, (status.st_dev, status.st_ino)
             )
     assert swapped
@@ -6056,7 +6056,7 @@ def test_cuda_nonposix_overlay_rejects_same_byte_source_inode_swap(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="source member"
         ):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source, destination, (identity.st_dev, identity.st_ino)
             )
     assert swapped
@@ -6097,7 +6097,7 @@ def test_cuda_nonposix_overlay_rejects_member_added_during_copy(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="source members changed"
         ):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source,
                 destination,
                 (source_identity.st_dev, source_identity.st_ino),
@@ -6143,7 +6143,7 @@ def test_cuda_nonposix_overlay_rejects_suppressed_directory_scan_failure(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="source tree scan failed"
         ) as failure:
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source, destination, (status.st_dev, status.st_ino)
             )
     assert isinstance(failure.value.__cause__, PermissionError)
@@ -6195,7 +6195,7 @@ def test_cuda_nonposix_overlay_rejects_matching_omitted_walk_and_copy(
         isolated.setattr(Path, "walk", omit_subtree)
         isolated.setattr(shutil, "copytree", copy_only_reported)
         with pytest.raises(cuda_validation.CudaProvisionError, match="source"):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source, destination, (status.st_dev, status.st_ino)
             )
     assert suppressed
@@ -6238,7 +6238,7 @@ def test_cuda_nonposix_overlay_rejects_false_copytree_success(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="destination copy receipt"
         ):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source, destination, (status.st_dev, status.st_ino)
             )
     assert copy_called
@@ -6276,7 +6276,7 @@ def test_cuda_nonposix_overlay_rejects_wrong_copied_symlink_target(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="destination copy receipt"
         ):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source, destination, (status.st_dev, status.st_ino)
             )
     assert (destination / "lib64" / "alias.dll").is_symlink()
@@ -6329,7 +6329,7 @@ def test_cuda_nonposix_overlay_rejects_forged_walk_members_before_copy(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="source enumeration"
         ):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source, destination, (status.st_dev, status.st_ino)
             )
     assert not copied
@@ -6381,7 +6381,7 @@ def test_cuda_nonposix_overlay_rejects_unlisted_destination_addition(
             cuda_validation.CudaProvisionError,
             match="unexpected destination member",
         ):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source, destination, (status.st_dev, status.st_ino)
             )
     assert appended
@@ -6416,7 +6416,7 @@ def test_cuda_posix_overlay_rejects_omitted_source_listing(
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "iterdir", omit_once)
         with pytest.raises(cuda_validation.CudaProvisionError, match="overlay"):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source,
                 destination,
                 (status.st_dev, status.st_ino),
@@ -6437,7 +6437,7 @@ def test_cuda_posix_overlay_rechecks_earlier_new_member_after_later_copy(
     _ = (source / "later.bin").write_bytes(b"verified later")
     destination = tmp_path / "destination"
     destination.mkdir()
-    original_write = cuda_validation._write_staged_file_at_parent  # noqa: SLF001, RUF100
+    original_write = cuda_validation._write_staged_file_at_parent
     original_iterdir = Path.iterdir
     swapped = False
     status = source.stat()
@@ -6466,7 +6466,7 @@ def test_cuda_posix_overlay_rechecks_earlier_new_member_after_later_copy(
             cuda_validation, "_write_staged_file_at_parent", mutate_after_first
         )
         with pytest.raises(cuda_validation.CudaProvisionError, match="overlay"):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source,
                 destination,
                 (status.st_dev, status.st_ino),
@@ -6490,7 +6490,7 @@ def test_cuda_posix_overlay_rejects_prior_member_and_unlisted_changes(
     retained = destination / "bin" / "prior.bin"
     _ = retained.write_bytes(b"verified older package")
     status = source.stat()
-    original_write = cuda_validation._write_staged_file_at_parent  # noqa: SLF001, RUF100
+    original_write = cuda_validation._write_staged_file_at_parent
     touched = False
 
     def mutate_on_copy(
@@ -6514,7 +6514,7 @@ def test_cuda_posix_overlay_rejects_prior_member_and_unlisted_changes(
             cuda_validation, "_write_staged_file_at_parent", mutate_on_copy
         )
         with pytest.raises(cuda_validation.CudaProvisionError, match="overlay"):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source,
                 destination,
                 (status.st_dev, status.st_ino),
@@ -6652,7 +6652,7 @@ def test_cuda_second_package_cannot_publish_modified_first_package(
         "size": len(second_bytes),
     })
     _ = manifest.write_text(json.dumps(document))
-    original_write = cuda_validation._write_staged_file_at_parent  # noqa: SLF001, RUF100
+    original_write = cuda_validation._write_staged_file_at_parent
     corrupted = False
 
     def corrupt_prior(
@@ -6741,7 +6741,7 @@ def test_cuda_nonposix_overlay_rejects_changes_to_prior_package_members(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match=r"prior.*member"
         ):
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source,
                 destination,
                 (status.st_dev, status.st_ino),
@@ -6773,7 +6773,7 @@ def test_cuda_nonposix_overlay_preserves_prior_package_symlinks(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
-        cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+        cuda_validation._copy_cuda_overlay(
             source,
             destination,
             (status.st_dev, status.st_ino),
@@ -6811,13 +6811,13 @@ def test_cuda_nonposix_overlay_preserves_existing_file_bytes(
             with pytest.raises(
                 cuda_validation.CudaProvisionError, match="collision"
             ):
-                cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+                cuda_validation._copy_cuda_overlay(
                     source,
                     destination,
                     (status.st_dev, status.st_ino),
                 )
         else:
-            cuda_validation._copy_cuda_overlay(  # noqa: SLF001, RUF100
+            cuda_validation._copy_cuda_overlay(
                 source,
                 destination,
                 (status.st_dev, status.st_ino),
@@ -6998,7 +6998,7 @@ def test_cuda_nonposix_publication_requires_staged_inode_receipt(
         with pytest.raises(
             cuda_validation.CudaProvisionError, match="publication receipt"
         ):
-            cuda_validation._publish_cuda_toolkit(  # noqa: SLF001, RUF100
+            cuda_validation._publish_cuda_toolkit(
                 staged, destination
             )
     assert invoked
@@ -7083,7 +7083,7 @@ def test_cuda_nonposix_publication_admits_exact_renamed_toolkit(
     original = staged.stat()
     with monkeypatch.context() as isolated:
         isolated.setattr(cuda_validation, "os", _NonPosixHost())
-        cuda_validation._publish_cuda_toolkit(  # noqa: SLF001, RUF100
+        cuda_validation._publish_cuda_toolkit(
             staged, destination
         )
     published = destination.stat()

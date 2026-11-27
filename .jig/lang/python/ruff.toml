@@ -91,6 +91,9 @@ ignore = [
   "docstring-extraneous-exception",
   # Seeded generators produce reproducible test cases, not secrets.
   "suspicious-non-cryptographic-random-usage",
+  # Equality-only doubles are intentionally unhashable. Python enforces
+  # that default; spelling it explicitly conflicts with strict type checks.
+  "eq-without-hash",
 ]
 # Benchmark tests have the same contract as the root test suite.
 "benchmarks/**/tests/**/*.py" = [
@@ -115,6 +118,9 @@ ignore = [
   "docstring-extraneous-exception",
   # Seeded generators produce reproducible test cases, not secrets.
   "suspicious-non-cryptographic-random-usage",
+  # Equality-only doubles are intentionally unhashable. Python enforces
+  # that default; spelling it explicitly conflicts with strict type checks.
+  "eq-without-hash",
 ]
 # Test modules retain framework-driven signatures and test-double methods.
 # The number of unittest test methods is not a production class API budget.
