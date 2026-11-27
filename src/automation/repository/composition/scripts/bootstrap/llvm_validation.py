@@ -188,7 +188,12 @@ def _unlinked_path(path: Path) -> bool:
 
 
 def _anchor_llvm_path(path: Path) -> Path:
-    """Pin relative paths without resolving symlinked ancestor names."""
+    """Pin relative paths without resolving symlinked ancestor names.
+
+    Returns:
+        An absolute path preserving the original ancestor spelling.
+
+    """
     try:
         return path if path.is_absolute() else Path.cwd() / path
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -354,7 +359,13 @@ def _runtime_ready(root: Path, platform_id: str) -> bool:
 def _matches_open_import_file(
     path: Path, descriptor: int, size: int, *, single_link: bool = False
 ) -> bool:
-    """Attest a physical named file against an open descriptor and exact size."""
+    """Attest a physical named file against an open descriptor and exact size.
+
+    Returns:
+        Whether the named file and descriptor retain the admitted identity,
+        size, and link count.
+
+    """
     try:
         opened = os.fstat(descriptor)
         named = path.lstat()
@@ -397,7 +408,12 @@ def _attest_import_hardlink(source: Path, destination: Path) -> None:
 def _exclusive_import_target(
     destination: Path, parent_descriptor: int | None
 ) -> BufferedRandom:
-    """Open a new destination below a pinned parent without path redirection."""
+    """Open a new destination below a pinned parent without path redirection.
+
+    Returns:
+        An exclusively created binary read/write stream owned by the caller.
+
+    """
     if parent_descriptor is None:
         return destination.open("x+b")
     flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
@@ -451,7 +467,12 @@ def _exclusive_import_target(
 
 
 def _open_pinned_import_source(path: Path) -> BufferedReader:
-    """Open a physical source without following or blocking on late redirects."""
+    """Open a physical source without following or blocking on late redirects.
+
+    Returns:
+        An open binary reader bound to the admitted source inode.
+
+    """
     if not _physical_file(path):
         _fail("LLVM import fallback source is not physical")
     flags = (
@@ -496,7 +517,12 @@ def _link_or_copy(
     *,
     expected_parent_inode: tuple[int, int] | None = None,
 ) -> str:
-    """Import a new file without overwriting a raced destination link."""
+    """Import a new file without overwriting a raced destination link.
+
+    Returns:
+        The destination spelling after a verified import.
+
+    """
     source_path = Path(source)
     destination_path = Path(destination)
     if not _physical_directory(destination_path.parent):
@@ -580,7 +606,12 @@ def _link_or_copy(
 def _link_or_copy_in_parent(
     source_path: Path, destination_path: Path, parent_descriptor: int | None
 ) -> str:
-    """Write under an admitted parent and recheck its physical identity."""
+    """Write under an admitted parent and recheck its physical identity.
+
+    Returns:
+        The destination spelling after import under the pinned parent.
+
+    """
     source, destination = str(source_path), str(destination_path)
     try:
         linked = (
@@ -827,7 +858,13 @@ def _copy_file(
 
 
 def _resource_member_receipt(path: Path) -> tuple[int, ...]:
-    """Attest physical member identity without hardlink-sensitive ctime."""
+    """Attest physical member identity without hardlink-sensitive ctime.
+
+    Returns:
+        A tagged directory or regular-file receipt containing its native
+        identity and applicable metadata.
+
+    """
     status = path.lstat()
     if type(status) is not os.stat_result:
         _fail("host LLVM resource member status must be native")
@@ -846,7 +883,12 @@ def _resource_member_receipt(path: Path) -> tuple[int, ...]:
 
 
 def _require_physical_resources(root: Path) -> dict[Path, tuple[int, ...]]:
-    """Attest the full physical header inventory with native scan failures."""
+    """Attest the full physical header inventory with native scan failures.
+
+    Returns:
+        The admitted member paths and their physical identity receipts.
+
+    """
     if not _physical_directory(root):
         _fail("host LLVM resource directory must not redirect")
 
@@ -1162,7 +1204,13 @@ def _linux_wrapper(tool: str) -> str:
 
 
 def _valid_linux_wrapper(path: Path, tool: str) -> bool:
-    """Require the exact executable wrapper bytes on one stable local inode."""
+    """Require the exact executable wrapper bytes on one stable local inode.
+
+    Returns:
+        Whether the wrapper has the required bytes, executable mode, and
+        unchanged inode.
+
+    """
     if not _physical_file(path):
         return False
     expected = _linux_wrapper(tool).encode("utf-8")
@@ -1189,7 +1237,13 @@ def _valid_linux_wrapper(path: Path, tool: str) -> bool:
 
 
 def _owned_exclusive_descriptor(path: Path, descriptor: int) -> bool:
-    """Attest a newly created empty regular inode at an exact leaf."""
+    """Attest a newly created empty regular inode at an exact leaf.
+
+    Returns:
+        Whether the descriptor and name identify the same empty, singly linked
+        regular inode.
+
+    """
     try:
         opened = os.fstat(descriptor)
         named = path.lstat()
@@ -1378,7 +1432,12 @@ def _write_linux_alias(
 
 
 def _existing_import_marker(root: Path, platform_id: str) -> bool:
-    """Admit only an exact, singly linked marker or a truly absent leaf."""
+    """Admit only an exact, singly linked marker or a truly absent leaf.
+
+    Returns:
+        True for an admitted existing marker and false for an absent marker.
+
+    """
     marker = root / LLVM_IMPORT_MARKER
     try:
         _ = marker.lstat()
@@ -1412,7 +1471,12 @@ def _discard_owned_file(marker: Path, inode: tuple[int, int]) -> None:
 
 
 def _open_physical_import_parent(root: Path, label: str) -> int:
-    """Pin a native physical parent before publishing an import file."""
+    """Pin a native physical parent before publishing an import file.
+
+    Returns:
+        An open directory descriptor owned by the caller.
+
+    """
     if not _physical_directory(root):
         _fail(f"{label} parent must be physical")
     try:
@@ -1716,7 +1780,12 @@ def _stage_linux_llvm(
 
 
 def _linux_staging_receipt(staged: Path) -> _LinuxStagingReceipt:
-    """Pin complete stage membership and byte digests across destination setup."""
+    """Pin complete stage membership and byte digests across destination setup.
+
+    Returns:
+        The ordered staged membership and exact file receipts.
+
+    """
     members = _require_physical_resources(staged)
     files = tuple(
         sorted(
@@ -1819,7 +1888,12 @@ def _create_physical_import_directory(
 
 
 def _native_directory_inode(path: Path) -> tuple[int, int] | None:
-    """Observe a real physical directory, or refuse an untrusted path."""
+    """Observe a real physical directory, or refuse an untrusted path.
+
+    Returns:
+        The native device and inode pair, or None for an inadmissible path.
+
+    """
     try:
         if not _physical_directory(path):
             return None
@@ -1837,7 +1911,12 @@ def _owned_staging_safe_to_clean(
     owned_staging: tuple[int, int],
     owned_child: tuple[int, int] | None,
 ) -> bool:
-    """Avoid recursively deleting an unowned substitute in the stage tree."""
+    """Avoid recursively deleting an unowned substitute in the stage tree.
+
+    Returns:
+        Whether the stage tree still belongs to this provision operation.
+
+    """
     if _native_directory_inode(staging) != owned_staging:
         return False
     try:
@@ -2098,7 +2177,12 @@ def _require_absent_import_destination(destination: Path) -> None:
 
 
 def _ensure_physical_import_parent(root: Path) -> Path:
-    """Create and admit the final destination without following parent aliases."""
+    """Create and admit the final destination without following parent aliases.
+
+    Returns:
+        The admitted physical destination parent.
+
+    """
     parent_inode = _native_directory_inode(root)
     if parent_inode is None:
         _fail("LLVM import destination repository root must be physical")
@@ -2470,7 +2554,13 @@ def import_linux_llvm(root: Path, observation: LlvmHostObservation) -> Path:
 
 
 def _windows_alias_ready(source: Path, alias: Path) -> bool:
-    """Reject a copied PE alias that no longer matches its physical source."""
+    """Reject a copied PE alias that no longer matches its physical source.
+
+    Returns:
+        Whether the alias and source still have matching bytes and physical
+        identities.
+
+    """
     if not _physical_file(source) or not _physical_file(alias):
         return False
     try:
@@ -2518,7 +2608,12 @@ def _require_matching_windows_alias(source: Path, alias: Path) -> None:
 
 
 def _admit_windows_alias(source: Path, alias: Path) -> bool:
-    """Require a physical matching alias, or prove its leaf truly absent."""
+    """Require a physical matching alias, or prove its leaf truly absent.
+
+    Returns:
+        True for a matching existing alias and false for an absent leaf.
+
+    """
     if not _physical_file(source):
         _fail(f"Windows LLVM source tool must be physical: {source}")
     try:
@@ -2583,9 +2678,7 @@ def write_windows_llvm_aliases(root: Path) -> tuple[Path, ...]:
     )
     # Check existing markers and aliases before publishing any new aliases.
     _ = _existing_import_marker(root, WINDOWS_PLATFORM)
-    existing = tuple(
-        starmap(_admit_windows_alias, pairs)
-    )
+    existing = tuple(starmap(_admit_windows_alias, pairs))
     # Alias-directory setup and each copy are untrusted callbacks. Pin the
     # original PE content before either phase, not just before marker writes.
     source_identities = tuple(
@@ -2625,9 +2718,7 @@ def write_windows_llvm_aliases(root: Path) -> tuple[Path, ...]:
         _native_directory_inode(root) != root_inode
         or _native_directory_inode(alias_root) != alias_inode
         or not _valid_marker(root, WINDOWS_PLATFORM)
-        or not all(
-            starmap(_windows_alias_ready, pairs)
-        )
+        or not all(starmap(_windows_alias_ready, pairs))
         or any(
             _import_source_identity(source) != admitted
             for (source, _), admitted in zip(
@@ -2662,7 +2753,12 @@ def inspect_llvm(root: Path, platform_id: str) -> LlvmReadiness:
 
 
 def _capture(arguments: list[str]) -> str | None:
-    """Observe a native host tool only through its exact process receipt."""
+    """Observe a native host tool only through its exact process receipt.
+
+    Returns:
+        Nonempty admitted command output, or None if discovery fails.
+
+    """
     try:
         completed = sp.run(  # ruff: ignore[subprocess-without-shell-equals-true]
             arguments.copy(),
@@ -2713,7 +2809,12 @@ def _capture(arguments: list[str]) -> str | None:
 
 
 def _observed_tool(name: str) -> Path | None:
-    """Return a native physical host tool or mark optional discovery absent."""
+    """Return a native physical host tool or mark optional discovery absent.
+
+    Returns:
+        An admitted physical executable path, or None when unavailable.
+
+    """
     try:
         resolved = shutil.which(name)
         if (

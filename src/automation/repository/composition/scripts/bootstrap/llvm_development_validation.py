@@ -103,7 +103,12 @@ def _fail(message: str) -> Never:
 
 
 def _native_error_name(error: BaseException) -> str:
-    """Read an exception class name without invoking foreign metaclass hooks."""
+    """Read an exception class name without invoking foreign metaclass hooks.
+
+    Returns:
+        The native exception class name.
+
+    """
     return cast(
         "str",
         type.__getattribute__(  # ruff: ignore[unnecessary-dunder-call]
@@ -170,7 +175,13 @@ def validate_rpm_members(members: tuple[str, ...]) -> None:
 
 
 def _native_rpm_process_receipt(value: object, arguments: list[str]) -> bool:
-    """Admit only exact native process and argument receipts."""
+    """Admit only exact native process and argument receipts.
+
+    Returns:
+        Whether the process receipt contains the exact native arguments, status,
+        and byte streams.
+
+    """
     if type(value) is not sp.CompletedProcess:
         return False
     completed = cast("sp.CompletedProcess[object]", value)
@@ -612,7 +623,12 @@ def _extract_cpio_headers(payload: bytes, package_staging: Path) -> None:
 
 
 def _read_physical_header_bytes(path: Path) -> bytes:
-    """Read bounded exact header bytes from a pinned nonblocking descriptor."""
+    """Read bounded exact header bytes from a pinned nonblocking descriptor.
+
+    Returns:
+        The bounded byte content of the admitted physical header.
+
+    """
     try:
         admitted = path.lstat()
         if not _native_regular_status(admitted):
@@ -633,14 +649,24 @@ def _read_physical_header_bytes(path: Path) -> bytes:
 
 
 def _same_header_bytes(source: Path, destination: Path) -> bool:
-    """Compare byte-exact physically pinned source and destination headers."""
+    """Compare byte-exact physically pinned source and destination headers.
+
+    Returns:
+        Whether the two admitted headers contain identical bytes.
+
+    """
     return _read_physical_header_bytes(source) == _read_physical_header_bytes(
         destination
     )
 
 
 def _copy_header_no_replace(source: str, destination: str) -> str:
-    """Keep an existing header immutable and create new ones exclusively."""
+    """Keep an existing header immutable and create new ones exclusively.
+
+    Returns:
+        The destination spelling after exclusive copy or verified reuse.
+
+    """
     target = Path(destination)
     if _preflight_path_status(
         target, target.is_symlink, "staging"
@@ -658,7 +684,12 @@ def _copy_header_no_replace(source: str, destination: str) -> str:
 
 
 def _physical_header_identity(status: os.stat_result) -> tuple[int, ...]:
-    """Exclude read-mutated atime while preserving all header identity guards."""
+    """Exclude read-mutated atime while preserving all header identity guards.
+
+    Returns:
+        The device, inode, link count, size, mode, and mutation timestamps.
+
+    """
     return (
         status.st_dev,
         status.st_ino,
@@ -677,7 +708,12 @@ def _physical_header_digest(
     chunks: list[bytes] | None = None,
     expected_links: int = 1,
 ) -> bytes:
-    """Hash one pinned physical header without opening a late FIFO or symlink."""
+    """Hash one pinned physical header without opening a late FIFO or symlink.
+
+    Returns:
+        Digest bytes for the admitted physical header.
+
+    """
     flags = (
         os.O_RDONLY
         | getattr(os, "O_NOFOLLOW", 0)
@@ -731,7 +767,12 @@ def _physical_header_digest(
 def _header_tree_receipt(
     root: Path,
 ) -> dict[Path, tuple[str, bytes | None, int, int]]:
-    """Snapshot physical header members and their exact content identities."""
+    """Snapshot physical header members and their exact content identities.
+
+    Returns:
+        Physical member paths and their kind, digest, and identity receipts.
+
+    """
     _require_physical_directories(root.parent, "staging")
     if _preflight_path_status(
         root, root.is_symlink, "staging"
@@ -1052,7 +1093,12 @@ def _asset_url(
 
 
 def _download_asset(url: str, *, expected_size_bytes: int) -> bytes:
-    """Bound HTTP response memory to the pinned RPM size plus one byte."""
+    """Bound HTTP response memory to the pinned RPM size plus one byte.
+
+    Returns:
+        The bounded response bytes for the pinned asset.
+
+    """
     if (
         type(expected_size_bytes) is not int
         or not 0 < expected_size_bytes <= MAX_RPM_DOWNLOAD_BYTES
@@ -1132,7 +1178,12 @@ def _marker_bytes(identity: tidy_toolchain.ToolchainIdentity) -> bytes:
 
 
 def _native_regular_status(value: object) -> bool:
-    """Accept only an exact native regular-file stat with a bounded mode."""
+    """Accept only an exact native regular-file stat with a bounded mode.
+
+    Returns:
+        Whether metadata identifies a native bounded regular-file mode.
+
+    """
     if type(value) is not os.stat_result:
         return False
     mode = value.st_mode
@@ -1140,7 +1191,12 @@ def _native_regular_status(value: object) -> bool:
 
 
 def _native_directory_status(value: object) -> bool:
-    """Require a native physical directory lstat, never a path predicate alone."""
+    """Require a native physical directory lstat, never a path predicate alone.
+
+    Returns:
+        Whether metadata identifies a native bounded directory mode.
+
+    """
     if type(value) is not os.stat_result:
         return False
     mode = value.st_mode
@@ -1148,7 +1204,12 @@ def _native_directory_status(value: object) -> bool:
 
 
 def _unlinked_component(path: Path) -> bool:
-    """Require native symlink and junction decisions for one path component."""
+    """Require native symlink and junction decisions for one path component.
+
+    Returns:
+        Whether both native link checks exclude redirection.
+
+    """
     linked = path.is_symlink()
     junction = path.is_junction()
     return (
@@ -1315,7 +1376,12 @@ def _preflight_path_status(
     observation: Callable[[], bool],
     label: str,
 ) -> bool:
-    """Require an exact native path decision before provisioning writes."""
+    """Require an exact native path decision before provisioning writes.
+
+    Returns:
+        The admitted native path predicate result.
+
+    """
     try:
         observed = observation()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -1406,7 +1472,12 @@ def _prepare_staging(staging: Path) -> None:
 
 
 def _staging_directory_identity(staging: Path) -> tuple[int, int]:
-    """Snapshot the native directory device and inode before cleanup."""
+    """Snapshot the native directory device and inode before cleanup.
+
+    Returns:
+        The device and inode of the physical staging directory.
+
+    """
     try:
         physical = staging.lstat()
     except (OSError, ValueError, TypeError, RuntimeError) as error:

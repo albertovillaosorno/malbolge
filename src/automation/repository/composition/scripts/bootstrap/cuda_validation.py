@@ -264,7 +264,12 @@ def _read_source_bytes(stream: BinaryIO, limit: int) -> bytes:
 
 
 def _source_path_status(path: Path, label: str) -> os.stat_result:
-    """Return native source-path metadata or a typed host-status failure."""
+    """Return native source-path metadata or a typed host-status failure.
+
+    Returns:
+        The native metadata for the named source path.
+
+    """
     try:
         return path.lstat()
     except (OSError, TypeError, ValueError, RuntimeError) as error:
@@ -275,7 +280,12 @@ def _source_path_status(path: Path, label: str) -> os.stat_result:
 
 
 def _source_descriptor_status(stream: BinaryIO, label: str) -> os.stat_result:
-    """Return descriptor metadata without exposing raw host adapter faults."""
+    """Return descriptor metadata without exposing raw host adapter faults.
+
+    Returns:
+        The native metadata for the open source descriptor.
+
+    """
     try:
         return os.fstat(stream.fileno())
     except (OSError, TypeError, ValueError, RuntimeError) as error:
@@ -363,7 +373,13 @@ def _read_manifest_source(
 
 
 def _cuda_same_native_json(actual: object, expected: object) -> bool:
-    """Corroborate complete manifest JSON without foreign key equality hooks."""
+    """Corroborate complete manifest JSON without foreign key equality hooks.
+
+    Returns:
+        Whether the values have matching native JSON types, structure, and
+        content.
+
+    """
     kind = type(expected)
     if type(actual) is not kind:
         return False
@@ -624,7 +640,12 @@ def _archive_member_path(value: str) -> PurePosixPath:
 
 
 def _portable_archive_member_identity(name: str) -> str:
-    """Normalize archive member names across supported host filesystems."""
+    """Normalize archive member names across supported host filesystems.
+
+    Returns:
+        The normalized case-folded archive member path.
+
+    """
     return unicodedata.normalize(
         "NFC",
         _archive_member_path(name).as_posix().casefold(),
@@ -659,7 +680,12 @@ def _validate_cuda_archive_expansion(sizes: tuple[int, ...]) -> None:
 
 
 def _read_bounded_archive_member(stream: IO[bytes], size: int) -> bytes:
-    """Reject a decoded member larger than its declared, bounded byte count."""
+    """Reject a decoded member larger than its declared, bounded byte count.
+
+    Returns:
+        The decoded member bytes within the admitted size bound.
+
+    """
     try:
         data = stream.read(size + 1)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -888,7 +914,12 @@ def _extract_with_archive_close(
     archive: tarfile.TarFile | zipfile.ZipFile,
     extraction: Callable[[], Path],
 ) -> Path:
-    """Extract from one opened archive without replaceable context hooks."""
+    """Extract from one opened archive without replaceable context hooks.
+
+    Returns:
+        The extracted staging path after the archive is closed.
+
+    """
     try:
         extracted = extraction()
     except BaseException as primary:
@@ -1155,7 +1186,12 @@ def _prepare_staging(path: Path) -> None:
 
 
 def _owned_staging_identity(path: Path) -> tuple[int, int]:
-    """Admit the native inode of the provision-owned staging root."""
+    """Admit the native inode of the provision-owned staging root.
+
+    Returns:
+        The device and inode of the admitted staging directory.
+
+    """
     _require_physical_directories(path, "staging")
     try:
         status = path.lstat()
@@ -1199,7 +1235,12 @@ def _read_cuda_overlay_file(
     max_bytes: int = _MAX_CUDA_DOWNLOAD_BYTES,
     expected_inode: tuple[int, int] | None = None,
 ) -> bytes:
-    """Read an overlay member through its admitted source/destination directory."""
+    """Read an overlay member through its admitted source/destination directory.
+
+    Returns:
+        The admitted overlay file bytes.
+
+    """
     label = "CUDA staged overlay member"
     try:
         named = os.stat(name, dir_fd=parent_descriptor, follow_symlinks=False)
@@ -1278,7 +1319,12 @@ def _read_cuda_overlay_file(
 def _cuda_overlay_destination_members(
     destination: Path,
 ) -> dict[Path, tuple[int, int, int, bytes | str | None]]:
-    """Attest both membership and prior-package bytes across a copy."""
+    """Attest both membership and prior-package bytes across a copy.
+
+    Returns:
+        The destination member paths with metadata and content receipts.
+
+    """
     known: dict[Path, tuple[int, int, int, bytes | str | None]] = {}
     pending = [destination]
     while pending:
@@ -2219,7 +2265,12 @@ def _require_new_completion_marker(path: Path) -> None:
 
 
 def _completion_marker_identity(path: Path) -> tuple[int, ...]:
-    """Admit an unshared physical completion marker, never an outside alias."""
+    """Admit an unshared physical completion marker, never an outside alias.
+
+    Returns:
+        The native identity receipt of the physical completion marker.
+
+    """
     try:
         status = path.lstat()
     except (OSError, TypeError, ValueError, RuntimeError) as error:
@@ -2235,7 +2286,12 @@ def _completion_marker_identity(path: Path) -> tuple[int, ...]:
 def _require_staging_parent_unchanged(
     path: Path, descriptor: int
 ) -> tuple[int, int]:
-    """Recheck the pinned directory and return its native inode identity."""
+    """Recheck the pinned directory and return its native inode identity.
+
+    Returns:
+        The device and inode of the rechecked open staging parent.
+
+    """
     _require_physical_directories(path, "staging")
     try:
         opened = os.fstat(descriptor)
@@ -2253,7 +2309,12 @@ def _require_staging_parent_unchanged(
 
 
 def _open_staging_parent(path: Path) -> int | None:
-    """Pin the admitted staging directory for descriptor-relative writes."""
+    """Pin the admitted staging directory for descriptor-relative writes.
+
+    Returns:
+        An open directory descriptor on supported hosts, otherwise None.
+
+    """
     if os.name != "posix":
         return None
     try:
@@ -2394,7 +2455,12 @@ def _ensure_toolkit_destination_parent(path: Path) -> None:
 def _write_staged_file_exclusively(
     path: Path, payload: bytes, label: str
 ) -> tuple[int, int]:
-    """Create an owned staged file and return its native inode identity."""
+    """Create an owned staged file and return its native inode identity.
+
+    Returns:
+        The device and inode of the exclusively created file.
+
+    """
     _require_physical_directories(path.parent, "staging")
     parent_descriptor = _open_staging_parent(path.parent)
     try:
@@ -2414,7 +2480,12 @@ def _write_staged_file_exclusively(
 def _write_staged_file_at_parent(
     path: Path, payload: bytes, label: str, parent_descriptor: int | None
 ) -> tuple[int, int]:
-    """Write through the pinned staging parent, if supported by the host."""
+    """Write through the pinned staging parent, if supported by the host.
+
+    Returns:
+        The native identity of the newly written staged file.
+
+    """
     flags = (
         os.O_WRONLY
         | os.O_CREAT

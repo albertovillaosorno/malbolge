@@ -198,7 +198,13 @@ class _NativeExceptionArgsDescriptor(Protocol):
 
 
 def _native_exception_detail(error: BaseException) -> str:
-    """Describe a host failure without dispatching an exception formatter."""
+    """Describe a host failure without dispatching an exception formatter.
+
+    Returns:
+        A native message string when available, otherwise the exception type
+        name.
+
+    """
     descriptor = cast(
         "_NativeExceptionArgsDescriptor", cast("object", BaseException.args)
     )
@@ -295,12 +301,22 @@ def initialize_local_directories(root: Path = ROOT) -> tuple[Path, ...]:
 
 
 def _platform_family(platform_id: str, system: str) -> bool:
-    """Require an exact operating-system token before its architecture suffix."""
+    """Require an exact operating-system token before its architecture suffix.
+
+    Returns:
+        Whether the identifier starts with the exact system token and separator.
+
+    """
     return type(platform_id) is str and platform_id.startswith(f"{system}-")
 
 
 def _host_identity_token(observed: object) -> str:
-    """Reject foreign or whitespace-padded host identity observations."""
+    """Reject foreign or whitespace-padded host identity observations.
+
+    Returns:
+        A normalized host token or the unknown-platform sentinel.
+
+    """
     if (
         type(observed) is not str
         or not observed
@@ -420,7 +436,12 @@ def _admit_local_directory(directory: Path) -> None:
 
 
 def _supports_pinned_local_state_directories() -> bool:
-    """Use descriptor-relative directory creation on POSIX hosts."""
+    """Use descriptor-relative directory creation on POSIX hosts.
+
+    Returns:
+        Whether the host is POSIX.
+
+    """
     return os.name == "posix"
 
 
@@ -451,7 +472,12 @@ def _require_local_state_parent_identity(parent: Path, descriptor: int) -> None:
 def _open_local_state_parent(
     parent: Path, *, expected_identity: tuple[int, int] | None = None
 ) -> int:
-    """Pin a physical directory before any child creation."""
+    """Pin a physical directory before any child creation.
+
+    Returns:
+        The admitted open directory descriptor.
+
+    """
     try:
         _admit_local_directory(parent)
         flags = (
@@ -496,7 +522,12 @@ def _close_local_state_parent(descriptor: int) -> None:
 def _create_local_state_child(
     parent: Path, descriptor: int, name: str
 ) -> tuple[int, int]:
-    """Create or inspect a state child relative to its pinned physical parent."""
+    """Create or inspect a state child relative to its pinned physical parent.
+
+    Returns:
+        The child directory device and inode.
+
+    """
     child = parent / name
     try:
         _require_local_state_parent_identity(parent, descriptor)
@@ -964,7 +995,12 @@ def _verified_import_file_digest(
     *,
     source_fd: int | None = None,
 ) -> bytes:
-    """Hash original physical file bytes through one nonfollowing native handle."""
+    """Hash original physical file bytes through one nonfollowing native handle.
+
+    Returns:
+        The digest bytes computed from the admitted source.
+
+    """
     flags = (
         os.O_RDONLY
         | getattr(os, "O_NOFOLLOW", 0)
@@ -1045,7 +1081,12 @@ def _verified_import_file_digest(
 
 
 def _link_or_copy(source: str, destination: str) -> str:
-    """Import a physical host file with checked hardlink receipts."""
+    """Import a physical host file with checked hardlink receipts.
+
+    Returns:
+        The destination spelling after a verified import.
+
+    """
     try:
         admitted = Path(source).lstat()
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -1341,7 +1382,12 @@ def _import_completion_marker_matches(marker: Path, expected: bytes) -> bool:
 
 
 def _git_helper_tree_ready(git_root: Path) -> bool:
-    """Require the completed helper tree to remain physical and in place."""
+    """Require the completed helper tree to remain physical and in place.
+
+    Returns:
+        Whether the helper tree root remains a physical directory.
+
+    """
     helpers = git_root / "libexec/git-core"
     try:
         _reject_authority_parent_redirects(helpers)
@@ -1365,7 +1411,12 @@ def git_import_complete(git_root: Path) -> bool:
 
 
 def _open_import_marker_parent(marker: Path) -> int:
-    """Pin an existing physical marker parent before exclusive creation."""
+    """Pin an existing physical marker parent before exclusive creation.
+
+    Returns:
+        An open directory descriptor bound to the marker parent.
+
+    """
     parent = marker.parent
     try:
         _reject_authority_parent_redirects(marker)
@@ -1608,7 +1659,12 @@ def _create_posix_import_root(destination: Path, component: str) -> int:
 
 
 def _pinned_import_root_identity(descriptor: int) -> tuple[int, int]:
-    """Retain the physical import root identity across its final close."""
+    """Retain the physical import root identity across its final close.
+
+    Returns:
+        The device and inode of the admitted import root.
+
+    """
     try:
         opened = os.fstat(descriptor)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -1651,7 +1707,13 @@ type ImportToolReceipt = tuple[
 
 
 def _imported_tool_output_receipt(path: Path) -> ImportToolReceipt:
-    """Attest an imported executable under its physical directory handle."""
+    """Attest an imported executable under its physical directory handle.
+
+    Returns:
+        The parent identity, file identity, size, mode, and digest of the
+        imported tool.
+
+    """
     _reject_authority_parent_redirects(path)
     try:
         parent = path.parent.lstat()
@@ -1780,7 +1842,12 @@ def _verify_import_source_unchanged(
     *,
     hardlinked: bool,
 ) -> os.stat_result:
-    """Return verified host source status, allowing a hardlink's ctime update."""
+    """Return verified host source status, allowing a hardlink's ctime update.
+
+    Returns:
+        The rechecked native source metadata.
+
+    """
     current = os.stat(source, dir_fd=source_fd, follow_symlinks=False)
     if (
         type(current) is not os.stat_result
@@ -2185,7 +2252,12 @@ def import_git_installation(
 
 
 def _optional_host_executable(executable_name: str) -> Path | None:
-    """Admit only a native nonempty PATH resolver result."""
+    """Admit only a native nonempty PATH resolver result.
+
+    Returns:
+        An absolute executable path or None if discovery is not admitted.
+
+    """
     try:
         resolved = which(executable_name)
     except OSError, ValueError, TypeError, RuntimeError:
@@ -2471,7 +2543,12 @@ def _write_verified_rust_adapter_marker(
 
 
 def _rust_adapter_parent_identity(parent: Path) -> tuple[int, int]:
-    """Capture an admitted physical toolchain directory before leaf validation."""
+    """Capture an admitted physical toolchain directory before leaf validation.
+
+    Returns:
+        The admitted toolchain directory device and inode.
+
+    """
     try:
         _admit_local_directory(parent)
         observed = parent.lstat()
@@ -2493,7 +2570,12 @@ def _rust_adapter_parent_identity(parent: Path) -> tuple[int, int]:
 def _owned_import_file_identity(
     leaf: Path, parent_fd: int | None
 ) -> tuple[int, int]:
-    """Capture a publisher-owned regular inode before closing its parent."""
+    """Capture a publisher-owned regular inode before closing its parent.
+
+    Returns:
+        The device and inode of the publisher-owned regular file.
+
+    """
     try:
         observed = _import_marker_leaf_status(leaf, parent_fd)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -2514,7 +2596,12 @@ def _rust_adapter_outputs_ready(
     owned_marker: tuple[int, int],
     generated: tuple[tuple[Path, bytes, tuple[int, int]], ...],
 ) -> bool:
-    """Reattest owned script inodes and bytes after closing both parents."""
+    """Reattest owned script inodes and bytes after closing both parents.
+
+    Returns:
+        Whether both owned adapter scripts retain their identities and bytes.
+
+    """
     if (
         not _import_completion_marker_matches(
             marker, RUST_LINUX_ADAPTER_CONTENT
@@ -3185,7 +3272,12 @@ def _rust_channel(root: Path) -> str:
 
 
 def _rust_lints_channel(root: Path) -> str:
-    """Return the stable Rust channel reserved for lint validation."""
+    """Return the stable Rust channel reserved for lint validation.
+
+    Returns:
+        The admitted stable lint toolchain channel token.
+
+    """
     path = root / ".jig/settings/versions.toml"
     document = _toml_document(path, "version authority")
     authority = _mapping(
@@ -3308,7 +3400,12 @@ def _imported_binary_alias_ready(alias: Path, *, windows: bool) -> bool:
 
 
 def _canonical_linux_linker_script(content: bytes) -> bool:
-    """Require the exact safe shell spelling generated for one absolute linker."""
+    """Require the exact safe shell spelling generated for one absolute linker.
+
+    Returns:
+        Whether the script has the exact shell-quoted absolute linker token.
+
+    """
     prefix = b"#!/bin/sh\nexec "
     suffix = b' "$@"\n'
     if (

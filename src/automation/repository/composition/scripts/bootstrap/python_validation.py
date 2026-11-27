@@ -236,7 +236,12 @@ def _reject_duplicate_pairs(
 
 
 def _uv_manifest_redirect(path: Path, *, label: str) -> bool:
-    """Require native link-status observations for a manifest path component."""
+    """Require native link-status observations for a manifest path component.
+
+    Returns:
+        Whether the path component is a symlink or junction.
+
+    """
     symlink = path.is_symlink()
     junction = path.is_junction()
     if type(symlink) is not bool or type(junction) is not bool:
@@ -333,7 +338,13 @@ def _read_uv_manifest_bytes(path: Path) -> bytes:
 
 
 def _uv_same_native_json(actual: object, expected: object) -> bool:
-    """Corroborate complete source JSON without foreign key equality hooks."""
+    """Corroborate complete source JSON without foreign key equality hooks.
+
+    Returns:
+        Whether the values have identical native JSON types, structure, and
+        content.
+
+    """
     kind = type(expected)
     if type(actual) is not kind:
         return False
@@ -548,7 +559,12 @@ def _download_uv_archive(artifact: UvArtifact) -> bytes:
 
 
 def _bounded_uv_member_bytes(content: bytes) -> bytes:
-    """Require a physical-size bound on one extracted uv executable."""
+    """Require a physical-size bound on one extracted uv executable.
+
+    Returns:
+        The admitted extracted executable bytes.
+
+    """
     if type(content) is not bytes:
         _fail("uv extracted member requires native bytes")
     if len(content) > MAX_UV_BINARY_BYTES:
@@ -691,7 +707,12 @@ def _uv_member_bytes(data: bytes, artifact: UvArtifact) -> bytes:
 
 
 def _uv_version_matches(output: str, artifact: UvArtifact) -> bool:
-    """Admit only the exact pinned uv banner and its artifact target triple."""
+    """Admit only the exact pinned uv banner and its artifact target triple.
+
+    Returns:
+        Whether the observed banner identifies the pinned uv version and target.
+
+    """
     if type(output) is not str:
         return False
     expected = f"uv {artifact.version}"
@@ -714,7 +735,12 @@ def _uv_physical_provision_status(
     *,
     required: bool,
 ) -> os.stat_result | None:
-    """Admit native host link and physical-file observations for a uv path."""
+    """Admit native host link and physical-file observations for a uv path.
+
+    Returns:
+        Admitted physical metadata, or None for an absent leaf.
+
+    """
     try:
         symlink = path.is_symlink()
         junction = path.is_junction()
@@ -1028,7 +1054,12 @@ def _create_uv_stage(temporary: Path) -> tuple[int, tuple[int, int]]:
 def _uv_stage_descriptor_is_owned(
     status: os.stat_result, identity: tuple[int, int], size: int
 ) -> bool:
-    """Require native, stable descriptor metadata for a private uv stage."""
+    """Require native, stable descriptor metadata for a private uv stage.
+
+    Returns:
+        Whether the descriptor retains the private stage identity and size.
+
+    """
     return (
         type(status) is os.stat_result
         and all(
@@ -1164,7 +1195,12 @@ def _require_uv_destination_absent(executable: Path) -> None:
 def _uv_linked_stage_is_owned(
     temporary: Path, executable: Path, identity: tuple[int, int], size: int
 ) -> bool:
-    """Require both names of a pending hardlink publication to be private."""
+    """Require both names of a pending hardlink publication to be private.
+
+    Returns:
+        Whether both names identify the same expected two-link inode and size.
+
+    """
     try:
         stage = temporary.lstat()
         destination = executable.lstat()
@@ -1335,7 +1371,12 @@ def _provision_uv_binary(
 
 
 def _uv_executable_identity(status: os.stat_result) -> tuple[int, ...]:
-    """Bind a version probe to one native executable identity and mutation state."""
+    """Bind a version probe to one native executable identity and mutation state.
+
+    Returns:
+        The native executable mode, link count, identity, size, and timestamps.
+
+    """
     if type(status) is not os.stat_result or any(
         type(field) is not int
         for field in (
@@ -1461,7 +1502,12 @@ def _check_host_python() -> None:
 
 
 def _run(command: list[str]) -> str:
-    """Return exact native output from one authenticated bootstrap command."""
+    """Return exact native output from one authenticated bootstrap command.
+
+    Returns:
+        The admitted stripped command output or verified version output.
+
+    """
     try:
         # jig-ignore-next-line: indivisible reviewed identifier
         completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed repository-local argv.
@@ -1646,7 +1692,12 @@ def _expected_jig_tool_version_line(
 def _jig_alias_physical_status(
     path: Path, *, required: bool
 ) -> os.stat_result | None:
-    """Require native, nonredirected host status for a Jig alias component."""
+    """Require native, nonredirected host status for a Jig alias component.
+
+    Returns:
+        Admitted physical metadata, or None when the leaf is absent.
+
+    """
     try:
         symlink = path.is_symlink()
         junction = path.is_junction()
@@ -1694,7 +1745,12 @@ def _check_jig_alias_path(
     directory: bool,
     required: bool,
 ) -> os.stat_result | None:
-    """Admit native physical Jig alias ancestry and leaf status."""
+    """Admit native physical Jig alias ancestry and leaf status.
+
+    Returns:
+        The admitted physical leaf metadata, or None for an absent leaf.
+
+    """
     _check_jig_alias_parents(path)
     observed = _jig_alias_physical_status(path, required=required)
     if observed is not None:
@@ -1974,7 +2030,12 @@ def _open_jig_alias_write_stream(descriptor: int) -> BinaryIO:
 def _jig_stage_descriptor_identity(
     status: os.stat_result, identity: tuple[int, int], size: int
 ) -> tuple[int, int]:
-    """Admit stable native physical metadata for a staged Jig alias."""
+    """Admit stable native physical metadata for a staged Jig alias.
+
+    Returns:
+        The native mutation timestamps of the admitted staged alias.
+
+    """
     if (
         type(status) is not os.stat_result
         or any(
@@ -2455,7 +2516,13 @@ class _NativeExceptionArgsDescriptor(Protocol):
 
 
 def _native_exception_detail(error: BaseException) -> str:
-    """Read a single native string error without invoking host hooks."""
+    """Read a single native string error without invoking host hooks.
+
+    Returns:
+        A native message string when available, otherwise the exception class
+        name.
+
+    """
     descriptor = cast(
         "_NativeExceptionArgsDescriptor", cast("object", BaseException.args)
     )
