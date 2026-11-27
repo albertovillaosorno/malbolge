@@ -273,17 +273,28 @@ fn source_identifier_matches(
     else {
         return false;
     };
-    let identifier_byte =
-        |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    // Clang accepts raw UTF-8 and universal-character-name continuations in
+    // identifiers, plus `$` as an extension. A backslash can also splice the
+    // following physical line into the same preprocessing token. Treat all
+    // of those boundary bytes as continuation so an ASCII suffix/prefix is
+    // never mistaken for a complete token.
+    let identifier_byte = |byte: &u8| {
+        !byte.is_ascii()
+            || byte.is_ascii_alphanumeric()
+            || matches!(*byte, b'_' | b'$' | b'\\')
+    };
+    let begins_after_bom =
+        begin == UTF8_BOM.len() && source.get(..begin) == Some(UTF8_BOM);
     name.as_bytes()
         .first()
         .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
         && name.as_bytes().iter().all(identifier_byte)
         && source.get(begin..end) == Some(name.as_bytes())
-        && !begin
-            .checked_sub(1)
-            .and_then(|previous| source.get(previous))
-            .is_some_and(identifier_byte)
+        && (begins_after_bom
+            || !begin
+                .checked_sub(1)
+                .and_then(|previous| source.get(previous))
+                .is_some_and(identifier_byte))
         && !source.get(end).is_some_and(identifier_byte)
 }
 

@@ -600,6 +600,21 @@ fn identifier_proof_rejects_partial_and_wrong_source_tokens() {
     ] {
         assert!(!source_identifier_matches(source, begin, end, name));
     }
+    for (candidate_source, begin, end, name) in [
+        ("\u{e9}foo".as_bytes(), 2, 5, "foo"),
+        ("foo\u{e9}".as_bytes(), 0, 3, "foo"),
+        (b"foo\\u00e9".as_slice(), 0, 3, "foo"),
+        (b"$foo".as_slice(), 1, 4, "foo"),
+        (b"foo$".as_slice(), 0, 3, "foo"),
+        (b"foo\\\nbar".as_slice(), 0, 3, "foo"),
+    ] {
+        assert!(
+            !source_identifier_matches(candidate_source, begin, end, name),
+            "accepted partial identifier {name:?} in {candidate_source:?}",
+        );
+    }
+    let bom_source = b"\xef\xbb\xbfitem";
+    assert!(source_identifier_matches(bom_source, 3, 7, "item"));
 }
 
 #[test]
