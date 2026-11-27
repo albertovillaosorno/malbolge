@@ -79,7 +79,10 @@ def _synthetic_comparison() -> generate._Comparison:
     return generate._Comparison(
         before_root=generate.REPO_ROOT / "doom",
         after_root=generate.REPO_ROOT
-        / "src/research/algorithms/domain/algorithms/doom/quality/out/doom_fixed",
+        / (
+            "src/research/algorithms/domain/algorithms/doom/quality/out/doom_"
+            "fixed"
+        ),
         before_corpus=corpus,
         after_corpus=corpus,
         before_validation=validation,

@@ -104,7 +104,10 @@ _POSIX_WAIT_NOHANG = cast("int", getattr(os, "WNOHANG", 1))
 _LINK_CREATE_CODE = (
     "import pathlib,sys;pathlib.Path(sys.argv[1]).symlink_to(sys.argv[2])"
 )
-_READ_BYTES_CODE = "import pathlib,sys;sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())"
+_READ_BYTES_CODE = (
+    "import pathlib,sys;sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_"
+    "bytes())"
+)
 _MUTATE_CODE = (
     "import pathlib,sys;pathlib.Path(sys.argv[1]).write_text('after')"
 )

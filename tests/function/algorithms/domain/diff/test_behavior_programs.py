@@ -98,7 +98,10 @@ _IDENTITY_A = "identity-a"
 _IDENTITY_B = "identity-b"
 _CHANGED_SECOND_BYTES = b"different"
 _STABLE_IDENTITY_BYTES = b"stable"
-_READ_BYTES = "import pathlib,sys;sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())"
+_READ_BYTES = (
+    "import pathlib,sys;sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_"
+    "bytes())"
+)
 _REQUIRE_FILE = (
     "import pathlib,sys;"
     "raise SystemExit(0 if pathlib.Path(sys.argv[1]).is_file() else 9)"
