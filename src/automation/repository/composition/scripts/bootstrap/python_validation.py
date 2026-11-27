@@ -740,6 +740,9 @@ def _uv_physical_provision_status(
     Returns:
         Admitted physical metadata, or None for an absent leaf.
 
+    Raises:
+        ProvisionError: Physical path inspection fails.
+
     """
     try:
         symlink = path.is_symlink()
@@ -917,7 +920,12 @@ def _open_uv_physical_parent(path: Path, *, create: bool = False) -> int | None:
 
 
 def _close_uv_parent_descriptor(descriptor: int, *, context: str) -> None:
-    """Keep descriptor-close faults within the typed uv trust boundary."""
+    """Keep descriptor-close faults within the typed uv trust boundary.
+
+    Raises:
+        ProvisionError: Closing the owned parent fails.
+
+    """
     try:
         os.close(descriptor)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -1233,7 +1241,12 @@ def _publish_uv_stage(
     *,
     binary: bytes,
 ) -> None:
-    """Publish only a byte-attested private stage into a physical destination."""
+    """Publish only a byte-attested private stage into a physical destination.
+
+    Raises:
+        ProvisionError: Verified stage publication fails.
+
+    """
     _ = _admit_uv_provision_path(
         executable.parent, directory=True, required=True
     )
@@ -1507,6 +1520,9 @@ def _run(command: list[str]) -> str:
     Returns:
         The admitted stripped command output or verified version output.
 
+    Raises:
+        ProvisionError: Native command execution or output admission fails.
+
     """
     try:
         # jig-ignore-next-line: indivisible reviewed identifier
@@ -1696,6 +1712,9 @@ def _jig_alias_physical_status(
 
     Returns:
         Admitted physical metadata, or None when the leaf is absent.
+
+    Raises:
+        ProvisionError: Alias path inspection fails.
 
     """
     try:
@@ -2062,7 +2081,12 @@ def _jig_stage_descriptor_identity(
 def _verify_jig_alias_stage_bytes(
     temporary: Path, identity: tuple[int, int], payload: bytes
 ) -> None:
-    """Require the final private stage bytes to equal the selected alias."""
+    """Require the final private stage bytes to equal the selected alias.
+
+    Raises:
+        ProvisionError: Reading or verifying staged alias bytes fails.
+
+    """
     if not _jig_alias_stage_is_owned(
         temporary, identity, expected_size=len(payload)
     ):
@@ -2137,7 +2161,12 @@ def _replace_jig_alias_stage(
     *,
     windows: bool,
 ) -> None:
-    """Replace within the pinned POSIX parent, never a late path redirect."""
+    """Replace within the pinned POSIX parent, never a late path redirect.
+
+    Raises:
+        ProvisionError: Physical alias replacement fails.
+
+    """
     if windows or os.name != "posix":
         _ = temporary.replace(target)
         return
@@ -2190,7 +2219,12 @@ def _publish_owned_jig_alias_stage(
     payload: bytes,
     windows: bool,
 ) -> None:
-    """Write and promote only the descriptor-bound private staging inode."""
+    """Write and promote only the descriptor-bound private staging inode.
+
+    Raises:
+        ProvisionError: Owned alias staging or promotion fails.
+
+    """
     temporary, descriptor, identity = stage_receipt
     try:
         stream = _open_jig_alias_write_stream(descriptor)
@@ -2230,7 +2264,12 @@ def _publish_jig_tool_alias(
     *,
     windows: bool,
 ) -> None:
-    """Atomically replace an admitted alias instead of following its leaf."""
+    """Atomically replace an admitted alias instead of following its leaf.
+
+    Raises:
+        ProvisionError: Alias publication or cleanup fails.
+
+    """
     if type(payload) is not bytes:
         _fail("Jig alias payload requires native bytes")
     if len(payload) > MAX_JIG_TOOL_BINARY_BYTES:
