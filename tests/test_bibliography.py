@@ -223,12 +223,20 @@ def test_bibliography_public_text_rejects_foreign_splitlines(
         if validator_name == "identity"
         else "native text"
     )
-    with pytest.raises(validator.BibliographyValidationError, match=failure):
-        if validator_name == "source":
+    if validator_name == "source":
+        with pytest.raises(
+            validator.BibliographyValidationError, match=failure
+        ):
             validator.validate_source_text(invalid)
-        elif validator_name == "requirements":
+    elif validator_name == "requirements":
+        with pytest.raises(
+            validator.BibliographyValidationError, match=failure
+        ):
             validator.validate_validation_requirements_text(invalid)
-        else:
+    else:
+        with pytest.raises(
+            validator.BibliographyValidationError, match=failure
+        ):
             validator.validate_unique_stable_identifiers((
                 ("fixture", invalid),
             ))

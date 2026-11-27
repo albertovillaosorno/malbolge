@@ -2648,14 +2648,17 @@ def test_bootstrap_document_parser_does_not_format_host_fault(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "lstat", failing_lstat)
-        with pytest.raises(
-            project.InitializationError, match="cannot read host manifest"
-        ) as caught:
-            if document_type == "json":
+        if document_type == "json":
+            with pytest.raises(
+                project.InitializationError, match="cannot read host manifest"
+            ) as caught:
                 project._json_document(  # pyright: ignore[reportPrivateUsage]
                     authority, "host manifest"
                 )
-            else:
+        else:
+            with pytest.raises(
+                project.InitializationError, match="cannot read host manifest"
+            ) as caught:
                 project._toml_document(  # pyright: ignore[reportPrivateUsage]
                     authority, "host manifest"
                 )
@@ -6623,14 +6626,17 @@ def test_native_toolchain_import_rejects_marker_drift_during_root_close(
         isolated.setattr(
             project, "_close_local_state_parent", change_marker_on_root_close
         )
-        with pytest.raises(
-            project.InitializationError, match=r"marker.*changed"
-        ):
-            if component == "git":
+        if component == "git":
+            with pytest.raises(
+                project.InitializationError, match=r"marker.*changed"
+            ):
                 _ = project.import_git_installation(
                     source, helpers, destination, windows=False
                 )
-            else:
+        else:
+            with pytest.raises(
+                project.InitializationError, match=r"marker.*changed"
+            ):
                 _ = project.import_rust_toolchain(
                     source, destination, tool_ids=("cargo",), windows=False
                 )
@@ -6700,12 +6706,17 @@ def test_native_toolchain_import_rejects_tool_mutation_after_root_close(
         isolated.setattr(
             project, "_close_local_state_parent", corrupt_after_close
         )
-        with pytest.raises(project.InitializationError, match=r"tool.*changed"):
-            if component == "git":
+        if component == "git":
+            with pytest.raises(
+                project.InitializationError, match=r"tool.*changed"
+            ):
                 _ = project.import_git_installation(
                     source, helpers, destination, windows=False
                 )
-            else:
+        else:
+            with pytest.raises(
+                project.InitializationError, match=r"tool.*changed"
+            ):
                 _ = project.import_rust_toolchain(
                     source, destination, tool_ids=("cargo",), windows=False
                 )
@@ -6761,12 +6772,17 @@ def test_native_toolchain_import_rejects_same_marker_root_swap_after_close(
         isolated.setattr(
             project, "_close_local_state_parent", swap_after_root_close
         )
-        with pytest.raises(project.InitializationError, match=r"root.*changed"):
-            if component == "git":
+        if component == "git":
+            with pytest.raises(
+                project.InitializationError, match=r"root.*changed"
+            ):
                 _ = project.import_git_installation(
                     source, helpers, destination, windows=False
                 )
-            else:
+        else:
+            with pytest.raises(
+                project.InitializationError, match=r"root.*changed"
+            ):
                 _ = project.import_rust_toolchain(
                     source, destination, tool_ids=("cargo",), windows=False
                 )

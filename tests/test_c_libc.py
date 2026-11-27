@@ -962,14 +962,17 @@ def test_libc_clang_ast_rejects_substituted_clean_tree(
 
         monkeypatch.setattr(c_libc_source, "_require_clang", accepted_clang)
         monkeypatch.setattr(sp, "run", native_run)
-    with pytest.raises(
-        c_libc_source.LibcSourceError, match="JSON decoder differs"
-    ):
-        if entrypoint == "direct":
+    if entrypoint == "direct":
+        with pytest.raises(
+            c_libc_source.LibcSourceError, match="JSON decoder differs"
+        ):
             _ = c_libc_source._parse_ast(  # pyright: ignore[reportPrivateUsage]
                 original, ACCEPTED
             )
-        else:
+    else:
+        with pytest.raises(
+            c_libc_source.LibcSourceError, match="JSON decoder differs"
+        ):
             _ = c_libc_source._run_ast(  # pyright: ignore[reportPrivateUsage]
                 ACCEPTED, config
             )
@@ -1005,14 +1008,17 @@ def test_libc_ast_decoder_rejects_self_restoring_forgery(
 
         monkeypatch.setattr(sp, "run", run)
 
-    with pytest.raises(
-        c_libc_source.LibcSourceError, match="JSON decoder differs"
-    ):
-        if entrypoint == "direct":
+    if entrypoint == "direct":
+        with pytest.raises(
+            c_libc_source.LibcSourceError, match="JSON decoder differs"
+        ):
             _ = c_libc_source._parse_ast(  # pyright: ignore[reportPrivateUsage]
                 actual, ACCEPTED
             )
-        else:
+    else:
+        with pytest.raises(
+            c_libc_source.LibcSourceError, match="JSON decoder differs"
+        ):
             _ = c_libc_source._run_ast(  # pyright: ignore[reportPrivateUsage]
                 ACCEPTED, config
             )
@@ -1064,14 +1070,17 @@ def test_libc_ast_public_json_decoder_cannot_erase_clang_calls(
                 return sp.CompletedProcess(command, 0, stdout=source, stderr="")
 
             patch.setattr(sp, "run", native_run)
-        with pytest.raises(
-            c_libc_source.LibcSourceError, match="JSON decoder differs"
-        ):
-            if entrypoint == "direct":
+        if entrypoint == "direct":
+            with pytest.raises(
+                c_libc_source.LibcSourceError, match="JSON decoder differs"
+            ):
                 _ = c_libc_source._parse_ast(  # pyright: ignore[reportPrivateUsage]
                     source, ACCEPTED
                 )
-            else:
+        else:
+            with pytest.raises(
+                c_libc_source.LibcSourceError, match="JSON decoder differs"
+            ):
                 _ = c_libc_source._run_ast(  # pyright: ignore[reportPrivateUsage]
                     ACCEPTED, config
                 )

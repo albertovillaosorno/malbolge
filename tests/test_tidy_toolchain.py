@@ -293,13 +293,17 @@ def test_toolchain_manifest_decoder_corroborates_original_plugin_path(
         return forged
 
     monkeypatch.setattr(json, "loads", forged_loads)
-    with pytest.raises(
-        tidy_toolchain.ToolchainError,
-        match="JSON decoder provider differs from source",
-    ):
-        if entrypoint == "document":
+    if entrypoint == "document":
+        with pytest.raises(
+            tidy_toolchain.ToolchainError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = tidy_toolchain._document(manifest)  # pyright: ignore[reportPrivateUsage]
-        else:
+    else:
+        with pytest.raises(
+            tidy_toolchain.ToolchainError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = tidy_toolchain.load_identity(manifest, root=tmp_path)
 
 
@@ -336,13 +340,17 @@ def test_toolchain_json_decoder_cannot_forge_plugin_identity(
         patch.setattr(json, "JSONDecoder", ForgedDecoder)
         if providers == "joint":
             patch.setattr(json, "loads", forged_loads)
-        with pytest.raises(
-            tidy_toolchain.ToolchainError,
-            match="JSON decoder provider differs from source",
-        ):
-            if entrypoint == "document":
+        if entrypoint == "document":
+            with pytest.raises(
+                tidy_toolchain.ToolchainError,
+                match="JSON decoder provider differs from source",
+            ):
                 _ = tidy_toolchain._document(manifest)  # pyright: ignore[reportPrivateUsage]
-            else:
+        else:
+            with pytest.raises(
+                tidy_toolchain.ToolchainError,
+                match="JSON decoder provider differs from source",
+            ):
                 _ = tidy_toolchain.load_identity(manifest, root=tmp_path)
 
 
@@ -440,13 +448,17 @@ def test_toolchain_decoder_rejects_self_restoring_forgery(
         return forged
 
     monkeypatch.setattr(json, "loads", restore_and_forge)
-    with pytest.raises(
-        tidy_toolchain.ToolchainError,
-        match="JSON decoder provider differs from source",
-    ):
-        if entrypoint == "document":
+    if entrypoint == "document":
+        with pytest.raises(
+            tidy_toolchain.ToolchainError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = tidy_toolchain._document(manifest)  # pyright: ignore[reportPrivateUsage]
-        else:
+    else:
+        with pytest.raises(
+            tidy_toolchain.ToolchainError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = tidy_toolchain.load_identity(manifest, root=tmp_path)
 
 
@@ -815,12 +827,15 @@ def test_tidy_source_stream_fault_closes_owned_descriptor(
     monkeypatch.setattr(os, "fdopen", reject_fdopen)
     monkeypatch.setattr(os, "fstat", reject_fstat)
     try:
-        with pytest.raises(
-            tidy_toolchain.ToolchainError, match="cannot read"
-        ) as caught:
-            if source_kind == "manifest":
+        if source_kind == "manifest":
+            with pytest.raises(
+                tidy_toolchain.ToolchainError, match="cannot read"
+            ) as caught:
                 _ = tidy_toolchain.load_identity(source, root=tmp_path)
-            else:
+        else:
+            with pytest.raises(
+                tidy_toolchain.ToolchainError, match="cannot read"
+            ) as caught:
                 tidy_toolchain.verify_archive(source, identity)
         assert caught.value.__cause__ is fault
         assert len(descriptors) == 1

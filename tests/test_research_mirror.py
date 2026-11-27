@@ -926,21 +926,31 @@ def test_mirror_foreign_host_error_formatters_cannot_escape(
                 return original_iterdir(path)
 
             monkeypatch.setattr(Path, "iterdir", fail_iterdir)
-        with pytest.raises(
-            validator.ResearchMirrorError,
-            match=(
-                "status failed"
-                if boundary == "physical"
-                else "scan failed"
-                if boundary == "scan"
-                else "ID status failed"
-            ),
-        ) as caught:
-            if boundary == "physical":
+        if boundary == "physical":
+            with pytest.raises(
+                validator.ResearchMirrorError,
+                match=(
+                    "status failed"
+                    if boundary == "physical"
+                    else "scan failed"
+                    if boundary == "scan"
+                    else "ID status failed"
+                ),
+            ) as caught:
                 _ = validator._physical_status(  # pyright: ignore[reportPrivateUsage]
                     child, "research document"
                 )
-            else:
+        else:
+            with pytest.raises(
+                validator.ResearchMirrorError,
+                match=(
+                    "status failed"
+                    if boundary == "physical"
+                    else "scan failed"
+                    if boundary == "scan"
+                    else "ID status failed"
+                ),
+            ) as caught:
                 _ = validator._directory_ids(  # pyright: ignore[reportPrivateUsage]
                     directory
                 )
@@ -1038,12 +1048,15 @@ def test_mirror_direct_stat_receipt_must_be_native(
         return native_lstat(path)
 
     monkeypatch.setattr(Path, "lstat", forged_lstat)
-    with pytest.raises(
-        validator.ResearchMirrorError, match="native stat receipt"
-    ):
-        if operation == "id_status":
+    if operation == "id_status":
+        with pytest.raises(
+            validator.ResearchMirrorError, match="native stat receipt"
+        ):
             _ = validator._directory_ids(documents)  # pyright: ignore[reportPrivateUsage]
-        else:
+    else:
+        with pytest.raises(
+            validator.ResearchMirrorError, match="native stat receipt"
+        ):
             _ = validator._physical_status(  # pyright: ignore[reportPrivateUsage]
                 evidence, "research evidence"
             )
@@ -1092,10 +1105,15 @@ def test_mirror_direct_stat_mode_requires_native_integer(
         return forged if path == target else original_lstat(path)
 
     monkeypatch.setattr(Path, "lstat", forged_lstat)
-    with pytest.raises(validator.ResearchMirrorError, match="native stat mode"):
-        if operation == "id":
+    if operation == "id":
+        with pytest.raises(
+            validator.ResearchMirrorError, match="native stat mode"
+        ):
             _ = validator._directory_ids(directory)  # pyright: ignore[reportPrivateUsage]
-        else:
+    else:
+        with pytest.raises(
+            validator.ResearchMirrorError, match="native stat mode"
+        ):
             _ = validator._physical_status(  # pyright: ignore[reportPrivateUsage]
                 evidence, "research evidence"
             )
@@ -1140,12 +1158,15 @@ def test_mirror_direct_junction_receipt_must_be_native_bool(
         return native_junction(path)
 
     monkeypatch.setattr(Path, "is_junction", forged_junction)
-    with pytest.raises(
-        validator.ResearchMirrorError, match="native junction receipt"
-    ):
-        if operation == "id_junction":
+    if operation == "id_junction":
+        with pytest.raises(
+            validator.ResearchMirrorError, match="native junction receipt"
+        ):
             _ = validator._directory_ids(documents)  # pyright: ignore[reportPrivateUsage]
-        else:
+    else:
+        with pytest.raises(
+            validator.ResearchMirrorError, match="native junction receipt"
+        ):
             _ = validator._physical_status(  # pyright: ignore[reportPrivateUsage]
                 evidence, "research evidence"
             )

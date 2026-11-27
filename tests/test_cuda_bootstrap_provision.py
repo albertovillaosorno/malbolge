@@ -409,15 +409,19 @@ def test_cuda_manifest_decoder_cannot_forge_package_digest(
         return observed
 
     monkeypatch.setattr(json, "loads", injected)
-    with pytest.raises(
-        cuda_validation.CudaProvisionError,
-        match="CUDA JSON decoder provider differs from source",
-    ):
-        if entrypoint == "document":
+    if entrypoint == "document":
+        with pytest.raises(
+            cuda_validation.CudaProvisionError,
+            match="CUDA JSON decoder provider differs from source",
+        ):
             _ = cuda_validation._read_document(
                 manifest, "CUDA provision manifest"
             )
-        else:
+    else:
+        with pytest.raises(
+            cuda_validation.CudaProvisionError,
+            match="CUDA JSON decoder provider differs from source",
+        ):
             _ = cuda_validation.load_cuda_provision_manifest(
                 tmp_path, manifest, LINUX_PLATFORM
             )
@@ -444,15 +448,19 @@ def test_cuda_manifest_decoder_rejects_self_restoring_forgery(
         return forged
 
     monkeypatch.setattr(json, "loads", restore_and_forge)
-    with pytest.raises(
-        cuda_validation.CudaProvisionError,
-        match="CUDA JSON decoder provider differs from source",
-    ):
-        if entrypoint == "document":
+    if entrypoint == "document":
+        with pytest.raises(
+            cuda_validation.CudaProvisionError,
+            match="CUDA JSON decoder provider differs from source",
+        ):
             _ = cuda_validation._read_document(
                 manifest, "CUDA provision manifest"
             )
-        else:
+    else:
+        with pytest.raises(
+            cuda_validation.CudaProvisionError,
+            match="CUDA JSON decoder provider differs from source",
+        ):
             _ = cuda_validation.load_cuda_provision_manifest(
                 tmp_path, manifest, LINUX_PLATFORM
             )
@@ -2489,12 +2497,13 @@ def test_cuda_source_fdopen_fault_closes_owned_descriptor(
     monkeypatch.setattr(os, "open", capture_open)
     monkeypatch.setattr(os, "fdopen", fail_fdopen)
     try:
-        with pytest.raises(cuda_validation.CudaProvisionError) as caught:
-            if source_kind == "manifest":
+        if source_kind == "manifest":
+            with pytest.raises(cuda_validation.CudaProvisionError) as caught:
                 _ = cuda_validation.load_cuda_provision_manifest(
                     tmp_path, manifest, LINUX_PLATFORM
                 )
-            else:
+        else:
+            with pytest.raises(cuda_validation.CudaProvisionError) as caught:
                 _ = cuda_validation.provision_cuda_manifest(
                     tmp_path,
                     manifest,
@@ -6873,12 +6882,13 @@ def test_cuda_cleanup_does_not_delete_replaced_staging_directory(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "open", swap_at_cleanup_open)
-        with pytest.raises(cuda_validation.CudaProvisionError):
-            if cleanup_kind == "package":
+        if cleanup_kind == "package":
+            with pytest.raises(cuda_validation.CudaProvisionError):
                 cuda_validation.extract_cuda_package(
                     payload, package, root / "toolkit", staging=root / "stage"
                 )
-            else:
+        else:
+            with pytest.raises(cuda_validation.CudaProvisionError):
                 cuda_validation.provision_cuda_manifest(
                     root,
                     manifest,
@@ -6923,14 +6933,19 @@ def test_cuda_cleanup_rejects_false_success_without_removing_owned_stage(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(shutil, "rmtree", false_success)
-        with pytest.raises(
-            cuda_validation.CudaProvisionError, match="cleanup did not remove"
-        ):
-            if cleanup_kind == "package":
+        if cleanup_kind == "package":
+            with pytest.raises(
+                cuda_validation.CudaProvisionError,
+                match="cleanup did not remove",
+            ):
                 cuda_validation.extract_cuda_package(
                     payload, package, root / "toolkit", staging=root / "stage"
                 )
-            else:
+        else:
+            with pytest.raises(
+                cuda_validation.CudaProvisionError,
+                match="cleanup did not remove",
+            ):
                 cuda_validation.provision_cuda_manifest(
                     root,
                     manifest,

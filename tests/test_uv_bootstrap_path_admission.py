@@ -1665,15 +1665,19 @@ def test_uv_manifest_json_provider_cannot_substitute_pinned_release(
         return document
 
     monkeypatch.setattr(json, "loads", substituted)
-    with pytest.raises(
-        python_validation.ProvisionError,
-        match="uv JSON decoder provider differs from source",
-    ):
-        if entrypoint == "document":
+    if entrypoint == "document":
+        with pytest.raises(
+            python_validation.ProvisionError,
+            match="uv JSON decoder provider differs from source",
+        ):
             _ = python_validation._uv_manifest_document(
                 python_validation.UV_MANIFEST
             )
-        else:
+    else:
+        with pytest.raises(
+            python_validation.ProvisionError,
+            match="uv JSON decoder provider differs from source",
+        ):
             _ = python_validation.uv_artifact(PLATFORM_ID)
 
 
@@ -1708,15 +1712,19 @@ def test_uv_manifest_public_decoder_cannot_forge_release(
         patch.setattr(json, "JSONDecoder", ForgedDecoder)
         if providers == "joint":
             patch.setattr(json, "loads", forged_loads)
-        with pytest.raises(
-            python_validation.ProvisionError,
-            match="uv JSON decoder provider differs from source",
-        ):
-            if entrypoint == "document":
+        if entrypoint == "document":
+            with pytest.raises(
+                python_validation.ProvisionError,
+                match="uv JSON decoder provider differs from source",
+            ):
                 _ = python_validation._uv_manifest_document(  # pyright: ignore[reportPrivateUsage]
                     python_validation.UV_MANIFEST
                 )
-            else:
+        else:
+            with pytest.raises(
+                python_validation.ProvisionError,
+                match="uv JSON decoder provider differs from source",
+            ):
                 _ = python_validation.uv_artifact(PLATFORM_ID)
 
 
@@ -1809,15 +1817,19 @@ def test_uv_manifest_decoder_rejects_self_restoring_forgery(
             return forged
 
         context.setattr(json, "loads", restore_and_forge)
-        with pytest.raises(
-            python_validation.ProvisionError,
-            match="uv JSON decoder provider differs from source",
-        ):
-            if entrypoint == "document":
+        if entrypoint == "document":
+            with pytest.raises(
+                python_validation.ProvisionError,
+                match="uv JSON decoder provider differs from source",
+            ):
                 _ = python_validation._uv_manifest_document(
                     python_validation.UV_MANIFEST
                 )
-            else:
+        else:
+            with pytest.raises(
+                python_validation.ProvisionError,
+                match="uv JSON decoder provider differs from source",
+            ):
                 _ = python_validation.uv_artifact(PLATFORM_ID)
 
 
@@ -2249,12 +2261,15 @@ def test_binary_authority_rejects_forged_fdopen_content(
     try:
         with monkeypatch.context() as isolated:
             isolated.setattr(os, "fdopen", forged_fdopen)
-            with pytest.raises(
-                python_validation.ProvisionError, match=r"native.*stream"
-            ):
-                if authority == "uv-manifest":
+            if authority == "uv-manifest":
+                with pytest.raises(
+                    python_validation.ProvisionError, match=r"native.*stream"
+                ):
                     _ = python_validation.uv_artifact("linux-x86_64", path)
-                else:
+            else:
+                with pytest.raises(
+                    python_validation.ProvisionError, match=r"native.*stream"
+                ):
                     _ = python_validation._read_jig_binary_source(  # pyright: ignore[reportPrivateUsage]
                         path
                     )
@@ -2291,12 +2306,17 @@ def test_binary_authority_rejects_native_stream_on_duplicated_descriptor(
     try:
         with monkeypatch.context() as isolated:
             isolated.setattr(os, "fdopen", rewrapped_fdopen)
-            with pytest.raises(
-                python_validation.ProvisionError, match=r"native.*descriptor"
-            ):
-                if authority == "uv-manifest":
+            if authority == "uv-manifest":
+                with pytest.raises(
+                    python_validation.ProvisionError,
+                    match=r"native.*descriptor",
+                ):
                     _ = python_validation.uv_artifact(PLATFORM_ID, path)
-                else:
+            else:
+                with pytest.raises(
+                    python_validation.ProvisionError,
+                    match=r"native.*descriptor",
+                ):
                     _ = python_validation._read_jig_binary_source(  # pyright: ignore[reportPrivateUsage]
                         path
                     )

@@ -103,13 +103,17 @@ def test_sanitizer_json_provider_cannot_substitute_original_manifest(
         return parsed
 
     monkeypatch.setattr(json, "loads", injected)
-    with pytest.raises(
-        harness.SanitizerHarnessError,
-        match="sanitizer JSON decoder provider differs from source",
-    ):
-        if kind == "cases":
+    if kind == "cases":
+        with pytest.raises(
+            harness.SanitizerHarnessError,
+            match="sanitizer JSON decoder provider differs from source",
+        ):
             _ = harness.load_cases()
-        else:
+    else:
+        with pytest.raises(
+            harness.SanitizerHarnessError,
+            match="sanitizer JSON decoder provider differs from source",
+        ):
             _ = harness.load_evidence()
 
 
@@ -148,13 +152,17 @@ def test_sanitizer_public_json_decoder_cannot_forge_source_evidence(
         patch.setattr(json, "JSONDecoder", ForgedDecoder)
         if providers == "joint":
             patch.setattr(json, "loads", forged_loads)
-        with pytest.raises(
-            harness.SanitizerHarnessError,
-            match="sanitizer JSON decoder provider differs from source",
-        ):
-            if kind == "cases":
+        if kind == "cases":
+            with pytest.raises(
+                harness.SanitizerHarnessError,
+                match="sanitizer JSON decoder provider differs from source",
+            ):
                 _ = harness.load_cases()
-            else:
+        else:
+            with pytest.raises(
+                harness.SanitizerHarnessError,
+                match="sanitizer JSON decoder provider differs from source",
+            ):
                 _ = harness.load_evidence()
 
 
@@ -257,13 +265,17 @@ def test_sanitizer_json_provider_rejects_self_restoring_forgery(
             return forged
 
         context.setattr(json, "loads", restore_and_forge)
-        with pytest.raises(
-            harness.SanitizerHarnessError,
-            match="sanitizer JSON decoder provider differs from source",
-        ):
-            if kind == "cases":
+        if kind == "cases":
+            with pytest.raises(
+                harness.SanitizerHarnessError,
+                match="sanitizer JSON decoder provider differs from source",
+            ):
                 _ = harness.load_cases()
-            else:
+        else:
+            with pytest.raises(
+                harness.SanitizerHarnessError,
+                match="sanitizer JSON decoder provider differs from source",
+            ):
                 _ = harness.load_evidence()
 
 
@@ -509,12 +521,14 @@ def test_sanitizer_source_wrapper_failure_closes_owned_descriptor(
     monkeypatch.setattr(os, "open", capture_open)
     monkeypatch.setattr(os, "fdopen", reject_fdopen)
     try:
-        with pytest.raises(harness.SanitizerHarnessError) as caught:
-            if source_kind == "cases":
+        if source_kind == "cases":
+            with pytest.raises(harness.SanitizerHarnessError) as caught:
                 _ = harness.load_cases()
-            elif source_kind == "evidence":
+        elif source_kind == "evidence":
+            with pytest.raises(harness.SanitizerHarnessError) as caught:
                 _ = harness.load_evidence()
-            else:
+        else:
+            with pytest.raises(harness.SanitizerHarnessError) as caught:
                 _ = harness.run_harness()
         assert "host stream wrapper failed" in str(caught.value)
         assert caught.value.__cause__ is fault
@@ -1471,10 +1485,11 @@ def test_sanitizer_temporary_directories_require_native_stat_receipts(
         return receipt if self == selected else original(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "lstat", fake_lstat)
-    with pytest.raises(harness.SanitizerHarnessError, match="stat receipt"):
-        if which == "root":
+    if which == "root":
+        with pytest.raises(harness.SanitizerHarnessError, match="stat receipt"):
             harness._admit_temporary_root(root)  # pyright: ignore[reportPrivateUsage]
-        else:
+    else:
+        with pytest.raises(harness.SanitizerHarnessError, match="stat receipt"):
             harness._admit_temporary_workspace(  # pyright: ignore[reportPrivateUsage]
                 root, str(work)
             )
@@ -1504,10 +1519,15 @@ def test_sanitizer_temporary_directories_require_native_redirect_status(
         return receipt if self == selected else original(self)
 
     monkeypatch.setattr(Path, method, forged_status)
-    with pytest.raises(harness.SanitizerHarnessError, match="status receipt"):
-        if which == "root":
+    if which == "root":
+        with pytest.raises(
+            harness.SanitizerHarnessError, match="status receipt"
+        ):
             harness._admit_temporary_root(root)  # pyright: ignore[reportPrivateUsage]
-        else:
+    else:
+        with pytest.raises(
+            harness.SanitizerHarnessError, match="status receipt"
+        ):
             harness._admit_temporary_workspace(  # pyright: ignore[reportPrivateUsage]
                 root, str(work)
             )
@@ -1550,14 +1570,17 @@ def test_sanitizer_temporary_directory_errors_preserve_cause_safely(
         monkeypatch.setattr(Path, "mkdir", fake_mkdir)
     else:
         monkeypatch.setattr(Path, "lstat", fake_lstat)
-    with pytest.raises(
-        harness.SanitizerHarnessError, match="HostilePermissionError"
-    ) as failure:
-        if stage == "workspace-stat":
+    if stage == "workspace-stat":
+        with pytest.raises(
+            harness.SanitizerHarnessError, match="HostilePermissionError"
+        ) as failure:
             harness._admit_temporary_workspace(  # pyright: ignore[reportPrivateUsage]
                 root, str(work)
             )
-        else:
+    else:
+        with pytest.raises(
+            harness.SanitizerHarnessError, match="HostilePermissionError"
+        ) as failure:
             harness._admit_temporary_root(root)  # pyright: ignore[reportPrivateUsage]
     assert failure.value.__cause__ is fault
 
@@ -1579,12 +1602,15 @@ def test_sanitizer_rejects_false_directory_predicate_with_native_stat(
         return False if self == selected else original(self)
 
     monkeypatch.setattr(Path, method, lying_status)
-    with pytest.raises(
-        harness.SanitizerHarnessError, match="physical directory"
-    ):
-        if which == "root":
+    if which == "root":
+        with pytest.raises(
+            harness.SanitizerHarnessError, match="physical directory"
+        ):
             harness._admit_temporary_root(root)  # pyright: ignore[reportPrivateUsage]
-        else:
+    else:
+        with pytest.raises(
+            harness.SanitizerHarnessError, match="physical directory"
+        ):
             harness._admit_temporary_workspace(  # pyright: ignore[reportPrivateUsage]
                 root, str(work)
             )

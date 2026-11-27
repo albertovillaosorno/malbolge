@@ -1781,15 +1781,19 @@ def test_rpm_cleanup_preserves_swapped_foreign_package_directory(
             llvm_development_validation, "_command_bytes", synthetic_cpio
         )
         isolated.setattr(shutil, "copytree", swapped_copytree)
-        with pytest.raises(
-            llvm_development_validation.LlvmDevelopmentProvisionError,
-            match="staging child identity changed",
-        ):
-            if via_provision:
+        if via_provision:
+            with pytest.raises(
+                llvm_development_validation.LlvmDevelopmentProvisionError,
+                match="staging child identity changed",
+            ):
                 _ = llvm_development_validation.provision_development_identity(
                     tmp_path, _identity(tmp_path), downloader=_downloader([])
                 )
-            else:
+        else:
+            with pytest.raises(
+                llvm_development_validation.LlvmDevelopmentProvisionError,
+                match="staging child identity changed",
+            ):
                 llvm_development_validation._extract_rpm_headers(
                     PACKAGE_BYTES, _asset(), destination, staging=staging
                 )
@@ -4155,17 +4159,25 @@ def test_llvm_development_host_failure_does_not_read_foreign_class_metadata(
             llvm_development_validation.urllib.request, "urlopen", fail
         )
 
-    with pytest.raises(
-        llvm_development_validation.LlvmDevelopmentProvisionError,
-        match="ForeignHostError",
-    ) as observed:
-        if boundary == "tool":
+    if boundary == "tool":
+        with pytest.raises(
+            llvm_development_validation.LlvmDevelopmentProvisionError,
+            match="ForeignHostError",
+        ) as observed:
             _ = llvm_development_validation._command_bytes(["cpio", "-it"])
-        elif boundary == "path":
+    elif boundary == "path":
+        with pytest.raises(
+            llvm_development_validation.LlvmDevelopmentProvisionError,
+            match="ForeignHostError",
+        ) as observed:
             _ = llvm_development_validation._preflight_path_status(
                 tmp_path, fail, "staging"
             )
-        else:
+    else:
+        with pytest.raises(
+            llvm_development_validation.LlvmDevelopmentProvisionError,
+            match="ForeignHostError",
+        ) as observed:
             _ = llvm_development_validation._download_asset(
                 "https://example.invalid/reviewed.rpm",
                 expected_size_bytes=len(PACKAGE_BYTES),
