@@ -89,7 +89,12 @@ class SourceFingerprint:
 
 
 def source_fingerprint(path: Path) -> SourceFingerprint:
-    """Pin original source bytes and file identity across all compiler stages."""
+    """Pin original source bytes and file identity across all compiler stages.
+
+    Returns:
+        The original source digest and file identity receipt.
+
+    """
     flags = (
         os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
     )
@@ -172,7 +177,12 @@ def admit_source_identity(
 
 
 def remaining_seconds(deadline: float | None) -> float | None:
-    """Use one budget across both child stages; zero is never a new allowance."""
+    """Use one budget across both child stages; zero is never a new allowance.
+
+    Returns:
+        The remaining finite budget, or None for an unbounded deadline.
+
+    """
     if deadline is None:
         return None
     remaining = deadline - time.monotonic()
@@ -314,7 +324,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def default_source_id(source: str) -> str:
-    """Use the basename when portable, otherwise an unambiguous stable digest."""
+    """Use the basename when portable, otherwise an unambiguous stable digest.
+
+    Returns:
+        The portable basename or the stable digest-derived C filename.
+
+    """
     basename = Path(source).name
     if (
         basename
@@ -328,7 +343,12 @@ def default_source_id(source: str) -> str:
 
 
 def portable_source_id(source_id: str) -> bool:
-    """Mirror the native frontend's portable ASCII path-component grammar."""
+    """Mirror the native frontend's portable ASCII path-component grammar.
+
+    Returns:
+        Whether every component satisfies the native portable grammar.
+
+    """
     return all(
         component not in ("", ".", "..")
         and all(
@@ -341,7 +361,12 @@ def portable_source_id(source_id: str) -> bool:
 def parse_arguments(
     argv: list[str] | None = None, *, repository_root: Path = REPOSITORY_ROOT
 ) -> Arguments:
-    """Select exactly one trusted tool mode before reading any source bytes."""
+    """Select exactly one trusted tool mode before reading any source bytes.
+
+    Returns:
+        The parsed arguments with the selected trusted tool configuration.
+
+    """
     parser = build_parser()
     parsed = parser.parse_args(argv)
     configured = {
