@@ -25,8 +25,11 @@
 
 //! Bounded, deterministic proposals for relocated linear guest byte streams.
 
+use std::array::from_fn;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::repeat_n;
+use std::slice::from_ref;
 
 use super::{
     HIGH_TRIT_WEIGHT, LinearLayout, LinearOpcode, ProfileDescriptor,
@@ -56,7 +59,76 @@ struct SearchStep {
     predecessor: usize,
 }
 
+/// Source-scratch histories also record the original graphical data byte.
+#[derive(Clone, Copy)]
+struct ScratchLink {
+    operand: Option<u8>,
+    operation: LinearOpcode,
+    predecessor: usize,
+}
+
+impl ScratchLink {
+    const ROOT: Self = Self {
+        operand: None,
+        operation: LinearOpcode::NoOperation,
+        predecessor: 0,
+    };
+}
+
+type ScratchEffect = (LinearOpcode, Option<u8>);
+type ScratchPath = Vec<ScratchEffect>;
+
+#[derive(Clone, Copy)]
+struct RevisitLimits {
+    beam_limit: usize,
+    history_budget: usize,
+    maximum_emitted: usize,
+    minimum_emitted: usize,
+}
+
+impl RevisitLimits {
+    const fn new(
+        minimum_emitted: usize,
+        maximum_emitted: usize,
+        beam_limit: usize,
+        history_budget: usize,
+    ) -> Self {
+        Self {
+            beam_limit,
+            history_budget,
+            maximum_emitted,
+            minimum_emitted,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ScratchJumpSpec {
+    history_budget: usize,
+    jump_position: usize,
+    prefix_outputs: usize,
+}
+
+struct ScratchJumpGeometry {
+    scratch_limit: usize,
+    spec: ScratchJumpSpec,
+    target: usize,
+}
+
+struct VariableScratchSearch {
+    geometry: ScratchJumpGeometry,
+    links: Vec<ScratchLink>,
+    operand_cells: Vec<[u8; 8]>,
+    profile: &'static ProfileDescriptor,
+}
+
+type SplitAddressMap = (Vec<Option<usize>>, Vec<u8>);
+type SplitSearchInput<'cells> = (&'static ProfileDescriptor, &'cells [[u8; 6]]);
+
+type ScratchStates = BTreeMap<(usize, u32), usize>;
+
 type SearchStates = BTreeMap<(usize, u32), usize>;
+type SuccessorProposals = BTreeMap<(usize, u32), SearchStep>;
 
 struct SearchGeometry<'memory> {
     memory: &'memory [u32],
@@ -73,18 +145,89 @@ struct SplitSearchSpec<'geometry, 'memory> {
     terminal: TerminalSuffix,
 }
 
+struct SplitCandidate<'positions> {
+    additional_relocations: &'positions [usize],
+    prefix: usize,
+    source_length: usize,
+    step_budget: usize,
+    terminal: TerminalSuffix,
+}
+
+struct SplitScan<'cells, const N: usize> {
+    expected: [u8; N],
+    profile: &'static ProfileDescriptor,
+    source_cells: &'cells [[u8; 6]],
+}
+
+#[derive(Clone, Copy)]
+struct TerminalSearchRange {
+    length_floor: usize,
+    maximum_length: usize,
+    maximum_prefix: usize,
+    step_budget: usize,
+    terminal: TerminalSuffix,
+}
+
+struct TerminalSearch<'cells, const N: usize> {
+    expected: [u8; N],
+    profile: &'static ProfileDescriptor,
+    range: TerminalSearchRange,
+    source_cells: &'cells [[u8; 6]],
+}
+
 #[derive(Clone, Copy)]
 struct SearchWord {
+    future: [Option<u32>; 4],
     remaining: usize,
     target_emitted: usize,
     value: u32,
-    next_value: Option<u32>,
-    next_next_value: Option<u32>,
-    next_next_next_value: Option<u32>,
-    fourth_future_value: Option<u32>,
 }
 
 type ReachablePair = Option<(u32, u32)>;
+
+type PairedWriteSource = (usize, Vec<u8>);
+type PairedWritePaths = Vec<(u32, u16)>;
+type PairedWriteExpectation<'cells, const N: usize> =
+    ([u8; N], &'cells [[u8; 6]]);
+
+struct RelocatedWriteGeometry<'source> {
+    first_base: usize,
+    memory_words: usize,
+    profile: &'static ProfileDescriptor,
+    source: &'source [u8],
+}
+
+#[derive(Clone, Copy)]
+struct StraightSearchSpec<'geometry, 'memory> {
+    geometry: &'geometry SearchGeometry<'memory>,
+    step_budget: usize,
+    terminal: TerminalSuffix,
+}
+
+struct SearchFrontier {
+    states: SearchStates,
+    steps: Vec<SearchStep>,
+}
+
+struct DeferredCompletion {
+    last_index: usize,
+    output: bool,
+    position: usize,
+}
+
+#[derive(Default)]
+struct CompletionBudget {
+    deferred: Option<DeferredCompletion>,
+    early_checks: usize,
+}
+
+struct CompletionTracker<'geometry, 'memory> {
+    budget: CompletionBudget,
+    geometry: &'geometry SearchGeometry<'memory>,
+    target: u8,
+    target_emitted: usize,
+    terminal: TerminalSuffix,
+}
 
 struct BeamRepresentatives {
     largest: u32,
@@ -92,7 +235,872 @@ struct BeamRepresentatives {
     smallest: u32,
 }
 
+/// A normative two-output prefix at the exact boundary before its halt.
+/// Its skipped cells are loader-valid data, not interchangeable opcodes.
+struct RevisitedScratchPrefix {
+    data: usize,
+    operands: Vec<[u8; 8]>,
+    operations: Vec<LinearOpcode>,
+    target: usize,
+}
+
+struct ScratchTripleRevisit<'prefix> {
+    jump_word: u8,
+    prefix: &'prefix RevisitedScratchPrefix,
+    scratch: usize,
+}
+
+type TripleScratchFrontier = BTreeMap<u32, usize>;
+
+type ProgressWordMap<T> = BTreeMap<(usize, u32), T>;
+type RevisitByteRanges = BTreeMap<(usize, u8), (u32, u32)>;
+type PendingRevisitHistory<'layer> =
+    (&'layer ProgressWordMap<ScratchLink>, &'layer [ScratchLink]);
+
+struct InvalidRevisitPath;
+
+// The normative prefix owns the VM words after its real source writes. New
+// source operands can be chosen only outside its read/write and encryption
+// footprint. Every subsequent guest proposal still receives independent replay.
+struct RevisitStreamPrefix {
+    initial_accumulator: u32,
+    initial_slot: u32,
+    last_code: usize,
+    operands: Vec<[u8; 8]>,
+    operations: Vec<LinearOpcode>,
+    profile: &'static ProfileDescriptor,
+    sensitive: BTreeSet<u32>,
+    target: u32,
+    vm: super::ProfileMachine,
+    written: BTreeSet<u32>,
+}
+
+struct StreamRevisit<'prefix> {
+    jump_operand: u8,
+    prefix: &'prefix RevisitStreamPrefix,
+    start: usize,
+    starting_operations: Vec<LinearOpcode>,
+}
+
+struct RevisitLayer<'geometry> {
+    expected: &'geometry [u8],
+    operand: RevisitOperand<'geometry>,
+    profile: &'static ProfileDescriptor,
+    remaining: usize,
+}
+
+#[derive(Clone, Copy)]
+enum RevisitOperand<'geometry> {
+    Fixed(u32),
+    Fresh(&'geometry [u8]),
+}
+
+#[derive(Clone, Copy)]
+enum TerminalSuffix {
+    Crazy,
+    Noop,
+    Output,
+    Relocate,
+    Rotate,
+}
+
+impl RevisitStreamPrefix {
+    fn fresh(&self, slot: u32) -> bool {
+        fresh_revisit_operand(slot, self.target, &self.sensitive, &self.written)
+    }
+
+    fn jump_operands(&self) -> Option<Vec<u8>> {
+        let options = if self.fresh(self.initial_slot) {
+            self.operands
+                .get(usize::try_from(self.initial_slot).ok()?)?
+                .to_vec()
+        } else {
+            let actual = self.vm.memory_word(self.initial_slot).ok()?;
+            u8::try_from(actual)
+                .ok()
+                .into_iter()
+                .filter(|byte| (33..=126).contains(byte))
+                .collect()
+        };
+        Some(
+            options
+                .into_iter()
+                .filter(|&byte| {
+                    u32::from(byte).saturating_add(1) < self.initial_slot
+                })
+                .collect(),
+        )
+    }
+
+    fn new(
+        profile: &'static ProfileDescriptor,
+        expected: [u8; 3],
+    ) -> Option<Self> {
+        let prefix =
+            verified_revisited_source_scratch_triple(profile, expected)?;
+        let source = prefix.source();
+        let target = usize::from(*source.first()?).checked_add(1)?;
+        let vm = scratch_prefix_before_halt(profile, &prefix, &expected)?;
+        let initial_slot = vm.registers().data_pointer;
+        if usize::try_from(initial_slot).ok()? >= target
+            || target >= source.len()
+        {
+            return None;
+        }
+        let sensitive = scratch_sensitive_reads(&prefix)?;
+        let written = prefix
+            .data_write_positions()
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        let mut operands = graphical_scratch_operands(profile)?;
+        for options in &mut operands {
+            options.sort_unstable();
+        }
+        Some(Self {
+            initial_accumulator: vm.registers().accumulator,
+            initial_slot,
+            last_code: source.len().checked_sub(1)?,
+            operands,
+            operations: decode_scratch_prefix(source, target)?,
+            profile,
+            sensitive,
+            target: u32::try_from(target).ok()?,
+            vm,
+            written,
+        })
+    }
+}
+
+impl RevisitLayer<'_> {
+    fn insert(
+        &self,
+        next: &mut ProgressWordMap<ScratchLink>,
+        (emitted, accumulator): (usize, u32),
+        link: ScratchLink,
+    ) {
+        let Some(progress) = emitted.checked_add(usize::from(
+            link.operation == LinearOpcode::OutputByte,
+        )) else {
+            return;
+        };
+        let Some(outputs) = self.expected.get(progress..) else {
+            return;
+        };
+        if can_fit_effects(
+            self.remaining,
+            malbolge::profile_low_byte(accumulator),
+            outputs,
+        ) {
+            let _previous = next.entry((progress, accumulator)).or_insert(link);
+        }
+    }
+
+    fn proposals(&self, states: &SearchStates) -> ProgressWordMap<ScratchLink> {
+        let mut next = ProgressWordMap::new();
+        for (&(emitted, accumulator), &predecessor) in states {
+            let mut insert = |operation, value, operand| {
+                self.insert(&mut next, (emitted, value), ScratchLink {
+                    operand,
+                    operation,
+                    predecessor,
+                });
+            };
+            insert(LinearOpcode::NoOperation, accumulator, None);
+            if self
+                .expected
+                .get(emitted)
+                .is_some_and(|&byte| matches_byte(accumulator, byte))
+            {
+                insert(LinearOpcode::OutputByte, accumulator, None);
+            }
+            self.operand.for_each_word(|word, operand| {
+                insert(
+                    LinearOpcode::CrazyData,
+                    malbolge::profile_crazy(
+                        word,
+                        accumulator,
+                        self.profile.word_trits(),
+                    ),
+                    operand,
+                );
+                insert(
+                    LinearOpcode::RotateData,
+                    malbolge::profile_rotate(word, self.profile.memory_words()),
+                    operand,
+                );
+            });
+        }
+        next
+    }
+}
+
+impl RevisitOperand<'_> {
+    fn accepts(self, (operation, operand): ScratchEffect) -> bool {
+        match (operation, operand, self) {
+            (LinearOpcode::NoOperation | LinearOpcode::OutputByte, None, _)
+            | (
+                LinearOpcode::CrazyData | LinearOpcode::RotateData,
+                None,
+                Self::Fixed(_),
+            ) => true,
+            (
+                LinearOpcode::CrazyData | LinearOpcode::RotateData,
+                Some(byte),
+                Self::Fresh(options),
+            ) => options.contains(&byte),
+            _ => false,
+        }
+    }
+
+    fn for_each_word(self, mut visit: impl FnMut(u32, Option<u8>)) {
+        match self {
+            Self::Fixed(word) => visit(word, None),
+            Self::Fresh(options) => {
+                for &byte in options {
+                    visit(u32::from(byte), Some(byte));
+                }
+            },
+        }
+    }
+}
+
+impl<'prefix> StreamRevisit<'prefix> {
+    fn complete(
+        &self,
+        expected: &[u8],
+        prior_length: usize,
+        history: PendingRevisitHistory<'_>,
+    ) -> Result<Option<LinearLayout>, InvalidRevisitPath> {
+        let (next, links) = history;
+        for (&_, &last) in
+            next.range((expected.len(), 0)..=(expected.len(), u32::MAX))
+        {
+            let mut suffix = reconstruct_scratch_history(
+                links,
+                last.predecessor,
+                prior_length,
+            )
+            .ok_or(InvalidRevisitPath)?;
+            if suffix.len() != prior_length {
+                return Err(InvalidRevisitPath);
+            }
+            suffix.push((last.operation, last.operand));
+            let operations =
+                self.operations(&suffix).ok_or(InvalidRevisitPath)?;
+            if let Some(layout) = verify_scratch_continuation(
+                self.prefix.profile,
+                expected,
+                &operations,
+            ) {
+                return Ok(Some(layout));
+            }
+        }
+        Ok(None)
+    }
+
+    fn new(
+        prefix: &'prefix RevisitStreamPrefix,
+        jump_operand: u8,
+    ) -> Option<Self> {
+        if !prefix.jump_operands()?.contains(&jump_operand) {
+            return None;
+        }
+        let mut starting_operations = prefix.operations.clone();
+        if prefix.fresh(prefix.initial_slot) {
+            *starting_operations
+                .get_mut(usize::try_from(prefix.initial_slot).ok()?)? =
+                LinearOpcode::SkippedDataByte {
+                    byte: u32::from(jump_operand),
+                };
+        }
+        starting_operations.push(LinearOpcode::RelocateDataPointer);
+        Some(Self {
+            jump_operand,
+            prefix,
+            start: usize::from(jump_operand).checked_add(1)?,
+            starting_operations,
+        })
+    }
+
+    fn operand(&self, address: usize) -> Option<RevisitOperand<'_>> {
+        let slot = u32::try_from(address).ok()?;
+        // Revisiting the relocation's own data cell must consume the same
+        // word, not a new speculative operand chosen for that address.
+        if slot == self.prefix.initial_slot {
+            return Some(RevisitOperand::Fixed(u32::from(self.jump_operand)));
+        }
+        if self.prefix.fresh(slot) {
+            return Some(RevisitOperand::Fresh(
+                self.prefix.operands.get(address)?,
+            ));
+        }
+        Some(RevisitOperand::Fixed(
+            self.prefix.vm.memory_word(slot).ok()?,
+        ))
+    }
+
+    fn operations(
+        &self,
+        suffix: &[ScratchEffect],
+    ) -> Option<Vec<LinearOpcode>> {
+        let mut operations = self.starting_operations.clone();
+        for (offset, &effect) in suffix.iter().enumerate() {
+            let address = self.start.checked_add(offset)?;
+            if address >= self.prefix.last_code
+                || !self.operand(address)?.accepts(effect)
+            {
+                return None;
+            }
+            let (operation, operand) = effect;
+            if let Some(byte) = operand {
+                *operations.get_mut(address)? =
+                    LinearOpcode::SkippedDataByte { byte: u32::from(byte) };
+            }
+            operations.push(operation);
+        }
+        operations.push(LinearOpcode::Halt);
+        Some(operations)
+    }
+
+    fn search(&self, expected: &[u8]) -> Option<LinearLayout> {
+        let mut links = vec![ScratchLink::ROOT];
+        let mut states = BTreeMap::from([(
+            (3usize, self.prefix.initial_accumulator),
+            0usize,
+        )]);
+        let spec = RevisitLimits::new(
+            3,
+            expected.len(),
+            MAX_STATES_PER_POSITION,
+            MAX_STEPS_PER_GEOMETRY,
+        );
+        for address in self.start..self.prefix.last_code {
+            if !history_predecessors_exist(&states, links.len()) {
+                return None;
+            }
+            let layer = RevisitLayer {
+                expected,
+                operand: self.operand(address)?,
+                profile: self.prefix.profile,
+                remaining: self
+                    .prefix
+                    .last_code
+                    .saturating_sub(address.saturating_add(1)),
+            };
+            let next = layer.proposals(&states);
+            if !revisit_layer_fits(
+                links.len(),
+                next.len(),
+                spec.beam_limit,
+                spec.history_budget,
+            ) {
+                break;
+            }
+            if let Some(layout) = self
+                .complete(
+                    expected,
+                    address.checked_sub(self.start)?,
+                    (&next, &links),
+                )
+                .ok()?
+            {
+                return Some(layout);
+            }
+            // Exact high words at multiple output counts matter to later
+            // crazy writes. Only retained links consume permanent history.
+            states = append_revisit_links(&mut links, next, spec);
+            if states.is_empty() {
+                break;
+            }
+        }
+        None
+    }
+}
+
+impl RevisitedScratchPrefix {
+    fn new(
+        profile: &'static ProfileDescriptor,
+        expected: [u8; 2],
+    ) -> Option<Self> {
+        let prefix =
+            verified_variable_source_scratch_at_jump(profile, expected, 0, 0)?;
+        let source = prefix.source();
+        let target = usize::from(*source.first()?).checked_add(1)?;
+        let guest = scratch_prefix_before_halt(profile, &prefix, &expected)?;
+        let data = usize::try_from(guest.registers().data_pointer).ok()?;
+        if data >= target || source.len() <= target {
+            return None;
+        }
+        let mut operands = graphical_scratch_operands(profile)?;
+        for options in &mut operands {
+            options.sort_unstable();
+        }
+        Some(Self {
+            data,
+            operands,
+            operations: decode_scratch_prefix(source, target)?,
+            target,
+        })
+    }
+
+    fn scratch_positions(&self) -> Vec<usize> {
+        let mut positions = (self.data.max(34)..self.target.saturating_sub(7))
+            .collect::<Vec<_>>();
+        let middle = self.target.saturating_mul(2).div_euclid(3);
+        positions.sort_unstable_by_key(|&at| (at.abs_diff(middle), at));
+        positions
+    }
+}
+
+impl<'prefix> ScratchTripleRevisit<'prefix> {
+    fn complete(
+        &self,
+        (profile, expected): (&'static ProfileDescriptor, [u8; 3]),
+        (seed, depth): (u8, usize),
+        (frontier, links): (&TripleScratchFrontier, &[ScratchLink]),
+    ) -> Result<Option<LinearLayout>, InvalidRevisitPath> {
+        let last_byte = *expected.last().ok_or(InvalidRevisitPath)?;
+        for (&accumulator, &last) in frontier {
+            if !matches_byte(accumulator, last_byte) {
+                continue;
+            }
+            let suffix = reconstruct_scratch_history(links, last, depth)
+                .ok_or(InvalidRevisitPath)?;
+            if suffix.len() != depth {
+                return Err(InvalidRevisitPath);
+            }
+            let operations =
+                self.operations(seed, &suffix).ok_or(InvalidRevisitPath)?;
+            if let Some(layout) =
+                verify_scratch_continuation(profile, &expected, &operations)
+            {
+                return Ok(Some(layout));
+            }
+        }
+        Ok(None)
+    }
+
+    fn install_suffix_operands(
+        &self,
+        operations: &mut [LinearOpcode],
+        suffix: &[ScratchEffect],
+    ) -> Option<()> {
+        for (index, &(operation, operand)) in suffix.iter().enumerate() {
+            let byte = match (operation, operand) {
+                (LinearOpcode::NoOperation, None) => continue,
+                (
+                    LinearOpcode::CrazyData | LinearOpcode::RotateData,
+                    Some(byte),
+                ) => byte,
+                _ => return None,
+            };
+            if !self.operands(index)?.contains(&byte) {
+                return None;
+            }
+            let at = self.scratch.checked_add(index)?.checked_add(1)?;
+            *operations.get_mut(at)? =
+                LinearOpcode::SkippedDataByte { byte: u32::from(byte) };
+        }
+        Some(())
+    }
+
+    fn new(
+        prefix: &'prefix RevisitedScratchPrefix,
+        scratch: usize,
+    ) -> Option<Self> {
+        if !(prefix.data.max(34)..prefix.target.saturating_sub(7))
+            .contains(&scratch)
+        {
+            return None;
+        }
+        let jump_word = u8::try_from(scratch.checked_sub(1)?).ok()?;
+        if !prefix
+            .operands
+            .get(scratch.checked_add(1)?)?
+            .contains(&jump_word)
+        {
+            return None;
+        }
+        Some(Self {
+            jump_word,
+            prefix,
+            scratch,
+        })
+    }
+
+    fn next_frontier(
+        &self,
+        profile: &ProfileDescriptor,
+        depth: usize,
+        history: (&TripleScratchFrontier, &mut Vec<ScratchLink>),
+    ) -> Option<TripleScratchFrontier> {
+        let (frontier, links) = history;
+        if frontier
+            .values()
+            .any(|&predecessor| predecessor >= links.len())
+        {
+            return None;
+        }
+        let mut next = BTreeMap::new();
+        let options = self.operands(depth)?;
+        for (&accumulator, &predecessor) in frontier {
+            let mut insert = |result, operation, operand| {
+                let _retained = next.entry(result).or_insert(ScratchLink {
+                    operand,
+                    operation,
+                    predecessor,
+                });
+            };
+            insert(accumulator, LinearOpcode::NoOperation, None);
+            for &byte in options {
+                insert(
+                    malbolge::profile_crazy(
+                        u32::from(byte),
+                        accumulator,
+                        profile.word_trits(),
+                    ),
+                    LinearOpcode::CrazyData,
+                    Some(byte),
+                );
+                insert(
+                    malbolge::profile_rotate(
+                        u32::from(byte),
+                        profile.memory_words(),
+                    ),
+                    LinearOpcode::RotateData,
+                    Some(byte),
+                );
+            }
+        }
+        if next.is_empty()
+            || next.len() > MAX_STATES_PER_POSITION
+            || next.len() > MAX_STEPS_PER_GEOMETRY.checked_sub(links.len())?
+        {
+            return None;
+        }
+        Some(
+            next.into_iter()
+                .map(|(word, link)| {
+                    let index = links.len();
+                    links.push(link);
+                    (word, index)
+                })
+                .collect(),
+        )
+    }
+
+    fn operands(&self, depth: usize) -> Option<&[u8]> {
+        if depth >= 5 {
+            return None;
+        }
+        if depth == 0 {
+            return Some(from_ref(&self.jump_word));
+        }
+        self.prefix
+            .operands
+            .get(self.scratch.checked_add(depth)?.checked_add(1)?)
+            .map(<[u8; 8]>::as_slice)
+    }
+
+    fn operations(
+        &self,
+        seed: u8,
+        suffix: &[ScratchEffect],
+    ) -> Option<Vec<LinearOpcode>> {
+        if suffix.len() > 5
+            || !self.prefix.operands.get(self.scratch)?.contains(&seed)
+        {
+            return None;
+        }
+        let mut operations = self.prefix.operations.clone();
+        *operations.get_mut(self.scratch)? =
+            LinearOpcode::SkippedDataByte { byte: u32::from(seed) };
+        *operations.get_mut(self.scratch.checked_add(1)?)? =
+            LinearOpcode::SkippedDataByte {
+                byte: u32::from(self.jump_word),
+            };
+        self.install_suffix_operands(&mut operations, suffix)?;
+        operations.extend(repeat_n(
+            LinearOpcode::NoOperation,
+            self.scratch.checked_sub(self.prefix.data)?,
+        ));
+        operations.extend([
+            LinearOpcode::RotateData,
+            LinearOpcode::RelocateDataPointer,
+            LinearOpcode::RotateData,
+        ]);
+        operations.extend(suffix.iter().map(|(operation, _)| *operation));
+        operations.extend([LinearOpcode::OutputByte, LinearOpcode::Halt]);
+        Some(operations)
+    }
+
+    fn search_seed(
+        &self,
+        profile: &'static ProfileDescriptor,
+        expected: [u8; 3],
+        seed: u8,
+    ) -> Option<LinearLayout> {
+        let rotated =
+            malbolge::profile_rotate(u32::from(seed), profile.memory_words());
+        let evolved = malbolge::profile_rotate(rotated, profile.memory_words());
+        let mut links = vec![ScratchLink::ROOT];
+        let mut frontier = TripleScratchFrontier::from([(evolved, 0usize)]);
+        for depth in 0..=5 {
+            let candidate = self
+                .complete(
+                    (profile, expected),
+                    (seed, depth),
+                    (&frontier, &links),
+                )
+                .ok()?;
+            if candidate.is_some() {
+                return candidate;
+            }
+            if depth == 5 {
+                break;
+            }
+            frontier =
+                self.next_frontier(profile, depth, (&frontier, &mut links))?;
+        }
+        None
+    }
+}
+
+impl ScratchJumpGeometry {
+    fn new(
+        profile: &'static ProfileDescriptor,
+        expected: &[u8],
+        spec: ScratchJumpSpec,
+    ) -> Option<Self> {
+        if spec.prefix_outputs > spec.jump_position
+            || expected
+                .get(..spec.prefix_outputs)?
+                .iter()
+                .any(|&byte| byte != 0)
+            || expected.is_empty()
+            || expected.len() > 12
+            || spec.history_budget == 0
+            || profile.id() != malbolge::current_profile().id()
+        {
+            return None;
+        }
+        let jump_phase = u32::try_from(spec.jump_position).ok()?;
+        let jump_cell = (33u8..=126).find(|&byte| {
+            malbolge::decode_profile_instruction(u32::from(byte), jump_phase)
+                == Some(b'i')
+        })?;
+        let target = usize::from(jump_cell).checked_add(1)?;
+        // A forward jump encrypts target - 1: that cell is not fresh scratch.
+        let scratch_limit =
+            target.checked_sub(spec.jump_position)?.checked_sub(2)?;
+        Some(Self {
+            scratch_limit,
+            spec,
+            target,
+        })
+    }
+
+    fn reconstruct(
+        &self,
+        links: &[ScratchLink],
+        last: usize,
+        length: usize,
+    ) -> Option<Vec<LinearOpcode>> {
+        if length > self.scratch_limit {
+            return None;
+        }
+        let path = reconstruct_scratch_history(links, last, length)?;
+        if path.len() != length {
+            return None;
+        }
+        let mut operations = vec![LinearOpcode::NoOperation; self.target];
+        for operation in operations.iter_mut().take(self.spec.prefix_outputs) {
+            *operation = LinearOpcode::OutputByte;
+        }
+        *operations.get_mut(self.spec.jump_position)? =
+            LinearOpcode::JumpForward {
+                target: u32::try_from(self.target).ok()?,
+            };
+        for (index, (_, operand)) in path.iter().enumerate() {
+            if let Some(byte) = operand {
+                let address = self
+                    .spec
+                    .jump_position
+                    .checked_add(index)?
+                    .checked_add(1)?;
+                *operations.get_mut(address)? =
+                    LinearOpcode::SkippedDataByte { byte: u32::from(*byte) };
+            }
+        }
+        operations.extend(path.into_iter().map(|(operation, _)| operation));
+        operations.push(LinearOpcode::Halt);
+        Some(operations)
+    }
+}
+
+impl VariableScratchSearch {
+    fn complete<T>(
+        &self,
+        states: &ScratchStates,
+        mut admit: impl FnMut(&[LinearOpcode]) -> Option<T>,
+    ) -> Option<T> {
+        // Three early candidates and the furthest completed source geometry.
+        let mut early_checks = 0usize;
+        let mut latest = None;
+        for (&(length, _), &last) in states {
+            if early_checks == MAX_COMPLETION_CHECKS_PER_GEOMETRY - 1 {
+                latest = Some((last, length));
+                continue;
+            }
+            let operations =
+                self.geometry.reconstruct(&self.links, last, length)?;
+            if let Some(accepted) = admit(&operations) {
+                return Some(accepted);
+            }
+            early_checks = early_checks.checked_add(1)?;
+        }
+        let (last, length) = latest?;
+        admit(&self.geometry.reconstruct(&self.links, last, length)?)
+    }
+
+    fn extend_state(
+        &mut self,
+        successors: &mut ScratchStates,
+        state: (usize, u32),
+        predecessor: usize,
+    ) -> Option<()> {
+        let (length, accumulator) = state;
+        if length.saturating_add(2) > self.geometry.scratch_limit {
+            return Some(());
+        }
+        let address = self
+            .geometry
+            .spec
+            .jump_position
+            .checked_add(length)?
+            .checked_add(1)?;
+        let options = *self.operand_cells.get(address)?;
+        let next_length = length.checked_add(1)?;
+        self.retain_first(
+            successors,
+            (next_length, accumulator),
+            ScratchLink {
+                operand: None,
+                operation: LinearOpcode::NoOperation,
+                predecessor,
+            },
+        )?;
+        for data in options {
+            let operand = u32::from(data);
+            for (operation, result) in [
+                (
+                    LinearOpcode::CrazyData,
+                    malbolge::profile_crazy(operand, accumulator, 15),
+                ),
+                (
+                    LinearOpcode::RotateData,
+                    malbolge::profile_rotate(
+                        operand,
+                        self.profile.memory_words(),
+                    ),
+                ),
+            ] {
+                self.retain_first(
+                    successors,
+                    (next_length, result),
+                    ScratchLink {
+                        operand: Some(data),
+                        operation,
+                        predecessor,
+                    },
+                )?;
+            }
+        }
+        Some(())
+    }
+
+    fn finish(
+        &mut self,
+        frontier: &ScratchStates,
+        finished: &mut ScratchStates,
+        byte: u8,
+    ) -> Option<()> {
+        for (&(length, accumulator), &predecessor) in frontier {
+            if !matches_byte(accumulator, byte)
+                || length >= self.geometry.scratch_limit
+            {
+                continue;
+            }
+            self.retain_first(
+                finished,
+                (length.checked_add(1)?, accumulator),
+                ScratchLink {
+                    operand: None,
+                    operation: LinearOpcode::OutputByte,
+                    predecessor,
+                },
+            )?;
+        }
+        Some(())
+    }
+
+    fn next_byte(
+        &mut self,
+        states: ScratchStates,
+        byte: u8,
+    ) -> Option<ScratchStates> {
+        let mut frontier = states;
+        let mut finished = ScratchStates::new();
+        for depth in 0usize..=5 {
+            self.finish(&frontier, &mut finished, byte)?;
+            if depth == 5 {
+                break;
+            }
+            let mut successors = ScratchStates::new();
+            for (&state, &predecessor) in &frontier {
+                self.extend_state(&mut successors, state, predecessor)?;
+            }
+            frontier = successors;
+            if frontier.is_empty() || frontier.len() > 50_000 {
+                break;
+            }
+        }
+        (!finished.is_empty()).then_some(finished)
+    }
+
+    fn retain_first(
+        &mut self,
+        states: &mut ScratchStates,
+        key: (usize, u32),
+        link: ScratchLink,
+    ) -> Option<()> {
+        if link.predecessor >= self.links.len() {
+            return None;
+        }
+        if let Entry::Vacant(entry) = states.entry(key) {
+            let index = self.links.len();
+            if index >= self.geometry.spec.history_budget {
+                return None;
+            }
+            self.links.push(link);
+            let _inserted = entry.insert(index);
+        }
+        Some(())
+    }
+}
+
 impl BeamRepresentatives {
+    fn record_reachable(&mut self, distance: usize, accumulator: u32) {
+        if let Some(slot) = self.reachable.get_mut(distance.saturating_sub(1)) {
+            match slot {
+                Some((_, largest)) => *largest = accumulator,
+                None => *slot = Some((accumulator, accumulator)),
+            }
+        }
+    }
+
     fn retains(&self, accumulator: u32) -> bool {
         accumulator == self.smallest
             || accumulator == self.largest
@@ -102,11 +1110,560 @@ impl BeamRepresentatives {
     }
 }
 
+impl TerminalSuffix {
+    const fn before_halt(self) -> (LinearOpcode, usize) {
+        match self {
+            Self::Output => (LinearOpcode::OutputByte, 4),
+            Self::Noop => (LinearOpcode::NoOperation, 0),
+            Self::Crazy => (LinearOpcode::CrazyData, 2),
+            Self::Rotate => (LinearOpcode::RotateData, 3),
+            Self::Relocate => (LinearOpcode::RelocateDataPointer, 1),
+        }
+    }
+
+    const fn emitted_before_tail(self, total: usize) -> usize {
+        match self {
+            Self::Output => total.saturating_sub(1),
+            Self::Noop | Self::Crazy | Self::Rotate | Self::Relocate => total,
+        }
+    }
+}
+
+impl SearchGeometry<'_> {
+    fn valid_source_extent(&self, decoder_cells: usize) -> bool {
+        self.source_length <= MAX_SOURCE_LENGTH
+            && self.source_length <= decoder_cells
+            && self.prefix_outputs <= self.prefix
+            && self
+                .prefix
+                .checked_add(4)
+                .is_some_and(|minimum| minimum <= self.source_length)
+    }
+}
+
+impl SearchFrontier {
+    fn new(prefix_outputs: usize) -> Self {
+        Self {
+            states: SearchStates::from([((prefix_outputs, 0u32), 0usize)]),
+            steps: vec![SearchStep {
+                operation: LinearOpcode::NoOperation,
+                predecessor: 0,
+            }],
+        }
+    }
+
+    fn within_budget(&self, step_budget: usize) -> bool {
+        self.states.len() <= MAX_STATES_PER_POSITION
+            && self.steps.len() <= step_budget
+    }
+}
+
+impl CompletionBudget {
+    /// Reserve the last independent check for the latest viable completion.
+    /// A newly emitted byte wins a tie over padding at that phase.
+    fn offer(
+        &mut self,
+        position: usize,
+        steps: &[SearchStep],
+        last_index: usize,
+    ) -> Option<bool> {
+        let output =
+            steps.get(last_index)?.operation == LinearOpcode::OutputByte;
+        if self.early_checks
+            < MAX_COMPLETION_CHECKS_PER_GEOMETRY.saturating_sub(1)
+        {
+            self.early_checks = self.early_checks.checked_add(1)?;
+            return Some(true);
+        }
+        if self.deferred.as_ref().is_none_or(|latest| {
+            position > latest.position
+                || (position == latest.position && output && !latest.output)
+        }) {
+            self.deferred = Some(DeferredCompletion {
+                last_index,
+                output,
+                position,
+            });
+        }
+        Some(false)
+    }
+}
+
+impl<'geometry, 'memory> CompletionTracker<'geometry, 'memory> {
+    // The independent check budget reserves its last slot for a later
+    // viable completion, preferring a newly emitted byte at that position.
+    fn check_position<T>(
+        &mut self,
+        position: usize,
+        frontier: &SearchFrontier,
+        admit: &mut impl FnMut(&[LinearOpcode]) -> Option<T>,
+    ) -> Result<Option<T>, ()> {
+        for (&(emitted, accumulator), &last_index) in &frontier.states {
+            if emitted != self.target_emitted
+                || (matches!(self.terminal, TerminalSuffix::Output)
+                    && !matches_byte(accumulator, self.target))
+            {
+                continue;
+            }
+            if !self
+                .budget
+                .offer(position, &frontier.steps, last_index)
+                .ok_or(())?
+            {
+                continue;
+            }
+            let operations = reconstruct_path(
+                &frontier.steps,
+                last_index,
+                self.geometry,
+                self.terminal,
+            )
+            .ok_or(())?;
+            if let Some(verified) = admit(&operations) {
+                return Ok(Some(verified));
+            }
+        }
+        Ok(None)
+    }
+
+    fn finish<T>(
+        &self,
+        steps: &[SearchStep],
+        admit: &mut impl FnMut(&[LinearOpcode]) -> Option<T>,
+    ) -> Option<T> {
+        let last_index = self.budget.deferred.as_ref()?.last_index;
+        let operations =
+            reconstruct_path(steps, last_index, self.geometry, self.terminal)?;
+        admit(&operations)
+    }
+
+    fn new(
+        geometry: &'geometry SearchGeometry<'memory>,
+        terminal: TerminalSuffix,
+        expected: &[u8],
+    ) -> Option<Self> {
+        let target_emitted = terminal.emitted_before_tail(expected.len());
+        let prefix_outputs = geometry.prefix_outputs;
+        if prefix_outputs > geometry.prefix
+            || prefix_outputs > target_emitted
+            || expected
+                .get(..prefix_outputs)?
+                .iter()
+                .any(|&byte| byte != 0)
+        {
+            return None;
+        }
+        Some(Self {
+            budget: CompletionBudget::default(),
+            geometry,
+            target: *expected.last()?,
+            target_emitted,
+            terminal,
+        })
+    }
+}
+
+impl RelocatedWriteGeometry<'_> {
+    fn operand_words<const N: usize>(&self, splits: usize) -> Option<Vec<u32>> {
+        let mut address = self
+            .first_base
+            .checked_add(1)?
+            .checked_rem(self.memory_words)?;
+        let mut written = BTreeSet::new();
+        let mut words = Vec::with_capacity(N);
+        for effect in 0..N {
+            if relocation_before(splits, effect) {
+                let relocated = self.virgin_word(address, &written)?;
+                address = usize::try_from(relocated)
+                    .ok()?
+                    .checked_add(1)?
+                    .checked_rem(self.memory_words)?;
+            }
+            words.push(self.virgin_word(address, &written)?);
+            let _inserted = written.insert(address);
+            // Arithmetic and output each advance D by one position.
+            address = address.checked_add(2)?.checked_rem(self.memory_words)?;
+        }
+        Some(words)
+    }
+
+    // An untouched expanded operand is always derived from the final
+    // two source cells. A previously written word cannot be treated as
+    // virgin loader memory, even if its value happened not to change.
+    fn virgin_word(
+        &self,
+        address: usize,
+        written: &BTreeSet<usize>,
+    ) -> Option<u32> {
+        if written.contains(&address) {
+            return None;
+        }
+        super::layout::unwritten_loader_word(self.source, address, self.profile)
+            .ok()
+    }
+}
+
+impl TerminalSearchRange {
+    const fn new(
+        terminal: TerminalSuffix,
+        maximum_length: usize,
+        maximum_prefix: usize,
+    ) -> Self {
+        Self {
+            length_floor: 0,
+            maximum_length,
+            maximum_prefix,
+            step_budget: MAX_STEPS_PER_GEOMETRY,
+            terminal,
+        }
+    }
+}
+
+impl<const N: usize> TerminalSearch<'_, N> {
+    fn leading_zeros(&self) -> usize {
+        self.expected
+            .iter()
+            .take_while(|&&byte| byte == 0)
+            .count()
+            .min(self.range.terminal.emitted_before_tail(N))
+    }
+
+    fn lengths(&self) -> Vec<usize> {
+        // Long zero-prefixed streams may fit in N+3 cells when the final
+        // output is the terminal instruction. Preserve the shorter-stream
+        // witness order while including that valid long-stream geometry.
+        let minimum = N
+            .saturating_add(required_writes(0, &self.expected))
+            .saturating_add(2)
+            .saturating_add(usize::from(!matches!(
+                self.range.terminal,
+                TerminalSuffix::Output
+            )));
+        let initial = if N >= 8 {
+            minimum
+        } else {
+            N.saturating_add(4)
+        };
+        let maximum = self
+            .range
+            .maximum_length
+            .min(MAX_SOURCE_LENGTH)
+            .min(self.source_cells.len());
+        let mut lengths = (initial.max(self.range.length_floor)..=maximum)
+            .collect::<Vec<_>>();
+        if self.range.length_floor > 0 {
+            lengths.reverse();
+        }
+        lengths
+    }
+
+    fn prefixes(&self, length: usize) -> Option<Vec<usize>> {
+        // Prefix zero outputs consume no arithmetic writes. Reserve at
+        // least one body cell even when all remaining effects fit in tail.
+        let prefixable_zeros = self.leading_zeros();
+        let minimum_body = self
+            .range
+            .terminal
+            .emitted_before_tail(N)
+            .saturating_sub(prefixable_zeros)
+            .saturating_add(required_writes(
+                0,
+                self.expected.get(prefixable_zeros..)?,
+            ))
+            .max(1);
+        let maximum = length
+            .saturating_sub(minimum_body.saturating_add(3))
+            .min(self.range.maximum_prefix);
+        let mut prefixes = (0..=maximum).collect::<Vec<_>>();
+        if self.range.length_floor > 0 {
+            prefixes.reverse();
+        }
+        Some(prefixes)
+    }
+
+    fn preview_cells(&self) -> Option<Vec<[u8; 6]>> {
+        // Only the last two source cells seed expansion beyond source.
+        // Substituted cells are proposal-only; independent admission
+        // re-encodes and replays the complete positional source.
+        let mut cells = self.source_cells.to_vec();
+        let (_, slot) = self.range.terminal.before_halt();
+        for cell in &mut cells {
+            let encoded = *cell.get(slot)?;
+            *cell.get_mut(4)? = encoded;
+        }
+        Some(cells)
+    }
+
+    fn verify_geometry(
+        &self,
+        geometry: &SearchGeometry<'_>,
+    ) -> Option<LinearLayout> {
+        let target = self.range.terminal.emitted_before_tail(N);
+        let body_slots = geometry
+            .source_length
+            .checked_sub(geometry.prefix.checked_add(3)?)?;
+        if !can_fit_effects(
+            body_slots,
+            0,
+            self.expected.get(geometry.prefix_outputs..target)?,
+        ) {
+            return None;
+        }
+        proposed_geometry_with_budget_checked(
+            self.source_cells,
+            StraightSearchSpec {
+                geometry,
+                step_budget: self.range.step_budget,
+                terminal: self.range.terminal,
+            },
+            self.expected,
+            |operations| {
+                verified_output_stream_layout(
+                    self.profile,
+                    operations,
+                    self.expected,
+                    self.source_cells,
+                )
+            },
+        )
+    }
+
+    fn verify_prefix(
+        &self,
+        (length, prefix): (usize, usize),
+        preview_cells: &[[u8; 6]],
+        tails: &mut BTreeMap<usize, Vec<u32>>,
+    ) -> Option<LinearLayout> {
+        let maximum_outputs = self.leading_zeros().min(prefix);
+        let target = self.range.terminal.emitted_before_tail(N);
+        let body_slots = length.checked_sub(prefix.checked_add(3)?)?;
+        if !can_fit_effects(
+            body_slots,
+            0,
+            self.expected.get(maximum_outputs..target)?,
+        ) {
+            return None;
+        }
+        let relocation = usize::from(*self.source_cells.get(prefix)?.get(1)?);
+        if !points_into_loader_expansion(relocation, length)
+            || relocation.saturating_add(length) >= 4096
+        {
+            return None;
+        }
+        let memory = cached_output_tail(
+            preview_cells,
+            tails,
+            length,
+            relocation.saturating_add(length),
+        )?;
+        // Maximal useful zero prefix first, all-no-op prefix last.
+        (0..=maximum_outputs).rev().find_map(|prefix_outputs| {
+            self.verify_geometry(&SearchGeometry {
+                memory,
+                prefix,
+                prefix_outputs,
+                source_length: length,
+            })
+        })
+    }
+}
+
+impl SplitSearchSpec<'_, '_> {
+    fn loader_seed(&self, source_cells: &[[u8; 6]]) -> Option<Vec<u8>> {
+        let length = self.geometry.source_length;
+        let (_, tail_slot) = self.terminal.before_halt();
+        let mut source = vec![0u8; length];
+        let [.., tail, halt] = source.as_mut_slice() else {
+            return None;
+        };
+        *tail = *source_cells.get(length.checked_sub(2)?)?.get(tail_slot)?;
+        *halt = *source_cells.get(length.checked_sub(1)?)?.get(5)?;
+        Some(source)
+    }
+
+    fn search_word<const N: usize>(
+        &self,
+        map: &SplitAddressMap,
+        profile: &ProfileDescriptor,
+        position: usize,
+    ) -> Option<SearchWord> {
+        let (addresses, source) = map;
+        let address = (*addresses.get(position)?)?;
+        let remaining = self
+            .geometry
+            .source_length
+            .saturating_sub(position.saturating_add(3))
+            .saturating_sub(
+                self.additional_relocations
+                    .iter()
+                    .filter(|&&future| future > position)
+                    .count(),
+            );
+        let value =
+            super::layout::unwritten_loader_word(source, address, profile)
+                .ok()?;
+        Some(SearchWord {
+            future: future_split_words(addresses, source, profile, position),
+            remaining,
+            target_emitted: self.terminal.emitted_before_tail(N),
+            value,
+        })
+    }
+
+    fn valid_extent(&self, decoder_cells: usize, expected: &[u8]) -> bool {
+        let prefix_outputs = self.geometry.prefix_outputs;
+        self.geometry.valid_source_extent(decoder_cells)
+            && prefix_outputs
+                <= self.terminal.emitted_before_tail(expected.len())
+            && expected
+                .get(..prefix_outputs)
+                .is_some_and(|prefix| prefix.iter().all(|&byte| byte == 0))
+            && self.valid_relocations()
+    }
+
+    fn valid_relocations(&self) -> bool {
+        let relocations = self.additional_relocations;
+        (1..=3).contains(&relocations.len())
+            && relocations.first().is_some_and(|&position| {
+                position > self.geometry.prefix.saturating_add(1)
+            })
+            && relocations.last().is_some_and(|&position| {
+                position < self.geometry.source_length.saturating_sub(3)
+            })
+            && relocations.windows(2).all(|pair| {
+                matches!(
+                    pair,
+                    [first, second] if first.saturating_add(1) < *second
+                )
+            })
+    }
+}
+
+impl<const N: usize> SplitScan<'_, N> {
+    fn minimum_length(&self, regions: usize) -> usize {
+        N.saturating_add(required_writes(0, &self.expected))
+            .saturating_add(regions)
+            .saturating_add(2)
+    }
+
+    fn prefix_outputs(&self, candidate: &SplitCandidate<'_>) -> usize {
+        // Before the first data relocation, initial A is zero.
+        self.expected
+            .iter()
+            .take_while(|&&byte| byte == 0)
+            .count()
+            .min(candidate.prefix)
+            .min(candidate.terminal.emitted_before_tail(N))
+    }
+
+    fn verify(
+        &self,
+        candidate: &SplitCandidate<'_>,
+        prefix_outputs: usize,
+    ) -> Option<LinearLayout> {
+        let geometry = SearchGeometry {
+            memory: &[],
+            prefix: candidate.prefix,
+            prefix_outputs,
+            source_length: candidate.source_length,
+        };
+        proposed_split_geometry_with_budget_checked(
+            (self.profile, self.source_cells),
+            SplitSearchSpec {
+                additional_relocations: candidate.additional_relocations,
+                geometry: &geometry,
+                step_budget: candidate.step_budget,
+                terminal: candidate.terminal,
+            },
+            self.expected,
+            |operations| {
+                verified_output_stream_layout(
+                    self.profile,
+                    operations,
+                    self.expected,
+                    self.source_cells,
+                )
+            },
+        )
+    }
+
+    fn verify_budgeted_prefixes(
+        &self,
+        candidate: &SplitCandidate<'_>,
+        attempts_left: &mut usize,
+    ) -> Result<Option<LinearLayout>, ()> {
+        for outputs in (0..=self.prefix_outputs(candidate)).rev() {
+            *attempts_left = attempts_left.checked_sub(1).ok_or(())?;
+            if let Some(layout) = self.verify(candidate, outputs) {
+                return Ok(Some(layout));
+            }
+        }
+        Ok(None)
+    }
+
+    fn verify_prefixes(
+        &self,
+        candidate: &SplitCandidate<'_>,
+    ) -> Option<LinearLayout> {
+        (0..=self.prefix_outputs(candidate))
+            .rev()
+            .find_map(|outputs| self.verify(candidate, outputs))
+    }
+
+    fn verify_two_region_length(
+        &self,
+        length: usize,
+        terminal: TerminalSuffix,
+        attempts_left: &mut usize,
+    ) -> Result<Option<LinearLayout>, ()> {
+        let candidates = [8usize, 0, 4, 12, 16, 24]
+            .into_iter()
+            .filter(|prefix| prefix.saturating_add(6) < length)
+            .flat_map(|prefix| {
+                (prefix.saturating_add(2)..length.saturating_sub(3))
+                    .map(move |second| (prefix, second))
+            });
+        for (prefix, second) in candidates {
+            let candidate = SplitCandidate {
+                additional_relocations: &[second],
+                prefix,
+                source_length: length,
+                step_budget: 16_384,
+                terminal,
+            };
+            if let Some(layout) =
+                self.verify_budgeted_prefixes(&candidate, attempts_left)?
+            {
+                return Ok(Some(layout));
+            }
+        }
+        Ok(None)
+    }
+}
+
 /// The only instructions that distinguish full accumulator words are p and
 /// no-op: * replaces the accumulator with a value independent of its past.
 /// Look ahead through real future loader words, bounded to four cells and
 /// leaving one cell for the pending output instruction. These are beam hints,
 /// not a claim that words with the same low byte are equivalent.
+fn reconstruct_scratch_history(
+    links: &[ScratchLink],
+    mut cursor: usize,
+    limit: usize,
+) -> Option<ScratchPath> {
+    let mut path = Vec::with_capacity(limit.min(links.len()));
+    while cursor != 0 {
+        let link = links.get(cursor)?;
+        if link.predecessor >= cursor || path.len() >= limit {
+            return None;
+        }
+        path.push((link.operation, link.operand));
+        cursor = link.predecessor;
+    }
+    path.reverse();
+    Some(path)
+}
+
 fn reachable_next_byte(
     accumulator: u32,
     future: &[u32],
@@ -133,34 +1690,6 @@ fn reachable_next_byte(
     None
 }
 
-#[derive(Clone, Copy)]
-enum TerminalSuffix {
-    Crazy,
-    Noop,
-    Output,
-    Relocate,
-    Rotate,
-}
-
-impl TerminalSuffix {
-    const fn before_halt(self) -> (LinearOpcode, usize) {
-        match self {
-            Self::Output => (LinearOpcode::OutputByte, 4),
-            Self::Noop => (LinearOpcode::NoOperation, 0),
-            Self::Crazy => (LinearOpcode::CrazyData, 2),
-            Self::Rotate => (LinearOpcode::RotateData, 3),
-            Self::Relocate => (LinearOpcode::RelocateDataPointer, 1),
-        }
-    }
-
-    const fn emitted_before_tail(self, total: usize) -> usize {
-        match self {
-            Self::Output => total.saturating_sub(1),
-            Self::Noop | Self::Crazy | Self::Rotate | Self::Relocate => total,
-        }
-    }
-}
-
 fn matches_byte(accumulator: u32, expected: u8) -> bool {
     u8::try_from(accumulator & 255).ok() == Some(expected)
 }
@@ -177,10 +1706,10 @@ fn points_into_loader_expansion(operand: usize, source_length: usize) -> bool {
 /// A change of output byte needs at least one genuine guest arithmetic write.
 /// Repeated outputs may reuse the accumulator, including its initial zero.
 fn required_writes(mut previous: u8, outputs: &[u8]) -> usize {
-    let mut writes = 0;
+    let mut writes = 0usize;
     for &byte in outputs {
         if byte != previous {
-            writes += 1;
+            writes = writes.saturating_add(1);
             previous = byte;
         }
     }
@@ -194,27 +1723,17 @@ fn can_fit_effects(available: usize, accumulator: u8, outputs: &[u8]) -> bool {
         <= available
 }
 
-fn append_successors<const N: usize>(
+fn successor_proposals(
     states: &SearchStates,
-    steps: &mut Vec<SearchStep>,
     word: SearchWord,
-    expected: [u8; N],
-) -> SearchStates {
-    let SearchWord {
-        value,
-        next_value,
-        next_next_value,
-        next_next_next_value,
-        fourth_future_value,
-        remaining,
-        target_emitted,
-    } = word;
+    expected: &[u8],
+) -> SuccessorProposals {
     let mut proposals = BTreeMap::new();
-    let rotated = value
-        .div_euclid(3)
-        .saturating_add(value.rem_euclid(3).saturating_mul(HIGH_TRIT_WEIGHT));
+    let rotated = word.value.div_euclid(3).saturating_add(
+        word.value.rem_euclid(3).saturating_mul(HIGH_TRIT_WEIGHT),
+    );
     for (&(emitted, accumulator), &predecessor) in states {
-        let crazy = malbolge::profile_crazy(value, accumulator, 15);
+        let crazy = malbolge::profile_crazy(word.value, accumulator, 15);
         for (operation, count, candidate_accumulator) in [
             (LinearOpcode::CrazyData, emitted, crazy),
             (LinearOpcode::RotateData, emitted, rotated),
@@ -226,7 +1745,7 @@ fn append_successors<const N: usize>(
             ),
         ] {
             if operation == LinearOpcode::OutputByte
-                && (emitted >= target_emitted
+                && (emitted >= word.target_emitted
                     || !expected
                         .get(emitted)
                         .is_some_and(|&byte| matches_byte(accumulator, byte)))
@@ -235,104 +1754,148 @@ fn append_successors<const N: usize>(
             }
             // Every remaining output costs one instruction;
             // each byte transition costs an additional p/* write.
-            // A shortage is impossible to repair with padding or high trits.
-            let pending = &expected[count..target_emitted];
-            if !can_fit_effects(remaining, candidate_accumulator as u8, pending)
-                || proposals.contains_key(&(count, candidate_accumulator))
-            {
+            // Invalid progress intervals cannot become proposals.
+            let Some(pending) = expected.get(count..word.target_emitted) else {
+                continue;
+            };
+            if !can_fit_effects(
+                word.remaining,
+                malbolge::profile_low_byte(candidate_accumulator),
+                pending,
+            ) {
                 continue;
             }
-            let _previous =
-                proposals.insert((count, candidate_accumulator), SearchStep {
-                    operation,
-                    predecessor,
-                });
+            // The first exact-state history wins, including when a later
+            // no-op would reach the same state with different data effects.
+            let _step = proposals
+                .entry((count, candidate_accumulator))
+                .or_insert(SearchStep { operation, predecessor });
         }
     }
-    // An exact frontier below the state cap needs no heuristic pruning.
-    // In particular, a valid next byte may require more than three
-    // loader words, and the lookahead below cannot prove it unreachable.
-    // Use bounded representatives only when the full frontier exceeds the
-    // per-position budget; every resulting proposal is verified later.
-    if proposals.len() > MAX_STATES_PER_POSITION {
-        let mut representatives =
-            BTreeMap::<(usize, u8), BeamRepresentatives>::new();
-        for &(emitted, accumulator) in proposals.keys() {
-            let byte = malbolge::profile_low_byte(accumulator);
-            let group = representatives.entry((emitted, byte)).or_insert(
-                BeamRepresentatives {
-                    largest: accumulator,
-                    reachable: [None; 4],
-                    smallest: accumulator,
-                },
-            );
-            group.largest = accumulator;
-            // Equal pending outputs do not change the accumulator.
-            // Preserve a state that can reach the next *different* byte,
-            // even when one or more output instructions come first.
-            // This is a heuristic hint, not a proof of future reachability.
-            let Some(target) =
-                expected.get(emitted..target_emitted).and_then(|pending| {
+    proposals
+}
+
+fn prune_successor_proposals(
+    mut proposals: SuccessorProposals,
+    word: SearchWord,
+    expected: &[u8],
+) -> SuccessorProposals {
+    let mut representatives =
+        BTreeMap::<(usize, u8), BeamRepresentatives>::new();
+    let future = word.future;
+    // Missing operands are not zero-valued loader words. Stop at the
+    // first unproven address rather than inventing a path.
+    let proven_future: Vec<_> =
+        future.into_iter().map_while(|value| value).collect();
+    for &(emitted, accumulator) in proposals.keys() {
+        let byte = malbolge::profile_low_byte(accumulator);
+        let group = representatives.entry((emitted, byte)).or_insert(
+            BeamRepresentatives {
+                largest: accumulator,
+                reachable: [None; 4],
+                smallest: accumulator,
+            },
+        );
+        group.largest = accumulator;
+        // Equal pending outputs do not change the accumulator. Preserve
+        // hints for reaching the next different byte, not reachability proofs.
+        let Some(target) =
+            expected
+                .get(emitted..word.target_emitted)
+                .and_then(|pending| {
                     pending.iter().copied().find(|&target| target != byte)
                 })
-            else {
-                continue;
-            };
-            let future = [
-                next_value,
-                next_next_value,
-                next_next_next_value,
-                fourth_future_value,
-            ];
-            // Missing operands are not zero-valued loader words. Stop at
-            // the first unproven address rather than inventing a path.
-            let known = future.iter().take_while(|word| word.is_some()).count();
-            let values = future.map(Option::unwrap_or_default);
-            let proven_future = &values[..known];
-            let Some(distance) = reachable_next_byte(
-                accumulator,
-                proven_future,
-                remaining,
-                target,
-            ) else {
-                continue;
-            };
-            if let Some(slot) =
-                group.reachable.get_mut(distance.saturating_sub(1))
-            {
-                match slot {
-                    Some((_, largest)) => *largest = accumulator,
-                    None => *slot = Some((accumulator, accumulator)),
-                }
-            }
-        }
-        proposals.retain(|&(emitted, accumulator), _| {
-            representatives
-                .get(&(emitted, malbolge::profile_low_byte(accumulator)))
-                .is_some_and(|group| group.retains(accumulator))
-        });
-        // Different progress/byte classes can each retain up to ten
-        // full-word hints. Their combined size may still exceed the global
-        // beam cap, which would otherwise abort an otherwise viable source
-        // geometry. Preserve a bounded, progress-balanced subset instead.
-        if proposals.len() > MAX_STATES_PER_POSITION {
-            proposals = bounded_revisit_states(
-                &proposals,
-                0,
-                target_emitted,
-                MAX_STATES_PER_POSITION,
-            );
+        else {
+            continue;
+        };
+        if let Some(distance) = reachable_next_byte(
+            accumulator,
+            &proven_future,
+            word.remaining,
+            target,
+        ) {
+            group.record_reachable(distance, accumulator);
         }
     }
-    // Record only retained paths: candidate fan-out is not a completed
-    // search step, and discards must not exhaust the history budget.
+    proposals.retain(|&(emitted, accumulator), _| {
+        representatives
+            .get(&(emitted, malbolge::profile_low_byte(accumulator)))
+            .is_some_and(|group| group.retains(accumulator))
+    });
+    // The combined progress/byte classes may exceed the global cap.
+    // Preserve a bounded, progress-balanced subset rather than aborting.
+    if proposals.len() > MAX_STATES_PER_POSITION {
+        return bounded_revisit_states(
+            &proposals,
+            0,
+            word.target_emitted,
+            MAX_STATES_PER_POSITION,
+        );
+    }
+    proposals
+}
+
+#[cfg(test)]
+fn append_successors<const N: usize>(
+    states: &SearchStates,
+    steps: &mut Vec<SearchStep>,
+    word: SearchWord,
+    expected: [u8; N],
+) -> SearchStates {
+    append_bounded_successors((states, steps), word, expected, usize::MAX)
+        .unwrap_or_default()
+}
+
+fn append_bounded_successors<const N: usize>(
+    (states, steps): (&SearchStates, &mut Vec<SearchStep>),
+    word: SearchWord,
+    expected: [u8; N],
+    step_budget: usize,
+) -> Option<SearchStates> {
+    if word.target_emitted > N {
+        return Some(SearchStates::new());
+    }
+    if !history_predecessors_exist(states, steps.len()) {
+        return None;
+    }
+    let mut proposals = successor_proposals(states, word, &expected);
+    // Exact frontiers below the cap need no heuristic pruning. The
+    // lookahead cannot prove that a byte is unreachable beyond four words.
+    if proposals.len() > MAX_STATES_PER_POSITION {
+        proposals = prune_successor_proposals(proposals, word, &expected);
+    }
+    // A complete frontier must fit before recording any retained path.
+    // Partial history on a rejected frontier cannot support a completion.
+    if proposals.len() > step_budget.checked_sub(steps.len())? {
+        return None;
+    }
     let mut successors = BTreeMap::new();
     for (key, step) in proposals {
         let index = steps.len();
         steps.push(step);
         let _previous = successors.insert(key, index);
     }
-    successors
+    Some(successors)
+}
+
+/// Search histories are append-only. Reject invalid links instead of
+/// interpreting a future step (or cycling indefinitely) as a valid path.
+fn reconstruct_history(
+    steps: &[SearchStep],
+    mut cursor: usize,
+    body_limit: usize,
+) -> Option<Vec<LinearOpcode>> {
+    let mut body = Vec::with_capacity(body_limit.min(steps.len()));
+    while cursor != 0 {
+        let step = steps.get(cursor)?;
+        if step.predecessor >= cursor || body.len() >= body_limit {
+            return None;
+        }
+        body.push(step.operation);
+        cursor = step.predecessor;
+    }
+    body.reverse();
+    Some(body)
 }
 
 fn reconstruct_path(
@@ -341,16 +1904,10 @@ fn reconstruct_path(
     geometry: &SearchGeometry<'_>,
     terminal: TerminalSuffix,
 ) -> Option<Vec<LinearOpcode>> {
-    let mut cursor = last_index;
-    let mut suffix = Vec::with_capacity(
-        geometry.source_length.saturating_sub(geometry.prefix),
-    );
-    while cursor != 0 {
-        let step = steps.get(cursor)?;
-        suffix.push(step.operation);
-        cursor = step.predecessor;
-    }
-    suffix.reverse();
+    let body_limit = geometry
+        .source_length
+        .checked_sub(geometry.prefix.checked_add(3)?)?;
+    let suffix = reconstruct_history(steps, last_index, body_limit)?;
     let mut operations =
         vec![LinearOpcode::OutputByte; geometry.prefix_outputs];
     operations.extend(repeat_n(
@@ -370,129 +1927,81 @@ fn reconstruct_path(
 
 fn proposed_geometry_with_budget_checked<const N: usize, T>(
     source_cells: &[[u8; 6]],
-    geometry: &SearchGeometry<'_>,
+    spec: StraightSearchSpec<'_, '_>,
     expected: [u8; N],
-    terminal: TerminalSuffix,
-    step_budget: usize,
     mut admit: impl FnMut(&[LinearOpcode]) -> Option<T>,
 ) -> Option<T> {
+    let StraightSearchSpec {
+        geometry,
+        terminal,
+        step_budget,
+    } = spec;
+    if !geometry.valid_source_extent(source_cells.len()) {
+        return None;
+    }
+    let mut completion = CompletionTracker::new(geometry, terminal, &expected)?;
     let SearchGeometry {
         memory,
         prefix,
         prefix_outputs,
         source_length,
     } = *geometry;
-    let target_emitted = terminal.emitted_before_tail(N);
-    if prefix_outputs > prefix
-        || prefix_outputs > target_emitted
-        || expected[..prefix_outputs].iter().any(|&byte| byte != 0)
-    {
-        return None;
-    }
     let relocation = usize::from(*source_cells.get(prefix)?.get(1)?);
     if !points_into_loader_expansion(relocation, source_length)
         || relocation.saturating_add(source_length) >= 4096
-        || source_length < prefix.saturating_add(4)
     {
         return None;
     }
-    let mut steps = vec![SearchStep {
-        operation: LinearOpcode::NoOperation,
-        predecessor: 0,
-    }];
-    let mut states = BTreeMap::from([((prefix_outputs, 0u32), 0usize)]);
-    // The chosen terminal/halt pair fixes the expanded memory tail.
-    let target = expected.last().copied()?;
-    let mut early_checks = 0usize;
-    // Early complete paths may fail positional decoding while a later
-    // source phase encodes the same output. Reserve the final admission
-    // slot for the latest viable completion in this geometry.
-    let mut deferred: Option<(usize, bool, usize)> = None;
+    let mut frontier = SearchFrontier::new(prefix_outputs);
     for position in prefix.saturating_add(1)..source_length.saturating_sub(2) {
         let address =
             relocation.saturating_add(position).saturating_sub(prefix);
         let remaining =
             source_length.saturating_sub(position).saturating_sub(3);
-        states = append_successors(
-            &states,
-            &mut steps,
+        frontier.states = append_bounded_successors(
+            (&frontier.states, &mut frontier.steps),
             SearchWord {
+                future: [
+                    memory.get(address.checked_add(1)?).copied(),
+                    memory.get(address.checked_add(2)?).copied(),
+                    memory.get(address.checked_add(3)?).copied(),
+                    memory.get(address.checked_add(4)?).copied(),
+                ],
                 remaining,
-                target_emitted,
+                target_emitted: completion.target_emitted,
                 value: *memory.get(address)?,
-                next_value: memory.get(address.checked_add(1)?).copied(),
-                next_next_value: memory.get(address.checked_add(2)?).copied(),
-                next_next_next_value: memory
-                    .get(address.checked_add(3)?)
-                    .copied(),
-                fourth_future_value: memory
-                    .get(address.checked_add(4)?)
-                    .copied(),
             },
             expected,
-        );
-        // No subsequent body instruction needs to change the accumulator
-        // after the output target is complete. No-op padding preserves both
-        // guest bytes and the terminal source seed, and is independently
-        // decoded and replayed before a candidate can be admitted.
-        for (&(emitted, accumulator), &last_index) in &states {
-            if emitted != target_emitted
-                || (matches!(terminal, TerminalSuffix::Output)
-                    && !matches_byte(accumulator, target))
-            {
-                continue;
-            }
-            if early_checks < MAX_COMPLETION_CHECKS_PER_GEOMETRY - 1 {
-                let operations =
-                    reconstruct_path(&steps, last_index, geometry, terminal)?;
-                if let Some(verified) = admit(&operations) {
-                    return Some(verified);
-                }
-                early_checks += 1;
-            } else {
-                // At the same source position, a newly emitted final byte
-                // has priority over a previously completed padded trace.
-                let just_emitted = steps.get(last_index).is_some_and(|step| {
-                    step.operation == LinearOpcode::OutputByte
-                });
-                if deferred.as_ref().is_none_or(
-                    |&(latest, latest_output, _)| {
-                        position > latest
-                            || (position == latest
-                                && just_emitted
-                                && !latest_output)
-                    },
-                ) {
-                    deferred = Some((position, just_emitted, last_index));
-                }
-            }
-        }
-        if states.len() > MAX_STATES_PER_POSITION || steps.len() > step_budget {
+            step_budget,
+        )?;
+        // An admission callback cannot run for a frontier that exceeded
+        // its history cap, even if the frontier already matches the bytes.
+        if !frontier.within_budget(step_budget) {
             return None;
         }
-        if states.is_empty() {
+        if let Some(verified) = completion
+            .check_position(position, &frontier, &mut admit)
+            .ok()?
+        {
+            return Some(verified);
+        }
+        if frontier.states.is_empty() {
             break;
         }
     }
-    let (_, _, last_index) = deferred?;
-    let operations = reconstruct_path(&steps, last_index, geometry, terminal)?;
-    admit(&operations)
+    completion.finish(&frontier.steps, &mut admit)
 }
 
 #[cfg(test)]
 fn proposed_geometry_with_budget<const N: usize>(
     source_cells: &[[u8; 6]],
-    geometry: &SearchGeometry<'_>,
+    spec: StraightSearchSpec<'_, '_>,
     expected: [u8; N],
-    terminal: TerminalSuffix,
-    step_budget: usize,
 ) -> Option<Vec<LinearOpcode>> {
     proposed_geometry_with_budget_checked(
         source_cells,
-        geometry,
+        spec,
         expected,
-        terminal,
-        step_budget,
         |operations| Some(operations.to_vec()),
     )
 }
@@ -506,10 +2015,12 @@ fn proposed_geometry<const N: usize>(
 ) -> Option<Vec<LinearOpcode>> {
     proposed_geometry_with_budget(
         source_cells,
-        geometry,
+        StraightSearchSpec {
+            geometry,
+            step_budget: MAX_STEPS_PER_GEOMETRY,
+            terminal,
+        },
         expected,
-        terminal,
-        MAX_STEPS_PER_GEOMETRY,
     )
 }
 
@@ -518,65 +2029,28 @@ fn split_unwritten_addresses<const N: usize>(
     source_cells: &[[u8; 6]],
     spec: &SplitSearchSpec<'_, '_>,
     expected: [u8; N],
-) -> Option<(Vec<Option<usize>>, Vec<u8>)> {
-    let SplitSearchSpec {
-        geometry,
-        additional_relocations,
-        terminal,
-        ..
-    } = *spec;
-    let SearchGeometry {
-        prefix,
-        prefix_outputs,
-        source_length,
-        ..
-    } = *geometry;
-    let target_emitted = terminal.emitted_before_tail(N);
-    if prefix_outputs > prefix
-        || prefix_outputs > target_emitted
-        || expected
-            .get(..prefix_outputs)?
-            .iter()
-            .any(|&byte| byte != 0)
-        || !(1..=3).contains(&additional_relocations.len())
-        || additional_relocations
-            .first()
-            .is_none_or(|&position| position <= prefix.saturating_add(1))
-        || additional_relocations
-            .last()
-            .is_none_or(|&position| position >= source_length.saturating_sub(3))
-        || additional_relocations.windows(2).any(|pair| {
-            matches!(
-                pair,
-                [first, second] if first.saturating_add(1) >= *second
-            )
-        })
-    {
+) -> Option<SplitAddressMap> {
+    if !spec.valid_extent(source_cells.len(), &expected) {
         return None;
     }
+    let geometry = spec.geometry;
     let memory_words = usize::try_from(profile.memory_words()).ok()?;
-    let first_body = prefix.checked_add(1)?;
-    let mut pointer =
-        usize::from(*source_cells.get(prefix)?.get(1)?).checked_add(1)?;
-    let (_, tail_slot) = terminal.before_halt();
-    let mut source = vec![0u8; source_length];
-    *source.get_mut(source_length.checked_sub(2)?)? = *source_cells
-        .get(source_length.checked_sub(2)?)?
-        .get(tail_slot)?;
-    *source.get_mut(source_length.checked_sub(1)?)? =
-        *source_cells.get(source_length.checked_sub(1)?)?.get(5)?;
+    let first_body = geometry.prefix.checked_add(1)?;
+    let mut pointer = usize::from(*source_cells.get(geometry.prefix)?.get(1)?)
+        .checked_add(1)?;
+    let source = spec.loader_seed(source_cells)?;
     // Track every visited data address to keep future j operands untouched.
     // A no-op/output may revisit an earlier operand after relocation: it
     // does not write memory, and the independent verifier rechecks the
     // complete candidate's write footprint and actual VM trace.
     let mut reserved = BTreeSet::new();
-    let mut addresses = vec![None; source_length];
-    for position in first_body..source_length.saturating_sub(2) {
-        if pointer < source_length || pointer >= memory_words {
+    let mut addresses = vec![None; geometry.source_length];
+    for position in first_body..geometry.source_length.saturating_sub(2) {
+        if pointer < geometry.source_length || pointer >= memory_words {
             return None;
         }
         let untouched = reserved.insert(pointer);
-        if additional_relocations.binary_search(&position).is_ok() {
+        if spec.additional_relocations.binary_search(&position).is_ok() {
             if !untouched {
                 // This j may read a prior arithmetic write. Without a
                 // path-specific memory version its operand is unknowable.
@@ -609,16 +2083,28 @@ fn future_split_words(
 ) -> [Option<u32>; 4] {
     let mut future_addresses =
         addresses.iter().skip(position.saturating_add(1)).flatten();
-    std::array::from_fn(|_| {
+    from_fn(|_| {
         let address = *future_addresses.next()?;
         super::layout::unwritten_loader_word(source, address, profile).ok()
     })
 }
 
+// Validate against the pre-append history, never a growing pending layer.
+// Otherwise an invalid predecessor can become an apparently earlier sibling.
+fn history_predecessors_exist(states: &SearchStates, history: usize) -> bool {
+    states.values().all(|&predecessor| predecessor < history)
+}
+
 fn append_relocation_states(
     states: &SearchStates,
     steps: &mut Vec<SearchStep>,
-) -> SearchStates {
+    step_budget: usize,
+) -> Option<SearchStates> {
+    if !history_predecessors_exist(states, steps.len())
+        || states.len() > step_budget.checked_sub(steps.len())?
+    {
+        return None;
+    }
     let mut successors = BTreeMap::new();
     for (&key, &predecessor) in states {
         let index = steps.len();
@@ -628,15 +2114,14 @@ fn append_relocation_states(
         });
         let _previous = successors.insert(key, index);
     }
-    successors
+    Some(successors)
 }
 
 // Each extra live relocation re-seeds the next data region from an untouched
 // loader word. Regions may contain no-ops, arithmetic and repeated outputs;
 // the synthesis grammar does not assume one arithmetic write per byte effect.
 fn proposed_split_geometry_with_budget_checked<const N: usize, T>(
-    profile: &'static ProfileDescriptor,
-    source_cells: &[[u8; 6]],
+    (profile, source_cells): SplitSearchInput<'_>,
     spec: SplitSearchSpec<'_, '_>,
     expected: [u8; N],
     mut admit: impl FnMut(&[LinearOpcode]) -> Option<T>,
@@ -647,104 +2132,45 @@ fn proposed_split_geometry_with_budget_checked<const N: usize, T>(
         terminal,
         step_budget,
     } = spec;
-    let (addresses, source) =
+    let map =
         split_unwritten_addresses(profile, source_cells, &spec, expected)?;
-    let SearchGeometry {
-        prefix,
-        prefix_outputs,
-        source_length,
-        ..
-    } = *geometry;
-    let first_body = prefix.checked_add(1)?;
-    let target_emitted = terminal.emitted_before_tail(N);
-    let mut steps = vec![SearchStep {
-        operation: LinearOpcode::NoOperation,
-        predecessor: 0,
-    }];
-    let mut states = BTreeMap::from([((prefix_outputs, 0u32), 0usize)]);
-    let mut early_checks = 0usize;
-    let mut deferred: Option<(usize, bool, usize)> = None;
-    for position in first_body..source_length.saturating_sub(2) {
-        if additional_relocations.binary_search(&position).is_ok() {
-            states = append_relocation_states(&states, &mut steps);
-            continue;
-        }
-        let address = (*addresses.get(position)?)?;
-        let remaining = source_length
-            .saturating_sub(position.saturating_add(3))
-            .saturating_sub(
-                additional_relocations
-                    .iter()
-                    .filter(|&&future| future > position)
-                    .count(),
-            );
-        let current =
-            super::layout::unwritten_loader_word(&source, address, profile)
-                .ok()?;
-        let future = future_split_words(&addresses, &source, profile, position);
-        states = append_successors(
-            &states,
-            &mut steps,
-            SearchWord {
-                remaining,
-                target_emitted,
-                value: current,
-                next_value: future[0],
-                next_next_value: future[1],
-                next_next_next_value: future[2],
-                fourth_future_value: future[3],
-            },
-            expected,
-        );
-        // Full output paths are still speculative: the positional decoder
-        // and normative VM may reject one while accepting a later path.
-        // Retry within this source geometry, with a finite verifier budget.
-        if position > *additional_relocations.last()? {
-            for (&(emitted, accumulator), &last_index) in &states {
-                if emitted != target_emitted
-                    || (matches!(terminal, TerminalSuffix::Output)
-                        && !matches_byte(accumulator, *expected.last()?))
-                {
-                    continue;
-                }
-                if early_checks < MAX_COMPLETION_CHECKS_PER_GEOMETRY - 1 {
-                    let operations = reconstruct_path(
-                        &steps, last_index, geometry, terminal,
-                    )?;
-                    if let Some(verified) = admit(&operations) {
-                        return Some(verified);
-                    }
-                    early_checks += 1;
-                } else {
-                    // Save the final verification slot for a later region
-                    // or source phase, preferring a newly completed output.
-                    let just_emitted =
-                        steps.get(last_index).is_some_and(|step| {
-                            step.operation == LinearOpcode::OutputByte
-                        });
-                    if deferred.as_ref().is_none_or(
-                        |&(latest, latest_output, _)| {
-                            position > latest
-                                || (position == latest
-                                    && just_emitted
-                                    && !latest_output)
-                        },
-                    ) {
-                        deferred = Some((position, just_emitted, last_index));
-                    }
-                }
-            }
-        }
-        if states.len() > MAX_STATES_PER_POSITION || steps.len() > step_budget {
+    let mut completion = CompletionTracker::new(geometry, terminal, &expected)?;
+    let mut frontier = SearchFrontier::new(geometry.prefix_outputs);
+    let last_relocation = *additional_relocations.last()?;
+    for position in geometry.prefix.checked_add(1)?
+        ..geometry.source_length.saturating_sub(2)
+    {
+        frontier.states =
+            if additional_relocations.binary_search(&position).is_ok() {
+                append_relocation_states(
+                    &frontier.states,
+                    &mut frontier.steps,
+                    step_budget,
+                )?
+            } else {
+                append_bounded_successors(
+                    (&frontier.states, &mut frontier.steps),
+                    spec.search_word::<N>(&map, profile, position)?,
+                    expected,
+                    step_budget,
+                )?
+            };
+        if !frontier.within_budget(step_budget) {
             return None;
         }
-        if states.is_empty() {
+        // No padded completion can omit the final required relocation.
+        if position > last_relocation
+            && let Some(verified) = completion
+                .check_position(position, &frontier, &mut admit)
+                .ok()?
+        {
+            return Some(verified);
+        }
+        if frontier.states.is_empty() {
             break;
         }
     }
-    let (_, _, last_index) = deferred?;
-    let operations = reconstruct_path(&steps, last_index, geometry, terminal)?;
-    admit(&operations)
+    completion.finish(&frontier.steps, &mut admit)
 }
 
 #[cfg(test)]
@@ -755,8 +2181,7 @@ fn proposed_split_geometry_with_budget<const N: usize>(
     expected: [u8; N],
 ) -> Option<Vec<LinearOpcode>> {
     proposed_split_geometry_with_budget_checked(
-        profile,
-        source_cells,
+        (profile, source_cells),
         spec,
         expected,
         |operations| Some(operations.to_vec()),
@@ -767,159 +2192,33 @@ fn verified_terminal_layout_range<const N: usize>(
     profile: &'static ProfileDescriptor,
     expected: [u8; N],
     source_cells: &[[u8; 6]],
-    terminal: TerminalSuffix,
-    length_floor: usize,
-    maximum_length: usize,
-    maximum_prefix: usize,
-    step_budget: usize,
+    range: TerminalSearchRange,
 ) -> Option<LinearLayout> {
-    let mut tails = BTreeMap::new();
-    // Only the last two source cells seed expansion beyond source.
-    // These substituted cells are proposal-only: the independent verifier
-    // re-encodes and replays the complete positional source.
-    let mut preview_cells = source_cells.to_vec();
-    let (_, tail_slot) = terminal.before_halt();
-    if tail_slot != 4 {
-        for cell in &mut preview_cells {
-            let encoded = *cell.get(tail_slot)?;
-            *cell.get_mut(4)? = encoded;
-        }
-    }
-    // The body can end in a real data write before the terminal output.
-    // Therefore the final output need not equal the previous body output.
-    let leading_zeros = expected.iter().take_while(|&&byte| byte == 0).count();
-    // Source length must hold N output instructions, at least one j and v,
-    // the necessary changes from initial accumulator zero, and the fixed
-    // terminal instruction (unless it is already the final output).
-    let minimum_length = N
-        .saturating_add(required_writes(0, &expected))
-        .saturating_add(2)
-        .saturating_add(usize::from(!matches!(
-            terminal,
-            TerminalSuffix::Output
-        )));
-    // Long zero-prefixed streams may fit in N+3 cells when the final
-    // output is the terminal source instruction. Keep the historical
-    // shorter-stream witness order, but do not exclude that valid layout.
-    let initial_length = if N >= 8 {
-        minimum_length
-    } else {
-        N.saturating_add(4)
+    let search = TerminalSearch {
+        expected,
+        profile,
+        range,
+        source_cells,
     };
-    let mut lengths = (initial_length.max(length_floor)
-        ..=maximum_length.min(MAX_SOURCE_LENGTH))
-        .collect::<Vec<_>>();
-    if length_floor > 0 {
-        // More room and later positional phases are preferred in a
-        // separately bounded extension; preserve the baseline ordering.
-        lengths.reverse();
-    }
-    for length in lengths {
-        // Source-side leading zeros consume prefix cells instead of body
-        // cells. The remaining body must hold every non-prefix output plus
-        // its necessary accumulator changes, including any final output
-        // supplied by the terminal opcode. Reserve a body cell even when
-        // those effects fit entirely before relocation.
-        let prefixable_zeros =
-            leading_zeros.min(terminal.emitted_before_tail(N));
-        let min_body_slots = terminal
-            .emitted_before_tail(N)
-            .saturating_sub(prefixable_zeros)
-            .saturating_add(required_writes(0, &expected[prefixable_zeros..]))
-            .max(1);
-        let max_prefix = length
-            .saturating_sub(min_body_slots.saturating_add(3))
-            .min(maximum_prefix);
-        let mut prefixes = (0..=max_prefix).collect::<Vec<_>>();
-        if length_floor > 0 {
-            prefixes.reverse();
-        }
-        for prefix in prefixes {
-            // The prefix and fixed j/tail/v consume prefix + 3 cells.
-            // Source-encoded initial-zero outputs may occupy prefix cells;
-            // all other effects and required writes must fit in the body.
-            let body_slots = length.checked_sub(prefix.checked_add(3)?)?;
-            let target_emitted = terminal.emitted_before_tail(N);
-            let max_prefix_outputs =
-                leading_zeros.min(prefix).min(target_emitted);
-            if !can_fit_effects(
-                body_slots,
-                0,
-                &expected[max_prefix_outputs..target_emitted],
-            ) {
-                continue;
-            }
-            let relocation = usize::from(*source_cells.get(prefix)?.get(1)?);
-            if !points_into_loader_expansion(relocation, length)
-                || relocation.saturating_add(length) >= 4096
-            {
-                continue;
-            }
-            let memory = cached_output_tail(
-                &preview_cells,
-                &mut tails,
-                length,
-                relocation.saturating_add(length),
-            )?;
-            // Try maximal useful initial-zero outputs first, preserving
-            // the historical all-no-op prefix as the last candidate.
-            let verified =
-                (0..=max_prefix_outputs).rev().find_map(|prefix_outputs| {
-                    if !can_fit_effects(
-                        body_slots,
-                        0,
-                        &expected[prefix_outputs..target_emitted],
-                    ) {
-                        return None;
-                    }
-                    let geometry = SearchGeometry {
-                        memory,
-                        prefix,
-                        prefix_outputs,
-                        source_length: length,
-                    };
-                    proposed_geometry_with_budget_checked(
-                        source_cells,
-                        &geometry,
-                        expected,
-                        terminal,
-                        step_budget,
-                        |operations| {
-                            verified_output_stream_layout(
-                                profile,
-                                operations,
-                                expected,
-                                source_cells,
-                            )
-                        },
-                    )
-                });
-            if verified.is_some() {
-                return verified;
-            }
-        }
-    }
-    None
+    let mut tails = BTreeMap::new();
+    let preview = search.preview_cells()?;
+    search.lengths().into_iter().find_map(|length| {
+        search.prefixes(length)?.into_iter().find_map(|prefix| {
+            search.verify_prefix((length, prefix), &preview, &mut tails)
+        })
+    })
 }
 
-fn verified_terminal_layout<const N: usize>(
-    profile: &'static ProfileDescriptor,
-    expected: [u8; N],
-    source_cells: &[[u8; 6]],
-    terminal: TerminalSuffix,
-    maximum_length: usize,
-    maximum_prefix: usize,
-) -> Option<LinearLayout> {
-    verified_terminal_layout_range(
-        profile,
-        expected,
-        source_cells,
-        terminal,
-        0,
-        maximum_length,
-        maximum_prefix,
-        MAX_STEPS_PER_GEOMETRY,
-    )
+fn straight_write_words<const N: usize>(
+    memory: &[u32],
+    relocation: usize,
+) -> Option<Vec<u32>> {
+    (0..N)
+        .map(|index| {
+            let offset = index.checked_mul(2)?.checked_add(1)?;
+            memory.get(relocation.checked_add(offset)?).copied()
+        })
+        .collect()
 }
 
 /// Search a bounded straight-through arithmetic grammar for proven bytes.
@@ -933,7 +2232,7 @@ pub(super) fn verified_straight_write_output_layout<const N: usize>(
     expected: [u8; N],
     source_cells: &[[u8; 6]],
 ) -> Option<LinearLayout> {
-    if N == 0 || N > 12 {
+    if N == 0 || N > 12 || profile.id() != malbolge::current_profile().id() {
         return None;
     }
     let mut tails = BTreeMap::new();
@@ -955,66 +2254,22 @@ pub(super) fn verified_straight_write_output_layout<const N: usize>(
             length,
             relocation.checked_add(width)?,
         )?;
-        let writes = (0..N)
-            .map(|index| {
-                memory.get(relocation.checked_add(1 + 2 * index)?).copied()
+        let writes = straight_write_words::<N>(memory, relocation)?;
+        // Preserve crazy-before-rotate candidate order, exploring all
+        // matching prefixes in the established at-most-twelve-write scan.
+        if let Some(layout) = write_paths(&writes, &expected, profile, 4096)?
+            .into_iter()
+            .find_map(|(_, mask)| {
+                let operations = paired_write_operations::<N>(prefix, 0, mask)?;
+                verified_output_stream_layout(
+                    profile,
+                    &operations,
+                    expected,
+                    source_cells,
+                )
             })
-            .collect::<Option<Vec<_>>>()?;
-        // Expand only byte-matching prefixes. The original bitmask scan
-        // repeatedly recalculated the same first guest write thousands of
-        // times, even after that first output had already mismatched.
-        let mut candidates = vec![(0u32, 0usize)];
-        for (index, (&word, &target)) in
-            writes.iter().zip(&expected).enumerate()
         {
-            let mut next = Vec::new();
-            let rotated = word.div_euclid(3).saturating_add(
-                word.rem_euclid(3).saturating_mul(HIGH_TRIT_WEIGHT),
-            );
-            for &(accumulator, mask) in &candidates {
-                let crazy = malbolge::profile_crazy(word, accumulator, 15);
-                for (candidate, rotated_bit) in
-                    [(crazy, false), (rotated, true)]
-                {
-                    if matches_byte(candidate, target) {
-                        next.push((
-                            candidate,
-                            if rotated_bit {
-                                mask | (1 << index)
-                            } else {
-                                mask
-                            },
-                        ));
-                    }
-                }
-            }
-            candidates = next;
-            if candidates.is_empty() {
-                break;
-            }
-        }
-        for (_, mask) in candidates {
-            let mut operations = vec![LinearOpcode::NoOperation; prefix];
-            operations.push(LinearOpcode::RelocateDataPointer);
-            for index in 0..N {
-                operations.extend([
-                    if mask & (1 << index) == 0 {
-                        LinearOpcode::CrazyData
-                    } else {
-                        LinearOpcode::RotateData
-                    },
-                    LinearOpcode::OutputByte,
-                ]);
-            }
-            operations.push(LinearOpcode::Halt);
-            if let Some(layout) = verified_output_stream_layout(
-                profile,
-                &operations,
-                expected,
-                source_cells,
-            ) {
-                return Some(layout);
-            }
+            return Some(layout);
         }
     }
     None
@@ -1040,13 +2295,11 @@ pub(super) fn verified_state_space_output_layout<const N: usize>(
         TerminalSuffix::Rotate,
         TerminalSuffix::Relocate,
     ] {
-        if let Some(layout) = verified_terminal_layout(
+        if let Some(layout) = verified_terminal_layout_range(
             profile,
             expected,
             source_cells,
-            terminal,
-            MAX_SOURCE_LENGTH,
-            30,
+            TerminalSearchRange::new(terminal, MAX_SOURCE_LENGTH, 30),
         ) {
             return Some(layout);
         }
@@ -1068,8 +2321,27 @@ pub(super) fn verified_state_space_output_layout<const N: usize>(
         })
 }
 
+fn split_positions<const M: usize>(
+    length: usize,
+    prefix: usize,
+    offsets: [usize; M],
+) -> Option<[usize; M]> {
+    let body = length.checked_sub(prefix)?.checked_sub(3)?;
+    let start = prefix.checked_add(1)?;
+    let regions = M.checked_add(1)?;
+    let mut positions = [0usize; M];
+    for (index, (position, offset)) in
+        positions.iter_mut().zip(offsets).enumerate()
+    {
+        let region = index.checked_add(1)?;
+        *position = start
+            .checked_add(body.checked_mul(region)?.div_euclid(regions))?
+            .checked_add(offset)?;
+    }
+    Some(positions)
+}
+
 /// Search two live data regions without assuming one write per output.
-///
 /// This finite proposal search never authorizes publication: only independent
 /// positional admission and normative VM replay may accept an artifact.
 fn verified_split_relocation_output_layout<const N: usize>(
@@ -1082,84 +2354,36 @@ fn verified_split_relocation_output_layout<const N: usize>(
     {
         return None;
     }
-    let minimum = N
-        .saturating_add(required_writes(0, &expected))
-        .saturating_add(4);
-    let mut attempts = 0usize;
-    let mut compact_attempts = 0usize;
+    let scan = SplitScan {
+        expected,
+        profile,
+        source_cells,
+    };
+    let minimum = scan.minimum_length(2);
+    let maximum = 52.min(source_cells.len());
+    let mut established_left = 1_500usize;
+    let mut compact_left = 600usize;
     for terminal in [
         TerminalSuffix::Noop,
         TerminalSuffix::Output,
         TerminalSuffix::Crazy,
         TerminalSuffix::Rotate,
     ] {
-        // A separate small-source budget preserves every geometry from
-        // the established descending scan if compact proposals all miss.
-        let maximum = 52.min(source_cells.len());
-        let compact_lengths =
-            (minimum..=28.min(maximum)).map(|length| (length, true));
-        let established_lengths =
+        // The compact scan has an independent budget. Exhausting it cannot
+        // spend the established descending scan's candidate allowance.
+        let compact = (minimum..=28.min(maximum)).map(|length| (length, true));
+        let established =
             (minimum..=maximum).rev().map(|length| (length, false));
-        for (length, compact_pass) in compact_lengths.chain(established_lengths)
-        {
-            for prefix in [8, 0, 4, 12, 16, 24] {
-                if prefix + 6 >= length {
-                    continue;
-                }
-                for second_position in (prefix + 2)..(length - 3) {
-                    // The VM can output its initial zero directly from a
-                    // graphical prefix before the first data relocation.
-                    let leading_zeros = expected
-                        .iter()
-                        .take_while(|&&byte| byte == 0)
-                        .count()
-                        .min(prefix)
-                        .min(terminal.emitted_before_tail(N));
-                    for prefix_outputs in (0..=leading_zeros).rev() {
-                        if compact_pass {
-                            if compact_attempts >= 600 {
-                                continue;
-                            }
-                            compact_attempts += 1;
-                        } else {
-                            attempts += 1;
-                            if attempts > 1_500 {
-                                return None;
-                            }
-                        }
-                        let geometry = SearchGeometry {
-                            memory: &[],
-                            prefix,
-                            prefix_outputs,
-                            source_length: length,
-                        };
-                        let positions = [second_position];
-                        let spec = SplitSearchSpec {
-                            geometry: &geometry,
-                            additional_relocations: &positions,
-                            terminal,
-                            step_budget: 16_384,
-                        };
-                        if let Some(layout) =
-                            proposed_split_geometry_with_budget_checked(
-                                profile,
-                                source_cells,
-                                spec,
-                                expected,
-                                |operations| {
-                                    verified_output_stream_layout(
-                                        profile,
-                                        operations,
-                                        expected,
-                                        source_cells,
-                                    )
-                                },
-                            )
-                        {
-                            return Some(layout);
-                        }
-                    }
-                }
+        for (length, compact_pass) in compact.chain(established) {
+            let remaining = if compact_pass {
+                &mut compact_left
+            } else {
+                &mut established_left
+            };
+            match scan.verify_two_region_length(length, terminal, remaining) {
+                Ok(Some(layout)) => return Some(layout),
+                Err(()) if !compact_pass => return None,
+                Ok(None) | Err(()) => {},
             }
         }
     }
@@ -1179,90 +2403,44 @@ fn verified_three_split_relocation_output_layout<const N: usize>(
     {
         return None;
     }
-    // Three regions reserve code for their live j operands and for output
-    // effects that may reuse an accumulator between real guest writes.
-    let minimum = N
-        .saturating_add(required_writes(0, &expected))
-        .saturating_add(5);
-    for terminal in [TerminalSuffix::Noop, TerminalSuffix::Output] {
-        // The longer shape allows no-op strides to accumulate in an early
-        // region, moving both later live relocations beyond balanced thirds.
-        // Preserve the established short-geometry priority and work caps.
-        for (length, [first_offset, second_offset]) in [
-            (N.checked_mul(3)?.checked_add(4)?, [0, 0]),
-            (N.checked_mul(3)?.checked_add(2)?, [0, 0]),
-            (N.checked_mul(3)?.checked_add(6)?, [1, 1]),
-            // Repeated outputs can remove multiple write cells while the
-            // final data region still needs one extra stride. Explore a
-            // compact, unequal split without replacing established shapes.
-            (N.checked_mul(3)?, [0, 1]),
-            // One extra no-op stride can shift the last relocation
-            // independently of the first while keeping the guest compact.
-            (N.checked_mul(3)?.checked_add(1)?, [0, 1]),
-        ] {
-            if length < minimum || length > source_cells.len() {
-                continue;
-            }
-            for prefix in [8usize, 0, 4] {
-                if prefix.saturating_add(9) >= length {
-                    continue;
+    let scan = SplitScan {
+        expected,
+        profile,
+        source_cells,
+    };
+    let minimum = scan.minimum_length(3);
+    let base = N.checked_mul(3)?;
+    let shapes = [
+        (base.checked_add(4)?, [0, 0]),
+        (base.checked_add(2)?, [0, 0]),
+        (base.checked_add(6)?, [1, 1]),
+        // Compact unequal splits retain the established shape priority.
+        (base, [0, 1]),
+        (base.checked_add(1)?, [0, 1]),
+    ];
+    [TerminalSuffix::Noop, TerminalSuffix::Output]
+        .into_iter()
+        .find_map(|terminal| {
+            shapes.into_iter().find_map(|(length, offsets)| {
+                if length < minimum || length > source_cells.len() {
+                    return None;
                 }
-                let body = length.checked_sub(prefix)?.checked_sub(3)?;
-                let split_start = prefix.checked_add(1)?;
-                let split_positions = [
-                    split_start
-                        .checked_add(body.div_euclid(3))?
-                        .checked_add(first_offset)?,
-                    split_start
-                        .checked_add(body.checked_mul(2)?.div_euclid(3))?
-                        .checked_add(second_offset)?,
-                ];
-                // Initial output instructions observe the VM's zero A
-                // before the first j; they need no guest arithmetic write.
-                // Previously the split proposer spent those prefix cells
-                // exclusively on no-ops, missing a real source behavior.
-                let leading_zeros = expected
-                    .iter()
-                    .take_while(|&&byte| byte == 0)
-                    .count()
-                    .min(prefix)
-                    .min(terminal.emitted_before_tail(N));
-                for prefix_outputs in (0..=leading_zeros).rev() {
-                    let geometry = SearchGeometry {
-                        memory: &[],
-                        prefix,
-                        prefix_outputs,
-                        source_length: length,
-                    };
-                    let spec = SplitSearchSpec {
-                        geometry: &geometry,
-                        additional_relocations: &split_positions,
-                        terminal,
-                        step_budget: 32_768,
-                    };
-                    if let Some(layout) =
-                        proposed_split_geometry_with_budget_checked(
-                            profile,
-                            source_cells,
-                            spec,
-                            expected,
-                            |operations| {
-                                verified_output_stream_layout(
-                                    profile,
-                                    operations,
-                                    expected,
-                                    source_cells,
-                                )
-                            },
-                        )
-                    {
-                        return Some(layout);
-                    }
-                }
-            }
-        }
-    }
-    None
+                [8usize, 0, 4]
+                    .into_iter()
+                    .filter(|prefix| prefix.saturating_add(9) < length)
+                    .find_map(|prefix| {
+                        let positions =
+                            split_positions(length, prefix, offsets)?;
+                        scan.verify_prefixes(&SplitCandidate {
+                            additional_relocations: &positions,
+                            prefix,
+                            source_length: length,
+                            step_budget: 32_768,
+                            terminal,
+                        })
+                    })
+            })
+        })
 }
 
 /// Explore four live data-pointer regions with outputs that may reuse A.
@@ -1281,104 +2459,58 @@ fn verified_four_split_relocation_output_layout<const N: usize>(
     {
         return None;
     }
-    // A longer compact shape can place an extra no-op immediately after
-    // the first j, shifting the next two j operands independently of the
-    // last. These are only proposal shapes, not admission rules.
+    let scan = SplitScan {
+        expected,
+        profile,
+        source_cells,
+    };
+    let minimum = scan.minimum_length(4);
     let prefix = 8usize;
-    let leading_zeros = expected
-        .iter()
-        .take_while(|&&byte| byte == 0)
-        .count()
-        .min(prefix);
-    for (length, offsets, quick_seed) in [
-        // Terminal arithmetic changes the loader seed. Probe both known
-        // split geometries before the original, more expensive fallback.
-        (N.checked_mul(3)?.checked_add(2)?, [1, 1, 0], true),
-        (N.checked_mul(3)?.checked_add(3)?, [2, 2, 0], true),
-        (N.checked_mul(3)?.checked_add(2)?, [1, 1, 0], false),
-        (N.checked_mul(3)?.checked_add(3)?, [2, 2, 0], false),
-    ] {
-        if length > source_cells.len()
-            || length
-                < N.saturating_add(required_writes(0, &expected))
-                    .saturating_add(6)
-        {
-            continue;
-        }
-        let body = length.checked_sub(prefix)?.checked_sub(3)?;
-        let start = prefix.checked_add(1)?;
-        let positions = [
-            start
-                .checked_add(body.div_euclid(4))?
-                .checked_add(offsets[0])?,
-            start
-                .checked_add(body.checked_mul(2)?.div_euclid(4))?
-                .checked_add(offsets[1])?,
-            start
-                .checked_add(body.checked_mul(3)?.div_euclid(4))?
-                .checked_add(offsets[2])?,
-        ];
-        // The source cell before halt is a real instruction. A terminal
-        // output both supplies the last byte effect and changes the loader
-        // seed, so the entire source must be re-verified for that variant.
-        let terminals: &[(TerminalSuffix, usize)] = if quick_seed {
-            &[(TerminalSuffix::Crazy, 64), (TerminalSuffix::Rotate, 64)]
-        } else {
-            &[
-                (TerminalSuffix::Noop, 32_768),
-                (TerminalSuffix::Output, 32_768),
-            ]
-        };
-        for &(terminal, step_budget) in terminals {
-            let layout = (0..=leading_zeros).rev().find_map(|prefix_outputs| {
-                let geometry = SearchGeometry {
-                    memory: &[],
-                    prefix,
-                    prefix_outputs,
-                    source_length: length,
-                };
-                let spec = SplitSearchSpec {
+    let base = N.checked_mul(3)?;
+    let shapes = [
+        // Try cheap terminal arithmetic seeds before expensive fallbacks.
+        (base.checked_add(2)?, [1, 1, 0], true),
+        (base.checked_add(3)?, [2, 2, 0], true),
+        (base.checked_add(2)?, [1, 1, 0], false),
+        (base.checked_add(3)?, [2, 2, 0], false),
+    ];
+    shapes
+        .into_iter()
+        .find_map(|(length, offsets, quick_seed)| {
+            if length < minimum || length > source_cells.len() {
+                return None;
+            }
+            let positions = split_positions(length, prefix, offsets)?;
+            let terminals = if quick_seed {
+                [(TerminalSuffix::Crazy, 64), (TerminalSuffix::Rotate, 64)]
+            } else {
+                [
+                    (TerminalSuffix::Noop, 32_768),
+                    (TerminalSuffix::Output, 32_768),
+                ]
+            };
+            terminals.into_iter().find_map(|(terminal, step_budget)| {
+                scan.verify_prefixes(&SplitCandidate {
                     additional_relocations: &positions,
-                    geometry: &geometry,
+                    prefix,
+                    source_length: length,
                     step_budget,
                     terminal,
-                };
-                proposed_split_geometry_with_budget_checked(
-                    profile,
-                    source_cells,
-                    spec,
-                    expected,
-                    |operations| {
-                        verified_output_stream_layout(
-                            profile,
-                            operations,
-                            expected,
-                            source_cells,
-                        )
-                    },
-                )
-            });
-            if layout.is_some() {
-                return layout;
-            }
-        }
-    }
-    None
+                })
+            })
+        })
 }
 
 fn reconstruct_source_scratch_path(
     steps: &[SearchStep],
     target: usize,
     last: usize,
+    length: usize,
 ) -> Option<Vec<LinearOpcode>> {
-    let mut body = Vec::new();
-    let mut cursor = last;
-    while cursor != 0 {
-        let step = steps.get(cursor)?;
-        body.push(step.operation);
-        cursor = step.predecessor;
+    let body = reconstruct_history(steps, last, target.checked_sub(1)?)?;
+    if body.len() != length {
+        return None;
     }
-    body.reverse();
     let mut operations = vec![LinearOpcode::NoOperation; target];
     *operations.first_mut()? = LinearOpcode::JumpForward {
         target: u32::try_from(target).ok()?,
@@ -1386,6 +2518,55 @@ fn reconstruct_source_scratch_path(
     operations.extend(body);
     operations.push(LinearOpcode::Halt);
     Some(operations)
+}
+
+fn fixed_scratch_search_word(
+    source_cells: &[[u8; 6]],
+    body_limit: usize,
+    address: usize,
+    target_emitted: usize,
+) -> Option<SearchWord> {
+    let word = |offset: usize| {
+        let at = address.checked_add(offset)?;
+        let value = u32::from(*source_cells.get(at)?.first()?);
+        if at == body_limit {
+            malbolge::encrypt_profile_cell(value)
+        } else {
+            Some(value)
+        }
+    };
+    Some(SearchWord {
+        future: [word(1), word(2), word(3), word(4)],
+        remaining: body_limit.checked_sub(address)?,
+        target_emitted,
+        value: word(0)?,
+    })
+}
+
+fn offer_fixed_scratch_completion<T>(
+    frontier: &SearchFrontier,
+    budget: &mut CompletionBudget,
+    (expected, target, address): (usize, usize, usize),
+    admit: &mut impl FnMut(&[LinearOpcode]) -> Option<T>,
+) -> Result<Option<T>, ()> {
+    for (&(emitted, _), &last) in &frontier.states {
+        if emitted != expected
+            || !budget.offer(address, &frontier.steps, last).ok_or(())?
+        {
+            continue;
+        }
+        let operations = reconstruct_source_scratch_path(
+            &frontier.steps,
+            target,
+            last,
+            address,
+        )
+        .ok_or(())?;
+        if let Some(verified) = admit(&operations) {
+            return Ok(Some(verified));
+        }
+    }
+    Ok(None)
 }
 
 /// Search an acyclic source-scratch geometry after one forward code jump.
@@ -1410,82 +2591,43 @@ fn proposed_source_scratch_with_checker<const N: usize, T>(
     if body_limit < N || target > source_cells.len() {
         return None;
     }
-    let mut states = BTreeMap::from([((0usize, 0u32), 0usize)]);
-    let mut steps = vec![SearchStep {
-        operation: LinearOpcode::NoOperation,
-        predecessor: 0,
-    }];
-    let mut early_checks = 0usize;
-    // Preserve one independent-admission slot for a later source phase.
-    // At equal phase, a fresh final output is more useful than padding
-    // an already-complete trace with a no-op.
-    type DeferredCompletion = (usize, bool, usize);
-    let mut deferred: Option<DeferredCompletion> = None;
-    let mut check_completion = |phase, last, history: &[SearchStep]| {
-        if early_checks < MAX_COMPLETION_CHECKS_PER_GEOMETRY - 1 {
-            let operations =
-                reconstruct_source_scratch_path(history, target, last)?;
-            if let Some(verified) = admit(&operations) {
-                return Some(Some(verified));
-            }
-            early_checks = early_checks.saturating_add(1);
-        } else {
-            let just_emitted = history
-                .get(last)
-                .is_some_and(|step| step.operation == LinearOpcode::OutputByte);
-            if deferred.as_ref().is_none_or(|&(latest, output, _)| {
-                phase > latest || (phase == latest && just_emitted && !output)
-            }) {
-                deferred = Some((phase, just_emitted, last));
-            }
-        }
-        Some(None)
-    };
+    let mut frontier = SearchFrontier::new(0);
+    let mut budget = CompletionBudget::default();
     for index in 0..body_limit {
         let address = index.checked_add(1)?;
-        let word = |offset: usize| {
-            let at = address.checked_add(offset)?;
-            let value = u32::from(*source_cells.get(at)?.first()?);
-            if at == body_limit {
-                malbolge::encrypt_profile_cell(value)
-            } else {
-                Some(value)
-            }
-        };
-        states = append_successors(
-            &states,
-            &mut steps,
-            SearchWord {
-                remaining: body_limit.saturating_sub(index.saturating_add(1)),
-                target_emitted: N,
-                value: word(0)?,
-                next_value: word(1),
-                next_next_value: word(2),
-                next_next_next_value: word(3),
-                fourth_future_value: word(4),
-            },
+        frontier.states = append_bounded_successors(
+            (&frontier.states, &mut frontier.steps),
+            fixed_scratch_search_word(source_cells, body_limit, address, N)?,
             expected,
-        );
+            MAX_STEPS_PER_GEOMETRY,
+        )?;
+        if !frontier.within_budget(MAX_STEPS_PER_GEOMETRY) {
+            return None;
+        }
         // Full output progress alone does not prove a positional guest.
         // Try other complete full-word paths or later source lengths after
         // the checker refuses one, without unbounded verifier work.
-        for (&(emitted, _), &last) in &states {
-            if emitted != N {
-                continue;
-            }
-            if let Some(verified) = check_completion(index, last, &steps)? {
-                return Some(verified);
-            }
-        }
-        if states.is_empty()
-            || states.len() > MAX_STATES_PER_POSITION
-            || steps.len() > MAX_STEPS_PER_GEOMETRY
+        if let Some(verified) = offer_fixed_scratch_completion(
+            &frontier,
+            &mut budget,
+            (N, target, address),
+            &mut admit,
+        )
+        .ok()?
         {
+            return Some(verified);
+        }
+        if frontier.states.is_empty() {
             return None;
         }
     }
-    let (_, _, last) = deferred?;
-    let operations = reconstruct_source_scratch_path(&steps, target, last)?;
+    let deferred = budget.deferred?;
+    let operations = reconstruct_source_scratch_path(
+        &frontier.steps,
+        target,
+        deferred.last_index,
+        deferred.position,
+    )?;
     admit(&operations)
 }
 
@@ -1498,7 +2640,9 @@ pub(super) fn verified_source_scratch_output_layout<const N: usize>(
         return None;
     }
     proposed_source_scratch_with_checker(source_cells, expected, |operations| {
-        let layout = super::encode_linear_layout(profile, operations).ok()?;
+        let layout =
+            verify_scratch_continuation(profile, &expected, operations)?;
+        let source_length = u32::try_from(layout.source().len()).ok()?;
         // Scratch writes must be strictly behind the active code cell.
         for (code, write) in layout
             .executed_code_positions()
@@ -1506,24 +2650,8 @@ pub(super) fn verified_source_scratch_output_layout<const N: usize>(
             .zip(layout.data_write_positions())
         {
             if write.is_some_and(|address| {
-                address >= *code || address >= layout.source().len() as u32
+                address >= *code || address >= source_length
             }) {
-                return None;
-            }
-        }
-        for input in [Vec::new(), vec![255, 0, 128]] {
-            let mut vm = super::ProfileMachine::from_source(
-                profile,
-                layout.source(),
-                input,
-            )
-            .ok()?;
-            if !matches!(vm.run(layout.executed_code_positions().len()),
-                Ok(super::RunOutcome::Terminated { steps, .. })
-                    if steps == layout.executed_code_positions().len())
-                || vm.input_consumed() != 0
-                || vm.output() != expected
-            {
                 return None;
             }
         }
@@ -1561,42 +2689,15 @@ pub(super) fn verified_variable_source_scratch_layout<const N: usize>(
     })
 }
 
-fn proposed_variable_source_scratch_at_jump_with_checker<const N: usize, T>(
+fn graphical_scratch_operands(
     profile: &'static ProfileDescriptor,
-    expected: [u8; N],
-    jump_position: usize,
-    prefix_outputs: usize,
-    mut admit: impl FnMut(&[LinearOpcode]) -> Option<T>,
-) -> Option<T> {
-    if prefix_outputs > jump_position
-        || expected
-            .get(..prefix_outputs)?
-            .iter()
-            .any(|&byte| byte != 0)
-    {
-        return None;
-    }
-    if N == 0 || N > 12 || profile.id() != malbolge::current_profile().id() {
-        return None;
-    }
-    let jump_phase = u32::try_from(jump_position).ok()?;
-    let jump_cell = (33u8..=126).find(|&byte| {
-        malbolge::decode_profile_instruction(u32::from(byte), jump_phase)
-            == Some(b'i')
-    })?;
-    let target = usize::from(jump_cell).checked_add(1)?;
-    // No-ops before the jump move D forward. The jump encrypts target - 1;
-    // leave it unused while selecting graphical scratch at D = jump + 1.
-    let scratch_limit = target.checked_sub(jump_position)?.checked_sub(2)?;
-    let source_cells = super::pair_source_cells(profile)?;
-    // An unreachable source cell still must be loader-valid, but can
-    // decode as a jump or input: those two bytes were missing from the
-    // six-opcode reached-instruction cache. Resolve once per address,
-    // rather than repeating 188 decodes for every candidate state.
-    let operand_cells = source_cells
+) -> Option<Vec<[u8; 8]>> {
+    // The six reached-opcode encodings plus the otherwise skipped jump/input
+    // cells exhaust the loader-valid graphical operand choices per phase.
+    super::pair_source_cells(profile)?
         .iter()
         .enumerate()
-        .map(|(address, cells)| {
+        .map(|(address, &[first, second, third, fourth, fifth, sixth])| {
             let phase = u32::try_from(address).ok()?;
             let encoded = |opcode| {
                 (33u8..=126).find(|&byte| {
@@ -1605,175 +2706,38 @@ fn proposed_variable_source_scratch_at_jump_with_checker<const N: usize, T>(
                 })
             };
             Some([
-                cells[0],
-                cells[1],
-                cells[2],
-                cells[3],
-                cells[4],
-                cells[5],
+                first,
+                second,
+                third,
+                fourth,
+                fifth,
+                sixth,
                 encoded(b'i')?,
                 encoded(profile.input_instruction())?,
             ])
         })
-        .collect::<Option<Vec<_>>>()?;
-    // Persist only predecessor indices. Copying full paths at every beam
-    // successor multiplies the cost of complete, branch-derived C streams.
-    #[derive(Clone, Copy)]
-    struct ScratchLink {
-        operation: LinearOpcode,
-        operand: Option<u8>,
-        predecessor: usize,
-    }
-    type ScratchStates = BTreeMap<(usize, u32), usize>;
-    fn retain_first(
-        states: &mut ScratchStates,
-        links: &mut Vec<ScratchLink>,
-        key: (usize, u32),
-        predecessor: usize,
-        operation: LinearOpcode,
-        operand: Option<u8>,
-    ) {
-        if let std::collections::btree_map::Entry::Vacant(entry) =
-            states.entry(key)
-        {
-            let index = links.len();
-            links.push(ScratchLink {
-                operation,
-                operand,
-                predecessor,
-            });
-            let _inserted = entry.insert(index);
-        }
-    }
-    let mut links = vec![ScratchLink {
-        operation: LinearOpcode::NoOperation,
-        operand: None,
-        predecessor: 0,
-    }];
-    // The same accumulator at different D phases has different future
-    // graphical operands. Preserve both rather than merging by value alone.
-    let mut states = ScratchStates::from([((0, 0u32), 0usize)]);
-    for &byte in &expected[prefix_outputs..] {
-        let mut frontier = states;
-        let mut finished = ScratchStates::new();
-        for depth in 0..=5 {
-            for (&(length, accumulator), &predecessor) in &frontier {
-                if matches_byte(accumulator, byte) && length < scratch_limit {
-                    retain_first(
-                        &mut finished,
-                        &mut links,
-                        (length + 1, accumulator),
-                        predecessor,
-                        LinearOpcode::OutputByte,
-                        None,
-                    );
-                }
-            }
-            if depth == 5 {
-                break;
-            }
-            let mut successors = ScratchStates::new();
-            for (&(length, accumulator), &predecessor) in &frontier {
-                if length.saturating_add(2) > scratch_limit {
-                    continue;
-                }
-                let address =
-                    jump_position.checked_add(length)?.checked_add(1)?;
-                let options = operand_cells.get(address)?;
-                retain_first(
-                    &mut successors,
-                    &mut links,
-                    (length + 1, accumulator),
-                    predecessor,
-                    LinearOpcode::NoOperation,
-                    None,
-                );
-                for &data in options {
-                    let operand = u32::from(data);
-                    for (operation, result) in [
-                        (
-                            LinearOpcode::CrazyData,
-                            malbolge::profile_crazy(operand, accumulator, 15),
-                        ),
-                        (
-                            LinearOpcode::RotateData,
-                            malbolge::profile_rotate(
-                                operand,
-                                profile.memory_words(),
-                            ),
-                        ),
-                    ] {
-                        retain_first(
-                            &mut successors,
-                            &mut links,
-                            (length + 1, result),
-                            predecessor,
-                            operation,
-                            Some(data),
-                        );
-                    }
-                }
-            }
-            frontier = successors;
-            if frontier.is_empty() || frontier.len() > 50_000 {
-                break;
-            }
-        }
-        if finished.is_empty() {
-            return None;
-        }
-        states = finished;
-    }
-    let reconstruct = |last: usize| -> Option<Vec<LinearOpcode>> {
-        let mut cursor = last;
-        let mut path = Vec::new();
-        while cursor != 0 {
-            let link = links.get(cursor)?;
-            path.push((link.operation, link.operand));
-            cursor = link.predecessor;
-        }
-        path.reverse();
-        let mut operations = vec![LinearOpcode::NoOperation; target];
-        for operation in operations.iter_mut().take(prefix_outputs) {
-            *operation = LinearOpcode::OutputByte;
-        }
-        *operations.get_mut(jump_position)? = LinearOpcode::JumpForward {
-            target: u32::try_from(target).ok()?,
-        };
-        for (index, (_, byte)) in path.iter().enumerate() {
-            if let Some(byte) = byte {
-                let address =
-                    jump_position.checked_add(index)?.checked_add(1)?;
-                *operations.get_mut(address)? =
-                    LinearOpcode::SkippedDataByte { byte: u32::from(*byte) };
-            }
-        }
-        operations.extend(path.into_iter().map(|(operation, _)| operation));
-        operations.push(LinearOpcode::Halt);
-        Some(operations)
+        .collect()
+}
+
+fn proposed_variable_source_scratch_at_jump_with_checker<const N: usize, T>(
+    profile: &'static ProfileDescriptor,
+    expected: [u8; N],
+    spec: ScratchJumpSpec,
+    admit: impl FnMut(&[LinearOpcode]) -> Option<T>,
+) -> Option<T> {
+    let geometry = ScratchJumpGeometry::new(profile, &expected, spec)?;
+    let mut search = VariableScratchSearch {
+        geometry,
+        links: vec![ScratchLink::ROOT],
+        operand_cells: graphical_scratch_operands(profile)?,
+        profile,
     };
-    // Spend the first three slots on short traces and reserve the fourth
-    // for the furthest completed source length. If those early positional
-    // proposals all fail, later graphical source phases deserve a bounded
-    // independent verifier attempt rather than a premature refusal.
-    let mut early_checks = 0usize;
-    let mut latest = None;
-    for (_, &last) in &states {
-        if early_checks == MAX_COMPLETION_CHECKS_PER_GEOMETRY - 1 {
-            latest = Some(last);
-            continue;
-        }
-        let operations = reconstruct(last)?;
-        if let Some(accepted) = admit(&operations) {
-            return Some(accepted);
-        }
-        early_checks += 1;
+    // D phase and full A together identify future graphical operands.
+    let mut states = ScratchStates::from([((0, 0u32), 0usize)]);
+    for &byte in expected.get(spec.prefix_outputs..)? {
+        states = search.next_byte(states, byte)?;
     }
-    let operations = reconstruct(latest?)?;
-    if let Some(accepted) = admit(&operations) {
-        return Some(accepted);
-    }
-    None
+    search.complete(&states, admit)
 }
 
 fn verified_variable_source_scratch_at_jump<const N: usize>(
@@ -1785,16 +2749,20 @@ fn verified_variable_source_scratch_at_jump<const N: usize>(
     proposed_variable_source_scratch_at_jump_with_checker(
         profile,
         expected,
-        jump_position,
-        prefix_outputs,
+        ScratchJumpSpec {
+            history_budget: MAX_STEPS_PER_GEOMETRY,
+            jump_position,
+            prefix_outputs,
+        },
         |operations| {
             let layout =
                 super::encode_linear_layout(profile, operations).ok()?;
+            let source_length = u32::try_from(layout.source().len()).ok()?;
             if layout
                 .data_write_positions()
                 .iter()
                 .flatten()
-                .any(|&write| write >= layout.source().len() as u32)
+                .any(|&write| write >= source_length)
             {
                 return None;
             }
@@ -1819,15 +2787,104 @@ fn verified_variable_source_scratch_at_jump<const N: usize>(
     )
 }
 
+fn decode_scratch_prefix(
+    source: &[u8],
+    target: usize,
+) -> Option<Vec<LinearOpcode>> {
+    let first = *source.first()?;
+    if malbolge::decode_profile_instruction(u32::from(first), 0) != Some(b'i')
+        || usize::from(first).checked_add(1)? != target
+    {
+        return None;
+    }
+    let mut operations = vec![LinearOpcode::JumpForward {
+        target: u32::try_from(target).ok()?,
+    }];
+    operations.extend(
+        source.get(1..target)?.iter().map(|&byte| {
+            LinearOpcode::SkippedDataByte { byte: u32::from(byte) }
+        }),
+    );
+    for (at, &byte) in source.iter().enumerate().skip(target) {
+        let op = match malbolge::decode_profile_instruction(
+            u32::from(byte),
+            u32::try_from(at).ok()?,
+        )? {
+            b'o' => LinearOpcode::NoOperation,
+            b'p' => LinearOpcode::CrazyData,
+            b'*' => LinearOpcode::RotateData,
+            b'j' => LinearOpcode::RelocateDataPointer,
+            b'<' => LinearOpcode::OutputByte,
+            b'v' => LinearOpcode::Halt,
+            _ => return None,
+        };
+        operations.push(op);
+    }
+    if operations.pop()? != LinearOpcode::Halt {
+        return None;
+    }
+    Some(operations)
+}
+
+// Run a verified prefix to the precise instruction preceding its terminal
+// effect. A continuation must never start from a terminated or early-stopped
+// guest, even when the emitted bytes happen to match.
+fn scratch_prefix_before_halt(
+    profile: &'static ProfileDescriptor,
+    prefix: &LinearLayout,
+    expected: &[u8],
+) -> Option<super::ProfileMachine> {
+    let positions = prefix.executed_code_positions();
+    let steps = positions.len().checked_sub(1)?;
+    let mut guest = super::ProfileMachine::from_source(
+        profile,
+        prefix.source(),
+        Vec::new(),
+    )
+    .ok()?;
+    if guest.run(steps).ok()? != (super::RunOutcome::BudgetExhausted { steps })
+        || guest.output() != expected
+        || guest.input_consumed() != 0
+        || guest.registers().code_pointer != *positions.last()?
+        || guest.registers().data_pointer
+            != *prefix.data_pointer_positions().last()?
+    {
+        return None;
+    }
+    let last = *positions.last()?;
+    let code = *prefix.source().get(usize::try_from(last).ok()?)?;
+    (malbolge::decode_profile_instruction(u32::from(code), last) == Some(b'v'))
+        .then_some(guest)
+}
+
+fn verify_scratch_continuation(
+    profile: &'static ProfileDescriptor,
+    expected: &[u8],
+    operations: &[LinearOpcode],
+) -> Option<LinearLayout> {
+    let layout = super::encode_linear_layout(profile, operations).ok()?;
+    let steps = layout.executed_code_positions().len();
+    for input in [Vec::new(), vec![255, 0, 128]] {
+        let mut guest =
+            super::ProfileMachine::from_source(profile, layout.source(), input)
+                .ok()?;
+        if !matches!(
+            guest.run(steps),
+            Ok(super::RunOutcome::Terminated { steps: actual, .. })
+                if actual == steps
+        ) || guest.output() != expected
+            || guest.input_consumed() != 0
+        {
+            return None;
+        }
+    }
+    Some(layout)
+}
+
 /// Revisit one previously skipped source word after two real byte effects.
-///
-/// A first graphical rotation materializes a full-width word at `scratch`.
-/// The next source byte then drives a real `j` back to that same address,
-/// allowing a second rotation to consume the guest-evolved value. From there,
-/// a bounded state search chooses fresh graphical operands for the final
-/// arithmetic and output. This is a byte-parameterized proposal, not a
-/// special-case transcript: the independent layout checker and normative VM
-/// must admit every source and prove all three requested bytes.
+/// The first rotation writes the full word, and the explicit relocation
+/// reuses it. A bounded suffix search proposes fresh graphical operands.
+/// Only an independent positional layout and normative VM can admit it.
 pub(super) fn verified_revisited_source_scratch_triple(
     profile: &'static ProfileDescriptor,
     expected: [u8; 3],
@@ -1835,233 +2892,15 @@ pub(super) fn verified_revisited_source_scratch_triple(
     if profile.id() != malbolge::current_profile().id() {
         return None;
     }
-    let prefix = verified_variable_source_scratch_at_jump(
-        profile,
-        [expected[0], expected[1]],
-        0,
-        0,
-    )?;
-    let source = prefix.source();
-    let target = usize::from(*source.first()?).checked_add(1)?;
-    let mut vm =
-        super::ProfileMachine::from_source(profile, source, Vec::new()).ok()?;
-    let _ = vm
-        .run(prefix.executed_code_positions().len().checked_sub(1)?)
-        .ok()?;
-    if vm.output() != &expected[..2] || vm.input_consumed() != 0 {
-        return None;
-    }
-    let initial_data = usize::try_from(vm.registers().data_pointer).ok()?;
-    if initial_data >= target || source.len() <= target {
-        return None;
-    }
-    // Preserve the prefix's exact operands, including skipped loader-valid
-    // jump/input bytes that are inert as code but active when D reads them.
-    let mut prefix_operations = vec![LinearOpcode::NoOperation; source.len()];
-    *prefix_operations.first_mut()? = LinearOpcode::JumpForward {
-        target: u32::try_from(target).ok()?,
-    };
-    for (at, &byte) in source.iter().enumerate().take(target).skip(1) {
-        prefix_operations[at] =
-            LinearOpcode::SkippedDataByte { byte: u32::from(byte) };
-    }
-    for (at, &byte) in source.iter().enumerate().skip(target) {
-        prefix_operations[at] = match malbolge::decode_profile_instruction(
-            u32::from(byte),
-            u32::try_from(at).ok()?,
-        )? {
-            b'o' => LinearOpcode::NoOperation,
-            b'p' => LinearOpcode::CrazyData,
-            b'*' => LinearOpcode::RotateData,
-            b'<' => LinearOpcode::OutputByte,
-            b'v' => LinearOpcode::Halt,
-            _ => return None,
-        };
-    }
-    if prefix_operations.pop()? != LinearOpcode::Halt {
-        return None;
-    }
-    // Skipped source bytes may encode any of the eight loader opcodes, even
-    // though they are never executed. Keep this fixed by source position.
-    let operands = (0..target)
-        .map(|at| {
-            (33u8..=126)
-                .filter(|&byte| {
-                    matches!(
-                        malbolge::decode_profile_instruction(
-                            u32::from(byte),
-                            u32::try_from(at).unwrap_or(u32::MAX),
-                        ),
-                        Some(
-                            b'o' | b'j'
-                                | b'p'
-                                | b'*'
-                                | b'i'
-                                | b'v'
-                                | b'<'
-                                | b'/'
-                        )
-                    )
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
-    #[derive(Clone, Copy)]
-    struct Link {
-        predecessor: usize,
-        operation: LinearOpcode,
-        operand: Option<u8>,
-    }
-    // A fixed D and A imply identical future behavior: save one predecessor
-    // per accumulator instead of copying increasingly long operation paths.
-    // Mid-gap revisits leave room for both the original prefix and fresh
-    // tail operands. Check those high-yield geometries first; the bounded
-    // search still considers the remaining safe source addresses.
-    let mut scratch_positions =
-        (initial_data.max(34)..target.saturating_sub(7)).collect::<Vec<_>>();
-    let middle = target.saturating_mul(2) / 3;
-    scratch_positions.sort_unstable_by_key(|&at| (at.abs_diff(middle), at));
-    for scratch in scratch_positions {
-        let jump_word = u8::try_from(scratch.checked_sub(1)?).ok()?;
-        if !operands.get(scratch + 1)?.contains(&jump_word) {
+    let [first, second, _third] = expected;
+    let prefix = RevisitedScratchPrefix::new(profile, [first, second])?;
+    for scratch in prefix.scratch_positions() {
+        let Some(revisit) = ScratchTripleRevisit::new(&prefix, scratch) else {
             continue;
-        }
-        for &seed in operands.get(scratch)? {
-            let rotated = malbolge::profile_rotate(
-                u32::from(seed),
-                profile.memory_words(),
-            );
-            let evolved =
-                malbolge::profile_rotate(rotated, profile.memory_words());
-            let mut links = vec![Link {
-                predecessor: 0,
-                operation: LinearOpcode::NoOperation,
-                operand: None,
-            }];
-            let mut frontier = BTreeMap::from([(evolved, 0usize)]);
-            for depth in 0..=5 {
-                for (&accumulator, &last) in &frontier {
-                    if !matches_byte(accumulator, expected[2]) {
-                        continue;
-                    }
-                    let mut suffix = Vec::with_capacity(depth);
-                    let mut cursor = last;
-                    while cursor != 0 {
-                        let link = links.get(cursor)?;
-                        suffix.push((link.operation, link.operand));
-                        cursor = link.predecessor;
-                    }
-                    suffix.reverse();
-                    let mut operations = prefix_operations.clone();
-                    operations[scratch] =
-                        LinearOpcode::SkippedDataByte { byte: u32::from(seed) };
-                    operations[scratch + 1] = LinearOpcode::SkippedDataByte {
-                        byte: u32::from(jump_word),
-                    };
-                    for (index, (_, byte)) in suffix.iter().enumerate() {
-                        if let Some(byte) = byte {
-                            operations[scratch + index + 1] =
-                                LinearOpcode::SkippedDataByte {
-                                    byte: u32::from(*byte),
-                                };
-                        }
-                    }
-                    operations.extend(repeat_n(
-                        LinearOpcode::NoOperation,
-                        scratch.saturating_sub(initial_data),
-                    ));
-                    operations.extend([
-                        LinearOpcode::RotateData,
-                        LinearOpcode::RelocateDataPointer,
-                        LinearOpcode::RotateData,
-                    ]);
-                    operations
-                        .extend(suffix.iter().map(|(operation, _)| *operation));
-                    operations
-                        .extend([LinearOpcode::OutputByte, LinearOpcode::Halt]);
-                    let Ok(layout) =
-                        super::encode_linear_layout(profile, &operations)
-                    else {
-                        continue;
-                    };
-                    let steps = layout.executed_code_positions().len();
-                    let verified = [Vec::new(), vec![255, 0, 128]]
-                        .into_iter()
-                        .all(|input| {
-                            let vm = super::ProfileMachine::from_source(
-                                profile,
-                                layout.source(),
-                                input,
-                            );
-                            let Ok(mut guest) = vm else {
-                                return false;
-                            };
-                            let outcome = guest.run(steps);
-                            let terminated = matches!(
-                                outcome,
-                                Ok(super::RunOutcome::Terminated {
-                                    steps: actual,
-                                    ..
-                                }) if actual == steps
-                            );
-                            terminated
-                                && guest.output() == expected
-                                && guest.input_consumed() == 0
-                        });
-                    if verified {
-                        return Some(layout);
-                    }
-                }
-                if depth == 5 {
-                    break;
-                }
-                let at = scratch + depth + 1;
-                let mut next = BTreeMap::new();
-                for (&accumulator, &predecessor) in &frontier {
-                    let word_options: &[u8] = if depth == 0 {
-                        std::slice::from_ref(&jump_word)
-                    } else {
-                        operands.get(at)?
-                    };
-                    let mut insert = |result, operation, operand| {
-                        if let std::collections::btree_map::Entry::Vacant(
-                            entry,
-                        ) = next.entry(result)
-                        {
-                            let id = links.len();
-                            links.push(Link {
-                                predecessor,
-                                operation,
-                                operand,
-                            });
-                            let _ = entry.insert(id);
-                        }
-                    };
-                    insert(accumulator, LinearOpcode::NoOperation, None);
-                    for &byte in word_options {
-                        insert(
-                            malbolge::profile_crazy(
-                                u32::from(byte),
-                                accumulator,
-                                profile.word_trits(),
-                            ),
-                            LinearOpcode::CrazyData,
-                            Some(byte),
-                        );
-                        insert(
-                            malbolge::profile_rotate(
-                                u32::from(byte),
-                                profile.memory_words(),
-                            ),
-                            LinearOpcode::RotateData,
-                            Some(byte),
-                        );
-                    }
-                }
-                if next.is_empty() || next.len() > 16_384 {
-                    break;
-                }
-                frontier = next;
+        };
+        for &seed in prefix.operands.get(scratch)? {
+            if let Some(layout) = revisit.search_seed(profile, expected, seed) {
+                return Some(layout);
             }
         }
     }
@@ -2075,15 +2914,15 @@ pub(super) fn verified_revisited_source_scratch_triple(
 // that already emitted their final byte. A completed stream may need further
 // no-op padding before a position-encoded halt passes independent admission.
 // The full accumulator remains in the key; guest verification is unchanged.
-fn bounded_revisit_states<T: Copy>(
-    states: &BTreeMap<(usize, u32), T>,
+
+fn revisit_byte_ranges<T>(
+    states: &ProgressWordMap<T>,
     minimum_emitted: usize,
     maximum_emitted: usize,
-    limit: usize,
-) -> BTreeMap<(usize, u32), T> {
-    let mut extremes = BTreeMap::<(usize, u8), (u32, u32)>::new();
+) -> RevisitByteRanges {
+    let mut extremes = RevisitByteRanges::new();
     for &(emitted, accumulator) in states.keys() {
-        if emitted < minimum_emitted || emitted > maximum_emitted {
+        if !(minimum_emitted..=maximum_emitted).contains(&emitted) {
             continue;
         }
         let group = extremes
@@ -2091,28 +2930,43 @@ fn bounded_revisit_states<T: Copy>(
             .or_insert((accumulator, accumulator));
         group.1 = accumulator;
     }
+    extremes
+}
+
+fn revisit_class_midpoints<T>(
+    states: &ProgressWordMap<T>,
+    extremes: &RevisitByteRanges,
+) -> RevisitByteRanges {
     // A future crazy write can distinguish full words sharing an output
     // byte. Protect one word near the middle of each class's available
     // full-word range, before the per-progress quota fills with low words.
     let mut middles = extremes
         .iter()
         .map(|(&group, &(smallest, largest))| {
-            (group, (smallest + (largest - smallest) / 2, smallest))
+            (group, (smallest.midpoint(largest), smallest))
         })
-        .collect::<BTreeMap<_, _>>();
+        .collect::<RevisitByteRanges>();
     for &(emitted, accumulator) in states.keys() {
         let group = (emitted, malbolge::profile_low_byte(accumulator));
-        if let Some((target, selected)) = middles.get_mut(&group) {
-            if accumulator.abs_diff(*target) < selected.abs_diff(*target) {
-                *selected = accumulator;
-            }
+        if let Some((target, selected)) = middles.get_mut(&group)
+            && accumulator.abs_diff(*target) < selected.abs_diff(*target)
+        {
+            *selected = accumulator;
         }
     }
-    let active_counts = extremes
-        .keys()
-        .map(|&(emitted, _)| emitted)
-        .collect::<BTreeSet<_>>();
-    let mut bounded = BTreeMap::new();
+    middles
+}
+
+fn retain_revisit_representatives<T>(
+    states: &ProgressWordMap<T>,
+    extremes: RevisitByteRanges,
+    middles: &RevisitByteRanges,
+    limit: usize,
+) -> ProgressWordMap<T>
+where
+    T: Copy,
+{
+    let mut bounded = ProgressWordMap::new();
     for ((emitted, byte), (smallest, largest)) in extremes.into_iter().rev() {
         let middle = middles
             .get(&(emitted, byte))
@@ -2126,23 +2980,29 @@ fn bounded_revisit_states<T: Copy>(
             }
         }
     }
-    // Each active output-progress count may need a different full-word
-    // continuation. Reserve a fair share of the remaining beam for middle
-    // words at every count; extremes alone cannot represent them. Redistribute
-    // unused shares in advanced-first order below, without changing the cap.
-    let per_count = limit / active_counts.len().max(1);
+    bounded
+}
+
+fn fill_revisit_progress<T>(
+    states: &ProgressWordMap<T>,
+    active_counts: &BTreeSet<usize>,
+    limit: usize,
+    bounded: &mut ProgressWordMap<T>,
+) where
+    T: Copy,
+{
+    let per_count = limit.div_euclid(active_counts.len().max(1));
     for &emitted in active_counts.iter().rev() {
-        let already = bounded.range((emitted, 0)..=(emitted, u32::MAX)).count();
+        let range = (emitted, 0)..=(emitted, u32::MAX);
+        let already = bounded.range(range.clone()).count();
         let mut slots = per_count.saturating_sub(already);
-        for (&key, &index) in states.range((emitted, 0)..=(emitted, u32::MAX)) {
+        for (&key, &index) in states.range(range) {
             if slots == 0 || bounded.len() >= limit {
                 break;
             }
-            if let std::collections::btree_map::Entry::Vacant(entry) =
-                bounded.entry(key)
-            {
+            if let Entry::Vacant(entry) = bounded.entry(key) {
                 let _inserted = entry.insert(index);
-                slots -= 1;
+                slots = slots.saturating_sub(1);
             }
         }
     }
@@ -2150,29 +3010,79 @@ fn bounded_revisit_states<T: Copy>(
     for &emitted in active_counts.iter().rev() {
         for (&key, &index) in states.range((emitted, 0)..=(emitted, u32::MAX)) {
             if bounded.len() >= limit {
-                return bounded;
+                return;
             }
             let _prior = bounded.entry(key).or_insert(index);
         }
     }
+}
+
+fn bounded_revisit_states<T>(
+    states: &ProgressWordMap<T>,
+    minimum_emitted: usize,
+    maximum_emitted: usize,
+    limit: usize,
+) -> ProgressWordMap<T>
+where
+    T: Copy,
+{
+    let extremes =
+        revisit_byte_ranges(states, minimum_emitted, maximum_emitted);
+    let middles = revisit_class_midpoints(states, &extremes);
+    let active_counts = extremes
+        .keys()
+        .map(|&(emitted, _)| emitted)
+        .collect::<BTreeSet<_>>();
+    let mut bounded =
+        retain_revisit_representatives(states, extremes, &middles, limit);
+    // Each active output-progress count may need a different full-word
+    // continuation. Reserve a fair share of the remaining beam for middle
+    // words at every count; extremes alone cannot represent them. Redistribute
+    // unused shares in advanced-first order below, without changing the cap.
+    fill_revisit_progress(states, &active_counts, limit, &mut bounded);
     bounded
+}
+
+fn revisit_layer_fits(
+    history_length: usize,
+    candidates: usize,
+    limit: usize,
+    history_budget: usize,
+) -> bool {
+    history_budget
+        .checked_sub(history_length)
+        .is_some_and(|remaining| candidates.min(limit) <= remaining)
 }
 
 // Speculative successors are not reconstruction records. Discarded links
 // otherwise accumulate at every searched source cell, even after beam pruning.
-fn append_revisit_links<T: Copy>(
+fn append_revisit_links<T>(
     links: &mut Vec<T>,
-    candidates: BTreeMap<(usize, u32), T>,
-    minimum_emitted: usize,
-    maximum_emitted: usize,
-    limit: usize,
-) -> SearchStates {
-    let retained = if candidates.len() > limit {
+    candidates: ProgressWordMap<T>,
+    spec: RevisitLimits,
+) -> SearchStates
+where
+    T: Copy,
+{
+    if spec.minimum_emitted > spec.maximum_emitted
+        || !revisit_layer_fits(
+            links.len(),
+            candidates.len(),
+            spec.beam_limit,
+            spec.history_budget,
+        )
+        || candidates.keys().any(|&(emitted, _)| {
+            !(spec.minimum_emitted..=spec.maximum_emitted).contains(&emitted)
+        })
+    {
+        return SearchStates::new();
+    }
+    let retained = if candidates.len() > spec.beam_limit {
         bounded_revisit_states(
             &candidates,
-            minimum_emitted,
-            maximum_emitted,
-            limit,
+            spec.minimum_emitted,
+            spec.maximum_emitted,
+            spec.beam_limit,
         )
     } else {
         candidates
@@ -2184,6 +3094,47 @@ fn append_revisit_links<T: Copy>(
         let _prior = states.insert(key, index);
     }
     states
+}
+
+/// The initial code jump encrypts its landing predecessor. Prior data reads
+/// and writes also make skipped bytes unsuitable for speculative replacement.
+fn fresh_revisit_operand(
+    slot: u32,
+    target: u32,
+    sensitive: &BTreeSet<u32>,
+    written: &BTreeSet<u32>,
+) -> bool {
+    slot != 0
+        && slot < target.saturating_sub(1)
+        && !sensitive.contains(&slot)
+        && !written.contains(&slot)
+}
+
+// Read-only no-ops and outputs are insensitive to the source word at D.
+// Every other reached data read pins its operand. Do not silently discard a
+// malformed code position while deriving the protected footprint.
+fn scratch_sensitive_reads(prefix: &LinearLayout) -> Option<BTreeSet<u32>> {
+    let source = prefix.source();
+    let code_positions = prefix.executed_code_positions();
+    let data_positions = prefix.data_pointer_positions();
+    if code_positions.len() != data_positions.len() {
+        return None;
+    }
+    let mut sensitive = BTreeSet::new();
+    for (&code, &data) in code_positions
+        .iter()
+        .zip(data_positions)
+        .take(code_positions.len().checked_sub(1)?)
+    {
+        let byte = *source.get(usize::try_from(code).ok()?)?;
+        if !matches!(
+            malbolge::decode_profile_instruction(u32::from(byte), code)?,
+            b'o' | b'<'
+        ) {
+            let _inserted = sensitive.insert(data);
+        }
+    }
+    Some(sensitive)
 }
 
 /// Explore one acyclic continuation after a proven source-cell revisit.
@@ -2201,252 +3152,65 @@ pub(super) fn verified_revisited_source_scratch_stream<const N: usize>(
     {
         return None;
     }
-    let prefix = verified_revisited_source_scratch_triple(profile, [
-        expected[0],
-        expected[1],
-        expected[2],
-    ])?;
-    let source = prefix.source();
-    let target = usize::from(*source.first()?).checked_add(1)?;
-    let mut vm =
-        super::ProfileMachine::from_source(profile, source, Vec::new()).ok()?;
-    let _ = vm
-        .run(prefix.executed_code_positions().len().checked_sub(1)?)
-        .ok()?;
-    if vm.output() != &expected[..3] || vm.input_consumed() != 0 {
-        return None;
+    let prefix =
+        RevisitStreamPrefix::new(profile, expected.get(..3)?.try_into().ok()?)?;
+    for jump_operand in prefix.jump_operands()? {
+        let revisit = StreamRevisit::new(&prefix, jump_operand)?;
+        if let Some(layout) = revisit.search(&expected) {
+            return Some(layout);
+        }
     }
-    let initial_data = usize::try_from(vm.registers().data_pointer).ok()?;
-    let initial_accumulator = vm.registers().accumulator;
-    if initial_data >= target || target >= source.len() {
-        return None;
-    }
-    let last_code = source.len().checked_sub(1)?;
-    let mut source_operations = Vec::with_capacity(source.len());
-    source_operations.push(LinearOpcode::JumpForward {
-        target: u32::try_from(target).ok()?,
-    });
-    for &byte in source.get(1..target)? {
-        source_operations
-            .push(LinearOpcode::SkippedDataByte { byte: u32::from(byte) });
-    }
-    for (position, &byte) in source.iter().enumerate().skip(target) {
-        let code = malbolge::decode_profile_instruction(
-            u32::from(byte),
-            u32::try_from(position).ok()?,
-        )?;
-        source_operations.push(match code {
-            b'o' => LinearOpcode::NoOperation,
-            b'p' => LinearOpcode::CrazyData,
-            b'*' => LinearOpcode::RotateData,
-            b'j' => LinearOpcode::RelocateDataPointer,
-            b'<' => LinearOpcode::OutputByte,
-            b'v' => LinearOpcode::Halt,
-            _ => return None,
-        });
-    }
-    if source_operations.pop()? != LinearOpcode::Halt {
-        return None;
-    }
-    // Read-only no-ops and outputs are insensitive to the source word at D.
-    // Every other reached data read and every prior write pins its operand.
-    let sensitive =
-        prefix
-            .executed_code_positions()
-            .iter()
-            .zip(prefix.data_pointer_positions())
-            .take(prefix.executed_code_positions().len().checked_sub(1)?)
-            .filter_map(|(&code, &data)| {
-                let byte = *source.get(usize::try_from(code).ok()?)?;
-                (!matches!(malbolge::decode_profile_instruction(
-                u32::from(byte), code,
-            ), Some(b'o' | b'<'))).then_some(data)
-            })
-            .collect::<BTreeSet<_>>();
-    let written_data = prefix
+    None
+}
+
+fn quad_revisit_writes_are_safe(layout: &LinearLayout) -> bool {
+    let writes = layout
         .data_write_positions()
         .iter()
         .flatten()
         .copied()
-        .collect::<BTreeSet<_>>();
-    let jump_operands = (33u8..=126)
-        .filter(|&byte| {
-            let landing = usize::from(byte) + 1;
-            landing >= 34
-                && landing < initial_data
-                && matches!(
-                    malbolge::decode_profile_instruction(
-                        u32::from(byte),
-                        u32::try_from(initial_data).unwrap_or(u32::MAX),
-                    ),
-                    Some(b'o' | b'j' | b'p' | b'*' | b'i' | b'v' | b'<' | b'/')
-                )
-        })
         .collect::<Vec<_>>();
-    for jump_operand in jump_operands {
-        let suffix_start = usize::from(jump_operand) + 1;
-        let mut starting_operations = source_operations.clone();
-        starting_operations[initial_data] = LinearOpcode::SkippedDataByte {
-            byte: u32::from(jump_operand),
-        };
-        starting_operations.push(LinearOpcode::RelocateDataPointer);
-        #[derive(Clone, Copy)]
-        struct Link {
-            predecessor: usize,
-            operation: LinearOpcode,
-            operand: Option<u8>,
+    let distinct = writes.iter().copied().collect::<BTreeSet<_>>().len();
+    distinct.checked_add(1) == Some(writes.len())
+        && !layout
+            .executed_code_positions()
+            .iter()
+            .zip(layout.data_write_positions())
+            .any(|(&code, &write)| write.is_some_and(|at| at >= code))
+}
+
+fn rotated_scratch_quad(
+    profile: &'static ProfileDescriptor,
+    operations: &[LinearOpcode],
+    (data, stride): (usize, usize),
+    expected: [u8; 4],
+) -> Option<LinearLayout> {
+    let address = u32::try_from(data).ok()?;
+    let fourth = *expected.last()?;
+    for byte in 33u8..=126 {
+        if !matches_byte(
+            malbolge::profile_rotate(u32::from(byte), profile.memory_words()),
+            fourth,
+        ) || !matches!(
+            malbolge::decode_profile_instruction(u32::from(byte), address),
+            Some(b'o' | b'j' | b'p' | b'*' | b'i' | b'v' | b'<' | b'/')
+        ) {
+            continue;
         }
-        let mut links = vec![Link {
-            predecessor: 0,
-            operation: LinearOpcode::NoOperation,
-            operand: None,
-        }];
-        let mut states =
-            BTreeMap::from([((3usize, initial_accumulator), 0usize)]);
-        for address in suffix_start..last_code {
-            let slot = u32::try_from(address).ok()?;
-            let fresh = address < target
-                && !sensitive.contains(&slot)
-                && !written_data.contains(&slot);
-            let options = if fresh {
-                (33u8..=126)
-                    .filter(|&byte| {
-                        matches!(
-                            malbolge::decode_profile_instruction(
-                                u32::from(byte),
-                                slot,
-                            ),
-                            Some(
-                                b'o' | b'j'
-                                    | b'p'
-                                    | b'*'
-                                    | b'i'
-                                    | b'v'
-                                    | b'<'
-                                    | b'/'
-                            )
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            } else {
-                Vec::new()
-            };
-            let fixed = vm.memory_word(slot).ok()?;
-            let mut next = BTreeMap::new();
-            for (&(emitted, accumulator), &previous) in &states {
-                let mut insert = |operation, value, operand| {
-                    let new_emitted = emitted
-                        + usize::from(operation == LinearOpcode::OutputByte);
-                    if new_emitted > N
-                        || !can_fit_effects(
-                            last_code.saturating_sub(address + 1),
-                            u8::try_from(value & 255).unwrap_or(0),
-                            &expected[new_emitted..],
-                        )
-                        || next.contains_key(&(new_emitted, value))
-                    {
-                        return;
-                    }
-                    let _ = next.insert((new_emitted, value), Link {
-                        predecessor: previous,
-                        operation,
-                        operand,
-                    });
-                };
-                insert(LinearOpcode::NoOperation, accumulator, None);
-                if emitted < N && matches_byte(accumulator, expected[emitted]) {
-                    insert(LinearOpcode::OutputByte, accumulator, None);
-                }
-                if fresh {
-                    for &operand in &options {
-                        insert(
-                            LinearOpcode::CrazyData,
-                            malbolge::profile_crazy(
-                                u32::from(operand),
-                                accumulator,
-                                profile.word_trits(),
-                            ),
-                            Some(operand),
-                        );
-                        insert(
-                            LinearOpcode::RotateData,
-                            malbolge::profile_rotate(
-                                u32::from(operand),
-                                profile.memory_words(),
-                            ),
-                            Some(operand),
-                        );
-                    }
-                } else {
-                    insert(
-                        LinearOpcode::CrazyData,
-                        malbolge::profile_crazy(
-                            fixed,
-                            accumulator,
-                            profile.word_trits(),
-                        ),
-                        None,
-                    );
-                    insert(
-                        LinearOpcode::RotateData,
-                        malbolge::profile_rotate(fixed, profile.memory_words()),
-                        None,
-                    );
-                }
-            }
-            for (&(emitted, _), &last) in &next {
-                if emitted != N {
-                    continue;
-                }
-                let mut suffix = Vec::new();
-                let mut link = last;
-                loop {
-                    suffix.push((link.operation, link.operand));
-                    if link.predecessor == 0 {
-                        break;
-                    }
-                    link = *links.get(link.predecessor)?;
-                }
-                suffix.reverse();
-                let mut operations = starting_operations.clone();
-                for (at, &(operation, operand)) in suffix.iter().enumerate() {
-                    if let Some(byte) = operand {
-                        operations[suffix_start + at] =
-                            LinearOpcode::SkippedDataByte {
-                                byte: u32::from(byte),
-                            };
-                    }
-                    operations.push(operation);
-                }
-                operations.push(LinearOpcode::Halt);
-                let Ok(layout) =
-                    super::encode_linear_layout(profile, &operations)
-                else {
-                    continue;
-                };
-                let accepted = [Vec::new(), vec![255, 0, 128]]
-                    .into_iter()
-                    .all(|input| {
-                let Ok(mut guest) = super::ProfileMachine::from_source(
-                    profile, layout.source(), input,
-                ) else { return false; };
-                matches!(guest.run(layout.executed_code_positions().len()),
-                    Ok(super::RunOutcome::Terminated { steps, .. })
-                        if steps == layout.executed_code_positions().len())
-                    && guest.output() == expected
-                    && guest.input_consumed() == 0
-            });
-                if accepted {
-                    return Some(layout);
-                }
-            }
-            // Exact high words at multiple output counts matter to later
-            // crazy writes. Pruning is never an impossibility proof, and
-            // only retained links consume permanent reconstruction history.
-            states = append_revisit_links(&mut links, next, 3, N, 16_384);
-            if states.is_empty() {
-                break;
-            }
+        let mut candidate = operations.to_vec();
+        *candidate.get_mut(data)? =
+            LinearOpcode::SkippedDataByte { byte: u32::from(byte) };
+        candidate.extend(repeat_n(LinearOpcode::NoOperation, stride));
+        candidate.extend([
+            LinearOpcode::RotateData,
+            LinearOpcode::OutputByte,
+            LinearOpcode::Halt,
+        ]);
+        if let Some(layout) =
+            verify_scratch_continuation(profile, &expected, &candidate)
+            && quad_revisit_writes_are_safe(&layout)
+        {
+            return Some(layout);
         }
     }
     None
@@ -2468,49 +3232,19 @@ pub(super) fn verified_revisited_source_scratch_quad(
     if profile.id() != malbolge::current_profile().id() {
         return None;
     }
+    let [first, second, third, fourth] = expected;
     let prefix = verified_revisited_source_scratch_triple(profile, [
-        expected[0],
-        expected[1],
-        expected[2],
+        first, second, third,
     ])?;
     let source = prefix.source();
     let target = usize::from(*source.first()?).checked_add(1)?;
-    let last_data =
-        usize::try_from(*prefix.data_pointer_positions().last()?).ok()?;
+    let guest =
+        scratch_prefix_before_halt(profile, &prefix, &[first, second, third])?;
+    let last_data = usize::try_from(guest.registers().data_pointer).ok()?;
     if last_data == 0 || last_data >= target {
         return None;
     }
-    let mut operations = source
-        .iter()
-        .enumerate()
-        .map(|(address, &byte)| {
-            if address == 0 {
-                return Some(LinearOpcode::JumpForward {
-                    target: u32::try_from(target).ok()?,
-                });
-            }
-            if address < target {
-                return Some(LinearOpcode::SkippedDataByte {
-                    byte: u32::from(byte),
-                });
-            }
-            match malbolge::decode_profile_instruction(
-                u32::from(byte),
-                u32::try_from(address).ok()?,
-            )? {
-                b'o' => Some(LinearOpcode::NoOperation),
-                b'p' => Some(LinearOpcode::CrazyData),
-                b'*' => Some(LinearOpcode::RotateData),
-                b'j' => Some(LinearOpcode::RelocateDataPointer),
-                b'<' => Some(LinearOpcode::OutputByte),
-                b'v' => Some(LinearOpcode::Halt),
-                _ => None,
-            }
-        })
-        .collect::<Option<Vec<_>>>()?;
-    if operations.pop()? != LinearOpcode::Halt {
-        return None;
-    }
+    let operations = decode_scratch_prefix(source, target)?;
     // The final D position belongs to the removed halt and was not read.
     // A new operand may only occupy unvisited, unmodified skipped source.
     let used_data = prefix
@@ -2525,76 +3259,298 @@ pub(super) fn verified_revisited_source_scratch_quad(
         .flatten()
         .copied()
         .collect::<BTreeSet<_>>();
+    let target_word = u32::try_from(target).ok()?;
     for stride in 0..target.saturating_sub(last_data).min(24) {
         let data = last_data.checked_add(stride)?;
         let address = u32::try_from(data).ok()?;
-        if used_data.contains(&address) || written_data.contains(&address) {
+        if !fresh_revisit_operand(
+            address,
+            target_word,
+            &used_data,
+            &written_data,
+        ) {
             continue;
         }
-        for byte in 33u8..=126 {
-            if !matches_byte(
-                malbolge::profile_rotate(
-                    u32::from(byte),
-                    profile.memory_words(),
-                ),
-                expected[3],
-            ) || !matches!(
-                malbolge::decode_profile_instruction(u32::from(byte), address,),
-                Some(b'o' | b'j' | b'p' | b'*' | b'i' | b'v' | b'<' | b'/')
-            ) {
-                continue;
-            }
-            let mut candidate = operations.clone();
-            *candidate.get_mut(data)? =
-                LinearOpcode::SkippedDataByte { byte: u32::from(byte) };
-            candidate.extend(repeat_n(LinearOpcode::NoOperation, stride));
-            candidate.extend([
-                LinearOpcode::RotateData,
-                LinearOpcode::OutputByte,
-                LinearOpcode::Halt,
-            ]);
-            let Ok(layout) = super::encode_linear_layout(profile, &candidate)
-            else {
-                continue;
-            };
-            let writes = layout
-                .data_write_positions()
-                .iter()
-                .flatten()
-                .copied()
-                .collect::<Vec<_>>();
-            if writes.iter().copied().collect::<BTreeSet<_>>().len() + 1
-                != writes.len()
-                || layout
-                    .executed_code_positions()
-                    .iter()
-                    .zip(layout.data_write_positions())
-                    .any(|(&code, &write)| write.is_some_and(|at| at >= code))
-            {
-                continue;
-            }
-            let accepted =
-                [Vec::new(), vec![255, 0, 128]].into_iter().all(|input| {
-                    let Ok(mut vm) = super::ProfileMachine::from_source(
-                        profile,
-                        layout.source(),
-                        input,
-                    ) else {
-                        return false;
-                    };
-                    matches!(
-                        vm.run(layout.executed_code_positions().len()),
-                        Ok(super::RunOutcome::Terminated { steps, .. })
-                            if steps == layout.executed_code_positions().len()
-                    ) && vm.output() == expected
-                        && vm.input_consumed() == 0
-                });
-            if accepted {
-                return Some(layout);
-            }
+        if let Some(layout) =
+            rotated_scratch_quad(profile, &operations, (data, stride), [
+                first, second, third, fourth,
+            ])
+        {
+            return Some(layout);
         }
     }
     None
+}
+
+#[cfg(test)]
+type RelocatedScratchKey = (usize, u32, bool);
+#[cfg(test)]
+type RelocatedScratchStates = BTreeMap<RelocatedScratchKey, usize>;
+
+#[cfg(test)]
+#[derive(Clone, Copy)]
+struct RelocatedScratchLink {
+    opcode: LinearOpcode,
+    operand: Option<(usize, u8)>,
+    predecessor: usize,
+}
+
+#[cfg(test)]
+struct RelocatedScratchHistory {
+    budget: usize,
+    links: Vec<RelocatedScratchLink>,
+}
+
+#[cfg(test)]
+impl RelocatedScratchHistory {
+    const MAX_RECORDS: usize = 100_000;
+
+    fn insert(
+        &mut self,
+        states: &mut RelocatedScratchStates,
+        key: RelocatedScratchKey,
+        link: RelocatedScratchLink,
+    ) -> Option<()> {
+        if link.predecessor >= self.links.len() {
+            return None;
+        }
+        if let Entry::Vacant(entry) = states.entry(key) {
+            let id = self.links.len();
+            if id >= self.budget {
+                return None;
+            }
+            self.links.push(link);
+            let _previous: &mut usize = entry.insert(id);
+        }
+        Some(())
+    }
+
+    fn new(budget: usize) -> Option<Self> {
+        if budget == 0 {
+            return None;
+        }
+        Some(Self {
+            budget: budget.min(Self::MAX_RECORDS),
+            links: vec![RelocatedScratchLink {
+                opcode: LinearOpcode::NoOperation,
+                operand: None,
+                predecessor: 0,
+            }],
+        })
+    }
+
+    fn path(
+        &self,
+        mut cursor: usize,
+        limit: usize,
+    ) -> Option<Vec<RelocatedScratchLink>> {
+        let mut path = Vec::new();
+        while cursor != 0 {
+            let link = *self.links.get(cursor)?;
+            if link.predecessor >= cursor || path.len() >= limit {
+                return None;
+            }
+            path.push(link);
+            cursor = link.predecessor;
+        }
+        path.reverse();
+        Some(path)
+    }
+}
+
+#[cfg(test)]
+struct RelocatedScratchSearch {
+    history: RelocatedScratchHistory,
+    jump_position: usize,
+    operands: Vec<[u8; 8]>,
+    profile: &'static ProfileDescriptor,
+    scratch_end: usize,
+    target: usize,
+}
+
+#[cfg(test)]
+impl RelocatedScratchSearch {
+    fn advance(
+        &mut self,
+        frontier: &RelocatedScratchStates,
+    ) -> Option<RelocatedScratchStates> {
+        if !self.valid_frontier(frontier) {
+            return None;
+        }
+        let mut next = RelocatedScratchStates::new();
+        for (&key, &predecessor) in frontier {
+            let (data_at, accumulator, used) = key;
+            if data_at.checked_add(2)? >= self.scratch_end {
+                continue;
+            }
+            self.history.insert(
+                &mut next,
+                (data_at.checked_add(1)?, accumulator, used),
+                RelocatedScratchLink {
+                    opcode: LinearOpcode::NoOperation,
+                    operand: None,
+                    predecessor,
+                },
+            )?;
+            for byte in *self.operands.get(data_at)? {
+                self.append_operand(&mut next, key, (byte, predecessor))?;
+            }
+        }
+        Some(next)
+    }
+
+    fn append_operand(
+        &mut self,
+        next: &mut RelocatedScratchStates,
+        (data_at, accumulator, used): RelocatedScratchKey,
+        (byte, predecessor): (u8, usize),
+    ) -> Option<()> {
+        let word = u32::from(byte);
+        let advanced = data_at.checked_add(1)?;
+        for (opcode, result) in [
+            (
+                LinearOpcode::CrazyData,
+                malbolge::profile_crazy(word, accumulator, 15),
+            ),
+            (
+                LinearOpcode::RotateData,
+                malbolge::profile_rotate(word, self.profile.memory_words()),
+            ),
+        ] {
+            self.history.insert(
+                next,
+                (advanced, result, used),
+                RelocatedScratchLink {
+                    opcode,
+                    operand: Some((data_at, byte)),
+                    predecessor,
+                },
+            )?;
+        }
+        let relocated = usize::from(byte).checked_add(1)?;
+        if !used && relocated > advanced && relocated < self.scratch_end {
+            self.history.insert(
+                next,
+                (relocated, accumulator, true),
+                RelocatedScratchLink {
+                    opcode: LinearOpcode::RelocateDataPointer,
+                    operand: Some((data_at, byte)),
+                    predecessor,
+                },
+            )?;
+        }
+        Some(())
+    }
+
+    fn append_outputs(
+        &mut self,
+        frontier: &RelocatedScratchStates,
+        completed: &mut RelocatedScratchStates,
+        wanted: u8,
+    ) -> Option<()> {
+        if !self.valid_frontier(frontier) {
+            return None;
+        }
+        for (&(data_at, accumulator, used), &predecessor) in frontier {
+            if data_at >= self.scratch_end || !matches_byte(accumulator, wanted)
+            {
+                continue;
+            }
+            self.history.insert(
+                completed,
+                (data_at.checked_add(1)?, accumulator, used),
+                RelocatedScratchLink {
+                    opcode: LinearOpcode::OutputByte,
+                    operand: None,
+                    predecessor,
+                },
+            )?;
+        }
+        Some(())
+    }
+
+    fn new<const N: usize>(
+        profile: &'static ProfileDescriptor,
+        jump_position: usize,
+    ) -> Option<Self> {
+        if !(1..=3).contains(&N)
+            || profile.id() != malbolge::current_profile().id()
+        {
+            return None;
+        }
+        let jump_phase = u32::try_from(jump_position).ok()?;
+        let jump_cell = (33u8..=126).find(|&byte| {
+            malbolge::decode_profile_instruction(u32::from(byte), jump_phase)
+                == Some(b'i')
+        })?;
+        let target = usize::from(jump_cell).checked_add(1)?;
+        let scratch_end = target.checked_sub(1)?;
+        if scratch_end <= jump_position.checked_add(N.saturating_mul(2))? {
+            return None;
+        }
+        Some(Self {
+            history: RelocatedScratchHistory::new(
+                RelocatedScratchHistory::MAX_RECORDS,
+            )?,
+            jump_position,
+            operands: graphical_scratch_operands(profile)?,
+            profile,
+            scratch_end,
+            target,
+        })
+    }
+
+    fn next_byte(
+        &mut self,
+        mut frontier: RelocatedScratchStates,
+        wanted: u8,
+        remaining: usize,
+    ) -> Option<RelocatedScratchStates> {
+        let mut completed = RelocatedScratchStates::new();
+        for depth in 0usize..=5 {
+            self.append_outputs(&frontier, &mut completed, wanted)?;
+            if depth == 5 {
+                break;
+            }
+            frontier = self.advance(&frontier)?;
+            // This is an incomplete proposal search. Rejected paths do not
+            // prove that a valid guest layout is impossible.
+            if frontier.is_empty() || frontier.len() > 8_192 {
+                break;
+            }
+        }
+        completed.retain(|key, _| {
+            self.scratch_end.saturating_sub(key.0) >= remaining
+        });
+        (!completed.is_empty()).then_some(completed)
+    }
+
+    fn operations(
+        &self,
+        cursor: usize,
+        maximum_effects: usize,
+    ) -> Option<Vec<LinearOpcode>> {
+        let path = self.history.path(cursor, maximum_effects)?;
+        let mut operations = vec![LinearOpcode::NoOperation; self.target];
+        *operations.get_mut(self.jump_position)? = LinearOpcode::JumpForward {
+            target: u32::try_from(self.target).ok()?,
+        };
+        for link in &path {
+            if let Some((at, byte)) = link.operand {
+                *operations.get_mut(at)? =
+                    LinearOpcode::SkippedDataByte { byte: u32::from(byte) };
+            }
+        }
+        operations.extend(path.into_iter().map(|link| link.opcode));
+        operations.push(LinearOpcode::Halt);
+        Some(operations)
+    }
+
+    fn valid_frontier(&self, frontier: &RelocatedScratchStates) -> bool {
+        frontier
+            .values()
+            .all(|&index| index < self.history.links.len())
+    }
 }
 
 /// Permit one forward data-pointer relocation within skipped graphical source
@@ -2610,218 +3566,96 @@ fn verified_relocated_source_scratch_at_jump<const N: usize>(
     expected: [u8; N],
     jump_position: usize,
 ) -> Option<LinearLayout> {
-    if !(1..=3).contains(&N) || profile.id() != malbolge::current_profile().id()
-    {
-        return None;
-    }
-    let jump_phase = u32::try_from(jump_position).ok()?;
-    let jump_cell = (33u8..=126).find(|&byte| {
-        malbolge::decode_profile_instruction(u32::from(byte), jump_phase)
-            == Some(b'i')
-    })?;
-    let target = usize::from(jump_cell).checked_add(1)?;
-    let scratch_end = target.checked_sub(1)?;
-    if scratch_end <= jump_position.checked_add(N.saturating_mul(2))? {
-        return None;
-    }
-    let source_cells = super::pair_source_cells(profile)?;
-    let operands = source_cells
-        .iter()
-        .enumerate()
-        .map(|(position, cells)| {
-            let phase = u32::try_from(position).ok()?;
-            let opcode_byte = |opcode| {
-                (33u8..=126).find(|&byte| {
-                    malbolge::decode_profile_instruction(u32::from(byte), phase)
-                        == Some(opcode)
-                })
-            };
-            Some([
-                cells[0],
-                cells[1],
-                cells[2],
-                cells[3],
-                cells[4],
-                cells[5],
-                opcode_byte(b'i')?,
-                opcode_byte(profile.input_instruction())?,
-            ])
-        })
-        .collect::<Option<Vec<_>>>()?;
-    #[derive(Clone, Copy)]
-    struct Link {
-        opcode: LinearOpcode,
-        operand: Option<(usize, u8)>,
-        predecessor: usize,
-    }
-    type Key = (usize, u32, bool);
-    type States = BTreeMap<Key, usize>;
-    fn insert(
-        states: &mut States,
-        links: &mut Vec<Link>,
-        key: Key,
-        from: usize,
-        opcode: LinearOpcode,
-        operand: Option<(usize, u8)>,
-    ) {
-        if let std::collections::btree_map::Entry::Vacant(entry) =
-            states.entry(key)
-        {
-            let id = links.len();
-            links.push(Link {
-                opcode,
-                operand,
-                predecessor: from,
-            });
-            let _ = entry.insert(id);
-        }
-    }
-    let mut links = vec![Link {
-        opcode: LinearOpcode::NoOperation,
-        operand: None,
-        predecessor: 0,
-    }];
-    let mut states = States::from([((jump_position + 1, 0u32, false), 0)]);
+    let mut search = RelocatedScratchSearch::new::<N>(profile, jump_position)?;
+    let mut states = RelocatedScratchStates::from([(
+        (jump_position.checked_add(1)?, 0u32, false),
+        0usize,
+    )]);
     for (emitted, &wanted) in expected.iter().enumerate() {
-        let mut frontier = states;
-        let mut completed = States::new();
-        for depth in 0..=5 {
-            for (&(data_at, accumulator, used), &prev) in &frontier {
-                if data_at < scratch_end && matches_byte(accumulator, wanted) {
-                    insert(
-                        &mut completed,
-                        &mut links,
-                        (data_at + 1, accumulator, used),
-                        prev,
-                        LinearOpcode::OutputByte,
-                        None,
-                    );
-                }
-            }
-            if depth == 5 {
-                break;
-            }
-            let mut next = States::new();
-            for (&(data_at, accumulator, used), &prev) in &frontier {
-                if data_at.checked_add(2)? >= scratch_end {
-                    continue;
-                }
-                insert(
-                    &mut next,
-                    &mut links,
-                    (data_at + 1, accumulator, used),
-                    prev,
-                    LinearOpcode::NoOperation,
-                    None,
-                );
-                for &byte in operands.get(data_at)? {
-                    let word = u32::from(byte);
-                    for (opcode, result) in [
-                        (
-                            LinearOpcode::CrazyData,
-                            malbolge::profile_crazy(word, accumulator, 15),
-                        ),
-                        (
-                            LinearOpcode::RotateData,
-                            malbolge::profile_rotate(
-                                word,
-                                profile.memory_words(),
-                            ),
-                        ),
-                    ] {
-                        insert(
-                            &mut next,
-                            &mut links,
-                            (data_at + 1, result, used),
-                            prev,
-                            opcode,
-                            Some((data_at, byte)),
-                        );
-                    }
-                    if !used {
-                        let relocated = usize::from(byte) + 1;
-                        if relocated > data_at + 1 && relocated < scratch_end {
-                            insert(
-                                &mut next,
-                                &mut links,
-                                (relocated, accumulator, true),
-                                prev,
-                                LinearOpcode::RelocateDataPointer,
-                                Some((data_at, byte)),
-                            );
-                        }
-                    }
-                }
-            }
-            frontier = next;
-            // This is a proposal search: exhausting the cap is not proof of
-            // impossibility, and unverified candidates never reach the caller.
-            if frontier.is_empty()
-                || frontier.len() > 8_192
-                || links.len() > 100_000
-            {
-                break;
-            }
-        }
-        if completed.is_empty() {
-            return None;
-        }
-        // The remaining outputs still need at least one source cell each.
-        states = completed
-            .into_iter()
-            .filter(|(key, _)| {
-                scratch_end.saturating_sub(key.0) >= N - emitted - 1
-            })
-            .collect();
-        if states.is_empty() {
-            return None;
-        }
+        let remaining = N.checked_sub(emitted)?.checked_sub(1)?;
+        states = search.next_byte(states, wanted, remaining)?;
     }
+    let max_effects = N.checked_mul(6)?;
     for (_, &last) in states.iter().filter(|(key, _)| key.2).take(64) {
-        let mut path = Vec::new();
-        let mut cursor = last;
-        while cursor != 0 {
-            let link = links.get(cursor)?;
-            path.push((link.opcode, link.operand));
-            cursor = link.predecessor;
-        }
-        path.reverse();
-        let mut operations = vec![LinearOpcode::NoOperation; target];
-        *operations.get_mut(jump_position)? = LinearOpcode::JumpForward {
-            target: u32::try_from(target).ok()?,
-        };
-        for (_, operand) in &path {
-            if let Some(&(at, byte)) = operand.as_ref() {
-                *operations.get_mut(at)? =
-                    LinearOpcode::SkippedDataByte { byte: u32::from(byte) };
-            }
-        }
-        operations.extend(path.into_iter().map(|(opcode, _)| opcode));
-        operations.push(LinearOpcode::Halt);
-        let Ok(layout) = super::encode_linear_layout(profile, &operations)
-        else {
-            continue;
-        };
-        let valid = [Vec::new(), vec![255, 0, 128]].into_iter().all(|input| {
-            let Ok(mut vm) = super::ProfileMachine::from_source(
-                profile,
-                layout.source(),
-                input,
-            ) else {
-                return false;
-            };
-            matches!(
-                vm.run(layout.executed_code_positions().len()),
-                Ok(super::RunOutcome::Terminated { steps, .. })
-                    if steps == layout.executed_code_positions().len()
-            ) && vm.input_consumed() == 0
-                && vm.output() == expected
-        });
-        if valid {
+        let operations = search.operations(last, max_effects)?;
+        if let Some(layout) =
+            verify_scratch_continuation(profile, &expected, &operations)
+        {
             return Some(layout);
         }
     }
     None
+}
+
+fn verified_extended_terminal_layout<const N: usize>(
+    profile: &'static ProfileDescriptor,
+    expected: [u8; N],
+    source_cells: &[[u8; 6]],
+) -> Option<LinearLayout> {
+    if N != 12 {
+        return None;
+    }
+    // Additional source positions provide distinct loader seeds. Keep
+    // this descending extension more tightly bounded than the baseline.
+    [
+        TerminalSuffix::Output,
+        TerminalSuffix::Crazy,
+        TerminalSuffix::Rotate,
+        TerminalSuffix::Noop,
+    ]
+    .into_iter()
+    .find_map(|terminal| {
+        verified_terminal_layout_range(
+            profile,
+            expected,
+            source_cells,
+            TerminalSearchRange {
+                length_floor: 37,
+                maximum_length: 39,
+                maximum_prefix: 8,
+                step_budget: 2_048,
+                terminal,
+            },
+        )
+    })
+}
+
+fn verified_short_relocated_write_layout<const N: usize>(
+    profile: &'static ProfileDescriptor,
+    expected: [u8; N],
+    source_cells: &[[u8; 6]],
+) -> Option<LinearLayout> {
+    verified_two_relocation_write_layout(profile, expected, source_cells)
+        .or_else(|| {
+            verified_three_relocation_write_layout(
+                profile,
+                expected,
+                source_cells,
+            )
+        })
+        .or_else(|| {
+            verified_four_relocation_write_layout(
+                profile,
+                expected,
+                source_cells,
+            )
+        })
+        .or_else(|| {
+            // Reserve more fresh loader regions only for longer streams.
+            let maximum_relocations = match N {
+                12 => 6,
+                10 | 11 => 5,
+                _ => 4,
+            };
+            (5..=maximum_relocations).find_map(|relocations| {
+                verified_relocated_write_layout(
+                    profile,
+                    expected,
+                    source_cells,
+                    relocations,
+                )
+            })
+        })
 }
 
 /// Try short multi-effect guest traces without extending hostile-input cost.
@@ -2851,80 +3685,18 @@ pub(super) fn verified_short_output_layout<const N: usize>(
     ]
     .into_iter()
     .find_map(|terminal| {
-        verified_terminal_layout(
+        verified_terminal_layout_range(
             profile,
             expected,
             source_cells,
-            terminal,
-            36,
-            12,
+            TerminalSearchRange::new(terminal, 36, 12),
         )
     })
     .or_else(|| {
-        if N == 12 {
-            // Additional source positions can create different loader
-            // words; bound this wider fallback more tightly than the
-            // established 36-cell proposals.
-            // A source-side terminal no-op also seeds distinct expanded
-            // memory at these lengths. Preserve the established output,
-            // crazy and rotation priorities before trying that seed.
-            [
-                TerminalSuffix::Output,
-                TerminalSuffix::Crazy,
-                TerminalSuffix::Rotate,
-                TerminalSuffix::Noop,
-            ]
-            .into_iter()
-            .find_map(|terminal| {
-                verified_terminal_layout_range(
-                    profile,
-                    expected,
-                    source_cells,
-                    terminal,
-                    37,
-                    39,
-                    8,
-                    2_048,
-                )
-            })
-        } else {
-            None
-        }
+        verified_extended_terminal_layout(profile, expected, source_cells)
     })
     .or_else(|| {
-        verified_two_relocation_write_layout(profile, expected, source_cells)
-            .or_else(|| {
-                verified_three_relocation_write_layout(
-                    profile,
-                    expected,
-                    source_cells,
-                )
-            })
-            .or_else(|| {
-                verified_four_relocation_write_layout(
-                    profile,
-                    expected,
-                    source_cells,
-                )
-            })
-    })
-    .or_else(|| {
-        // Reserve additional fresh loader-data regions for long streams.
-        // Keep the more expensive six-region scan behind the established
-        // bounded searches, without widening shorter negative cases.
-        let maximum_relocations = match N {
-            12 => 6,
-            10 | 11 => 5,
-            _ => 4,
-        };
-        (5..=maximum_relocations).find_map(|relocations| {
-            verified_relocated_write_layout(
-                profile,
-                expected,
-                source_cells,
-                relocations,
-            )
-        })
+        verified_short_relocated_write_layout(profile, expected, source_cells)
     })
     .or_else(|| {
         verified_split_relocation_output_layout(profile, expected, source_cells)
@@ -2956,117 +3728,7 @@ fn verified_two_relocation_write_layout<const N: usize>(
     expected: [u8; N],
     source_cells: &[[u8; 6]],
 ) -> Option<LinearLayout> {
-    if !(2..=12).contains(&N)
-        || profile.id() != malbolge::current_profile().id()
-    {
-        return None;
-    }
-    let memory_words = usize::try_from(profile.memory_words()).ok()?;
-    // The final output/halt cells are fixed for this geometry; all guest
-    // writes and the second j operand read only untouched expanded memory.
-    for prefix in 0..=32usize {
-        let length = prefix.checked_add(N.checked_mul(2)?)?.checked_add(3)?;
-        let first_base = usize::from(*source_cells.get(prefix)?.get(1)?);
-        if !points_into_loader_expansion(first_base, length) {
-            continue;
-        }
-        let mut source = vec![0u8; length];
-        source[length - 2] = *source_cells.get(length - 2)?.get(4)?;
-        source[length - 1] = *source_cells.get(length - 1)?.get(5)?;
-        for split in 1..N {
-            let second_operand = first_base.checked_add(1 + 2 * split)?;
-            let second_base = usize::try_from(
-                super::layout::unwritten_loader_word(
-                    &source,
-                    second_operand,
-                    profile,
-                )
-                .ok()?,
-            )
-            .ok()?;
-            let second_start = second_base.checked_add(1)? % memory_words;
-            if second_start < length {
-                continue;
-            }
-            let mut written = BTreeSet::new();
-            let mut words = Vec::with_capacity(N);
-            for index in 0..N {
-                let address = if index < split {
-                    first_base.checked_add(1 + 2 * index)?
-                } else {
-                    second_start.checked_add(2 * (index - split))?
-                        % memory_words
-                };
-                if address < length || !written.insert(address) {
-                    break;
-                }
-                words.push(
-                    super::layout::unwritten_loader_word(
-                        &source, address, profile,
-                    )
-                    .ok()?,
-                );
-            }
-            if words.len() != N {
-                continue;
-            }
-            let mut paths = vec![(0u32, 0u16)];
-            for (index, (&word, &target)) in
-                words.iter().zip(expected.iter()).enumerate()
-            {
-                let rotated = word / 3 + (word % 3) * HIGH_TRIT_WEIGHT;
-                let mut next = Vec::new();
-                for &(accumulator, mask) in &paths {
-                    for (value, rotate) in [
-                        (malbolge::profile_crazy(word, accumulator, 15), false),
-                        (rotated, true),
-                    ] {
-                        if matches_byte(value, target) {
-                            next.push((
-                                value,
-                                if rotate {
-                                    mask | (1 << index)
-                                } else {
-                                    mask
-                                },
-                            ));
-                        }
-                    }
-                }
-                paths = next;
-                if paths.is_empty() || paths.len() > 256 {
-                    break;
-                }
-            }
-            for (_, mask) in paths {
-                let mut operations = vec![LinearOpcode::NoOperation; prefix];
-                operations.push(LinearOpcode::RelocateDataPointer);
-                for index in 0..N {
-                    if index == split {
-                        operations.push(LinearOpcode::RelocateDataPointer);
-                    }
-                    operations.extend([
-                        if mask & (1 << index) == 0 {
-                            LinearOpcode::CrazyData
-                        } else {
-                            LinearOpcode::RotateData
-                        },
-                        LinearOpcode::OutputByte,
-                    ]);
-                }
-                operations.push(LinearOpcode::Halt);
-                if let Some(layout) = verified_output_stream_layout(
-                    profile,
-                    &operations,
-                    expected,
-                    source_cells,
-                ) {
-                    return Some(layout);
-                }
-            }
-        }
-    }
-    None
+    verified_relocated_write_layout(profile, expected, source_cells, 2)
 }
 
 #[cfg(test)]
@@ -3088,6 +3750,133 @@ mod repeated_relocation_tests;
 #[path = "../../../../tests/compiler/bridge/unmasked_fibonacci.rs"]
 mod unmasked_fibonacci_tests;
 
+// A split bit denotes a relocation immediately before the next effect.
+// The first relocation is unconditional and not represented in the mask.
+fn relocation_before(splits: usize, effect: usize) -> bool {
+    effect
+        .checked_sub(1)
+        .and_then(|bit| u32::try_from(bit).ok())
+        .and_then(|bit| 1usize.checked_shl(bit))
+        .is_some_and(|bit| splits & bit != 0)
+}
+
+fn paired_write_source(
+    prefix: usize,
+    effects: usize,
+    relocations: usize,
+    source_cells: &[[u8; 6]],
+) -> Option<PairedWriteSource> {
+    let length = prefix
+        .checked_add(effects.checked_mul(2)?)?
+        .checked_add(relocations.checked_add(1)?)?;
+    let first_base = usize::from(*source_cells.get(prefix)?.get(1)?);
+    if !points_into_loader_expansion(first_base, length) {
+        return None;
+    }
+    let mut source = vec![0u8; length];
+    let [.., output, halt] = source.as_mut_slice() else {
+        return None;
+    };
+    *output = *source_cells.get(length.checked_sub(2)?)?.get(4)?;
+    *halt = *source_cells.get(length.checked_sub(1)?)?.get(5)?;
+    Some((first_base, source))
+}
+
+// Keep the deterministic crazy-before-rotate order and the existing
+// path limit. Any mask returned at the limit remains merely a proposal:
+// the caller independently verifies the complete guest and output.
+fn write_paths(
+    words: &[u32],
+    expected: &[u8],
+    profile: &ProfileDescriptor,
+    path_limit: usize,
+) -> Option<PairedWritePaths> {
+    if words.len() != expected.len() {
+        return None;
+    }
+    let mut paths = vec![(0u32, 0u16)];
+    for (index, (&word, &target)) in words.iter().zip(expected).enumerate() {
+        let bit = 1u16.checked_shl(u32::try_from(index).ok()?)?;
+        let rotated = malbolge::profile_rotate(word, profile.memory_words());
+        let mut next = Vec::new();
+        for (accumulator, mask) in paths {
+            let changed = malbolge::profile_crazy(
+                word,
+                accumulator,
+                profile.word_trits(),
+            );
+            if matches_byte(changed, target) {
+                next.push((changed, mask));
+            }
+            if matches_byte(rotated, target) {
+                next.push((rotated, mask | bit));
+            }
+        }
+        paths = next;
+        if paths.is_empty() || paths.len() > path_limit {
+            break;
+        }
+    }
+    Some(paths)
+}
+
+fn paired_write_operations<const N: usize>(
+    prefix: usize,
+    splits: usize,
+    rotation_mask: u16,
+) -> Option<Vec<LinearOpcode>> {
+    let mut operations = vec![LinearOpcode::NoOperation; prefix];
+    operations.push(LinearOpcode::RelocateDataPointer);
+    for effect in 0..N {
+        if relocation_before(splits, effect) {
+            operations.push(LinearOpcode::RelocateDataPointer);
+        }
+        let bit = 1u16.checked_shl(u32::try_from(effect).ok()?)?;
+        operations.extend([
+            if rotation_mask & bit == 0 {
+                LinearOpcode::CrazyData
+            } else {
+                LinearOpcode::RotateData
+            },
+            LinearOpcode::OutputByte,
+        ]);
+    }
+    operations.push(LinearOpcode::Halt);
+    Some(operations)
+}
+
+fn verify_paired_write_geometry<const N: usize>(
+    geometry: &RelocatedWriteGeometry<'_>,
+    prefix: usize,
+    relocations: usize,
+    (expected, source_cells): PairedWriteExpectation<'_, N>,
+) -> Option<LinearLayout> {
+    let split_limit =
+        1usize.checked_shl(u32::try_from(N.checked_sub(1)?).ok()?)?;
+    let split_count = u32::try_from(relocations.checked_sub(1)?).ok()?;
+    for splits in
+        (1..split_limit).filter(|mask| mask.count_ones() == split_count)
+    {
+        let Some(words) = geometry.operand_words::<N>(splits) else {
+            continue;
+        };
+        for (_, mask) in write_paths(&words, &expected, geometry.profile, 256)?
+        {
+            let operations =
+                paired_write_operations::<N>(prefix, splits, mask)?;
+            if let Some(layout) = verified_output_stream_layout(
+                geometry.profile,
+                &operations,
+                expected,
+                source_cells,
+            ) {
+                return Some(layout);
+            }
+        }
+    }
+    None
+}
+
 /// Explore multiple live relocation regions using untouched loader words.
 ///
 /// A split bit selects an additional `j` before the next arithmetic/output
@@ -3100,8 +3889,8 @@ fn verified_relocated_write_layout<const N: usize>(
     source_cells: &[[u8; 6]],
     relocations: usize,
 ) -> Option<LinearLayout> {
-    if !(3..=6).contains(&relocations)
-        || !(3..=12).contains(&N)
+    if !(2..=6).contains(&relocations)
+        || !(2..=12).contains(&N)
         || relocations > N
         || profile.id() != malbolge::current_profile().id()
     {
@@ -3109,109 +3898,24 @@ fn verified_relocated_write_layout<const N: usize>(
     }
     let memory_words = usize::try_from(profile.memory_words()).ok()?;
     for prefix in 0..=32usize {
-        let length = prefix
-            .checked_add(N.checked_mul(2)?)?
-            .checked_add(relocations.checked_add(1)?)?;
-        let first_base = usize::from(*source_cells.get(prefix)?.get(1)?);
-        if !points_into_loader_expansion(first_base, length) {
+        let Some((first_base, source)) =
+            paired_write_source(prefix, N, relocations, source_cells)
+        else {
             continue;
-        }
-        // The final output and halt independently fix the loader-tail seed.
-        let mut source = vec![0u8; length];
-        source[length - 2] = *source_cells.get(length - 2)?.get(4)?;
-        source[length - 1] = *source_cells.get(length - 1)?.get(5)?;
-        // N-1 possible internal splits; exact bit population bounds the
-        // number of relocated regions without fixing the split positions.
-        for splits in 1usize..(1usize << (N - 1)) {
-            if usize::try_from(splits.count_ones()).ok()? != relocations - 1 {
-                continue;
-            }
-            let mut address = (first_base + 1) % memory_words;
-            let mut written = BTreeSet::new();
-            let mut words = Vec::with_capacity(N);
-            for index in 0..N {
-                if index > 0 && (splits & (1 << (index - 1))) != 0 {
-                    // A relocated `j` must not read a previously written
-                    // cell or execute from an overlapping source location.
-                    if address < length || written.contains(&address) {
-                        break;
-                    }
-                    let relocated = super::layout::unwritten_loader_word(
-                        &source, address, profile,
-                    )
-                    .ok()?;
-                    address =
-                        (usize::try_from(relocated).ok()? + 1) % memory_words;
-                }
-                if address < length || !written.insert(address) {
-                    break;
-                }
-                words.push(
-                    super::layout::unwritten_loader_word(
-                        &source, address, profile,
-                    )
-                    .ok()?,
-                );
-                // Arithmetic and output each advance D by one position.
-                address = (address + 2) % memory_words;
-            }
-            if words.len() != N {
-                continue;
-            }
-            let mut paths = vec![(0u32, 0u16)];
-            for (index, (&word, &target)) in
-                words.iter().zip(expected.iter()).enumerate()
-            {
-                let rotated = word / 3 + (word % 3) * HIGH_TRIT_WEIGHT;
-                let mut next = Vec::new();
-                for &(accumulator, mask) in &paths {
-                    for (value, rotate) in [
-                        (malbolge::profile_crazy(word, accumulator, 15), false),
-                        (rotated, true),
-                    ] {
-                        if matches_byte(value, target) {
-                            next.push((
-                                value,
-                                if rotate {
-                                    mask | (1 << index)
-                                } else {
-                                    mask
-                                },
-                            ));
-                        }
-                    }
-                }
-                paths = next;
-                if paths.is_empty() || paths.len() > 256 {
-                    break;
-                }
-            }
-            for (_, mask) in paths {
-                let mut operations = vec![LinearOpcode::NoOperation; prefix];
-                operations.push(LinearOpcode::RelocateDataPointer);
-                for index in 0..N {
-                    if index > 0 && (splits & (1 << (index - 1))) != 0 {
-                        operations.push(LinearOpcode::RelocateDataPointer);
-                    }
-                    operations.extend([
-                        if mask & (1 << index) == 0 {
-                            LinearOpcode::CrazyData
-                        } else {
-                            LinearOpcode::RotateData
-                        },
-                        LinearOpcode::OutputByte,
-                    ]);
-                }
-                operations.push(LinearOpcode::Halt);
-                if let Some(layout) = verified_output_stream_layout(
-                    profile,
-                    &operations,
-                    expected,
-                    source_cells,
-                ) {
-                    return Some(layout);
-                }
-            }
+        };
+        let geometry = RelocatedWriteGeometry {
+            first_base,
+            memory_words,
+            profile,
+            source: &source,
+        };
+        if let Some(layout) = verify_paired_write_geometry(
+            &geometry,
+            prefix,
+            relocations,
+            (expected, source_cells),
+        ) {
+            return Some(layout);
         }
     }
     None

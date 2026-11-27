@@ -40,31 +40,34 @@
 
 #[path = "../../malbolge-layout/composition/lib.rs"]
 pub mod layout;
-#[path = "../../ternary-lowering/composition/lib.rs"]
-pub mod ternary;
-
 #[path = "search_output_stream.rs"]
 mod search_output_stream;
 
+#[cfg(test)]
+#[path = "../../../../tests/compiler/bridge/four_write_preview.rs"]
+mod four_write_preview_tests;
+#[cfg(test)]
+#[path = "../../../../tests/compiler/bridge/literal_admission.rs"]
+mod literal_admission_tests;
 #[cfg(test)]
 #[path = "../../../../tests/compiler/bridge/mixed_signed_input_literal.rs"]
 mod mixed_signed_input_literal_tests;
 #[cfg(test)]
 #[path = "../../../../tests/compiler/bridge/three_write_preview.rs"]
 mod three_write_preview_tests;
-#[cfg(test)]
-#[path = "../../../../tests/compiler/bridge/four_write_preview.rs"]
-mod four_write_preview_tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::repeat_n;
 
+// Use the same canonical decoder module as the physical layout.
+pub use layout::typed_cfg_adapter::ternary;
 use layout::{
     LinearLayout, LinearLayoutError, LinearOpcode, encode_linear_layout,
 };
 use malbolge::{
     ProfileDescriptor, ProfileMachine, RunOutcome, current_profile,
 };
+use ternary::TernaryOperation::ByteOutput as OutputEffect;
 use ternary::{
     TernaryOperation, TernaryProgram, TernaryProgramValidationError,
     validate_ternary_program,
@@ -946,7 +949,7 @@ const HIGH_TRIT_WEIGHT: u32 = 4_782_969; // 3^14 for 15-trit words.
 // witness: `<`, padding `o`, `j`, `p`, `<`, `v` under malbolge-2026.
 // Three source-proven different bytes, each produced by its own relocated
 // `p` on independently checked out-of-source data addresses.
-const DISTINCT_LITERAL_TRIPLE_CRAZY_WITNESSES: &[([u8; 3], usize)] = &[
+const DISTINCT_LITERAL_TRIPLE_CRAZY_WITNESSES: &[TripleLiteralWitness] = &[
     (*b"Z%H", 0),
     (*b"Q.O", 1),
     (*b"Y-P", 2),
@@ -956,6 +959,42 @@ const DISTINCT_LITERAL_TRIPLE_CRAZY_WITNESSES: &[([u8; 3], usize)] = &[
 
 const ZERO_THEN_LITERAL_CRAZY_WITNESSES: &[(u8, usize)] =
     &[(b'Z', 0), (b'P', 2), (b'T', 6), (b'S', 17)];
+
+const FORTY_THREE_LITERAL_OUTPUT: [u8; 43] = [
+    81, 46, 79, 29, 26, 47, 27, 28, 36, 38, 17, 167, 5, 184, 252, 182, 64, 45,
+    73, 52, 56, 62, 146, 228, 164, 226, 174, 218, 172, 8, 213, 171, 221, 162,
+    222, 170, 11, 217, 156, 227, 163, 210, 173,
+];
+
+const FORTY_FOUR_LITERAL_OUTPUT: [u8; 44] = [
+    90, 38, 71, 11, 62, 9, 45, 19, 52, 165, 6, 175, 243, 168, 47, 17, 65, 15,
+    48, 25, 55, 8, 77, 50, 78, 31, 87, 41, 68, 10, 212, 153, 221, 160, 204,
+    170, 211, 7, 213, 145, 222, 161, 220, 171,
+];
+
+const FORTY_FIVE_LITERAL_OUTPUT: [u8; 45] = [
+    81, 62, 53, 56, 84, 31, 78, 135, 209, 165, 153, 9, 8, 199, 198, 194, 145,
+    225, 167, 172, 152, 219, 155, 160, 183, 191, 124, 181, 44, 203, 18, 180,
+    248, 202, 14, 149, 45, 171, 51, 61, 57, 5, 83, 35, 27,
+];
+
+const FORTY_SIX_LITERAL_OUTPUT: [u8; 46] = [
+    84, 34, 79, 35, 83, 30, 9, 8, 226, 171, 221, 126, 192, 125, 186, 129, 188,
+    123, 42, 16, 48, 14, 47, 17, 45, 163, 255, 167, 0, 162, 1, 166, 252, 207,
+    165, 206, 159, 210, 161, 204, 144, 227, 174, 225, 173, 228,
+];
+
+const FORTY_SEVEN_LITERAL_OUTPUT: [u8; 47] = [
+    5, 252, 205, 167, 216, 194, 187, 195, 215, 64, 65, 89, 36, 90, 28, 27, 46,
+    79, 47, 26, 72, 185, 253, 211, 23, 157, 51, 183, 176, 59, 175, 55, 81, 29,
+    80, 56, 54, 74, 53, 20, 44, 63, 45, 10, 70, 38, 17,
+];
+
+const FORTY_EIGHT_LITERAL_OUTPUT: [u8; 48] = [
+    81, 55, 52, 56, 251, 206, 159, 152, 184, 180, 131, 205, 4, 202, 28, 27, 46,
+    79, 139, 207, 167, 162, 149, 214, 150, 161, 175, 197, 186, 224, 157, 225,
+    185, 65, 71, 92, 42, 68, 41, 14, 50, 78, 49, 24, 31, 76, 32, 23,
+];
 
 /// A failed pre-layout admission, semantic bridge, or final target admission.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -971,9 +1010,27 @@ pub enum ByteEchoBridgeError {
     UnsupportedEffectTrace,
 }
 
+/// The disposable four-write proposals have no authority to publish source.
+#[derive(Clone, Copy)]
+struct FourWriteQuadProposal {
+    expected: [u8; 4],
+    geometry: [usize; 5],
+    writes: [LinearOpcode; 4],
+}
+
+#[derive(Clone, Copy)]
+struct FourWriteTripleProposal {
+    deferred_output: usize,
+    expected: [u8; 3],
+    geometry: [usize; 5],
+    writes: [LinearOpcode; 4],
+}
+
+type DiscardedInputLiteral = (usize, u8);
 // A finite source layout carries one or more guest arithmetic operations.
 type LiteralOutputWitness = (usize, &'static [LinearOpcode]);
 type RotatedByteSeedTable = &'static [(u8, usize)];
+type TripleLiteralWitness = ([u8; 3], usize);
 
 // Each output count has a distinct positional decode and loader-expanded
 // memory witness. The closed selector prevents a seed from leaking across
@@ -1167,6 +1224,48 @@ pub fn encode_discarded_input_literal(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
+    const SEARCH_LIMIT: usize = 94;
+    let (read_count, expected) =
+        discarded_input_literal_effects(program, profile)?;
+    // Re-evaluate each complete, position-dependent source for either read
+    // count. The one-read witnesses cannot be transplanted to two reads:
+    // each additional input changes positional decoding and loader expansion.
+    for padding in 0..SEARCH_LIMIT {
+        let mut operations = vec![LinearOpcode::InputWord; read_count];
+        operations.extend(repeat_n(LinearOpcode::NoOperation, padding));
+        operations.extend([
+            LinearOpcode::RelocateDataPointer,
+            LinearOpcode::RotateData,
+            LinearOpcode::OutputByte,
+            LinearOpcode::Halt,
+        ]);
+        let Ok(layout) = encode_linear_layout(profile, &operations) else {
+            continue;
+        };
+
+        let rotate_index = padding.saturating_add(read_count).saturating_add(1);
+        if discarded_input_literal_preview(profile, &layout, rotate_index)
+            != Some(expected)
+        {
+            continue;
+        }
+        if replay_discarded_input_literal(
+            profile,
+            &layout,
+            operations.len(),
+            (read_count, expected),
+        ) {
+            return Ok(layout);
+        }
+    }
+    Err(ByteEchoBridgeError::UnsupportedEffectTrace)
+}
+
+// Source admission comes before bounded layout search, even for EOF.
+fn discarded_input_literal_effects(
+    program: &TernaryProgram,
+    profile: &ProfileDescriptor,
+) -> Result<DiscardedInputLiteral, ByteEchoBridgeError> {
     validate_ternary_program(program)
         .map_err(ByteEchoBridgeError::InvalidProgram)?;
     if program.target_profile != profile.id()
@@ -1205,95 +1304,54 @@ pub fn encode_discarded_input_literal(
             return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
         }
     }
-    // Re-evaluate each complete, position-dependent source for either read
-    // count. The one-read witnesses cannot be transplanted to two reads:
-    // each additional input changes positional decoding and loader expansion.
-    const SEARCH_LIMIT: usize = 94;
-    for padding in 0..SEARCH_LIMIT {
-        let mut operations = vec![LinearOpcode::InputWord; reads.len()];
-        operations.extend(repeat_n(LinearOpcode::NoOperation, padding));
-        operations.extend([
-            LinearOpcode::RelocateDataPointer,
-            LinearOpcode::RotateData,
-            LinearOpcode::OutputByte,
-            LinearOpcode::Halt,
-        ]);
-        let Ok(layout) = encode_linear_layout(profile, &operations) else {
-            continue;
-        };
+    Ok((reads.len(), scalar.bits()))
+}
 
-        // Input changes A, but the later rotation overwrites A from an
-        // untouched expanded loader word. Derive it from this exact source;
-        // never assume a host literal, a byte conversion, or a stored read.
-        let rotate_index = padding + reads.len() + 1;
-        let Some(&data_address) =
-            layout.data_pointer_positions().get(rotate_index)
+// The only arithmetic operation is a rotation of untouched loader data.
+// Derive that operand from the exact source; never substitute a host byte.
+fn discarded_input_literal_preview(
+    profile: &ProfileDescriptor,
+    layout: &LinearLayout,
+    rotate_index: usize,
+) -> Option<u8> {
+    let address =
+        usize::try_from(*layout.data_pointer_positions().get(rotate_index)?)
+            .ok()?;
+    if address > 4096 || address < layout.source().len() {
+        return None;
+    }
+    let word = layout::unwritten_loader_word(layout.source(), address, profile)
+        .ok()?;
+    let rotated = malbolge::profile_rotate(word, profile.word_modulus());
+    u8::try_from(rotated & 255).ok()
+}
+
+fn replay_discarded_input_literal(
+    profile: &'static ProfileDescriptor,
+    layout: &LinearLayout,
+    step_limit: usize,
+    (read_count, expected): DiscardedInputLiteral,
+) -> bool {
+    // Include empty input, each byte boundary, and an unread suffix.
+    for stream in [vec![], vec![0], vec![128], vec![255], vec![0, 128, 255]] {
+        let consumed = stream.len().min(read_count);
+        let Ok(mut machine) =
+            ProfileMachine::from_source(profile, layout.source(), stream)
         else {
-            continue;
+            return false;
         };
-        let Ok(data_address) = usize::try_from(data_address) else {
-            continue;
-        };
-        if data_address > 4096 || data_address < layout.source().len() {
-            continue;
-        }
-        let mut words: Vec<u32> = layout
-            .source()
-            .iter()
-            .map(|value| u32::from(*value))
-            .collect();
-        while words.len() <= data_address {
-            let Some(&previous) = words.last() else {
-                break;
-            };
-            let Some(&older) = words.get(words.len().saturating_sub(2)) else {
-                break;
-            };
-            words.push(malbolge::profile_crazy(
-                older,
-                previous,
-                profile.word_trits(),
-            ));
-        }
-        let Some(&word) = words.get(data_address) else {
-            continue;
-        };
-        let rotated = malbolge::profile_rotate(word, profile.word_modulus());
-        if (rotated % 256) != u32::from(scalar.bits()) {
-            continue;
-        }
-        // Static preview is only a candidate filter. Independently replay
-        // the actual source and check both reads, EOF, and an unread suffix.
-        let mut verified = true;
-        for stream in [vec![], vec![0], vec![128], vec![255], vec![0, 128, 255]]
+        let terminated = matches!(
+            machine.run(step_limit),
+            Ok(RunOutcome::Terminated { steps, .. }) if steps == step_limit
+        );
+        if !terminated
+            || machine.input_consumed() != consumed
+            || machine.output() != [expected]
         {
-            let Ok(mut machine) = ProfileMachine::from_source(
-                profile,
-                layout.source(),
-                stream.clone(),
-            ) else {
-                verified = false;
-                break;
-            };
-            let outcome = machine.run(operations.len());
-            let terminated = matches!(
-                outcome,
-                Ok(RunOutcome::Terminated { steps, .. })
-                    if steps == operations.len()
-            );
-            if !terminated
-                || machine.input_consumed() != stream.len().min(reads.len())
-                || machine.output() != [scalar.bits()]
-            {
-                verified = false;
-                break;
-            }
-        }
-        if verified {
-            return Ok(layout);
+            return false;
         }
     }
-    Err(ByteEchoBridgeError::UnsupportedEffectTrace)
+    true
 }
 
 /// Emits a bounded successful-byte I/O trace using the VM accumulator itself.
@@ -1447,7 +1505,7 @@ pub fn encode_zero_prefixed_latest_byte_trace(
     else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
     };
-    let Some((TernaryOperation::MaterializeU8 { result, scalar, .. }, effects)) =
+    let Some((TernaryOperation::MaterializeU8 { result, scalar, .. }, body)) =
         instructions.split_first()
     else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
@@ -1458,8 +1516,8 @@ pub fn encode_zero_prefixed_latest_byte_trace(
     let mut last_input = None;
     let mut initial_outputs = false;
     let mut subsequent_outputs = false;
-    let mut operations = Vec::with_capacity(effects.len().saturating_add(1));
-    for effect in effects {
+    let mut operations = Vec::with_capacity(body.len().saturating_add(1));
+    for effect in body {
         if let TernaryOperation::ByteInput { result: latest, .. } = effect {
             last_input = Some(*latest);
             operations.push(LinearOpcode::InputWord);
@@ -1606,45 +1664,14 @@ pub fn encode_zero_then_literal(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let [
-        TernaryOperation::MaterializeU8 {
-            result: zero_id,
-            scalar: zero,
-            ..
-        },
-        TernaryOperation::ByteOutput { value: first_id, .. },
-        TernaryOperation::MaterializeU8 {
-            result: second_id,
-            scalar: second,
-            ..
-        },
-        TernaryOperation::ByteOutput { value: last_id, .. },
-        TernaryOperation::ReturnVoid { .. },
-    ] = function.operations.as_slice()
-    else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if zero.bits() != 0
-        || zero_id != first_id
-        || second_id != last_id
-        || zero_id == second_id
-    {
+    let expected = literal_trace_bytes::<2>(program, profile)?;
+    let [zero, literal] = expected;
+    if zero != 0 {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
     }
     let padding = ZERO_THEN_LITERAL_CRAZY_WITNESSES
         .iter()
-        .find(|(byte, _)| *byte == second.bits())
+        .find(|(byte, _)| *byte == literal)
         .map(|(_, padding)| *padding)
         .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)?;
     let mut operations = vec![LinearOpcode::OutputByte];
@@ -1666,7 +1693,7 @@ pub fn encode_zero_then_literal(
         if !matches!(vm.run(operations.len()),
             Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
             || vm.input_consumed() != 0
-            || vm.output() != [0, second.bits()]
+            || vm.output() != [0, literal]
         {
             return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
         }
@@ -1681,9 +1708,9 @@ pub fn encode_zero_then_literal(
 fn pair_source_cells(profile: &ProfileDescriptor) -> Option<Vec<[u8; 6]>> {
     let opcodes = [b'o', b'j', b'p', b'*', profile.output_instruction(), b'v'];
     (0..DISTINCT_PAIR_PREFIX_PHASES + 48)
-        .map(|position| {
+        .map(|index| {
             let mut encoded = [0u8; 6];
-            let position = u32::try_from(position).ok()?;
+            let position = u32::try_from(index).ok()?;
             for (slot, &opcode) in encoded.iter_mut().zip(opcodes.iter()) {
                 *slot = (33u8..=126).find(|&byte| {
                     malbolge::decode_profile_instruction(
@@ -1705,7 +1732,66 @@ const fn pair_opcode_slot(operation: LinearOpcode) -> Option<usize> {
         LinearOpcode::RotateData => Some(3),
         LinearOpcode::OutputByte => Some(4),
         LinearOpcode::Halt => Some(5),
-        _ => None,
+        LinearOpcode::InputWord
+        | LinearOpcode::JumpForward { .. }
+        | LinearOpcode::SkippedDataByte { .. } => None,
+    }
+}
+
+/// Encode only a complete, contiguous output proposal with one final halt.
+fn output_preview_source<const N: usize>(
+    operations: &[LinearOpcode],
+    source_cells: &[[u8; 6]],
+) -> Option<Vec<u8>> {
+    let (terminal, body) = operations.split_last()?;
+    if *terminal != LinearOpcode::Halt
+        || body.is_empty()
+        || body.contains(&LinearOpcode::Halt)
+        || operations.len() > source_cells.len()
+        || body
+            .iter()
+            .filter(|&&op| op == LinearOpcode::OutputByte)
+            .count()
+            != N
+    {
+        return None;
+    }
+    operations
+        .iter()
+        .zip(source_cells)
+        .map(|(&operation, cells)| {
+            cells.get(pair_opcode_slot(operation)?).copied()
+        })
+        .collect()
+}
+
+// Only the first relocation may read an unencrypted source operand.
+// Later relocations use untouched loader memory, not earlier guest writes.
+fn preview_relocation_operand(
+    source: &[u8],
+    data_pointer: usize,
+    relocated: bool,
+    written: &BTreeSet<usize>,
+) -> Option<u32> {
+    if !relocated && data_pointer < source.len() {
+        return source.get(data_pointer).copied().map(u32::from);
+    }
+    if written.contains(&data_pointer) {
+        return None;
+    }
+    layout::unwritten_loader_word(source, data_pointer, current_profile()).ok()
+}
+
+fn preview_loader_arithmetic(
+    word: u32,
+    accumulator: u32,
+    operation: LinearOpcode,
+) -> u32 {
+    if operation == LinearOpcode::CrazyData {
+        malbolge::profile_crazy(word, accumulator, 15)
+    } else {
+        word.div_euclid(3)
+            .saturating_add(word.rem_euclid(3).saturating_mul(HIGH_TRIT_WEIGHT))
     }
 }
 
@@ -1718,21 +1804,15 @@ fn proposed_output_stream<const N: usize>(
     operations: &[LinearOpcode],
     source_cells: &[[u8; 6]],
 ) -> Option<[u8; N]> {
-    let source = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &operation)| {
-            let slot = pair_opcode_slot(operation)?;
-            source_cells.get(position).map(|cells| cells[slot])
-        })
-        .collect::<Option<Vec<_>>>()?;
+    let source = output_preview_source::<N>(operations, source_cells)?;
     let memory_words =
         usize::try_from(current_profile().memory_words()).ok()?;
     let mut accumulator = 0u32;
     let mut data_pointer = 0usize;
     let mut relocated = false;
     let mut written = BTreeSet::new();
-    let mut output = Vec::with_capacity(N);
+    let mut output = [0u8; N];
+    let mut destinations = output.iter_mut();
     // Preview only untouched loader operands. The independent checker still
     // owns code encryption, relocation safety, and guest output admission.
     for (position, operation) in operations.iter().enumerate() {
@@ -1742,21 +1822,16 @@ fn proposed_output_stream<const N: usize>(
                 if position == operations.len().saturating_sub(2) && relocated {
                     continue;
                 }
-                let operand = if !relocated && data_pointer < source.len() {
-                    u32::from(*source.get(data_pointer)?)
-                } else {
-                    if written.contains(&data_pointer) {
-                        return None;
-                    }
-                    layout::unwritten_loader_word(
-                        &source,
-                        data_pointer,
-                        current_profile(),
-                    )
+                let operand = preview_relocation_operand(
+                    &source,
+                    data_pointer,
+                    relocated,
+                    &written,
+                )?;
+                let next = usize::try_from(operand)
                     .ok()?
-                };
-                let next = usize::try_from(operand).ok()?.saturating_add(1)
-                    % memory_words;
+                    .saturating_add(1)
+                    .rem_euclid(memory_words);
                 if next < source.len() {
                     return None;
                 }
@@ -1774,19 +1849,20 @@ fn proposed_output_stream<const N: usize>(
                     current_profile(),
                 )
                 .ok()?;
-                accumulator = if *operation == LinearOpcode::CrazyData {
-                    malbolge::profile_crazy(word, accumulator, 15)
-                } else {
-                    word / 3 + (word % 3) * HIGH_TRIT_WEIGHT
-                };
+                accumulator =
+                    preview_loader_arithmetic(word, accumulator, *operation);
             },
-            LinearOpcode::OutputByte => output.push(accumulator as u8),
+            LinearOpcode::OutputByte => {
+                *destinations.next()? = u8::try_from(accumulator & 255).ok()?;
+            },
             LinearOpcode::NoOperation | LinearOpcode::Halt => {},
-            _ => return None,
+            LinearOpcode::InputWord
+            | LinearOpcode::JumpForward { .. }
+            | LinearOpcode::SkippedDataByte { .. } => return None,
         }
-        data_pointer = data_pointer.saturating_add(1) % memory_words;
+        data_pointer = data_pointer.saturating_add(1).rem_euclid(memory_words);
     }
-    output.try_into().ok()
+    Some(output)
 }
 
 /// Independently admit and VM-replay one proposed guest output stream.
@@ -1800,6 +1876,7 @@ fn verified_output_stream_layout<const N: usize>(
         return None;
     }
     let layout = encode_linear_layout(profile, operations).ok()?;
+    let source_length = u32::try_from(layout.source().len()).ok()?;
     let writes: Vec<_> = layout
         .data_write_positions()
         .iter()
@@ -1817,18 +1894,18 @@ fn verified_output_stream_layout<const N: usize>(
         .count();
     if writes.len() != expected_writes
         || writes.iter().copied().collect::<BTreeSet<_>>().len() != writes.len()
-        || writes
-            .iter()
-            .any(|&position| position < layout.source().len() as u32)
+        || writes.iter().any(|&position| position < source_length)
     {
         return None;
     }
+    let step_limit = operations.len();
     for input in [Vec::new(), vec![255, 0, 128]] {
         let mut vm =
             ProfileMachine::from_source(profile, layout.source(), input)
                 .ok()?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
+        let outcome = vm.run(step_limit).ok()?;
+        if !matches!(outcome,
+            RunOutcome::Terminated { steps, .. } if steps == step_limit)
             || vm.input_consumed() != 0
             || vm.output() != expected
         {
@@ -1837,24 +1914,75 @@ fn verified_output_stream_layout<const N: usize>(
     }
     Some(layout)
 }
+// All three closed grammars retain the original crazy-before-rotate order.
+const fn arithmetic_pairs() -> [[LinearOpcode; 2]; 4] {
+    let crazy = LinearOpcode::CrazyData;
+    let rotate = LinearOpcode::RotateData;
+    [[crazy, crazy], [crazy, rotate], [rotate, crazy], [
+        rotate, rotate,
+    ]]
+}
 
-/// Reuse an unchanged guest accumulator for distinct source output effects.
-///
-/// The repeated value does not permit SSA aliasing: it eliminates a second
-/// guest arithmetic *effect*, not either of the two guest output effects.
-/// A second arithmetic write may be needed to compute the initial value.
-fn verified_repeated_output_layout<const N: usize>(
+const fn arithmetic_triples() -> [[LinearOpcode; 3]; 8] {
+    let crazy = LinearOpcode::CrazyData;
+    let rotate = LinearOpcode::RotateData;
+    [
+        [crazy, crazy, crazy],
+        [crazy, crazy, rotate],
+        [crazy, rotate, crazy],
+        [crazy, rotate, rotate],
+        [rotate, crazy, crazy],
+        [rotate, crazy, rotate],
+        [rotate, rotate, crazy],
+        [rotate, rotate, rotate],
+    ]
+}
+
+// Convert a bounded mixed-radix index to the original outer-to-inner loop
+// order, refusing invalid radix or an out-of-range geometry.
+fn ordered_geometry<const N: usize>(
+    mut index: usize,
+    radices: [usize; N],
+) -> Option<[usize; N]> {
+    let mut geometry = [0; N];
+    for (slot, radix) in geometry.iter_mut().zip(radices).rev() {
+        if radix == 0 {
+            return None;
+        }
+        *slot = index.rem_euclid(radix);
+        index = index.div_euclid(radix);
+    }
+    (index == 0).then_some(geometry)
+}
+
+fn relocated_output_operations<const N: usize>(
+    padding: usize,
+    strides: [usize; N],
+    writes: [LinearOpcode; N],
+    outputs: [usize; N],
+) -> Vec<LinearOpcode> {
+    let mut operations = vec![LinearOpcode::NoOperation; padding];
+    operations.push(LinearOpcode::RelocateDataPointer);
+    for ((stride, write), output_count) in
+        strides.into_iter().zip(writes).zip(outputs)
+    {
+        operations.extend(repeat_n(LinearOpcode::NoOperation, stride));
+        operations.push(write);
+        operations.extend(repeat_n(LinearOpcode::OutputByte, output_count));
+    }
+    operations.push(LinearOpcode::Halt);
+    operations
+}
+
+fn verified_single_repeated_write<const N: usize>(
     profile: &'static ProfileDescriptor,
     expected: [u8; N],
     source_cells: &[[u8; 6]],
 ) -> Option<LinearLayout> {
-    let arithmetic = [LinearOpcode::CrazyData, LinearOpcode::RotateData];
     for padding in 0..DISTINCT_PAIR_PREFIX_PHASES {
-        for &operation in &arithmetic {
-            let mut operations = vec![LinearOpcode::NoOperation; padding];
-            operations.extend([LinearOpcode::RelocateDataPointer, operation]);
-            operations.extend(repeat_n(LinearOpcode::OutputByte, N));
-            operations.push(LinearOpcode::Halt);
+        for write in [LinearOpcode::CrazyData, LinearOpcode::RotateData] {
+            let operations =
+                relocated_output_operations(padding, [0], [write], [N]);
             if let Some(layout) = verified_output_stream_layout(
                 profile,
                 &operations,
@@ -1865,52 +1993,82 @@ fn verified_repeated_output_layout<const N: usize>(
             }
         }
     }
-    // A second write before the first output reaches values that a single
-    // positional p/* operation cannot compute within the first 94 phases.
-    for padding in 0..12 {
-        for before in 0..=8 {
-            for between in 0..=20 {
-                for &first in &arithmetic {
-                    for &second in &arithmetic {
-                        let mut operations =
-                            vec![LinearOpcode::NoOperation; padding];
-                        operations.push(LinearOpcode::RelocateDataPointer);
-                        operations.extend(repeat_n(
-                            LinearOpcode::NoOperation,
-                            before,
-                        ));
-                        operations.push(first);
-                        operations.extend(repeat_n(
-                            LinearOpcode::NoOperation,
-                            between,
-                        ));
-                        operations.push(second);
-                        operations
-                            .extend(repeat_n(LinearOpcode::OutputByte, N));
-                        operations.push(LinearOpcode::Halt);
-                        if let Some(layout) = verified_output_stream_layout(
-                            profile,
-                            &operations,
-                            expected,
-                            source_cells,
-                        ) {
-                            return Some(layout);
-                        }
-                    }
-                }
+    None
+}
+
+fn verified_two_repeated_writes<const N: usize>(
+    profile: &'static ProfileDescriptor,
+    expected: [u8; N],
+    source_cells: &[[u8; 6]],
+) -> Option<LinearLayout> {
+    for candidate in 0..12 * 9 * 21 {
+        let [padding, before, between] =
+            ordered_geometry(candidate, [12, 9, 21])?;
+        for writes in arithmetic_pairs() {
+            let operations = relocated_output_operations(
+                padding,
+                [before, between],
+                writes,
+                [0, N],
+            );
+            if let Some(layout) = verified_output_stream_layout(
+                profile,
+                &operations,
+                expected,
+                source_cells,
+            ) {
+                return Some(layout);
             }
         }
     }
-    // The new, more expensive grammar is admitted only for one output.
-    // Existing two/three-output grammars retain their original search cost.
-    if N != 1 {
-        return None;
+    None
+}
+
+/// Reuse an unchanged guest accumulator for distinct source output effects.
+/// The repeated value does not permit SSA aliasing; both output effects remain.
+fn verified_repeated_output_layout<const N: usize>(
+    profile: &'static ProfileDescriptor,
+    expected: [u8; N],
+    source_cells: &[[u8; 6]],
+) -> Option<LinearLayout> {
+    verified_single_repeated_write(profile, expected, source_cells)
+        .or_else(|| {
+            verified_two_repeated_writes(profile, expected, source_cells)
+        })
+        .or_else(|| {
+            // The more expensive grammar is only for one output.
+            if N != 1 {
+                return None;
+            }
+            verified_three_write_single_output_layout(
+                profile,
+                expected.first().copied()?,
+                source_cells,
+            )
+        })
+}
+
+// Cached suffix previews accept arithmetic instructions only.
+fn preview_arithmetic_word(
+    operation: LinearOpcode,
+    word: u32,
+    accumulator: u32,
+) -> Option<u32> {
+    match operation {
+        LinearOpcode::CrazyData => {
+            Some(malbolge::profile_crazy(word, accumulator, 15))
+        },
+        LinearOpcode::RotateData => Some(word.div_euclid(3).saturating_add(
+            word.rem_euclid(3).saturating_mul(HIGH_TRIT_WEIGHT),
+        )),
+        LinearOpcode::Halt
+        | LinearOpcode::InputWord
+        | LinearOpcode::JumpForward { .. }
+        | LinearOpcode::NoOperation
+        | LinearOpcode::SkippedDataByte { .. }
+        | LinearOpcode::OutputByte
+        | LinearOpcode::RelocateDataPointer => None,
     }
-    verified_three_write_single_output_layout(
-        profile,
-        expected.first().copied()?,
-        source_cells,
-    )
 }
 
 /// Preview a three-write suffix from its immutable expanded memory tail.
@@ -1927,49 +2085,32 @@ fn preview_three_write_suffix(
 ) -> Option<u8> {
     let [padding, before, between_first, between_second] = padding_and_strides;
     let strides = [before, between_first, between_second];
-    let source_length = strides.iter().copied().fold(
-        padding.saturating_add(6),
-        usize::saturating_add,
-    );
-    let output_cell = *source_cells
-        .get(source_length.checked_sub(2)?)?
-        .get(4)?;
-    let halt_cell = *source_cells
-        .get(source_length.checked_sub(1)?)?
-        .get(5)?;
+    let source_length = strides
+        .iter()
+        .copied()
+        .fold(padding.saturating_add(6), usize::saturating_add);
     let relocated = usize::from(*source_cells.get(padding)?.get(1)?);
     if relocated.saturating_add(1) < source_length
         || relocated.saturating_add(source_length) >= 4096
     {
         return None;
     }
-    let last_write = strides.iter().copied().fold(
-        relocated.saturating_add(3),
-        usize::saturating_add,
-    );
-    let memory = memory_by_length.entry(source_length).or_insert_with(|| {
-        let mut expanded = vec![0u32; source_length.saturating_sub(2)];
-        expanded.extend([u32::from(output_cell), u32::from(halt_cell)]);
-        expanded
-    });
-    while memory.len() <= last_write {
-        let mut tail = memory.iter().rev();
-        let latest = *tail.next()?;
-        let previous = *tail.next()?;
-        memory.push(malbolge::profile_crazy(previous, latest, 15));
-    }
+    let last_write = strides
+        .iter()
+        .copied()
+        .fold(relocated.saturating_add(3), usize::saturating_add);
+    let memory = cached_output_tail(
+        source_cells,
+        memory_by_length,
+        source_length,
+        last_write,
+    )?;
     let mut accumulator = 0u32;
     let mut address = relocated.saturating_add(1);
     for (operation, stride) in operations.into_iter().zip(strides) {
         address = address.saturating_add(stride);
         let word = *memory.get(address)?;
-        accumulator = if operation == LinearOpcode::CrazyData {
-            malbolge::profile_crazy(word, accumulator, 15)
-        } else {
-            word.div_euclid(3).saturating_add(
-                word.rem_euclid(3).saturating_mul(HIGH_TRIT_WEIGHT),
-            )
-        };
+        accumulator = preview_arithmetic_word(operation, word, accumulator)?;
         address = address.saturating_add(1);
     }
     u8::try_from(accumulator & 255).ok()
@@ -1990,50 +2131,24 @@ fn verified_three_write_single_output_layout(
     // still passes full independent layout and normative VM admission.
     let mut memory_by_source_length = BTreeMap::<usize, Vec<u32>>::new();
     for candidate in 0..PATTERNS {
-        let mut index = candidate;
-        let third = if index % 2 == 0 {
-            LinearOpcode::CrazyData
-        } else {
-            LinearOpcode::RotateData
-        };
-        index /= 2;
-        let second = if index % 2 == 0 {
-            LinearOpcode::CrazyData
-        } else {
-            LinearOpcode::RotateData
-        };
-        index /= 2;
-        let first = if index % 2 == 0 {
-            LinearOpcode::CrazyData
-        } else {
-            LinearOpcode::RotateData
-        };
-        index /= 2;
-        let between_second = index % 21;
-        index /= 21;
-        let between_first = index % 21;
-        index /= 21;
-        let before = index % 9;
-        let padding = index / 9;
+        let [padding, before, between_first, between_second, pattern] =
+            ordered_geometry(candidate, [12, 9, 21, 21, 8])?;
+        let writes = *arithmetic_triples().get(pattern)?;
         if preview_three_write_suffix(
             source_cells,
             &mut memory_by_source_length,
             [padding, before, between_first, between_second],
-            [first, second, third],
+            writes,
         ) != Some(expected)
         {
             continue;
         }
-        let mut operations = vec![LinearOpcode::NoOperation; padding];
-        operations.push(LinearOpcode::RelocateDataPointer);
-        operations.extend(repeat_n(LinearOpcode::NoOperation, before));
-        operations.push(first);
-        operations.extend(repeat_n(LinearOpcode::NoOperation, between_first));
-        operations.push(second);
-        operations.extend(repeat_n(LinearOpcode::NoOperation, between_second));
-        operations.push(third);
-        operations.push(LinearOpcode::OutputByte);
-        operations.push(LinearOpcode::Halt);
+        let operations = relocated_output_operations(
+            padding,
+            [before, between_first, between_second],
+            writes,
+            [0, 0, 1],
+        );
         if let Some(layout) = verified_output_stream_layout(
             profile,
             &operations,
@@ -2052,18 +2167,15 @@ fn verified_three_write_single_output_layout(
 /// cells at a given length. The Malbolge crazy expansion depends only on the
 /// two previous cells; the earlier code is never read through relocated data
 /// addresses and is not part of this disposable proposal cache.
-fn cached_output_tail<'a>(
+fn cached_output_tail<'memory>(
     source_cells: &[[u8; 6]],
-    memory_by_length: &'a mut BTreeMap<usize, Vec<u32>>,
+    memory_by_length: &'memory mut BTreeMap<usize, Vec<u32>>,
     source_length: usize,
     last_address: usize,
-) -> Option<&'a [u32]> {
-    let output_cell = *source_cells
-        .get(source_length.checked_sub(2)?)?
-        .get(4)?;
-    let halt_cell = *source_cells
-        .get(source_length.checked_sub(1)?)?
-        .get(5)?;
+) -> Option<&'memory [u32]> {
+    let output_cell =
+        *source_cells.get(source_length.checked_sub(2)?)?.get(4)?;
+    let halt_cell = *source_cells.get(source_length.checked_sub(1)?)?.get(5)?;
     let memory = memory_by_length.entry(source_length).or_insert_with(|| {
         let mut expanded = vec![0u32; source_length.saturating_sub(2)];
         expanded.extend([u32::from(output_cell), u32::from(halt_cell)]);
@@ -2088,18 +2200,26 @@ fn cached_output_tail<'a>(
 fn preview_four_write_triple(
     source_cells: &[[u8; 6]],
     memory_by_length: &mut BTreeMap<usize, Vec<u32>>,
-    geometry: [usize; 5],
-    writes: [LinearOpcode; 4],
-    deferred_output: usize,
-    expected: [u8; 3],
+    proposal: FourWriteTripleProposal,
 ) -> Option<[u8; 3]> {
-    let [padding, before, between_first, between_second, between_third] =
-        geometry;
+    let FourWriteTripleProposal {
+        geometry,
+        writes,
+        deferred_output,
+        expected,
+    } = proposal;
+    let [
+        padding,
+        before,
+        between_first,
+        between_second,
+        between_third,
+    ] = geometry;
     let strides = [before, between_first, between_second, between_third];
-    let source_length = strides.iter().copied().fold(
-        padding.saturating_add(9),
-        usize::saturating_add,
-    );
+    let source_length = strides
+        .iter()
+        .copied()
+        .fold(padding.saturating_add(9), usize::saturating_add);
     let relocated = usize::from(*source_cells.get(padding)?.get(1)?);
     if relocated.saturating_add(1) < source_length
         || relocated.saturating_add(source_length) >= 4096
@@ -2116,28 +2236,20 @@ fn preview_four_write_triple(
     let mut accumulator = 0u32;
     let mut address = relocated.saturating_add(1);
     let mut observed = [0; 3];
-    let mut output_index = 0;
+    let mut outputs = observed.iter_mut().zip(expected);
     for (index, (operation, stride)) in
         writes.into_iter().zip(strides).enumerate()
     {
         address = address.saturating_add(stride);
         let word = *memory.get(address)?;
-        accumulator = match operation {
-            LinearOpcode::CrazyData => {
-                malbolge::profile_crazy(word, accumulator, 15)
-            },
-            LinearOpcode::RotateData => {
-                word / 3 + (word % 3) * HIGH_TRIT_WEIGHT
-            },
-            _ => return None,
-        };
+        accumulator = preview_arithmetic_word(operation, word, accumulator)?;
         address = address.saturating_add(1);
         if index != deferred_output {
-            observed[output_index] = accumulator as u8;
-            if observed[output_index] != expected[output_index] {
+            let (slot, expected_byte) = outputs.next()?;
+            *slot = u8::try_from(accumulator & 255).ok()?;
+            if *slot != expected_byte {
                 return None;
             }
-            output_index += 1;
             address = address.saturating_add(1);
         }
     }
@@ -2149,8 +2261,13 @@ fn four_write_triple_operations(
     writes: [LinearOpcode; 4],
     deferred_output: usize,
 ) -> Vec<LinearOpcode> {
-    let [padding, before, between_first, between_second, between_third] =
-        geometry;
+    let [
+        padding,
+        before,
+        between_first,
+        between_second,
+        between_third,
+    ] = geometry;
     let mut operations = vec![LinearOpcode::NoOperation; padding];
     operations.push(LinearOpcode::RelocateDataPointer);
     for (index, (write, stride)) in writes
@@ -2168,6 +2285,16 @@ fn four_write_triple_operations(
     operations
 }
 
+fn four_arithmetic_writes(bits: usize) -> [LinearOpcode; 4] {
+    let mut writes = [LinearOpcode::CrazyData; 4];
+    for (bit, operation) in writes.iter_mut().enumerate() {
+        if bits & (1 << bit) != 0 {
+            *operation = LinearOpcode::RotateData;
+        }
+    }
+    writes
+}
+
 /// Search one additional real write at any of the first three output sites.
 ///
 /// Candidates must still pass independent layout, out-of-source write
@@ -2177,60 +2304,64 @@ fn verified_four_write_triple_layout(
     expected: [u8; 3],
     source_cells: &[[u8; 6]],
 ) -> Option<LinearLayout> {
+    const PATTERNS: usize = 2 * 2 * 3 * 9 * 13 * 16 * 3;
     let mut memory_by_length = BTreeMap::<usize, Vec<u32>>::new();
-    for padding in 0..2 {
-        for before in 0..=1 {
-            for between_first in 0..=2 {
-                for between_second in 0..=8 {
-                    for between_third in 0..=12 {
-                        let geometry = [
-                            padding, before, between_first, between_second,
-                            between_third,
-                        ];
-                        for bits in 0usize..16 {
-                            let mut writes = [LinearOpcode::CrazyData; 4];
-                            for (bit, operation) in writes.iter_mut().enumerate() {
-                                if bits & (1 << bit) != 0 {
-                                    *operation = LinearOpcode::RotateData;
-                                }
-                            }
-                            for deferred_output in 0..3 {
-                                if preview_four_write_triple(
-                                    source_cells,
-                                    &mut memory_by_length,
-                                    geometry,
-                                    writes,
-                                    deferred_output,
-                                    expected,
-                                ) != Some(expected) {
-                                    continue;
-                                }
-                                let operations = four_write_triple_operations(
-                                    geometry,
-                                    writes,
-                                    deferred_output,
-                                );
-                                if let Some(layout) = verified_output_stream_layout(
-                                    profile, &operations, expected, source_cells,
-                                ) {
-                                    return Some(layout);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+    for candidate in 0..PATTERNS {
+        let [
+            padding,
+            before,
+            between_first,
+            between_second,
+            between_third,
+            bits,
+            deferred_output,
+        ] = ordered_geometry(candidate, [2, 2, 3, 9, 13, 16, 3])?;
+        let proposal = FourWriteTripleProposal {
+            deferred_output,
+            expected,
+            geometry: [
+                padding,
+                before,
+                between_first,
+                between_second,
+                between_third,
+            ],
+            writes: four_arithmetic_writes(bits),
+        };
+        if let Some(layout) = verified_four_write_triple_candidate(
+            profile,
+            source_cells,
+            &mut memory_by_length,
+            proposal,
+        ) {
+            return Some(layout);
         }
     }
     None
 }
 
-/// The disposable four-write proposal has no authority to publish source.
-#[derive(Clone, Copy)]
-struct FourWriteQuadProposal {
-    geometry: [usize; 5],
-    writes: [LinearOpcode; 4],
-    expected: [u8; 4],
+fn verified_four_write_triple_candidate(
+    profile: &'static ProfileDescriptor,
+    source_cells: &[[u8; 6]],
+    memory_by_length: &mut BTreeMap<usize, Vec<u32>>,
+    proposal: FourWriteTripleProposal,
+) -> Option<LinearLayout> {
+    if preview_four_write_triple(source_cells, memory_by_length, proposal)
+        != Some(proposal.expected)
+    {
+        return None;
+    }
+    let operations = four_write_triple_operations(
+        proposal.geometry,
+        proposal.writes,
+        proposal.deferred_output,
+    );
+    verified_output_stream_layout(
+        profile,
+        &operations,
+        proposal.expected,
+        source_cells,
+    )
 }
 
 /// Preview four real byte effects using four disjoint guest arithmetic writes.
@@ -2283,21 +2414,7 @@ fn preview_four_write_quad(
     {
         address = address.saturating_add(stride);
         let word = *memory.get(address)?;
-        accumulator = match operation {
-            LinearOpcode::CrazyData => {
-                malbolge::profile_crazy(word, accumulator, 15)
-            },
-            LinearOpcode::RotateData => word.div_euclid(3).saturating_add(
-                word.rem_euclid(3).saturating_mul(HIGH_TRIT_WEIGHT),
-            ),
-            LinearOpcode::Halt
-            | LinearOpcode::InputWord
-            | LinearOpcode::JumpForward { .. }
-            | LinearOpcode::NoOperation
-            | LinearOpcode::SkippedDataByte { .. }
-            | LinearOpcode::OutputByte
-            | LinearOpcode::RelocateDataPointer => return None,
-        };
+        accumulator = preview_arithmetic_word(operation, word, accumulator)?;
         *slot = u8::try_from(accumulator & 255).ok()?;
         if *slot != expected_byte {
             return None;
@@ -2346,17 +2463,14 @@ fn verified_four_write_quad_layout(
     const PATTERNS: usize = 12 * 9 * 9 * 9 * 9 * 16;
     let mut memory_by_length = BTreeMap::<usize, Vec<u32>>::new();
     for candidate in 0..PATTERNS {
-        let mut index = candidate;
-        let bits = index.rem_euclid(16);
-        index = index.div_euclid(16);
-        let between_third = index.rem_euclid(9);
-        index = index.div_euclid(9);
-        let between_second = index.rem_euclid(9);
-        index = index.div_euclid(9);
-        let between_first = index.rem_euclid(9);
-        index = index.div_euclid(9);
-        let before = index.rem_euclid(9);
-        let padding = index.div_euclid(9);
+        let [
+            padding,
+            before,
+            between_first,
+            between_second,
+            between_third,
+            bits,
+        ] = ordered_geometry(candidate, [12, 9, 9, 9, 9, 16])?;
         let geometry = [
             padding,
             before,
@@ -2364,25 +2478,163 @@ fn verified_four_write_quad_layout(
             between_second,
             between_third,
         ];
-        let mut writes = [LinearOpcode::CrazyData; 4];
-        for (bit, operation) in writes.iter_mut().enumerate() {
-            if bits & (1 << bit) != 0 {
-                *operation = LinearOpcode::RotateData;
-            }
-        }
+        let writes = four_arithmetic_writes(bits);
         if preview_four_write_quad(
             source_cells,
             &mut memory_by_length,
             FourWriteQuadProposal {
+                expected,
                 geometry,
                 writes,
-                expected,
             },
         ) != Some(expected)
         {
             continue;
         }
         let operations = four_write_quad_operations(geometry, writes);
+        if let Some(layout) = verified_output_stream_layout(
+            profile,
+            &operations,
+            expected,
+            source_cells,
+        ) {
+            return Some(layout);
+        }
+    }
+    None
+}
+
+// Source SSA identity, effect extent and selected VM identity are shared
+// by every literal stream, including the independently searched witnesses.
+fn literal_trace_bytes<const N: usize>(
+    program: &TernaryProgram,
+    profile: &ProfileDescriptor,
+) -> Result<[u8; N], ByteEchoBridgeError> {
+    validate_ternary_program(program)
+        .map_err(ByteEchoBridgeError::InvalidProgram)?;
+    if program.target_profile != profile.id()
+        || profile.id() != current_profile().id()
+        || profile.fingerprint() != current_profile().fingerprint()
+    {
+        return Err(ByteEchoBridgeError::ProfileMismatch);
+    }
+    let [function] = program.functions.as_slice() else {
+        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
+    };
+    let (pairs, remainder) = function.operations.as_chunks::<2>();
+    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
+        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
+    };
+    if pairs.len() != N {
+        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
+    }
+    let mut ids = BTreeSet::new();
+    let mut bytes = [0u8; N];
+    for (slot, [constant, output]) in bytes.iter_mut().zip(pairs) {
+        let (
+            TernaryOperation::MaterializeU8 { result, scalar, .. },
+            TernaryOperation::ByteOutput { value, .. },
+        ) = (constant, output)
+        else {
+            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
+        };
+        if result != value || !ids.insert(*result) {
+            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
+        }
+        *slot = scalar.bits();
+    }
+    Ok(bytes)
+}
+
+// Fixed literal witnesses each require one disjoint, expanded-memory write
+// per emitted byte, exact termination, and no input consumption. This is an
+// independent layout and VM check, not the disposable proposal model.
+fn admit_literal_write_trace(
+    profile: &'static ProfileDescriptor,
+    operations: &[LinearOpcode],
+    expected: &[u8],
+) -> Result<LinearLayout, ByteEchoBridgeError> {
+    let layout = encode_linear_layout(profile, operations)
+        .map_err(ByteEchoBridgeError::Layout)?;
+    let writes: Vec<_> = layout
+        .data_write_positions()
+        .iter()
+        .flatten()
+        .copied()
+        .collect();
+    let source_length = u32::try_from(layout.source().len())
+        .map_err(|_error| ByteEchoBridgeError::UnsupportedEffectTrace)?;
+    if writes.len() != expected.len()
+        || writes.iter().copied().collect::<BTreeSet<_>>().len()
+            != expected.len()
+        || writes.iter().any(|&address| address < source_length)
+    {
+        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
+    }
+    let step_limit = operations.len();
+    for input in [Vec::new(), vec![255, 0, 128]] {
+        let mut vm =
+            ProfileMachine::from_source(profile, layout.source(), input)
+                .map_err(|_error| {
+                    ByteEchoBridgeError::UnsupportedEffectTrace
+                })?;
+        let outcome = vm
+            .run(step_limit)
+            .map_err(|_error| ByteEchoBridgeError::UnsupportedEffectTrace)?;
+        if !matches!(outcome,
+            RunOutcome::Terminated { steps, .. } if steps == step_limit)
+            || vm.input_consumed() != 0
+            || vm.output() != expected
+        {
+            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
+        }
+    }
+    Ok(layout)
+}
+
+// Preserve the first-phase witness order before searching other grammars.
+fn verified_straight_literal_writes<const N: usize>(
+    profile: &'static ProfileDescriptor,
+    expected: [u8; N],
+    source_cells: &[[u8; 6]],
+    patterns: &[[LinearOpcode; N]],
+) -> Option<LinearLayout> {
+    for padding in 0..DISTINCT_PAIR_PREFIX_PHASES {
+        for &writes in patterns {
+            let operations =
+                relocated_output_operations(padding, [0; N], writes, [1; N]);
+            if let Some(layout) = verified_output_stream_layout(
+                profile,
+                &operations,
+                expected,
+                source_cells,
+            ) {
+                return Some(layout);
+            }
+        }
+    }
+    None
+}
+
+// One additional arithmetic write may precede either output. Retain the
+// first twelve phases, original stride limits and double-first tie order.
+fn verified_compound_pair(
+    profile: &'static ProfileDescriptor,
+    expected: [u8; 2],
+    source_cells: &[[u8; 6]],
+) -> Option<LinearLayout> {
+    const PATTERNS: usize = 12 * 9 * 21 * 8 * 2;
+    for candidate in 0..PATTERNS {
+        let [padding, before, between, pattern, placement] =
+            ordered_geometry(candidate, [12, 9, 21, 8, 2])?;
+        let writes = *arithmetic_triples().get(pattern)?;
+        let (strides, outputs) = if placement == 0 {
+            ([before, 0, between], [0, 1, 1])
+        } else {
+            ([before, between, 0], [1, 0, 1])
+        };
+        let operations =
+            relocated_output_operations(padding, strides, writes, outputs);
         if let Some(layout) = verified_output_stream_layout(
             profile,
             &operations,
@@ -2412,140 +2664,32 @@ pub fn encode_distinct_literal_pair(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let [
-        TernaryOperation::MaterializeU8 {
-            result: first_id,
-            scalar: first,
-            ..
-        },
-        TernaryOperation::ByteOutput { value: emitted_first, .. },
-        TernaryOperation::MaterializeU8 {
-            result: second_id,
-            scalar: second,
-            ..
-        },
-        TernaryOperation::ByteOutput {
-            value: emitted_second, ..
-        },
-        TernaryOperation::ReturnVoid { .. },
-    ] = function.operations.as_slice()
-    else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if first_id != emitted_first
-        || second_id != emitted_second
-        || first_id == second_id
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let expected = [first.bits(), second.bits()];
+    let expected = literal_trace_bytes::<2>(program, profile)?;
     let source_cells = pair_source_cells(profile)
         .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)?;
-    if expected[0] == expected[1] {
-        return verified_repeated_output_layout(profile, expected, &source_cells)
-            .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace);
+    let [first, second] = expected;
+    if first == second {
+        return verified_repeated_output_layout(
+            profile,
+            expected,
+            &source_cells,
+        )
+        .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace);
     }
-    // Preserve already-published positional witnesses before broadening the
-    // grammar. Every candidate still needs independent layout and VM proof.
-    for padding in 0..DISTINCT_PAIR_PREFIX_PHASES {
-        for initial in [LinearOpcode::CrazyData, LinearOpcode::RotateData] {
-            for subsequent in
-                [LinearOpcode::CrazyData, LinearOpcode::RotateData]
-            {
-                let mut operations = vec![LinearOpcode::NoOperation; padding];
-                operations.extend([
-                    LinearOpcode::RelocateDataPointer,
-                    initial,
-                    LinearOpcode::OutputByte,
-                    subsequent,
-                    LinearOpcode::OutputByte,
-                    LinearOpcode::Halt,
-                ]);
-                if let Some(layout) = verified_output_stream_layout(
-                    profile,
-                    &operations,
-                    expected,
-                    &source_cells,
-                ) {
-                    return Ok(layout);
-                }
-            }
-        }
-    }
-    // A bounded compound grammar admits one *additional* arithmetic write
-    // before either output, with explicit data-pointer strides. The first
-    // twelve phases and finite strides bound negative-case search cost.
-    for padding in 0..12 {
-        for before in 0..=8 {
-            for between in 0..=20 {
-                for initial in
-                    [LinearOpcode::CrazyData, LinearOpcode::RotateData]
-                {
-                    for middle in
-                        [LinearOpcode::CrazyData, LinearOpcode::RotateData]
-                    {
-                        for last in
-                            [LinearOpcode::CrazyData, LinearOpcode::RotateData]
-                        {
-                            for double_first in [true, false] {
-                                let mut operations =
-                                    vec![LinearOpcode::NoOperation; padding];
-                                operations
-                                    .push(LinearOpcode::RelocateDataPointer);
-                                operations.extend(repeat_n(
-                                    LinearOpcode::NoOperation,
-                                    before,
-                                ));
-                                operations.push(initial);
-                                if double_first {
-                                    operations.push(middle);
-                                }
-                                operations.push(LinearOpcode::OutputByte);
-                                operations.extend(repeat_n(
-                                    LinearOpcode::NoOperation,
-                                    between,
-                                ));
-                                if !double_first {
-                                    operations.push(middle);
-                                }
-                                operations.extend([
-                                    last,
-                                    LinearOpcode::OutputByte,
-                                    LinearOpcode::Halt,
-                                ]);
-                                if let Some(layout) =
-                                    verified_output_stream_layout(
-                                        profile,
-                                        &operations,
-                                        expected,
-                                        &source_cells,
-                                    )
-                                {
-                                    return Ok(layout);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    search_output_stream::verified_source_scratch_output_layout(
+    verified_straight_literal_writes(
         profile,
         expected,
         &source_cells,
+        &arithmetic_pairs(),
     )
+    .or_else(|| verified_compound_pair(profile, expected, &source_cells))
+    .or_else(|| {
+        search_output_stream::verified_source_scratch_output_layout(
+            profile,
+            expected,
+            &source_cells,
+        )
+    })
     .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)
 }
 
@@ -2583,20 +2727,20 @@ pub fn encode_rotated_byte_literal(
     else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
     };
-    let Some((TernaryOperation::MaterializeU8 { result, scalar, .. }, outputs)) =
+    let Some((TernaryOperation::MaterializeU8 { result, scalar, .. }, body)) =
         effects.split_first()
     else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
     };
-    if outputs.is_empty()
-        || outputs.iter().any(|effect| {
-            !matches!(effect, TernaryOperation::ByteOutput { value, .. } if value == result)
-        })
+    if body.is_empty()
+        || body.iter().any(
+            |op| !matches!(op, OutputEffect { value, .. } if value == result),
+        )
     {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
     }
-    let selected = literal_output_witness(scalar.bits(), outputs.len());
-    if selected.is_none() && outputs.len() == 1 {
+    let selected = literal_output_witness(scalar.bits(), body.len());
+    if selected.is_none() && body.len() == 1 {
         // The finite historical table is not an exhaustive byte language.
         // Search actual guest arithmetic before rejecting a source constant.
         let source_cells = pair_source_cells(profile)
@@ -2613,7 +2757,7 @@ pub fn encode_rotated_byte_literal(
     let mut operations = vec![LinearOpcode::NoOperation; padding];
     operations.push(LinearOpcode::RelocateDataPointer);
     operations.extend_from_slice(arithmetic);
-    operations.extend(repeat_n(LinearOpcode::OutputByte, outputs.len()));
+    operations.extend(repeat_n(LinearOpcode::OutputByte, body.len()));
     operations.push(LinearOpcode::Halt);
     let layout = encode_linear_layout(profile, &operations)
         .map_err(ByteEchoBridgeError::Layout)?;
@@ -2623,7 +2767,7 @@ pub fn encode_rotated_byte_literal(
     if !matches!(vm.run(operations.len()),
         Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
         || vm.input_consumed() != 0
-        || vm.output().len() != outputs.len()
+        || vm.output().len() != body.len()
         || vm.output().iter().any(|actual| *actual != scalar.bits())
     {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
@@ -2645,43 +2789,11 @@ pub fn encode_distinct_literal_quad(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 4 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    let mut expected = [0u8; 4];
-    for (slot, [constant, output]) in expected.iter_mut().zip(pairs) {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value || !ids.insert(*result) {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-        *slot = scalar.bits();
-    }
+    let expected = literal_trace_bytes::<4>(program, profile)?;
     if expected == *b"T=4>" {
         let mut operations = vec![LinearOpcode::NoOperation; 11];
         operations.push(LinearOpcode::RelocateDataPointer);
-        for _ in 0..4_usize {
+        for _ in 0..4usize {
             operations
                 .extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
         }
@@ -2698,7 +2810,9 @@ pub fn encode_distinct_literal_quad(
     let source_cells = pair_source_cells(profile)
         .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)?;
     search_output_stream::verified_state_space_output_layout(
-        profile, expected, &source_cells,
+        profile,
+        expected,
+        &source_cells,
     )
     .or_else(|| {
         verified_four_write_quad_layout(profile, expected, &source_cells)
@@ -2726,39 +2840,7 @@ pub fn encode_distinct_literal_quint(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 5 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    let mut expected = [0u8; 5];
-    for (slot, [constant, output]) in expected.iter_mut().zip(pairs) {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value || !ids.insert(*result) {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-        *slot = scalar.bits();
-    }
+    let expected = literal_trace_bytes::<5>(program, profile)?;
     if expected != *b"Q\"\x1b79" {
         let cells = pair_source_cells(profile)
             .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)?;
@@ -2784,42 +2866,11 @@ pub fn encode_distinct_literal_quint(
     }
     let mut operations = vec![LinearOpcode::NoOperation; 11];
     operations.push(LinearOpcode::RelocateDataPointer);
-    for _ in 0..5 {
+    for _ in 0usize..5 {
         operations.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 5
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 5
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"Q\"\x1b79"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit one independently VM-witnessed six-distinct-byte C trace.
@@ -2836,39 +2887,7 @@ pub fn encode_distinct_literal_six(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 6 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    let mut expected = [0u8; 6];
-    for (slot, [constant, output]) in expected.iter_mut().zip(pairs) {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value || !ids.insert(*result) {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-        *slot = scalar.bits();
-    }
+    let expected = literal_trace_bytes::<6>(program, profile)?;
     if expected != *b"Q\x1cO\x1dP\x1b" {
         // The initial accumulator is zero, but relocated guest arithmetic
         // can produce a nonzero first byte and later emit an interior zero.
@@ -2887,38 +2906,7 @@ pub fn encode_distinct_literal_six(
         operations.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 6
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 6
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"Q\x1cO\x1dP\x1b"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit one independently VM-witnessed seven-distinct-byte C trace.
@@ -2935,39 +2923,9 @@ pub fn encode_distinct_literal_seven(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<7>(program, profile)?;
+    if expected != *b"6>5\x02T\x1f\x18" {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 7 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || scalar.bits() != b"6>5\x02T\x1f\x18"[index]
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 5];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -2975,38 +2933,7 @@ pub fn encode_distinct_literal_seven(
         operations.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 7
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 7
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"6>5\x02T\x1f\x18"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit one independently VM-witnessed eight-distinct-byte C trace.
@@ -3023,39 +2950,9 @@ pub fn encode_distinct_literal_eight(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<8>(program, profile)?;
+    if expected != *b"S \x17<6\x01R\x06" {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 8 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || scalar.bits() != b"S \x17<6\x01R\x06"[index]
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 3];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -3064,38 +2961,7 @@ pub fn encode_distinct_literal_eight(
     }
     operations.extend([LinearOpcode::RotateData, LinearOpcode::OutputByte]);
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 8
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 8
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"S \x17<6\x01R\x06"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit one independently VM-witnessed nine-distinct-byte C trace.
@@ -3112,39 +2978,9 @@ pub fn encode_distinct_literal_nine(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<9>(program, profile)?;
+    if expected != *b"T=\x8d\xd1\xc0\xb4\xbf\xd2\xa2" {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 9 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || scalar.bits() != b"T=\x8d\xd1\xc0\xb4\xbf\xd2\xa2"[index]
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 1];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -3159,38 +2995,7 @@ pub fn encode_distinct_literal_nine(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 9
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 9
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"T=\x8d\xd1\xc0\xb4\xbf\xd2\xa2"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit one independently VM-witnessed ten-distinct-byte C trace.
@@ -3207,39 +3012,9 @@ pub fn encode_distinct_literal_ten(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<10>(program, profile)?;
+    if expected != *b"Q\"\xfd\xce\xa5\x98\xba\xb6\x87\xcb" {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 10 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || scalar.bits() != b"Q\"\xfd\xce\xa5\x98\xba\xb6\x87\xcb"[index]
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 1];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -3254,38 +3029,7 @@ pub fn encode_distinct_literal_ten(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 10
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 10
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"Q\"\xfd\xce\xa5\x98\xba\xb6\x87\xcb"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit one independently VM-witnessed eleven-distinct-byte C trace.
@@ -3302,39 +3046,9 @@ pub fn encode_distinct_literal_eleven(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<11>(program, profile)?;
+    if expected != *b"P\x1d\x1a6\x05\xb4\xba\xb3\x84\xcf\x9e" {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 11 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || scalar.bits() != b"P\x1d\x1a6\x05\xb4\xba\xb3\x84\xcf\x9e"[index]
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = Vec::new();
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -3349,38 +3063,7 @@ pub fn encode_distinct_literal_eleven(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 11
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 11
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"P\x1d\x1a6\x05\xb4\xba\xb3\x84\xcf\x9e"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit twelve source-distinct bytes using independently verified guest code.
@@ -3398,53 +3081,21 @@ pub fn encode_distinct_literal_twelve(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 12 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    let mut expected = [0u8; 12];
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value || !ids.insert(*result) {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-        expected[index] = scalar.bits();
-    }
+    let expected = literal_trace_bytes::<12>(program, profile)?;
     if expected != *b"Q748\xfb\xce\x9f\x98\xb8\xb4\x83\xcd" {
         let cells = pair_source_cells(profile)
             .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)?;
         // The source-scratch grammar can prove compound C byte streams
         // without exploring the much larger relocated-tail state space.
         // Every proposal still receives independent positional/VM proof.
-        // Source-revisited words can realize byte transitions that cannot
-        // be constructed from pristine data alone. Give that verified
-        // grammar a bounded first opportunity, then try cheaper layouts.
-        return search_output_stream::verified_revisited_source_scratch_stream(
+        // Try the smaller variable-scratch grammar before its more
+        // expensive revisited continuation. Both candidates independently
+        // prove the same complete byte trace and effect boundary.
+        return search_output_stream::verified_variable_source_scratch_layout(
             profile, expected,
         )
         .or_else(|| {
-            search_output_stream::verified_variable_source_scratch_layout(
+            search_output_stream::verified_revisited_source_scratch_stream(
                 profile, expected,
             )
         })
@@ -3473,38 +3124,7 @@ pub fn encode_distinct_literal_twelve(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 12
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 12
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"Q748\xfb\xce\x9f\x98\xb8\xb4\x83\xcd"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven thirteen-distinct-byte guest trace.
@@ -3518,42 +3138,9 @@ pub fn encode_distinct_literal_thirteen(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<13>(program, profile)?;
+    if expected != *b"BC0\x16T\x09\xbf\xc6\xc8\x87\xe3\xab\xa4" {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 13 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"BC0\x16T\x09\xbf\xc6\xc8\x87\xe3\xab\xa4"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -3568,38 +3155,7 @@ pub fn encode_distinct_literal_thirteen(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 13
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 13
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"BC0\x16T\x09\xbf\xc6\xc8\x87\xe3\xab\xa4"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven fourteen-distinct-byte guest trace.
@@ -3613,40 +3169,9 @@ pub fn encode_distinct_literal_fourteen(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<14>(program, profile)?;
+    if expected != *b"YE,HS\x17LO=@[1\x194" {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 14 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"YE,HS\x17LO=@[1\x194".get(index).copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -3661,38 +3186,7 @@ pub fn encode_distinct_literal_fourteen(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 14
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 14
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"YE,HS\x17LO=@[1\x194"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven fifteen-distinct-byte guest trace.
@@ -3706,42 +3200,9 @@ pub fn encode_distinct_literal_fifteen(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<15>(program, profile)?;
+    if expected != *b"Q.\x198>\x89\xd2\xad\xa3\xb7\xc8\x88\x08\xd5\xc6" {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 15 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"Q.\x198>\x89\xd2\xad\xa3\xb7\xc8\x88\x08\xd5\xc6"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -3756,39 +3217,7 @@ pub fn encode_distinct_literal_fifteen(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 15
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 15
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output()
-                != b"Q.\x198>\x89\xd2\xad\xa3\xb7\xc8\x88\x08\xd5\xc6"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven sixteen-distinct-byte guest trace.
@@ -3803,42 +3232,9 @@ pub fn encode_distinct_literal_sixteen(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<16>(program, profile)?;
+    if expected != *b"?I6\x13Z\x0a\xba\xb3\xc3\x86\xcc\xaa\x01\x07\xd5\xc5" {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 16 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"?I6\x13Z\x0a\xba\xb3\xc3\x86\xcc\xaa\x01\x07\xd5\xc5"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -3853,39 +3249,7 @@ pub fn encode_distinct_literal_sixteen(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 16
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 16
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output()
-                != b"?I6\x13Z\x0a\xba\xb3\xc3\x86\xcc\xaa\x01\x07\xd5\xc5"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven seventeen-distinct-byte guest trace.
@@ -3900,40 +3264,9 @@ pub fn encode_distinct_literal_seventeen(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<17>(program, profile)?;
+    if expected != *b"Y?,HP\x1b\x182\x15MK;B\x0fD0\x17" {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 17 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"Y?,HP\x1b\x182\x15MK;B\x0fD0\x17".get(index).copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -3948,38 +3281,7 @@ pub fn encode_distinct_literal_seventeen(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 17
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 17
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"Y?,HP\x1b\x182\x15MK;B\x0fD0\x17"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven eighteen-distinct-byte guest trace.
@@ -3993,42 +3295,14 @@ pub fn encode_distinct_literal_eighteen(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<18>(program, profile)?;
+    if expected
+        != [
+            84, 34, 25, 62, 56, 3, 9, 221, 135, 209, 165, 153, 191, 8, 199,
+            198, 194, 145,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 18 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x54\x22\x19\x3e\x38\x03\x09\xdd\x87\xd1\xa5\x99\xbf\x08\xc7\xc6\xc2\x91"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -4043,39 +3317,7 @@ pub fn encode_distinct_literal_eighteen(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 18
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 18
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output()
-                != b"\x54\x22\x19\x3e\x38\x03\x09\xdd\x87\xd1\xa5\x99\xbf\x08\xc7\xc6\xc2\x91"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven nineteen-distinct-byte guest trace.
@@ -4089,42 +3331,9 @@ pub fn encode_distinct_literal_nineteen(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<19>(program, profile)?;
+    if expected != *b"S!\x1a<8\x03\x17U\x0eI+\x10F\x16@L:\x19X" {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 19 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"S!\x1a<8\x03\x17U\x0eI+\x10F\x16@L:\x19X"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::RelocateDataPointer];
     for index in 0usize..19 {
@@ -4138,38 +3347,7 @@ pub fn encode_distinct_literal_nineteen(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 19
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 19
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"S!\x1a<8\x03\x17U\x0eI+\x10F\x16@L:\x19X"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven twenty-distinct-byte guest trace.
@@ -4184,42 +3362,14 @@ pub fn encode_distinct_literal_twenty(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<20>(program, profile)?;
+    if expected
+        != [
+            62, 20, 53, 18, 63, 10, 164, 156, 173, 163, 26, 168, 162, 149, 171,
+            159, 152, 29, 172, 174,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 20 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x3e\x14\x35\x12\x3f\x0a\xa4\x9c\xad\xa3\x1a\xa8\xa2\x95\xab\x9f\x98\x1d\xac\xae"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 12];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -4234,38 +3384,7 @@ pub fn encode_distinct_literal_twenty(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 20
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 20
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x3e\x14\x35\x12\x3f\x0a\xa4\x9c\xad\xa3\x1a\xa8\xa2\x95\xab\x9f\x98\x1d\xac\xae"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven twenty-one-distinct-byte guest trace.
@@ -4280,42 +3399,14 @@ pub fn encode_distinct_literal_twenty_one(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<21>(program, profile)?;
+    if expected
+        != [
+            65, 14, 59, 15, 63, 10, 64, 142, 38, 146, 39, 150, 34, 151, 141,
+            21, 49, 24, 53, 26, 47,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 21 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x41\x0e\x3b\x0f\x3f\x0a\x40\x8e\x26\x92\x27\x96\x22\x97\x8d\x15\x31\x18\x35\x1a\x2f"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 15];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -4331,38 +3422,7 @@ pub fn encode_distinct_literal_twenty_one(
     }
     operations.push(LinearOpcode::NoOperation);
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 21
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 21
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x41\x0e\x3b\x0f\x3f\x0a\x40\x8e\x26\x92\x27\x96\x22\x97\x8d\x15\x31\x18\x35\x1a\x2f"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven twenty-two-distinct-byte guest trace.
@@ -4376,42 +3436,14 @@ pub fn encode_distinct_literal_twenty_two(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<22>(program, profile)?;
+    if expected
+        != [
+            57, 22, 55, 5, 65, 12, 48, 142, 36, 159, 27, 160, 35, 151, 21, 40,
+            39, 41, 20, 50, 30, 31,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 22 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x39\x16\x37\x05\x41\x0c\x30\x8e\x24\x9f\x1b\xa0\x23\x97\x15\x28\x27\x29\x14\x32\x1e\x1f"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 10];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -4427,38 +3459,7 @@ pub fn encode_distinct_literal_twenty_two(
     }
     operations.push(LinearOpcode::NoOperation);
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 22
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 22
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x39\x16\x37\x05\x41\x0c\x30\x8e\x24\x9f\x1b\xa0\x23\x97\x15\x28\x27\x29\x14\x32\x1e\x1f"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven twenty-three-distinct-byte guest trace.
@@ -4472,42 +3473,14 @@ pub fn encode_distinct_literal_twenty_three(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<23>(program, profile)?;
+    if expected
+        != [
+            66, 14, 47, 23, 57, 4, 142, 36, 159, 27, 160, 35, 151, 21, 40, 39,
+            41, 20, 50, 30, 139, 38, 146,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 23 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x42\x0e\x2f\x17\x39\x04\x8e\x24\x9f\x1b\xa0\x23\x97\x15\x28\x27\x29\x14\x32\x1e\x8b\x26\x92"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 8];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -4523,38 +3496,7 @@ pub fn encode_distinct_literal_twenty_three(
     }
     operations.push(LinearOpcode::NoOperation);
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 23
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 23
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x42\x0e\x2f\x17\x39\x04\x8e\x24\x9f\x1b\xa0\x23\x97\x15\x28\x27\x29\x14\x32\x1e\x8b\x26\x92"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven twenty-four-distinct-byte guest trace.
@@ -4569,42 +3511,14 @@ pub fn encode_distinct_literal_twenty_four(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<24>(program, profile)?;
+    if expected
+        != [
+            62, 11, 44, 18, 54, 1, 61, 149, 15, 157, 23, 139, 33, 147, 146, 32,
+            148, 14, 155, 24, 138, 28, 47, 35,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 24 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x3e\x0b\x2c\x12\x36\x01\x3d\x95\x0f\x9d\x17\x8b\x21\x93\x92\x20\x94\x0e\x9b\x18\x8a\x1c\x2f\x23"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 21];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -4620,38 +3534,7 @@ pub fn encode_distinct_literal_twenty_four(
     }
     operations.push(LinearOpcode::NoOperation);
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 24
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 24
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x3e\x0b\x2c\x12\x36\x01\x3d\x95\x0f\x9d\x17\x8b\x21\x93\x92\x20\x94\x0e\x9b\x18\x8a\x1c\x2f\x23"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven twenty-five-distinct-byte guest trace.
@@ -4666,42 +3549,14 @@ pub fn encode_distinct_literal_twenty_five(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<25>(program, profile)?;
+    if expected
+        != [
+            81, 62, 53, 56, 84, 31, 78, 51, 61, 57, 5, 83, 35, 27, 181, 44,
+            203, 18, 198, 46, 175, 180, 248, 202, 14,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 25 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 26];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -4717,38 +3572,7 @@ pub fn encode_distinct_literal_twenty_five(
     }
     operations.extend(repeat_n(LinearOpcode::NoOperation, 27));
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 25
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 25
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven twenty-six-distinct-byte guest trace.
@@ -4763,42 +3587,14 @@ pub fn encode_distinct_literal_twenty_six(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<26>(program, profile)?;
+    if expected
+        != [
+            81, 62, 53, 56, 84, 31, 78, 51, 61, 57, 5, 83, 35, 27, 181, 44,
+            203, 18, 198, 46, 175, 180, 248, 202, 14, 149,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 26 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 26];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -4814,38 +3610,7 @@ pub fn encode_distinct_literal_twenty_six(
     }
     operations.extend(repeat_n(LinearOpcode::NoOperation, 25));
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 26
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 26
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven twenty-seven-distinct-byte guest trace.
@@ -4860,42 +3625,14 @@ pub fn encode_distinct_literal_twenty_seven(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<27>(program, profile)?;
+    if expected
+        != [
+            81, 62, 53, 56, 84, 31, 78, 51, 61, 57, 5, 83, 35, 27, 181, 44,
+            203, 18, 198, 46, 175, 180, 248, 202, 14, 149, 45,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 27 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 26];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -4911,38 +3648,7 @@ pub fn encode_distinct_literal_twenty_seven(
     }
     operations.extend(repeat_n(LinearOpcode::NoOperation, 23));
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 27
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 27
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Emit the exact source-proven twenty-eight-distinct-byte guest trace.
@@ -4957,42 +3663,14 @@ pub fn encode_distinct_literal_twenty_eight(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<28>(program, profile)?;
+    if expected
+        != [
+            81, 62, 53, 56, 84, 31, 78, 51, 61, 57, 5, 83, 35, 27, 181, 44,
+            203, 18, 198, 46, 175, 180, 248, 202, 14, 149, 45, 171,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 28 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d\xab"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 26];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -5008,38 +3686,7 @@ pub fn encode_distinct_literal_twenty_eight(
     }
     operations.extend(repeat_n(LinearOpcode::NoOperation, 21));
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 28
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 28
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x51\x3e\x35\x38\x54\x1f\x4e\x33\x3d\x39\x05\x53\x23\x1b\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d\xab"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Admit the exact twenty-nine-byte ternary literal trace to a verified guest.
@@ -5054,42 +3701,14 @@ pub fn encode_distinct_literal_twenty_nine(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<29>(program, profile)?;
+    if expected
+        != [
+            135, 183, 188, 177, 138, 206, 159, 156, 181, 44, 203, 18, 198, 46,
+            175, 180, 248, 202, 14, 149, 45, 171, 51, 61, 57, 5, 83, 35, 27,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 29 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x87\xb7\xbc\xb1\x8a\xce\x9f\x9c\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d\xab\x33\x3d\x39\x05\x53\x23\x1b"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 9];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -5108,38 +3727,7 @@ pub fn encode_distinct_literal_twenty_nine(
     }
     operations.extend(repeat_n(LinearOpcode::NoOperation, 35));
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 29
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 29
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x87\xb7\xbc\xb1\x8a\xce\x9f\x9c\xb5\x2c\xcb\x12\xc6\x2e\xaf\xb4\xf8\xca\x0e\x95\x2d\xab\x33\x3d\x39\x05\x53\x23\x1b"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Admit the exact thirty-byte ternary literal trace to a verified guest.
@@ -5154,42 +3742,15 @@ pub fn encode_distinct_literal_thirty(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<30>(program, profile)?;
+    if expected
+        != [
+            57, 168, 7, 218, 153, 221, 163, 207, 167, 217, 9, 212, 172, 225,
+            158, 226, 171, 11, 214, 156, 227, 160, 210, 173, 147, 224, 159,
+            228, 170, 213,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 30 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x39\xa8\x07\xda\x99\xdd\xa3\xcf\xa7\xd9\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 34];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -5207,38 +3768,7 @@ pub fn encode_distinct_literal_thirty(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 30
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 30
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x39\xa8\x07\xda\x99\xdd\xa3\xcf\xa7\xd9\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Admit the exact thirty-one-byte ternary literal trace to a verified guest.
@@ -5253,42 +3783,15 @@ pub fn encode_distinct_literal_thirty_one(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<31>(program, profile)?;
+    if expected
+        != [
+            63, 11, 146, 33, 148, 14, 157, 28, 52, 39, 43, 37, 53, 29, 51, 17,
+            168, 162, 149, 171, 159, 152, 20, 172, 174, 164, 155, 165, 173,
+            163, 156,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 31 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x3f\x0b\x92\x21\x94\x0e\x9d\x1c\x34\x27\x2b\x25\x35\x1d\x33\x11\xa8\xa2\x95\xab\x9f\x98\x14\xac\xae\xa4\x9b\xa5\xad\xa3\x9c"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 8];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -5306,38 +3809,7 @@ pub fn encode_distinct_literal_thirty_one(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 31
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 31
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x3f\x0b\x92\x21\x94\x0e\x9d\x1c\x34\x27\x2b\x25\x35\x1d\x33\x11\xa8\xa2\x95\xab\x9f\x98\x14\xac\xae\xa4\x9b\xa5\xad\xa3\x9c"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Admit the exact thirty-two-byte ternary literal trace to a verified guest.
@@ -5352,42 +3824,15 @@ pub fn encode_distinct_literal_thirty_two(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<32>(program, profile)?;
+    if expected
+        != [
+            65, 23, 50, 24, 80, 35, 92, 39, 75, 52, 79, 9, 212, 172, 225, 158,
+            226, 171, 11, 214, 156, 227, 160, 210, 173, 147, 224, 159, 228,
+            170, 213, 174,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 32 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x41\x17\x32\x18\x50\x23\x5c\x27\x4b\x34\x4f\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 30];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -5405,38 +3850,7 @@ pub fn encode_distinct_literal_thirty_two(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 32
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 32
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x41\x17\x32\x18\x50\x23\x5c\x27\x4b\x34\x4f\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Admit the exact thirty-three-byte ternary literal trace to a verified guest.
@@ -5451,42 +3865,15 @@ pub fn encode_distinct_literal_thirty_three(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<33>(program, profile)?;
+    if expected
+        != [
+            57, 25, 52, 8, 65, 12, 92, 50, 77, 51, 90, 37, 91, 9, 212, 172,
+            225, 158, 226, 171, 11, 214, 156, 227, 160, 210, 173, 147, 224,
+            159, 228, 170, 213,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 33 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x39\x19\x34\x08\x41\x0c\x5c\x32\x4d\x33\x5a\x25\x5b\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 28];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -5504,38 +3891,7 @@ pub fn encode_distinct_literal_thirty_three(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 33
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 33
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x39\x19\x34\x08\x41\x0c\x5c\x32\x4d\x33\x5a\x25\x5b\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Bind the exact thirty-four source-proven binary bytes to guest arithmetic.
@@ -5547,42 +3903,15 @@ pub fn encode_distinct_literal_thirty_four(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<34>(program, profile)?;
+    if expected
+        != [
+            63, 17, 44, 20, 57, 4, 168, 80, 54, 61, 66, 68, 47, 11, 214, 156,
+            227, 160, 210, 173, 147, 224, 159, 228, 170, 213, 174, 9, 212, 172,
+            225, 158, 226, 171,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 34 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x3f\x11\x2c\x14\x39\x04\xa8\x50\x36\x3d\x42\x44\x2f\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 26];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -5600,38 +3929,7 @@ pub fn encode_distinct_literal_thirty_four(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 34
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 34
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x3f\x11\x2c\x14\x39\x04\xa8\x50\x36\x3d\x42\x44\x2f\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Bind the exact thirty-five source-proven binary bytes to guest arithmetic.
@@ -5643,42 +3941,15 @@ pub fn encode_distinct_literal_thirty_five(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<35>(program, profile)?;
+    if expected
+        != [
+            48, 13, 60, 17, 44, 20, 57, 166, 70, 66, 68, 47, 80, 54, 9, 212,
+            172, 225, 158, 226, 171, 11, 214, 156, 227, 160, 210, 173, 147,
+            224, 159, 228, 170, 213, 174,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 35 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 24];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -5696,38 +3967,7 @@ pub fn encode_distinct_literal_thirty_five(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 35
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 35
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Bind the exact thirty-six source-proven binary bytes to guest arithmetic.
@@ -5739,42 +3979,15 @@ pub fn encode_distinct_literal_thirty_six(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<36>(program, profile)?;
+    if expected
+        != [
+            57, 168, 7, 187, 2, 182, 12, 177, 48, 13, 75, 52, 79, 35, 92, 147,
+            224, 159, 228, 170, 213, 174, 9, 212, 172, 225, 158, 226, 171, 11,
+            214, 156, 227, 160, 210, 173,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 36 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x39\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x4b\x34\x4f\x23\x5c\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 22];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -5792,38 +4005,7 @@ pub fn encode_distinct_literal_thirty_six(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 36
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 36
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x39\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x4b\x34\x4f\x23\x5c\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Bind the exact thirty-seven source-proven binary bytes to guest arithmetic.
@@ -5835,42 +4017,15 @@ pub fn encode_distinct_literal_thirty_seven(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<37>(program, profile)?;
+    if expected
+        != [
+            63, 17, 44, 168, 7, 187, 2, 182, 12, 177, 48, 13, 75, 52, 79, 35,
+            92, 147, 224, 159, 228, 170, 213, 174, 9, 212, 172, 225, 158, 226,
+            171, 11, 214, 156, 227, 160, 210,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 37 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x3f\x11\x2c\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x4b\x34\x4f\x23\x5c\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 20];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -5888,38 +4043,7 @@ pub fn encode_distinct_literal_thirty_seven(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 37
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 37
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x3f\x11\x2c\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x4b\x34\x4f\x23\x5c\x93\xe0\x9f\xe4\xaa\xd5\xae\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Bind the exact thirty-eight source-proven binary bytes to guest arithmetic.
@@ -5931,42 +4055,15 @@ pub fn encode_distinct_literal_thirty_eight(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<38>(program, profile)?;
+    if expected
+        != [
+            65, 23, 50, 48, 13, 60, 17, 44, 20, 57, 166, 70, 66, 68, 47, 80,
+            54, 9, 212, 172, 225, 158, 226, 171, 11, 214, 156, 227, 160, 210,
+            173, 147, 224, 159, 228, 170, 213, 174,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 38 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x41\x17\x32\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 18];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -5984,38 +4081,7 @@ pub fn encode_distinct_literal_thirty_eight(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 38
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 38
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x41\x17\x32\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Bind the exact thirty-nine source-proven binary bytes to guest arithmetic.
@@ -6027,42 +4093,15 @@ pub fn encode_distinct_literal_thirty_nine(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<39>(program, profile)?;
+    if expected
+        != [
+            92, 50, 38, 168, 7, 187, 2, 182, 12, 177, 48, 13, 60, 17, 44, 20,
+            57, 166, 70, 66, 68, 47, 80, 54, 9, 212, 172, 225, 158, 226, 171,
+            11, 214, 156, 227, 160, 210, 173, 147,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 39 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x5c\x32\x26\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 15];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -6080,38 +4119,7 @@ pub fn encode_distinct_literal_thirty_nine(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 39
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 39
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x5c\x32\x26\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Bind the exact forty source-independent binary bytes to guest arithmetic.
@@ -6123,42 +4131,15 @@ pub fn encode_distinct_literal_forty(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<40>(program, profile)?;
+    if expected
+        != [
+            168, 7, 187, 2, 182, 12, 177, 48, 13, 60, 17, 44, 20, 57, 166, 70,
+            66, 68, 47, 80, 54, 9, 212, 172, 225, 158, 226, 171, 11, 214, 156,
+            227, 160, 210, 173, 147, 224, 159, 228, 170,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 40 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 14];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -6176,38 +4157,7 @@ pub fn encode_distinct_literal_forty(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 40
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 40
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Bind the exact forty-one source-independent binary bytes to guest
@@ -6220,42 +4170,15 @@ pub fn encode_distinct_literal_forty_one(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<41>(program, profile)?;
+    if expected
+        != [
+            90, 168, 7, 187, 2, 182, 12, 177, 48, 13, 60, 17, 44, 20, 57, 166,
+            70, 66, 68, 47, 80, 54, 9, 212, 172, 225, 158, 226, 171, 11, 214,
+            156, 227, 160, 210, 173, 147, 224, 159, 228, 170,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 41 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\x5a\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 11];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -6273,38 +4196,7 @@ pub fn encode_distinct_literal_forty_one(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 41
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 41
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\x5a\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
 
 /// Bind the exact forty-two source-independent binary bytes to guest
@@ -6317,42 +4209,15 @@ pub fn encode_distinct_literal_forty_two(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
+    let expected = literal_trace_bytes::<42>(program, profile)?;
+    if expected
+        != [
+            168, 7, 187, 2, 182, 12, 177, 48, 13, 60, 17, 44, 20, 57, 166, 70,
+            66, 68, 47, 80, 54, 9, 212, 172, 225, 158, 226, 171, 11, 214, 156,
+            227, 160, 210, 173, 147, 224, 159, 228, 170, 213, 174,
+        ]
     {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 42 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != b"\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-                    .get(index)
-                    .copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 9];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -6370,45 +4235,8 @@ pub fn encode_distinct_literal_forty_two(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 42
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 42
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != b"\xa8\x07\xbb\x02\xb6\x0c\xb1\x30\x0d\x3c\x11\x2c\x14\x39\xa6\x46\x42\x44\x2f\x50\x36\x09\xd4\xac\xe1\x9e\xe2\xab\x0b\xd6\x9c\xe3\xa0\xd2\xad\x93\xe0\x9f\xe4\xaa\xd5\xae"
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
-
-const FORTY_THREE_LITERAL_OUTPUT: [u8; 43] = [
-    81, 46, 79, 29, 26, 47, 27, 28, 36, 38, 17, 167, 5, 184, 252, 182, 64, 45,
-    73, 52, 56, 62, 146, 228, 164, 226, 174, 218, 172, 8, 213, 171, 221, 162,
-    222, 170, 11, 217, 156, 227, 163, 210, 173,
-];
 
 /// Bind the exact forty-three source-independent binary bytes to guest
 /// arithmetic.
@@ -6420,40 +4248,9 @@ pub fn encode_distinct_literal_forty_three(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<43>(program, profile)?;
+    if expected != FORTY_THREE_LITERAL_OUTPUT {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 43 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != FORTY_THREE_LITERAL_OUTPUT.get(index).copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 10];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -6471,45 +4268,8 @@ pub fn encode_distinct_literal_forty_three(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 43
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 43
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != FORTY_THREE_LITERAL_OUTPUT
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
-
-const FORTY_FOUR_LITERAL_OUTPUT: [u8; 44] = [
-    90, 38, 71, 11, 62, 9, 45, 19, 52, 165, 6, 175, 243, 168, 47, 17, 65, 15,
-    48, 25, 55, 8, 77, 50, 78, 31, 87, 41, 68, 10, 212, 153, 221, 160, 204,
-    170, 211, 7, 213, 145, 222, 161, 220, 171,
-];
 
 /// Bind the exact forty-four source-independent binary bytes to guest
 /// arithmetic.
@@ -6521,40 +4281,9 @@ pub fn encode_distinct_literal_forty_four(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<44>(program, profile)?;
+    if expected != FORTY_FOUR_LITERAL_OUTPUT {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 44 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != FORTY_FOUR_LITERAL_OUTPUT.get(index).copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 11];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -6572,45 +4301,8 @@ pub fn encode_distinct_literal_forty_four(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 44
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 44
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != FORTY_FOUR_LITERAL_OUTPUT
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
-
-const FORTY_FIVE_LITERAL_OUTPUT: [u8; 45] = [
-    81, 62, 53, 56, 84, 31, 78, 135, 209, 165, 153, 9, 8, 199, 198, 194, 145,
-    225, 167, 172, 152, 219, 155, 160, 183, 191, 124, 181, 44, 203, 18, 180,
-    248, 202, 14, 149, 45, 171, 51, 61, 57, 5, 83, 35, 27,
-];
 
 /// Bind the exact forty-five source-independent binary bytes to guest
 /// arithmetic.
@@ -6622,40 +4314,9 @@ pub fn encode_distinct_literal_forty_five(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<45>(program, profile)?;
+    if expected != FORTY_FIVE_LITERAL_OUTPUT {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 45 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != FORTY_FIVE_LITERAL_OUTPUT.get(index).copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 11];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -6674,45 +4335,8 @@ pub fn encode_distinct_literal_forty_five(
     }
     operations.push(LinearOpcode::NoOperation);
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 45
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 45
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(operations.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-            || vm.input_consumed() != 0
-            || vm.output() != FORTY_FIVE_LITERAL_OUTPUT
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
-
-const FORTY_SIX_LITERAL_OUTPUT: [u8; 46] = [
-    84, 34, 79, 35, 83, 30, 9, 8, 226, 171, 221, 126, 192, 125, 186, 129, 188,
-    123, 42, 16, 48, 14, 47, 17, 45, 163, 255, 167, 0, 162, 1, 166, 252, 207,
-    165, 206, 159, 210, 161, 204, 144, 227, 174, 225, 173, 228,
-];
 
 /// Bind the exact forty-six source-independent binary bytes to guest
 /// arithmetic.
@@ -6724,40 +4348,9 @@ pub fn encode_distinct_literal_forty_six(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<46>(program, profile)?;
+    if expected != FORTY_SIX_LITERAL_OUTPUT {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 46 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != FORTY_SIX_LITERAL_OUTPUT.get(index).copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 10];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -6775,39 +4368,107 @@ pub fn encode_distinct_literal_forty_six(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 46
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 46
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let expected_steps = operations.len();
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(expected_steps),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == expected_steps)
-            || vm.input_consumed() != 0
-            || vm.output() != FORTY_SIX_LITERAL_OUTPUT
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
+    admit_literal_write_trace(profile, &operations, &expected)
+}
+
+// One unchanged accumulator may produce two adjacent effects. Both source
+// SSA definitions and both output instructions remain independent.
+fn verified_adjacent_repeat_triple(
+    profile: &'static ProfileDescriptor,
+    expected: [u8; 3],
+    source_cells: &[[u8; 6]],
+    repeat_first: bool,
+) -> Option<LinearLayout> {
+    let outputs = if repeat_first {
+        [2, 1]
+    } else {
+        [1, 2]
+    };
+    for candidate in 0..12 * 13 * 13 {
+        let [padding, before, between] =
+            ordered_geometry(candidate, [12, 13, 13])?;
+        for writes in arithmetic_pairs() {
+            let operations = relocated_output_operations(
+                padding,
+                [before, between],
+                writes,
+                outputs,
+            );
+            if let Some(layout) = verified_output_stream_layout(
+                profile,
+                &operations,
+                expected,
+                source_cells,
+            ) {
+                return Some(layout);
+            }
         }
     }
-    Ok(layout)
+    None
+}
+
+fn verified_strided_triple(
+    profile: &'static ProfileDescriptor,
+    expected: [u8; 3],
+    source_cells: &[[u8; 6]],
+) -> Option<LinearLayout> {
+    for candidate in 0..12 * 9 * 9 * 9 {
+        let [padding, before, between_first, between_second] =
+            ordered_geometry(candidate, [12, 9, 9, 9])?;
+        for writes in arithmetic_triples() {
+            let operations = relocated_output_operations(
+                padding,
+                [before, between_first, between_second],
+                writes,
+                [1; 3],
+            );
+            if let Some(layout) = verified_output_stream_layout(
+                profile,
+                &operations,
+                expected,
+                source_cells,
+            ) {
+                return Some(layout);
+            }
+        }
+    }
+    None
+}
+
+fn verified_distinct_triple(
+    profile: &'static ProfileDescriptor,
+    expected: [u8; 3],
+    source_cells: &[[u8; 6]],
+) -> Option<LinearLayout> {
+    verified_straight_literal_writes(
+        profile,
+        expected,
+        source_cells,
+        &arithmetic_triples(),
+    )
+    .or_else(|| verified_strided_triple(profile, expected, source_cells))
+    .or_else(|| {
+        verified_four_write_triple_layout(profile, expected, source_cells)
+    })
+    .or_else(|| {
+        search_output_stream::verified_three_relocation_write_layout(
+            profile,
+            expected,
+            source_cells,
+        )
+    })
+    .or_else(|| {
+        search_output_stream::verified_source_scratch_output_layout(
+            profile,
+            expected,
+            source_cells,
+        )
+    })
+    .or_else(|| {
+        search_output_stream::verified_revisited_source_scratch_triple(
+            profile, expected,
+        )
+    })
 }
 
 /// Emit three source-proven bytes with guest arithmetic and output effects.
@@ -6824,251 +4485,39 @@ pub fn encode_distinct_literal_triple(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let [
-        first,
-        first_output,
-        second,
-        second_output,
-        third,
-        third_output,
-        TernaryOperation::ReturnVoid { .. },
-    ] = function.operations.as_slice()
-    else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let triples = [
-        (first, first_output),
-        (second, second_output),
-        (third, third_output),
-    ];
-    let mut bytes = Vec::with_capacity(3);
-    let mut ids = BTreeSet::new();
-    for (constant, output) in triples {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value || !ids.insert(*result) {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-        bytes.push(scalar.bits());
-    }
-    let expected: [u8; 3] = bytes
-        .try_into()
-        .map_err(|_error| ByteEchoBridgeError::UnsupportedEffectTrace)?;
-    // Three source-distinct effects with the same value can observe one
-    // unchanged guest accumulator. Only the source SSA identities are
-    // independent; repeating the output instruction is not a second write.
-    if expected[0] == expected[1] && expected[1] == expected[2] {
-        let source_cells = pair_source_cells(profile)
-            .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)?;
-        return verified_repeated_output_layout(
-            profile,
-            expected,
-            &source_cells,
-        )
-        .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    // An unchanged accumulator can be output twice without a second data
-    // write, while source SSA definitions stay distinct. This is a genuine
-    // guest output effect, not a host-side stream duplication.
-    if expected[0] == expected[1] || expected[1] == expected[2] {
-        let repeat_first = expected[0] == expected[1];
-        if expected[0] == expected[2] {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-        let source_cells = pair_source_cells(profile)
-            .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)?;
-        for padding in 0..12 {
-            for before in 0..=12 {
-                for between in 0..=12 {
-                    for first in
-                        [LinearOpcode::CrazyData, LinearOpcode::RotateData]
-                    {
-                        for second in
-                            [LinearOpcode::CrazyData, LinearOpcode::RotateData]
-                        {
-                            let mut operations =
-                                vec![LinearOpcode::NoOperation; padding];
-                            operations.push(LinearOpcode::RelocateDataPointer);
-                            operations.extend(repeat_n(
-                                LinearOpcode::NoOperation,
-                                before,
-                            ));
-                            operations
-                                .extend([first, LinearOpcode::OutputByte]);
-                            if repeat_first {
-                                operations.push(LinearOpcode::OutputByte);
-                            }
-                            operations.extend(repeat_n(
-                                LinearOpcode::NoOperation,
-                                between,
-                            ));
-                            operations
-                                .extend([second, LinearOpcode::OutputByte]);
-                            if !repeat_first {
-                                operations.push(LinearOpcode::OutputByte);
-                            }
-                            operations.push(LinearOpcode::Halt);
-                            if let Some(layout) = verified_output_stream_layout(
-                                profile,
-                                &operations,
-                                expected,
-                                &source_cells,
-                            ) {
-                                return Ok(layout);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    // Retain the exact, published legacy source phases before broadening
-    // the independently verified layout grammar.
+    let expected = literal_trace_bytes::<3>(program, profile)?;
+    let [first, second, third] = expected;
+    // Retain all published legacy phases, but independently re-execute each
+    // selected fixed witness rather than returning after layout admission
+    // alone.
     if let Some((_, padding)) = DISTINCT_LITERAL_TRIPLE_CRAZY_WITNESSES
         .iter()
         .find(|(candidate, _)| *candidate == expected)
     {
-        let mut operations = vec![LinearOpcode::NoOperation; *padding];
-        operations.extend([
-            LinearOpcode::RelocateDataPointer,
-            LinearOpcode::CrazyData,
-            LinearOpcode::OutputByte,
-            LinearOpcode::CrazyData,
-            LinearOpcode::OutputByte,
-            LinearOpcode::CrazyData,
-            LinearOpcode::OutputByte,
-            LinearOpcode::Halt,
-        ]);
-        return encode_linear_layout(profile, &operations)
-            .map_err(ByteEchoBridgeError::Layout);
+        let operations = relocated_output_operations(
+            *padding,
+            [0; 3],
+            [LinearOpcode::CrazyData; 3],
+            [1; 3],
+        );
+        return admit_literal_write_trace(profile, &operations, &expected);
     }
     let source_cells = pair_source_cells(profile)
         .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)?;
-    let arithmetic = [LinearOpcode::CrazyData, LinearOpcode::RotateData];
-    // First search all 94 graphical phases with three independent writes.
-    // The fast accumulator model is only a proposal filter; a matched
-    // source is re-admitted and replayed on two normative VM inputs.
-    for padding in 0..DISTINCT_PAIR_PREFIX_PHASES {
-        for &first in &arithmetic {
-            for &second in &arithmetic {
-                for &third in &arithmetic {
-                    let mut operations =
-                        vec![LinearOpcode::NoOperation; padding];
-                    operations.extend([
-                        LinearOpcode::RelocateDataPointer,
-                        first,
-                        LinearOpcode::OutputByte,
-                        second,
-                        LinearOpcode::OutputByte,
-                        third,
-                        LinearOpcode::OutputByte,
-                        LinearOpcode::Halt,
-                    ]);
-                    if let Some(layout) = verified_output_stream_layout(
-                        profile,
-                        &operations,
-                        expected,
-                        &source_cells,
-                    ) {
-                        return Ok(layout);
-                    }
-                }
-            }
-        }
-    }
-    // A finite stride grammar changes the three genuine loader-resident
-    // operands without inserting new host-computed output effects. The
-    // explicit bounds make unsuccessful searches deterministic and finite.
-    for padding in 0..12 {
-        for before in 0..=8 {
-            for between_first in 0..=8 {
-                for between_second in 0..=8 {
-                    for &first in &arithmetic {
-                        for &second in &arithmetic {
-                            for &third in &arithmetic {
-                                let mut operations =
-                                    vec![LinearOpcode::NoOperation; padding];
-                                operations
-                                    .push(LinearOpcode::RelocateDataPointer);
-                                operations.extend(repeat_n(
-                                    LinearOpcode::NoOperation,
-                                    before,
-                                ));
-                                operations
-                                    .extend([first, LinearOpcode::OutputByte]);
-                                operations.extend(repeat_n(
-                                    LinearOpcode::NoOperation,
-                                    between_first,
-                                ));
-                                operations
-                                    .extend([second, LinearOpcode::OutputByte]);
-                                operations.extend(repeat_n(
-                                    LinearOpcode::NoOperation,
-                                    between_second,
-                                ));
-                                operations.extend([
-                                    third,
-                                    LinearOpcode::OutputByte,
-                                    LinearOpcode::Halt,
-                                ]);
-                                if let Some(layout) =
-                                    verified_output_stream_layout(
-                                        profile,
-                                        &operations,
-                                        expected,
-                                        &source_cells,
-                                    )
-                                {
-                                    return Ok(layout);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    verified_four_write_triple_layout(profile, expected, &source_cells)
-        .or_else(|| {
-            search_output_stream::verified_three_relocation_write_layout(
-                profile, expected, &source_cells,
-            )
-        })
-        .or_else(|| {
-            search_output_stream::verified_source_scratch_output_layout(
-                profile, expected, &source_cells,
-            )
-        })
-        .or_else(|| {
-            search_output_stream::verified_revisited_source_scratch_triple(
-                profile, expected,
-            )
-        })
-        .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)
+    let layout = if first == second && second == third {
+        verified_repeated_output_layout(profile, expected, &source_cells)
+    } else if first == second || second == third {
+        verified_adjacent_repeat_triple(
+            profile,
+            expected,
+            &source_cells,
+            first == second,
+        )
+    } else {
+        verified_distinct_triple(profile, expected, &source_cells)
+    };
+    layout.ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)
 }
-
-const FORTY_SEVEN_LITERAL_OUTPUT: [u8; 47] = [
-    5, 252, 205, 167, 216, 194, 187, 195, 215, 64, 65, 89, 36, 90, 28, 27, 46,
-    79, 47, 26, 72, 185, 253, 211, 23, 157, 51, 183, 176, 59, 175, 55, 81, 29,
-    80, 56, 54, 74, 53, 20, 44, 63, 45, 10, 70, 38, 17,
-];
 
 /// Bind the exact forty-seven source-independent binary bytes to guest
 /// arithmetic.
@@ -7080,40 +4529,9 @@ pub fn encode_distinct_literal_forty_seven(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<47>(program, profile)?;
+    if expected != FORTY_SEVEN_LITERAL_OUTPUT {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 47 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != FORTY_SEVEN_LITERAL_OUTPUT.get(index).copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 16];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -7131,46 +4549,8 @@ pub fn encode_distinct_literal_forty_seven(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 47
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 47
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let expected_steps = operations.len();
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(expected_steps),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == expected_steps)
-            || vm.input_consumed() != 0
-            || vm.output() != FORTY_SEVEN_LITERAL_OUTPUT
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
-
-const FORTY_EIGHT_LITERAL_OUTPUT: [u8; 48] = [
-    81, 55, 52, 56, 251, 206, 159, 152, 184, 180, 131, 205, 4, 202, 28, 27, 46,
-    79, 139, 207, 167, 162, 149, 214, 150, 161, 175, 197, 186, 224, 157, 225,
-    185, 65, 71, 92, 42, 68, 41, 14, 50, 78, 49, 24, 31, 76, 32, 23,
-];
 
 /// Bind the exact forty-eight source-independent binary bytes to guest
 /// arithmetic.
@@ -7182,40 +4562,9 @@ pub fn encode_distinct_literal_forty_eight(
     program: &TernaryProgram,
     profile: &'static ProfileDescriptor,
 ) -> Result<LinearLayout, ByteEchoBridgeError> {
-    validate_ternary_program(program)
-        .map_err(ByteEchoBridgeError::InvalidProgram)?;
-    if program.target_profile != profile.id()
-        || profile.id() != current_profile().id()
-        || profile.fingerprint() != current_profile().fingerprint()
-    {
-        return Err(ByteEchoBridgeError::ProfileMismatch);
-    }
-    let [function] = program.functions.as_slice() else {
+    let expected = literal_trace_bytes::<48>(program, profile)?;
+    if expected != FORTY_EIGHT_LITERAL_OUTPUT {
         return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    let (pairs, remainder) = function.operations.as_chunks::<2>();
-    let [TernaryOperation::ReturnVoid { .. }] = remainder else {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    };
-    if pairs.len() != 48 {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let mut ids = BTreeSet::new();
-    for (index, [constant, output]) in pairs.iter().enumerate() {
-        let (
-            TernaryOperation::MaterializeU8 { result, scalar, .. },
-            TernaryOperation::ByteOutput { value, .. },
-        ) = (constant, output)
-        else {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        };
-        if result != value
-            || !ids.insert(*result)
-            || Some(scalar.bits())
-                != FORTY_EIGHT_LITERAL_OUTPUT.get(index).copied()
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
     }
     let mut operations = vec![LinearOpcode::NoOperation; 13];
     operations.push(LinearOpcode::RelocateDataPointer);
@@ -7233,37 +4582,5 @@ pub fn encode_distinct_literal_forty_eight(
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let layout = encode_linear_layout(profile, &operations)
-        .map_err(ByteEchoBridgeError::Layout)?;
-    let writes: Vec<_> = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() != 48
-        || writes.iter().copied().collect::<BTreeSet<_>>().len() != 48
-        || writes.iter().any(|address| {
-            usize::try_from(*address)
-                .is_ok_and(|value| value < layout.source().len())
-        })
-    {
-        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-    }
-    let expected_steps = operations.len();
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|_error| {
-                    ByteEchoBridgeError::UnsupportedEffectTrace
-                })?;
-        if !matches!(vm.run(expected_steps),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == expected_steps)
-            || vm.input_consumed() != 0
-            || vm.output() != FORTY_EIGHT_LITERAL_OUTPUT
-        {
-            return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
-        }
-    }
-    Ok(layout)
+    admit_literal_write_trace(profile, &operations, &expected)
 }
