@@ -346,7 +346,13 @@ def _cpio_members(payload: bytes) -> tuple[str, ...]:
 def _physical_header_walk(
     root: Path,
 ) -> Iterator[tuple[Path, list[str], list[str]]]:
-    """Crosscheck every walked child and visited directory against native names."""
+    """Crosscheck every walked child and visited directory against native names.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Physical header inventory inspection
+            fails.
+
+    """
     expected_directories = {root}
     visited: set[Path] = set()
 
@@ -410,7 +416,13 @@ def _physical_header_walk(
 def _reject_include_symlinks(
     include_root: Path, *, require_single_link: bool = False
 ) -> None:
-    """Reject redirected includes and externally writable staged files."""
+    """Reject redirected includes and externally writable staged files.
+
+    Raises:
+        LlvmDevelopmentProvisionError: A physical include member cannot be
+            inspected.
+
+    """
     _require_physical_directories(include_root, "staging")
     if not _preflight_path_status(include_root, include_root.is_dir, "staging"):
         _fail(f"LLVM RPM include root is not a directory: {include_root}")
@@ -460,6 +472,10 @@ def _open_staging_file(path: Path, flags: int) -> int:
     Returns:
         The opened file descriptor, owned by the caller.
 
+    Raises:
+        LlvmDevelopmentProvisionError: Closing the physical staging parent
+            fails.
+
     """
     if os.name != "posix":
         return os.open(path, flags, 0o600)
@@ -484,7 +500,13 @@ def _open_staging_file(path: Path, flags: int) -> int:
 
 
 def _write_verified_staging_bytes(path: Path, content: bytes) -> None:
-    """Create a new physical staging file exclusively and write exact bytes."""
+    """Create a new physical staging file exclusively and write exact bytes.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Exclusive file creation, write, or close
+            fails.
+
+    """
     if type(content) is not bytes:
         _fail(f"LLVM development staging requires native bytes: {path.name}")
     _require_physical_directories(path.parent, "staging")
@@ -553,7 +575,12 @@ def _verify_staging_readback(
     content: bytes,
     opened: os.stat_result,
 ) -> None:
-    """Check staged bytes and ownership through the original write descriptor."""
+    """Check staged bytes and ownership through the original write descriptor.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Readback of the staged file fails.
+
+    """
     try:
         offset = os.lseek(descriptor, 0, os.SEEK_SET)
         if type(offset) is not int or offset != 0:
@@ -627,6 +654,9 @@ def _read_physical_header_bytes(path: Path) -> bytes:
 
     Returns:
         The bounded byte content of the admitted physical header.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Reading a physical header fails.
 
     """
     try:
@@ -772,6 +802,10 @@ def _header_tree_receipt(
     Returns:
         Physical member paths and their kind, digest, and identity receipts.
 
+    Raises:
+        LlvmDevelopmentProvisionError: The physical header copy receipt cannot
+            be obtained.
+
     """
     _require_physical_directories(root.parent, "staging")
     if _preflight_path_status(
@@ -825,7 +859,12 @@ def _header_tree_receipt(
 def _copy_rpm_include_tree(
     include_root: Path, destination_include: Path
 ) -> None:
-    """Allow shared headers only when source and destination receipts agree."""
+    """Allow shared headers only when source and destination receipts agree.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Header overlay inspection or copy fails.
+
+    """
     try:
         source_before = _header_tree_receipt(include_root)
         destination_before = _header_tree_receipt(destination_include)
@@ -871,6 +910,10 @@ def _detach_listed_cpio_hardlinks(
     CPIO preserves linked header inodes. A complete, listed group can be
     materialized into independent staged files; a missing alias can point
     outside extraction and must instead fail closed.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Archive hardlink detachment fails.
+
     """
     _reject_include_symlinks(include_root)
     groups: dict[tuple[int, int], list[Path]] = {}
@@ -1097,6 +1140,9 @@ def _download_asset(url: str, *, expected_size_bytes: int) -> bytes:
 
     Returns:
         The bounded response bytes for the pinned asset.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Downloading the pinned RPM fails.
 
     """
     if (
@@ -1381,6 +1427,9 @@ def _preflight_path_status(
     Returns:
         The admitted native path predicate result.
 
+    Raises:
+        LlvmDevelopmentProvisionError: The path cannot be inspected.
+
     """
     try:
         observed = observation()
@@ -1399,7 +1448,12 @@ def _preflight_path_status(
 
 
 def _require_physical_directories(path: Path, label: str) -> None:
-    """Admit only native physical directory ancestry before mutations."""
+    """Admit only native physical directory ancestry before mutations.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Physical ancestry inspection fails.
+
+    """
     for component in (path, *path.parents):
         linked = _preflight_path_status(component, component.is_symlink, label)
         junction = _preflight_path_status(
@@ -1477,6 +1531,9 @@ def _staging_directory_identity(staging: Path) -> tuple[int, int]:
     Returns:
         The device and inode of the physical staging directory.
 
+    Raises:
+        LlvmDevelopmentProvisionError: The staging directory cannot be attested.
+
     """
     try:
         physical = staging.lstat()
@@ -1501,7 +1558,14 @@ def _assert_owned_staged_child(
     *,
     missing_ok: bool = False,
 ) -> None:
-    """Keep a substituted child directory out of publication and cleanup."""
+    """Keep a substituted child directory out of publication and cleanup.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Staging child identity inspection fails.
+        _StagingOwnershipChanged: A staged directory no longer belongs to this
+            operation.
+
+    """
     try:
         physical = path.lstat()
     except FileNotFoundError:
@@ -1597,7 +1661,12 @@ def _open_physical_publication_parent(
 
 
 def _close_physical_parent(descriptor: int, label: str) -> None:
-    """Close an owned parent handle without exposing untyped host faults."""
+    """Close an owned parent handle without exposing untyped host faults.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Closing the physical parent fails.
+
+    """
     try:
         os.close(descriptor)
     except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -1609,7 +1678,14 @@ def _close_physical_parent(descriptor: int, label: str) -> None:
 def _rename_linux_development_no_replace(
     source: str, destination: str, *, src_dir_fd: int, dst_dir_fd: int
 ) -> None:
-    """Publish through pinned Linux parents without replacing a late occupant."""
+    """Publish through pinned Linux parents without replacing a late occupant.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Native no-replace publication is
+            unavailable.
+        OSError: The native no-replace rename fails.
+
+    """
     try:
         libc = ctypes.CDLL(None, use_errno=True)
         renameat2 = libc.renameat2
@@ -1673,7 +1749,13 @@ def _publish_development_root(
     *,
     attest: Callable[[], None],
 ) -> None:
-    """Move only the owned stage through pinned physical POSIX directories."""
+    """Move only the owned stage through pinned physical POSIX directories.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Publication through physical parents
+            fails.
+
+    """
     if os.name != "posix":
         attest()
         try:
@@ -1799,6 +1881,11 @@ def provision_development_identity(
 
     Returns:
         Repository-local development root after atomic publication or reuse.
+
+    Raises:
+        LlvmDevelopmentProvisionError: LLVM development provisioning fails.
+        _StagingOwnershipChanged: A staged directory no longer belongs to this
+            operation.
 
     """
     selected_root = Path(os.path.abspath(root))
