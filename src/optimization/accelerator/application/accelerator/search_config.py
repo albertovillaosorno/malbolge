@@ -252,7 +252,12 @@ def _read_config_file(path: Path) -> bytes:
 
 
 def _safe_os_error_detail(error: OSError) -> str:
-    """Format native OS errors without invoking foreign exception hooks."""
+    """Format native OS errors without invoking foreign exception hooks.
+
+    Returns:
+        The native error message or exception type name.
+
+    """
     if type(error) in {
         OSError,
         FileNotFoundError,
@@ -288,7 +293,12 @@ def _read_config_bytes(path: Path) -> bytes:
 
 
 def _validated_configuration_path(path: Path) -> Path:
-    """Admit one exact native path without losing POSIX byte-path aliases."""
+    """Admit one exact native path without losing POSIX byte-path aliases.
+
+    Returns:
+        The admitted native configuration path.
+
+    """
     if type(path) is not _NATIVE_PATH_TYPE:
         message = "search configuration requires a native path"
         raise SearchConfigurationError(message)
@@ -365,7 +375,12 @@ def parse_search_configuration(
 
 
 def _selection_from_document(document: object) -> SearchSelection:
-    """Admit a parser result into an immutable source-comparable selection."""
+    """Admit a parser result into an immutable source-comparable selection.
+
+    Returns:
+        The validated immutable search selection.
+
+    """
     table = _mapping(document, "search configuration")
     _reject_unknown(table, {"schema_version", "search"}, "search configuration")
     version = table.get("schema_version")

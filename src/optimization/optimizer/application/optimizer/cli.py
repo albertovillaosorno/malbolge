@@ -653,7 +653,12 @@ def _read_cli_file(path: Path, label: str) -> bytes:
 
 
 def _safe_os_error_detail(error: OSError) -> str:
-    """Format native OS errors without invoking foreign exception hooks."""
+    """Format native OS errors without invoking foreign exception hooks.
+
+    Returns:
+        The native error message or exception type name.
+
+    """
     if type(error) in {
         OSError,
         FileNotFoundError,
