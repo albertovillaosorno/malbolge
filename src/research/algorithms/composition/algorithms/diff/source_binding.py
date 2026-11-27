@@ -461,7 +461,10 @@ _BOUND_SHARE_INIT = cast(
     BoundShare.__dict__["__init__"],
 )
 _THRESHOLD_BINDING_INIT = cast(
-    "Callable[[ThresholdBinding, bytes, int, int, int, bytes, AnchorPolicy, tuple[BoundShare, ...]], None]",
+    (
+        "Callable[[ThresholdBinding, bytes, int, int, int, bytes, "
+        "AnchorPolicy, tuple[BoundShare, ...]], None]"
+    ),
     ThresholdBinding.__dict__["__init__"],
 )
 _RECOVERED_SHARE_INIT = cast(

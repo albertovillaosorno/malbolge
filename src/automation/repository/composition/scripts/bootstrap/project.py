@@ -688,7 +688,12 @@ def _same_native_authority(actual: object, source: object) -> bool:
         received_items = cast("list[object]", actual)
         original_items = cast("list[object]", source)
         return len(received_items) == len(original_items) and all(
-            map(_same_native_authority, received_items, original_items, strict=True)
+            map(
+                _same_native_authority,
+                received_items,
+                original_items,
+                strict=True,
+            )
         )
     if kind is float:
         source_number = cast("float", source)
@@ -2720,7 +2725,8 @@ def _admit_rust_import_tool_ids(tool_ids: tuple[str, ...]) -> None:
     for tool_id in tool_ids:
         if type(tool_id) is not str or not tool_id:
             _fail(
-                "imported Rust tool ID must be one repository-local path segment"
+                "imported Rust tool ID must be one repository-local path "
+                "segment"
             )
         _ = _path_segment(tool_id, "imported Rust tool ID")
 
@@ -2777,7 +2783,8 @@ def _create_rust_import_alias_at_parent(
                     or (opened.st_dev, opened.st_ino) != expected
                 ):
                     _fail(
-                        "imported Rust native tool changed during alias creation"
+                        "imported Rust native tool changed during alias "
+                        "creation"
                     )
                 flags = (
                     os.O_WRONLY
@@ -2795,7 +2802,8 @@ def _create_rust_import_alias_at_parent(
                             written = os.write(target_fd, remaining)
                             if type(written) is not int or written <= 0:
                                 _fail(
-                                    "imported Rust alias short or invalid byte count"
+                                    "imported Rust alias short or invalid "
+                                    "byte count"
                                 )
                             remaining = remaining[written:]
                     os.fchmod(target_fd, opened.st_mode & 0o777)
@@ -2814,7 +2822,8 @@ def _create_rust_import_alias_at_parent(
                     or after_source.st_size != opened.st_size
                 ):
                     _fail(
-                        "imported Rust native tool changed during alias creation"
+                        "imported Rust native tool changed during alias "
+                        "creation"
                     )
             finally:
                 os.close(source_fd)

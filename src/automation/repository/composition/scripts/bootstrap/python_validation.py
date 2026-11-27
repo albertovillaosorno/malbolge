@@ -1780,7 +1780,8 @@ def _open_owned_binary_stream(descriptor: int, *, mode: str = "rb") -> BinaryIO:
         with suppress(OSError):
             os.close(descriptor)
         _fail(
-            "bootstrap requires native buffered binary stream on owned descriptor"
+            "bootstrap requires native buffered binary stream on owned "
+            "descriptor"
         )
     return cast("BinaryIO", stream)
 

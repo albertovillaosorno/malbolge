@@ -12,7 +12,8 @@
 # - Owns:
 #   - Ordered, source-bound native C frontend to verified Malbolge handoff.
 # - Must-Not:
-#   - Parse C, replace Clang, manufacture typed IR, or bypass guest verification.
+#   - Parse C, replace Clang, manufacture typed IR, or bypass guest
+#     verification.
 # - Allows:
 #   - Inputs: explicit C file, source ID, and three trusted executable paths.
 #   - Outputs: downstream verified .malbolge artifact or explicit failure.

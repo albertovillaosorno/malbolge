@@ -705,7 +705,10 @@ _SOURCE_RANGE_INIT = cast(
     RelocatableSourceRange.__dict__["__init__"],
 )
 _RELOCATABLE_INSTRUCTION_INIT = cast(
-    "Callable[[RelocatableInstruction, str, str | None, bool, bytes | None, tuple[RelocatableSegment, ...]], None]",
+    (
+        "Callable[[RelocatableInstruction, str, str | None, bool, bytes | "
+        "None, tuple[RelocatableSegment, ...]], None]"
+    ),
     RelocatableInstruction.__dict__["__init__"],
 )
 _RELOCATABLE_PLAN_INIT = cast(
