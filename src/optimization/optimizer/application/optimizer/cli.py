@@ -319,6 +319,9 @@ def search_record_json(
     Returns:
         Stable JSON containing configuration, execution identity, and proposals.
 
+    Raises:
+        SearchCliError: Deterministic search record serialization fails.
+
     """
     identity = record.identity
     payload = {
@@ -518,7 +521,12 @@ def _write_error(error: object) -> None:
 
 
 def _write_search_record(rendered: str) -> None:
-    """Confirm full JSON-line output before declaring a search successful."""
+    """Confirm full JSON-line output before declaring a search successful.
+
+    Raises:
+        SearchCliError: Writing the complete JSON-line record fails.
+
+    """
     record = f"{rendered}\n"
     try:
         written = sys.stdout.write(record)
