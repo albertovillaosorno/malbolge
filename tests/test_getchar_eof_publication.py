@@ -215,7 +215,10 @@ class GetcharEofPublicationTests(unittest.TestCase):
                 )
                 wrapper = directory / "main.c"
                 _ = wrapper.write_text(
-                    '#include "getchar.c"\nint main(void) { emit(); return 0; }\n',
+                    (
+                        '#include "getchar.c"\nint main(void) { emit(); return '
+                        "0; }\n"
+                    ),
                     encoding="utf-8",
                 )
                 oracles: list[list[bytes]] = []

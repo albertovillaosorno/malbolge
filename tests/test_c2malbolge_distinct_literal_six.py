@@ -157,7 +157,10 @@ class SixDistinctGuestLiteralTests(unittest.TestCase):
     def test_two_trip_conditional_source_outputs_six_guest_bytes(self) -> None:
         tracked = (
             ROOT
-            / "tests/compiler/c-frontend/accepted/local_zero_prefix_six_stream.c"
+            / (
+                "tests/compiler/c-frontend/accepted/local_zero_prefix_six_"
+                "stream.c"
+            )
         ).read_text(encoding="utf-8")
         expected = bytes([0, 81, 34, 27, 55, 57])
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as temp:
@@ -198,7 +201,10 @@ class SixDistinctGuestLiteralTests(unittest.TestCase):
     ) -> None:
         tracked = (
             ROOT
-            / "tests/compiler/c-frontend/accepted/local_nonzero_prefix_six_stream.c"
+            / (
+                "tests/compiler/c-frontend/accepted/local_nonzero_prefix_six_"
+                "stream.c"
+            )
         ).read_text(encoding="utf-8")
         # Independent unsigned-C state trace: 53,54,53 then 0,80,27.
         expected = bytes([53, 54, 53, 0, 80, 27])

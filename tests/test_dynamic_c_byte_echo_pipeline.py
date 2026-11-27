@@ -70,13 +70,13 @@ class DynamicCByteEchoPipelineTests(unittest.TestCase):
         )
 
     def test_unsigned_counter_refuses_unconverted_signed_eof(self) -> None:
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/unsigned_conditional_live_input.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/unsigned_conditional_live_"
+            "input.c"
         )
-        golden = (
-            ROOT
-            / "tests/compiler/c-frontend/golden/unsigned_conditional_live_input.json"
+        golden = ROOT / (
+            "tests/compiler/c-frontend/golden/unsigned_conditional_live_"
+            "input.json"
         )
         frontend = subprocess.run(
             [
@@ -236,11 +236,17 @@ class DynamicCByteEchoPipelineTests(unittest.TestCase):
         candidates = (
             source.replace(
                 "    putchar(first);\n    putchar(first);",
-                "    putchar(first);\n    putchar(getchar());\n    putchar(first);",
+                (
+                    "    putchar(first);\n    putchar(getchar());\n    "
+                    "putchar(first);"
+                ),
             ),
             source.replace(
                 "    putchar(first);\n    putchar(first);",
-                "    putchar(first);\n    first = getchar();\n    putchar(first);",
+                (
+                    "    putchar(first);\n    first = getchar();\n    "
+                    "putchar(first);"
+                ),
             ),
             source.replace(
                 "    putchar(first);\n    putchar(first);",
@@ -260,7 +266,10 @@ class DynamicCByteEchoPipelineTests(unittest.TestCase):
             ),
             source.replace(
                 "    putchar(first);\n    putchar(first);",
-                "    putchar(first);\n    int other = first;\n    putchar(other);",
+                (
+                    "    putchar(first);\n    int other = first;\n    "
+                    "putchar(other);"
+                ),
             ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:

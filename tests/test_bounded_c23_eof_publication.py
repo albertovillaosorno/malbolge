@@ -41,9 +41,9 @@ SOURCE: Final = (
     ROOT
     / "tests/compiler/c-frontend/accepted/unsigned_conditional_live_input.c"
 )
-STRIDE_SOURCE: Final = (
-    ROOT
-    / "tests/compiler/c-frontend/accepted/unsigned_stride_conditional_live_input.c"
+STRIDE_SOURCE: Final = ROOT / (
+    "tests/compiler/c-frontend/accepted/unsigned_stride_conditional_live_"
+    "input.c"
 )
 DRIVER: Final = (
     ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"

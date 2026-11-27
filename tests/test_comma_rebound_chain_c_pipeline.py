@@ -177,7 +177,10 @@ class CommaReboundChainCPipelineTests(unittest.TestCase):
                     if "previous" in text:
                         text = text.replace(
                             "    int current = getchar();\n",
-                            "    int current = getchar();\n    int previous = current;\n",
+                            (
+                                "    int current = getchar();\n    int "
+                                "previous = current;\n"
+                            ),
                         )
                     path.write_text(text, encoding="utf-8")
                     result = COMPILE(path, target)

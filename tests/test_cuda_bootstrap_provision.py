@@ -978,9 +978,9 @@ def test_cuda_tracked_windows_nvrtc_download_admits_pinned_size(
 ) -> None:
     """The checked-in 312 MB Windows archive must fit the bounded HTTPS read."""
     repository = Path(__file__).resolve().parents[1]
-    source = (
-        repository
-        / "src/optimization/accelerator/adapter-outbound/accelerator/cuda/toolchain.json"
+    source = repository / (
+        "src/optimization/accelerator/adapter-outbound/accelerator/cuda/"
+        "toolchain.json"
     )
     manifest = cuda_validation.load_cuda_provision_manifest(
         repository, source, "windows-x86_64"

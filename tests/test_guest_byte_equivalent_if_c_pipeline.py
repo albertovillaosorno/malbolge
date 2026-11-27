@@ -189,7 +189,10 @@ class GuestByteEquivalentIfCPipelineTests(unittest.TestCase):
             ),
             source().replace(
                 # jig-ignore-next-line: pinned Ruff formats at 88 columns
-                " else {\n                putchar((current + 0) & 255);\n            }",
+                (
+                    " else {\n                putchar((current + 0) & 255);\n  "
+                    "          }"
+                ),
                 "",
             ),
         )

@@ -239,7 +239,10 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
 
     def test_installed_compiler_emits_executable_guest_output(self) -> None:
         self._assert_installed_guest_output(
-            b"#include <stdio.h>\nvoid emit(void) { putchar(0); putchar(0); return; }\n",
+            (
+                b"#include <stdio.h>\nvoid emit(void) { putchar(0); putchar(0);"
+                b" return; }\n"
+            ),
             b"\x00\x00",
             b"malbolge-steps-v1:3\n",
         )
@@ -322,7 +325,10 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
         # This control byte needs a newly witnessed single-output rotation;
         # asserting raw stdout distinguishes it from printable escape text.
         self._assert_installed_guest_output(
-            b"#include <stdio.h>\nvoid emit(void) { putchar('\\r'); return; }\n",
+            (
+                b"#include <stdio.h>\nvoid emit(void) { putchar('\\r'); return;"
+                b" }\n"
+            ),
             b"\r",
             None,
         )
@@ -367,7 +373,10 @@ class UnixCompilerEntrypointTests(unittest.TestCase):
 
     def test_installed_compiler_emits_witnessed_ascii_output(self) -> None:
         self._assert_installed_guest_output(
-            b"#include <stdio.h>\nvoid emit(void) { putchar(65); putchar(65); return; }\n",
+            (
+                b"#include <stdio.h>\nvoid emit(void) { putchar(65); "
+                b"putchar(65); return; }\n"
+            ),
             b"AA",
             None,
         )

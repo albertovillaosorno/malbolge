@@ -2097,7 +2097,10 @@ def test_guest_abi_ast_rejects_self_restoring_decoder(
 ) -> None:
     """A self-restoring public loader cannot forge real Clang stdout."""
     canonical = '{"kind":"TranslationUnitDecl","id":"root","inner":[{}]}'
-    actual = '{"kind":"TranslationUnitDecl","id":"root","inner":[{"kind":"PackedAttr"}]}'
+    actual = (
+        '{"kind":"TranslationUnitDecl","id":"root",'
+        '"inner":[{"kind":"PackedAttr"}]}'
+    )
     native_loads = json.loads
     forged = cast("dict[str, object]", native_loads(canonical))
 
@@ -2196,7 +2199,10 @@ def test_guest_abi_source_ast_parser_rejects_foreign_nested_key(
             del other
             raise AssertionError("foreign AST key equality executed")
 
-    source = '{"kind":"TranslationUnitDecl","id":"root","inner":[{"kind":"PackedAttr"}]}'
+    source = (
+        '{"kind":"TranslationUnitDecl","id":"root",'
+        '"inner":[{"kind":"PackedAttr"}]}'
+    )
     parsed: dict[str, object] = {
         "kind": "TranslationUnitDecl",
         "id": "root",

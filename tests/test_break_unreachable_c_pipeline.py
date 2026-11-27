@@ -36,9 +36,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (
-    ROOT
-    / "tests/compiler/c-frontend/accepted/local_do_break_unreachable_fibonacci.c"
+SOURCE = ROOT / (
+    "tests/compiler/c-frontend/accepted/local_do_break_unreachable_fibonacci.c"
 )
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 FRONTEND = (

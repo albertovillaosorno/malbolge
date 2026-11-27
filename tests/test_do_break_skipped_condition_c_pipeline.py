@@ -120,7 +120,10 @@ class DoBreakSkippedConditionPipelineTests(unittest.TestCase):
     def test_unconditional_break_skips_arithmetic_guest(self) -> None:
         original = SOURCE.read_text()
         modified = original.replace(
-            "            if (next & 1U) {\n                break;\n            }",
+            (
+                "            if (next & 1U) {\n                break;\n        "
+                "    }"
+            ),
             "            break;",
         ).replace(
             "((next & 1U) ? (1U / 0U) : 0U)",
