@@ -3381,7 +3381,7 @@ def _synthetic_rss_canonicality_inputs() -> tuple[
     document = {
         "schema_version": 1,
         "identity": identity,
-        "stages": {stage: 4096 for stage in audit.RSS_STAGE_NAMES},
+        "stages": dict.fromkeys(audit.RSS_STAGE_NAMES, 4096),
     }
     row = {
         "algorithm": "direct",
@@ -3951,7 +3951,7 @@ def test_target_audit_reader_rejects_forged_native_byte_identity(
     with pytest.raises(
         audit.TargetEchoAuditError, match="native bounded bytes"
     ):
-        audit._native_regular_bytes(Path("."), "raw/sample", limit=1024)
+        audit._native_regular_bytes(Path(), "raw/sample", limit=1024)
 
 
 @pytest.mark.parametrize("forged_length", [0, 9999])
@@ -3970,10 +3970,10 @@ def test_target_audit_reader_retains_native_length_boundary(
         with pytest.raises(
             audit.TargetEchoAuditError, match="native bounded bytes"
         ):
-            audit._native_regular_bytes(Path("."), "raw/sample", limit=5)
+            audit._native_regular_bytes(Path(), "raw/sample", limit=5)
     else:
         assert (
-            audit._native_regular_bytes(Path("."), "raw/sample", limit=6)
+            audit._native_regular_bytes(Path(), "raw/sample", limit=6)
             == source
         )
 

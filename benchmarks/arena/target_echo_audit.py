@@ -35,30 +35,28 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
-import os
-import shutil
-import stat
-import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
-import sys
 from collections import defaultdict
 from dataclasses import dataclass
+import hashlib
 from hashlib import sha256
+import json
+import os
 from pathlib import Path
+import shutil
+import stat
 from statistics import median
-from typing import Any, Never
-
+import subprocess as sp  # ruff: ignore[suspicious-subprocess-import]
+import sys
 import tomllib
+from typing import Any
+from typing import Never
 
-from benchmarks.arena import (
-    analyze,
-    evidence,
-    raw_samples,
-    report_output,
-    target_process,
-)
+from benchmarks.arena import analyze
+from benchmarks.arena import evidence
+from benchmarks.arena import raw_samples
+from benchmarks.arena import report_output
 from benchmarks.arena import target_echo_reference as producer
+from benchmarks.arena import target_process
 from scripts.validate import experiment_manifest
 
 # Keep source-native admission helpers independent of replaceable public
@@ -2122,7 +2120,7 @@ def main() -> int:
             ),
         )
         report_output.publish(result, sys.stdout)
-    except Exception as error:  # noqa: BLE001 - untrusted audit dependencies
+    except Exception as error:  # ruff: ignore[blind-except] - untrusted audit dependencies
         # A failed audit or publisher dependency must never exit successfully
         # or leak a foreign exception formatter into the operator channel.
         parser.exit(2, f"target echo audit: {_safe_error_detail(error)}\n")

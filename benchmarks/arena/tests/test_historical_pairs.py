@@ -52,6 +52,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from io import StringIO
 
+import string
+
 import pytest
 
 from benchmarks.arena import historical_pairs
@@ -2051,7 +2053,7 @@ def test_historical_quality_digest_ignores_mutable_hex_alphabet(
 ) -> None:
     """Changing an exported hex policy cannot admit uppercase digest text."""
     monkeypatch.setattr(
-        historical_pairs, "HEX_DIGITS", frozenset("0123456789abcdefABCDEF")
+        historical_pairs, "HEX_DIGITS", frozenset(string.hexdigits)
     )
     with pytest.raises(
         historical_pairs.HistoricalEvidenceError, match="lowercase SHA-256"

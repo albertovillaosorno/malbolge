@@ -2742,7 +2742,6 @@ def test_host_c_resource_lookup_requires_registered_search_path(
 
     def resolve(_name: str, *, path: str | None = None) -> None:
         received.append(path)
-        return None
 
     monkeypatch.setattr(host_c_oracle, "SYSTEM_TOOL_SEARCH_PATH", "/fake")
     monkeypatch.setattr(host_c_oracle.shutil, "which", resolve)

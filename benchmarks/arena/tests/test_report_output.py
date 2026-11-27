@@ -795,7 +795,7 @@ def test_joint_json_factory_substitution_cannot_forge_report(
     getattr(json.encoder, "c_make_encoder", None) is None,
     reason="host JSON C encoder is unavailable",
 )
-def test_midcall_joint_json_factory_swap_cannot_forge_report(  # ruff: ignore[complex-structure]
+def test_midcall_joint_json_factory_swap_cannot_forge_report(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The first serializer cannot replace the later source proof."""

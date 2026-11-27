@@ -360,10 +360,7 @@ def _matches_native_json_tree(received: object, original: object) -> bool:
         return _NATIVE_LEN(received_items) == _NATIVE_LEN(
             original_items
         ) and _NATIVE_ALL(
-            _matches_native_json_tree(left, right)
-            for left, right in _NATIVE_ZIP(
-                received_items, original_items, strict=True
-            )
+            starmap(_matches_native_json_tree, _NATIVE_ZIP(received_items, original_items, strict=True))
         )
     if kind is _NATIVE_FLOAT:
         left = cast("float", received)

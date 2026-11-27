@@ -1861,11 +1861,11 @@ def test_success_annotation_rejects_invalid_counts_atomically(
         ("success_fraction", (2, 2)),
         ("success_fraction", [2]),
         ("outcomes", {"verified": 1}),
-        ("outcomes", {kind: 0 for kind in analyze.OUTCOMES}),
+        ("outcomes", dict.fromkeys(analyze.OUTCOMES, 0)),
         (
             "outcomes",
             {
-                **{kind: 0 for kind in analyze.OUTCOMES},
+                **dict.fromkeys(analyze.OUTCOMES, 0),
                 "verified": 2,
                 "tool_failed": 1,
             },
@@ -1873,7 +1873,7 @@ def test_success_annotation_rejects_invalid_counts_atomically(
         (
             "outcomes",
             {
-                **{kind: 0 for kind in analyze.OUTCOMES},
+                **dict.fromkeys(analyze.OUTCOMES, 0),
                 "verified": True,
                 "tool_failed": 1,
             },
@@ -3154,7 +3154,8 @@ def test_holm_receipt_preserves_valid_exact_corrections_and_owns_values(
     monkeypatch.setattr(analyze.multiplicity, "holm_adjusted", borrowed)
     report = _adjusted_paired_report(_two_difficulty_cost_study())
     comparisons = report["paired_baseline_comparisons"]
-    assert retained and len(retained[0]) == MULTI_HYPOTHESIS_COUNT
+    assert retained
+    assert len(retained[0]) == MULTI_HYPOTHESIS_COUNT
     assert all(
         comparison["cost_differences"][objective][PAIRED_SIGN_TEST][HOLM_FIELD]
         == [1, 512]

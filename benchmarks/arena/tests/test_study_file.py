@@ -1877,7 +1877,8 @@ def test_study_reader_rejects_substituted_same_length_source_bytes(
     forged = source.replace(
         b'"baseline": "baseline"', b'"baseline": "caseline"'
     )
-    assert forged != source and len(forged) == len(source)
+    assert forged != source
+    assert len(forged) == len(source)
     assert json.loads(forged) != json.loads(source)
 
     def forge_bytes(_stream: BinaryIO, *, size: int) -> bytes:
@@ -1907,7 +1908,8 @@ def test_study_descriptor_reread_portable_fallback(
         altered = source.replace(
             b'"baseline": "baseline"', b'"baseline": "caseline"'
         )
-        assert altered != source and len(altered) == len(source)
+        assert altered != source
+        assert len(altered) == len(source)
 
         def fake_complete(_stream: BinaryIO, *, size: int) -> bytes:
             assert size == len(source)
@@ -1950,7 +1952,8 @@ def test_study_reread_cannot_be_skipped_by_replaced_length(
     forged = source.replace(
         b'"baseline": "baseline"', b'"baseline": "caseline"'
     )
-    assert forged != source and len(forged) == len(source)
+    assert forged != source
+    assert len(forged) == len(source)
     monkeypatch.setattr(
         study_file, "_read_complete", lambda *_args, **_kwargs: forged
     )

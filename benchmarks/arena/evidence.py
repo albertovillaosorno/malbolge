@@ -37,9 +37,9 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import hashlib
+from hashlib import sha256
 import io
 import ntpath
-from hashlib import sha256
 import os
 from pathlib import Path
 import stat
@@ -51,8 +51,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing import IO
 
-from scripts.validate import experiment_manifest
-
 from benchmarks.arena import analyze
 from benchmarks.arena import budget_links
 from benchmarks.arena import challenge_bundles
@@ -60,6 +58,7 @@ from benchmarks.arena import host_c_oracle
 from benchmarks.arena import raw_samples
 from benchmarks.arena import report_output
 from benchmarks.arena import trial_runs
+from scripts.validate import experiment_manifest
 
 # Retain the native source-digest provider across public alias substitutions.
 _NATIVE_SHA256 = sha256

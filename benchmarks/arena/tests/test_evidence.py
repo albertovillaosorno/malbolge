@@ -3781,7 +3781,9 @@ def test_snapshot_recheck_rejects_forged_hash_of_changed_evidence(
         )
     assert (
         original != changed
-        and sha256(original).digest() != sha256(changed).digest()
+    )
+    assert (
+        sha256(original).digest() != sha256(changed).digest()
     )
     _ = (tmp_path / relative).write_bytes(changed)
 
@@ -3850,7 +3852,8 @@ def test_evidence_stream_context_cannot_suppress_read_rejection(
     )
     with pytest.raises(evidence.EvidenceError, match=expected) as caught:
         evidence.read_bounded_regular(tmp_path, "raw.csv", limit=1024)
-    assert streams and streams[0].exits == 1
+    assert streams
+    assert streams[0].exits == 1
     if failure_site == "read-failure":
         assert caught.value.__cause__ is read_fault
 
