@@ -889,7 +889,7 @@ def _detach_listed_cpio_hardlinks(
             ) != _physical_header_identity(admitted):
                 _fail("LLVM RPM hardlink group changed during detachment")
             try:
-                os.replace(detached, header)
+                Path(detached).replace(header)
             except (OSError, ValueError, TypeError, RuntimeError) as error:
                 raise LlvmDevelopmentProvisionError(
                     "LLVM RPM hardlink header detachment failed"

@@ -381,8 +381,7 @@ def _cuda_same_native_json(actual: object, expected: object) -> bool:
         observed = cast("list[object]", actual)
         source = cast("list[object]", expected)
         return len(observed) == len(source) and all(
-            _cuda_same_native_json(left, right)
-            for left, right in zip(observed, source, strict=True)
+            map(_cuda_same_native_json, observed, source, strict=True)
         )
     return kind in (bool, int, float, str, type(None)) and actual == expected
 

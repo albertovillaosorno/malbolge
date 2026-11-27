@@ -43,6 +43,7 @@ import errno
 import hashlib
 from io import BufferedRandom
 from io import BufferedReader
+from itertools import starmap
 import os
 from pathlib import Path
 import re
@@ -2583,7 +2584,7 @@ def write_windows_llvm_aliases(root: Path) -> tuple[Path, ...]:
     # Check existing markers and aliases before publishing any new aliases.
     _ = _existing_import_marker(root, WINDOWS_PLATFORM)
     existing = tuple(
-        _admit_windows_alias(source, alias) for source, alias in pairs
+        starmap(_admit_windows_alias, pairs)
     )
     # Alias-directory setup and each copy are untrusted callbacks. Pin the
     # original PE content before either phase, not just before marker writes.
@@ -2606,7 +2607,7 @@ def write_windows_llvm_aliases(root: Path) -> tuple[Path, ...]:
             _fail("Windows LLVM bundle root changed during alias publication")
         if not present:
             _copy_file(source, alias, expected_parent_inode=alias_inode)
-    if not all(_windows_alias_ready(source, alias) for source, alias in pairs):
+    if not all(starmap(_windows_alias_ready, pairs)):
         _fail("Windows LLVM alias evidence changed before marker publication")
     if _native_directory_inode(root) != root_inode:
         _fail("Windows LLVM bundle root changed before marker publication")
@@ -2625,7 +2626,7 @@ def write_windows_llvm_aliases(root: Path) -> tuple[Path, ...]:
         or _native_directory_inode(alias_root) != alias_inode
         or not _valid_marker(root, WINDOWS_PLATFORM)
         or not all(
-            _windows_alias_ready(source, alias) for source, alias in pairs
+            starmap(_windows_alias_ready, pairs)
         )
         or any(
             _import_source_identity(source) != admitted

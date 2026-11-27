@@ -688,10 +688,7 @@ def _same_native_authority(actual: object, source: object) -> bool:
         received_items = cast("list[object]", actual)
         original_items = cast("list[object]", source)
         return len(received_items) == len(original_items) and all(
-            _same_native_authority(received_value, source_value)
-            for received_value, source_value in zip(
-                received_items, original_items, strict=True
-            )
+            map(_same_native_authority, received_items, original_items, strict=True)
         )
     if kind is float:
         source_number = cast("float", source)
