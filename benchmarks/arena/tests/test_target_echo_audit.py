@@ -3413,9 +3413,9 @@ def test_rss_receipt_rejects_forged_canonical_json_writer(
         return forged
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
             audit.TargetEchoAuditError,

@@ -2181,7 +2181,7 @@ def test_raw_csv_native_catch_aliases_preserve_typed_failure(
             patched.setattr(raw_samples.csv, "reader", fail)
         elif stage == "digest":
             patched.setattr(raw_samples, "sha256", fail)
-        if stage in ("preflight", "source-preflight", "csv-reader"):
+        if stage in {"preflight", "source-preflight", "csv-reader"}:
             with pytest.raises(raw_samples.RawSampleError, match=diagnostic):
                 raw_samples._csv_rows("a,b\n1,2\n", ROOT_LABEL, expected_rows=1)
         elif stage == "semantic":

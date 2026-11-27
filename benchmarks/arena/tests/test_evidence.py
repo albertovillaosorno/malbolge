@@ -4197,7 +4197,7 @@ def test_evidence_errors_keep_native_type_after_public_alias_rebinding(
     }
     with monkeypatch.context() as patched:
         patched.setattr(evidence, "EvidenceError", replacement)
-        if scenario in ("native-read", "foreign-read"):
+        if scenario in {"native-read", "foreign-read"}:
 
             def rejected_read(*_args: object, **_kwargs: object) -> bytes:
                 if scenario == "native-read":
@@ -4529,7 +4529,7 @@ def test_evidence_public_type_substitution_cannot_admit_foreign_input(
 ) -> None:
     """A public type provider cannot forge primitive or path shape receipts."""
     invalid: object
-    if boundary in ("descriptor", "limit"):
+    if boundary in {"descriptor", "limit"}:
         invalid = True
     elif boundary == "root":
         invalid = _ForeignEvidencePath(tmp_path)
@@ -4538,7 +4538,7 @@ def test_evidence_public_type_substitution_cannot_admit_foreign_input(
     native_type = type
     forged_class = (
         int
-        if boundary in ("descriptor", "limit")
+        if boundary in {"descriptor", "limit"}
         else (native_type(tmp_path) if boundary == "root" else str)
     )
 

@@ -349,9 +349,9 @@ def test_host_reference_retained_json_rejects_forged_evidence(
         return native_dumps(payload, **options)
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
             reference_study.ReferenceStudyError,
@@ -1843,7 +1843,7 @@ def test_host_reference_rejects_unowned_workspace_before_writes_or_cleanup(
         target.symlink_to(outer, target_is_directory=True)
     elif kind == "regular-file":
         target.write_bytes(b"original")
-    elif kind in ("foreign-text", "occupied-prefix"):
+    elif kind in {"foreign-text", "occupied-prefix"}:
         target.mkdir()
         if kind == "occupied-prefix":
             (target / "original.txt").write_text("preserve")
@@ -3830,7 +3830,7 @@ def test_host_reference_error_alias_keeps_native_rejection(
             )
         elif stage == "git-fault":
             patched.setattr(reference_study.shutil, "which", unavailable_git)
-        elif stage in ("quoted-json", "retained-json"):
+        elif stage in {"quoted-json", "retained-json"}:
             patched.setattr(
                 reference_study.json, "dumps", lambda *_a, **_k: '"forged"'
             )

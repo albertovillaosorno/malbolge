@@ -2486,7 +2486,7 @@ def test_historical_error_alias_preserves_native_rejection(
         elif stage == "utf8":
             with pytest.raises(original_error, match=diagnostic):
                 historical_pairs._admit_csv_text("\ud800")
-        elif stage in ("csv-reader", "csv-preflight"):
+        elif stage in {"csv-reader", "csv-preflight"}:
             with pytest.raises(original_error, match=diagnostic):
                 historical_pairs._csv_rows(
                     "repetition,strategy_id\n0,baseline\n",

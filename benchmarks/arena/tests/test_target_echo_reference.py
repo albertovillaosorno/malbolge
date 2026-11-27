@@ -353,9 +353,9 @@ def test_target_final_study_rejects_forged_json_before_retention(
         return native_dumps(payload, **options)
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
             target_echo_reference.TargetEchoStudyError,
@@ -1400,7 +1400,7 @@ def test_target_echo_refuses_unowned_workspace_before_writes_or_cleanup(
         target.symlink_to(outside, target_is_directory=True)
     elif kind == "regular-file":
         target.write_bytes(b"original")
-    elif kind in ("foreign-text", "occupied-prefix"):
+    elif kind in {"foreign-text", "occupied-prefix"}:
         target.mkdir()
         if kind == "occupied-prefix":
             (target / "original.txt").write_text("preserve")

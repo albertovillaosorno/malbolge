@@ -3418,7 +3418,7 @@ def test_host_c_native_workspace_rejects_unowned_enter_result_without_cleanup(
         target.symlink_to(outside, target_is_directory=True)
     elif kind == "regular-file":
         target.write_bytes(b"preserve")
-    elif kind in ("foreign-text", "occupied-prefix"):
+    elif kind in {"foreign-text", "occupied-prefix"}:
         target.mkdir()
         if kind == "occupied-prefix":
             (target / "preserve.txt").write_text("preserve")
