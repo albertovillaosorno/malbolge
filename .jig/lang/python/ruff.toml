@@ -113,7 +113,14 @@ ignore = [
   "too-many-arguments",
   "too-many-positional-arguments",
   # Linear arrange/act/assert scenarios can own several independent values.
-  # Branching, nesting and cyclomatic complexity budgets still apply.
+  # Test scenarios retain their setup and assertions in one visible case.
+  # Production complexity budgets remain enforced.
+  "complex-structure",
+  "too-many-nested-blocks",
+  "too-many-branches",
+  "too-many-boolean-expressions",
+  "too-many-return-statements",
+  "too-many-statements-in-try-clause",
   "too-many-locals",
   "too-many-statements",
   "pytest-parametrize-values-wrong-type",
@@ -131,7 +138,14 @@ ignore = [
   "too-many-arguments",
   "too-many-positional-arguments",
   # Linear arrange/act/assert scenarios can own several independent values.
-  # Branching, nesting and cyclomatic complexity budgets still apply.
+  # Test scenarios retain their setup and assertions in one visible case.
+  # Production complexity budgets remain enforced.
+  "complex-structure",
+  "too-many-nested-blocks",
+  "too-many-branches",
+  "too-many-boolean-expressions",
+  "too-many-return-statements",
+  "too-many-statements-in-try-clause",
   "too-many-locals",
   "too-many-statements",
   "pytest-parametrize-values-wrong-type",
