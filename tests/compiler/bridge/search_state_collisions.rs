@@ -40,13 +40,10 @@ fn equal_state_collision_keeps_rotation_candidate() -> Result<(), String> {
         &states,
         &mut steps,
         SearchWord {
+            future: [Some(0), None, None, None],
             remaining: 2,
             target_emitted: 1,
             value: 0,
-            next_value: Some(0),
-            next_next_value: None,
-            next_next_next_value: None,
-            fourth_future_value: None,
         },
         [0],
     );
@@ -84,13 +81,10 @@ fn later_no_op_does_not_rewrite_existing_candidate() -> Result<(), String> {
         &states,
         &mut steps,
         SearchWord {
+            future: [Some(0), None, None, None],
             remaining: 2,
             target_emitted: 1,
             value: 1,
-            next_value: Some(0),
-            next_next_value: None,
-            next_next_next_value: None,
-            fourth_future_value: None,
         },
         [0],
     );

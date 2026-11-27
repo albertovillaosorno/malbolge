@@ -28,17 +28,17 @@ use super::*;
 
 /// Independently evaluate the complete C recurrence, without host output.
 fn original_fibonacci_bytes() -> [u8; 12] {
-    let (mut a, mut b) = (1u32, 1u32);
+    let (mut previous, mut current) = (1u8, 1u8);
     let mut expected = [0u8; 12];
     for output in &mut expected {
-        let next = (a + b) & 255;
-        *output = (if next & 1 == 0 {
+        let next = previous.wrapping_add(current);
+        *output = if next & 1 == 0 {
             next
         } else {
             next ^ 0x5a
-        }) as u8;
-        a = b;
-        b = next;
+        };
+        previous = current;
+        current = next;
     }
     expected
 }
@@ -61,7 +61,7 @@ fn decode_prefix_operations(
         } else {
             match malbolge::decode_profile_instruction(
                 u32::from(byte),
-                address as u32,
+                u32::try_from(address).map_err(|error| error.to_string())?,
             ) {
                 Some(b'o') => LinearOpcode::NoOperation,
                 Some(b'p') => LinearOpcode::CrazyData,
@@ -89,8 +89,9 @@ fn dense_revisited_source_frontier_preserves_early_progress_and_high_words() {
     // at emitted counts 8 through 5, leaving no candidate at count 3.
     let states = (3usize..9)
         .flat_map(|emitted| {
-            (0u32..4_096)
-                .map(move |high| ((emitted, high * 256 + 3), high as usize))
+            (0u16..4_096).map(move |high| {
+                ((emitted, u32::from(high) * 256 + 3), usize::from(high))
+            })
         })
         .collect::<BTreeMap<_, _>>();
     assert!(states.len() > 16_384);
@@ -110,35 +111,129 @@ fn dense_revisited_source_frontier_preserves_early_progress_and_high_words() {
 }
 
 #[test]
+fn sparse_revisit_frontier_rejects_foreign_progress_without_history() {
+    let mut history = vec![usize::MAX];
+    let foreign = BTreeMap::from([((2, 3), 0), ((3, 3), 0), ((10, 3), 0)]);
+    let retained = append_revisit_links(
+        &mut history,
+        foreign,
+        RevisitLimits::new(3, 9, 16, 17),
+    );
+    assert!(retained.is_empty());
+    assert_eq!(history, [usize::MAX]);
+}
+
+#[test]
+fn revisit_history_budget_is_atomic_at_exact_capacity() {
+    let mut history = vec![usize::MAX, 0];
+    let candidates = BTreeMap::from([((3, 3), 1), ((4, 4), 1)]);
+    assert!(
+        append_revisit_links(
+            &mut history,
+            candidates.clone(),
+            RevisitLimits::new(3, 9, 16, 3)
+        )
+        .is_empty()
+    );
+    assert_eq!(history, [usize::MAX, 0]);
+    let retained = append_revisit_links(
+        &mut history,
+        candidates,
+        RevisitLimits::new(3, 9, 16, 4),
+    );
+    assert_eq!(retained, BTreeMap::from([((3, 3), 2), ((4, 4), 3)]));
+    assert_eq!(history, [usize::MAX, 0, 1, 1]);
+}
+
+#[test]
+fn scratch_history_requires_strict_predecessors_and_bounded_length() {
+    let output = ScratchLink {
+        operand: None,
+        operation: LinearOpcode::OutputByte,
+        predecessor: 0,
+    };
+    let rotate = ScratchLink {
+        operand: Some(42),
+        operation: LinearOpcode::RotateData,
+        predecessor: 1,
+    };
+    let links = [ScratchLink::ROOT, output, rotate];
+    assert_eq!(
+        reconstruct_scratch_history(&links, 2, 2),
+        Some(vec![
+            (LinearOpcode::OutputByte, None),
+            (LinearOpcode::RotateData, Some(42)),
+        ])
+    );
+    assert!(reconstruct_scratch_history(&links, 2, 1).is_none());
+    assert!(reconstruct_scratch_history(&links, 3, 2).is_none());
+    for predecessor in [1, 2] {
+        let invalid = [
+            ScratchLink::ROOT,
+            ScratchLink { predecessor, ..output },
+            rotate,
+        ];
+        assert!(reconstruct_scratch_history(&invalid, 2, 2).is_none());
+    }
+}
+
+#[test]
+fn revisit_operand_requires_untouched_skipped_source() {
+    let sensitive = BTreeSet::from([35]);
+    let written = BTreeSet::from([36]);
+    for slot in [0, 35, 36, 39, 40, 41] {
+        assert!(!fresh_revisit_operand(slot, 40, &sensitive, &written));
+    }
+    for slot in [1, 34, 37, 38] {
+        assert!(fresh_revisit_operand(slot, 40, &sensitive, &written));
+    }
+}
+
+#[test]
 fn revisited_frontier_history_keeps_only_surviving_predecessors() {
     // The first speculative layer has more than the 16,384-state beam cap.
     // Discarded candidates must not accumulate permanent history entries,
     // nor may a second layer lose its retained predecessor indices.
     let candidates = (3usize..9)
         .flat_map(|emitted| {
-            (0u32..4_096)
-                .map(move |high| ((emitted, high * 256 + 3), high as usize))
+            (0u16..4_096).map(move |high| {
+                ((emitted, u32::from(high) * 256 + 3), usize::from(high))
+            })
         })
         .collect::<BTreeMap<_, _>>();
     let mut history = vec![usize::MAX];
-    let first = append_revisit_links(&mut history, candidates, 3, 9, 16_384);
+    let first = append_revisit_links(
+        &mut history,
+        candidates,
+        RevisitLimits::new(3, 9, 16_384, 32_769),
+    );
     assert_eq!(first.len(), 16_384);
     assert_eq!(history.len(), 1 + 16_384);
     for (&(_, accumulator), &link) in &first {
-        assert_eq!(history[link], (accumulator / 256) as usize);
+        assert_eq!(
+            history.get(link).copied(),
+            usize::try_from(accumulator >> 8u32).ok()
+        );
     }
 
     let next = first
         .iter()
         .map(|(&key, &predecessor)| (key, predecessor))
         .collect::<BTreeMap<_, _>>();
-    let second = append_revisit_links(&mut history, next, 3, 9, 16_384);
+    let second = append_revisit_links(
+        &mut history,
+        next,
+        RevisitLimits::new(3, 9, 16_384, 32_769),
+    );
     assert_eq!(second.len(), 16_384);
     assert_eq!(history.len(), 1 + 2 * 16_384);
     let first_links = first.values().copied().collect::<BTreeSet<_>>();
     for &link in second.values() {
-        let predecessor = history[link];
-        assert!(first_links.contains(&predecessor));
+        assert!(
+            history
+                .get(link)
+                .is_some_and(|predecessor| first_links.contains(predecessor))
+        );
     }
 }
 
@@ -148,13 +243,18 @@ fn completed_revisit_stream_survives_dense_beam_for_later_halt() {
     // A failed early layout must not discard completed search states.
     let candidates = (3usize..=9)
         .flat_map(|emitted| {
-            (0u32..4_096)
-                .map(move |high| ((emitted, high * 256 + 3), high as usize))
+            (0u16..4_096).map(move |high| {
+                ((emitted, u32::from(high) * 256 + 3), usize::from(high))
+            })
         })
         .collect::<BTreeMap<_, _>>();
     assert!(candidates.len() > 16_384);
     let mut history = vec![usize::MAX];
-    let retained = append_revisit_links(&mut history, candidates, 3, 9, 16_384);
+    let retained = append_revisit_links(
+        &mut history,
+        candidates,
+        RevisitLimits::new(3, 9, 16_384, 32_769),
+    );
     assert_eq!(retained.len(), 16_384);
     for accumulator in [3, 259, 4_095 * 256 + 3] {
         assert!(
@@ -167,9 +267,14 @@ fn completed_revisit_stream_survives_dense_beam_for_later_halt() {
         .iter()
         .map(|(&key, &predecessor)| (key, predecessor))
         .collect::<BTreeMap<_, _>>();
-    let padded = append_revisit_links(&mut history, next, 3, 9, 16_384);
-    let link = padded[&(9, 259)];
-    assert_eq!(history[link], retained[&(9, 259)]);
+    let padded = append_revisit_links(
+        &mut history,
+        next,
+        RevisitLimits::new(3, 9, 16_384, 32_769),
+    );
+    let predecessor = padded.get(&(9, 259)).and_then(|&link| history.get(link));
+    assert!(predecessor.is_some());
+    assert_eq!(predecessor, retained.get(&(9, 259)));
 }
 
 #[test]
@@ -179,8 +284,9 @@ fn dense_revisited_frontier_retains_middle_word_at_earlier_progress() {
     // Advanced-first filling formerly left only the extremes at count 3.
     let states = (3usize..9)
         .flat_map(|emitted| {
-            (0u32..4_096)
-                .map(move |high| ((emitted, high * 256 + 3), high as usize))
+            (0u16..4_096).map(move |high| {
+                ((emitted, u32::from(high) * 256 + 3), usize::from(high))
+            })
         })
         .collect::<BTreeMap<_, _>>();
     assert!(states.len() > 16_384);
@@ -196,30 +302,29 @@ fn dense_revisited_frontier_retains_middle_word_at_earlier_progress() {
     }
 }
 
-#[test]
-fn original_fibonacci_third_byte_reaches_real_guest_through_written_source()
--> Result<(), String> {
-    let expected = original_fibonacci_bytes();
-    assert_eq!(expected, [2, 89, 95, 8, 87, 79, 34, 109, 3, 144, 179, 35]);
+fn real_guest_prefix_operations(
+    expected: [u8; 2],
+) -> Result<Vec<LinearOpcode>, String> {
     let profile = malbolge::current_profile();
-    let prefix = verified_variable_source_scratch_at_jump(
-        profile,
-        [expected[0], expected[1]],
-        0,
-        0,
-    )
-    .ok_or("no original C two-byte guest prefix")?;
+    let prefix =
+        verified_variable_source_scratch_at_jump(profile, expected, 0, 0)
+            .ok_or("no original C two-byte guest prefix")?;
     let mut machine =
         ProfileMachine::from_source(profile, prefix.source(), Vec::new())
             .map_err(|error| format!("prefix load: {error:?}"))?;
+    let prefix_steps = prefix
+        .executed_code_positions()
+        .len()
+        .checked_sub(1)
+        .ok_or("prefix must have a final halt")?;
     let _prefix_run = machine
-        .run(prefix.executed_code_positions().len() - 1)
+        .run(prefix_steps)
         .map_err(|error| format!("prefix execute: {error:?}"))?;
-    if machine.output() != &expected[..2] {
+    if machine.output() != expected {
         return Err(String::from("C prefix did not execute on actual VM"));
     }
     // D is 6 before the seed's final halt. A no-op advances D one cell;
-    // this intentionally moves it to the previously skipped source at 67.
+    // the continuation intentionally reaches previously skipped source at 67.
     let initial_data_pointer =
         usize::try_from(machine.registers().data_pointer)
             .map_err(|error| error.to_string())?;
@@ -228,17 +333,24 @@ fn original_fibonacci_third_byte_reaches_real_guest_through_written_source()
         return Err(String::from("source-scratch prefix geometry drifted"));
     }
     let mut operations = decode_prefix_operations(prefix.source(), 99)?;
-    // The first guest * replaces a graphical word with a full rotated word.
-    // The following j reads source[68] == 66 and returns D to source[67].
-    // The second * and real p operations now consume guest-evolved data.
+    // The first * writes a full rotated word. The subsequent j returns D
+    // to the same source cell, so the second * consumes guest-evolved data.
     for (address, byte) in
         [(67usize, 95u32), (68, 66), (69, 93), (70, 92), (71, 104)]
     {
-        operations[address] = LinearOpcode::SkippedDataByte { byte };
+        let cell = operations
+            .get_mut(address)
+            .ok_or("missing scratch fixture cell")?;
+        if !matches!(cell, LinearOpcode::SkippedDataByte { .. }) {
+            return Err("scratch fixture cell is not skipped source".into());
+        }
+        *cell = LinearOpcode::SkippedDataByte { byte };
     }
     operations.extend(repeat_n(
         LinearOpcode::NoOperation,
-        scratch - initial_data_pointer,
+        scratch
+            .checked_sub(initial_data_pointer)
+            .ok_or("scratch precedes D")?,
     ));
     operations.extend([
         LinearOpcode::RotateData,
@@ -251,50 +363,85 @@ fn original_fibonacci_third_byte_reaches_real_guest_through_written_source()
         LinearOpcode::OutputByte,
         LinearOpcode::Halt,
     ]);
-    let guest =
-        encode_linear_layout(profile, &operations).map_err(|error| {
-            format!("independent source/relocation admission: {error:?}")
-        })?;
-    assert_eq!(guest.source().len(), operations.len());
-    assert_eq!(guest.data_write_positions().iter().flatten().count(), 9);
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, guest.source(), input)
-                .map_err(|error| format!("normative VM load: {error:?}"))?;
-        let outcome = vm
-            .run(guest.executed_code_positions().len())
-            .map_err(|error| format!("normative VM replay: {error:?}"))?;
+    Ok(operations)
+}
+
+fn replay_original_prefix(
+    layout: &LinearLayout,
+    expected: &[u8],
+    supplied: [u8; 3],
+) -> Result<(), String> {
+    let profile = malbolge::current_profile();
+    for input in [Vec::new(), supplied.to_vec()] {
+        let mut machine =
+            ProfileMachine::from_source(profile, layout.source(), input)
+                .map_err(|error| format!("normative guest load: {error:?}"))?;
+        let expected_steps = layout.executed_code_positions().len();
+        let outcome = machine
+            .run(expected_steps)
+            .map_err(|error| format!("normative guest replay: {error:?}"))?;
         if !matches!(outcome, RunOutcome::Terminated { steps, .. }
-            if steps == guest.executed_code_positions().len())
-            || vm.output() != &expected[..3]
-            || vm.input_consumed() != 0
+            if steps == expected_steps)
+            || machine.output() != expected
+            || machine.input_consumed() != 0
         {
-            return Err(format!("real C prefix guest diverged: {outcome:?}"));
+            return Err(format!("real C guest diverged: {outcome:?}"));
         }
     }
     Ok(())
 }
 
 #[test]
-fn original_fibonacci_third_byte_is_found_by_bounded_revisit_search()
+fn original_fibonacci_third_byte_reaches_real_guest_through_written_source()
 -> Result<(), String> {
-    let profile = malbolge::current_profile();
     let expected = original_fibonacci_bytes();
-    let triple = [expected[0], expected[1], expected[2]];
-    let layout = verified_revisited_source_scratch_triple(profile, triple)
-        .ok_or("source-scratch revisit search missed full-width guest")?;
-    assert!(layout.source().len() > 105);
-    assert_eq!(
-        layout
-            .data_write_positions()
+    if expected != [2, 89, 95, 8, 87, 79, 34, 109, 3, 144, 179, 35] {
+        return Err("independent C recurrence drifted".into());
+    }
+    let [first, second, third, ..] = expected;
+    let operations = real_guest_prefix_operations([first, second])?;
+    let guest = encode_linear_layout(malbolge::current_profile(), &operations)
+        .map_err(|error| {
+            format!("independent source/relocation admission: {error:?}")
+        })?;
+    if guest.source().len() != operations.len()
+        || guest.data_write_positions().iter().flatten().count() != 9
+    {
+        return Err("real guest prefix geometry drifted".into());
+    }
+    replay_original_prefix(&guest, &[first, second, third], [255, 0, 128])
+}
+
+fn decode_layout_cell(layout: &LinearLayout, address: u32) -> Option<u8> {
+    let byte = *layout.source().get(usize::try_from(address).ok()?)?;
+    malbolge::decode_profile_instruction(u32::from(byte), address)
+}
+
+fn decode_layout_step(layout: &LinearLayout, step: usize) -> Option<u8> {
+    decode_layout_cell(layout, *layout.executed_code_positions().get(step)?)
+}
+
+fn check_single_revisit(layout: &LinearLayout) -> Result<(), String> {
+    let writes = layout.data_write_positions();
+    if layout.source().len() <= 105
+        || writes
             .iter()
             .flatten()
             .copied()
             .collect::<BTreeSet<_>>()
-            .len(),
-        layout.data_write_positions().iter().flatten().count() - 1,
-        "one already-written guest source cell must be revisited",
-    );
+            .len()
+            .checked_add(1)
+            != Some(writes.iter().flatten().count())
+    {
+        return Err(
+            "one previously written source cell must be revisited".into()
+        );
+    }
+    Ok(())
+}
+
+fn check_revisit_trace(layout: &LinearLayout) -> Result<(), String> {
+    check_single_revisit(layout)?;
     let writes = layout.data_write_positions();
     let repeated = writes
         .iter()
@@ -313,90 +460,60 @@ fn original_fibonacci_third_byte_is_found_by_bounded_revisit_search()
         .enumerate()
         .filter_map(|(step, &write)| (write == Some(repeated)).then_some(step))
         .collect::<Vec<_>>();
-    assert_eq!(repeated_steps.len(), 2);
-    assert!(
-        usize::try_from(repeated)
-            .ok()
-            .is_some_and(|at| { at < usize::from(layout.source()[0]) + 1 })
-    );
-    for &step in &repeated_steps {
-        let code = layout.executed_code_positions()[step];
-        assert_eq!(
-            malbolge::decode_profile_instruction(
-                u32::from(layout.source()[code as usize]),
-                code,
-            ),
-            Some(b'*'),
-            "both source-cell writes must be real rotations",
-        );
+    let [first, second] = repeated_steps.as_slice() else {
+        return Err("expected exactly two source-cell writes".into());
+    };
+    let start = layout
+        .source()
+        .first()
+        .copied()
+        .ok_or("missing source entry byte")?;
+    if !usize::try_from(repeated)
+        .is_ok_and(|at| at < usize::from(start).saturating_add(1))
+    {
+        return Err("repeated address is not skipped source".into());
     }
-    let relocation = layout.executed_code_positions()[repeated_steps[1] - 1];
-    assert_eq!(
-        malbolge::decode_profile_instruction(
-            u32::from(layout.source()[relocation as usize]),
-            relocation,
-        ),
-        Some(b'j'),
-        "the second rotation must follow a real D relocation",
-    );
-    for input in [Vec::new(), vec![0, 255, 128]] {
-        let mut guest =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|error| format!("guest loading: {error:?}"))?;
-        let result = guest
-            .run(layout.executed_code_positions().len())
-            .map_err(|error| format!("guest execution: {error:?}"))?;
-        assert!(matches!(
-            result,
-            RunOutcome::Terminated { steps, .. }
-                if steps == layout.executed_code_positions().len()
-        ));
-        assert_eq!(guest.output(), triple);
-        assert_eq!(guest.input_consumed(), 0);
+    if [*first, *second]
+        .into_iter()
+        .any(|step| decode_layout_step(layout, step) != Some(b'*'))
+    {
+        return Err("both source-cell writes must be real rotations".into());
+    }
+    if second
+        .checked_sub(1)
+        .and_then(|step| decode_layout_step(layout, step))
+        != Some(b'j')
+    {
+        return Err("second rotation must follow real D relocation".into());
     }
     Ok(())
 }
 
 #[test]
+fn original_fibonacci_third_byte_is_found_by_bounded_revisit_search()
+-> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let [first, second, third, ..] = original_fibonacci_bytes();
+    let triple = [first, second, third];
+    let layout = verified_revisited_source_scratch_triple(profile, triple)
+        .ok_or("source-scratch revisit search missed full-width guest")?;
+    check_revisit_trace(&layout)?;
+    replay_original_prefix(&layout, &triple, [0, 255, 128])
+}
+
+#[test]
 fn original_fibonacci_fourth_byte_follows_a_written_source_revisit()
 -> Result<(), String> {
-    let expected = original_fibonacci_bytes();
-    let four = [expected[0], expected[1], expected[2], expected[3]];
+    let [first, second, third, fourth, ..] = original_fibonacci_bytes();
+    let four = [first, second, third, fourth];
     let profile = malbolge::current_profile();
     let layout = verified_revisited_source_scratch_quad(profile, four)
         .ok_or("cannot extend source-revisited guest with a fourth byte")?;
-    assert_eq!(four, [2, 89, 95, 8]);
-    assert!(layout.source().len() > 105);
-    assert_eq!(
-        layout
-            .data_write_positions()
-            .iter()
-            .flatten()
-            .copied()
-            .collect::<BTreeSet<_>>()
-            .len()
-            + 1,
-        layout.data_write_positions().iter().flatten().count(),
-        "the source-revisit write remains a real alias",
-    );
-    for supplied in [Vec::new(), vec![0, 255, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), supplied)
-                .map_err(|error| {
-                    format!("four-output guest load: {error:?}")
-                })?;
-        let result = vm
-            .run(layout.executed_code_positions().len())
-            .map_err(|error| format!("four-output guest run: {error:?}"))?;
-        assert!(matches!(
-            result,
-            RunOutcome::Terminated { steps, .. }
-                if steps == layout.executed_code_positions().len()
-        ));
-        assert_eq!(vm.output(), four);
-        assert_eq!(vm.input_consumed(), 0);
+    if four != [2, 89, 95, 8] {
+        return Err("independent C recurrence drifted".into());
     }
-    Ok(())
+    check_single_revisit(&layout)?;
+    replay_original_prefix(&layout, &four, [0, 255, 128])
 }
 
 #[test]
@@ -410,36 +527,24 @@ fn original_fibonacci_complete_stream_from_relocated_source_scratch()
         .executed_code_positions()
         .iter()
         .filter(|&&position| {
-            malbolge::decode_profile_instruction(
-                u32::from(layout.source()[position as usize]),
-                position,
-            ) == Some(b'j')
+            decode_layout_cell(&layout, position) == Some(b'j')
         })
         .count();
-    assert_eq!(relocations, 2, "guest must execute both real D relocations");
-    let writes = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect::<Vec<_>>();
-    assert!(
-        writes.len() > writes.iter().copied().collect::<BTreeSet<_>>().len(),
-        "the guest must compute through a previously written source cell"
-    );
-    for supplied in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), supplied)
-                .map_err(|error| format!("complete guest load: {error:?}"))?;
-        let result = vm
-            .run(layout.executed_code_positions().len())
-            .map_err(|error| format!("complete guest run: {error:?}"))?;
-        assert!(matches!(result, RunOutcome::Terminated { steps, .. }
-            if steps == layout.executed_code_positions().len()));
-        assert_eq!(vm.output(), expected);
-        assert_eq!(vm.input_consumed(), 0);
+    let writes = layout.data_write_positions();
+    if relocations != 2
+        || writes.iter().flatten().count()
+            <= writes
+                .iter()
+                .flatten()
+                .copied()
+                .collect::<BTreeSet<_>>()
+                .len()
+    {
+        return Err(
+            "missing two real D relocations or written-source revisit".into()
+        );
     }
-    Ok(())
+    replay_original_prefix(&layout, &expected, [255, 0, 128])
 }
 
 #[test]
@@ -453,9 +558,9 @@ fn dense_revisited_frontier_preserves_middle_words_across_byte_classes() {
     assert_eq!(malbolge::profile_crazy(0, 64 * 256 + 3, 15) & 255, 223);
     let states = (3usize..9)
         .flat_map(|emitted| {
-            (0u32..=64).flat_map(move |high| {
+            (0u16..=64).flat_map(move |high| {
                 (0u32..=255).map(move |byte| {
-                    ((emitted, high * 256 + byte), high as usize)
+                    ((emitted, u32::from(high) * 256 + byte), usize::from(high))
                 })
             })
         })
@@ -475,4 +580,205 @@ fn dense_revisited_frontier_preserves_middle_words_across_byte_classes() {
             );
         }
     }
+}
+
+#[test]
+fn scratch_triple_revisit_keeps_jump_word_and_suffix_roles()
+-> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let [first, second, ..] = original_fibonacci_bytes();
+    let prefix = RevisitedScratchPrefix::new(profile, [first, second])
+        .ok_or("two-output prefix missing")?;
+    let revisit = prefix
+        .scratch_positions()
+        .into_iter()
+        .find_map(|scratch| ScratchTripleRevisit::new(&prefix, scratch))
+        .ok_or("no valid revisit geometry")?;
+    let seed = *prefix
+        .operands
+        .get(revisit.scratch)
+        .and_then(|options| options.first())
+        .ok_or("no graphical seed")?;
+    let wrong = if revisit.jump_word == 33 {
+        34
+    } else {
+        33
+    };
+    for suffix in [
+        [(LinearOpcode::CrazyData, Some(wrong))],
+        [(LinearOpcode::RotateData, None)],
+        [(LinearOpcode::NoOperation, Some(revisit.jump_word))],
+        [(LinearOpcode::RelocateDataPointer, Some(revisit.jump_word))],
+        [(LinearOpcode::OutputByte, None)],
+    ] {
+        if revisit.operations(seed, &suffix).is_some() {
+            return Err(format!("invalid suffix admitted: {suffix:?}"));
+        }
+    }
+    let admitted = revisit
+        .operations(seed, &[(LinearOpcode::CrazyData, Some(revisit.jump_word))])
+        .ok_or("valid fixed jump operand refused")?;
+    let address = revisit.scratch.checked_add(1).ok_or("address overflow")?;
+    if admitted.get(address)
+        != Some(&LinearOpcode::SkippedDataByte {
+            byte: u32::from(revisit.jump_word),
+        })
+        || revisit.operands(5).is_some()
+        || decode_scratch_prefix(&[33, 34, 35], 2).is_some()
+    {
+        return Err("fixed jump or geometry guard failed".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn scratch_triple_revisit_rejects_pending_sibling() -> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let [first, second, ..] = original_fibonacci_bytes();
+    let prefix = RevisitedScratchPrefix::new(profile, [first, second])
+        .ok_or("two-output prefix missing")?;
+    let revisit = prefix
+        .scratch_positions()
+        .into_iter()
+        .find_map(|scratch| ScratchTripleRevisit::new(&prefix, scratch))
+        .ok_or("no valid revisit geometry")?;
+    let mut links = vec![ScratchLink::ROOT];
+    let malformed = TripleScratchFrontier::from([(0, 0), (1, 1)]);
+    if revisit
+        .next_frontier(profile, 0, (&malformed, &mut links))
+        .is_some()
+        || links.len() != 1
+    {
+        return Err(
+            "pending sibling accepted or rejection modified history".into()
+        );
+    }
+    let valid = TripleScratchFrontier::from([(0, 0), (1, 0)]);
+    if revisit
+        .next_frontier(profile, 0, (&valid, &mut links))
+        .is_none()
+        || links.len() <= 1
+        || !links.iter().skip(1).all(|link| link.predecessor == 0)
+    {
+        return Err("valid root predecessors refused".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn stream_revisit_pins_relocation_and_encrypted_predecessor()
+-> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let [first, second, third, ..] = original_fibonacci_bytes();
+    let prefix = RevisitStreamPrefix::new(profile, [first, second, third])
+        .ok_or("three-output prefix missing")?;
+    let jump = prefix
+        .jump_operands()
+        .and_then(|options| options.first().copied())
+        .ok_or("no backward relocation")?;
+    let revisit = StreamRevisit::new(&prefix, jump).ok_or("bad geometry")?;
+    let slot = usize::try_from(prefix.initial_slot)
+        .map_err(|error| error.to_string())?;
+    let offset = slot
+        .checked_sub(revisit.start)
+        .ok_or("not a backward jump")?;
+    let mut suffix = vec![(LinearOpcode::NoOperation, None); offset];
+    suffix.push((LinearOpcode::RotateData, Some(jump)));
+    if revisit.operations(&suffix).is_some() {
+        return Err("relocation operand replaced by speculative byte".into());
+    }
+    *suffix.last_mut().ok_or("empty suffix")? =
+        (LinearOpcode::RotateData, None);
+    if revisit.operations(&suffix).is_none() {
+        return Err("fixed relocation operand refused".into());
+    }
+    let encrypted = prefix.target.checked_sub(1).ok_or("zero target")?;
+    let encrypted_index =
+        usize::try_from(encrypted).map_err(|error| error.to_string())?;
+    let actual = prefix
+        .vm
+        .memory_word(encrypted)
+        .map_err(|error| format!("{error:?}"))?;
+    if !matches!(
+        revisit.operand(encrypted_index),
+        Some(RevisitOperand::Fixed(word)) if word == actual
+    ) {
+        return Err(
+            "encrypted landing predecessor is not the actual VM word".into()
+        );
+    }
+    for &written in &prefix.written {
+        let address =
+            usize::try_from(written).map_err(|error| error.to_string())?;
+        let written_value = prefix
+            .vm
+            .memory_word(written)
+            .map_err(|error| format!("{error:?}"))?;
+        if !matches!(
+            revisit.operand(address),
+            Some(RevisitOperand::Fixed(word)) if word == written_value
+        ) {
+            return Err(format!(
+                "written source cell {written} was not pinned"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn revisit_arithmetic_roles_reject_mismatched_reconstruction() {
+    let fixed = RevisitOperand::Fixed(42);
+    let fresh = RevisitOperand::Fresh(&[34, 42]);
+    for operation in [LinearOpcode::CrazyData, LinearOpcode::RotateData] {
+        assert!(fixed.accepts((operation, None)));
+        assert!(!fixed.accepts((operation, Some(42))));
+        assert!(fresh.accepts((operation, Some(42))));
+        assert!(!fresh.accepts((operation, Some(35))));
+        assert!(!fresh.accepts((operation, None)));
+    }
+}
+
+#[test]
+fn revisit_read_only_operand_roles_reject_source_replacement() {
+    let fixed = RevisitOperand::Fixed(42);
+    let fresh = RevisitOperand::Fresh(&[34, 42]);
+    for operand in [fixed, fresh] {
+        assert!(operand.accepts((LinearOpcode::NoOperation, None)));
+        assert!(operand.accepts((LinearOpcode::OutputByte, None)));
+        assert!(!operand.accepts((LinearOpcode::OutputByte, Some(42))));
+        assert!(!operand.accepts((LinearOpcode::RelocateDataPointer, None)));
+        assert!(!operand.accepts((LinearOpcode::Halt, None)));
+    }
+}
+
+#[test]
+fn revisit_tiny_beam_is_deterministic_and_progress_bounded() {
+    let states = BTreeMap::from([
+        ((2, 3), 0usize),
+        ((3, 3), 1),
+        ((4, 3), 2),
+        ((4, 259), 3),
+        ((4, 515), 4),
+        ((5, 3), 5),
+    ]);
+    assert!(bounded_revisit_states(&states, 3, 4, 0).is_empty());
+    assert_eq!(
+        bounded_revisit_states(&states, 3, 4, 1),
+        BTreeMap::from([((4, 3), 2)])
+    );
+    assert_eq!(
+        bounded_revisit_states(&states, 3, 4, 2),
+        BTreeMap::from([((4, 3), 2), ((4, 259), 3)])
+    );
+    assert_eq!(
+        bounded_revisit_states(&states, 3, 4, 4),
+        BTreeMap::from([
+            ((3, 3), 1),
+            ((4, 3), 2),
+            ((4, 259), 3),
+            ((4, 515), 4)
+        ])
+    );
+    assert!(bounded_revisit_states(&states, 5, 3, 6).is_empty());
 }

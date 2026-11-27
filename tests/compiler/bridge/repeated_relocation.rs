@@ -29,6 +29,9 @@ use super::super::{
 };
 use super::*;
 
+type UnbalancedGuestEvidence = ([u8; 9], Vec<u8>);
+type FirstExpandedWordEvidence = (Vec<LinearOpcode>, [u8; 1]);
+
 fn original_guest() -> Vec<LinearOpcode> {
     let mut instructions = vec![LinearOpcode::NoOperation; 8];
     instructions.extend([
@@ -43,6 +46,152 @@ fn original_guest() -> Vec<LinearOpcode> {
     instructions
 }
 
+fn replay_relocation<const N: usize>(
+    source: &[u8],
+    input: Vec<u8>,
+) -> Result<[u8; N], String> {
+    let mut vm =
+        ProfileMachine::from_source(malbolge::current_profile(), source, input)
+            .map_err(|error| {
+                format!("independent relocation VM load: {error:?}")
+            })?;
+    let outcome = vm
+        .run(source.len())
+        .map_err(|error| format!("independent relocation VM run: {error:?}"))?;
+    if !matches!(outcome, RunOutcome::Terminated { steps, .. }
+        if steps == source.len())
+        || vm.input_consumed() != 0
+    {
+        return Err(format!("relocation VM halt or stdin drift: {outcome:?}"));
+    }
+    vm.output()
+        .try_into()
+        .map_err(|error| format!("relocation output width: {error:?}"))
+}
+
+fn positional_relocation_source(
+    operations: &[LinearOpcode],
+    cells: &[[u8; 6]],
+) -> Result<Vec<u8>, String> {
+    operations
+        .iter()
+        .enumerate()
+        .map(|(position, &operation)| {
+            cells
+                .get(position)
+                .and_then(|phase| {
+                    phase.get(super::super::pair_opcode_slot(operation)?)
+                })
+                .copied()
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| "missing independent positional source byte".into())
+}
+
+fn source_jump_count(source: &[u8]) -> Result<usize, String> {
+    source
+        .iter()
+        .enumerate()
+        .try_fold(0usize, |count, (position, &byte)| {
+            let address =
+                u32::try_from(position).map_err(|error| error.to_string())?;
+            Ok(count.saturating_add(usize::from(
+                malbolge::decode_profile_instruction(u32::from(byte), address)
+                    == Some(b'j'),
+            )))
+        })
+}
+
+fn replay_recovered_relocation<const N: usize>(
+    layout: &LinearLayout,
+    expected: [u8; N],
+    inputs: [Vec<u8>; 2],
+) -> Result<(), String> {
+    for input in inputs {
+        if replay_relocation::<N>(layout.source(), input)? != expected {
+            return Err("recovered relocation guest output drifted".into());
+        }
+    }
+    Ok(())
+}
+
+// The source oracle is independent of the search grammar. Check both the
+// frozen output and exact execution length through the normative VM.
+fn positional_witness<const N: usize>(
+    operations: &[LinearOpcode],
+    cells: &[[u8; 6]],
+    input: Vec<u8>,
+    expected: [u8; N],
+) -> Result<Vec<u8>, String> {
+    let raw = positional_relocation_source(operations, cells)?;
+    if replay_relocation::<N>(&raw, input)? != expected {
+        return Err("independent positional guest output drifted".into());
+    }
+    Ok(raw)
+}
+
+fn require_original_layout<const N: usize>(
+    operations: &[LinearOpcode],
+    cells: &[[u8; 6]],
+    expected: [u8; N],
+) -> Result<LinearLayout, String> {
+    verified_output_stream_layout(
+        malbolge::current_profile(),
+        operations,
+        expected,
+        cells,
+    )
+    .ok_or_else(|| "independent positional guest rejected".into())
+}
+
+fn refuse_forged_output<const N: usize>(
+    operations: &[LinearOpcode],
+    cells: &[[u8; 6]],
+    mut expected: [u8; N],
+    index: usize,
+) -> Result<(), String> {
+    *expected.get_mut(index).ok_or("missing forged output")? ^= 1;
+    if verified_output_stream_layout(
+        malbolge::current_profile(),
+        operations,
+        expected,
+        cells,
+    )
+    .is_some()
+    {
+        return Err("forged guest transcript admitted".into());
+    }
+    Ok(())
+}
+
+fn require_recovered_geometry(
+    recovered: &LinearLayout,
+    raw: &[u8],
+    relocations: usize,
+) -> Result<(), String> {
+    if recovered.source().len() > raw.len()
+        || recovered.source().first() != raw.first()
+        || source_jump_count(recovered.source())? != relocations
+    {
+        return Err("recovered relocation geometry drifted".into());
+    }
+    require_disjoint_writes(recovered)
+}
+
+fn require_disjoint_writes(layout: &LinearLayout) -> Result<(), String> {
+    let length = u32::try_from(layout.source().len())
+        .map_err(|error| error.to_string())?;
+    if layout
+        .data_write_positions()
+        .iter()
+        .flatten()
+        .any(|&address| address < length)
+    {
+        return Err("guest data write overlaps source".into());
+    }
+    Ok(())
+}
+
 #[test]
 fn second_live_relocation_proposal_matches_real_guest_output()
 -> Result<(), String> {
@@ -51,64 +200,28 @@ fn second_live_relocation_proposal_matches_real_guest_output()
     let instructions = original_guest();
     let original = encode_linear_layout(profile, &instructions)
         .map_err(|error| format!("independent original guest: {error:?}"))?;
-    let mut vm = ProfileMachine::from_source(profile, original.source(), vec![
-        0x7f, 0x00,
-    ])
-    .map_err(|error| format!("independent VM load: {error:?}"))?;
-    if !matches!(vm.run(instructions.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == instructions.len())
+    let expected = replay_relocation::<2>(original.source(), vec![0x7f, 0x00])?;
+    let [first, second] = expected;
+    if expected != [0x36, 0x08]
+        || verified_output_stream_layout(
+            profile,
+            &instructions,
+            [first, second ^ 1],
+            &cells,
+        )
+        .is_some()
+        || proposed_output_stream(&instructions, &cells) != Some(expected)
     {
-        return Err(String::from("original guest did not halt"));
+        return Err("two-j oracle or forged output drifted".into());
     }
-    let expected: [u8; 2] = vm
-        .output()
-        .try_into()
-        .map_err(|error| format!("original guest output: {error:?}"))?;
-    if vm.input_consumed() != 0 {
-        return Err(String::from("guest consumed supplied input"));
-    }
-    assert_eq!(expected, [0x36, 0x08]);
-    let mut forged = expected;
-    forged[1] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &instructions, forged, &cells,)
-            .is_none()
-    );
-    assert_eq!(
-        proposed_output_stream(&instructions, &cells),
-        Some(expected)
-    );
     let recovered =
         verified_two_relocation_write_layout(profile, expected, &cells)
             .ok_or("bounded two-relocation proposal missed real guest")?;
-    assert_eq!(
-        recovered.data_pointer_positions().len(),
-        recovered.source().len(),
-    );
-    assert_eq!(
-        recovered
-            .source()
-            .iter()
-            .enumerate()
-            .filter(|(position, byte)| {
-                malbolge::decode_profile_instruction(
-                    u32::from(**byte),
-                    u32::try_from(*position).unwrap_or(u32::MAX),
-                ) == Some(b'j')
-            })
-            .count(),
-        2,
-    );
-    let mut verified =
-        ProfileMachine::from_source(profile, recovered.source(), vec![0x80])
-            .map_err(|error| format!("recovered VM load: {error:?}"))?;
-    let recovered_steps = recovered.source().len();
-    if !matches!(verified.run(recovered_steps),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == recovered_steps)
-        || verified.output() != expected
-        || verified.input_consumed() != 0
+    if recovered.data_pointer_positions().len() != recovered.source().len()
+        || source_jump_count(recovered.source())? != 2
+        || replay_relocation::<2>(recovered.source(), vec![0x80])? != expected
     {
-        return Err(String::from("recovered two-j guest drifted"));
+        return Err("recovered two-j guest drifted".into());
     }
     Ok(())
 }
@@ -132,35 +245,16 @@ fn second_relocation_after_two_guest_outputs_is_not_count_specific()
     ]);
     let layout = encode_linear_layout(profile, &operations)
         .map_err(|error| format!("three-output oracle source: {error:?}"))?;
-    let mut vm =
-        ProfileMachine::from_source(profile, layout.source(), vec![0x7f])
-            .map_err(|error| format!("three-output oracle VM: {error:?}"))?;
-    if !matches!(vm.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-    {
-        return Err(String::from("three-output oracle did not halt"));
-    }
-    let expected: [u8; 3] = vm
-        .output()
-        .try_into()
-        .map_err(|error| format!("three-output oracle bytes: {error:?}"))?;
-    assert_eq!(proposed_output_stream(&operations, &cells), Some(expected));
+    let expected = replay_relocation::<3>(layout.source(), vec![0x7f])?;
     let recovered =
         verified_two_relocation_write_layout(profile, expected, &cells)
             .ok_or("two-j grammar failed three-output guest")?;
-    assert_eq!(recovered.data_write_positions().iter().flatten().count(), 3);
-    let mut replay =
-        ProfileMachine::from_source(profile, recovered.source(), vec![
-            255, 0, 128,
-        ])
-        .map_err(|error| format!("three-output replay: {error:?}"))?;
-    let recovered_steps = recovered.source().len();
-    if !matches!(replay.run(recovered_steps),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == recovered_steps)
-        || replay.output() != expected
-        || replay.input_consumed() != 0
+    if proposed_output_stream(&operations, &cells) != Some(expected)
+        || recovered.data_write_positions().iter().flatten().count() != 3
+        || replay_relocation::<3>(recovered.source(), vec![255, 0, 128])?
+            != expected
     {
-        return Err(String::from("three-output guest replay drifted"));
+        return Err("three-output guest replay drifted".into());
     }
     Ok(())
 }
@@ -182,62 +276,32 @@ fn third_live_relocation_has_an_independent_proposal() -> Result<(), String> {
         LinearOpcode::OutputByte,
         LinearOpcode::Halt,
     ]);
-    // Build the original graphical program directly from decoder phases,
-    // not by asking the layout checker under test to encode the guest.
-    let original = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &operation)| {
-            cells
-                .get(position)
-                .and_then(|phase| {
-                    phase.get(super::super::pair_opcode_slot(operation)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("missing positional source cell")?;
-    let mut vm = ProfileMachine::from_source(profile, &original, vec![255, 0])
-        .map_err(|error| format!("independent three-j load: {error:?}"))?;
-    if !matches!(vm.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-    {
-        return Err(String::from("original three-j guest did not halt"));
-    }
-    let expected: [u8; 3] = vm
-        .output()
-        .try_into()
-        .map_err(|error| format!("three-j output: {error:?}"))?;
-    assert_eq!(expected, [0x51, 0xa2, 0xfe]);
-    if vm.input_consumed() != 0 {
-        return Err(String::from("three-j guest consumed stdin"));
-    }
-    assert_eq!(proposed_output_stream(&operations, &cells), Some(expected));
+    // Encode the independent graphical source from decoder phases.
+    let original = positional_relocation_source(&operations, &cells)?;
+    let expected = replay_relocation::<3>(&original, vec![255, 0])?;
+    let [first, second, third] = expected;
     let recovered =
         verified_three_relocation_write_layout(profile, expected, &cells)
             .ok_or("proposer missed independent live three-j guest")?;
-    assert_eq!(recovered.data_write_positions().iter().flatten().count(), 3);
-    assert_eq!(recovered.source(), original);
-    let step_limit = recovered.source().len();
-    for input in [Vec::new(), vec![0, 255, 1]] {
-        let mut replay =
-            ProfileMachine::from_source(profile, recovered.source(), input)
-                .map_err(|error| format!("recovered guest load: {error:?}"))?;
-        if !matches!(replay.run(step_limit),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == step_limit)
-            || replay.output() != expected
-            || replay.input_consumed() != 0
-        {
-            return Err(String::from("three-j recovered guest drifted"));
-        }
+    if expected != [0x51, 0xa2, 0xfe]
+        || proposed_output_stream(&operations, &cells) != Some(expected)
+        || recovered.data_write_positions().iter().flatten().count() != 3
+        || recovered.source() != original
+        || verified_output_stream_layout(
+            profile,
+            &operations,
+            [first, second, third ^ 1],
+            &cells,
+        )
+        .is_some()
+    {
+        return Err(
+            "three-j recovered geometry or forged output drifted".into()
+        );
     }
-    let mut forged = expected;
-    forged[2] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    replay_recovered_relocation(&recovered, expected, [Vec::new(), vec![
+        0, 255, 1,
+    ]])
 }
 
 #[test]
@@ -245,8 +309,7 @@ fn third_relocation_after_two_effects_is_not_a_fixed_split()
 -> Result<(), String> {
     let profile = malbolge::current_profile();
     let cells = pair_source_cells(profile).ok_or("missing graphical phases")?;
-    let mut operations = Vec::new();
-    operations.extend([
+    let operations = [
         LinearOpcode::RelocateDataPointer,
         LinearOpcode::CrazyData,
         LinearOpcode::OutputByte,
@@ -261,66 +324,26 @@ fn third_relocation_after_two_effects_is_not_a_fixed_split()
         LinearOpcode::CrazyData,
         LinearOpcode::OutputByte,
         LinearOpcode::Halt,
-    ]);
-    let raw = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &operation)| {
-            cells
-                .get(position)
-                .and_then(|phase| {
-                    phase.get(super::super::pair_opcode_slot(operation)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("missing positional source byte")?;
-    let mut oracle = ProfileMachine::from_source(profile, &raw, Vec::new())
-        .map_err(|error| format!("original five-output VM: {error:?}"))?;
-    if !matches!(oracle.run(raw.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len())
-    {
-        return Err(String::from("original five-output VM did not halt"));
-    }
-    let expected: [u8; 5] = oracle
-        .output()
-        .try_into()
-        .map_err(|error| format!("five source bytes: {error:?}"))?;
-    assert_eq!(expected, [0x54, 0x08, 0xa7, 0xb1, 0xbc]);
+    ];
+    let raw = positional_relocation_source(&operations, &cells)?;
+    let expected = replay_relocation::<5>(&raw, Vec::new())?;
     let original =
         verified_output_stream_layout(profile, &operations, expected, &cells)
             .ok_or("five-byte source failed independent layout proof")?;
-    assert_eq!(original.source(), raw);
-    assert_eq!(original.data_write_positions().iter().flatten().count(), 5);
     let recovered =
         verified_three_relocation_write_layout(profile, expected, &cells)
             .ok_or("three-j grammar missed a later split")?;
-    let jumps = recovered
-        .source()
-        .iter()
-        .enumerate()
-        .filter(|(position, byte)| {
-            malbolge::decode_profile_instruction(
-                u32::from(**byte),
-                u32::try_from(*position).unwrap_or(u32::MAX),
-            ) == Some(b'j')
-        })
-        .count();
-    assert_eq!(jumps, 3);
-    assert_eq!(recovered.data_write_positions().iter().flatten().count(), 5);
-    let guest_steps = recovered.source().len();
-    for data in [Vec::new(), vec![0, 255]] {
-        let mut guest =
-            ProfileMachine::from_source(profile, recovered.source(), data)
-                .map_err(|error| {
-                    format!("five-output replay load: {error:?}")
-                })?;
-        assert!(matches!(guest.run(guest_steps),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == guest_steps));
-        assert_eq!(guest.output(), expected);
-        assert_eq!(guest.input_consumed(), 0);
+    if expected != [0x54, 0x08, 0xa7, 0xb1, 0xbc]
+        || original.source() != raw
+        || original.data_write_positions().iter().flatten().count() != 5
+        || source_jump_count(recovered.source())? != 3
+        || recovered.data_write_positions().iter().flatten().count() != 5
+    {
+        return Err("three-j later split geometry drifted".into());
     }
-    Ok(())
+    replay_recovered_relocation(&recovered, expected, [Vec::new(), vec![
+        0, 255,
+    ]])
 }
 
 #[test]
@@ -329,10 +352,10 @@ fn fourth_live_relocation_reconstructs_independent_guest() -> Result<(), String>
     let profile = malbolge::current_profile();
     let cells = pair_source_cells(profile).ok_or("missing graphical phases")?;
     let mut operations = Vec::new();
-    for index in 0..4 {
+    for index in 0usize..4 {
         operations.extend([
             LinearOpcode::RelocateDataPointer,
-            if index % 2 == 0 {
+            if index.is_multiple_of(2) {
                 LinearOpcode::CrazyData
             } else {
                 LinearOpcode::RotateData
@@ -341,68 +364,29 @@ fn fourth_live_relocation_reconstructs_independent_guest() -> Result<(), String>
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    // Encode the original guest from public decoder phases, not the search
-    // algorithm whose output is under test.
-    let source = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &operation)| {
-            cells
-                .get(position)
-                .and_then(|phase| {
-                    phase.get(super::super::pair_opcode_slot(operation)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("missing positional fourth-j byte")?;
-    let mut oracle =
-        ProfileMachine::from_source(profile, &source, vec![255])
-            .map_err(|error| format!("four-j guest load: {error:?}"))?;
-    if !matches!(oracle.run(source.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == source.len())
-    {
-        return Err(String::from("four-j guest did not halt"));
-    }
-    let expected: [u8; 4] = oracle
-        .output()
-        .try_into()
-        .map_err(|error| format!("four-j output: {error:?}"))?;
-    assert_eq!(oracle.input_consumed(), 0);
-    assert_eq!(expected, [0x38, 0x17, 0x2a, 0x2a]);
+    let source = positional_relocation_source(&operations, &cells)?;
+    let expected = replay_relocation::<4>(&source, vec![255])?;
+    let [first, second, third, fourth] = expected;
     let recovered =
         verified_four_relocation_write_layout(profile, expected, &cells)
             .ok_or("four-j guest missing from multi-region proposal")?;
-    assert_eq!(recovered.source(), source);
-    assert_eq!(recovered.data_write_positions().iter().flatten().count(), 4);
-    let count = recovered
-        .source()
-        .iter()
-        .enumerate()
-        .filter(|(position, byte)| {
-            malbolge::decode_profile_instruction(
-                u32::from(**byte),
-                u32::try_from(*position).unwrap_or(u32::MAX),
-            ) == Some(b'j')
-        })
-        .count();
-    assert_eq!(count, 4);
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut replay =
-            ProfileMachine::from_source(profile, recovered.source(), input)
-                .map_err(|error| format!("four-j replay load: {error:?}"))?;
-        assert!(matches!(replay.run(source.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == source.len()));
-        assert_eq!(replay.output(), expected);
-        assert_eq!(replay.input_consumed(), 0);
+    if expected != [0x38, 0x17, 0x2a, 0x2a]
+        || recovered.source() != source
+        || recovered.data_write_positions().iter().flatten().count() != 4
+        || source_jump_count(recovered.source())? != 4
+        || verified_output_stream_layout(
+            profile,
+            &operations,
+            [first, second, third, fourth ^ 1],
+            &cells,
+        )
+        .is_some()
+    {
+        return Err("four-j recovered geometry or forged output drifted".into());
     }
-    let mut forged = expected;
-    forged[3] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    replay_recovered_relocation(&recovered, expected, [Vec::new(), vec![
+        255, 0, 128,
+    ]])
 }
 
 #[test]
@@ -411,12 +395,12 @@ fn fourth_relocation_after_multiple_outputs_is_not_a_fixed_split()
     let profile = malbolge::current_profile();
     let cells = pair_source_cells(profile).ok_or("missing decoder phases")?;
     let mut operations = vec![LinearOpcode::RelocateDataPointer];
-    for index in 0..5 {
+    for index in 0usize..5 {
         if matches!(index, 1 | 2 | 4) {
             operations.push(LinearOpcode::RelocateDataPointer);
         }
         operations.extend([
-            if index % 2 == 0 {
+            if index.is_multiple_of(2) {
                 LinearOpcode::CrazyData
             } else {
                 LinearOpcode::RotateData
@@ -425,70 +409,29 @@ fn fourth_relocation_after_multiple_outputs_is_not_a_fixed_split()
         ]);
     }
     operations.push(LinearOpcode::Halt);
-    let raw = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &operation)| {
-            cells
-                .get(position)
-                .and_then(|phase| {
-                    phase.get(super::super::pair_opcode_slot(operation)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("missing fourth-j source phase")?;
-    let mut oracle = ProfileMachine::from_source(profile, &raw, Vec::new())
-        .map_err(|error| format!("five-output oracle load: {error:?}"))?;
-    assert!(matches!(oracle.run(raw.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len()));
-    let expected: [u8; 5] = oracle
-        .output()
-        .try_into()
-        .map_err(|error| format!("five-output bytes: {error:?}"))?;
-    assert_eq!(expected, [0x35, 0x08, 0xdc, 0x08, 0xa3]);
-    assert_eq!(proposed_output_stream(&operations, &cells), Some(expected));
+    let raw = positional_relocation_source(&operations, &cells)?;
+    let expected = replay_relocation::<5>(&raw, Vec::new())?;
     let recovered =
         verified_four_relocation_write_layout(profile, expected, &cells)
             .ok_or("four-j later-split grammar missed independent source")?;
-    assert_eq!(recovered.source(), raw);
-    assert_eq!(recovered.data_write_positions().iter().flatten().count(), 5);
-    let jumps = recovered
-        .source()
-        .iter()
-        .enumerate()
-        .filter(|(position, byte)| {
-            malbolge::decode_profile_instruction(
-                u32::from(**byte),
-                u32::try_from(*position).unwrap_or(u32::MAX),
-            ) == Some(b'j')
-        })
-        .count();
-    assert_eq!(jumps, 4);
-    for input in [Vec::new(), vec![0, 128, 255]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, recovered.source(), input)
-                .map_err(|error| {
-                    format!("five-output replay load: {error:?}")
-                })?;
-        assert!(matches!(vm.run(raw.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len()));
-        assert_eq!(vm.output(), expected);
-        assert_eq!(vm.input_consumed(), 0);
+    if expected != [0x35, 0x08, 0xdc, 0x08, 0xa3]
+        || proposed_output_stream(&operations, &cells) != Some(expected)
+        || recovered.source() != raw
+        || recovered.data_write_positions().iter().flatten().count() != 5
+        || source_jump_count(recovered.source())? != 4
+    {
+        return Err("four-j later split geometry drifted".into());
     }
-    Ok(())
+    replay_recovered_relocation(&recovered, expected, [Vec::new(), vec![
+        0, 128, 255,
+    ]])
 }
 
-#[test]
-fn split_relocation_with_nonpaired_effects_reconstructs_guest()
--> Result<(), String> {
-    let profile = malbolge::current_profile();
-    let cells = pair_source_cells(profile).ok_or("missing source cells")?;
+fn nonpaired_relocation_operations() -> Vec<LinearOpcode> {
     // An independent twelve-effect guest with two live relocations, one
     // repeated output and a no-op stride between guest data writes.
     let prefix = 8;
-    let mut operations = vec![LinearOpcode::NoOperation; prefix];
-    operations.extend([
+    let operations = [
         LinearOpcode::RelocateDataPointer,
         LinearOpcode::CrazyData,
         LinearOpcode::OutputByte,
@@ -517,11 +460,11 @@ fn split_relocation_with_nonpaired_effects_reconstructs_guest()
         LinearOpcode::OutputByte,
         LinearOpcode::NoOperation,
         LinearOpcode::Halt,
-    ]);
+    ];
     let mut expanded = vec![LinearOpcode::NoOperation; prefix];
-    for (index, &operation) in operations[prefix..].iter().enumerate() {
+    for (index, &operation) in operations.iter().enumerate() {
         expanded.push(operation);
-        if index % 3 == 0
+        if index.is_multiple_of(3)
             && matches!(
                 operation,
                 LinearOpcode::CrazyData
@@ -532,62 +475,14 @@ fn split_relocation_with_nonpaired_effects_reconstructs_guest()
             expanded.push(LinearOpcode::NoOperation);
         }
     }
-    operations = expanded;
-    let original_source = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &opcode)| {
-            cells
-                .get(position)
-                .and_then(|cell| {
-                    cell.get(super::super::pair_opcode_slot(opcode)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("original source position decoder")?;
-    let mut guest =
-        ProfileMachine::from_source(profile, &original_source, vec![255, 0])
-            .map_err(|error| format!("original VM loader: {error:?}"))?;
-    if !matches!(guest.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-    {
-        return Err(String::from("independent source did not halt"));
-    }
-    let expected: [u8; 12] = guest
-        .output()
-        .try_into()
-        .map_err(|error| format!("original output count: {error:?}"))?;
-    if expected
-        != [
-            0x36, 0x36, 0x01, 0xfe, 0xa2, 0x0e, 0x28, 0xfe, 0xb1, 0x85, 0xfe,
-            0xb1,
-        ]
-    {
-        return Err(format!(
-            "independent guest output changed: {expected:02x?}"
-        ));
-    }
-    let end_to_end = verified_short_output_layout(profile, expected, &cells)
-        .ok_or("public stream search did not find new guest geometry")?;
-    if end_to_end.source().is_empty() {
-        return Err(String::from("public search returned empty guest"));
-    }
-    let writes: Vec<_> = end_to_end
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect();
-    if writes.len() < 2
-        || writes
-            .iter()
-            .any(|&address| address < end_to_end.source().len() as u32)
-    {
-        return Err(String::from("split search did not prove guest writes"));
-    }
-    let decoded = end_to_end
-        .source()
+    expanded
+}
+
+fn decode_positional_relocation_source(
+    source: &[u8],
+    cells: &[[u8; 6]],
+) -> Result<Vec<LinearOpcode>, String> {
+    source
         .iter()
         .enumerate()
         .map(|(position, &byte)| {
@@ -610,25 +505,62 @@ fn split_relocation_with_nonpaired_effects_reconstructs_guest()
             })
         })
         .collect::<Option<Vec<_>>>()
-        .ok_or("recovered source does not decode")?;
+        .ok_or_else(|| "recovered source does not decode".into())
+}
+
+#[test]
+fn split_relocation_with_nonpaired_effects_reconstructs_guest()
+-> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let cells = pair_source_cells(profile).ok_or("missing source cells")?;
+    let operations = nonpaired_relocation_operations();
+    let original_source = positional_relocation_source(&operations, &cells)?;
+    let expected = replay_relocation::<12>(&original_source, vec![255, 0])?;
+    if expected
+        != [
+            0x36, 0x36, 0x01, 0xfe, 0xa2, 0x0e, 0x28, 0xfe, 0xb1, 0x85, 0xfe,
+            0xb1,
+        ]
+    {
+        return Err(format!(
+            "independent guest output changed: {expected:02x?}"
+        ));
+    }
+    let end_to_end = verified_short_output_layout(profile, expected, &cells)
+        .ok_or("public stream search did not find new guest geometry")?;
+    if end_to_end.source().is_empty() {
+        return Err("public search returned empty guest".into());
+    }
+    let extent = u32::try_from(end_to_end.source().len())
+        .map_err(|error| error.to_string())?;
+    let writes = end_to_end.data_write_positions().iter().flatten();
+    if writes.clone().count() < 2
+        || writes.clone().any(|&address| address < extent)
+    {
+        return Err("split search did not prove guest writes".into());
+    }
+    let decoded =
+        decode_positional_relocation_source(end_to_end.source(), &cells)?;
     if decoded
         .iter()
         .filter(|&&op| op == LinearOpcode::RelocateDataPointer)
         .count()
         != 2
     {
-        return Err(String::from(
-            "split search omitted the live second relocation",
-        ));
+        return Err("split search omitted the live second relocation".into());
     }
     let mut forged = expected;
-    forged[0] ^= 1;
+    let first = forged.first_mut().ok_or("missing output to forge")?;
+    *first ^= 1;
     if verified_output_stream_layout(profile, &decoded, forged, &cells)
         .is_some()
     {
-        return Err(String::from("forged guest output admitted"));
+        return Err("forged guest output admitted".into());
     }
-    Ok(())
+    // Confirm the returned guest independently, not only its search receipt.
+    replay_recovered_relocation(&end_to_end, expected, [Vec::new(), vec![
+        255, 0,
+    ]])
 }
 
 #[test]
@@ -664,64 +596,21 @@ fn third_live_relocation_between_nonpaired_byte_effects() -> Result<(), String>
         LinearOpcode::NoOperation,
         LinearOpcode::Halt,
     ]);
-    let source = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &opcode)| {
-            cells
-                .get(position)
-                .and_then(|cell| {
-                    cell.get(super::super::pair_opcode_slot(opcode)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("guest source decoder")?;
-    let mut guest = ProfileMachine::from_source(profile, &source, vec![255, 0])
-        .map_err(|error| format!("original guest load: {error:?}"))?;
-    if !matches!(guest.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-    {
-        return Err(String::from("original guest did not halt"));
-    }
-    let expected: [u8; 9] = guest
-        .output()
-        .try_into()
-        .map_err(|error| format!("original output count: {error:?}"))?;
-    assert_eq!(expected, [
-        0x41, 0x41, 0x11, 0x30, 0x17, 0x17, 0x2c, 0x18, 0x35
-    ]);
-    if guest.input_consumed() != 0 {
-        return Err(String::from("original guest consumed supplied input"));
-    }
+
+    let expected = [0x41, 0x41, 0x11, 0x30, 0x17, 0x17, 0x2c, 0x18, 0x35];
+    let _source =
+        positional_witness(&operations, &cells, vec![255, 0], expected)?;
     let recovered = verified_three_split_relocation_output_layout(
         profile, expected, &cells,
     )
     .ok_or("bounded three-region fallback did not recover guest")?;
-    let relocations = recovered
-        .source()
-        .iter()
-        .enumerate()
-        .filter(|(position, byte)| {
-            malbolge::decode_profile_instruction(
-                u32::from(**byte),
-                u32::try_from(*position).unwrap_or(u32::MAX),
-            ) == Some(b'j')
-        })
-        .count();
+    let relocations = source_jump_count(recovered.source())?;
     if relocations < 3 {
         return Err(format!(
             "expected three live relocations, recovered {relocations}"
         ));
     }
-    let mut forged = expected;
-    forged[0] ^= 1;
-    if verified_output_stream_layout(profile, &operations, forged, &cells)
-        .is_some()
-    {
-        return Err(String::from("forged output passed independent verifier"));
-    }
-    Ok(())
+    refuse_forged_output(&operations, &cells, expected, 0)
 }
 
 #[test]
@@ -758,73 +647,26 @@ fn three_region_search_recovers_uneven_noop_strides() -> Result<(), String> {
         LinearOpcode::NoOperation,
         LinearOpcode::Halt,
     ]);
-    assert_eq!(operations.len(), 33);
-    let source = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &opcode)| {
-            cells
-                .get(position)
-                .and_then(|cell| {
-                    cell.get(super::super::pair_opcode_slot(opcode)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("independent graphical source")?;
-    let mut oracle =
-        ProfileMachine::from_source(profile, &source, vec![255, 0])
-            .map_err(|error| format!("original guest load: {error:?}"))?;
-    assert!(matches!(oracle.run(source.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == source.len()));
-    let expected: [u8; 9] = oracle
-        .output()
-        .try_into()
-        .map_err(|error| format!("guest output: {error:?}"))?;
-    assert_eq!(expected, [
-        0x35, 0x35, 0x86, 0xaf, 0x8f, 0x8f, 0xb5, 0x83, 0xc4
-    ]);
-    assert_eq!(oracle.input_consumed(), 0);
-    let original =
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .ok_or("independent positional guest proof failed")?;
-    assert_eq!(original.source(), source);
+
+    let expected = [0x35, 0x35, 0x86, 0xaf, 0x8f, 0x8f, 0xb5, 0x83, 0xc4];
+    let source =
+        positional_witness(&operations, &cells, vec![255, 0], expected)?;
+    let original = require_original_layout(&operations, &cells, expected)?;
     let recovered = verified_three_split_relocation_output_layout(
         profile, expected, &cells,
     )
-    .ok_or_else(|| {
-        format!("missed uneven three-region guest {expected:02x?}")
-    })?;
-    assert_eq!(recovered.source().len(), 33);
-    let relocations = recovered
-        .source()
-        .iter()
-        .enumerate()
-        .filter(|(pos, byte)| {
-            malbolge::decode_profile_instruction(
-                u32::from(**byte),
-                u32::try_from(*pos).unwrap_or(u32::MAX),
-            ) == Some(b'j')
-        })
-        .count();
-    assert_eq!(relocations, 3);
-    for supplied in [Vec::new(), vec![0, 255, 1]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, recovered.source(), supplied)
-                .map_err(|error| format!("recovered VM load: {error:?}"))?;
-        let limit = recovered.source().len();
-        assert!(matches!(vm.run(limit),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == limit));
-        assert_eq!(vm.output(), expected);
-        assert_eq!(vm.input_consumed(), 0);
+    .ok_or("missed uneven three-region guest")?;
+    if source.len() != 33
+        || original.source() != source
+        || recovered.source().len() != 33
+        || source_jump_count(recovered.source())? != 3
+    {
+        return Err("uneven three-region geometry drifted".into());
     }
-    let mut forged = expected;
-    forged[0] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    refuse_forged_output(&operations, &cells, expected, 0)?;
+    replay_recovered_relocation(&recovered, expected, [Vec::new(), vec![
+        0, 255, 1,
+    ]])
 }
 
 #[test]
@@ -865,89 +707,28 @@ fn three_regions_recover_zero_output_before_first_relocation()
         LinearOpcode::NoOperation,
         LinearOpcode::Halt,
     ]);
-    assert_eq!(operations.len(), 34);
-    let original = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &operation)| {
-            cells
-                .get(position)
-                .and_then(|phase| {
-                    phase.get(super::super::pair_opcode_slot(operation)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("missing independent source bytes")?;
-    let mut oracle =
-        ProfileMachine::from_source(profile, &original, vec![1, 255])
-            .map_err(|error| format!("independent guest VM: {error:?}"))?;
-    assert!(matches!(oracle.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len()));
-    let expected: [u8; 10] = oracle
-        .output()
-        .try_into()
-        .map_err(|error| format!("independent output: {error:?}"))?;
-    assert_eq!(expected, [
-        0, 0x3e, 0x3e, 0x2e, 0x0a, 0x3d, 0x3d, 0x10, 0x40, 0x19
-    ]);
-    assert_eq!(oracle.input_consumed(), 0);
-    assert!(
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .is_some(),
-        "independent guest layout refused"
-    );
+
+    let expected = [0, 0x3e, 0x3e, 0x2e, 0x0a, 0x3d, 0x3d, 0x10, 0x40, 0x19];
+    let original =
+        positional_witness(&operations, &cells, vec![1, 255], expected)?;
+    if original.len() != 34 {
+        return Err("independent zero-prefix source length drifted".into());
+    }
+    let _proof = require_original_layout(&operations, &cells, expected)?;
     let recovered = verified_three_split_relocation_output_layout(
         profile, expected, &cells,
     )
-    .ok_or_else(|| {
-        format!("missed source-proven zero prefix {expected:02x?}")
-    })?;
-    assert_eq!(
-        recovered.source().first(),
-        original.first(),
-        "initial guest zero-output instruction not reconstructed"
-    );
-    assert_eq!(
-        recovered
-            .source()
-            .iter()
-            .enumerate()
-            .filter(|(position, byte)| {
-                malbolge::decode_profile_instruction(
-                    u32::from(**byte),
-                    u32::try_from(*position).unwrap_or(u32::MAX),
-                ) == Some(b'j')
-            })
-            .count(),
-        3,
-    );
-    let source_length = u32::try_from(recovered.source().len())
-        .map_err(|error| format!("source length conversion: {error:?}"))?;
-    assert!(
-        recovered
-            .data_write_positions()
-            .iter()
-            .flatten()
-            .all(|&address| address >= source_length)
-    );
-    for supplied in [Vec::new(), vec![0, 255, 1]] {
-        let mut replay =
-            ProfileMachine::from_source(profile, recovered.source(), supplied)
-                .map_err(|error| format!("recovered guest load: {error:?}"))?;
-        let step_limit = recovered.source().len();
-        assert!(matches!(replay.run(step_limit),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == step_limit));
-        assert_eq!(replay.output(), expected);
-        assert_eq!(replay.input_consumed(), 0);
+    .ok_or("missed source-proven zero prefix")?;
+    if recovered.source().first() != original.first()
+        || source_jump_count(recovered.source())? != 3
+    {
+        return Err("zero-prefix relocation identity drifted".into());
     }
-    let mut forged = expected;
-    forged[0] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    require_disjoint_writes(&recovered)?;
+    refuse_forged_output(&operations, &cells, expected, 0)?;
+    replay_recovered_relocation(&recovered, expected, [Vec::new(), vec![
+        0, 255, 1,
+    ]])
 }
 
 #[test]
@@ -975,83 +756,21 @@ fn two_regions_recover_compact_guest_with_early_zero_output()
         LinearOpcode::NoOperation,
         LinearOpcode::Halt,
     ]);
-    assert_eq!(operations.len(), 22);
-    let raw = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &opcode)| {
-            cells
-                .get(position)
-                .and_then(|phase| {
-                    phase.get(super::super::pair_opcode_slot(opcode)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("missing independent decoder cell")?;
-    let mut oracle = ProfileMachine::from_source(profile, &raw, vec![255])
-        .map_err(|error| format!("source guest VM load: {error:?}"))?;
-    assert!(matches!(oracle.run(raw.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len()));
-    let expected: [u8; 6] = oracle
-        .output()
-        .try_into()
-        .map_err(|error| format!("source guest output: {error:?}"))?;
-    assert_eq!(expected, [0, 0x53, 0x53, 0x42, 0x39, 0x38]);
-    assert_eq!(oracle.input_consumed(), 0);
-    assert!(
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .is_some()
-    );
+
+    let expected = [0, 0x53, 0x53, 0x42, 0x39, 0x38];
+    let raw = positional_witness(&operations, &cells, vec![255], expected)?;
+    if raw.len() != 22 {
+        return Err("independent compact source length drifted".into());
+    }
+    let _proof = require_original_layout(&operations, &cells, expected)?;
     let recovered =
         verified_split_relocation_output_layout(profile, expected, &cells)
-            .ok_or_else(|| {
-                format!("two-region search missed guest: {expected:02x?}")
-            })?;
-    assert_eq!(recovered.source().first(), raw.first());
-    assert!(recovered.source().len() <= raw.len());
-    assert_eq!(
-        recovered
-            .source()
-            .iter()
-            .enumerate()
-            .filter(|(position, byte)| {
-                malbolge::decode_profile_instruction(
-                    u32::from(**byte),
-                    u32::try_from(*position).unwrap_or(u32::MAX),
-                ) == Some(b'j')
-            })
-            .count(),
-        2,
-    );
-    let length = u32::try_from(recovered.source().len())
-        .map_err(|error| format!("source length conversion: {error:?}"))?;
-    assert!(
-        recovered
-            .data_write_positions()
-            .iter()
-            .flatten()
-            .all(|&address| address >= length)
-    );
-    let mut forged = expected;
-    forged[0] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    for input in [Vec::new(), vec![0, 128, 255]] {
-        let mut guest =
-            ProfileMachine::from_source(profile, recovered.source(), input)
-                .map_err(|error| format!("recovered VM load: {error:?}"))?;
-        let steps = recovered.source().len();
-        assert!(matches!(
-            guest.run(steps),
-            Ok(RunOutcome::Terminated { steps: actual, .. }) if actual == steps
-        ));
-        assert_eq!(guest.output(), expected);
-        assert_eq!(guest.input_consumed(), 0);
-    }
-    Ok(())
+            .ok_or("two-region search missed guest")?;
+    require_recovered_geometry(&recovered, &raw, 2)?;
+    refuse_forged_output(&operations, &cells, expected, 0)?;
+    replay_recovered_relocation(&recovered, expected, [Vec::new(), vec![
+        0, 128, 255,
+    ]])
 }
 
 #[test]
@@ -1083,86 +802,22 @@ fn three_regions_recover_short_repeated_output_guest() -> Result<(), String> {
         LinearOpcode::NoOperation,
         LinearOpcode::Halt,
     ]);
-    assert_eq!(operations.len(), 27);
-    let raw = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &operation)| {
-            cells
-                .get(position)
-                .and_then(|phase| {
-                    phase.get(super::super::pair_opcode_slot(operation)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("missing independent source encoding")?;
-    let mut oracle = ProfileMachine::from_source(profile, &raw, vec![255])
-        .map_err(|error| format!("guest VM load: {error:?}"))?;
-    assert!(matches!(oracle.run(raw.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len()));
-    let expected: [u8; 9] = oracle
-        .output()
-        .try_into()
-        .map_err(|error| format!("independent guest bytes: {error:?}"))?;
-    assert_eq!(expected, [
-        0, 0x38, 0x38, 0x82, 0xce, 0xce, 0xc6, 0x7b, 0x8b
-    ]);
-    assert_eq!(oracle.input_consumed(), 0);
-    assert!(
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .is_some(),
-        "real guest failed independent positional/source-disjoint admission"
-    );
+
+    let expected = [0, 0x38, 0x38, 0x82, 0xce, 0xce, 0xc6, 0x7b, 0x8b];
+    let raw = positional_witness(&operations, &cells, vec![255], expected)?;
+    if raw.len() != 27 {
+        return Err("independent short source length drifted".into());
+    }
+    let _proof = require_original_layout(&operations, &cells, expected)?;
     let recovered = verified_three_split_relocation_output_layout(
         profile, expected, &cells,
     )
-    .ok_or_else(|| format!("missed short 3-region guest {expected:02x?}"))?;
-    assert!(
-        recovered.source().len() <= raw.len(),
-        "short valid geometry was not considered"
-    );
-    assert_eq!(recovered.source().first(), raw.first());
-    assert_eq!(
-        recovered
-            .source()
-            .iter()
-            .enumerate()
-            .filter(|(position, byte)| {
-                malbolge::decode_profile_instruction(
-                    u32::from(**byte),
-                    u32::try_from(*position).unwrap_or(u32::MAX),
-                ) == Some(b'j')
-            })
-            .count(),
-        3,
-    );
-    let length = u32::try_from(recovered.source().len())
-        .map_err(|error| format!("guest length: {error:?}"))?;
-    assert!(
-        recovered
-            .data_write_positions()
-            .iter()
-            .flatten()
-            .all(|&address| address >= length)
-    );
-    for input in [Vec::new(), vec![0, 255, 128]] {
-        let mut replay =
-            ProfileMachine::from_source(profile, recovered.source(), input)
-                .map_err(|error| format!("recovered VM load: {error:?}"))?;
-        let step_limit = recovered.source().len();
-        assert!(matches!(replay.run(step_limit),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == step_limit));
-        assert_eq!(replay.output(), expected);
-        assert_eq!(replay.input_consumed(), 0);
-    }
-    let mut forged = expected;
-    forged[1] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    .ok_or("missed short three-region guest")?;
+    require_recovered_geometry(&recovered, &raw, 3)?;
+    refuse_forged_output(&operations, &cells, expected, 1)?;
+    replay_recovered_relocation(&recovered, expected, [Vec::new(), vec![
+        0, 255, 128,
+    ]])
 }
 
 // A compact source-independent guest with three unequal relocation regions.
@@ -1194,8 +849,6 @@ fn unbalanced_three_region_source() -> Vec<LinearOpcode> {
     ]);
     operations
 }
-
-type UnbalancedGuestEvidence = ([u8; 9], Vec<u8>);
 
 fn unbalanced_guest_oracle(
     profile: &'static ProfileDescriptor,
@@ -1318,34 +971,11 @@ fn three_regions_recover_unbalanced_source_geometry() {
     assert_eq!(validate_unbalanced_guest(), Ok(()));
 }
 
-#[test]
-fn four_regions_recover_nonpaired_guest_outputs() -> Result<(), String> {
-    let profile = malbolge::current_profile();
-    let cells = pair_source_cells(profile).ok_or("missing source phases")?;
-    // The fourth live j separates two real arithmetic/output regions;
-    // several outputs reuse A instead of requiring paired arithmetic.
-    let mut operations = unbalanced_three_region_source();
-    operations.insert(19, LinearOpcode::RelocateDataPointer);
-    assert_eq!(operations.len(), 29);
-    let original = encode_linear_layout(profile, &operations)
-        .map_err(|error| format!("independent four-j layout: {error:?}"))?;
-    let mut vm = ProfileMachine::from_source(profile, original.source(), vec![
-        255, 0, 128,
-    ])
-    .map_err(|error| format!("independent guest load: {error:?}"))?;
-    assert!(matches!(vm.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len()));
-    assert_eq!(vm.input_consumed(), 0);
-    let expected: [u8; 9] = vm
-        .output()
-        .try_into()
-        .map_err(|error| format!("independent guest outputs: {error:?}"))?;
-    assert_eq!(proposed_output_stream(&operations, &cells), Some(expected));
-    assert!(
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .is_some(),
-        "four-region original failed independent guest verification"
-    );
+fn verify_four_region_budgeted_proposal(
+    profile: &'static ProfileDescriptor,
+    cells: &[[u8; 6]],
+    expected: [u8; 9],
+) -> Result<(), String> {
     let geometry = SearchGeometry {
         memory: &[],
         prefix: 8,
@@ -1354,64 +984,56 @@ fn four_regions_recover_nonpaired_guest_outputs() -> Result<(), String> {
     };
     let splits = [14, 19, 22];
     let spec = SplitSearchSpec {
-        geometry: &geometry,
         additional_relocations: &splits,
-        terminal: TerminalSuffix::Noop,
+        geometry: &geometry,
         step_budget: 32_768,
+        terminal: TerminalSuffix::Noop,
     };
     let recovered =
-        proposed_split_geometry_with_budget(profile, &cells, spec, expected)
-            .ok_or_else(|| {
-                format!(
-                    "missed independently valid four-j stream {expected:02x?}"
-                )
-            })?;
-    let verified = verified_output_stream_layout(
-        profile, &recovered, expected, &cells,
-    )
-    .ok_or("four-j proposal failed independent output and layout admission")?;
-    assert_eq!(
-        recovered
-            .iter()
-            .filter(|&&op| op == LinearOpcode::RelocateDataPointer)
-            .count(),
-        4
-    );
-    for input in [Vec::new(), vec![0, 255, 128]] {
-        let mut replay =
-            ProfileMachine::from_source(profile, verified.source(), input)
-                .map_err(|error| format!("recovered VM load: {error:?}"))?;
-        assert!(matches!(
-            replay.run(recovered.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == recovered.len()
-        ));
-        assert_eq!(replay.output(), expected);
-        assert_eq!(replay.input_consumed(), 0);
+        proposed_split_geometry_with_budget(profile, cells, spec, expected)
+            .ok_or("missed independently valid four-j stream")?;
+    let verified = require_original_layout(&recovered, cells, expected)?;
+    if recovered
+        .iter()
+        .filter(|&&op| op == LinearOpcode::RelocateDataPointer)
+        .count()
+        != 4
+        || verified.source().len() != recovered.len()
+    {
+        return Err("four-j budgeted proposal geometry drifted".into());
     }
+    replay_recovered_relocation(&verified, expected, [Vec::new(), vec![
+        0, 255, 128,
+    ]])
+}
+
+#[test]
+fn four_regions_recover_nonpaired_guest_outputs() -> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let cells = pair_source_cells(profile).ok_or("missing source phases")?;
+    let mut operations = unbalanced_three_region_source();
+    operations.insert(19, LinearOpcode::RelocateDataPointer);
+    if operations.len() != 29 {
+        return Err("four-region original geometry drifted".into());
+    }
+    let original = encode_linear_layout(profile, &operations)
+        .map_err(|error| format!("independent four-j layout: {error:?}"))?;
+    let expected =
+        replay_relocation::<9>(original.source(), vec![255, 0, 128])?;
+    if proposed_output_stream(&operations, &cells) != Some(expected) {
+        return Err(
+            "four-region preview disagrees with independent guest".into()
+        );
+    }
+    let _proof = require_original_layout(&operations, &cells, expected)?;
+    verify_four_region_budgeted_proposal(profile, &cells, expected)?;
     let published =
         verified_four_split_relocation_output_layout(profile, expected, &cells)
             .ok_or("production four-region fallback missed verified guest")?;
-    assert_eq!(
-        published
-            .source()
-            .iter()
-            .enumerate()
-            .filter(|(index, byte)| {
-                malbolge::decode_profile_instruction(
-                    u32::from(**byte),
-                    u32::try_from(*index).unwrap_or(u32::MAX),
-                ) == Some(b'j')
-            })
-            .count(),
-        4
-    );
-    let mut forged = expected;
-    forged[4] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    if source_jump_count(published.source())? != 4 {
+        return Err("production four-region relocation count drifted".into());
+    }
+    refuse_forged_output(&operations, &cells, expected, 4)
 }
 
 #[test]
@@ -1423,85 +1045,36 @@ fn four_regions_recover_nonzero_first_reused_outputs() -> Result<(), String> {
     // but the first observable byte now comes from a relocated data write.
     let mut operations = unbalanced_three_region_source();
     operations.insert(19, LinearOpcode::RelocateDataPointer);
-    assert_eq!(operations.len(), 29);
-    assert_eq!(operations[0], LinearOpcode::OutputByte);
-    assert_eq!(operations[15], LinearOpcode::NoOperation);
-    operations[0] = LinearOpcode::NoOperation;
-    operations[15] = LinearOpcode::OutputByte;
-    let raw = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &operation)| {
-            cells
-                .get(position)
-                .and_then(|phase| {
-                    phase.get(super::super::pair_opcode_slot(operation)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("missing positional guest source")?;
-    let mut original =
-        ProfileMachine::from_source(profile, &raw, Vec::new())
-            .map_err(|error| format!("original VM load: {error:?}"))?;
-    assert!(matches!(original.run(raw.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len()));
-    let expected: [u8; 9] = original
-        .output()
-        .try_into()
-        .map_err(|error| format!("original VM output: {error:?}"))?;
-    assert_eq!(expected, [
-        0x42, 0x42, 0x03, 0x03, 0xb7, 0xb7, 0xff, 0xb9, 0xa9
-    ]);
-    assert_eq!(original.input_consumed(), 0);
-    assert_eq!(proposed_output_stream(&operations, &cells), Some(expected));
-    assert!(
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .is_some(),
-        "independent four-region source rejected"
-    );
+
+    if operations.len() != 29
+        || operations.first() != Some(&LinearOpcode::OutputByte)
+        || operations.get(15) != Some(&LinearOpcode::NoOperation)
+    {
+        return Err("independent nonzero-first source geometry drifted".into());
+    }
+    *operations.first_mut().ok_or("missing initial output")? =
+        LinearOpcode::NoOperation;
+    *operations.get_mut(15).ok_or("missing read-only stride")? =
+        LinearOpcode::OutputByte;
+    let expected = [0x42, 0x42, 0x03, 0x03, 0xb7, 0xb7, 0xff, 0xb9, 0xa9];
+    let raw = positional_witness(&operations, &cells, Vec::new(), expected)?;
+    if proposed_output_stream(&operations, &cells) != Some(expected) {
+        return Err("independent nonzero-first preview drifted".into());
+    }
+    let _proof = require_original_layout(&operations, &cells, expected)?;
     let layout =
         verified_four_split_relocation_output_layout(profile, expected, &cells)
             .ok_or("nonzero-first four-region search missed real guest")?;
-    assert_eq!(layout.source().len(), 29);
-    let decoded = layout
-        .source()
-        .iter()
-        .enumerate()
-        .map(|(index, &byte)| {
-            malbolge::decode_profile_instruction(
-                u32::from(byte),
-                u32::try_from(index).unwrap_or(u32::MAX),
-            )
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(decoded.iter().filter(|&&op| op == Some(b'j')).count(), 4);
-    assert!(
-        layout
-            .data_write_positions()
-            .iter()
-            .flatten()
-            .all(|&address| {
-                usize::try_from(address).is_ok_and(|value| value >= raw.len())
-            })
-    );
-    for supplied in [Vec::new(), vec![255, 0, 128]] {
-        let mut replay =
-            ProfileMachine::from_source(profile, layout.source(), supplied)
-                .map_err(|error| format!("recovered VM load: {error:?}"))?;
-        let step_limit = layout.source().len();
-        assert!(matches!(replay.run(step_limit),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == step_limit));
-        assert_eq!(replay.output(), expected);
-        assert_eq!(replay.input_consumed(), 0);
+    if layout.source().len() != raw.len()
+        || source_jump_count(layout.source())? != 4
+    {
+        return Err("nonzero-first four-region geometry drifted".into());
     }
-    let mut forged = expected;
-    forged[2] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells,)
-            .is_none()
-    );
-    Ok(())
+    require_disjoint_writes(&layout)?;
+    refuse_forged_output(&operations, &cells, expected, 2)?;
+    replay_recovered_relocation(&layout, expected, [Vec::new(), vec![
+        255, 0, 128,
+    ]])
 }
 
 #[test]
@@ -1514,52 +1087,29 @@ fn four_regions_recover_uneven_split_with_extra_early_stride()
     let mut operations = unbalanced_three_region_source();
     operations.insert(19, LinearOpcode::RelocateDataPointer);
     operations.insert(9, LinearOpcode::NoOperation);
-    assert_eq!(operations.len(), 30);
-    let (expected, raw) =
-        unbalanced_guest_oracle(profile, &operations, &cells)?;
-    assert_eq!(expected, [
-        0, 0x41, 0x41, 0x8a, 0xc4, 0xc4, 0x8a, 0xc6, 0x86
-    ]);
-    assert_eq!(proposed_output_stream(&operations, &cells), Some(expected));
-    assert!(
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .is_some(),
-        "the independent publisher rejected the source guest"
-    );
+
+    let expected = [0, 0x41, 0x41, 0x8a, 0xc4, 0xc4, 0x8a, 0xc6, 0x86];
+    let raw = positional_witness(&operations, &cells, vec![255], expected)?;
+    if raw.len() != 30
+        || proposed_output_stream(&operations, &cells) != Some(expected)
+    {
+        return Err(
+            "independent uneven split geometry or preview drifted".into()
+        );
+    }
+    let _proof = require_original_layout(&operations, &cells, expected)?;
     let recovered =
         verified_four_split_relocation_output_layout(profile, expected, &cells)
             .ok_or("four-region search missed uneven live relocations")?;
-    assert_eq!(recovered.source().len(), raw.len());
-    let relocated = recovered
-        .source()
-        .iter()
-        .enumerate()
-        .filter(|(position, byte)| {
-            malbolge::decode_profile_instruction(
-                u32::from(**byte),
-                u32::try_from(*position).unwrap_or(u32::MAX),
-            ) == Some(b'j')
-        })
-        .count();
-    assert_eq!(relocated, 4);
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, recovered.source(), input)
-                .map_err(|error| {
-                    format!("recovered guest VM load: {error:?}")
-                })?;
-        assert!(matches!(vm.run(recovered.source().len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len()));
-        assert_eq!(vm.output(), expected);
-        assert_eq!(vm.input_consumed(), 0);
+    if recovered.source().len() != raw.len()
+        || source_jump_count(recovered.source())? != 4
+    {
+        return Err("uneven four-region recovery geometry drifted".into());
     }
-    let mut forged = expected;
-    forged[3] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    refuse_forged_output(&operations, &cells, expected, 3)?;
+    replay_recovered_relocation(&recovered, expected, [Vec::new(), vec![
+        255, 0, 128,
+    ]])
 }
 
 #[test]
@@ -1581,50 +1131,21 @@ fn four_regions_recover_output_at_terminal_source_cell() -> Result<(), String> {
         LinearOpcode::NoOperation;
     *operations.get_mut(28).ok_or("missing terminal output")? =
         LinearOpcode::OutputByte;
-    let (expected, raw) =
-        unbalanced_guest_oracle(profile, &operations, &cells)?;
-    assert_eq!(expected, [
-        0x00, 0x41, 0x8a, 0xce, 0xce, 0x0b, 0xbb, 0x09, 0x09
-    ]);
-    assert_eq!(proposed_output_stream(&operations, &cells), Some(expected));
-    assert!(
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .is_some(),
-        "the independent verifier rejected terminal-output source"
-    );
+
+    let expected = [0x00, 0x41, 0x8a, 0xce, 0xce, 0x0b, 0xbb, 0x09, 0x09];
+    let raw = positional_witness(&operations, &cells, vec![255], expected)?;
+    if proposed_output_stream(&operations, &cells) != Some(expected) {
+        return Err("terminal-output preview drifted".into());
+    }
+    let _proof = require_original_layout(&operations, &cells, expected)?;
     let recovered =
         verified_four_split_relocation_output_layout(profile, expected, &cells)
             .ok_or("four-region proposal omitted a terminal output seed")?;
-    assert_eq!(recovered.source().len(), raw.len());
-    let decoded = recovered
-        .source()
-        .iter()
-        .enumerate()
-        .map(|(index, byte)| {
-            malbolge::decode_profile_instruction(
-                u32::from(*byte),
-                u32::try_from(index).unwrap_or(u32::MAX),
-            )
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(decoded.iter().filter(|&&op| op == Some(b'j')).count(), 4);
-    assert_eq!(decoded.get(raw.len() - 2), Some(&Some(b'<')));
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, recovered.source(), input)
-                .map_err(|error| format!("recovered VM load: {error:?}"))?;
-        assert!(matches!(vm.run(raw.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len()));
-        assert_eq!(vm.output(), expected);
-        assert_eq!(vm.input_consumed(), 0);
+    if recovered.source().len() != raw.len() {
+        return Err("terminal-output source length drifted".into());
     }
-    let mut forged = expected;
-    forged[4] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    verify_arithmetic_terminal_replay(profile, &recovered, expected, b'<')?;
+    refuse_forged_output(&operations, &cells, expected, 4)
 }
 
 // Both independent source shapes must pass the same publisher and VM checks.
@@ -1774,6 +1295,27 @@ fn four_regions_recover_compact_arithmetic_terminal_seed() -> Result<(), String>
     )
 }
 
+fn verify_relocation_write_proof(
+    operations: &[LinearOpcode],
+    cells: &[[u8; 6]],
+    raw: &[u8],
+    witness: ([u8; 12], usize),
+) -> Result<(), String> {
+    let (expected, count) = witness;
+    let original = require_original_layout(operations, cells, expected)?;
+    if original.source() != raw
+        || original.data_write_positions().iter().flatten().count() != 12
+        || operations
+            .iter()
+            .filter(|&&op| op == LinearOpcode::RelocateDataPointer)
+            .count()
+            != count
+    {
+        return Err("independent relocation write proof drifted".into());
+    }
+    Ok(())
+}
+
 #[test]
 fn five_relocations_recover_twelve_guest_outputs() -> Result<(), String> {
     let profile = malbolge::current_profile();
@@ -1781,91 +1323,41 @@ fn five_relocations_recover_twelve_guest_outputs() -> Result<(), String> {
     // Twelve genuine outputs span five data regions; this source is built
     // from positional decoder cells, not from the proposed search grammar.
     let mut operations = Vec::new();
-    for index in 0..12 {
+    for index in 0usize..12 {
         if index < 5 {
             operations.push(LinearOpcode::RelocateDataPointer);
         }
         operations.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
     }
     operations.push(LinearOpcode::Halt);
-    let raw = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &operation)| {
-            cells
-                .get(position)
-                .and_then(|phase| {
-                    phase.get(super::super::pair_opcode_slot(operation)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("missing positional source byte")?;
-    let mut vm = ProfileMachine::from_source(profile, &raw, Vec::new())
-        .map_err(|error| format!("independent five-region load: {error:?}"))?;
-    assert!(matches!(vm.run(raw.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len()));
-    assert_eq!(vm.input_consumed(), 0);
-    let expected: [u8; 12] = vm
-        .output()
-        .try_into()
-        .map_err(|error| format!("twelve guest outputs: {error:?}"))?;
-    assert_eq!(expected, [
-        0x41, 0x47, 0x5a, 0x25, 0x25, 0x4d, 0x32, 0x18, 0x5a, 0x25, 0x25, 0x4d
-    ]);
-    let original =
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .ok_or("independent publisher refused twelve-byte guest")?;
-    assert_eq!(original.source(), raw);
-    assert_eq!(original.data_write_positions().iter().flatten().count(), 12);
-    assert_eq!(
-        operations
-            .iter()
-            .filter(|&&operation| {
-                operation == LinearOpcode::RelocateDataPointer
-            })
-            .count(),
-        5
-    );
+
+    let expected = [
+        0x41, 0x47, 0x5a, 0x25, 0x25, 0x4d, 0x32, 0x18, 0x5a, 0x25, 0x25, 0x4d,
+    ];
+    let raw = positional_witness(&operations, &cells, Vec::new(), expected)?;
+    verify_relocation_write_proof(&operations, &cells, &raw, (expected, 5))?;
     let recovered =
         verified_relocated_write_layout(profile, expected, &cells, 5)
             .ok_or("five-region proposer missed independent guest")?;
-    assert_eq!(recovered.source(), raw);
-    assert_eq!(
-        recovered.data_write_positions().iter().flatten().count(),
-        12
-    );
+    if recovered.source() != raw
+        || recovered.data_write_positions().iter().flatten().count() != 12
+    {
+        return Err("five-region exact write proof drifted".into());
+    }
     let published = verified_short_output_layout(profile, expected, &cells)
         .ok_or("production twelve-byte bridge missed a verified guest")?;
-    // A different verified source can emit the same bytes; exact source
-    // identity is not part of the public byte-stream compiler contract.
-    assert!(published.data_write_positions().iter().flatten().count() > 0);
-    for supplied in [Vec::new(), vec![0, 255, 128]] {
-        let mut replay =
-            ProfileMachine::from_source(profile, recovered.source(), supplied)
-                .map_err(|error| {
-                    format!("recovered five-region load: {error:?}")
-                })?;
-        assert!(matches!(replay.run(raw.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len()));
-        assert_eq!(replay.output(), expected);
-        assert_eq!(replay.input_consumed(), 0);
+    if published.data_write_positions().iter().flatten().count() == 0 {
+        return Err("production twelve-byte bridge has no guest writes".into());
     }
-    let mut forged = expected;
-    forged[5] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells,)
-            .is_none()
-    );
-    Ok(())
+    refuse_forged_output(&operations, &cells, expected, 5)?;
+    replay_recovered_relocation(&recovered, expected, [Vec::new(), vec![
+        0, 255, 128,
+    ]])
 }
 
-#[test]
-fn first_expanded_word_is_a_valid_state_space_relocation() -> Result<(), String>
-{
-    let profile = malbolge::current_profile();
-    let cells =
-        pair_source_cells(profile).ok_or("missing positional encodings")?;
+fn first_expanded_word_oracle(
+    profile: &'static ProfileDescriptor,
+) -> Result<FirstExpandedWordEvidence, String> {
     let mut operations = vec![LinearOpcode::NoOperation; 7];
     operations.extend([
         LinearOpcode::RelocateDataPointer,
@@ -1874,10 +1366,14 @@ fn first_expanded_word_is_a_valid_state_space_relocation() -> Result<(), String>
     ]);
     operations.resize(33, LinearOpcode::NoOperation);
     operations.push(LinearOpcode::Halt);
-    assert_eq!(operations.len(), 34);
+    if operations.len() != 34 {
+        return Err(String::from("unexpected first expanded geometry"));
+    }
     let oracle = encode_linear_layout(profile, &operations)
         .map_err(|error| format!("independent layout: {error:?}"))?;
-    assert_eq!(oracle.source()[7], 33);
+    if oracle.source().get(7) != Some(&33) {
+        return Err(String::from("unexpected oracle relocation"));
+    }
     let word = super::super::layout::unwritten_loader_word(
         oracle.source(),
         oracle.source().len(),
@@ -1889,6 +1385,32 @@ fn first_expanded_word_is_a_valid_state_space_relocation() -> Result<(), String>
         0,
         profile.word_trits(),
     ))];
+    Ok((operations, expected))
+}
+
+fn refuse_overlapping_oracle(
+    profile: &'static ProfileDescriptor,
+    operations: Vec<LinearOpcode>,
+) -> Result<(), String> {
+    let mut overlapping_operations = operations;
+    if overlapping_operations.pop() != Some(LinearOpcode::Halt) {
+        return Err(String::from("missing original halt"));
+    }
+    overlapping_operations.push(LinearOpcode::NoOperation);
+    overlapping_operations.push(LinearOpcode::Halt);
+    if encode_linear_layout(profile, &overlapping_operations).is_ok() {
+        return Err(String::from("overlapping oracle admitted"));
+    }
+    Ok(())
+}
+
+#[test]
+fn first_expanded_word_is_a_valid_state_space_relocation() -> Result<(), String>
+{
+    let profile = malbolge::current_profile();
+    let cells =
+        pair_source_cells(profile).ok_or("missing positional encodings")?;
+    let (operations, expected) = first_expanded_word_oracle(profile)?;
     let mut preview_cells = cells.clone();
     for cell in &mut preview_cells {
         cell[4] = cell[0];
@@ -1904,17 +1426,20 @@ fn first_expanded_word_is_a_valid_state_space_relocation() -> Result<(), String>
     };
     let proposed = proposed_geometry_with_budget(
         &cells,
-        &geometry,
+        StraightSearchSpec {
+            geometry: &geometry,
+            step_budget: MAX_STEPS_PER_GEOMETRY,
+            terminal: TerminalSuffix::Noop,
+        },
         expected,
-        TerminalSuffix::Noop,
-        MAX_STEPS_PER_GEOMETRY,
     )
     .ok_or("first expanded word was incorrectly excluded")?;
     let verified =
         verified_output_stream_layout(profile, &proposed, expected, &cells)
             .ok_or("proposed geometry failed independent layout/VM checks")?;
-    assert_eq!(verified.source()[7], 33);
-    assert_eq!(verified.source().len(), 34);
+    if verified.source().get(7) != Some(&33) || verified.source().len() != 34 {
+        return Err(String::from("verified first expanded word changed"));
+    }
     // The same operand may not point into the source when it grows by one.
     let overlapping = SearchGeometry {
         memory,
@@ -1922,22 +1447,20 @@ fn first_expanded_word_is_a_valid_state_space_relocation() -> Result<(), String>
         prefix_outputs: 0,
         source_length: 35,
     };
-    assert!(
-        proposed_geometry_with_budget(
-            &cells,
-            &overlapping,
-            expected,
-            TerminalSuffix::Noop,
-            MAX_STEPS_PER_GEOMETRY,
-        )
-        .is_none()
-    );
-    let mut overlapping_operations = operations;
-    assert_eq!(overlapping_operations.pop(), Some(LinearOpcode::Halt));
-    overlapping_operations.push(LinearOpcode::NoOperation);
-    overlapping_operations.push(LinearOpcode::Halt);
-    assert!(encode_linear_layout(profile, &overlapping_operations).is_err());
-    Ok(())
+    if proposed_geometry_with_budget(
+        &cells,
+        StraightSearchSpec {
+            geometry: &overlapping,
+            step_budget: MAX_STEPS_PER_GEOMETRY,
+            terminal: TerminalSuffix::Noop,
+        },
+        expected,
+    )
+    .is_some()
+    {
+        return Err(String::from("overlapping source admitted"));
+    }
+    refuse_overlapping_oracle(profile, operations)
 }
 
 #[test]
@@ -1950,85 +1473,92 @@ fn six_live_relocations_recover_twelve_guest_outputs() -> Result<(), String> {
     let mut operations = vec![LinearOpcode::NoOperation];
     operations.push(LinearOpcode::RelocateDataPointer);
     let splits = 0x195usize;
-    for index in 0..12 {
-        if index > 0 && splits & (1 << (index - 1)) != 0 {
+    for index in 0usize..12 {
+        if index > 0 && splits & (1usize << index.saturating_sub(1)) != 0 {
             operations.push(LinearOpcode::RelocateDataPointer);
         }
         operations.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
     }
     operations.push(LinearOpcode::Halt);
-    assert_eq!(
-        operations
-            .iter()
-            .filter(|&&op| op == LinearOpcode::RelocateDataPointer)
-            .count(),
-        6
-    );
-    let raw = operations
-        .iter()
-        .enumerate()
-        .map(|(position, &operation)| {
-            cells
-                .get(position)
-                .and_then(|phase| {
-                    phase.get(super::super::pair_opcode_slot(operation)?)
-                })
-                .copied()
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("missing positional source byte")?;
-    let mut vm = ProfileMachine::from_source(profile, &raw, Vec::new())
-        .map_err(|error| format!("independent six-region load: {error:?}"))?;
-    assert!(matches!(vm.run(raw.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len()));
-    assert_eq!(vm.input_consumed(), 0);
-    let expected: [u8; 12] = vm
-        .output()
-        .try_into()
-        .map_err(|error| format!("twelve guest outputs: {error:?}"))?;
-    assert_eq!(expected, [62, 11, 74, 41, 92, 50, 83, 80, 61, 10, 73, 49]);
+
+    let expected = [62, 11, 74, 41, 92, 50, 83, 80, 61, 10, 73, 49];
+    let raw = positional_witness(&operations, &cells, Vec::new(), expected)?;
     let independently_encoded = encode_linear_layout(profile, &operations)
         .map_err(|error| format!("independent six-region layout: {error:?}"))?;
-    assert_eq!(independently_encoded.source(), raw);
-    let original =
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .ok_or("independent publisher refused six-region guest")?;
-    assert_eq!(original.source(), raw);
-    assert_eq!(original.data_write_positions().iter().flatten().count(), 12);
-
+    if independently_encoded.source() != raw {
+        return Err("independent six-region source encoding drifted".into());
+    }
+    verify_relocation_write_proof(&operations, &cells, &raw, (expected, 6))?;
     let recovered =
         verified_relocated_write_layout(profile, expected, &cells, 6)
             .ok_or("six-region proposer missed independent guest")?;
-    assert_eq!(recovered.source(), raw);
+    if recovered.source() != raw {
+        return Err("six-region exact source identity drifted".into());
+    }
     let published = verified_short_output_layout(profile, expected, &cells)
         .ok_or("production bridge missed independently admitted stream")?;
-    for input in [Vec::new(), vec![0, 255, 128]] {
-        let mut published_vm = ProfileMachine::from_source(
-            profile,
-            published.source(),
-            input.clone(),
-        )
-        .map_err(|error| format!("published load: {error:?}"))?;
-        assert!(matches!(
-            published_vm.run(published.source().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(published_vm.output(), expected);
-        assert_eq!(published_vm.input_consumed(), 0);
+    replay_recovered_relocation(&published, expected, [Vec::new(), vec![
+        0, 255, 128,
+    ]])?;
+    refuse_forged_output(&operations, &cells, expected, 7)?;
+    replay_recovered_relocation(&recovered, expected, [Vec::new(), vec![
+        0, 255, 128,
+    ]])
+}
 
-        let mut replay =
-            ProfileMachine::from_source(profile, recovered.source(), input)
-                .map_err(|error| format!("recovered load: {error:?}"))?;
-        assert!(matches!(replay.run(raw.len()),
-            Ok(RunOutcome::Terminated { steps, .. }) if steps == raw.len()));
-        assert_eq!(replay.output(), expected);
-        assert_eq!(replay.input_consumed(), 0);
+#[test]
+fn paired_relocation_rejects_real_repeated_data_address() -> Result<(), String>
+{
+    let profile = malbolge::current_profile();
+    let cells = pair_source_cells(profile).ok_or("missing decoder phases")?;
+    let operations = [
+        LinearOpcode::RelocateDataPointer,
+        LinearOpcode::CrazyData,
+        LinearOpcode::OutputByte,
+        LinearOpcode::RelocateDataPointer,
+        LinearOpcode::CrazyData,
+        LinearOpcode::OutputByte,
+        LinearOpcode::RelocateDataPointer,
+        LinearOpcode::CrazyData,
+        LinearOpcode::OutputByte,
+        LinearOpcode::Halt,
+    ];
+    let source = operations
+        .iter()
+        .enumerate()
+        .map(|(position, &op)| {
+            cells
+                .get(position)?
+                .get(super::super::pair_opcode_slot(op)?)
+                .copied()
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or("missing independent source bytes")?;
+    let mut vm = ProfileMachine::from_source(profile, &source, Vec::new())
+        .map_err(|error| format!("independent source: {error:?}"))?;
+    let mut write_addresses = Vec::new();
+    for op in operations {
+        if op == LinearOpcode::CrazyData {
+            write_addresses.push(vm.registers().data_pointer);
+        }
+        let _outcome = vm.step().map_err(|error| format!("VM: {error:?}"))?;
     }
-    let mut forged = expected;
-    forged[7] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
+    if write_addresses != [41, 73, 73] {
+        return Err(format!("unexpected write addresses: {write_addresses:?}"));
+    }
+    let (first_base, tail) = paired_write_source(0, 3, 3, &cells)
+        .ok_or("missing paired geometry")?;
+    let geometry = RelocatedWriteGeometry {
+        first_base,
+        memory_words: usize::try_from(profile.memory_words())
+            .map_err(|error| error.to_string())?,
+        profile,
+        source: &tail,
+    };
+    if geometry.operand_words::<3>(0b11).is_some()
+        || geometry.operand_words::<1>(0).is_none()
+    {
+        return Err(String::from("virgin loader address guard drifted"));
+    }
     Ok(())
 }

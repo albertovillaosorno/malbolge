@@ -23,11 +23,61 @@
 // - Summary:
 //   - A forward jump permits scratch writes to past code cells.
 
+use std::mem::take;
+
 use super::super::{ProfileMachine, RunOutcome, pair_source_cells};
 use super::*;
 
+type ExpandedScratchState = (usize, u32, u8);
+type ExpandedScratchSeed = (usize, u32);
+type FreshScratchCensus = (bool, usize);
 type GraphicalScratchStates = BTreeSet<(usize, u32)>;
 type GraphicalScratchResult = (GraphicalScratchStates, BTreeSet<u8>);
+
+type FreshScratchLayer<'layer> = (
+    &'layer mut [BTreeSet<(u32, usize)>],
+    u32,
+    usize,
+    &'layer [u8; 3],
+);
+
+fn require_scratch(
+    condition: bool,
+    message: &'static str,
+) -> Result<(), String> {
+    if condition {
+        Ok(())
+    } else {
+        Err(String::from(message))
+    }
+}
+
+fn replay_scratch(
+    profile: &'static ProfileDescriptor,
+    layout: &LinearLayout,
+    expected: &[u8],
+    inputs: &[&[u8]],
+) -> Result<(), String> {
+    let steps = layout.executed_code_positions().len();
+    for input in inputs {
+        let mut vm = ProfileMachine::from_source(
+            profile,
+            layout.source(),
+            input.to_vec(),
+        )
+        .map_err(|error| format!("scratch load: {error:?}"))?;
+        let outcome = vm.run(steps);
+        if !matches!(outcome,
+            Ok(RunOutcome::Terminated { steps: executed, .. })
+                if executed == steps)
+            || vm.output() != expected
+            || vm.input_consumed() != 0
+        {
+            return Err(format!("scratch replay differs for input {input:?}"));
+        }
+    }
+    Ok(())
+}
 
 #[test]
 fn source_scratch_retries_rejected_completion() -> Result<(), String> {
@@ -37,9 +87,9 @@ fn source_scratch_retries_rejected_completion() -> Result<(), String> {
     let cells = pair_source_cells(malbolge::current_profile())
         .ok_or("missing decoder phases")?;
     let mut rejected = None;
-    let mut checks = 0;
+    let mut checks = 0usize;
     let accepted = proposed_source_scratch_with_checker(&cells, [0], |ops| {
-        checks += 1;
+        checks = checks.saturating_add(1);
         if rejected.is_none() {
             rejected = Some(ops.to_vec());
             None
@@ -48,10 +98,12 @@ fn source_scratch_retries_rejected_completion() -> Result<(), String> {
         }
     })
     .ok_or("second completed source-scratch path was abandoned")?;
-    assert_eq!(checks, 2);
-    assert_ne!(rejected.ok_or("no rejected candidate")?, accepted);
-    assert!(matches!(accepted.last(), Some(LinearOpcode::Halt)));
-    Ok(())
+    require_scratch(
+        checks == 2
+            && rejected.ok_or("no rejected candidate")? != accepted
+            && matches!(accepted.last(), Some(LinearOpcode::Halt)),
+        "checker failed to admit a distinct second completed proposal",
+    )
 }
 
 #[test]
@@ -59,15 +111,16 @@ fn source_scratch_rejects_all_unverified_completions_with_bounded_work()
 -> Result<(), String> {
     let cells = pair_source_cells(malbolge::current_profile())
         .ok_or("missing decoder phases")?;
-    let mut checks = 0;
+    let mut checks = 0usize;
     let rejected: Option<Vec<LinearOpcode>> =
         proposed_source_scratch_with_checker(&cells, [0], |_| {
-            checks += 1;
+            checks = checks.saturating_add(1);
             None
         });
-    assert!(rejected.is_none());
-    assert_eq!(checks, MAX_COMPLETION_CHECKS_PER_GEOMETRY);
-    Ok(())
+    require_scratch(
+        rejected.is_none() && checks == MAX_COMPLETION_CHECKS_PER_GEOMETRY,
+        "rejected completions exceeded verifier budget",
+    )
 }
 
 #[test]
@@ -106,21 +159,7 @@ fn source_scratch_reserves_late_completed_output_phase() -> Result<(), String> {
     }
     let layout = super::super::encode_linear_layout(profile, &accepted)
         .map_err(|error| format!("late scratch layout: {error:?}"))?;
-    for input in [Vec::new(), vec![0, 255, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|error| format!("late scratch load: {error:?}"))?;
-        let steps = layout.executed_code_positions().len();
-        if !matches!(vm.run(steps),
-            Ok(RunOutcome::Terminated { steps: executed, .. })
-                if executed == steps)
-            || vm.output() != [0]
-            || vm.input_consumed() != 0
-        {
-            return Err(String::from("late scratch guest VM replay differs"));
-        }
-    }
-    Ok(())
+    replay_scratch(profile, &layout, &[0], &[&[], &[0, 255, 128]])
 }
 
 #[test]
@@ -129,14 +168,17 @@ fn variable_scratch_retries_rejected_completed_path() -> Result<(), String> {
     // A failed positional encoding is not a proof against the next trace.
     let profile = malbolge::current_profile();
     let mut first = None;
-    let mut attempts = 0;
+    let mut attempts = 0usize;
     let second = proposed_variable_source_scratch_at_jump_with_checker(
         profile,
         [0],
-        0,
-        0,
+        ScratchJumpSpec {
+            history_budget: MAX_STEPS_PER_GEOMETRY,
+            jump_position: 0,
+            prefix_outputs: 0,
+        },
         |operations| {
-            attempts += 1;
+            attempts = attempts.saturating_add(1);
             if first.is_none() {
                 first = Some(operations.to_vec());
                 None
@@ -146,23 +188,50 @@ fn variable_scratch_retries_rejected_completed_path() -> Result<(), String> {
         },
     )
     .ok_or("lost alternate source-scratch proposal")?;
-    assert_eq!(attempts, 2);
-    assert_ne!(first.ok_or("missing rejected proposal")?, second);
-    Ok(())
+    require_scratch(
+        attempts == 2 && first.ok_or("missing rejected proposal")? != second,
+        "variable scratch lost distinct second completion",
+    )
+}
+
+#[test]
+fn variable_scratch_history_budget_precedes_any_admission() {
+    let profile = malbolge::current_profile();
+    for budget in [0, 1, 2] {
+        let mut attempts = 0usize;
+        let result = proposed_variable_source_scratch_at_jump_with_checker(
+            profile,
+            [0],
+            ScratchJumpSpec {
+                history_budget: budget,
+                jump_position: 0,
+                prefix_outputs: 0,
+            },
+            |operations| {
+                attempts = attempts.saturating_add(1);
+                Some(operations.to_vec())
+            },
+        );
+        assert!(result.is_none());
+        assert_eq!(attempts, 0, "budget {budget}");
+    }
 }
 
 #[test]
 fn variable_scratch_all_rejected_completions_are_bounded() {
     let profile = malbolge::current_profile();
-    let mut attempts = 0;
+    let mut attempts = 0usize;
     let rejected: Option<Vec<LinearOpcode>> =
         proposed_variable_source_scratch_at_jump_with_checker(
             profile,
             [0],
-            0,
-            0,
+            ScratchJumpSpec {
+                history_budget: MAX_STEPS_PER_GEOMETRY,
+                jump_position: 0,
+                prefix_outputs: 0,
+            },
             |_| {
-                attempts += 1;
+                attempts = attempts.saturating_add(1);
                 None
             },
         );
@@ -179,37 +248,35 @@ fn variable_scratch_reserves_a_late_source_length() -> Result<(), String> {
     let accepted = proposed_variable_source_scratch_at_jump_with_checker(
         malbolge::current_profile(),
         [0, 0],
-        0,
-        0,
+        ScratchJumpSpec {
+            history_budget: MAX_STEPS_PER_GEOMETRY,
+            jump_position: 0,
+            prefix_outputs: 0,
+        },
         |operations| {
             examined.push(operations.len());
             (operations.len() > 105).then(|| operations.to_vec())
         },
     )
     .ok_or("no later source-scratch completion received a verifier slot")?;
-    assert_eq!(examined.len(), MAX_COMPLETION_CHECKS_PER_GEOMETRY);
-    assert!(examined[..3].iter().all(|&length| length <= 105));
-    assert!(examined[3] > 105, "examined {examined:?}");
-    assert_eq!(accepted.len(), examined[3]);
-    assert_eq!(
-        accepted
-            .iter()
-            .filter(|op| **op == LinearOpcode::OutputByte)
-            .count(),
-        2
-    );
+    let (last, early) =
+        examined.split_last().ok_or("missing completion checks")?;
+    require_scratch(
+        examined.len() == MAX_COMPLETION_CHECKS_PER_GEOMETRY
+            && early.iter().all(|&length| length <= 105)
+            && *last > 105
+            && accepted.len() == *last
+            && accepted
+                .iter()
+                .filter(|op| **op == LinearOpcode::OutputByte)
+                .count()
+                == 2,
+        "later variable scratch completion was not reserved",
+    )?;
     let profile = malbolge::current_profile();
     let layout = super::super::encode_linear_layout(profile, &accepted)
         .map_err(|error| format!("late positional layout: {error:?}"))?;
-    let mut vm =
-        ProfileMachine::from_source(profile, layout.source(), vec![255])
-            .map_err(|error| format!("late source load: {error:?}"))?;
-    let result = vm.run(layout.executed_code_positions().len());
-    assert!(matches!(result, Ok(RunOutcome::Terminated { steps, .. })
-        if steps == layout.executed_code_positions().len()));
-    assert_eq!(vm.output(), &[0, 0]);
-    assert_eq!(vm.input_consumed(), 0);
-    Ok(())
+    replay_scratch(profile, &layout, &[0, 0], &[&[255]])
 }
 
 #[test]
@@ -219,7 +286,8 @@ fn fibonacci_prefix_uses_source_scratch_not_host_output() -> Result<(), String>
     let mut current = 1u32;
     let mut expected = [0u8; 2];
     for byte in &mut expected {
-        let next = (previous + current) & 255;
+        let next =
+            previous.checked_add(current).ok_or("Fibonacci overflow")? & 255;
         *byte = u8::try_from(if next & 1 == 0 {
             next
         } else {
@@ -229,35 +297,25 @@ fn fibonacci_prefix_uses_source_scratch_not_host_output() -> Result<(), String>
         previous = current;
         current = next;
     }
-    assert_eq!(expected, [0x02, 0x59]);
+    require_scratch(expected == [0x02, 0x59], "Fibonacci prefix differs")?;
     let profile = malbolge::current_profile();
     let cells = pair_source_cells(profile).ok_or("missing decoder phases")?;
     let layout =
         verified_source_scratch_output_layout(profile, expected, &cells)
             .ok_or("source-scratch prefix proposal missed real C effects")?;
-    assert!(layout.source().len() > 99);
-    assert!(
-        layout
-            .data_write_positions()
-            .iter()
-            .flatten()
-            .any(|&address| {
-                usize::try_from(address)
-                    .is_ok_and(|value| value < layout.source().len())
-            })
-    );
-    for input in [Vec::new(), vec![0, 255, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|error| format!("guest load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(layout.executed_code_positions().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(vm.output(), expected);
-        assert_eq!(vm.input_consumed(), 0);
-    }
-    Ok(())
+    require_scratch(
+        layout.source().len() > 99
+            && layout
+                .data_write_positions()
+                .iter()
+                .flatten()
+                .any(|&address| {
+                    usize::try_from(address)
+                        .is_ok_and(|value| value < layout.source().len())
+                }),
+        "Fibonacci witness lacks a reached scratch write",
+    )?;
+    replay_scratch(profile, &layout, &expected, &[&[], &[0, 255, 128]])
 }
 
 #[test]
@@ -268,17 +326,7 @@ fn scratch_emits_third_byte_after_jump() -> Result<(), String> {
     let layout =
         verified_source_scratch_output_layout(profile, expected, &cells)
             .ok_or("missing third guest effect")?;
-    for input in [Vec::new(), vec![0, 255, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|error| format!("guest load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(layout.executed_code_positions().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(vm.output(), expected);
-    }
-    Ok(())
+    replay_scratch(profile, &layout, &expected, &[&[], &[0, 255, 128]])
 }
 
 #[test]
@@ -290,25 +338,19 @@ fn variable_source_scratch_emits_masked_twelve_fibonacci_bytes()
     let profile = malbolge::current_profile();
     let layout = verified_variable_source_scratch_layout(profile, expected)
         .ok_or("missing twelve real masked Fibonacci effects")?;
-    assert!(layout.source().len() > layout.executed_code_positions().len());
-    assert!(
-        layout
-            .data_write_positions()
-            .iter()
-            .flatten()
-            .any(|&write| write < layout.source().len() as u32)
-    );
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|error| format!("guest load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(layout.executed_code_positions().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(vm.output(), expected);
-    }
-    Ok(())
+    require_scratch(
+        layout.source().len() > layout.executed_code_positions().len()
+            && layout
+                .data_write_positions()
+                .iter()
+                .flatten()
+                .any(|&write| {
+                    usize::try_from(write)
+                        .is_ok_and(|value| value < layout.source().len())
+                }),
+        "twelve-byte guest lacks skipped source scratch",
+    )?;
+    replay_scratch(profile, &layout, &expected, &[&[], &[255, 0, 128]])
 }
 
 // Independent scalar state enumeration for one finite guest grammar, not
@@ -376,23 +418,11 @@ fn bounded_graphical_scratch_reachability(
     (output_states, reachable_bytes)
 }
 
-#[test]
-#[expect(
-    clippy::panic_in_result_fn,
-    reason = "assert exact scalar reachability bounds for original C oracle"
-)]
-fn original_fibonacci_third_byte_exceeds_graphical_scratch_grammar()
--> Result<(), String> {
-    let profile = malbolge::current_profile();
-    let first = (33u8..=126)
-        .find(|&word| {
-            malbolge::decode_profile_instruction(u32::from(word), 0)
-                == Some(b'i')
-        })
-        .ok_or("no first jump")?;
-    let target = usize::from(first) + 1;
-    let scratch_limit = target.checked_sub(2).ok_or("short scratch")?;
-    let operand_words = (0..target)
+fn graphical_operand_words(
+    profile: &ProfileDescriptor,
+    target: usize,
+) -> Vec<Vec<u32>> {
+    (0..target)
         .map(|address| {
             (33u8..=126)
                 .filter(|&word| {
@@ -412,7 +442,22 @@ fn original_fibonacci_third_byte_exceeds_graphical_scratch_grammar()
                 .map(u32::from)
                 .collect::<Vec<_>>()
         })
-        .collect::<Vec<_>>();
+        .collect::<Vec<_>>()
+}
+
+#[test]
+fn original_fibonacci_third_byte_exceeds_graphical_scratch_grammar()
+-> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let first = (33u8..=126)
+        .find(|&word| {
+            malbolge::decode_profile_instruction(u32::from(word), 0)
+                == Some(b'i')
+        })
+        .ok_or("no first jump")?;
+    let target = usize::from(first).checked_add(1).ok_or("jump overflow")?;
+    let scratch_limit = target.checked_sub(2).ok_or("short scratch")?;
+    let operand_words = graphical_operand_words(profile, target);
     let mut states = BTreeSet::from([(0, 0u32)]);
     for byte in [0x02, 0x59] {
         let (completed, _) = bounded_graphical_scratch_reachability(
@@ -427,23 +472,27 @@ fn original_fibonacci_third_byte_exceeds_graphical_scratch_grammar()
         states = completed;
     }
     let (_, third_bytes) = bounded_graphical_scratch_reachability(
-        states.clone(),
+        states,
         &operand_words,
         scratch_limit,
         None,
     );
-    assert_eq!(third_bytes.len(), 205);
-    assert!(!third_bytes.contains(&0x5f));
+    require_scratch(
+        third_bytes.len() == 205 && !third_bytes.contains(&0x5f),
+        "finite arithmetic frontier differs",
+    )?;
     // The exact finite grammar below includes every forward relocation,
     // not just twelve arithmetic steps after the prior two output effects.
-    let (complete, states) = fresh_graphical_scratch_reachability(
+    let (complete, census) = fresh_graphical_scratch_reachability(
         profile,
         &operand_words,
         scratch_limit,
         [2, 89, 95],
-    );
-    assert_eq!(states, 96_732);
-    assert!(!complete);
+    )?;
+    require_scratch(
+        census == 96_732 && !complete,
+        "fresh grammar census differs",
+    )?;
     // A positive control is independently executed as an 11-step guest in
     // relocated_scratch_guest_executes_three_distinct_bytes.
     let (reachable_control, _) = fresh_graphical_scratch_reachability(
@@ -451,11 +500,13 @@ fn original_fibonacci_third_byte_exceeds_graphical_scratch_grammar()
         &operand_words,
         scratch_limit,
         [2, 89, 93],
-    );
-    assert!(reachable_control);
-    assert!(third_bytes.contains(&0x5d));
-    assert!(third_bytes.contains(&0x79));
-    Ok(())
+    )?;
+    require_scratch(
+        reachable_control
+            && third_bytes.contains(&0x5d)
+            && third_bytes.contains(&0x79),
+        "fresh grammar lost independent positive controls",
+    )
 }
 
 /// Exhaust the fresh graphical scratch gap after a phase-zero code jump.
@@ -472,50 +523,125 @@ fn fresh_graphical_scratch_reachability(
     operands: &[Vec<u32>],
     scratch_limit: usize,
     expected: [u8; 3],
-) -> (bool, usize) {
-    let mut layers = vec![BTreeSet::<(u32, usize)>::new(); scratch_limit + 2];
-    _ = layers[1].insert((0, 0));
+) -> Result<FreshScratchCensus, String> {
+    let capacity = scratch_limit
+        .checked_add(2)
+        .ok_or("scratch capacity overflow")?;
+    let mut layers = vec![BTreeSet::<(u32, usize)>::new(); capacity];
+    let _inserted = layers
+        .get_mut(1)
+        .ok_or("missing initial layer")?
+        .insert((0, 0));
     let mut explored = 0usize;
     let mut completed = false;
     for at in 1..=scratch_limit {
-        let states = std::mem::take(&mut layers[at]);
-        explored += states.len();
+        let states = take(layers.get_mut(at).ok_or("missing scratch layer")?);
+        explored = explored
+            .checked_add(states.len())
+            .ok_or("census overflow")?;
         for (accumulator, emitted) in states {
             if emitted == expected.len() {
                 completed = true;
                 continue;
             }
-            if u8::try_from(accumulator & 255).ok() == Some(expected[emitted]) {
-                _ = layers[at + 1].insert((accumulator, emitted + 1));
-            }
-            if at == scratch_limit {
-                continue;
-            }
-            _ = layers[at + 1].insert((accumulator, emitted));
-            for &word in &operands[at] {
-                _ = layers[at + 1].insert((
-                    malbolge::profile_crazy(
-                        word,
-                        accumulator,
-                        profile.word_trits(),
-                    ),
-                    emitted,
-                ));
-                _ = layers[at + 1].insert((
-                    malbolge::profile_rotate(word, profile.memory_words()),
-                    emitted,
-                ));
-                let destination = word as usize + 1;
-                if destination > at + 1 && destination <= scratch_limit {
-                    _ = layers[destination].insert((accumulator, emitted));
-                }
-            }
+            advance_fresh_scratch(
+                profile,
+                operands,
+                (at, scratch_limit),
+                (&mut layers, accumulator, emitted, &expected),
+            )?;
         }
     }
-    completed |= layers[scratch_limit + 1]
+    completed |= layers
+        .last()
+        .ok_or("missing terminal layer")?
         .iter()
         .any(|&(_, emitted)| emitted == expected.len());
-    (completed, explored)
+    Ok((completed, explored))
+}
+
+fn advance_fresh_scratch(
+    profile: &ProfileDescriptor,
+    operands: &[Vec<u32>],
+    (at, scratch_limit): (usize, usize),
+    (layers, accumulator, emitted, expected): FreshScratchLayer<'_>,
+) -> Result<(), String> {
+    let next = at.checked_add(1).ok_or("next scratch layer overflow")?;
+    let next_layer =
+        layers.get_mut(next).ok_or("missing next scratch layer")?;
+    let target = expected.get(emitted).ok_or("invalid output progress")?;
+    if u8::try_from(accumulator & 255).ok() == Some(*target) {
+        let emitted_next =
+            emitted.checked_add(1).ok_or("output count overflow")?;
+        _ = next_layer.insert((accumulator, emitted_next));
+    }
+    if at == scratch_limit {
+        return Ok(());
+    }
+    _ = next_layer.insert((accumulator, emitted));
+    for &word in operands.get(at).ok_or("missing graphical operands")? {
+        let layer = layers.get_mut(next).ok_or("missing arithmetic layer")?;
+        _ = layer.insert((
+            malbolge::profile_crazy(word, accumulator, profile.word_trits()),
+            emitted,
+        ));
+        _ = layer.insert((
+            malbolge::profile_rotate(word, profile.memory_words()),
+            emitted,
+        ));
+        let destination = usize::try_from(word)
+            .map_err(|error| error.to_string())?
+            .checked_add(1)
+            .ok_or("relocation overflow")?;
+        if destination > next && destination <= scratch_limit {
+            _ = layers
+                .get_mut(destination)
+                .ok_or("missing relocation layer")?
+                .insert((accumulator, emitted));
+        }
+    }
+    Ok(())
+}
+
+fn graphical_opcode(phase: u32, opcode: u8) -> Result<u8, String> {
+    (33u8..=126)
+        .find(|&byte| {
+            malbolge::decode_profile_instruction(u32::from(byte), phase)
+                == Some(opcode)
+        })
+        .ok_or_else(|| format!("missing opcode {opcode} at phase {phase}"))
+}
+
+fn writes_inside_source(layout: &LinearLayout) -> bool {
+    layout
+        .data_write_positions()
+        .iter()
+        .flatten()
+        .all(|&write| {
+            usize::try_from(write)
+                .is_ok_and(|address| address < layout.source().len())
+        })
+}
+
+fn replay_delayed_scratch(
+    profile: &'static ProfileDescriptor,
+    layout: &LinearLayout,
+) -> Result<(), String> {
+    let mut vm =
+        ProfileMachine::from_source(profile, layout.source(), Vec::new())
+            .map_err(|error| format!("delayed guest load: {error:?}"))?;
+    let steps = layout.executed_code_positions().len();
+    let outcome = vm.run(steps);
+    let exact_halt = matches!(
+        outcome,
+        Ok(RunOutcome::Terminated { steps: executed, .. })
+            if executed == steps
+    );
+    require_scratch(
+        exact_halt && vm.input_consumed() == 0 && vm.output().len() == 2,
+        "initial delayed replay did not establish two output bytes",
+    )?;
+    replay_scratch(profile, layout, vm.output(), &[&[255, 0, 128]])
 }
 
 #[test]
@@ -525,18 +651,18 @@ fn delayed_forward_jump_keeps_scratch_writes_behind_code() -> Result<(), String>
     // An initial no-op advances C and D before the source-backed jump. The
     // jump target depends on its actual decoder phase, not phase zero.
     for jump_position in [1usize, 2, 3] {
-        let phase = u32::try_from(jump_position).map_err(|e| e.to_string())?;
-        let jump_cell = (33u8..=126)
-            .find(|&byte| {
-                malbolge::decode_profile_instruction(u32::from(byte), phase)
-                    == Some(b'i')
-            })
-            .ok_or("missing delayed jump encoding")?;
-        let target = usize::from(jump_cell) + 1;
+        let phase =
+            u32::try_from(jump_position).map_err(|error| error.to_string())?;
+        let target = usize::from(graphical_opcode(phase, b'i')?)
+            .checked_add(1)
+            .ok_or("jump target overflow")?;
+        let target_word =
+            u32::try_from(target).map_err(|error| error.to_string())?;
         let mut operations = vec![LinearOpcode::NoOperation; target];
-        operations[jump_position] = LinearOpcode::JumpForward {
-            target: u32::try_from(target).map_err(|e| e.to_string())?,
-        };
+        *operations
+            .get_mut(jump_position)
+            .ok_or("missing jump position")? =
+            LinearOpcode::JumpForward { target: target_word };
         operations.extend([
             LinearOpcode::CrazyData,
             LinearOpcode::OutputByte,
@@ -547,38 +673,27 @@ fn delayed_forward_jump_keeps_scratch_writes_behind_code() -> Result<(), String>
         let layout =
             super::super::encode_linear_layout(profile, &operations)
                 .map_err(|error| format!("delayed jump layout: {error:?}"))?;
-        assert_eq!(layout.executed_code_positions()[jump_position], phase);
-        assert_eq!(
-            layout.executed_code_positions()[jump_position + 1],
-            target as u32
-        );
-        let writes: Vec<_> = layout
-            .executed_code_positions()
+        let reached = layout.executed_code_positions();
+        let next = jump_position
+            .checked_add(1)
+            .ok_or("jump position overflow")?;
+        require_scratch(
+            reached.get(jump_position) == Some(&phase)
+                && reached.get(next) == Some(&target_word),
+            "delayed jump reached unexpected code positions",
+        )?;
+        let writes: Vec<_> = reached
             .iter()
             .zip(layout.data_write_positions())
             .filter_map(|(&code, write)| write.map(|address| (code, address)))
             .collect();
-        assert_eq!(writes.len(), 2);
-        assert!(writes.iter().all(|&(code, address)| {
-            address < code && address < layout.source().len() as u32
-        }));
-        let mut oracle = None;
-        for input in [Vec::new(), vec![255, 0, 128]] {
-            let mut vm =
-                ProfileMachine::from_source(profile, layout.source(), input)
-                    .map_err(|error| format!("guest load: {error:?}"))?;
-            assert!(matches!(
-                vm.run(layout.executed_code_positions().len()),
-                Ok(RunOutcome::Terminated { .. })
-            ));
-            assert_eq!(vm.input_consumed(), 0);
-            assert_eq!(vm.output().len(), 2);
-            if let Some(bytes) = &oracle {
-                assert_eq!(vm.output(), bytes);
-            } else {
-                oracle = Some(vm.output().to_vec());
-            }
-        }
+        require_scratch(
+            writes.len() == 2
+                && writes_inside_source(&layout)
+                && writes.iter().all(|&(code, address)| address < code),
+            "scratch writes do not stay behind executing code",
+        )?;
+        replay_delayed_scratch(profile, &layout)?;
     }
     Ok(())
 }
@@ -586,23 +701,17 @@ fn delayed_forward_jump_keeps_scratch_writes_behind_code() -> Result<(), String>
 #[test]
 fn skipped_jump_and_input_codes_are_inert_guest_data() -> Result<(), String> {
     let profile = malbolge::current_profile();
-    let first_jump = (33u8..=126)
-        .find(|&byte| {
-            malbolge::decode_profile_instruction(u32::from(byte), 0)
-                == Some(b'i')
-        })
-        .ok_or("missing first jump")?;
-    let target = u32::from(first_jump) + 1;
+    let target = u32::from(graphical_opcode(0, b'i')?)
+        .checked_add(1)
+        .ok_or("jump target overflow")?;
+    let target_index =
+        usize::try_from(target).map_err(|error| error.to_string())?;
     for opcode in [b'i', profile.input_instruction()] {
-        let operand = (33u8..=126)
-            .find(|&byte| {
-                malbolge::decode_profile_instruction(u32::from(byte), 1)
-                    == Some(opcode)
-            })
-            .ok_or("missing loader-valid scratch word")?;
-        let mut operations = vec![LinearOpcode::NoOperation; target as usize];
-        operations[0] = LinearOpcode::JumpForward { target };
-        operations[1] =
+        let operand = graphical_opcode(1, opcode)?;
+        let mut operations = vec![LinearOpcode::NoOperation; target_index];
+        *operations.first_mut().ok_or("missing jump operation")? =
+            LinearOpcode::JumpForward { target };
+        *operations.get_mut(1).ok_or("missing scratch operand")? =
             LinearOpcode::SkippedDataByte { byte: u32::from(operand) };
         operations.extend([
             LinearOpcode::CrazyData,
@@ -611,27 +720,23 @@ fn skipped_jump_and_input_codes_are_inert_guest_data() -> Result<(), String> {
         ]);
         let layout = super::super::encode_linear_layout(profile, &operations)
             .map_err(|error| format!("scratch layout: {error:?}"))?;
-        assert_eq!(
+        require_scratch(
             layout
                 .data_write_positions()
                 .iter()
                 .flatten()
                 .copied()
-                .collect::<Vec<_>>(),
-            [1]
+                .eq([1]),
+            "skipped opcodes were not treated as inert scratch data",
+        )?;
+        let word = malbolge::profile_crazy(
+            u32::from(operand),
+            0,
+            profile.word_trits(),
         );
-        let result = malbolge::profile_crazy(u32::from(operand), 0, 15) as u8;
-        for input in [Vec::new(), vec![255, 0, 128]] {
-            let mut vm =
-                ProfileMachine::from_source(profile, layout.source(), input)
-                    .map_err(|error| format!("guest load: {error:?}"))?;
-            assert!(matches!(
-                vm.run(layout.executed_code_positions().len()),
-                Ok(RunOutcome::Terminated { .. })
-            ));
-            assert_eq!(vm.output(), [result]);
-            assert_eq!(vm.input_consumed(), 0);
-        }
+        let result =
+            u8::try_from(word & 255).map_err(|error| error.to_string())?;
+        replay_scratch(profile, &layout, &[result], &[&[], &[255, 0, 128]])?;
     }
     Ok(())
 }
@@ -655,44 +760,32 @@ fn delayed_jump_replays_complete_source_fibonacci() -> Result<(), String> {
         previous = current;
         current = next;
     }
-    assert_eq!(expected, [
-        0x02, 0x19, 0x1f, 0x08, 0x17, 0x0f, 0x02, 0x0d, 0x03, 0x10, 0x13, 0x03,
-    ]);
+    require_scratch(
+        expected
+            == [
+                0x02, 0x19, 0x1f, 0x08, 0x17, 0x0f, 0x02, 0x0d, 0x03, 0x10,
+                0x13, 0x03,
+            ],
+        "independent Fibonacci reference changed",
+    )?;
     let profile = malbolge::current_profile();
     let layout =
         verified_variable_source_scratch_at_jump(profile, expected, 1, 0)
             .ok_or("missing delayed guest scratch proof")?;
-    assert_eq!(layout.executed_code_positions()[..2], [0, 1]);
-    assert!(layout.executed_code_positions()[2] > 2);
-    assert_eq!(layout.executed_code_positions().len(), 47);
-    assert!(
-        layout
-            .data_write_positions()
-            .iter()
-            .flatten()
-            .all(|&write| { write < layout.source().len() as u32 })
-    );
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|error| format!("guest load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(47),
-            Ok(RunOutcome::Terminated { steps: 47, .. })
-        ));
-        assert_eq!(vm.output(), expected);
-        assert_eq!(vm.input_consumed(), 0);
-    }
-    assert!(
-        verified_variable_source_scratch_at_jump(
-            profile,
-            [0x02, 0x59, 0x5f],
-            1,
-            0,
-        )
-        .is_none()
-    );
-    Ok(())
+    let reached = layout.executed_code_positions();
+    require_scratch(
+        reached.get(..2) == Some(&[0, 1][..])
+            && reached.get(2).is_some_and(|&code| code > 2)
+            && reached.len() == 47
+            && writes_inside_source(&layout),
+        "delayed Fibonacci guest geometry differs",
+    )?;
+    replay_scratch(profile, &layout, &expected, &[&[], &[255, 0, 128]])?;
+    require_scratch(
+        verified_variable_source_scratch_at_jump(profile, [2, 89, 95], 1, 0)
+            .is_none(),
+        "fresh delayed scratch accepted an out-of-grammar byte",
+    )
 }
 
 #[test]
@@ -704,28 +797,25 @@ fn leading_zero_outputs_precede_real_scratch_jump() -> Result<(), String> {
     let layout =
         verified_variable_source_scratch_at_jump(profile, expected, 2, 2)
             .ok_or("missing two source-proven NUL effects")?;
-    assert_eq!(layout.executed_code_positions()[..3], [0, 1, 2]);
-    assert!(layout.executed_code_positions()[3] > 3);
-    for input in [Vec::new(), vec![0, 255, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|error| format!("guest load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(layout.executed_code_positions().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(vm.output(), expected);
-        assert_eq!(vm.input_consumed(), 0);
-    }
-    assert!(
-        verified_variable_source_scratch_at_jump(profile, expected, 2, 3,)
+    let reached = layout.executed_code_positions();
+    require_scratch(
+        reached.get(..3) == Some(&[0, 1, 2][..])
+            && reached.get(3).is_some_and(|&code| code > 3),
+        "zero effects do not precede the real jump",
+    )?;
+    replay_scratch(profile, &layout, &expected, &[&[], &[0, 255, 128]])?;
+    require_scratch(
+        verified_variable_source_scratch_at_jump(profile, expected, 2, 3)
             .is_none()
-    );
-    assert!(
-        verified_variable_source_scratch_at_jump(profile, [2, 0, 2], 2, 1,)
-            .is_none()
-    );
-    Ok(())
+            && verified_variable_source_scratch_at_jump(
+                profile,
+                [2, 0, 2],
+                2,
+                1,
+            )
+            .is_none(),
+        "invalid prefix output count was accepted",
+    )
 }
 
 #[test]
@@ -736,54 +826,47 @@ fn relocated_scratch_guest_executes_three_distinct_bytes() -> Result<(), String>
     let layout =
         verified_relocated_source_scratch_at_jump(profile, expected, 0)
             .ok_or("missing relocated scratch guest witness")?;
-    assert_eq!(layout.source().len(), 109);
-    assert_eq!(layout.executed_code_positions().len(), 11);
-    let points = layout.data_pointer_positions();
-    assert!(points.windows(2).any(|pair| pair[1] > pair[0] + 1));
-    assert!(
-        layout
-            .data_write_positions()
-            .iter()
-            .flatten()
-            .all(|&write| { write < layout.source().len() as u32 })
-    );
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|error| format!("VM load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(layout.executed_code_positions().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(vm.output(), expected);
-        assert_eq!(vm.input_consumed(), 0);
-    }
-    Ok(())
+    let relocated = layout.data_pointer_positions().windows(2).any(|pair| {
+        matches!(pair, [first, second]
+            if *second > first.saturating_add(1))
+    });
+    require_scratch(
+        layout.source().len() == 109
+            && layout.executed_code_positions().len() == 11
+            && relocated
+            && writes_inside_source(&layout),
+        "relocated scratch witness lost its exact geometry",
+    )?;
+    replay_scratch(profile, &layout, &expected, &[&[], &[255, 0, 128]])
 }
 
-#[test]
-fn scratch_written_pointer_reaches_loader_expansion() -> Result<(), String> {
-    let profile = malbolge::current_profile();
+fn source_scratch_relocation_prefix(
+    profile: &'static ProfileDescriptor,
+) -> Result<Vec<LinearOpcode>, String> {
     let cells = pair_source_cells(profile).ok_or("missing decoder cells")?;
     let prefix =
         verified_source_scratch_output_layout(profile, [2, 89], &cells)
             .ok_or("missing source-proven Fibonacci prefix")?;
-    let target = usize::try_from(prefix.executed_code_positions()[1])
-        .map_err(|error| error.to_string())?;
+    let reached = prefix.executed_code_positions();
+    let target_word = *reached.get(1).ok_or("missing reached jump target")?;
+    let target =
+        usize::try_from(target_word).map_err(|error| error.to_string())?;
     let mut operations = vec![LinearOpcode::NoOperation; target];
-    operations[0] = LinearOpcode::JumpForward {
-        target: u32::try_from(target).map_err(|error| error.to_string())?,
-    };
-    for (index, &source_byte) in
-        prefix.source().iter().enumerate().take(target).skip(1)
+    *operations.first_mut().ok_or("missing jump operation")? =
+        LinearOpcode::JumpForward { target: target_word };
+    for (operation, &source_byte) in
+        operations.iter_mut().zip(prefix.source()).skip(1)
     {
-        operations[index] = LinearOpcode::SkippedDataByte {
+        *operation = LinearOpcode::SkippedDataByte {
             byte: u32::from(source_byte),
         };
     }
-    let reached = prefix.executed_code_positions();
-    for &code in &reached[1..reached.len() - 1] {
-        let source_byte = prefix.source()[code as usize];
+    let end = reached.len().checked_sub(1).ok_or("missing halt")?;
+    for &code in reached.get(1..end).ok_or("missing reached prefix")? {
+        let address =
+            usize::try_from(code).map_err(|error| error.to_string())?;
+        let source_byte =
+            *prefix.source().get(address).ok_or("missing reached byte")?;
         let decoded =
             malbolge::decode_profile_instruction(u32::from(source_byte), code)
                 .ok_or("missing reached decoder")?;
@@ -801,9 +884,15 @@ fn scratch_written_pointer_reaches_loader_expansion() -> Result<(), String> {
     // writes a 15-trit value into skipped graphical source memory. The
     // source-backed j at D=91 reads graphical 84 and moves back to D=85;
     // a second j reads the *changed* word and enters expanded memory.
-    assert_eq!(prefix.data_pointer_positions().last(), Some(&84));
-    operations[91] = LinearOpcode::SkippedDataByte { byte: 84 };
-    for at in 84..91 {
+    require_scratch(
+        prefix.data_pointer_positions().last() == Some(&84),
+        "original scratch prefix did not leave D at 84",
+    )?;
+    *operations
+        .get_mut(91)
+        .ok_or("missing graphical pointer operand")? =
+        LinearOpcode::SkippedDataByte { byte: 84 };
+    for at in 84usize..91 {
         operations.push(if at == 85 {
             LinearOpcode::RotateData
         } else {
@@ -813,41 +902,248 @@ fn scratch_written_pointer_reaches_loader_expansion() -> Result<(), String> {
     operations.extend([
         LinearOpcode::RelocateDataPointer,
         LinearOpcode::RelocateDataPointer,
-        LinearOpcode::OutputByte,
-        LinearOpcode::Halt,
     ]);
-    let layout = super::super::encode_linear_layout(profile, &operations)
-        .map_err(|error| format!("scratch relocation: {error:?}"))?;
-    assert_eq!(layout.source().len(), 193);
-    let pointers = layout.data_pointer_positions();
-    assert_eq!(&pointers[pointers.len() - 4..], &[
-        91, 85, 9_565_964, 9_565_965
-    ]);
-    assert!(9_565_964 > layout.source().len());
-    assert!(
-        layout
-            .data_write_positions()
-            .iter()
-            .flatten()
-            .any(|&at| at == 85)
+    Ok(operations)
+}
+
+fn scratch_write_addresses(layout: &LinearLayout) -> BTreeSet<u32> {
+    layout
+        .data_write_positions()
+        .iter()
+        .flatten()
+        .copied()
+        .collect()
+}
+
+fn prove_expanded_scratch_writes(
+    expanded: &LinearLayout,
+    earlier_writes: &BTreeSet<u32>,
+    (first, second): (u32, u32),
+) -> Result<(), String> {
+    let writes = scratch_write_addresses(expanded);
+    require_scratch(
+        earlier_writes.len().checked_add(2) == Some(writes.len())
+            && earlier_writes.is_subset(&writes)
+            && writes.contains(&85)
+            && writes.contains(&first)
+            && writes.contains(&second),
+        "expanded scratch write set differs",
+    )
+}
+
+fn prove_expanded_scratch_arithmetic(
+    profile: &'static ProfileDescriptor,
+    expanded: &LinearLayout,
+    earlier_writes: &BTreeSet<u32>,
+) -> Result<ExpandedScratchSeed, String> {
+    let pointers = expanded.data_pointer_positions();
+    let tail = pointers
+        .len()
+        .checked_sub(5)
+        .ok_or("missing expanded pointers")?;
+    let [first, _, second, _, _] = pointers
+        .get(tail..)
+        .ok_or("missing expanded pointer tail")?
+    else {
+        return Err("unexpected expanded pointer tail".into());
+    };
+    let first_index =
+        usize::try_from(*first).map_err(|error| error.to_string())?;
+    let second_index =
+        usize::try_from(*second).map_err(|error| error.to_string())?;
+    require_scratch(
+        first.checked_add(2) == Some(*second)
+            && first_index > expanded.source().len(),
+        "expanded scratch arithmetic did not address disjoint loader words",
+    )?;
+    prove_expanded_scratch_writes(expanded, earlier_writes, (*first, *second))?;
+    let first_word = super::super::layout::unwritten_loader_word(
+        expanded.source(),
+        first_index,
+        profile,
+    )
+    .map_err(|error| format!("first loader word: {error:?}"))?;
+    let second_word = super::super::layout::unwritten_loader_word(
+        expanded.source(),
+        second_index,
+        profile,
+    )
+    .map_err(|error| format!("second loader word: {error:?}"))?;
+    let seed = malbolge::profile_rotate(
+        u32::from(
+            *expanded
+                .source()
+                .get(85)
+                .ok_or("missing rotated scratch operand")?,
+        ),
+        profile.memory_words(),
     );
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, layout.source(), input)
-                .map_err(|error| format!("guest load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(layout.executed_code_positions().len()),
-            Ok(RunOutcome::Terminated { steps: 95, .. })
-        ));
-        assert_eq!(vm.output(), [2, 89, 11]);
-        assert_eq!(vm.input_consumed(), 0);
+    let third = u8::try_from(
+        malbolge::profile_crazy(first_word, seed, profile.word_trits()) & 255,
+    )
+    .map_err(|error| error.to_string())?;
+    let fourth = u8::try_from(
+        malbolge::profile_rotate(second_word, profile.memory_words()) & 255,
+    )
+    .map_err(|error| error.to_string())?;
+    let expected = [2, 89, third, fourth];
+    require_scratch(
+        third != 11
+            && expected == [2, 89, 185, 182]
+            && expanded.executed_code_positions().len() == 98,
+        "expanded arithmetic oracle or execution length differs",
+    )?;
+    replay_scratch(profile, expanded, &expected, &[&[], &[255, 0, 128]])?;
+    Ok((first_index, seed))
+}
+
+fn expanded_scratch_choices(
+    profile: &ProfileDescriptor,
+    tail: [u8; 2],
+    source_length: usize,
+    state: ExpandedScratchState,
+) -> Result<Vec<ExpandedScratchState>, String> {
+    let (pointer, accumulator, relocations) = state;
+    let memory_words = usize::try_from(profile.memory_words())
+        .map_err(|error| error.to_string())?;
+    if pointer < source_length || pointer >= memory_words {
+        return Ok(Vec::new());
     }
+    let offset = pointer
+        .checked_sub(source_length)
+        .ok_or("loader offset underflow")?;
+    let index = 2usize
+        .checked_add(offset.checked_rem(6).ok_or("loader remainder failed")?)
+        .ok_or("loader index overflow")?;
+    let word =
+        super::super::layout::unwritten_loader_word(&tail, index, profile)
+            .map_err(|error| format!("loader recurrence: {error:?}"))?;
+    let next = pointer.checked_add(1).ok_or("data pointer overflow")?;
+    let mut choices = vec![
+        (next, accumulator, relocations),
+        (
+            next,
+            malbolge::profile_crazy(word, accumulator, profile.word_trits()),
+            relocations,
+        ),
+        (
+            next,
+            malbolge::profile_rotate(word, profile.memory_words()),
+            relocations,
+        ),
+    ];
+    if relocations < 2 {
+        let relocated = usize::try_from(word)
+            .map_err(|error| error.to_string())?
+            .checked_add(1)
+            .ok_or("relocated pointer overflow")?
+            .checked_rem(memory_words)
+            .ok_or("invalid memory extent")?;
+        choices.push((
+            relocated,
+            accumulator,
+            relocations
+                .checked_add(1)
+                .ok_or("relocation count overflow")?,
+        ));
+    }
+    choices.retain(|&(address, _, _)| address >= source_length);
+    Ok(choices)
+}
+
+fn expanded_scratch_frontier(
+    profile: &ProfileDescriptor,
+    (terminal, length): (u8, usize),
+    base_length: usize,
+    (data_start, seed): ExpandedScratchSeed,
+) -> Result<BTreeSet<ExpandedScratchState>, String> {
+    let source_length = base_length
+        .checked_add(length)
+        .and_then(|sum| sum.checked_add(3))
+        .ok_or("source length overflow")?;
+    let phase =
+        u32::try_from(source_length).map_err(|error| error.to_string())?;
+    let tail = [
+        graphical_opcode(
+            phase.checked_sub(2).ok_or("terminal phase underflow")?,
+            terminal,
+        )?,
+        graphical_opcode(
+            phase.checked_sub(1).ok_or("halt phase underflow")?,
+            b'v',
+        )?,
+    ];
+    let mut frontier = BTreeSet::from([(data_start, seed, 0u8)]);
+    for _ in 0..length {
+        let mut next = BTreeSet::new();
+        for state in frontier {
+            next.extend(expanded_scratch_choices(
+                profile,
+                tail,
+                source_length,
+                state,
+            )?);
+        }
+        frontier = next;
+    }
+    Ok(frontier)
+}
+
+fn expanded_scratch_reachable_bytes(
+    profile: &ProfileDescriptor,
+    base_length: usize,
+    data_start: usize,
+    seed: u32,
+) -> Result<BTreeSet<u8>, String> {
+    let mut reachable_bytes = BTreeSet::new();
+    for &terminal in b"op*j" {
+        for length in 0..=12usize {
+            let frontier = expanded_scratch_frontier(
+                profile,
+                (terminal, length),
+                base_length,
+                (data_start, seed),
+            )?;
+            for (_, accumulator, _) in frontier {
+                _ = reachable_bytes.insert(
+                    u8::try_from(accumulator & 255)
+                        .map_err(|error| error.to_string())?,
+                );
+            }
+        }
+    }
+    Ok(reachable_bytes)
+}
+
+#[test]
+fn scratch_written_pointer_reaches_loader_expansion() -> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let operations = source_scratch_relocation_prefix(profile)?;
+    let mut short = operations.clone();
+    short.extend([LinearOpcode::OutputByte, LinearOpcode::Halt]);
+    let layout = super::super::encode_linear_layout(profile, &short)
+        .map_err(|error| format!("scratch relocation: {error:?}"))?;
+    require_scratch(
+        layout.source().len() == 193
+            && layout
+                .data_pointer_positions()
+                .ends_with(&[91, 85, 9_565_964, 9_565_965])
+            && 9_565_964 > layout.source().len()
+            && layout.executed_code_positions().len() == 95,
+        "scratch relocation witness geometry changed",
+    )?;
+    let earlier_writes = scratch_write_addresses(&layout);
+    require_scratch(
+        earlier_writes.contains(&85),
+        "missing pointer-producing scratch write",
+    )?;
+    replay_scratch(profile, &layout, &[2, 89, 11], &[&[], &[255, 0, 128]])?;
+
     // An output immediately after the second j only observes A left by
     // the scratch write. Prove genuine arithmetic *after* that relocation:
     // p writes a loader-expanded operand and * reads another disjoint word.
-    // Neither effect is a host-precomputed suffix or source-byte write.
+    let base_length = operations.len();
     let mut expanded_operations = operations;
-    expanded_operations.truncate(expanded_operations.len() - 2);
     expanded_operations.extend([
         LinearOpcode::CrazyData,
         LinearOpcode::OutputByte,
@@ -860,155 +1156,96 @@ fn scratch_written_pointer_reaches_loader_expansion() -> Result<(), String> {
             .map_err(|error| {
                 format!("expanded scratch arithmetic: {error:?}")
             })?;
-    let pointers = expanded.data_pointer_positions();
-    let first = pointers[pointers.len() - 5];
-    let second = pointers[pointers.len() - 3];
-    assert_eq!(second, first + 2);
-    assert!(first > expanded.source().len() as u32);
-    let writes = expanded
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect::<BTreeSet<_>>();
-    let earlier_writes = layout
-        .data_write_positions()
-        .iter()
-        .flatten()
-        .copied()
-        .collect::<BTreeSet<_>>();
-    assert_eq!(writes.len(), earlier_writes.len() + 2);
-    assert!(writes.contains(&85));
-    assert!(writes.contains(&first));
-    assert!(writes.contains(&second));
-    let first_word = super::super::layout::unwritten_loader_word(
-        expanded.source(),
-        first as usize,
+    let (data_start, seed) =
+        prove_expanded_scratch_arithmetic(profile, &expanded, &earlier_writes)?;
+
+    // The scalar graph deliberately overapproximates admission: it permits
+    // rereading written cells and unsafe final operations. Absence below
+    // rules out only this bounded fresh-word grammar, not arbitrary source
+    // mutation or general Malbolge execution.
+    let reachable = expanded_scratch_reachable_bytes(
         profile,
+        base_length,
+        data_start,
+        seed,
+    )?;
+    require_scratch(
+        reachable.len() > 20 && !reachable.contains(&0x5f),
+        "expanded bounded fresh-word reachability changed",
     )
-    .map_err(|error| format!("first loader word: {error:?}"))?;
-    let second_word = super::super::layout::unwritten_loader_word(
-        expanded.source(),
-        second as usize,
-        profile,
+}
+
+#[test]
+fn relocated_scratch_history_rejects_exhaustion_and_bad_predecessors()
+-> Result<(), String> {
+    require_scratch(
+        RelocatedScratchHistory::new(0).is_none(),
+        "zero budget admitted root",
+    )?;
+    let mut history =
+        RelocatedScratchHistory::new(3).ok_or("missing history root")?;
+    let mut states = RelocatedScratchStates::new();
+    let link = RelocatedScratchLink {
+        opcode: LinearOpcode::NoOperation,
+        operand: None,
+        predecessor: 0,
+    };
+    let first = (1, 0, false);
+    let second = (2, 0, false);
+    history
+        .insert(&mut states, first, link)
+        .ok_or("first record refused")?;
+    let invalid = RelocatedScratchLink { predecessor: 2, ..link };
+    require_scratch(
+        history.insert(&mut states, second, invalid).is_none()
+            && history.links.len() == 2
+            && !states.contains_key(&second),
+        "invalid predecessor changed frontier/history",
+    )?;
+    let valid = RelocatedScratchLink { predecessor: 1, ..link };
+    history
+        .insert(&mut states, second, valid)
+        .ok_or("last record refused")?;
+    history
+        .insert(&mut states, second, valid)
+        .ok_or("duplicate record refused")?;
+    require_scratch(
+        history.insert(&mut states, (3, 0, false), valid).is_none()
+            && states.len() == 2
+            && history.links.len() == 3,
+        "budget exhaustion changed frontier/history",
+    )?;
+    require_scratch(
+        history.path(2, 2).is_some_and(|path| path.len() == 2)
+            && history.path(2, 1).is_none()
+            && history.path(3, 3).is_none(),
+        "path exceeded bounds or rejected exact control",
+    )?;
+    history.links.get_mut(2).ok_or("missing link")?.predecessor = 2;
+    require_scratch(
+        history.path(2, 3).is_none(),
+        "cycle in history reconstructed a candidate",
     )
-    .map_err(|error| format!("second loader word: {error:?}"))?;
-    let seed = malbolge::profile_rotate(
-        u32::from(expanded.source()[85]),
-        profile.memory_words(),
-    );
-    let third = malbolge::profile_crazy(first_word, seed, 15) as u8;
-    let fourth =
-        malbolge::profile_rotate(second_word, profile.memory_words()) as u8;
-    assert_ne!(third, 11);
-    let expected = [2, 89, third, fourth];
-    assert_eq!(expected, [2, 89, 185, 182]);
-    for input in [Vec::new(), vec![255, 0, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, expanded.source(), input)
-                .map_err(|error| format!("expanded guest load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(expanded.executed_code_positions().len()),
-            Ok(RunOutcome::Terminated { steps: 98, .. })
-        ));
-        assert_eq!(vm.output(), expected);
-        assert_eq!(vm.input_consumed(), 0);
-    }
-    // Negative bound for the original unmasked C recurrence's third byte.
-    // The initial [2, 89] is an independently executed guest prefix above.
-    // Search untouched expanded loader words, allowing up to two more live
-    // data relocations and twelve no-op/arithmetic/relocation instructions.
-    // The scalar graph deliberately overapproximates guest admission: it does
-    // not reject paths that reread written cells or unsafe final operations.
-    // Thus absence below rules out this fresh-word grammar, not arbitrary
-    // source mutations, graphical writes, or general Malbolge execution.
-    let base_length = expanded_operations.len() - 5;
-    let data_start =
-        usize::try_from(first).map_err(|error| error.to_string())?;
-    let memory_words = usize::try_from(profile.memory_words())
-        .map_err(|error| error.to_string())?;
-    let mut reachable_bytes = BTreeSet::new();
-    for terminal in [b'o', b'p', b'*', b'j'] {
-        for length in 0..=12usize {
-            let source_length = base_length + length + 3;
-            let tail = [
-                (33u8..=126)
-                    .find(|&byte| {
-                        malbolge::decode_profile_instruction(
-                            u32::from(byte),
-                            u32::try_from(source_length - 2)
-                                .unwrap_or(u32::MAX),
-                        ) == Some(terminal)
-                    })
-                    .ok_or("missing final guest instruction")?,
-                (33u8..=126)
-                    .find(|&byte| {
-                        malbolge::decode_profile_instruction(
-                            u32::from(byte),
-                            u32::try_from(source_length - 1)
-                                .unwrap_or(u32::MAX),
-                        ) == Some(b'v')
-                    })
-                    .ok_or("missing guest halt encoding")?,
-            ];
-            let mut frontier = BTreeSet::from([(data_start, seed, 0u8)]);
-            for _ in 0..length {
-                let mut next = BTreeSet::new();
-                for (pointer, accumulator, relocations) in frontier {
-                    if pointer < source_length || pointer >= memory_words {
-                        continue;
-                    }
-                    let word = super::super::layout::unwritten_loader_word(
-                        &tail,
-                        2 + ((pointer - source_length) % 6),
-                        profile,
-                    )
-                    .map_err(|error| format!("loader recurrence: {error:?}"))?;
-                    let choices = [
-                        (pointer + 1, accumulator, relocations),
-                        (
-                            pointer + 1,
-                            malbolge::profile_crazy(word, accumulator, 15),
-                            relocations,
-                        ),
-                        (
-                            pointer + 1,
-                            malbolge::profile_rotate(
-                                word,
-                                profile.memory_words(),
-                            ),
-                            relocations,
-                        ),
-                        (
-                            (usize::try_from(word)
-                                .map_err(|error| error.to_string())?
-                                + 1)
-                                % memory_words,
-                            accumulator,
-                            relocations + 1,
-                        ),
-                    ];
-                    for (index, (pointer, accumulator, used)) in
-                        choices.into_iter().enumerate()
-                    {
-                        if (index == 3 && relocations == 2)
-                            || pointer < source_length
-                        {
-                            continue;
-                        }
-                        _ = next.insert((pointer, accumulator, used));
-                    }
-                }
-                frontier = next;
-            }
-            reachable_bytes.extend(frontier.into_iter().map(
-                |(_, accumulator, _)| {
-                    u8::try_from(accumulator & 255).unwrap_or(0)
-                },
-            ));
-        }
-    }
-    assert!(reachable_bytes.len() > 20);
-    assert!(!reachable_bytes.contains(&0x5f));
-    Ok(())
+}
+
+#[test]
+fn relocated_scratch_rejects_pending_sibling() -> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let mut search = RelocatedScratchSearch::new::<2>(profile, 0)
+        .ok_or("missing scratch geometry")?;
+    let frontier =
+        RelocatedScratchStates::from([((1, 0, false), 0), ((2, 0, false), 1)]);
+    let mut completed = RelocatedScratchStates::new();
+    require_scratch(
+        search
+            .append_outputs(&frontier, &mut completed, 0)
+            .is_none()
+            && completed.is_empty()
+            && search.history.links.len() == 1,
+        "output append accepted a pending sibling",
+    )?;
+    require_scratch(
+        search.advance(&frontier).is_none() && search.history.links.len() == 1,
+        "arithmetic append accepted a pending sibling",
+    )
 }

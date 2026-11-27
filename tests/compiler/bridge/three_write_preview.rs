@@ -105,7 +105,12 @@ fn three_write_preview_admits_first_expanded_data_word() -> Result<(), String> {
     let geometry = [padding, 2, 5, 14];
     let operations = [LinearOpcode::CrazyData; 3];
     let source_length = padding + 6 + 2 + 5 + 14;
-    assert_eq!(usize::from(cells[padding][1]) + 1, source_length);
+    let Some(&[_, landing, ..]) = cells.get(padding) else {
+        return Err("missing padding cell encodings".to_owned());
+    };
+    if usize::from(landing) + 1 != source_length {
+        return Err("first expanded data word geometry differs".to_owned());
+    }
     compare_three_write_candidate(
         &cells,
         &mut BTreeMap::new(),
@@ -118,6 +123,65 @@ fn three_write_preview_admits_first_expanded_data_word() -> Result<(), String> {
         geometry,
         operations,
     );
-    assert!(preview.is_some(), "first expanded data word was pruned");
+    if preview.is_none() {
+        return Err("first expanded data word was pruned".to_owned());
+    }
+    Ok(())
+}
+
+#[test]
+fn output_preview_refuses_missing_and_unreachable_halt() -> Result<(), String> {
+    let cells = pair_source_cells(current_profile())
+        .ok_or_else(|| String::from("missing current-profile encodings"))?;
+    let output = LinearOpcode::OutputByte;
+    let halt = LinearOpcode::Halt;
+    let noop = LinearOpcode::NoOperation;
+    for malformed in [
+        &[output, noop][..],
+        &[halt, output, halt][..],
+        &[output, halt, noop][..],
+        &[output, halt, halt][..],
+    ] {
+        if proposed_output_stream::<1>(malformed, &cells).is_some() {
+            return Err(format!(
+                "preview accepted malformed halt: {malformed:?}"
+            ));
+        }
+    }
+    if proposed_output_stream::<1>(&[output, halt], &cells) != Some([0])
+        || proposed_output_stream::<0>(&[noop, halt], &cells) != Some([])
+        || proposed_output_stream::<2>(&[output, halt], &cells).is_some()
+        || proposed_output_stream::<1>(&[output, output, halt], &cells)
+            .is_some()
+        || proposed_output_stream::<0>(&[halt], &cells).is_some()
+    {
+        return Err(String::from(
+            "preview output extent or source minimum drifted",
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn three_write_preview_rejects_non_arithmetic_operations() -> Result<(), String>
+{
+    let cells = pair_source_cells(current_profile())
+        .ok_or_else(|| String::from("missing current-profile encodings"))?;
+    let geometry = [7, 2, 5, 14];
+    for invalid in [
+        LinearOpcode::NoOperation,
+        LinearOpcode::InputWord,
+        LinearOpcode::OutputByte,
+        LinearOpcode::Halt,
+        LinearOpcode::RelocateDataPointer,
+    ] {
+        if preview_three_write_suffix(&cells, &mut BTreeMap::new(), geometry, [
+            invalid, CRAZY, CRAZY,
+        ])
+        .is_some()
+        {
+            return Err(format!("arithmetic preview accepted {invalid:?}"));
+        }
+    }
     Ok(())
 }

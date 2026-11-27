@@ -31,6 +31,8 @@ use super::*;
 
 const PREFIX: usize = 8;
 
+type FrontierInput = ([Option<u32>; 4], usize, u32);
+
 struct ReconstructedTerminal {
     expected: [u8; 4],
     operations: Vec<LinearOpcode>,
@@ -54,6 +56,92 @@ fn seeded_operations(terminal: TerminalSuffix) -> Vec<LinearOpcode> {
     operations
 }
 
+fn relocation_word(cells: &[[u8; 6]], prefix: usize) -> Result<usize, String> {
+    cells
+        .get(prefix)
+        .and_then(|cell| cell.get(1))
+        .copied()
+        .map(usize::from)
+        .ok_or_else(|| "missing relocation cell".into())
+}
+
+// A loader preview is a proposal, not VM evidence. Bind its tail to
+// the exact encoded trailer and refuse incomplete positional geometry.
+fn terminal_loader_memory(
+    cells: &[[u8; 6]],
+    (prefix, source_length, trailer_slot): (usize, usize, usize),
+) -> Result<Vec<u32>, String> {
+    let end = relocation_word(cells, prefix)?
+        .checked_add(source_length)
+        .ok_or("loader preview extent overflow")?;
+    let mut preview = cells.to_vec();
+    for cell in &mut preview {
+        let byte = *cell.get(trailer_slot).ok_or("missing trailer encoding")?;
+        *cell.get_mut(4).ok_or("missing preview output slot")? = byte;
+    }
+    cached_output_tail(&preview, &mut BTreeMap::new(), source_length, end)
+        .map(<[u32]>::to_vec)
+        .ok_or_else(|| "missing exact loader memory".into())
+}
+
+fn terminal_replay<const N: usize>(
+    source: &[u8],
+    input: Vec<u8>,
+) -> Result<[u8; N], String> {
+    let mut vm =
+        ProfileMachine::from_source(malbolge::current_profile(), source, input)
+            .map_err(|error| format!("terminal VM load: {error:?}"))?;
+    let outcome = vm
+        .run(source.len())
+        .map_err(|error| format!("terminal VM run: {error:?}"))?;
+    let halt_steps = match outcome {
+        RunOutcome::Terminated { steps, .. } => Some(steps),
+        RunOutcome::BudgetExhausted { .. } => None,
+    };
+    if halt_steps != Some(source.len()) || vm.input_consumed() != 0 {
+        return Err(format!(
+            "terminal VM halt or input consumption drift: {outcome:?}"
+        ));
+    }
+    vm.output()
+        .try_into()
+        .map_err(|error| format!("terminal output width: {error:?}"))
+}
+
+fn replay_terminal_controls<const N: usize>(
+    source: &[u8],
+    expected: [u8; N],
+    inputs: [Vec<u8>; 2],
+) -> Result<(), String> {
+    for input in inputs {
+        if terminal_replay(source, input)? != expected {
+            return Err(format!(
+                "independent terminal output differs from {expected:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn forged_first_byte_refused<const N: usize>(
+    operations: &[LinearOpcode],
+    cells: &[[u8; 6]],
+    mut expected: [u8; N],
+) -> Result<(), String> {
+    *expected.first_mut().ok_or("missing first output")? ^= 1;
+    if verified_output_stream_layout(
+        malbolge::current_profile(),
+        operations,
+        expected,
+        cells,
+    )
+    .is_some()
+    {
+        return Err("forged first output passed normative proof".into());
+    }
+    Ok(())
+}
+
 fn reconstructed_terminal(
     terminal: TerminalSuffix,
     cells: &[[u8; 6]],
@@ -62,31 +150,8 @@ fn reconstructed_terminal(
     let expected = proposed_output_stream::<4>(&operations, cells)
         .ok_or_else(|| String::from("seeded guest cannot execute"))?;
     let source_length = operations.len();
-    let relocated = usize::from(
-        *cells
-            .get(PREFIX)
-            .and_then(|cell| cell.get(1))
-            .ok_or_else(|| String::from("missing relocation cell"))?,
-    );
     let (_, slot) = terminal.before_halt();
-    let mut pseudo_cells = cells.to_vec();
-    for cell in &mut pseudo_cells {
-        let encoded = *cell
-            .get(slot)
-            .ok_or_else(|| String::from("missing trailer encoding"))?;
-        *cell
-            .get_mut(4)
-            .ok_or_else(|| String::from("missing output encoding slot"))? =
-            encoded;
-    }
-    let memory = cached_output_tail(
-        &pseudo_cells,
-        &mut BTreeMap::new(),
-        source_length,
-        relocated.saturating_add(source_length),
-    )
-    .ok_or_else(|| String::from("missing loader memory"))?
-    .to_vec();
+    let memory = terminal_loader_memory(cells, (PREFIX, source_length, slot))?;
     let recovered = proposed_geometry(
         cells,
         &SearchGeometry {
@@ -133,13 +198,7 @@ fn verify_terminal(
     if layout.data_write_positions().iter().flatten().count() != writes {
         return Err(String::from("guest write count differs from proposal"));
     }
-    let mut forged = expected;
-    forged[0] ^= 1;
-    if verified_output_stream_layout(profile, &recovered, forged, cells)
-        .is_some()
-    {
-        return Err(String::from("forged expected output was admitted"));
-    }
+    forged_first_byte_refused(&recovered, cells, expected)?;
     Ok(expected)
 }
 
@@ -197,35 +256,45 @@ fn completed_source_geometry_retries_after_rejected_layout()
     let mut examined = Vec::new();
     let accepted = proposed_geometry_with_budget_checked(
         &cells,
-        &geometry,
+        StraightSearchSpec {
+            geometry: &geometry,
+            step_budget: MAX_STEPS_PER_GEOMETRY,
+            terminal: TerminalSuffix::Noop,
+        },
         [0],
-        TerminalSuffix::Noop,
-        MAX_STEPS_PER_GEOMETRY,
         |operations| {
             examined.push(operations.to_vec());
             (examined.len() == 2).then(|| operations.to_vec())
         },
     )
     .ok_or_else(|| String::from("first rejected proposal stopped search"))?;
-    assert_eq!(examined.len(), 2);
-    assert_ne!(examined[0], examined[1]);
-    assert_eq!(accepted, examined[1]);
+    let [first, second] = examined.as_slice() else {
+        return Err(String::from("admission did not retry exactly once"));
+    };
+    if first == second || &accepted != second {
+        return Err(String::from(
+            "admission did not retry a distinct second path",
+        ));
+    }
     // Four failed independent admission attempts are a hard search budget,
     // not permission to publish a speculative guest transcript.
     let mut rejected = 0;
     let no_guest = proposed_geometry_with_budget_checked(
         &cells,
-        &geometry,
+        StraightSearchSpec {
+            geometry: &geometry,
+            step_budget: MAX_STEPS_PER_GEOMETRY,
+            terminal: TerminalSuffix::Noop,
+        },
         [0],
-        TerminalSuffix::Noop,
-        MAX_STEPS_PER_GEOMETRY,
         |_| {
             rejected += 1;
             None::<Vec<LinearOpcode>>
         },
     );
-    assert!(no_guest.is_none());
-    assert_eq!(rejected, MAX_COMPLETION_CHECKS_PER_GEOMETRY);
+    if no_guest.is_some() || rejected != MAX_COMPLETION_CHECKS_PER_GEOMETRY {
+        return Err(format!("rejection budget differed: {rejected}"));
+    }
     Ok(())
 }
 
@@ -248,10 +317,12 @@ fn last_source_cell_completion_gets_a_bounded_verification_slot()
     let mut examined = Vec::new();
     let accepted = proposed_geometry_with_budget_checked(
         &cells,
-        &geometry,
+        StraightSearchSpec {
+            geometry: &geometry,
+            step_budget: MAX_STEPS_PER_GEOMETRY,
+            terminal: TerminalSuffix::Noop,
+        },
         [0],
-        TerminalSuffix::Noop,
-        MAX_STEPS_PER_GEOMETRY,
         |operations| {
             examined.push(operations.to_vec());
             (operations.get(last_body) == Some(&LinearOpcode::OutputByte))
@@ -261,11 +332,19 @@ fn last_source_cell_completion_gets_a_bounded_verification_slot()
     .ok_or_else(|| {
         String::from("early verification slots starved final body output")
     })?;
-    assert_eq!(examined.len(), MAX_COMPLETION_CHECKS_PER_GEOMETRY);
-    assert_eq!(accepted[last_body], LinearOpcode::OutputByte);
-    assert!(examined[..examined.len() - 1]
-        .iter()
-        .all(|operations| operations[last_body] != LinearOpcode::OutputByte));
+    let Some((_, early)) = examined.split_last() else {
+        return Err(String::from("missing verification callbacks"));
+    };
+    if examined.len() != MAX_COMPLETION_CHECKS_PER_GEOMETRY
+        || accepted.get(last_body) != Some(&LinearOpcode::OutputByte)
+        || early.iter().any(|operations| {
+            operations.get(last_body) == Some(&LinearOpcode::OutputByte)
+        })
+    {
+        return Err(String::from(
+            "final output did not receive the reserved callback",
+        ));
+    }
     Ok(())
 }
 
@@ -287,19 +366,7 @@ fn final_body_output_is_admitted_by_the_normative_guest_vm()
     let original_layout =
         verified_output_stream_layout(profile, &original, expected, &cells)
             .ok_or_else(|| String::from("last-body zero guest is not real"))?;
-    let relocation = usize::from(cells[PREFIX][1]);
-    let mut previews = cells.clone();
-    for cell in &mut previews {
-        cell[4] = cell[0];
-    }
-    let memory = cached_output_tail(
-        &previews,
-        &mut BTreeMap::new(),
-        original.len(),
-        relocation + original.len(),
-    )
-    .ok_or_else(|| String::from("missing real source memory"))?
-    .to_vec();
+    let memory = terminal_loader_memory(&cells, (PREFIX, original.len(), 0))?;
     let geometry = SearchGeometry {
         memory: &memory,
         prefix: PREFIX,
@@ -310,10 +377,12 @@ fn final_body_output_is_admitted_by_the_normative_guest_vm()
     let mut checks = 0usize;
     let recovered = proposed_geometry_with_budget_checked(
         &cells,
-        &geometry,
+        StraightSearchSpec {
+            geometry: &geometry,
+            step_budget: MAX_STEPS_PER_GEOMETRY,
+            terminal: TerminalSuffix::Noop,
+        },
         expected,
-        TerminalSuffix::Noop,
-        MAX_STEPS_PER_GEOMETRY,
         |proposal| {
             checks += 1;
             (proposal.get(last_body) == Some(&LinearOpcode::OutputByte))
@@ -326,9 +395,12 @@ fn final_body_output_is_admitted_by_the_normative_guest_vm()
         },
     )
     .ok_or_else(|| String::from("last-source-byte guest was not verified"))?;
-    assert_eq!(checks, MAX_COMPLETION_CHECKS_PER_GEOMETRY);
-    assert_eq!(recovered.source().len(), original.len());
-    assert_eq!(recovered.source(), original_layout.source());
+    if checks != MAX_COMPLETION_CHECKS_PER_GEOMETRY
+        || recovered.source().len() != original.len()
+        || recovered.source() != original_layout.source()
+    {
+        return Err(String::from("normative final-body witness changed"));
+    }
     Ok(())
 }
 
@@ -391,23 +463,11 @@ fn padded_terminal_guest_replays_after_early_completion() -> Result<(), String>
     let _original =
         verified_output_stream_layout(profile, &original, expected, &cells)
             .ok_or_else(|| String::from("padded guest failed VM replay"))?;
-    let mut preview_cells = cells.clone();
-    for cell in &mut preview_cells {
-        cell[4] = cell[0];
-    }
-    let relocation = usize::from(cells[PREFIX][1]);
-    let mut tails = BTreeMap::new();
-    let memory = cached_output_tail(
-        &preview_cells,
-        &mut tails,
-        original.len(),
-        relocation.saturating_add(original.len()),
-    )
-    .ok_or_else(|| String::from("padded guest has no loader memory"))?;
+    let memory = terminal_loader_memory(&cells, (PREFIX, original.len(), 0))?;
     let reconstructed = proposed_geometry(
         &cells,
         &SearchGeometry {
-            memory,
+            memory: &memory,
             prefix: PREFIX,
             prefix_outputs: 0,
             source_length: original.len(),
@@ -420,10 +480,16 @@ fn padded_terminal_guest_replays_after_early_completion() -> Result<(), String>
         .iter()
         .rposition(|operation| *operation == LinearOpcode::OutputByte)
         .ok_or_else(|| String::from("reconstructed guest emits no bytes"))?;
-    if !reconstructed[last_output + 1..reconstructed.len() - 2]
-        .iter()
-        .all(|operation| *operation == LinearOpcode::NoOperation)
-        || last_output + 1 >= reconstructed.len() - 2
+    let padding = reconstructed
+        .get(
+            last_output.saturating_add(1)
+                ..reconstructed.len().saturating_sub(2),
+        )
+        .ok_or("invalid reconstructed padding")?;
+    if padding.is_empty()
+        || !padding
+            .iter()
+            .all(|operation| *operation == LinearOpcode::NoOperation)
     {
         return Err(String::from("search did not complete before terminal"));
     }
@@ -510,7 +576,7 @@ fn extended_decoder_phase_reconstructs_real_guest() -> Result<(), String> {
     // Its output is obtained from guest operations, not a compiler fixture.
     let mut seeded = vec![LinearOpcode::NoOperation; PREFIX];
     seeded.push(LinearOpcode::RelocateDataPointer);
-    for _ in 0..4 {
+    for _ in 0usize..4 {
         seeded.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
     }
     seeded.resize(99, LinearOpcode::NoOperation);
@@ -520,22 +586,10 @@ fn extended_decoder_phase_reconstructs_real_guest() -> Result<(), String> {
     if expected != [62, 63, 44, 18] {
         return Err(format!("unexpected extended guest bytes {expected:?}"));
     }
-    let relocation = usize::from(cells[PREFIX][1]);
-    if relocation < seeded.len() {
+    if relocation_word(&cells, PREFIX)? < seeded.len() {
         return Err(String::from("extended source aliases relocated data"));
     }
-    let mut preview_cells = cells.clone();
-    for cell in &mut preview_cells {
-        cell[4] = cell[0];
-    }
-    let memory = cached_output_tail(
-        &preview_cells,
-        &mut BTreeMap::new(),
-        seeded.len(),
-        relocation.saturating_add(seeded.len()),
-    )
-    .ok_or_else(|| String::from("missing extended loader memory"))?
-    .to_vec();
+    let memory = terminal_loader_memory(&cells, (PREFIX, seeded.len(), 0))?;
     let reconstructed = proposed_geometry(
         &cells,
         &SearchGeometry {
@@ -577,47 +631,24 @@ fn maximum_graphical_relocation_reconstructs_guest() -> Result<(), String> {
         .ok_or_else(|| String::from("missing positional encodings"))?;
     // At position eight, j is encoded as ASCII 126. This is the longest
     // possible disjoint source for a relocation that reads its own cell.
-    let relocated = usize::from(cells[PREFIX][1]);
+    let relocated = relocation_word(&cells, PREFIX)?;
     if relocated != MAX_SOURCE_LENGTH || MAX_SOURCE_LENGTH != 126 {
         return Err(String::from("graphical relocation bound changed"));
     }
     let mut seeded = vec![LinearOpcode::NoOperation; PREFIX];
     seeded.push(LinearOpcode::RelocateDataPointer);
-    for _ in 0..4 {
+    for _ in 0usize..4 {
         seeded.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
     }
     seeded.resize(MAX_SOURCE_LENGTH - 1, LinearOpcode::NoOperation);
     seeded.push(LinearOpcode::Halt);
     let canonical = encode_linear_layout(profile, &seeded)
         .map_err(|error| format!("maximal source refused: {error:?}"))?;
-    let mut vm =
-        ProfileMachine::from_source(profile, canonical.source(), Vec::new())
-            .map_err(|error| {
-                format!("maximal guest loader refused: {error:?}")
-            })?;
-    if !matches!(vm.run(seeded.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == seeded.len())
-    {
-        return Err(String::from("maximal guest did not halt"));
-    }
-    let expected: [u8; 4] = vm.output().try_into().map_err(|_error| {
-        String::from("maximal guest output length changed")
-    })?;
+    let expected = terminal_replay::<4>(canonical.source(), Vec::new())?;
     if proposed_output_stream::<4>(&seeded, &cells) != Some(expected) {
         return Err(String::from("independent guest and preview disagree"));
     }
-    let mut preview_cells = cells.clone();
-    for cell in &mut preview_cells {
-        cell[4] = cell[0];
-    }
-    let memory = cached_output_tail(
-        &preview_cells,
-        &mut BTreeMap::new(),
-        seeded.len(),
-        relocated.saturating_add(seeded.len()),
-    )
-    .ok_or_else(|| String::from("missing maximal loader memory"))?
-    .to_vec();
+    let memory = terminal_loader_memory(&cells, (PREFIX, seeded.len(), 0))?;
     let recovered = proposed_geometry(
         &cells,
         &SearchGeometry {
@@ -668,21 +699,9 @@ fn long_zero_output_prefix_reconstructs_exact_guest_geometry()
     ]);
     let source = encode_linear_layout(profile, &operations)
         .map_err(|error| format!("zero-prefix seed failed: {error:?}"))?;
-    let mut vm =
-        ProfileMachine::from_source(profile, source.source(), vec![7, 255, 0])
-            .map_err(|error| {
-                format!("zero-prefix VM load failed: {error:?}")
-            })?;
-    if !matches!(vm.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-    {
-        return Err(String::from("zero-prefix VM did not halt"));
-    }
-    let expected: [u8; 8] = vm
-        .output()
-        .try_into()
-        .map_err(|_error| String::from("seed did not output eight bytes"))?;
-    if expected[..7] != [0; 7] || expected[7] == 0 || vm.input_consumed() != 0 {
+    let expected = terminal_replay::<8>(source.source(), vec![7, 255, 0])?;
+    let [prefix @ .., last] = expected;
+    if prefix != [0; 7] || last == 0 {
         return Err(format!("unexpected zero-prefix guest trace {expected:?}"));
     }
     if proposed_output_stream::<8>(&operations, &cells) != Some(expected) {
@@ -703,30 +722,22 @@ fn long_zero_output_prefix_reconstructs_exact_guest_geometry()
     }
     // Seven output positions before relocation fit in eleven source
     // cells; the old N+3 prefix cap and N+4 minimum omit this guest.
-    let recovered = verified_terminal_layout(
+    let recovered = verified_terminal_layout_range(
         profile,
         expected,
         &cells,
-        TerminalSuffix::Output,
-        operations.len(),
-        7,
+        TerminalSearchRange::new(TerminalSuffix::Output, operations.len(), 7),
     )
     .ok_or_else(|| String::from("search discarded valid zero prefix"))?;
     if recovered.source().len() != operations.len() {
         return Err(String::from("search added unwanted source cells"));
     }
-    let mut replay =
-        ProfileMachine::from_source(profile, recovered.source(), Vec::new())
-            .map_err(|error| format!("recovered VM load failed: {error:?}"))?;
-    if !matches!(
-        replay.run(recovered.executed_code_positions().len()),
-        Ok(RunOutcome::Terminated { .. })
-    ) || replay.output() != expected
-    {
-        return Err(String::from("recovered guest output disagrees"));
-    }
+    replay_terminal_controls(recovered.source(), expected, [
+        Vec::new(),
+        vec![7, 255, 0],
+    ])?;
     let mut forged = expected;
-    forged[7] ^= 1;
+    *forged.last_mut().ok_or("missing terminal output")? ^= 1;
     if verified_output_stream_layout(profile, &operations, forged, &cells)
         .is_some()
     {
@@ -743,26 +754,16 @@ fn five_source_bytes_with_initial_zero_are_recovered() -> Result<(), String> {
     let mut operations = vec![LinearOpcode::OutputByte];
     operations.resize(11, LinearOpcode::NoOperation);
     operations.push(LinearOpcode::RelocateDataPointer);
-    for _ in 0..4 {
+    for _ in 0usize..4 {
         operations.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
     }
     operations.push(LinearOpcode::Halt);
     let independent = encode_linear_layout(profile, &operations)
         .map_err(|error| format!("seeded layout failed: {error:?}"))?;
-    let mut vm =
-        ProfileMachine::from_source(profile, independent.source(), Vec::new())
-            .map_err(|error| format!("seeded VM failed: {error:?}"))?;
-    if !matches!(vm.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len())
-    {
-        return Err(String::from("seeded guest did not terminate"));
+    let expected = terminal_replay::<5>(independent.source(), Vec::new())?;
+    if expected != *b"\0T=4>" {
+        return Err(format!("five-source oracle drifted: {expected:?}"));
     }
-    let expected: [u8; 5] = vm
-        .output()
-        .try_into()
-        .map_err(|_error| String::from("not five guest bytes"))?;
-    assert_eq!(expected[0], 0);
-    assert_eq!(expected, *b"\0T=4>");
     let recovered =
         verified_state_space_output_layout(profile, expected, &cells)
             .ok_or_else(|| {
@@ -771,18 +772,10 @@ fn five_source_bytes_with_initial_zero_are_recovered() -> Result<(), String> {
     if recovered.data_write_positions().iter().flatten().count() < 4 {
         return Err(String::from("search dropped guest arithmetic effects"));
     }
-    let mut guest =
-        ProfileMachine::from_source(profile, recovered.source(), vec![
-            255, 0, 128,
-        ])
-        .map_err(|error| format!("recovered VM failed: {error:?}"))?;
-    if !matches!(
-        guest.run(recovered.executed_code_positions().len()),
-        Ok(RunOutcome::Terminated { .. })
-    ) || guest.output() != expected
-    {
-        return Err(String::from("recovered five-byte guest disagreed"));
-    }
+    replay_terminal_controls(recovered.source(), expected, [
+        Vec::new(),
+        vec![255, 0, 128],
+    ])?;
     Ok(())
 }
 
@@ -794,7 +787,7 @@ fn straight_write_search_reconstructs_nonfixture_twelve_byte_guest()
         .ok_or_else(|| String::from("missing positional encodings"))?;
     let mut operations = vec![LinearOpcode::NoOperation];
     operations.push(LinearOpcode::RelocateDataPointer);
-    for index in 0..12 {
+    for index in 0usize..12 {
         operations.extend([
             if index == 5 {
                 LinearOpcode::RotateData
@@ -807,32 +800,16 @@ fn straight_write_search_reconstructs_nonfixture_twelve_byte_guest()
     operations.push(LinearOpcode::Halt);
     let seeded = encode_linear_layout(profile, &operations)
         .map_err(|error| format!("seeded twelve layout: {error:?}"))?;
-    let mut guest =
-        ProfileMachine::from_source(profile, seeded.source(), Vec::new())
-            .map_err(|error| format!("seeded twelve load: {error:?}"))?;
-    assert!(matches!(
-        guest.run(operations.len()),
-        Ok(RunOutcome::Terminated { .. })
-    ));
-    let expected: [u8; 12] = guest
-        .output()
-        .try_into()
-        .map_err(|_error| String::from("seeded output length differs"))?;
-    assert_ne!(expected, *b"Q748\xfb\xce\x9f\x98\xb8\xb4\x83\xcd");
+    let expected = terminal_replay::<12>(seeded.source(), Vec::new())?;
+    if expected == *b"Q748\xfb\xce\x9f\x98\xb8\xb4\x83\xcd" {
+        return Err("twelve-output witness matches the fixed fixture".into());
+    }
     let searched =
         verified_straight_write_output_layout(profile, expected, &cells)
             .ok_or_else(|| format!("search missed guest {expected:?}"))?;
-    for input in [Vec::new(), vec![0, 255, 128]] {
-        let mut vm =
-            ProfileMachine::from_source(profile, searched.source(), input)
-                .map_err(|error| format!("searched twelve load: {error:?}"))?;
-        assert!(matches!(
-            vm.run(searched.executed_code_positions().len()),
-            Ok(RunOutcome::Terminated { .. })
-        ));
-        assert_eq!(vm.input_consumed(), 0);
-        assert_eq!(vm.output(), expected);
-    }
+    replay_terminal_controls(searched.source(), expected, [Vec::new(), vec![
+        0, 255, 128,
+    ]])?;
     Ok(())
 }
 
@@ -842,20 +819,8 @@ fn twelve_output_interleaved_repeated_guest_is_reconstructed()
     let profile = malbolge::current_profile();
     let cells = pair_source_cells(profile)
         .ok_or_else(|| String::from("missing positional encodings"))?;
-    let prefix = 8;
-    let mut operations = vec![LinearOpcode::NoOperation; prefix];
-    operations.push(LinearOpcode::RelocateDataPointer);
-    for index in 0..12 {
-        if index != 3 {
-            operations.push(if index == 2 || index == 5 || index == 9 {
-                LinearOpcode::RotateData
-            } else {
-                LinearOpcode::CrazyData
-            });
-        }
-        operations.push(LinearOpcode::OutputByte);
-    }
-    operations.extend([LinearOpcode::NoOperation, LinearOpcode::Halt]);
+    let prefix = PREFIX;
+    let operations = interleaved_operations(TerminalSuffix::Noop);
     let expected = proposed_output_stream::<12>(&operations, &cells)
         .ok_or_else(|| String::from("seed guest cannot execute"))?;
     let source =
@@ -864,23 +829,11 @@ fn twelve_output_interleaved_repeated_guest_is_reconstructed()
     if source.source().len() != 34 {
         return Err(String::from("source-dependent seed length changed"));
     }
-    let relocation = usize::from(cells[prefix][1]);
-    let mut altered_cells = cells.clone();
-    for cell in &mut altered_cells {
-        cell[4] = cell[0];
-    }
-    let mut tails = BTreeMap::new();
-    let memory = cached_output_tail(
-        &altered_cells,
-        &mut tails,
-        operations.len(),
-        relocation + operations.len(),
-    )
-    .ok_or_else(|| String::from("missing guest seed"))?;
+    let memory = terminal_loader_memory(&cells, (prefix, operations.len(), 0))?;
     let proposal = proposed_geometry(
         &cells,
         &SearchGeometry {
-            memory,
+            memory: &memory,
             prefix,
             prefix_outputs: 0,
             source_length: operations.len(),
@@ -923,6 +876,27 @@ fn guest_output_write_lower_bound_preserves_repeated_effects() {
     assert!(can_fit_effects(5, 0, &[0, 0, 2, 2]));
 }
 
+// Keep every future operand and remaining-cell budget explicit while
+// deriving the requested completion count from the frozen output oracle.
+fn advance_frontier<const N: usize>(
+    states: &SearchStates,
+    steps: &mut Vec<SearchStep>,
+    (future, remaining, value): FrontierInput,
+    expected: [u8; N],
+) -> SearchStates {
+    append_successors(
+        states,
+        steps,
+        SearchWord {
+            future,
+            remaining,
+            target_emitted: N,
+            value,
+        },
+        expected,
+    )
+}
+
 #[test]
 fn guest_output_successor_bound_keeps_just_sufficient_capacity() {
     let states = BTreeMap::from([((0, 0u32), 0usize)]);
@@ -932,34 +906,18 @@ fn guest_output_successor_bound_keeps_just_sufficient_capacity() {
     }];
     // Output zero now; seven later output changes need fourteen body
     // instructions (seven p/* writes and seven outputs).
-    let viable = append_successors(
+    let viable = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 14,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 14, 0),
         [0, 1, 2, 3, 4, 5, 6, 7],
     );
     assert!(viable.contains_key(&(1, 0)));
     // Thirteen body positions cannot realize seven further changes.
-    let impossible = append_successors(
+    let impossible = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 13,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 13, 0),
         [0, 1, 2, 3, 4, 5, 6, 7],
     );
     assert!(!impossible.contains_key(&(1, 0)));
@@ -975,18 +933,10 @@ fn guest_output_search_retains_distinct_high_word_continuations() {
         operation: LinearOpcode::NoOperation,
         predecessor: 0,
     }];
-    let after_first = append_successors(
+    let after_first = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 22, 0),
         expected,
     );
     assert!(after_first.contains_key(&(1, 3)));
@@ -994,36 +944,20 @@ fn guest_output_search_retains_distinct_high_word_continuations() {
 
     // The second state reaches 53; the first reaches 50. Dropping the
     // high-word alternative loses an otherwise admissible output path.
-    let after_write = append_successors(
+    let after_write = advance_frontier(
         &after_first,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 21,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 21, 0),
         expected,
     );
     let second_word = malbolge::profile_crazy(0, 259, 15);
     assert_eq!(second_word & 255, 53);
     assert_eq!(malbolge::profile_crazy(0, 3, 15) & 255, 50);
     assert!(after_write.contains_key(&(1, second_word)));
-    let after_second = append_successors(
+    let after_second = advance_frontier(
         &after_write,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 20,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 20, 0),
         expected,
     );
     assert!(after_second.contains_key(&(2, second_word)));
@@ -1046,52 +980,28 @@ fn guest_output_search_preserves_middle_word_reaching_next_byte() {
     assert_eq!(malbolge::profile_crazy(0, 3, 15) & 255, 50);
     assert_eq!(malbolge::profile_crazy(0, 259, 15) & 255, 53);
     assert_eq!(malbolge::profile_crazy(0, 515, 15) & 255, 38);
-    let after_first = append_successors(
+    let after_first = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 22, 0),
         expected,
     );
     assert!(after_first.contains_key(&(1, 259)));
     // If both next loader words differ, neither immediate nor delayed
     // p reaches 53; crazy(2, 259) emits 55 instead.
     assert_eq!(malbolge::profile_crazy(2, 259, 15) & 255, 55);
-    let without_match = append_successors(
+    let without_match = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(2),
-            next_next_value: Some(2),
-            next_next_next_value: Some(2),
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: 8,
-        },
+        ([Some(2), Some(2), Some(2), None], 22, 0),
         expected,
     );
     assert!(without_match.contains_key(&(1, 259)));
     assert_eq!(reachable_next_byte(259, &[2, 2, 2], 22, 53), None);
-    let after_write = append_successors(
+    let after_write = advance_frontier(
         &after_first,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 21,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 21, 0),
         expected,
     );
     assert!(
@@ -1109,18 +1019,10 @@ fn guest_output_beam_records_only_retained_predecessors() {
         predecessor: 0,
     }];
     let prior_steps = steps.len();
-    let successors = append_successors(
+    let successors = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 30,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 30, 0),
         [0; 8],
     );
     assert!(!successors.is_empty());
@@ -1145,18 +1047,10 @@ fn guest_output_beam_preserves_delayed_crazy_match_after_noop() {
         operation: LinearOpcode::NoOperation,
         predecessor: 0,
     }];
-    let first = append_successors(
+    let first = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(2),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: 8,
-        },
+        ([Some(2), Some(0), Some(0), None], 22, 0),
         expected,
     );
     assert_eq!(malbolge::profile_crazy(2, 259, 15) & 255, 55);
@@ -1164,32 +1058,16 @@ fn guest_output_beam_preserves_delayed_crazy_match_after_noop() {
     assert_eq!(malbolge::profile_crazy(0, 3, 15) & 255, 50);
     assert_eq!(malbolge::profile_crazy(0, 515, 15) & 255, 38);
     assert!(first.contains_key(&(1, 259)), "lost delayed continuation");
-    let after_noop = append_successors(
+    let after_noop = advance_frontier(
         &first,
         &mut steps,
-        SearchWord {
-            value: 2,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 21,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 21, 2),
         expected,
     );
-    let after_crazy = append_successors(
+    let after_crazy = advance_frontier(
         &after_noop,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 20,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 20, 0),
         expected,
     );
     assert!(
@@ -1198,18 +1076,10 @@ fn guest_output_beam_preserves_delayed_crazy_match_after_noop() {
 
     // A changed future data word must not preserve a false match.
     assert_ne!(malbolge::profile_crazy(2, 259, 15) & 255, 53);
-    let negative = append_successors(
+    let negative = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(2),
-            next_next_value: Some(2),
-            next_next_next_value: Some(2),
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: 8,
-        },
+        ([Some(2), Some(2), Some(2), None], 22, 0),
         expected,
     );
     assert!(negative.contains_key(&(1, 259)));
@@ -1231,18 +1101,10 @@ fn guest_output_beam_preserves_two_consecutive_crazy_writes() {
         operation: LinearOpcode::NoOperation,
         predecessor: 0,
     }];
-    let first = append_successors(
+    let first = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(2),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: 8,
-        },
+        ([Some(2), Some(0), Some(0), None], 22, 0),
         expected,
     );
     let first_write = malbolge::profile_crazy(2, 259, 15);
@@ -1260,50 +1122,26 @@ fn guest_output_beam_preserves_two_consecutive_crazy_writes() {
         );
     }
     assert!(first.contains_key(&(1, 259)), "lost two-write path");
-    let after_first_write = append_successors(
+    let after_first_write = advance_frontier(
         &first,
         &mut steps,
-        SearchWord {
-            value: 2,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 21,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 21, 2),
         expected,
     );
-    let after_second_write = append_successors(
+    let after_second_write = advance_frontier(
         &after_first_write,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 20,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 20, 0),
         expected,
     );
     assert!(after_second_write.contains_key(&(1, second_write)));
 
     // Changing the second real loader word changes p/p semantics.
     assert_ne!(malbolge::profile_crazy(2, first_write, 15) & 255, 255,);
-    let negative = append_successors(
+    let negative = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(2),
-            next_next_value: Some(2),
-            next_next_next_value: Some(1),
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: 8,
-        },
+        ([Some(2), Some(2), Some(1), None], 22, 0),
         expected,
     );
     assert!(negative.contains_key(&(1, 259)));
@@ -1325,18 +1163,10 @@ fn guest_output_beam_preserves_three_step_guest_byte_reachability() {
         predecessor: 0,
     }];
     let expected = [3, 54, 54, 54, 54, 54, 54, 54];
-    let first = append_successors(
+    let first = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(1),
-            next_next_value: Some(2),
-            next_next_next_value: Some(2),
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: 8,
-        },
+        ([Some(1), Some(2), Some(2), None], 22, 0),
         expected,
     );
     assert!(first.contains_key(&(1, 259)), "lost three-step path");
@@ -1344,65 +1174,33 @@ fn guest_output_beam_preserves_three_step_guest_byte_reachability() {
     let second_write = malbolge::profile_crazy(2, first_write, 15);
     let third_write = malbolge::profile_crazy(2, second_write, 15);
     assert_eq!(third_write & 255, 54);
-    let second = append_successors(
+    let second = advance_frontier(
         &first,
         &mut steps,
-        SearchWord {
-            value: 1,
-            next_value: Some(2),
-            next_next_value: Some(2),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 21,
-            target_emitted: 8,
-        },
+        ([Some(2), Some(2), Some(0), None], 21, 1),
         expected,
     );
     assert!(second.contains_key(&(1, first_write)));
-    let third = append_successors(
+    let third = advance_frontier(
         &second,
         &mut steps,
-        SearchWord {
-            value: 2,
-            next_value: Some(2),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 20,
-            target_emitted: 8,
-        },
+        ([Some(2), Some(0), Some(0), None], 20, 2),
         expected,
     );
     assert!(third.contains_key(&(1, second_write)));
-    let fourth = append_successors(
+    let fourth = advance_frontier(
         &third,
         &mut steps,
-        SearchWord {
-            value: 2,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 19,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 19, 2),
         expected,
     );
     assert!(fourth.contains_key(&(1, third_write)));
 
     // The changed third loader word has no matching short continuation.
-    let negative = append_successors(
+    let negative = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(1),
-            next_next_value: Some(2),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: 8,
-        },
+        ([Some(1), Some(2), Some(0), None], 22, 0),
         expected,
     );
     assert!(negative.contains_key(&(1, 259)));
@@ -1423,18 +1221,10 @@ fn dense_guest_frontier_still_prunes_to_a_bounded_budget() {
         operation: LinearOpcode::NoOperation,
         predecessor: 0,
     }];
-    let survivors = append_successors(
+    let survivors = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 30,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 30, 0),
         [0; 8],
     );
     assert!(!survivors.is_empty());
@@ -1455,18 +1245,10 @@ fn seven_output_dense_frontier_retains_full_word_continuations() {
         predecessor: 0,
     }];
     let expected = [3, 53, 53, 53, 53, 53, 53];
-    let survivors = append_successors(
+    let survivors = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: expected.len(),
-        },
+        ([Some(0), Some(0), Some(0), None], 22, 0),
         expected,
     );
     assert!(survivors.len() < MAX_STATES_PER_POSITION);
@@ -1476,23 +1258,13 @@ fn seven_output_dense_frontier_retains_full_word_continuations() {
     // The kept word has a real continuation: p(0, 259) then <.
     let changed = malbolge::profile_crazy(0, 259, 15);
     assert_eq!(changed & 255, 53);
-    let mut current = BTreeMap::from([(
-        (1usize, 259u32),
-        *survivors.get(&(1, 259)).expect("retained high word"),
-    )]);
+    let mut current = survivors;
+    current.retain(|key, _| *key == (1, 259));
     for (index, word) in [0u32, 0].into_iter().enumerate() {
-        current = append_successors(
+        current = advance_frontier(
             &current,
             &mut steps,
-            SearchWord {
-                value: word,
-                next_value: Some(0),
-                next_next_value: Some(0),
-                next_next_next_value: Some(0),
-                fourth_future_value: None,
-                remaining: 21 - index,
-                target_emitted: expected.len(),
-            },
+            ([Some(0), Some(0), Some(0), None], 21 - index, word),
             expected,
         );
         assert!(current.contains_key(&(index + 1, changed)));
@@ -1504,18 +1276,10 @@ fn seven_output_dense_frontier_retains_full_word_continuations() {
     }
 
     // An unproven loader operand must not create a false beam hint.
-    let unknown = append_successors(
+    let unknown = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: None,
-            next_next_value: None,
-            next_next_next_value: None,
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: expected.len(),
-        },
+        ([None, None, None, None], 22, 0),
         expected,
     );
     assert!(!unknown.contains_key(&(1, 259)));
@@ -1535,18 +1299,10 @@ fn dense_guest_frontier_retains_future_change_after_repeated_output() {
         predecessor: 0,
     }];
     assert_eq!(malbolge::profile_crazy(0, 259, 15) & 255, 53);
-    let retained = append_successors(
+    let retained = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 30,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 30, 0),
         expected,
     );
     assert!(retained.len() < MAX_STATES_PER_POSITION);
@@ -1554,49 +1310,25 @@ fn dense_guest_frontier_retains_future_change_after_repeated_output() {
         retained.contains_key(&(1, 259)),
         "lost repeated-byte continuation"
     );
-    let repeated = append_successors(
+    let repeated = advance_frontier(
         &retained,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 29,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 29, 0),
         expected,
     );
     assert!(repeated.contains_key(&(2, 259)));
     let changed_word = malbolge::profile_crazy(0, 259, 15);
-    let written = append_successors(
+    let written = advance_frontier(
         &repeated,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 28,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 28, 0),
         expected,
     );
     assert!(written.contains_key(&(2, changed_word)));
-    let output = append_successors(
+    let output = advance_frontier(
         &written,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 27,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 27, 0),
         expected,
     );
     assert!(output.contains_key(&(3, changed_word)));
@@ -1604,18 +1336,10 @@ fn dense_guest_frontier_retains_future_change_after_repeated_output() {
     // The hint must depend on the real following loader word, not a
     // coincidental equality of the current and next output bytes.
     assert_eq!(reachable_next_byte(259, &[2, 2, 2], 30, 53), None);
-    let changed = append_successors(
+    let changed = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(2),
-            next_next_value: Some(2),
-            next_next_next_value: Some(2),
-            fourth_future_value: None,
-            remaining: 30,
-            target_emitted: 8,
-        },
+        ([Some(2), Some(2), Some(2), None], 30, 0),
         expected,
     );
     assert!(!changed.contains_key(&(1, 259)));
@@ -1634,18 +1358,10 @@ fn dense_guest_frontier_preserves_fourth_word_continuation() {
         predecessor: 0,
     }];
     let expected = [3, 1, 1, 1, 1, 1, 1, 1];
-    let survivors = append_successors(
+    let survivors = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: Some(2),
-            remaining: 22,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), Some(2)], 22, 0),
         expected,
     );
     let after_first_write = malbolge::profile_crazy(0, 259, 15);
@@ -1661,73 +1377,47 @@ fn dense_guest_frontier_preserves_fourth_word_continuation() {
     );
     // Follow the actual ordered data operations through the chosen full
     // word; the new beam witness must not be a dead-end hint.
-    let mut continuation = BTreeMap::from([(
-        (1, 259u32),
-        *survivors.get(&(1, 259)).expect("retained predecessor"),
-    )]);
+    let mut continuation = survivors;
+    continuation.retain(|key, _| *key == (1, 259));
     for (index, word) in [0, 0, 0, 2].into_iter().enumerate() {
-        continuation = append_successors(
+        continuation = advance_frontier(
             &continuation,
             &mut steps,
-            SearchWord {
-                value: word,
-                next_value: Some(0),
-                next_next_value: Some(0),
-                next_next_next_value: Some(0),
-                fourth_future_value: None,
-                remaining: 21 - index,
-                target_emitted: 8,
-            },
+            ([Some(0), Some(0), Some(0), None], 21 - index, word),
             expected,
         );
     }
     assert!(continuation.contains_key(&(1, final_word)));
-    let output = append_successors(
+    let output = advance_frontier(
         &continuation,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 16,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 16, 0),
         expected,
     );
     assert!(output.contains_key(&(2, final_word)));
 
+    assert_fourth_word_negative_controls(&states, &mut steps, expected);
+}
+
+fn assert_fourth_word_negative_controls(
+    states: &SearchStates,
+    steps: &mut Vec<SearchStep>,
+    expected: [u8; 8],
+) {
     // A changed fourth operand does not manufacture a false witness.
-    let forged = append_successors(
-        &states,
-        &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: Some(1),
-            remaining: 22,
-            target_emitted: 8,
-        },
+    let forged = advance_frontier(
+        states,
+        steps,
+        ([Some(0), Some(0), Some(0), Some(1)], 22, 0),
         expected,
     );
     assert!(!forged.contains_key(&(1, 259)));
     // Keep the pending output-cell capacity check: four writes/no-ops
     // without a fifth cell for < cannot produce the requested byte.
-    let insufficient = append_successors(
-        &states,
-        &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: Some(2),
-            remaining: 4,
-            target_emitted: 8,
-        },
+    let insufficient = advance_frontier(
+        states,
+        steps,
+        ([Some(0), Some(0), Some(0), Some(2)], 4, 0),
         expected,
     );
     assert!(insufficient.is_empty());
@@ -1747,18 +1437,10 @@ fn sparse_guest_frontier_preserves_fourth_word_continuation() {
         operation: LinearOpcode::NoOperation,
         predecessor: 0,
     }];
-    let first = append_successors(
+    let first = advance_frontier(
         &states,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 22,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 22, 0),
         expected,
     );
     assert!(
@@ -1767,18 +1449,10 @@ fn sparse_guest_frontier_preserves_fourth_word_continuation() {
     );
     let mut current = first;
     for (index, word) in [0, 0, 0, 2].into_iter().enumerate() {
-        current = append_successors(
+        current = advance_frontier(
             &current,
             &mut steps,
-            SearchWord {
-                value: word,
-                next_value: Some(0),
-                next_next_value: Some(0),
-                next_next_next_value: Some(0),
-                fourth_future_value: None,
-                remaining: 21 - index,
-                target_emitted: 8,
-            },
+            ([Some(0), Some(0), Some(0), None], 21 - index, word),
             expected,
         );
     }
@@ -1786,18 +1460,10 @@ fn sparse_guest_frontier_preserves_fourth_word_continuation() {
         malbolge::profile_crazy(2, malbolge::profile_crazy(0, 259, 15), 15);
     assert_eq!(reached & 255, 1);
     assert!(current.contains_key(&(1, reached)));
-    let output = append_successors(
+    let output = advance_frontier(
         &current,
         &mut steps,
-        SearchWord {
-            value: 0,
-            next_value: Some(0),
-            next_next_value: Some(0),
-            next_next_next_value: Some(0),
-            fourth_future_value: None,
-            remaining: 16,
-            target_emitted: 8,
-        },
+        ([Some(0), Some(0), Some(0), None], 16, 0),
         expected,
     );
     assert!(output.contains_key(&(2, reached)));
@@ -1805,18 +1471,10 @@ fn sparse_guest_frontier_preserves_fourth_word_continuation() {
     // byte, although the sparse initial state must still survive.
     let mut altered = BTreeMap::from([((1, 259u32), 0usize)]);
     for (index, word) in [0, 0, 0, 1].into_iter().enumerate() {
-        altered = append_successors(
+        altered = advance_frontier(
             &altered,
             &mut steps,
-            SearchWord {
-                value: word,
-                next_value: Some(0),
-                next_next_value: Some(0),
-                next_next_next_value: Some(0),
-                fourth_future_value: None,
-                remaining: 21 - index,
-                target_emitted: 8,
-            },
+            ([Some(0), Some(0), Some(0), None], 21 - index, word),
             expected,
         );
     }
@@ -1825,17 +1483,55 @@ fn sparse_guest_frontier_preserves_fourth_word_continuation() {
     }));
 }
 
-#[test]
-fn twelve_output_crazy_terminal_requires_its_own_loader_seed()
--> Result<(), String> {
-    let profile = malbolge::current_profile();
-    let cells = pair_source_cells(profile)
-        .ok_or_else(|| String::from("missing positional source cells"))?;
-    let mut operations = vec![LinearOpcode::NoOperation; 8];
+fn require_terminal_cell(
+    layout: &LinearLayout,
+    cells: &[[u8; 6]],
+    terminal: TerminalSuffix,
+) -> Result<(), String> {
+    let position = layout
+        .source()
+        .len()
+        .checked_sub(2)
+        .ok_or("missing terminal cell")?;
+    let byte = cells
+        .get(position)
+        .and_then(|cell| cell.get(terminal.before_halt().1))
+        .ok_or("missing terminal encoding")?;
+    if layout.source().get(position) != Some(byte) {
+        return Err("terminal opcode changed".into());
+    }
+    Ok(())
+}
+
+fn different_tail_refused<const N: usize>(
+    operations: &[LinearOpcode],
+    cells: &[[u8; 6]],
+    expected: [u8; N],
+    tail: LinearOpcode,
+) -> Result<(), String> {
+    let mut changed = operations.to_vec();
+    let position = changed.len().checked_sub(2).ok_or("missing trailer")?;
+    let last = changed.get_mut(position).ok_or("missing trailer")?;
+    if *last == tail {
+        return Err("trailer negative control did not change opcode".into());
+    }
+    *last = tail;
+    if proposed_output_stream::<N>(&changed, cells) == Some(expected) {
+        return Err("changing source trailer reused its loader seed".into());
+    }
+    Ok(())
+}
+
+fn write_count(layout: &LinearLayout) -> usize {
+    layout.data_write_positions().iter().flatten().count()
+}
+
+fn interleaved_operations(terminal: TerminalSuffix) -> Vec<LinearOpcode> {
+    let mut operations = vec![LinearOpcode::NoOperation; PREFIX];
     operations.push(LinearOpcode::RelocateDataPointer);
-    for index in 0..12 {
+    for index in 0usize..12 {
         if index != 3 {
-            operations.push(if index == 2 || index == 5 || index == 9 {
+            operations.push(if [2, 5, 9].contains(&index) {
                 LinearOpcode::RotateData
             } else {
                 LinearOpcode::CrazyData
@@ -1843,35 +1539,47 @@ fn twelve_output_crazy_terminal_requires_its_own_loader_seed()
         }
         operations.push(LinearOpcode::OutputByte);
     }
-    operations.extend([LinearOpcode::CrazyData, LinearOpcode::Halt]);
+    operations.extend([terminal.before_halt().0, LinearOpcode::Halt]);
+    operations
+}
+
+#[test]
+fn twelve_output_crazy_terminal_requires_its_own_loader_seed()
+-> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let cells = pair_source_cells(profile)
+        .ok_or_else(|| String::from("missing positional source cells"))?;
+    let operations = interleaved_operations(TerminalSuffix::Crazy);
     let expected = proposed_output_stream::<12>(&operations, &cells)
         .ok_or_else(|| String::from("seeded source cannot emit"))?;
-    let mut wrong_tail = operations.clone();
-    wrong_tail[operations.len() - 2] = LinearOpcode::NoOperation;
-    assert_ne!(
-        proposed_output_stream::<12>(&wrong_tail, &cells),
-        Some(expected),
-        "changing the source tail cannot reuse its loader seed",
-    );
+    different_tail_refused(
+        &operations,
+        &cells,
+        expected,
+        LinearOpcode::NoOperation,
+    )?;
     let seeded =
         verified_output_stream_layout(profile, &operations, expected, &cells)
             .ok_or_else(|| String::from("seeded source lacks VM proof"))?;
-    assert_eq!(seeded.source().len(), 34);
-    let recovered = verified_terminal_layout(
+    let recovered = verified_terminal_layout_range(
         profile,
         expected,
         &cells,
-        TerminalSuffix::Crazy,
-        34,
-        8,
+        TerminalSearchRange::new(TerminalSuffix::Crazy, 34, PREFIX),
     )
     .ok_or_else(|| String::from("search missed valid crazy terminal"))?;
-    assert_eq!(recovered.source().len(), 34);
     // The public bounded search previously locked its source tail to a no-op.
     let public = verified_short_output_layout(profile, expected, &cells)
         .ok_or_else(|| String::from("public search omitted crazy terminal"))?;
-    assert_eq!(public.source().len(), 34);
-    Ok(())
+    if [seeded.source(), recovered.source(), public.source()]
+        .iter()
+        .any(|source| source.len() != 34)
+    {
+        return Err("crazy trailer source geometry drifted".into());
+    }
+    replay_terminal_controls(public.source(), expected, [Vec::new(), vec![
+        0, 255, 1,
+    ]])
 }
 
 #[test]
@@ -1882,12 +1590,12 @@ fn rotated_tail_recovers_independently_proved_twelve_byte_guest()
         .ok_or_else(|| String::from("missing positional encodings"))?;
     let mut operations = vec![LinearOpcode::NoOperation; 4];
     operations.push(LinearOpcode::RelocateDataPointer);
-    for index in 0..12 {
-        if index != 0 && index % 2 == 0 {
+    for index in 0usize..12 {
+        if index != 0 && index.is_multiple_of(2) {
             operations.push(LinearOpcode::NoOperation);
         }
         operations.extend([
-            if index % 3 == 0 {
+            if index.is_multiple_of(3) {
                 LinearOpcode::RotateData
             } else {
                 LinearOpcode::CrazyData
@@ -1896,12 +1604,12 @@ fn rotated_tail_recovers_independently_proved_twelve_byte_guest()
         ]);
     }
     operations.extend([LinearOpcode::RotateData, LinearOpcode::Halt]);
-    assert_eq!(operations.len(), 36);
-    let expected = proposed_output_stream::<12>(&operations, &cells)
-        .ok_or_else(|| String::from("source cannot produce twelve bytes"))?;
-    assert_eq!(expected, [
-        136, 176, 133, 182, 139, 188, 182, 136, 176, 136, 200, 136
-    ],);
+    let expected = [136, 176, 133, 182, 139, 188, 182, 136, 176, 136, 200, 136];
+    if operations.len() != 36
+        || proposed_output_stream(&operations, &cells) != Some(expected)
+    {
+        return Err("rotated trailer seed drifted".into());
+    }
     let _independent =
         verified_output_stream_layout(profile, &operations, expected, &cells)
             .ok_or_else(|| String::from("original guest failed normative VM"))?;
@@ -1909,17 +1617,21 @@ fn rotated_tail_recovers_independently_proved_twelve_byte_guest()
         .ok_or_else(|| {
             String::from("short search missed valid rotated-tail guest")
         })?;
-    if recovered.data_write_positions().iter().flatten().count() == 0 {
+    if write_count(&recovered) == 0 {
         return Err(String::from("reconstructed guest omitted writes"));
     }
-    let mut altered = expected;
-    altered[0] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, altered, &cells)
-            .is_none(),
-        "altered byte was accepted against independent guest",
-    );
-    Ok(())
+    forged_first_byte_refused(&operations, &cells, expected)
+}
+
+fn repeated_crazy_operations(tail: Option<LinearOpcode>) -> Vec<LinearOpcode> {
+    let mut operations = vec![LinearOpcode::NoOperation; PREFIX];
+    operations.push(LinearOpcode::RelocateDataPointer);
+    for _ in 0usize..12 {
+        operations.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
+    }
+    operations.extend(tail);
+    operations.push(LinearOpcode::Halt);
+    operations
 }
 
 #[test]
@@ -1927,44 +1639,37 @@ fn differing_final_output_can_follow_a_guest_write() -> Result<(), String> {
     let profile = malbolge::current_profile();
     let cells = pair_source_cells(profile)
         .ok_or_else(|| String::from("missing positional encodings"))?;
-    let mut operations = vec![LinearOpcode::NoOperation; 8];
-    operations.push(LinearOpcode::RelocateDataPointer);
-    for _ in 0..11 {
-        operations.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
+    let operations = repeated_crazy_operations(None);
+    let expected = [89, 63, 44, 72, 80, 27, 89, 63, 44, 72, 80, 27];
+    if operations.len() != 34
+        || proposed_output_stream(&operations, &cells) != Some(expected)
+    {
+        return Err("final output seed geometry or transcript drifted".into());
     }
-    operations.extend([
-        LinearOpcode::CrazyData,
-        LinearOpcode::OutputByte,
-        LinearOpcode::Halt,
-    ]);
-    assert_eq!(operations.len(), 34);
-    let expected = proposed_output_stream::<12>(&operations, &cells)
-        .ok_or_else(|| String::from("seeded guest cannot output"))?;
-    assert_eq!(expected, [89, 63, 44, 72, 80, 27, 89, 63, 44, 72, 80, 27],);
-    assert_ne!(expected[10], expected[11]);
     let original =
         verified_output_stream_layout(profile, &operations, expected, &cells)
             .ok_or_else(|| String::from("independent VM rejected seed"))?;
-    assert_eq!(original.source().len(), 34);
-    let recovered = verified_terminal_layout(
+    let recovered = verified_terminal_layout_range(
         profile,
         expected,
         &cells,
-        TerminalSuffix::Output,
-        34,
-        8,
+        TerminalSearchRange::new(TerminalSuffix::Output, 34, PREFIX),
     )
     .ok_or_else(|| {
         format!("output terminal missed valid guest {expected:?}")
     })?;
-    assert_eq!(recovered.source().len(), 34);
-    assert_eq!(recovered.source().get(32), cells[32].get(4));
-    assert!(recovered.data_write_positions().iter().flatten().count() >= 12);
+    require_terminal_cell(&recovered, &cells, TerminalSuffix::Output)?;
     let public = verified_short_output_layout(profile, expected, &cells)
         .ok_or_else(|| {
             format!("bounded search missed output-tail guest {expected:?}")
         })?;
-    assert!(public.source().len() <= 36);
+    if original.source().len() != 34
+        || recovered.source().len() != 34
+        || write_count(&recovered) < 12
+        || public.source().len() > 36
+    {
+        return Err("final output search geometry drifted".into());
+    }
     Ok(())
 }
 
@@ -1974,13 +1679,8 @@ fn final_relocation_loader_seed_admits_independent_guest() -> Result<(), String>
     let profile = malbolge::current_profile();
     let cells = pair_source_cells(profile)
         .ok_or_else(|| String::from("missing positional encodings"))?;
-    let mut operations = vec![LinearOpcode::NoOperation; 8];
-    operations.push(LinearOpcode::RelocateDataPointer);
-    for _ in 0..12 {
-        operations.extend([LinearOpcode::CrazyData, LinearOpcode::OutputByte]);
-    }
-    operations.extend([LinearOpcode::RelocateDataPointer, LinearOpcode::Halt]);
-    assert_eq!(operations.len(), 35);
+    let operations =
+        repeated_crazy_operations(Some(LinearOpcode::RelocateDataPointer));
     // Construct source independently of the linear-layout checker, which
     // historically rejected all second data-pointer relocations.
     let source = operations
@@ -1992,50 +1692,60 @@ fn final_relocation_loader_seed_admits_independent_guest() -> Result<(), String>
         })
         .collect::<Option<Vec<u8>>>()
         .ok_or_else(|| String::from("missing encoded guest cell"))?;
-    let mut vm = ProfileMachine::from_source(profile, &source, Vec::new())
-        .map_err(|error| format!("seeded guest load: {error:?}"))?;
-    assert!(matches!(
-        vm.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len()
-    ));
-    let expected: [u8; 12] = vm
-        .output()
-        .try_into()
-        .map_err(|_error| String::from("seeded guest output length"))?;
-    assert_eq!(expected, [63, 10, 43, 20, 53, 0, 63, 10, 43, 20, 53, 0]);
+    let expected = [63, 10, 43, 20, 53, 0, 63, 10, 43, 20, 53, 0];
+    if operations.len() != 35
+        || terminal_replay::<12>(&source, Vec::new())? != expected
+    {
+        return Err("independent terminal relocation oracle drifted".into());
+    }
     let proved =
         verified_output_stream_layout(profile, &operations, expected, &cells)
             .ok_or_else(|| {
             format!("terminal relocate guest failed proof {expected:?}")
         })?;
-    assert_eq!(proved.source(), source);
-    assert_eq!(proved.data_write_positions().iter().flatten().count(), 12);
-    let reconstructed = verified_terminal_layout(
+    if proved.source() != source || write_count(&proved) != 12 {
+        return Err("independent terminal relocation proof drifted".into());
+    }
+    let reconstructed = verified_terminal_layout_range(
         profile,
         expected,
         &cells,
-        TerminalSuffix::Relocate,
-        35,
-        8,
+        TerminalSearchRange::new(TerminalSuffix::Relocate, 35, PREFIX),
     )
     .ok_or_else(|| String::from("terminal j seed missed complete guest"))?;
-    let tail_position = reconstructed.source().len() - 2;
-    assert_eq!(
-        reconstructed.source().get(tail_position),
-        cells.get(tail_position).and_then(|cell| cell.get(1))
-    );
+    require_terminal_cell(&reconstructed, &cells, TerminalSuffix::Relocate)?;
     let public = verified_short_output_layout(profile, expected, &cells)
         .ok_or_else(|| {
             String::from("bounded production missed terminal j guest")
         })?;
-    assert!(public.source().len() <= 36);
-    let mut forged = expected;
-    forged[0] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    if public.source().len() > 36 {
+        return Err("public relocation search geometry drifted".into());
+    }
+    forged_first_byte_refused(&operations, &cells, expected)
+}
+
+fn long_relocated_operations(
+    gaps: &[usize],
+    terminal: Option<TerminalSuffix>,
+) -> Vec<LinearOpcode> {
+    let mut operations = vec![LinearOpcode::NoOperation; PREFIX];
+    operations.push(LinearOpcode::RelocateDataPointer);
+    for index in 0usize..12 {
+        if gaps.contains(&index) {
+            operations.push(LinearOpcode::NoOperation);
+        }
+        operations.extend([
+            if index.is_multiple_of(4) {
+                LinearOpcode::RotateData
+            } else {
+                LinearOpcode::CrazyData
+            },
+            LinearOpcode::OutputByte,
+        ]);
+    }
+    operations.extend(terminal.map(|suffix| suffix.before_halt().0));
+    operations.push(LinearOpcode::Halt);
+    operations
 }
 
 #[test]
@@ -2044,295 +1754,114 @@ fn longer_relocated_guest_exposes_wider_source_geometry() -> Result<(), String>
     let profile = malbolge::current_profile();
     let cells = pair_source_cells(profile)
         .ok_or_else(|| String::from("missing positional source cells"))?;
-    let mut operations = vec![LinearOpcode::NoOperation; 8];
-    operations.push(LinearOpcode::RelocateDataPointer);
-    for index in 0..12 {
-        if [1, 3, 5, 7, 9].contains(&index) {
-            operations.push(LinearOpcode::NoOperation);
-        }
-        operations.extend([
-            if index % 4 == 0 {
-                LinearOpcode::RotateData
-            } else {
-                LinearOpcode::CrazyData
-            },
-            LinearOpcode::OutputByte,
-        ]);
+    let operations = long_relocated_operations(&[1, 3, 5, 7, 9], None);
+    let expected = [181, 79, 66, 61, 51, 8, 80, 35, 180, 77, 93, 49];
+    if operations.len() != 39
+        || proposed_output_stream(&operations, &cells) != Some(expected)
+    {
+        return Err("long relocated seed drifted".into());
     }
-    operations.push(LinearOpcode::Halt);
-    assert_eq!(operations.len(), 39);
-    let expected = proposed_output_stream::<12>(&operations, &cells)
-        .ok_or_else(|| String::from("seeded guest has no output"))?;
-    assert_eq!(expected, [181, 79, 66, 61, 51, 8, 80, 35, 180, 77, 93, 49]);
     let original =
         verified_output_stream_layout(profile, &operations, expected, &cells)
             .ok_or_else(|| {
             String::from("seeded source lacks independent VM proof")
         })?;
-    assert_eq!(original.data_write_positions().iter().flatten().count(), 12);
     let recovered = verified_short_output_layout(profile, expected, &cells)
         .ok_or_else(|| String::from("bounded search missed long guest"))?;
-    assert!((37..=39).contains(&recovered.source().len()));
-    assert_eq!(
-        recovered.data_write_positions().iter().flatten().count(),
-        12
-    );
-    let mut forged = expected;
-    forged[0] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells,)
-            .is_none()
-    );
-    Ok(())
+    if write_count(&original) != 12
+        || write_count(&recovered) != 12
+        || !(37..=39).contains(&recovered.source().len())
+    {
+        return Err("long relocated write geometry drifted".into());
+    }
+    forged_first_byte_refused(&operations, &cells, expected)
+}
+
+fn verify_long_terminal(
+    terminal: TerminalSuffix,
+    expected: [u8; 12],
+) -> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let cells =
+        pair_source_cells(profile).ok_or("missing positional source cells")?;
+    let operations = long_relocated_operations(&[1, 3, 5, 7], Some(terminal));
+    if operations.len() != 39 {
+        return Err("long terminal seed geometry drifted".into());
+    }
+    let original =
+        encode_linear_layout(profile, &operations).map_err(|error| {
+            format!("independent long terminal encoding: {error:?}")
+        })?;
+    replay_terminal_controls(original.source(), expected, [Vec::new(), vec![
+        0, 255, 1,
+    ]])?;
+    let proved =
+        verified_output_stream_layout(profile, &operations, expected, &cells)
+            .ok_or("independent long terminal proof rejected")?;
+    if proved.source() != original.source() {
+        return Err("long terminal source proof drifted".into());
+    }
+    let recovered = verified_short_output_layout(profile, expected, &cells)
+        .ok_or_else(|| {
+            format!("bounded search missed long terminal: {expected:?}")
+        })?;
+    require_terminal_cell(&recovered, &cells, terminal)?;
+    if !(37..=39).contains(&recovered.source().len()) {
+        return Err("long terminal search geometry drifted".into());
+    }
+    match terminal {
+        TerminalSuffix::Crazy if write_count(&recovered) >= 13 => {},
+        TerminalSuffix::Rotate if write_count(&recovered) == 13 => {
+            different_tail_refused(
+                &operations,
+                &cells,
+                expected,
+                LinearOpcode::NoOperation,
+            )?;
+        },
+        TerminalSuffix::Noop if write_count(&original) == 12 => {
+            different_tail_refused(
+                &operations,
+                &cells,
+                expected,
+                LinearOpcode::RotateData,
+            )?;
+        },
+        TerminalSuffix::Crazy
+        | TerminalSuffix::Rotate
+        | TerminalSuffix::Noop
+        | TerminalSuffix::Output
+        | TerminalSuffix::Relocate => {
+            return Err("long terminal write geometry drifted".into());
+        },
+    }
+    forged_first_byte_refused(&operations, &cells, expected)?;
+    replay_terminal_controls(recovered.source(), expected, [Vec::new(), vec![
+        0, 255, 1,
+    ]])
 }
 
 #[test]
 fn longer_relocated_guest_with_crazy_terminal_is_recovered()
 -> Result<(), String> {
-    let profile = malbolge::current_profile();
-    let cells = pair_source_cells(profile)
-        .ok_or_else(|| String::from("missing positional source cells"))?;
-    let mut operations = vec![LinearOpcode::NoOperation; 8];
-    operations.push(LinearOpcode::RelocateDataPointer);
-    for index in 0..12 {
-        if [1, 3, 5, 7].contains(&index) {
-            operations.push(LinearOpcode::NoOperation);
-        }
-        operations.extend([
-            if index % 4 == 0 {
-                LinearOpcode::RotateData
-            } else {
-                LinearOpcode::CrazyData
-            },
-            LinearOpcode::OutputByte,
-        ]);
-    }
-    operations.extend([LinearOpcode::CrazyData, LinearOpcode::Halt]);
-    assert_eq!(operations.len(), 39);
-    let original = encode_linear_layout(profile, &operations)
-        .map_err(|error| format!("independent guest encoding: {error:?}"))?;
-    let mut vm =
-        ProfileMachine::from_source(profile, original.source(), Vec::new())
-            .map_err(|error| format!("normative load: {error:?}"))?;
-    assert!(matches!(
-        vm.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len()
-    ));
-    let expected: [u8; 12] = vm
-        .output()
-        .try_into()
-        .map_err(|_error| String::from("guest did not emit twelve bytes"))?;
-    assert_eq!(expected, [
-        161, 17, 44, 11, 40, 16, 45, 10, 161, 255, 163, 255
-    ]);
-    let mut nonempty =
-        ProfileMachine::from_source(profile, original.source(), vec![
-            0, 255, 1,
-        ])
-        .map_err(|error| format!("nonempty input: {error:?}"))?;
-    assert!(matches!(
-        nonempty.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len()
-    ));
-    assert_eq!(nonempty.output(), expected);
-    assert_eq!(
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .as_ref()
-            .map(LinearLayout::source),
-        Some(original.source()),
-    );
-    let recovered = verified_short_output_layout(profile, expected, &cells)
-        .ok_or_else(|| {
-            format!("bounded search missed long crazy seed: {expected:?}")
-        })?;
-    assert!((37..=39).contains(&recovered.source().len()));
-    assert!(
-        recovered.data_write_positions().iter().flatten().count() >= 13,
-        "twelve changing outputs and a terminal crazy write need data writes",
-    );
-    assert_eq!(
-        recovered.source().get(recovered.source().len() - 2),
-        cells
-            .get(recovered.source().len() - 2)
-            .and_then(|cell| cell.get(2)),
-    );
-    let mut forged = expected;
-    forged[0] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    verify_long_terminal(TerminalSuffix::Crazy, [
+        161, 17, 44, 11, 40, 16, 45, 10, 161, 255, 163, 255,
+    ])
 }
 
 #[test]
 fn longer_relocated_guest_with_rotate_terminal_is_recovered()
 -> Result<(), String> {
-    let profile = malbolge::current_profile();
-    let cells = pair_source_cells(profile)
-        .ok_or_else(|| String::from("missing positional source cells"))?;
-    let mut operations = vec![LinearOpcode::NoOperation; 8];
-    operations.push(LinearOpcode::RelocateDataPointer);
-    for index in 0..12 {
-        if [1, 3, 5, 7].contains(&index) {
-            operations.push(LinearOpcode::NoOperation);
-        }
-        operations.extend([
-            if index % 4 == 0 {
-                LinearOpcode::RotateData
-            } else {
-                LinearOpcode::CrazyData
-            },
-            LinearOpcode::OutputByte,
-        ]);
-    }
-    operations.extend([LinearOpcode::RotateData, LinearOpcode::Halt]);
-    assert_eq!(operations.len(), 39);
-    let original = encode_linear_layout(profile, &operations)
-        .map_err(|error| format!("rotate-tail encoding: {error:?}"))?;
-    let mut vm =
-        ProfileMachine::from_source(profile, original.source(), Vec::new())
-            .map_err(|error| format!("rotate-tail load: {error:?}"))?;
-    assert!(matches!(
-        vm.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len()
-    ));
-    let expected: [u8; 12] = vm
-        .output()
-        .try_into()
-        .map_err(|_error| String::from("guest output count changed"))?;
-    assert_eq!(expected, [
+    verify_long_terminal(TerminalSuffix::Rotate, [
         177, 138, 183, 136, 177, 138, 180, 136, 176, 136, 179, 130,
-    ]);
-    let mut wrong_tail = operations.clone();
-    wrong_tail[operations.len() - 2] = LinearOpcode::NoOperation;
-    assert_ne!(
-        proposed_output_stream::<12>(&wrong_tail, &cells),
-        Some(expected),
-        "changing the rotated source tail reused the loader seed",
-    );
-    let mut nonempty =
-        ProfileMachine::from_source(profile, original.source(), vec![
-            0, 255, 1,
-        ])
-        .map_err(|error| format!("rotate-tail nonempty load: {error:?}"))?;
-    assert!(matches!(
-        nonempty.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len()
-    ));
-    assert_eq!(nonempty.output(), expected);
-    assert_eq!(nonempty.input_consumed(), 0);
-    assert_eq!(
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .as_ref()
-            .map(LinearLayout::source),
-        Some(original.source()),
-    );
-    let recovered = verified_short_output_layout(profile, expected, &cells)
-        .ok_or_else(|| {
-            format!("bounded search missed long rotate seed: {expected:?}")
-        })?;
-    assert!((37..=39).contains(&recovered.source().len()));
-    assert_eq!(
-        recovered.data_write_positions().iter().flatten().count(),
-        13,
-    );
-    assert_eq!(
-        recovered.source().get(recovered.source().len() - 2),
-        cells
-            .get(recovered.source().len() - 2)
-            .and_then(|cell| cell.get(3)),
-    );
-    let mut forged = expected;
-    forged[0] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    ])
 }
 
 #[test]
 fn long_noop_tail_reconstructs_twelve_byte_guest() -> Result<(), String> {
-    let profile = malbolge::current_profile();
-    let cells = pair_source_cells(profile)
-        .ok_or_else(|| String::from("missing positional source cells"))?;
-    let mut operations = vec![LinearOpcode::NoOperation; 8];
-    operations.push(LinearOpcode::RelocateDataPointer);
-    for index in 0..12 {
-        if [1, 3, 5, 7].contains(&index) {
-            operations.push(LinearOpcode::NoOperation);
-        }
-        operations.extend([
-            if index % 4 == 0 {
-                LinearOpcode::RotateData
-            } else {
-                LinearOpcode::CrazyData
-            },
-            LinearOpcode::OutputByte,
-        ]);
-    }
-    operations.extend([LinearOpcode::NoOperation, LinearOpcode::Halt]);
-    assert_eq!(operations.len(), 39);
-    let original = encode_linear_layout(profile, &operations)
-        .map_err(|error| format!("no-op terminal encoding: {error:?}"))?;
-    let mut vm =
-        ProfileMachine::from_source(profile, original.source(), Vec::new())
-            .map_err(|error| format!("no-op terminal load: {error:?}"))?;
-    assert!(matches!(
-        vm.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len()
-    ));
-    let expected: [u8; 12] = vm
-        .output()
-        .try_into()
-        .map_err(|_error| String::from("guest output count changed"))?;
-    assert_eq!(expected, [
+    verify_long_terminal(TerminalSuffix::Noop, [
         163, 16, 48, 16, 42, 17, 44, 17, 162, 1, 166, 252,
-    ]);
-    let mut nonempty =
-        ProfileMachine::from_source(profile, original.source(), vec![
-            0, 255, 1,
-        ])
-        .map_err(|error| format!("no-op terminal nonempty load: {error:?}"))?;
-    assert!(matches!(
-        nonempty.run(operations.len()),
-        Ok(RunOutcome::Terminated { steps, .. }) if steps == operations.len()
-    ));
-    assert_eq!(nonempty.output(), expected);
-    assert_eq!(nonempty.input_consumed(), 0);
-    assert_eq!(original.data_write_positions().iter().flatten().count(), 12);
-    let mut changed_tail = operations.clone();
-    changed_tail[operations.len() - 2] = LinearOpcode::RotateData;
-    assert_ne!(
-        proposed_output_stream::<12>(&changed_tail, &cells),
-        Some(expected),
-        "changing the source tail reused the no-op loader seed",
-    );
-    assert_eq!(
-        verified_output_stream_layout(profile, &operations, expected, &cells)
-            .as_ref()
-            .map(LinearLayout::source),
-        Some(original.source()),
-    );
-    let recovered = verified_short_output_layout(profile, expected, &cells)
-        .ok_or_else(|| {
-            format!("bounded search missed no-op tail: {expected:?}")
-        })?;
-    assert!((37..=39).contains(&recovered.source().len()));
-    assert_eq!(
-        recovered.source().get(recovered.source().len() - 2),
-        cells
-            .get(recovered.source().len() - 2)
-            .and_then(|cell| cell.get(0)),
-    );
-    let mut forged = expected;
-    forged[0] ^= 1;
-    assert!(
-        verified_output_stream_layout(profile, &operations, forged, &cells)
-            .is_none()
-    );
-    Ok(())
+    ])
 }
 
 #[test]
@@ -2352,16 +1881,15 @@ fn last_split_region_completion_gets_a_verification_slot() -> Result<(), String>
     };
     let positions = [12];
     let spec = SplitSearchSpec {
-        geometry: &geometry,
         additional_relocations: &positions,
-        terminal: TerminalSuffix::Noop,
+        geometry: &geometry,
         step_budget: 8_192,
+        terminal: TerminalSuffix::Noop,
     };
     let last_body = geometry.source_length - 3;
     let mut checked = Vec::new();
     let accepted = proposed_split_geometry_with_budget_checked(
-        profile,
-        &cells,
+        (profile, &cells),
         spec,
         [0],
         |operations| {
@@ -2373,11 +1901,19 @@ fn last_split_region_completion_gets_a_verification_slot() -> Result<(), String>
     .ok_or_else(|| {
         String::from("early split completion starved last body output")
     })?;
-    assert_eq!(checked.len(), MAX_COMPLETION_CHECKS_PER_GEOMETRY);
-    assert_eq!(accepted[last_body], LinearOpcode::OutputByte);
-    assert!(checked[..checked.len() - 1]
-        .iter()
-        .all(|operations| operations[last_body] != LinearOpcode::OutputByte));
+    let (last, earlier) =
+        checked.split_last().ok_or("missing completion attempts")?;
+    if checked.len() != MAX_COMPLETION_CHECKS_PER_GEOMETRY
+        || &accepted != last
+        || accepted.get(last_body) != Some(&LinearOpcode::OutputByte)
+        || earlier.iter().any(|operations| {
+            operations
+                .get(last_body)
+                .is_none_or(|op| *op == LinearOpcode::OutputByte)
+        })
+    {
+        return Err("split completion lost the reserved last-body slot".into());
+    }
     Ok(())
 }
 
@@ -2396,15 +1932,14 @@ fn completed_split_geometry_retries_rejected_guest_candidates()
     };
     let positions = [12];
     let spec = SplitSearchSpec {
-        geometry: &geometry,
         additional_relocations: &positions,
-        terminal: TerminalSuffix::Noop,
+        geometry: &geometry,
         step_budget: 8_192,
+        terminal: TerminalSuffix::Noop,
     };
     let mut examined = Vec::new();
     let accepted = proposed_split_geometry_with_budget_checked(
-        profile,
-        &cells,
+        (profile, &cells),
         spec,
         [0],
         |operations| {
@@ -2415,20 +1950,24 @@ fn completed_split_geometry_retries_rejected_guest_candidates()
     .ok_or_else(|| {
         String::from("first rejected split completion stopped search")
     })?;
-    assert_eq!(examined.len(), 2);
-    assert_ne!(examined[0], examined[1]);
-    assert_eq!(accepted, examined[1]);
-    assert_eq!(
-        accepted
+    let [first, second] = examined.as_slice() else {
+        return Err("split admission did not retry exactly once".into());
+    };
+    if first == second
+        || &accepted != second
+        || accepted
             .iter()
             .filter(|&&op| op == LinearOpcode::RelocateDataPointer)
-            .count(),
-        2,
-    );
+            .count()
+            != 2
+    {
+        return Err(
+            "split admission lost its distinct two-relocation retry".into()
+        );
+    }
     let mut rejected = 0;
     let no_guest = proposed_split_geometry_with_budget_checked(
-        profile,
-        &cells,
+        (profile, &cells),
         spec,
         [0],
         |_| {
@@ -2436,8 +1975,11 @@ fn completed_split_geometry_retries_rejected_guest_candidates()
             None::<Vec<LinearOpcode>>
         },
     );
-    assert!(no_guest.is_none());
-    assert_eq!(rejected, MAX_COMPLETION_CHECKS_PER_GEOMETRY);
+    if no_guest.is_some() || rejected != MAX_COMPLETION_CHECKS_PER_GEOMETRY {
+        return Err(format!(
+            "split admission rejection budget drifted: {rejected}"
+        ));
+    }
     Ok(())
 }
 
@@ -2454,24 +1996,34 @@ fn split_search_looks_past_live_relocations_for_future_writes()
         source_length: 15,
     };
     let spec = SplitSearchSpec {
-        geometry: &geometry,
         additional_relocations: &[11],
-        terminal: TerminalSuffix::Output,
+        geometry: &geometry,
         step_budget: 1_000,
+        terminal: TerminalSuffix::Output,
     };
     let (addresses, source) =
         split_unwritten_addresses(profile, &cells, &spec, [0x36, 0x08])
             .ok_or_else(|| String::from("missing real second-j geometry"))?;
-    assert_eq!(addresses[11], None);
-    let first_region =
-        addresses[9].ok_or_else(|| String::from("missing first region"))?;
-    let second_region =
-        addresses[12].ok_or_else(|| String::from("missing second region"))?;
-    assert_ne!(second_region, first_region + 3);
+    if addresses.get(11) != Some(&None) {
+        return Err("live relocation invented a loader operand".into());
+    }
+    let first_region = addresses
+        .get(9)
+        .copied()
+        .flatten()
+        .ok_or("missing first region")?;
+    let second_region = addresses
+        .get(12)
+        .copied()
+        .flatten()
+        .ok_or("missing second region")?;
+    if Some(second_region) == first_region.checked_add(3) {
+        return Err("second relocation did not change region".into());
+    }
     let next = future_split_words(&addresses, &source, profile, 9);
     let first = super::super::layout::unwritten_loader_word(
         &source,
-        first_region + 1,
+        first_region.checked_add(1).ok_or("first region overflow")?,
         profile,
     )
     .map_err(|error| format!("first future word: {error:?}"))?;
@@ -2481,10 +2033,9 @@ fn split_search_looks_past_live_relocations_for_future_writes()
         profile,
     )
     .map_err(|error| format!("relocated future word: {error:?}"))?;
-    assert_eq!(next[0], Some(first));
-    assert_eq!(next[1], Some(relocated));
-    assert_eq!(next[2], None);
-    assert_eq!(next[3], None);
+    if next != [Some(first), Some(relocated), None, None] {
+        return Err(format!("split lookahead drifted: {next:?}"));
+    }
 
     Ok(())
 }
@@ -2508,13 +2059,10 @@ fn dense_split_beam_does_not_invent_missing_loader_words() {
         &states,
         &mut steps,
         SearchWord {
-            value: 0,
-            next_value: future[0],
-            next_next_value: future[1],
-            next_next_next_value: future[2],
-            fourth_future_value: future[3],
+            future,
             remaining: 22,
             target_emitted: 8,
+            value: 0,
         },
         [3, 53, 53, 53, 53, 53, 53, 53],
     );
@@ -2529,22 +2077,14 @@ fn dense_split_beam_does_not_invent_missing_loader_words() {
     // A missing second word must not be silently supplied as zero.
     let expected = [3, 255, 255, 255, 255, 255, 255, 255];
     for (second, should_retain) in [(None, false), (Some(0), true)] {
-        let survivors = append_successors(
+        let control_survivors = advance_frontier(
             &states,
             &mut steps,
-            SearchWord {
-                value: 0,
-                next_value: Some(2),
-                next_next_value: second,
-                next_next_next_value: None,
-                fourth_future_value: None,
-                remaining: 22,
-                target_emitted: 8,
-            },
+            ([Some(2), second, None, None], 22, 0),
             expected,
         );
         assert_eq!(
-            survivors.contains_key(&(1, 259)),
+            control_survivors.contains_key(&(1, 259)),
             should_retain,
             "beam did not distinguish an absent word from an actual zero"
         );

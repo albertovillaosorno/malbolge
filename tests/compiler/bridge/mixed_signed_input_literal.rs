@@ -23,6 +23,8 @@
 // - Summary:
 //   - A real signed input precedes a guest-computed, unrelated literal byte.
 
+use std::mem::swap;
+
 use ternary::{
     InputBlock, InputFunction, InputInstruction, InputScalarType,
     InputSourcePosition, InputSourceSpan, InputTerminator, TypedIrInput,
@@ -33,10 +35,12 @@ use super::*;
 
 const OUTPUT: u8 = 11;
 
+type FixtureLiteralPosition = (u32, u32);
+
 const fn position(byte: u32) -> InputSourcePosition {
     InputSourcePosition {
         byte,
-        column: byte + 1,
+        column: byte.saturating_add(1),
         line: 1,
     }
 }
@@ -48,33 +52,47 @@ const fn span(start: u32, end: u32) -> InputSourceSpan {
     }
 }
 
+fn fixture_literal_position(
+    read_count: usize,
+) -> Result<FixtureLiteralPosition, String> {
+    let literal_id =
+        u32::try_from(read_count).map_err(|error| error.to_string())?;
+    // Reject a fixture whose complete source span would overflow.
+    let literal_start = literal_id
+        .checked_mul(2)
+        .and_then(|offset| offset.checked_add(1))
+        .filter(|offset| offset.checked_add(7).is_some())
+        .ok_or("mixed fixture source span overflow")?;
+    Ok((literal_id, literal_start))
+}
+
 fn admitted_program_with_reads(
     read_count: usize,
     output: u8,
 ) -> Result<TernaryProgram, String> {
+    let (literal_id, literal_start) = fixture_literal_position(read_count)?;
     let mut instructions = Vec::new();
-    for index in 0..read_count {
-        let id = u32::try_from(index).map_err(|error| error.to_string())?;
-        let start = id * 2 + 1;
+    for id in 0..literal_id {
+        let start = id.saturating_mul(2).saturating_add(1);
         instructions.push(InputInstruction::Getchar {
             result: id,
-            span: span(start, start + 1),
+            span: span(start, start.saturating_add(1)),
             type_kind: InputScalarType::I32,
         });
     }
-    let literal_id =
-        u32::try_from(read_count).map_err(|error| error.to_string())?;
-    let literal_start = literal_id * 2 + 1;
     instructions.extend([
         InputInstruction::ConstantInteger {
             bit_width: 8,
             little_endian: vec![output],
             result: literal_id,
-            span: span(literal_start, literal_start + 1),
+            span: span(literal_start, literal_start.saturating_add(1)),
             type_kind: InputScalarType::U8,
         },
         InputInstruction::ByteOutput {
-            span: span(literal_start + 2, literal_start + 3),
+            span: span(
+                literal_start.saturating_add(2),
+                literal_start.saturating_add(3),
+            ),
             value: literal_id,
         },
     ]);
@@ -86,7 +104,10 @@ fn admitted_program_with_reads(
                 instructions,
                 phi_count: 0,
                 terminator: InputTerminator::Return {
-                    span: span(literal_start + 4, literal_start + 5),
+                    span: span(
+                        literal_start.saturating_add(4),
+                        literal_start.saturating_add(5),
+                    ),
                     value: None,
                 },
             }],
@@ -95,7 +116,7 @@ fn admitted_program_with_reads(
             name: String::from("mixed_signed_input_literal"),
             parameter_count: 0,
             return_kind: InputScalarType::Void,
-            span: span(0, literal_start + 6),
+            span: span(0, literal_start.saturating_add(6)),
         }],
         global_count: 0,
         input_format_version: 1,
@@ -134,7 +155,8 @@ fn signed_getchar_then_independent_guest_literal() -> Result<(), String> {
     }
     // The first instruction is actual guest input; a rotated loader word,
     // not a host literal callback, overwrites the accumulator before output.
-    if malbolge::decode_profile_instruction(u32::from(layout.source()[0]), 0)
+    let &first = layout.source().first().ok_or("missing input cell")?;
+    if malbolge::decode_profile_instruction(u32::from(first), 0)
         != Some(profile.input_instruction())
     {
         return Err(String::from("guest did not begin with real input"));
@@ -162,6 +184,15 @@ fn signed_getchar_then_independent_guest_literal() -> Result<(), String> {
     Ok(())
 }
 
+fn fixture_operations(
+    program: &mut TernaryProgram,
+) -> Result<&mut Vec<TernaryOperation>, String> {
+    let [function] = program.functions.as_mut_slice() else {
+        return Err(String::from("missing unique fixture function"));
+    };
+    Ok(&mut function.operations)
+}
+
 #[test]
 fn signed_input_literal_rejects_wrong_effect_shape() -> Result<(), String> {
     let profile = current_profile();
@@ -172,8 +203,7 @@ fn signed_input_literal_rejects_wrong_effect_shape() -> Result<(), String> {
         return Err(String::from("accepted foreign target profile"));
     }
     let mut wrong_output = original.clone();
-    let effect = wrong_output.functions[0]
-        .operations
+    let effect = fixture_operations(&mut wrong_output)?
         .get_mut(2)
         .ok_or("missing byte output")?;
     let TernaryOperation::ByteOutput { value, .. } = effect else {
@@ -184,12 +214,24 @@ fn signed_input_literal_rejects_wrong_effect_shape() -> Result<(), String> {
         return Err(String::from("accepted signed getchar as byte output"));
     }
     let mut reordered = original.clone();
-    reordered.functions[0].operations.swap(0, 1);
+    let [first, second, ..] =
+        fixture_operations(&mut reordered)?.as_mut_slice()
+    else {
+        return Err(String::from("missing reorderable fixture effects"));
+    };
+    swap(first, second);
     if encode_discarded_input_literal(&reordered, profile).is_ok() {
         return Err(String::from("accepted changed source effect ordering"));
     }
-    let mut no_input = original.clone();
-    let _removed = no_input.functions[0].operations.remove(0);
+    let mut no_input = original;
+    let operations = fixture_operations(&mut no_input)?;
+    if !matches!(
+        operations.first(),
+        Some(TernaryOperation::GetcharI32 { .. })
+    ) {
+        return Err(String::from("missing fixture input"));
+    }
+    let _removed = operations.remove(0);
     if encode_discarded_input_literal(&no_input, profile).is_ok() {
         return Err(String::from("invented an absent guest input"));
     }
@@ -217,8 +259,7 @@ fn signed_two_getchars_then_independent_guest_literal() -> Result<(), String> {
     {
         return Err(String::from("unrecognized two-read guest layout"));
     }
-    for index in 0..2usize {
-        let source_byte = layout.source()[index];
+    for (index, &source_byte) in layout.source().iter().take(2).enumerate() {
         if malbolge::decode_profile_instruction(
             u32::from(source_byte),
             u32::try_from(index).map_err(|error| error.to_string())?,
@@ -266,8 +307,8 @@ fn signed_two_getchars_refuses_unproved_output_and_third_read()
         return Err(String::from("published unsupported third signed input"));
     }
     let mut duplicate = admitted_program_with_reads(2, OUTPUT)?;
-    let TernaryOperation::GetcharI32 { result, .. } =
-        &mut duplicate.functions[0].operations[1]
+    let Some(TernaryOperation::GetcharI32 { result, .. }) =
+        fixture_operations(&mut duplicate)?.get_mut(1)
     else {
         return Err(String::from("missing second input"));
     };
@@ -297,10 +338,13 @@ fn signed_two_reads_exhaust_graphical_padding_witnesses() -> Result<(), String>
         let Ok(layout) = encode_linear_layout(profile, &operations) else {
             continue;
         };
-        let rotate_index = padding + 3;
-        let data_address =
-            usize::try_from(layout.data_pointer_positions()[rotate_index])
-                .map_err(|error| error.to_string())?;
+        let rotate_index = padding.saturating_add(3);
+        let &rotate_address = layout
+            .data_pointer_positions()
+            .get(rotate_index)
+            .ok_or("missing layout rotation pointer")?;
+        let data_address = usize::try_from(rotate_address)
+            .map_err(|error| error.to_string())?;
         if data_address <= layout.source().len() || data_address > 4096 {
             continue;
         }
@@ -310,20 +354,18 @@ fn signed_two_reads_exhaust_graphical_padding_witnesses() -> Result<(), String>
             .map(|value| u32::from(*value))
             .collect();
         while words.len() <= data_address {
-            let length = words.len();
+            let &[prior, current] = words
+                .last_chunk::<2>()
+                .ok_or("missing loader recurrence seed")?;
             words.push(malbolge::profile_crazy(
-                words[length - 2],
-                words[length - 1],
+                prior,
+                current,
                 profile.word_trits(),
             ));
         }
-        let byte = u8::try_from(
-            malbolge::profile_rotate(
-                words[data_address],
-                profile.word_modulus(),
-            ) % 256,
-        )
-        .map_err(|error| error.to_string())?;
+        let &word = words.get(data_address).ok_or("missing loader operand")?;
+        let [byte, ..] = malbolge::profile_rotate(word, profile.word_modulus())
+            .to_le_bytes();
         let _first = possible.entry(byte).or_insert(padding);
     }
     // This is a finite graphical source search, not an arbitrary constant
@@ -353,7 +395,7 @@ fn signed_two_reads_emit_distinct_source_independent_literals()
         // successful inputs including a longer unread suffix.
         let layout = encode_discarded_input_literal(&program, profile)
             .map_err(|error| format!("two-read literal {byte}: {error:?}"))?;
-        if layout.executed_code_positions().len() != padding + 6 {
+        if layout.executed_code_positions().len() != padding.saturating_add(6) {
             return Err(format!("two-read literal {byte}: wrong padding"));
         }
     }
