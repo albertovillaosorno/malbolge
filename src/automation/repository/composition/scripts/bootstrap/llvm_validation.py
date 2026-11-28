@@ -66,6 +66,13 @@ _TOOL_NAMES: Final = ("clang", "clang-tidy", "clang-format")
 _LLVM_LIBRARY_NAMES: Final = ("libLLVM.so.22.1", "libclang-cpp.so.22.1")
 _HOST_CAPTURE_TIMEOUT_SECONDS: Final = 15
 _HOST_MAX_CAPTURE_CHARS: Final = 16_384
+_TIDY_BANNER_HEADER: Final = "LLVM (http://llvm.org/):"
+_TIDY_REQUIRED_LINES: Final = 2
+_TIDY_BUILD_MODE_LINES: Final = 3
+_ONE_ARGUMENT_COMMAND_LENGTH: Final = 2
+_TWO_ARGUMENT_COMMAND_LENGTH: Final = 3
+_LOADER_TOOL: Final = "ldd"
+_LOADER_OUTPUT_WHITESPACE: Final = "\n\t"
 _LINUX_RENAME_NOREPLACE: Final = 1
 _MKDIR_SUPPORTS_DIR_FD: Final = os.mkdir in os.supports_dir_fd
 
@@ -135,36 +142,45 @@ def llvm_version_matches(version_text: str) -> bool:
         + r"(?: \([^()\r\n]{1,256}\))?"
     )
     if re.fullmatch(release_banner, lines[0]) is not None:
-        allowed = (
-            ("Target: ", r"[A-Za-z0-9_.+-]{1,128}"),
-            ("Thread model: ", r"[A-Za-z0-9_.+-]{1,64}"),
-            ("InstalledDir: ", r"[^\x00-\x1f\x7f]{1,512}"),
-        )
-        last_index = -1
-        for line in lines[1:]:
-            index = next(
-                (
-                    i
-                    for i, (prefix, expression) in enumerate(allowed)
-                    if line.startswith(prefix)
-                    and re.fullmatch(prefix + expression, line) is not None
-                ),
-                -1,
-            )
-            if index <= last_index:
-                return False
-            last_index = index
-        return True
-    # clang-tidy prints the LLVM banner and at most its native build mode.
-    return (
-        lines[0] == "LLVM (http://llvm.org/):"
-        and len(lines) in (2, 3)
-        and lines[1] == f"  LLVM version {LLVM_VERSION}"
-        and (
-            len(lines) == 2
-            or lines[2] in ("  Optimized build.", "  Debug build.")
-        )
+        return _clang_version_metadata_matches(lines[1:])
+    return _tidy_version_banner_matches(lines)
+
+
+def _clang_version_metadata_matches(lines: list[str]) -> bool:
+    allowed = (
+        ("Target: ", r"[A-Za-z0-9_.+-]{1,128}"),
+        ("Thread model: ", r"[A-Za-z0-9_.+-]{1,64}"),
+        ("InstalledDir: ", r"[^\x00-\x1f\x7f]{1,512}"),
     )
+    last_index = -1
+    for line in lines:
+        index = next(
+            (
+                i
+                for i, (prefix, expression) in enumerate(allowed)
+                if line.startswith(prefix)
+                and re.fullmatch(prefix + expression, line) is not None
+            ),
+            -1,
+        )
+        if index <= last_index:
+            return False
+        last_index = index
+    return True
+
+
+def _tidy_version_banner_matches(lines: list[str]) -> bool:
+    # clang-tidy prints the LLVM banner and at most its native build mode.
+    if (
+        lines[0] != _TIDY_BANNER_HEADER
+        or len(lines) not in {_TIDY_REQUIRED_LINES, _TIDY_BUILD_MODE_LINES}
+        or lines[1] != f"  LLVM version {LLVM_VERSION}"
+    ):
+        return False
+    return len(lines) == _TIDY_REQUIRED_LINES or lines[2] in {
+        "  Optimized build.",
+        "  Debug build.",
+    }
 
 
 def _unlinked_path(path: Path) -> bool:
@@ -2878,40 +2894,56 @@ def _capture(arguments: list[str]) -> str | None:
         return None
     if type(completed) is not sp.CompletedProcess:
         return None
-    receipt_args = cast("object", completed.args)
-    if type(receipt_args) is not list:
+    if not _capture_arguments_match(cast("object", completed.args), arguments):
         return None
-    argv = cast("list[object]", receipt_args)
-    if (
-        len(argv) != len(arguments)
-        or any(type(argument) is not str for argument in argv)
-        or argv != arguments
-        or type(completed.returncode) is not int
-        or type(completed.stdout) is not str
-        or type(completed.stderr) is not str
-        or completed.returncode != 0
-        or completed.stderr
-    ):
+    if not _capture_successful_text(completed):
         return None
     if (
         max(len(completed.stdout), len(completed.stderr))
         > _HOST_MAX_CAPTURE_CHARS
     ):
         return None
+    output = (
+        completed.stdout
+        if _capture_preserves_text(arguments)
+        else completed.stdout.strip()
+    )
+    return output or None
+
+
+def _capture_arguments_match(
+    receipt_args: object, arguments: list[str]
+) -> bool:
+    if type(receipt_args) is not list:
+        return False
+    argv = cast("list[object]", receipt_args)
+    return (
+        len(argv) == len(arguments)
+        and all(type(argument) is str for argument in argv)
+        and argv == arguments
+    )
+
+
+def _capture_successful_text(completed: sp.CompletedProcess[str]) -> bool:
+    if (
+        type(completed.returncode) is not int
+        or type(completed.stdout) is not str
+        or type(completed.stderr) is not str
+    ):
+        return False
+    return completed.returncode == 0 and not completed.stderr
+
+
+def _capture_preserves_text(arguments: list[str]) -> bool:
     # Host version, resource-root, and loader receipts are authority evidence;
     # trimming could silently erase malformed padding or control separators.
-    exact_receipt = (
-        len(arguments) == 2
-        and (
-            arguments[1] in ("--version", "-print-resource-dir")
-            or arguments[0] == "ldd"
-        )
-    ) or (
-        len(arguments) == 3
-        and arguments[1:] == ["--no-default-config", "--version"]
-    )
-    output = completed.stdout if exact_receipt else completed.stdout.strip()
-    return output or None
+    exact_options = ("--version", "-print-resource-dir")
+    if len(arguments) == _ONE_ARGUMENT_COMMAND_LENGTH:
+        return arguments[1] in exact_options or arguments[0] == _LOADER_TOOL
+    return len(arguments) == _TWO_ARGUMENT_COMMAND_LENGTH and arguments[1:] == [
+        "--no-default-config",
+        "--version",
+    ]
 
 
 def _observed_tool(name: str) -> Path | None:
@@ -2948,7 +2980,8 @@ def _ldd_library(executable: Path, soname: str) -> Path | None:
     # other separators rather than letting splitlines hide a forged record.
     output = output.replace("\r\n", "\n")
     if any(
-        not character.isprintable() and character not in "\n\t"
+        not character.isprintable()
+        and character not in _LOADER_OUTPUT_WHITESPACE
         for character in output
     ):
         return None
