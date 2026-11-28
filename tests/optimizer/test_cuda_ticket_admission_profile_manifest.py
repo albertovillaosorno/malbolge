@@ -38,12 +38,12 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import UTC
 from datetime import datetime
-from datetime import timedelta
 from datetime import tzinfo
 import json
 import os
 from pathlib import Path
 import shutil
+from typing import TYPE_CHECKING
 from typing import cast
 
 from accelerator.cuda import CudaHostRuntimeIdentity
@@ -63,6 +63,9 @@ import pytest
 from benchmarks.accelerator import (
     ticket_admission_profile_manifest as generator,
 )
+
+if TYPE_CHECKING:
+    from datetime import timedelta
 
 MANIFEST = (
     "src/optimization/accelerator/adapter-outbound/accelerator/cuda/"

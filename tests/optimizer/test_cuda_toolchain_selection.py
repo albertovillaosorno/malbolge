@@ -34,15 +34,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 from typing import cast
 
 from accelerator.cuda import toolchain
 import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 WINDOWS_PLATFORM = "windows-x86_64"
 LINUX_PLATFORM = "linux-x86_64"
