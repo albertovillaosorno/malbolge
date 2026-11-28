@@ -1992,9 +1992,9 @@ def test_progress_canonical_json_writer_cannot_forge_resume_evidence(
         return "{}"
 
     with monkeypatch.context() as patch:
-        if providers in ("encoder-only", "joint", "self-restoring"):
+        if providers in {"encoder-only", "joint", "self-restoring"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if providers in ("dumps-only", "joint"):
+        if providers in {"dumps-only", "joint"}:
             patch.setattr(json, "dumps", forged_dumps)
         if entrypoint == "fingerprint":
             with pytest.raises(

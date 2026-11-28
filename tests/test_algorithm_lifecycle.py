@@ -986,7 +986,7 @@ def test_lifecycle_cli_requires_native_output_receipt(
     monkeypatch.setattr(sys, "stdout", BrokenWriter())
     assert validator.main() == 1
     assert "output" in capsys.readouterr().err
-    assert bool(flushes) == (receipt in ("flush-error", "flush-receipt"))
+    assert bool(flushes) == (receipt in {"flush-error", "flush-receipt"})
 
 
 @pytest.mark.parametrize(

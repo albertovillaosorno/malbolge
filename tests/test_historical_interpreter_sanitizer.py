@@ -1933,9 +1933,9 @@ def test_sanitizer_cli_rejects_forged_public_json_report(
     with monkeypatch.context() as patch:
         patch.setattr(harness, "_verified_harness", lambda: trusted)
         patch.setattr(sys, "argv", ["historical-sanitizer", "--print-json"])
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         assert harness.main() == 1
         output = capsys.readouterr()
@@ -1964,9 +1964,9 @@ def test_sanitizer_cli_rejects_forged_json_drift_diagnostics(
     with monkeypatch.context() as patch:
         patch.setattr(harness, "run_harness", lambda: {"schema_version": 1})
         patch.setattr(harness, "load_evidence", lambda: {"schema_version": 2})
-        if provider in ("encoder", "joint"):
+        if provider in {"encoder", "joint"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("writer", "joint"):
+        if provider in {"writer", "joint"}:
             patch.setattr(json, "dumps", forged_writer)
         with pytest.raises(
             harness.SanitizerHarnessError,

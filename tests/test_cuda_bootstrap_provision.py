@@ -7515,7 +7515,7 @@ def test_cuda_archive_member_context_cannot_suppress_rejection(
             isolated.setattr(tarfile.TarFile, "extractfile", forged_open)
         expected = (
             "member length mismatch"
-            if forgery in ("short-read", "body-close-fault")
+            if forgery in {"short-read", "body-close-fault"}
             else "member close"
         )
         with pytest.raises(
@@ -7587,7 +7587,7 @@ def test_cuda_download_response_context_cannot_suppress_failure(
 
     expected = (
         "OSError"
-        if forgery in ("read-fault", "body-close-fault")
+        if forgery in {"read-fault", "body-close-fault"}
         else "native bytes"
         if forgery == "bad-body"
         else "close"
@@ -7600,7 +7600,7 @@ def test_cuda_download_response_context_cannot_suppress_failure(
             _ = cuda_validation._download_cuda_package(url, max_bytes=64)
     assert closes == ["close"]
     assert exits == []
-    if forgery in ("read-fault", "body-close-fault"):
+    if forgery in {"read-fault", "body-close-fault"}:
         assert caught.value.__cause__ is read_error
     elif forgery == "close-fault":
         assert caught.value.__cause__ is close_error

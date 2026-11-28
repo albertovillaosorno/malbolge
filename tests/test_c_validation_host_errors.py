@@ -429,7 +429,7 @@ def test_manual_c_tool_admission_requires_native_file_receipts(
     monkeypatch.setattr(validator, "PLUGIN_HOST", host)
     monkeypatch.setattr(validator, "PLUGIN_LIBRARY", library)
     target = (
-        library if boundary in ("default-library", "default-plugin") else host
+        library if boundary in {"default-library", "default-plugin"} else host
     )
     native = Path.is_file
 
@@ -452,7 +452,7 @@ def test_manual_c_tool_admission_requires_native_file_receipts(
     if boundary == "required-tool":
         with pytest.raises(validator.InputError, match="status receipt"):
             validator._require_file(host, "clang-tidy")
-    elif boundary in ("default-host", "default-library"):
+    elif boundary in {"default-host", "default-library"}:
         with pytest.raises(validator.InputError, match="status receipt"):
             _ = validator._default_clang_tidy()
     else:
@@ -545,7 +545,7 @@ def test_manual_c_tool_resolution_requires_native_path_receipts(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "resolve", forged_resolve)
-        if boundary in ("default-host", "default-plugin"):
+        if boundary in {"default-host", "default-plugin"}:
             with pytest.raises(
                 validator.InputError, match="resolved-path receipt"
             ):

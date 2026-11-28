@@ -871,9 +871,9 @@ def test_target_profile_json_writer_cannot_forge_identity_or_manifest(
         return cast("Callable[..., str]", original_dumps)(value, **kwargs)
 
     with monkeypatch.context() as patch:
-        if provider in ("encoder-only", "joint", "self-restoring"):
+        if provider in {"encoder-only", "joint", "self-restoring"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if provider in ("dumps-only", "joint"):
+        if provider in {"dumps-only", "joint"}:
             patch.setattr(json, "dumps", forged_dumps)
         with pytest.raises(
             validator.ProfileValidationError,
@@ -1602,7 +1602,7 @@ def test_target_profile_cli_requires_complete_native_output(
     monkeypatch.setattr(sys, "stdout", BrokenOutput())
     assert validator.main() == 1
     assert "output" in capsys.readouterr().err
-    assert bool(flushes) == (receipt in ("flush-error", "flush-receipt"))
+    assert bool(flushes) == (receipt in {"flush-error", "flush-receipt"})
 
 
 @pytest.mark.parametrize(
