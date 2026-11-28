@@ -1041,7 +1041,7 @@ def test_host_c_audit_rejects_sidecar_drift_after_analysis(
         reference_audit.audit(relative)
 
 
-class _ForeignSidecarReaderFault(IndexError):
+class _ForeignSidecarReaderError(IndexError):
     """A substituted dependency exception cannot render its own diagnostic."""
 
     def __str__(self) -> str:
@@ -1099,24 +1099,24 @@ def test_host_c_error_detail_rejects_foreign_class_spoof(
     monkeypatch: pytest.MonkeyPatch, alias: str
 ) -> None:
     """Late class substitution cannot promote foreign exception text."""
-    error = _ForeignSidecarReaderFault("untrusted detail")
+    error = _ForeignSidecarReaderError("untrusted detail")
     if alias == "type":
         native_type = type
         replacement: object = lambda value: (
             ValueError if value is error else native_type(value)
         )
     else:
-        replacement = _ForeignSidecarReaderFault
+        replacement = _ForeignSidecarReaderError
     monkeypatch.setattr(reference_audit, alias, replacement, raising=False)
     assert (
         reference_audit._safe_error_detail(error)
-        == "_ForeignSidecarReaderFault"
+        == "_ForeignSidecarReaderError"
     )
 
 
 @pytest.mark.parametrize(
     "fault_type",
-    [ValueError, RuntimeError, TypeError, _ForeignSidecarReaderFault],
+    [ValueError, RuntimeError, TypeError, _ForeignSidecarReaderError],
 )
 def test_late_host_c_sidecar_read_faults_remain_typed(
     monkeypatch: pytest.MonkeyPatch,
@@ -1148,7 +1148,7 @@ def test_late_host_c_sidecar_read_faults_remain_typed(
 
 
 @pytest.mark.parametrize(
-    "fault_type", [ValueError, RuntimeError, _ForeignSidecarReaderFault]
+    "fault_type", [ValueError, RuntimeError, _ForeignSidecarReaderError]
 )
 def test_absent_host_c_sidecar_probe_faults_remain_typed(
     monkeypatch: pytest.MonkeyPatch,
@@ -1178,7 +1178,7 @@ def test_absent_host_c_sidecar_probe_faults_remain_typed(
     assert caught.value.__cause__ is fault
 
 
-class _ForgedAbsentSidecar(FileNotFoundError):
+class _ForgedAbsentSidecarError(FileNotFoundError):
     """A foreign subclass must not certify that a sidecar was missing."""
 
     @override
@@ -1190,7 +1190,7 @@ def test_missing_sidecar_probe_does_not_trust_foreign_file_not_found(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A forged missing-file subclass cannot bypass a late sidecar recheck."""
-    fault = _ForgedAbsentSidecar("forged missing optional sidecar")
+    fault = _ForgedAbsentSidecarError("forged missing optional sidecar")
 
     class FailingPath:
         def lstat(self) -> None:
@@ -1491,11 +1491,11 @@ def test_audit_git_runner_rejects_foreign_result_before_accessor(
 ) -> None:
     """A returned process receipt cannot run a hostile property accessor."""
 
-    class OpaqueFault(Exception):
+    class OpaqueError(Exception):
         def __str__(self) -> str:
             raise AssertionError("foreign Git receipt formatter executed")
 
-    fault = OpaqueFault("process response fault")
+    fault = OpaqueError("process response fault")
 
     accessed = False
 
@@ -2045,7 +2045,7 @@ def test_host_c_audit_cli_rejects_foreign_formatter_without_traceback(
     assert "ForeignHostAuditCliFault" in output.err
 
 
-class _UnexpectedAuditCliFault(RuntimeError):
+class _UnexpectedAuditCliError(RuntimeError):
     """An ordinary dependency exception with an unsafe formatter."""
 
     def __str__(self) -> str:
@@ -2054,7 +2054,7 @@ class _UnexpectedAuditCliFault(RuntimeError):
 
 @pytest.mark.parametrize("phase", ["audit", "publication"])
 @pytest.mark.parametrize(
-    "fault_type", [OSError, KeyError, _UnexpectedAuditCliFault]
+    "fault_type", [OSError, KeyError, _UnexpectedAuditCliError]
 )
 def test_host_c_audit_cli_types_unexpected_dependency_failures(
     monkeypatch: pytest.MonkeyPatch,
@@ -2785,7 +2785,7 @@ class _ForgedHostDigest(bytes):
         return False
 
 
-class _HostDigestFailure(RuntimeError):
+class _HostDigestError(RuntimeError):
     """A hash dependency fault must not escape the arena audit boundary."""
 
     def __str__(self) -> str:
@@ -2854,7 +2854,7 @@ def test_host_c_study_rejects_untrusted_sha256_receipt_before_fingerprint(
 ) -> None:
     """Forged hash dependencies cannot fingerprint source study data."""
     body = b"{}"
-    fault = _HostDigestFailure("opaque hash dependency fault")
+    fault = _HostDigestError("opaque hash dependency fault")
 
     class MockHash:
         def digest(self) -> object:

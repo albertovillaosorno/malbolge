@@ -1527,11 +1527,11 @@ def test_host_group_lookup_subclass_cannot_claim_absent_group(
     """A forged ESRCH cannot suppress direct-child fallback or cleanup error."""
     events: list[str] = []
 
-    class ForeignMissingGroup(ProcessLookupError):
+    class ForeignMissingGroupError(ProcessLookupError):
         def __str__(self) -> str:
             raise AssertionError("foreign process lookup formatter executed")
 
-    fault = ForeignMissingGroup("injected lookup failure")
+    fault = ForeignMissingGroupError("injected lookup failure")
 
     def forged_missing_group(_pid: int, _signal: int) -> None:
         events.append("signal")
@@ -3575,11 +3575,11 @@ def test_host_c_direct_workspaces_contain_unexpected_host_faults(
 ) -> None:
     """Unexpected ordinary storage faults cannot escape public oracle routes."""
 
-    class ForeignWorkspaceFault(LookupError):
+    class ForeignWorkspaceError(LookupError):
         def __str__(self) -> str:
             raise AssertionError("foreign workspace exception formatted")
 
-    fault = ForeignWorkspaceFault("untrusted dependency details")
+    fault = ForeignWorkspaceError("untrusted dependency details")
     original_write = Path.write_bytes
 
     def fail_workspace(*args: object, **kwargs: object) -> None:
@@ -3703,7 +3703,7 @@ def test_host_c_workspace_cleanup_cannot_mask_primary_rejection(
     assert any("ForeignCleanupFault" in note for note in primary.__notes__)
 
 
-class _ForeignHostTransportFault(LookupError):
+class _ForeignHostTransportError(LookupError):
     def __str__(self) -> str:
         raise AssertionError("foreign child transport fault formatter executed")
 
@@ -3715,7 +3715,7 @@ def test_host_c_child_setup_rejects_unexpected_dependency_faults(
     source: str,
 ) -> None:
     """Ordinary host setup faults remain inside the replay API."""
-    fault = _ForeignHostTransportFault("untrusted host details")
+    fault = _ForeignHostTransportError("untrusted host details")
     monkeypatch.setattr(
         host_c_oracle, "_limited_command", lambda command: command
     )
@@ -3742,7 +3742,7 @@ def test_host_c_child_communication_fault_still_reaps_direct_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An unknown communicate failure remains typed after child cleanup."""
-    fault = _ForeignHostTransportFault("untrusted child transport details")
+    fault = _ForeignHostTransportError("untrusted child transport details")
     events: list[str] = []
 
     class ChildProbe:
@@ -3770,7 +3770,7 @@ def test_host_c_unexpected_group_fault_still_kills_and_reaps_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An unknown group signal exception cannot skip direct-child fallback."""
-    fault = _ForeignHostTransportFault("untrusted group signal details")
+    fault = _ForeignHostTransportError("untrusted group signal details")
     events: list[str] = []
 
     class ChildProbe:
@@ -3808,7 +3808,7 @@ def test_host_c_unexpected_rss_unlink_fault_retains_primary_failure(
     primary_failure: bool,
 ) -> None:
     """Foreign receipt cleanup faults are typed without erasing child errors."""
-    fault = _ForeignHostTransportFault("untrusted RSS receipt cleanup")
+    fault = _ForeignHostTransportError("untrusted RSS receipt cleanup")
     primary = host_c_oracle.HostOracleError(
         "original child transport rejection"
     )
@@ -3845,7 +3845,7 @@ def test_host_c_unexpected_rss_unlink_fault_retains_primary_failure(
         if primary_failure:
             assert caught.value is primary
             assert any(
-                "_ForeignHostTransportFault" in note
+                "_ForeignHostTransportError" in note
                 for note in primary.__notes__
             )
         else:
@@ -3874,7 +3874,7 @@ def test_host_c_preflight_contains_unexpected_foreign_dependency_failures(
     boundary: str,
 ) -> None:
     """Foreign ordinary dependency faults reject before host-C admission."""
-    fault = _ForeignHostTransportFault("foreign preflight details")
+    fault = _ForeignHostTransportError("foreign preflight details")
 
     def fail(*_args: object, **_kwargs: object) -> None:
         raise fault

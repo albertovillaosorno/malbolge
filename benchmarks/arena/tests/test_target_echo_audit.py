@@ -169,11 +169,11 @@ def test_target_source_hash_fault_is_typed_without_foreign_formatting(
         audit, "_admit_source_bytes", lambda *_args, **_kw: None
     )
 
-    class HashFault(RuntimeError):
+    class HashError(RuntimeError):
         def __str__(self) -> str:
             raise AssertionError("foreign target hash fault formatter executed")
 
-    failure = HashFault("unsafe")
+    failure = HashError("unsafe")
 
     class HashReceipt:
         def hexdigest(self) -> str:

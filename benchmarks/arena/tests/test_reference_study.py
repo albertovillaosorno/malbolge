@@ -423,7 +423,7 @@ def test_host_reference_retained_json_accepts_equivalent_public_encoder(
         assert reference_study._retained_json_text(payload) == expected
 
 
-class _UnexpectedHostFault(IndexError):
+class _UnexpectedHostError(IndexError):
     """Unexpected dependency errors cannot control study diagnostics."""
 
     def __str__(self) -> str:
@@ -493,7 +493,7 @@ def test_reference_host_identity_types_unexpected_platform_failure(
     field: str,
 ) -> None:
     """Foreign host probes remain typed without invoking their formatter."""
-    fault = _UnexpectedHostFault("foreign platform failure")
+    fault = _UnexpectedHostError("foreign platform failure")
     root = tmp_path / "study"
     root.mkdir()
 
@@ -628,7 +628,7 @@ class _HostileHostWriteArgument:
     [
         OSError("native host write denied"),
         OSError(_HostileHostWriteArgument()),
-        _UnexpectedHostFault("foreign host write"),
+        _UnexpectedHostError("foreign host write"),
     ],
     ids=["native-os", "hostile-os-argument", "unexpected-foreign"],
 )
@@ -1194,7 +1194,7 @@ def test_reference_git_requires_native_positive_executable_access(
         RuntimeError,
         TypeError,
         AttributeError,
-        _UnexpectedHostFault,
+        _UnexpectedHostError,
     ],
 )
 @pytest.mark.parametrize("site", ["status", "access"])
@@ -1242,7 +1242,7 @@ def test_reference_git_physical_preflight_faults_are_typed(
         RuntimeError,
         TypeError,
         AttributeError,
-        _UnexpectedHostFault,
+        _UnexpectedHostError,
     ],
 )
 def test_reference_git_resolver_fault_preserves_typed_source_error(
@@ -1281,7 +1281,7 @@ def test_reference_git_environment_admission_precedes_child_launch(
     executable = tmp_path / "git"
     executable.write_bytes(b"native executable")
     executable.chmod(0o700)
-    fault = _UnexpectedHostFault("environment snapshot failed")
+    fault = _UnexpectedHostError("environment snapshot failed")
 
     class ForeignEnvironment(dict[str, str]):
         def items(self) -> Any:
@@ -1534,7 +1534,7 @@ def test_reference_git_rejects_foreign_file_metadata_before_field_hooks(
         TypeError,
         AttributeError,
         reference_study.sp.SubprocessError,
-        _UnexpectedHostFault,
+        _UnexpectedHostError,
     ],
 )
 def test_reference_git_process_fault_preserves_typed_source_error(
@@ -1629,7 +1629,7 @@ def test_host_reference_requires_an_existing_directory_for_output(
 
 
 @pytest.mark.parametrize(
-    "error_type", [ValueError, RuntimeError, _UnexpectedHostFault]
+    "error_type", [ValueError, RuntimeError, _UnexpectedHostError]
 )
 def test_host_reference_types_workspace_root_inspection_failures(
     monkeypatch: pytest.MonkeyPatch,
@@ -1886,7 +1886,7 @@ def test_host_reference_rejects_unowned_workspace_before_writes_or_cleanup(
 
 
 @pytest.mark.parametrize(
-    "error_type", [OSError, ValueError, RuntimeError, _UnexpectedHostFault]
+    "error_type", [OSError, ValueError, RuntimeError, _UnexpectedHostError]
 )
 @pytest.mark.parametrize(
     "failed_stage", ["allocate", "raw", "runs", "candidates"]
@@ -1957,7 +1957,7 @@ class _UnsafeWorkspaceCleanupArgument:
         RuntimeError("injected cleanup error"),
         _UnsafeWorkspaceCleanupError("foreign cleanup"),
         ValueError(_UnsafeWorkspaceCleanupArgument()),
-        _UnexpectedHostFault("unanticipated cleanup"),
+        _UnexpectedHostError("unanticipated cleanup"),
     ],
     ids=[
         "native-value",
@@ -2427,7 +2427,7 @@ def test_direct_artifact_failure_never_formats_foreign_exception(
 
 
 @pytest.mark.parametrize(
-    "fault_type", [ValueError, RuntimeError, TypeError, _UnexpectedHostFault]
+    "fault_type", [ValueError, RuntimeError, TypeError, _UnexpectedHostError]
 )
 def test_retained_artifact_types_unexpected_reader_dependency_faults(
     monkeypatch: pytest.MonkeyPatch,
@@ -2523,7 +2523,7 @@ def test_reference_cli_never_formats_foreign_errors(
         assert "native study failure" in output.err
 
 
-class _UnexpectedCliDependencyFault(Exception):
+class _UnexpectedCliDependencyError(Exception):
     def __str__(self) -> str:
         raise AssertionError("unexpected dependency fault cannot be formatted")
 
@@ -2534,7 +2534,7 @@ class _UnexpectedCliDependencyFault(Exception):
     [
         RuntimeError("unexpected runtime dependency"),
         TypeError("unexpected type dependency"),
-        _UnexpectedCliDependencyFault("opaque dependency fault"),
+        _UnexpectedCliDependencyError("opaque dependency fault"),
     ],
     ids=["runtime", "type", "foreign-format-hook"],
 )
@@ -2638,7 +2638,7 @@ def test_reference_resource_admission_types_unexpected_dependency_fault(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A foreign host-resource probe fault must not escape direct admission."""
-    fault = _UnexpectedHostFault("unexpected child resource probe fault")
+    fault = _UnexpectedHostError("unexpected child resource probe fault")
 
     def fail_probe() -> None:
         raise fault
@@ -2776,7 +2776,7 @@ def test_retained_artifact_never_trusts_unverified_hash_receipt(
     monkeypatch.setattr(
         evidence, "read_bounded_regular", lambda *_args, **_kwargs: altered
     )
-    fault = _UnexpectedHostFault("hashing dependency failed")
+    fault = _UnexpectedHostError("hashing dependency failed")
 
     class ForgedHash:
         def hexdigest(self) -> object:

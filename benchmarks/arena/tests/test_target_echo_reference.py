@@ -936,7 +936,7 @@ def test_target_echo_commit_rejects_unsafe_git_file(
         target_echo_reference._commit()
 
 
-class _UnexpectedHostFault(Exception):
+class _UnexpectedHostError(Exception):
     """Unclassified host dependency fault with an unsafe string hook."""
 
     def __str__(self) -> str:
@@ -952,7 +952,7 @@ class _UnexpectedHostFault(Exception):
         TypeError,
         AttributeError,
         IndexError,
-        _UnexpectedHostFault,
+        _UnexpectedHostError,
     ],
 )
 def test_target_echo_commit_types_git_resolver_errors(
@@ -980,7 +980,7 @@ def test_target_echo_commit_types_git_resolver_errors(
         TypeError,
         AttributeError,
         IndexError,
-        _UnexpectedHostFault,
+        _UnexpectedHostError,
     ],
 )
 def test_target_echo_commit_types_git_transport_errors(
@@ -1001,7 +1001,7 @@ def test_target_echo_commit_types_git_transport_errors(
 
 
 @pytest.mark.parametrize("site", ["stat", "access"])
-@pytest.mark.parametrize("failure", [IndexError, _UnexpectedHostFault])
+@pytest.mark.parametrize("failure", [IndexError, _UnexpectedHostError])
 def test_target_echo_commit_types_unanticipated_git_file_inspection_faults(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1226,7 +1226,7 @@ def test_target_echo_commit_rejects_foreign_git_environment_before_launch(
         target_echo_reference._commit()
 
 
-@pytest.mark.parametrize("fault_type", [IndexError, _UnexpectedHostFault])
+@pytest.mark.parametrize("fault_type", [IndexError, _UnexpectedHostError])
 def test_target_echo_commit_types_environment_iteration_failure(
     monkeypatch: pytest.MonkeyPatch, fault_type: type[Exception]
 ) -> None:
@@ -1925,11 +1925,11 @@ def test_target_executable_inspection_never_formats_foreign_failure(
     executable = tmp_path / "target-emitter"
     _ = executable.write_bytes(b"real-compiler")
 
-    class HostilePathFailure(Exception):
+    class HostilePathError(Exception):
         def __str__(self) -> str:
             raise AssertionError("foreign path error formatter executed")
 
-    error = HostilePathFailure("untrusted path inspection failure")
+    error = HostilePathError("untrusted path inspection failure")
     original = Path.is_file
 
     def fail_file(path: Path) -> bool:
@@ -2203,7 +2203,7 @@ def test_tool_fingerprint_false_close_receipt_keeps_primary_read_error(
         TypeError,
         AttributeError,
         IndexError,
-        _UnexpectedHostFault,
+        _UnexpectedHostError,
     ],
 )
 def test_tool_fingerprint_types_non_oserror_host_faults(
@@ -2327,7 +2327,7 @@ def test_tool_fingerprint_rejects_foreign_trailing_read_result(
 
 
 @pytest.mark.parametrize(
-    "failure_type", [ValueError, RuntimeError, IndexError, _UnexpectedHostFault]
+    "failure_type", [ValueError, RuntimeError, IndexError, _UnexpectedHostError]
 )
 def test_tool_fingerprint_secondary_non_oserror_close_preserves_primary(
     tmp_path: Path,
@@ -4308,7 +4308,7 @@ def test_target_reference_cli_never_formats_foreign_errors(
     assert "ForeignTargetReferenceFault" in output.err
 
 
-class _UnexpectedTargetCliFault(Exception):
+class _UnexpectedTargetCliError(Exception):
     def __str__(self) -> str:
         raise AssertionError("foreign target operator error formatter executed")
 
@@ -4319,7 +4319,7 @@ class _UnexpectedTargetCliFault(Exception):
     [
         RuntimeError("unexpected target runtime failure"),
         TypeError("unexpected target type failure"),
-        _UnexpectedTargetCliFault("untrusted target failure"),
+        _UnexpectedTargetCliError("untrusted target failure"),
     ],
     ids=["runtime", "type", "foreign-format-hook"],
 )
@@ -4354,8 +4354,8 @@ def test_target_reference_cli_contains_unexpected_dependency_faults(
     result = capsys.readouterr()
     assert not result.out
     assert result.err.startswith("target echo reference: ")
-    if type(failure) is _UnexpectedTargetCliFault:
-        assert "_UnexpectedTargetCliFault" in result.err
+    if type(failure) is _UnexpectedTargetCliError:
+        assert "_UnexpectedTargetCliError" in result.err
 
 
 def test_target_reference_source_audit_never_formats_foreign_error(
@@ -4932,14 +4932,14 @@ def test_tool_fingerprint_rejects_forged_error_class_receipt(
     """A foreign exception's __class__ hook cannot claim native ownership."""
     original = target_echo_reference.TargetEchoStudyError
 
-    class ForgedClassFault(ValueError):
+    class ForgedClassError(ValueError):
         @property
         def __class__(  # pyright: ignore[reportIncompatibleMethodOverride]
             self,
         ) -> type[Exception]:
             return original
 
-    fault = ForgedClassFault("untrusted host exception")
+    fault = ForgedClassError("untrusted host exception")
     assert isinstance(fault, original)
     emitter = tmp_path / "emitter"
     runner = tmp_path / "runner"

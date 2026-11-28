@@ -1213,7 +1213,7 @@ def test_study_stream_close_does_not_hide_primary_read_failure(
     assert error.value.__notes__ == ["arena input stream cleanup also failed"]
 
 
-class _UnsafeStudyClose(ValueError):
+class _UnsafeStudyCloseError(ValueError):
     """A foreign cleanup fault whose string conversion must never run."""
 
     def __str__(self) -> str:
@@ -1237,7 +1237,7 @@ def test_study_descriptor_cleanup_avoids_foreign_error_formatters(
     def hostile_close(descriptor: int) -> None:
         real_close(descriptor)
         closed.append(descriptor)
-        raise _UnsafeStudyClose("unsafe close formatter")
+        raise _UnsafeStudyCloseError("unsafe close formatter")
 
     with monkeypatch.context() as context:
         context.setattr(study_file.os, "fdopen", invalid_stream)
@@ -1270,7 +1270,7 @@ def test_study_stream_cleanup_avoids_foreign_error_formatters(
             with original_open(target) as stream:
                 yield stream
         finally:
-            raise _UnsafeStudyClose("unsafe stream close formatter")
+            raise _UnsafeStudyCloseError("unsafe stream close formatter")
 
     def broken_read(stream: BinaryIO, *, size: int) -> bytes:
         del stream, size

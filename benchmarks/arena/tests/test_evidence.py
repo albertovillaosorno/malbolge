@@ -2844,11 +2844,11 @@ def test_foreign_missing_path_faults_are_typed_without_laundered_diagnostics(
     """Only native missing files retain the deliberate missing-path signal."""
     _ = (tmp_path / "raw.csv").write_bytes(b"raw evidence")
 
-    class ForeignMissingPath(FileNotFoundError):
+    class ForeignMissingPathError(FileNotFoundError):
         def __str__(self) -> str:
             raise AssertionError("foreign missing-path formatter executed")
 
-    foreign = ForeignMissingPath("foreign missing evidence")
+    foreign = ForeignMissingPathError("foreign missing evidence")
     original_resolve = Path.resolve
     original_lstat = Path.lstat
 

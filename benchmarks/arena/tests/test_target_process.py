@@ -110,7 +110,7 @@ def test_measured_rss_reader_close_fault_is_typed(
     assert type(evidence_failure.__cause__) is fault
 
 
-class _HostileRssReadFault(Exception):
+class _HostileRssReadError(Exception):
     """Dependency failure must not leak through its untrusted format hook."""
 
     def __str__(self) -> str:
@@ -119,7 +119,7 @@ class _HostileRssReadFault(Exception):
 
 @pytest.mark.parametrize(
     "fault_type",
-    [IndexError, KeyError, OverflowError, LookupError, _HostileRssReadFault],
+    [IndexError, KeyError, OverflowError, LookupError, _HostileRssReadError],
 )
 def test_rss_reader_wraps_unexpected_dependency_faults(
     monkeypatch: pytest.MonkeyPatch,
@@ -485,7 +485,7 @@ def test_foreign_child_wait_receipt_cannot_claim_reaped_child(
     assert events == ["poll", "wait"]
 
 
-class _ForeignMissingProcessGroup(ProcessLookupError):
+class _ForeignMissingProcessGroupError(ProcessLookupError):
     """Caller-owned absence subclasses cannot assert OS process-group state."""
 
     @override
@@ -498,7 +498,7 @@ def test_foreign_process_group_absence_cannot_claim_completed_output(
 ) -> None:
     """Only a native ESRCH confirms no group remained to signal."""
     original_kill = os.kill
-    fault = _ForeignMissingProcessGroup("injected false group absence")
+    fault = _ForeignMissingProcessGroupError("injected false group absence")
 
     def forge_group_absence(group: int, signal: int) -> None:
         if group < 0:
@@ -520,7 +520,7 @@ def test_foreign_group_absence_still_attempts_direct_child_reap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An untrusted ESRCH subclass cannot skip fallback direct cleanup."""
-    fault = _ForeignMissingProcessGroup("injected false group absence")
+    fault = _ForeignMissingProcessGroupError("injected false group absence")
     events: list[str] = []
 
     class ChildProbe:
@@ -541,7 +541,7 @@ def test_foreign_group_absence_still_attempts_direct_child_reap(
         raise fault
 
     monkeypatch.setattr(target_process.os, "kill", forge_group_absence)
-    with pytest.raises(_ForeignMissingProcessGroup) as caught:
+    with pytest.raises(_ForeignMissingProcessGroupError) as caught:
         target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert caught.value is fault
     assert events == ["group", "poll", "kill", "wait"]
@@ -551,7 +551,7 @@ def test_foreign_direct_child_absence_cannot_claim_cleanup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A forged child.kill ESRCH cannot bypass a required direct reap."""
-    fault = _ForeignMissingProcessGroup("injected false direct absence")
+    fault = _ForeignMissingProcessGroupError("injected false direct absence")
     events: list[str] = []
 
     class ChildProbe:
@@ -569,7 +569,7 @@ def test_foreign_direct_child_absence_cannot_claim_cleanup(
             return 0
 
     monkeypatch.setattr(target_process.os, "kill", lambda *_args: None)
-    with pytest.raises(_ForeignMissingProcessGroup) as caught:
+    with pytest.raises(_ForeignMissingProcessGroupError) as caught:
         target_process._terminate_group(cast("sp.Popen[bytes]", ChildProbe()))
     assert caught.value is fault
     assert events == ["poll", "kill"]
@@ -695,7 +695,7 @@ def test_stream_close_faults_preserve_primary_failure_and_attempt_all_closes(
     )
 
 
-class _HostileCleanupFault(RuntimeError):
+class _HostileCleanupError(RuntimeError):
     """A foreign exception's string method must never be called."""
 
     def __str__(self) -> str:
@@ -709,7 +709,7 @@ class _HostileCleanupArg:
         raise AssertionError("foreign target cleanup argument formatted")
 
 
-class _UnexpectedTargetHostFault(Exception):
+class _UnexpectedTargetHostError(Exception):
     """Foreign host adapter failures must not reach their formatter."""
 
     def __str__(self) -> str:
@@ -717,7 +717,7 @@ class _UnexpectedTargetHostFault(Exception):
 
 
 @pytest.mark.parametrize(
-    "fault_class", [IndexError, _UnexpectedTargetHostFault]
+    "fault_class", [IndexError, _UnexpectedTargetHostError]
 )
 def test_unexpected_group_signal_failure_still_reaps_direct_child(
     monkeypatch: pytest.MonkeyPatch,
@@ -752,7 +752,7 @@ def test_unexpected_group_signal_failure_still_reaps_direct_child(
 
 
 @pytest.mark.parametrize(
-    "fault_class", [IndexError, _UnexpectedTargetHostFault]
+    "fault_class", [IndexError, _UnexpectedTargetHostError]
 )
 def test_unexpected_direct_poll_failure_remains_typed_in_finish_child(
     monkeypatch: pytest.MonkeyPatch,
@@ -812,7 +812,7 @@ def test_target_cleanup_native_oserror_with_hostile_filename_is_safe(
 @pytest.mark.parametrize(
     "cleanup_error",
     [
-        _HostileCleanupFault("foreign stream failure"),
+        _HostileCleanupError("foreign stream failure"),
         RuntimeError(_HostileCleanupArg()),
     ],
 )
@@ -854,7 +854,7 @@ def test_target_cleanup_failure_never_formats_foreign_exceptions(
 @pytest.mark.parametrize(
     "cleanup_error",
     [
-        _HostileCleanupFault("foreign stream failure"),
+        _HostileCleanupError("foreign stream failure"),
         RuntimeError(_HostileCleanupArg()),
     ],
 )
@@ -1472,7 +1472,7 @@ def test_output_selector_requires_exact_eof_unregistration_receipt(
         )
 
 
-class _HostileSelectorFault(Exception):
+class _HostileSelectorError(Exception):
     """A failed selector may originate in a foreign dependency wrapper."""
 
     def __str__(self) -> str:
@@ -1481,7 +1481,7 @@ class _HostileSelectorFault(Exception):
 
 @pytest.mark.parametrize("stage", ["construct", "select"])
 @pytest.mark.parametrize(
-    "fault_class", [IndexError, OverflowError, _HostileSelectorFault]
+    "fault_class", [IndexError, OverflowError, _HostileSelectorError]
 )
 def test_unexpected_selector_fault_is_typed_without_foreign_formatters(
     monkeypatch: pytest.MonkeyPatch,
@@ -2142,7 +2142,7 @@ def test_measured_rss_workspace_host_inspection_errors_are_typed(
 
 
 @pytest.mark.parametrize(
-    "fault_class", [IndexError, _UnexpectedTargetHostFault]
+    "fault_class", [IndexError, _UnexpectedTargetHostError]
 )
 def test_measured_rss_workspace_unexpected_host_fault_is_typed(
     tmp_path: Path,
@@ -2469,7 +2469,7 @@ def _rss_fixture_directory(
 
 @pytest.mark.parametrize("phase", ["constructor", "enter", "exit"])
 @pytest.mark.parametrize(
-    "fault_class", [IndexError, _UnexpectedTargetHostFault]
+    "fault_class", [IndexError, _UnexpectedTargetHostError]
 )
 def test_measured_rss_unexpected_directory_fault_is_typed(
     tmp_path: Path,
@@ -2525,7 +2525,7 @@ def test_measured_rss_unexpected_directory_fault_is_typed(
 
 
 @pytest.mark.parametrize(
-    "fault_class", [IndexError, _UnexpectedTargetHostFault]
+    "fault_class", [IndexError, _UnexpectedTargetHostError]
 )
 def test_measured_rss_unexpected_cleanup_preserves_primary_child_failure(
     tmp_path: Path,
@@ -2715,7 +2715,7 @@ def test_measured_rss_cleanup_preserves_primary_child_failure(
 @pytest.mark.parametrize(
     "cleanup_error",
     [
-        _HostileCleanupFault("foreign RSS cleanup"),
+        _HostileCleanupError("foreign RSS cleanup"),
         RuntimeError(_HostileCleanupArg()),
     ],
 )
@@ -2821,7 +2821,7 @@ def test_real_child_launch_errors_are_typed_and_preserve_cause(
 
 
 @pytest.mark.parametrize(
-    "fault_class", [IndexError, _UnexpectedTargetHostFault]
+    "fault_class", [IndexError, _UnexpectedTargetHostError]
 )
 def test_unexpected_launch_host_fault_is_typed(
     monkeypatch: pytest.MonkeyPatch,
@@ -2843,7 +2843,7 @@ def test_unexpected_launch_host_fault_is_typed(
 
 
 @pytest.mark.parametrize(
-    "fault_class", [IndexError, _UnexpectedTargetHostFault]
+    "fault_class", [IndexError, _UnexpectedTargetHostError]
 )
 def test_unexpected_child_wait_host_fault_preserves_cause_and_reaps(
     monkeypatch: pytest.MonkeyPatch,
@@ -2871,7 +2871,7 @@ def test_unexpected_child_wait_host_fault_preserves_cause_and_reaps(
 
 
 @pytest.mark.parametrize(
-    "fault_class", [IndexError, _UnexpectedTargetHostFault]
+    "fault_class", [IndexError, _UnexpectedTargetHostError]
 )
 def test_unexpected_input_delivery_host_fault_is_typed(
     monkeypatch: pytest.MonkeyPatch,
@@ -3365,7 +3365,7 @@ def test_resource_preflight_types_host_tool_resolution_faults(
 
 
 @pytest.mark.parametrize(
-    "fault_class", [IndexError, _UnexpectedTargetHostFault]
+    "fault_class", [IndexError, _UnexpectedTargetHostError]
 )
 @pytest.mark.parametrize("site", ["lookup", "lstat", "access"])
 def test_resource_tool_unexpected_dependency_fault_remains_typed(

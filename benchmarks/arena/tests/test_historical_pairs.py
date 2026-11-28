@@ -521,13 +521,13 @@ def test_historical_source_types_untrusted_hash_dependency_fault(
         lambda *_args, **_kw: b"source",
     )
 
-    class ForeignHashFault(RuntimeError):
+    class ForeignHashError(RuntimeError):
         def __str__(self) -> str:
             raise AssertionError(
                 "foreign historical hash exception formatter executed"
             )
 
-    fault = ForeignHashFault("host failed")
+    fault = ForeignHashError("host failed")
 
     class HashReceipt:
         def hexdigest(self) -> str:
