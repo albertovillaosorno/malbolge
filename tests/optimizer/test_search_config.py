@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 from pathlib import Path
 import tomllib
@@ -418,7 +419,9 @@ def test_search_config_releases_fd_on_stream_transfer_failure(
         with pytest.raises(SearchConfigurationError, match="stream"):
             _ = load_search_configuration(path)
         assert descriptor is not None
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(descriptor)
     finally:
         if descriptor is not None:
@@ -555,7 +558,9 @@ def test_search_config_stream_interruption_closes_descriptor_before_reraising(
         with pytest.raises(interrupt):
             _ = load_search_configuration(path)
         assert descriptor is not None
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(descriptor)
     finally:
         if descriptor is not None:

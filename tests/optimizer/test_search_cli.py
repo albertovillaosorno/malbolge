@@ -37,6 +37,7 @@ from __future__ import annotations
 from contextlib import redirect_stderr
 from contextlib import redirect_stdout
 from contextlib import suppress
+import errno
 from hashlib import sha256
 from io import StringIO
 import json
@@ -1232,7 +1233,9 @@ def test_cli_fdopen_failure_releases_binary_source_descriptor(
         assert status == CONFIGURATION_ERROR
         assert not output
         assert "synthetic stream transfer failure" in error
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(opened_descriptor)
     finally:
         if opened_descriptor is not None:
