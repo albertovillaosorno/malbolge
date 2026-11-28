@@ -49,7 +49,6 @@ import stat
 from stat import S_ISDIR
 from stat import S_ISLNK
 import sys
-from types import MemberDescriptorType
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from typing import cast
@@ -88,6 +87,8 @@ from algorithms.diff.semantic import build_semantic_plan
 from algorithms.diff.semantic import read_semantic_plan
 
 if TYPE_CHECKING:
+    from types import MemberDescriptorType
+
     from algorithms.diff.gate import TransformAdmissionEvidence
     from algorithms.diff.model import ExactAuthoringPlan
     from algorithms.diff.model import FileRecord

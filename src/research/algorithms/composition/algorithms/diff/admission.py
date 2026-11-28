@@ -35,10 +35,9 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
 import math
-from types import MemberDescriptorType
+from typing import TYPE_CHECKING
 from typing import cast
 
 from algorithms.diff.fingerprints import AnchorCoverage
@@ -47,6 +46,10 @@ from algorithms.diff.fingerprints import FingerprintPolicyError
 from algorithms.diff.fingerprints import StableAnchor
 from algorithms.diff.fingerprints import anchor_coverage
 from algorithms.diff.fingerprints import stable_anchors
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
 
 _BACKSLASH = "\\"
 _NUL = "\x00"

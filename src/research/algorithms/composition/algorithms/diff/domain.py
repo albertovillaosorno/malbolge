@@ -47,12 +47,12 @@ import stat
 from stat import S_ISLNK
 from stat import S_ISREG
 import sys
-from types import MemberDescriptorType
 from typing import TYPE_CHECKING
 from typing import cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from types import MemberDescriptorType
     from types import ModuleType
 
     from algorithms.diff.admission import IdentityTree

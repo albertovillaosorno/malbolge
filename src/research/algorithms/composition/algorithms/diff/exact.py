@@ -35,7 +35,6 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256 as _native_sha256
 import io
@@ -48,7 +47,6 @@ from stat import S_ISDIR
 from stat import S_ISLNK
 from stat import S_ISREG
 import sys
-from types import MemberDescriptorType
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -70,7 +68,9 @@ from algorithms.diff.model import reserved_windows_component
 from algorithms.diff.publication import publish_directory_no_replace
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from collections.abc import Iterator
+    from types import MemberDescriptorType
 
     from algorithms.diff.model import ExactSegment
 

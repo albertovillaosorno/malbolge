@@ -49,12 +49,15 @@ from builtins import str as _native_str
 from builtins import sum as _native_sum
 from builtins import tuple as _native_tuple
 from builtins import type as _native_type
-from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256 as _native_sha256
-from types import MemberDescriptorType
+from typing import TYPE_CHECKING
 from typing import cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
 
 _ZERO = 0
 _SHA256_HEX_LENGTH = 64

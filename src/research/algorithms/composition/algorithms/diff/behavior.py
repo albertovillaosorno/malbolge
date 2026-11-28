@@ -35,13 +35,16 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal as _native_decimal
 from enum import StrEnum
 import math
-from types import MemberDescriptorType
+from typing import TYPE_CHECKING
 from typing import cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
 
 _ZERO = 0
 _ONE = 1

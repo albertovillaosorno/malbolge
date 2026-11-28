@@ -36,15 +36,18 @@ from __future__ import annotations
 
 from bisect import bisect_left
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
 import hashlib
-from types import MemberDescriptorType
+from typing import TYPE_CHECKING
 from typing import cast
 
 from algorithms.diff.mapped import MappedView
 from algorithms.diff.mapped import read_mapped_unit
 from algorithms.diff.mapped import read_mapped_view
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
 
 _ZERO = 0
 _ONE = 1

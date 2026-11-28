@@ -44,7 +44,6 @@ import stat
 from stat import S_ISDIR
 from stat import S_ISLNK
 from stat import S_ISREG
-from types import MemberDescriptorType
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -63,6 +62,7 @@ from algorithms.diff.source_binding import ThresholdBinding
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from types import MemberDescriptorType
     from typing import IO
 
 

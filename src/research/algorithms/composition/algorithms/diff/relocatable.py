@@ -42,7 +42,6 @@ compatible-plan layer is implemented.
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
 import hashlib
 import io
@@ -55,7 +54,6 @@ import stat
 from stat import S_ISDIR
 from stat import S_ISLNK
 import sys
-from types import MemberDescriptorType
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -74,6 +72,9 @@ from algorithms.diff.model import reserved_windows_component
 from algorithms.diff.publication import publish_directory_no_replace
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
+
     from algorithms.diff.model import ExactSegment
 
 _ZERO = 0

@@ -35,7 +35,6 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256 as _native_sha256
 import os
@@ -48,13 +47,17 @@ from stat import S_ISLNK
 from stat import S_ISREG
 from sys import getfilesystemencodeerrors as _get_filesystem_encode_errors
 from sys import getfilesystemencoding as _get_filesystem_encoding
-from types import MemberDescriptorType
 from typing import Final
+from typing import TYPE_CHECKING
 from typing import cast
 
 from algorithms.diff.exact import ExactTreeError
 from algorithms.diff.exact import read_exact_regular_file
 from algorithms.diff.model import reserved_windows_component
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
 
 _ZERO = 0
 _ONE = 1

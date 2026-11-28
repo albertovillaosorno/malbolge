@@ -35,7 +35,6 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256 as _native_sha256
@@ -55,7 +54,6 @@ from sys import getfilesystemencoding as _get_filesystem_encoding
 import tempfile
 import threading
 import time
-from types import MemberDescriptorType
 from typing import IO
 from typing import Protocol
 from typing import TYPE_CHECKING
@@ -68,6 +66,9 @@ from algorithms.diff.model import _snapshot_files as _native_snapshot_files
 from algorithms.diff.model import reserved_windows_component
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
+
     from algorithms.diff.model import TreeSnapshot
 
 _ZERO = 0

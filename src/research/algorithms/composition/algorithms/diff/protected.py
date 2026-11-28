@@ -35,11 +35,9 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from hashlib import sha256 as _native_sha256
-from types import MemberDescriptorType
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -76,7 +74,9 @@ from algorithms.diff.source_binding import recover_secret
 from algorithms.diff.source_binding import validate_threshold_binding
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
+    from types import MemberDescriptorType
 
     from algorithms.diff.model import ExactSegment
     from algorithms.diff.source_binding import SourceBindingPolicy

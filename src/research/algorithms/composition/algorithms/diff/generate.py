@@ -44,7 +44,6 @@ from pathlib import Path
 from pathlib import PurePath
 import stat
 import sys
-from types import MemberDescriptorType
 from typing import NamedTuple
 from typing import TYPE_CHECKING
 from typing import cast
@@ -68,6 +67,9 @@ from algorithms.diff.protected import protect_exact_plan
 from algorithms.diff.provenance import SourcePinError
 from algorithms.diff.provenance import SourcePinEvidence
 from algorithms.diff.source_binding import SourceBindingPolicy
+
+if TYPE_CHECKING:
+    from types import MemberDescriptorType
 
 # Consumer modules may rebind imported records and error names in callbacks.
 _NATIVE_DOMAIN_RECORD = DiffDomain
