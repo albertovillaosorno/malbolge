@@ -818,7 +818,12 @@ def _admit_native_workspace_receipt(receipt: object, *, prefix: str) -> Path:
 
 @contextmanager
 def _native_workspace(prefix: str) -> Iterator[Path]:
-    """Preserve an original replay failure if workspace cleanup also fails."""
+    """Preserve an original replay failure if workspace cleanup also fails.
+
+    Yields:
+        The admitted temporary workspace directory.
+
+    """
     workspace = tempfile.TemporaryDirectory(prefix=prefix, dir=_TEMP)
     temporary = workspace.__enter__()
     # Do not call __exit__ on a forged return: cleanup could delete a foreign
@@ -864,7 +869,12 @@ def _native_workspace(prefix: str) -> Iterator[Path]:
 
 @contextmanager
 def _checked_native_workspace(prefix: str) -> Iterator[Path]:
-    """Retain a failed replay even if a substituted context exit suppresses it."""
+    """Retain replay failure despite a substituted context exit.
+
+    Yields:
+        The checked temporary workspace directory.
+
+    """
     primary: BaseException | None = None
     try:
         with _native_workspace(prefix) as directory:

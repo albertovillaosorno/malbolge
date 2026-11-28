@@ -1626,7 +1626,7 @@ class _HostileText(str):
     """Text subclasses may override normalization methods."""
 
     def strip(self, chars: str | None = None) -> str:
-        """The exact text-type guard must reject before calling strip."""
+        """Reject non-native text before calling strip."""
         del chars
         message = "caller-owned text normalization executed"
         raise AssertionError(message)
@@ -1638,7 +1638,7 @@ class _HostileKey(str):
     armed = False
 
     def __hash__(self) -> int:
-        """Reject key inspection after construction unless type admission runs first.
+        """Reject post-construction key inspection before type admission.
 
         Returns:
             Original string hash while the fixture constructs its dictionary.

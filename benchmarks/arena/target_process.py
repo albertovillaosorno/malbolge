@@ -418,7 +418,12 @@ def _read_ready(
 
 @contextmanager
 def _checked_selector() -> Iterator[selectors.BaseSelector]:
-    """Close selector resources without accepting a forged suppression receipt."""
+    """Close selector resources without accepting forged suppression.
+
+    Yields:
+        The admitted selector for the capture operation.
+
+    """
     manager = selectors.DefaultSelector()
     watched = manager.__enter__()
     try:
@@ -453,7 +458,12 @@ def _checked_selector() -> Iterator[selectors.BaseSelector]:
 
 @contextmanager
 def _verified_capture_selector() -> Iterator[selectors.BaseSelector]:
-    """Keep rejected pipe capture primary across substituted selector exits."""
+    """Keep rejected pipe capture primary across substituted selector exits.
+
+    Yields:
+        The verified selector for the pipe capture.
+
+    """
     body_error: BaseException | None = None
     try:
         with _checked_selector() as watched:
@@ -1017,7 +1027,12 @@ def _admit_rss_directory_receipt(receipt: object, workspace: Path) -> Path:
 
 @contextmanager
 def _rss_report_directory(workspace: Path) -> Iterator[Path]:
-    """Never pass an unadmitted temp path to recursive context cleanup."""
+    """Never pass an unadmitted temp path to recursive context cleanup.
+
+    Yields:
+        The admitted physical RSS report directory.
+
+    """
     temporary = tempfile.TemporaryDirectory(
         dir=workspace, prefix="arena-child-rss-"
     )

@@ -3731,7 +3731,7 @@ def test_target_audit_linked_input_caps_do_not_follow_mutable_dependencies(
 
 
 def _minimal_native_study_bytes() -> bytes:
-    """A complete schema-v1 study without invoking a real target producer."""
+    """Construct a schema-v1 study without running a target producer."""
     source = {
         "schema_version": 1,
         "study": {
