@@ -37,6 +37,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import errno
 from hashlib import sha256
 import io
 import json
@@ -1986,7 +1987,7 @@ def test_bounded_reader_fails_closed_when_fd_path_provenance_unavailable(
         ):
             evidence.read_bounded_regular(tmp_path, relative, limit=1024)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = evidence.os.fstat(opened[0])
 
 
@@ -2030,7 +2031,7 @@ def test_evidence_stream_constructor_failure_closes_descriptor(
         ) as failure:
             evidence.read_bounded_regular(tmp_path, relative, limit=1024)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = evidence.os.fstat(opened[0])
     assert type(failure.value.__cause__) is fault
 
@@ -2062,7 +2063,7 @@ def test_evidence_stream_constructor_cleanup_cannot_mask_primary_error(
         ) as failure:
             evidence.read_bounded_regular(tmp_path, relative, limit=1024)
     assert len(closed) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = evidence.os.fstat(closed[0])
     primary = failure.value.__cause__
     assert isinstance(primary, RuntimeError)
@@ -3395,7 +3396,7 @@ def test_unanticipated_descriptor_close_retains_evidence_constructor_error(
     assert caught.value.__cause__ is primary
     assert primary.__notes__ == ["evidence descriptor cleanup also failed"]
     assert len(closed) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         evidence.os.fstat(closed[0])
 
 
@@ -4391,7 +4392,7 @@ def test_evidence_rejects_stream_with_replaced_io_class_aliases(
                 except OSError:
                     pass
     assert len(descriptors) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         evidence.os.fstat(descriptors[0])
 
 

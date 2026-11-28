@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import errno
 import io
 import json
 from pathlib import Path
@@ -683,7 +684,7 @@ def test_study_reader_rejects_missing_fd_path_without_descriptor_leak(
         ) as failure:
             study_file.read_study_bytes(path, limit=1024)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = study_file.os.fstat(opened[0])
     assert isinstance(failure.value.__cause__, OSError)
 
@@ -1007,7 +1008,7 @@ def test_study_stream_construction_failure_closes_raw_descriptor(
         ) as captured:
             _ = analyze.read_input(path)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = study_file.os.fstat(opened[0])
     assert isinstance(captured.value.__cause__, study_file.StudyFileError)
     assert type(captured.value.__cause__.__cause__) is fault
@@ -1040,7 +1041,7 @@ def test_study_stream_construction_preserves_primary_when_close_fails(
         ) as captured:
             _ = analyze.read_input(path)
     assert len(closed) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = study_file.os.fstat(closed[0])
     admitted_error = captured.value.__cause__
     assert isinstance(admitted_error, study_file.StudyFileError)
@@ -1247,7 +1248,7 @@ def test_study_descriptor_cleanup_avoids_foreign_error_formatters(
         ) as caught:
             study_file.read_study_bytes(path, limit=analyze.MAX_INPUT_BYTES)
     assert len(closed) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         study_file.os.fstat(closed[0])
     primary = caught.value.__cause__
     assert isinstance(primary, RuntimeError)
@@ -1321,7 +1322,7 @@ def test_descriptor_cleanup_preserves_foreign_primary_add_note_override(
     assert caught.value.__cause__ is failure
     assert failure.__notes__ == ["arena input descriptor cleanup also failed"]
     assert len(closed) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = study_file.os.fstat(closed[0])
 
 
@@ -1465,7 +1466,7 @@ def test_unexpected_stream_construction_closes_descriptor(
             study_file.read_study_bytes(path, limit=1024 * 1024)
     assert caught.value.__cause__ is fault
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         study_file.os.fstat(opened[0])
 
 
@@ -1536,7 +1537,7 @@ def test_unexpected_descriptor_close_preserves_constructor_error(
     assert caught.value.__cause__ is primary
     assert primary.__notes__ == ["arena input descriptor cleanup also failed"]
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         study_file.os.fstat(opened[0])
 
 
@@ -2205,7 +2206,7 @@ def test_study_reader_rejects_replaced_stream_class_aliases(
                 except OSError:
                     pass
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         study_file.os.fstat(opened[0])
 
 

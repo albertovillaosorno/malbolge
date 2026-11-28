@@ -36,6 +36,7 @@
 
 from __future__ import annotations
 
+import errno
 from hashlib import sha256
 import json
 import os
@@ -2638,7 +2639,7 @@ def test_host_c_rss_rejects_foreign_temp_name_without_deleting_it(
     with pytest.raises(host_c_oracle.HostOracleError):
         host_c_oracle._bounded_child(["fake"], tmp_path, "RSS")
     assert outside.read_bytes() == b"preserve me"
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         os.fstat(fd)
 
 
@@ -2677,7 +2678,7 @@ def test_host_c_rss_rejects_same_name_shape_with_unowned_inode(
     ):
         host_c_oracle._bounded_child(["fake"], tmp_path, "RSS")
     assert reported.is_symlink() if kind == "symlink" else reported.is_file()
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         os.fstat(fd)
 
 
