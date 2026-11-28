@@ -3145,7 +3145,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(bytes(outputs), expected)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-else-if.c"
-            _written = source.write_text(else_if_masked_fibonacci_source())
+            _ = source.write_text(else_if_masked_fibonacci_source())
             guest = Path(scratch) / "fibonacci-else-if.malbolge"
             command = [
                 sys.executable,
@@ -3221,7 +3221,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, variant in cases.items():
                 with self.subTest(label=label):
                     source = Path(scratch) / f"{label}.c"
-                    _written = source.write_text(variant)
+                    self.assertEqual(source.write_text(variant), len(variant))
                     guest = Path(scratch) / f"{label}.malbolge"
                     rejected = subprocess.run(
                         [
@@ -3247,7 +3247,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     )
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "else-if-ast.c"
-            _written = source.write_text(source_text)
+            _ = source.write_text(source_text)
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -3338,7 +3338,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for name, expression in variants.items():
                 with self.subTest(variant=name):
                     source = Path(scratch) / f"wide-{name}.c"
-                    _written = source.write_text(
+                    _ = source.write_text(
                         wide_unsigned_masked_fibonacci_source(expression)
                     )
                     guest = Path(scratch) / f"wide-{name}.malbolge"
@@ -3422,7 +3422,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, statements in cases.items():
                 with self.subTest(case=label):
                     source = Path(scratch) / f"stored-{label}.c"
-                    _written = source.write_text(
+                    _ = source.write_text(
                         stored_unsigned_masked_fibonacci_source(statements)
                     )
                     guest = Path(scratch) / f"stored-{label}.malbolge"
@@ -3490,7 +3490,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, variant in cases.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"invalid-stored-{label}.c"
-                    _written = source.write_text(variant)
+                    self.assertEqual(source.write_text(variant), len(variant))
                     guest = Path(scratch) / f"invalid-stored-{label}.malbolge"
                     rejected = subprocess.run(
                         [
@@ -3512,7 +3512,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(rejected.returncode, 0, rejected.stderr)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "stored-ast.c"
-            _written = source.write_text(original)
+            _ = source.write_text(original)
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -3587,7 +3587,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for name, variant in source_cases.items():
                 with self.subTest(source=name):
                     source = Path(scratch) / f"invalid-{name}.c"
-                    _written = source.write_text(variant)
+                    self.assertEqual(source.write_text(variant), len(variant))
                     guest = Path(scratch) / f"invalid-{name}.malbolge"
                     rejected = subprocess.run(
                         [
@@ -3609,7 +3609,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(rejected.returncode, 0, rejected.stderr)
                     self.assertFalse(guest.exists())
             source = Path(scratch) / "wide-ast.c"
-            _written = source.write_text(original)
+            _ = source.write_text(original)
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -9301,7 +9301,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         expected = bytes((2, 3 ^ 0x3D, 5 ^ 0x3D))
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-three.c"
-            _written = source.write_text(
+            _ = source.write_text(
                 original.replace("i < 12U", "i < 3U").replace(
                     "next ^ 0x5AU", "next ^ 0x3DU"
                 )
@@ -9713,7 +9713,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     )
                     previous, current = current, following
                 source = Path(scratch) / f"loop-{bound}.c"
-                _written = source.write_text(
+                _ = source.write_text(
                     original.replace("i < 12U", f"i < {bound}U")
                 )
                 guest = Path(scratch) / f"loop-{bound}.malbolge"
@@ -10105,7 +10105,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         expected = bytes((2, 207))
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             changed = Path(scratch) / "other-loop-pair.c"
-            _written = changed.write_text(
+            _ = changed.write_text(
                 original.replace("next ^ 83U", "next ^ 0U").replace(
                     "next ^ 45U", "next ^ 204U"
                 )
@@ -10153,7 +10153,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         expected = bytes((2, 53))
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             changed = Path(scratch) / "fib-composed-pair.c"
-            _written = changed.write_text(
+            _ = changed.write_text(
                 original.replace("i < 12U", "i < 2U").replace(
                     "next ^ 0x5AU", "next ^ 54U"
                 )
@@ -10201,9 +10201,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertIn("next ^ 83U", original)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             changed = Path(scratch) / "unwitnessed-loop.c"
-            _written = changed.write_text(
-                original.replace("next ^ 83U", "next ^ 82U")
-            )
+            _ = changed.write_text(original.replace("next ^ 83U", "next ^ 82U"))
             guest = Path(scratch) / "unwitnessed-loop.malbolge"
             compiled = subprocess.run(
                 [
@@ -10239,9 +10237,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertIn("next - next", original)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "nonzero-loop.c"
-            _written = source.write_text(
-                original.replace("next - next", "next ^ 1U")
-            )
+            _ = source.write_text(original.replace("next - next", "next ^ 1U"))
             guest = Path(scratch) / "nonzero.malbolge"
             result = subprocess.run(
                 [
@@ -10275,7 +10271,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             altered = Path(scratch) / "changed.c"
             text = source.read_text()
             self.assertIn("    putchar(value);", text)
-            _written = altered.write_text(
+            _ = altered.write_text(
                 text.replace(
                     "    putchar(value);",
                     "    value = value >> 2U;\n    putchar(value);",
@@ -10371,7 +10367,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for index, (text, expected, steps) in enumerate(cases):
                 altered = Path(scratch) / f"masked-{index}.c"
-                _written = altered.write_text(text)
+                _ = altered.write_text(text)
                 guest = Path(scratch) / f"masked-{index}.malbolge"
                 compiled = subprocess.run(
                     [
@@ -10419,7 +10415,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 text = original.replace("i < 8U", f"i < {iterations}U").replace(
                     "b ^ 107U", f"b ^ {mask}U"
                 )
-                _written = altered.write_text(text)
+                self.assertEqual(altered.write_text(text), len(text))
                 # Independent, finite unsigned-C oracle, not a compiler trace.
                 a, b = 1, 1
                 for _ in range(iterations):
@@ -10469,7 +10465,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             )):
                 altered = Path(scratch) / f"unsupported-loop-{index}.c"
-                _written = altered.write_text(changed)
+                _ = altered.write_text(changed)
                 guest = Path(scratch) / f"unsupported-loop-{index}.malbolge"
                 compiled = subprocess.run(
                     [
@@ -10507,9 +10503,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "unsigned next = (a >> b) & 255U;",
             )):
                 altered = Path(scratch) / f"unsupported-{index}.c"
-                _written = altered.write_text(
-                    original.replace(pattern, changed)
-                )
+                _ = altered.write_text(original.replace(pattern, changed))
                 guest = Path(scratch) / f"unsupported-{index}.malbolge"
                 compiled = subprocess.run(
                     [
@@ -10560,7 +10554,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for index, (text, expected) in enumerate(cases):
                 altered = Path(scratch) / f"expression-{index}.c"
-                _written = altered.write_text(text)
+                self.assertEqual(altered.write_text(text), len(text))
                 guest = Path(scratch) / f"expression-{index}.malbolge"
                 compiled = subprocess.run(
                     [
@@ -10598,7 +10592,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "putchar((int)(result >> 1U));",
             )
             altered = Path(scratch) / "unsupported-expression.c"
-            _written = altered.write_text(unsupported)
+            _ = altered.write_text(unsupported)
             guest = Path(scratch) / "unsupported-expression.malbolge"
             compiled = subprocess.run(
                 [
@@ -12415,7 +12409,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     comparison.replace(">=", operator),
                 ).replace("a ^ 62U", f"a ^ {a ^ 65}U")
                 candidate = Path(scratch) / f"computed-{label}.c"
-                _written = candidate.write_text(variant)
+                self.assertEqual(candidate.write_text(variant), len(variant))
                 guest = candidate.with_suffix(".malbolge")
                 compiled = subprocess.run(
                     [
@@ -12464,7 +12458,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "logical-condition": original.replace(">= ((b", "|| ((b"),
             }.items():
                 candidate = Path(scratch) / f"rejected-computed-{label}.c"
-                _written = candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = candidate.with_suffix(".malbolge")
                 refused = subprocess.run(
                     [

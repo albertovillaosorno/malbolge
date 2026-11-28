@@ -61,7 +61,7 @@ class SingleByteGuestSearchTests(unittest.TestCase):
             for byte, steps in ((64, 7),):
                 with self.subTest(byte=byte):
                     source = Path(scratch) / f"byte-{byte}.c"
-                    _written = source.write_text(
+                    _ = source.write_text(
                         "#include <stdio.h>\n"
                         f"void emit(void) {{ putchar({byte}); }}\n"
                     )

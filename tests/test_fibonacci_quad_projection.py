@@ -72,7 +72,7 @@ class FibonacciQuadProjectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             directory = Path(scratch)
             source = directory / "fibonacci-four.c"
-            _written = source.write_text(
+            _ = source.write_text(
                 original.replace("i < 12U", "i < 4U").replace(
                     "next ^ 0x5AU", "next ^ 0x3DU"
                 )
