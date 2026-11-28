@@ -138,9 +138,9 @@ def test_generated_manifest_json_writer_cannot_forge_product_profile(
         return "{}"
 
     with monkeypatch.context() as patch:
-        if providers in ("encoder-only", "joint", "self-restoring"):
+        if providers in {"encoder-only", "joint", "self-restoring"}:
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
-        if providers in ("dumps-only", "joint"):
+        if providers in {"dumps-only", "joint"}:
             patch.setattr(json, "dumps", forged_dumps)
         with pytest.raises(
             generator.ProfileManifestError,
