@@ -34,13 +34,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from collections.abc import Iterator
 from contextlib import contextmanager
 from contextlib import suppress
 from dataclasses import replace
-from io import BufferedRandom
-from io import BufferedReader
 from io import BytesIO
 import os
 from pathlib import Path
@@ -48,12 +44,19 @@ import shutil
 from stat import S_ISREG
 import subprocess as sp
 from typing import Self
+from typing import TYPE_CHECKING
 from typing import cast
 from typing import final
 from typing import override
 
 import pytest
 from scripts.bootstrap import llvm_validation
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Iterator
+    from io import BufferedRandom
+    from io import BufferedReader
 
 LINUX_PLATFORM = "linux-x86_64"
 WINDOWS_PLATFORM = "windows-x86_64"

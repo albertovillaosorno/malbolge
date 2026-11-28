@@ -46,7 +46,6 @@ from pathlib import Path
 import shutil
 import subprocess as sp
 from types import SimpleNamespace
-from types import TracebackType
 from typing import Self
 from typing import TYPE_CHECKING
 from typing import cast
@@ -60,6 +59,7 @@ from scripts.validate import tidy_toolchain
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Iterator
+    from types import TracebackType
     from typing import BinaryIO
 
 LINUX_PLATFORM = "linux-x86_64"

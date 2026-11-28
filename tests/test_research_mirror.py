@@ -34,18 +34,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 import os
 from pathlib import Path
 import subprocess as sp  # Git-only fixture.
 import sys
 from typing import Never
+from typing import TYPE_CHECKING
 from typing import cast
 from typing import override
 
 import pytest
 
 from scripts.validate import research_mirror as validator
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 ALGORITHMS_DIRECTORY = "algorithms"
 EXPECTED_IDS = (

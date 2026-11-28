@@ -34,7 +34,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import replace
 from functools import partial
@@ -68,6 +67,7 @@ from scripts.bootstrap import python_validation
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Iterator
 
 BASEDPYRIGHT_TOOL = "basedpyright"
 CUDA_VERSION_ROOT = ".dependencies/cuda/13.3.1/toolkit"

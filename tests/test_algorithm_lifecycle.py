@@ -34,7 +34,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from contextlib import ExitStack
 import os
 from pathlib import Path
@@ -46,6 +45,7 @@ from typing import cast
 from typing import override
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from typing import BinaryIO
 
 import pytest

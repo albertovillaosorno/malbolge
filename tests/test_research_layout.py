@@ -32,10 +32,10 @@
 
 """Fail-closed tests for research experiment layout discovery."""
 
-from collections.abc import Iterator
 import os
 from pathlib import Path
 from typing import Never
+from typing import TYPE_CHECKING
 from typing import cast
 from typing import final
 from typing import override
@@ -43,6 +43,9 @@ from typing import override
 import pytest
 
 from scripts import research_layout
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 def _domain_root(root: Path) -> Path:

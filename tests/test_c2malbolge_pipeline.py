@@ -31,7 +31,6 @@
 
 """Subprocess composition tests use stubs, not compiler implementations."""
 
-from collections.abc import Callable
 import hashlib
 import os
 from pathlib import Path
@@ -40,10 +39,14 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from typing import TYPE_CHECKING
 from typing import cast
 from typing import final
 from typing import override
 import unittest
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"

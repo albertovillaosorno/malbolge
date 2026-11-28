@@ -35,13 +35,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import json
 import os
 from pathlib import Path
 import subprocess as sp
 import sys
 from typing import BinaryIO
+from typing import TYPE_CHECKING
 from typing import TextIO
 from typing import cast
 from typing import override
@@ -51,6 +51,9 @@ import pytest
 from scripts.validate import c_abi
 from scripts.validate import c_abi_source
 from scripts.validate import main as manual_validator
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 ABI_PATH = ROOT / "docs/technical/specification/c-abi-v1.json"

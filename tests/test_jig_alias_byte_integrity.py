@@ -30,13 +30,16 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from typing import BinaryIO
 from typing import Self
+from typing import TYPE_CHECKING
 from typing import cast
 
 import pytest
 from scripts.bootstrap import python_validation
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 ALIAS_BYTES = b"pinned-jig-alias"
 PRESERVED_BYTES = b"preserved-jig-alias"
