@@ -341,6 +341,8 @@ type _RecipeLike = DiffRecipe | _RecipeSnapshot
 
 
 def _require_native_recipe_snapshot_hooks() -> None:
+    # Ruff does not resolve the captured built-in exception alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Reject mutable accessors on the validated recipe snapshot.
 
     Raises:
@@ -493,6 +495,8 @@ def _validate_path(value: object, name: str) -> None:
 
 
 def _require_native_host_realpath(name: str) -> None:
+    # Ruff does not resolve the captured built-in exception alias.
+    # ruff: ignore[docstring-extraneous-exception]
     """Fail before invoking a host resolver replaced by consumer code.
 
     Raises:

@@ -972,6 +972,8 @@ def _copy_native_failure_notes(
 
 
 def read_exact_regular_file(path: Path, context: str) -> bytes:
+    # The delegated operation owns this documented failure boundary.
+    # ruff: ignore[docstring-extraneous-exception]
     """Read from an admitted regular inode, never an opened FIFO or link.
 
     Returns:

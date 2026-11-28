@@ -2309,6 +2309,8 @@ def _publish_compatible_output(staging: Path, destination: Path) -> None:
 def materialize_compatible_plan(
     request: CompatibleMaterializeRequest,
 ) -> TransformAdmissionEvidence:
+    # The delegated operation owns this documented failure boundary.
+    # ruff: ignore[docstring-extraneous-exception]
     """Materialize an admitted in-memory compatible tree transactionally.
 
     Returns:

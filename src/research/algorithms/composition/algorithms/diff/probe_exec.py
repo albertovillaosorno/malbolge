@@ -1734,6 +1734,8 @@ def _close_unowned_pipe(
 def _start_capture(
     process: subprocess.Popen[bytes], command: ProbeCommand
 ) -> _RunningProbe:
+    # Worker setup can propagate these native exceptions.
+    # ruff: ignore[docstring-extraneous-exception]
     """Start bounded readers and the full-duplex stdin writer.
 
     Returns:
