@@ -1073,7 +1073,9 @@ def test_linux_publication_ignores_mutated_error_hooks(
                 patched.setattr(ctypes, "get_errno", forged_errno)
             else:
                 patched.setattr(os, "strerror", forged_strerror)
-            with pytest.raises(OSError) as caught:
+            with pytest.raises(
+                OSError, check=lambda error: error.errno == expected
+            ) as caught:
                 publication.publish_directory_no_replace(staging, destination)
     finally:
         _ = ctypes.set_errno(0)

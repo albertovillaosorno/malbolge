@@ -1286,7 +1286,9 @@ def test_probe_child_cleanup_keeps_foreign_primary(
         patch.setattr(probe_exec_module, "_start_capture_checked", fail_worker)
         patch.setattr(probe_exec_module, "_stop_child", fail_stop)
         command = ProbeCommand(ToolExecutable(_PYTHON_TOOL))
-        with pytest.raises(RuntimeError) as caught:
+        with pytest.raises(
+            RuntimeError, check=lambda error: error is primary
+        ) as caught:
             probe_exec_module._launch_command(["probe"], command, tmp_path)
 
     _expect(caught.value is primary, "child cleanup replaced original failure")

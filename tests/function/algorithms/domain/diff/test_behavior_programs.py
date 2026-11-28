@@ -3635,7 +3635,9 @@ def test_behavior_unexpected_probe_error_not_swallowed_by_late_class_alias(
     with monkeypatch.context() as patched:
         patched.setattr(behavior_module, "ProbeExecutionError", Exception)
         patched.setattr(behavior_module, "run_probe_program", fail_probe)
-        with pytest.raises(ValueError) as caught:
+        with pytest.raises(
+            ValueError, check=lambda error: error is failure
+        ) as caught:
             _ = behavior_module._try_transcript(  # pyright: ignore[reportPrivateUsage]
                 cast("ProbeProgram", object()),
                 cast("ProbeRunContext", object()),

@@ -4892,7 +4892,9 @@ def test_optional_verifier_rejects_foreign_fault_matching_public_error_alias(
         patched.setattr(
             target_echo_reference, "_timed_source_verifier", fail_verification
         )
-        with pytest.raises(RuntimeError) as caught:
+        with pytest.raises(
+            RuntimeError, check=lambda error: error is fault
+        ) as caught:
             target_echo_reference._optional_verifier_cost(
                 tmp_path / "candidate.malbolge",
                 context,
