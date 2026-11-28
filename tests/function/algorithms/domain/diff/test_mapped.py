@@ -33,11 +33,10 @@
 """Synthetic invariants for canonical units mapped to raw source spans."""
 
 import builtins
-from collections.abc import Callable
 from dataclasses import fields
 from dataclasses import replace
-from types import MemberDescriptorType
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from typing import cast
 
 from algorithms.diff import mapped as mapped_module
@@ -47,6 +46,10 @@ from algorithms.diff.mapped import MappedViewError
 from algorithms.diff.mapped import read_mapped_unit
 from algorithms.diff.mapped import read_mapped_view
 import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
 
 _CANONICAL_PAIR = b"AB"
 _CANONICAL_WITH_MARKER = b"AE"

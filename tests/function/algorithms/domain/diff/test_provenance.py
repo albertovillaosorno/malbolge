@@ -49,7 +49,6 @@ import stat
 from stat import S_IFDIR
 import subprocess
 import sys
-from types import MemberDescriptorType
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from typing import cast
@@ -71,6 +70,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from collections.abc import Iterator
     from collections.abc import Sized
+    from types import MemberDescriptorType
 
 _COMMIT = "0123456789abcdef0123456789abcdef01234567"
 _EXPECTED_FILE_COUNT = 3

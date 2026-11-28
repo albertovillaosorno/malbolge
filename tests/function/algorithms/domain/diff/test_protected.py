@@ -44,7 +44,6 @@ from pathlib import PurePosixPath
 import shutil
 import subprocess
 import sys
-from types import MemberDescriptorType
 from typing import SupportsIndex
 from typing import TYPE_CHECKING
 from typing import cast
@@ -84,6 +83,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Iterable
     from pathlib import Path
+    from types import MemberDescriptorType
 
     from algorithms.diff.source_binding import ThresholdBinding
 

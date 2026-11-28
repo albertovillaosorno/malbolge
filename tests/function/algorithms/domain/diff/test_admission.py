@@ -33,8 +33,6 @@
 """Tests for tree-level structural and distributed-anchor admission."""
 
 import builtins
-from collections.abc import Callable
-from collections.abc import Iterable
 from dataclasses import fields
 from dataclasses import replace
 import hashlib
@@ -44,7 +42,7 @@ import os
 from pathlib import PurePosixPath
 import subprocess
 import sys
-from types import MemberDescriptorType
+from typing import TYPE_CHECKING
 from typing import cast
 
 from algorithms.diff import admission as admission_module
@@ -62,6 +60,11 @@ from algorithms.diff.fingerprints import AnchorCoverage
 from algorithms.diff.fingerprints import AnchorPolicy
 from algorithms.diff.fingerprints import StableAnchor
 import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Iterable
+    from types import MemberDescriptorType
 
 _FILE_COUNT = 4
 _BLOCKS_PER_FILE = 128

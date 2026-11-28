@@ -35,7 +35,6 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Mapping
 from dataclasses import replace
 import hashlib
 import importlib._bootstrap_external as bootstrap_external
@@ -48,8 +47,6 @@ import py_compile
 import stat
 import subprocess
 import sys
-from types import CodeType
-from types import MemberDescriptorType
 from types import ModuleType
 from types import SimpleNamespace
 from typing import Self
@@ -64,6 +61,9 @@ import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Mapping
+    from types import CodeType
+    from types import MemberDescriptorType
 
     from algorithms.diff.mapped import MappedView
 

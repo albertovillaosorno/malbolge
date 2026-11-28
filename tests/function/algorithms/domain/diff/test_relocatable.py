@@ -43,7 +43,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from types import MemberDescriptorType
 from typing import TYPE_CHECKING
 from typing import cast
 from typing import override
@@ -71,6 +70,7 @@ import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from types import MemberDescriptorType
 
     from algorithms.diff.relocatable import RelocatableAuthoringPlan
 

@@ -54,7 +54,6 @@ import sys
 import tempfile
 import threading
 import time
-from types import MemberDescriptorType
 from types import SimpleNamespace
 from typing import Protocol
 from typing import TYPE_CHECKING
@@ -83,6 +82,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Sized
     from subprocess import Popen
+    from types import MemberDescriptorType
     from typing import IO
 
 _PYTHON_TOOL = "python"

@@ -40,7 +40,6 @@ import os
 import re
 import subprocess
 import sys
-from types import MemberDescriptorType
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from typing import cast
@@ -63,6 +62,7 @@ import pytest
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Sized
+    from types import MemberDescriptorType
 
 _TOKEN = re.compile(rb"[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[^\s]")
 _REPLACED = b"extra ; alpha   = new ; omega tail"

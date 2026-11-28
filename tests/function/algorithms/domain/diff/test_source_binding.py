@@ -33,8 +33,6 @@
 """Synthetic tests for deterministic threshold source binding."""
 
 import builtins
-from collections.abc import Callable
-from collections.abc import Iterable
 from dataclasses import replace
 import hashlib
 import hmac
@@ -46,7 +44,6 @@ from pathlib import PurePosixPath
 from pathlib import PureWindowsPath
 import subprocess
 import sys
-from types import MemberDescriptorType
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from typing import cast
@@ -68,7 +65,10 @@ from algorithms.diff.source_binding import validate_threshold_binding
 import pytest
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from collections.abc import Iterable
     from collections.abc import Sized
+    from types import MemberDescriptorType
 
     from algorithms.diff.source_binding import BoundShare
     from algorithms.diff.source_binding import ThresholdBinding

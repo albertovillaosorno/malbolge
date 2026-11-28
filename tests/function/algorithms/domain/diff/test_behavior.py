@@ -34,7 +34,6 @@
 
 import builtins
 from collections import UserString
-from collections.abc import Callable
 from dataclasses import fields
 from dataclasses import replace
 from decimal import Decimal
@@ -42,7 +41,7 @@ import math
 import os
 import subprocess
 import sys
-from types import MemberDescriptorType
+from typing import TYPE_CHECKING
 from typing import cast
 
 from algorithms.diff import behavior as behavior_module
@@ -61,6 +60,10 @@ from algorithms.diff.behavior import IdentityProbe
 from algorithms.diff.behavior import evaluate_behavior
 from algorithms.diff.behavior import require_behavior
 import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import MemberDescriptorType
 
 _MINIMUM_BEHAVIOR_SIMILARITY = 0.80
 _FOREIGN_PROBE = "probe"

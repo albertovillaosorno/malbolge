@@ -39,7 +39,6 @@ from dataclasses import replace
 from hashlib import sha256
 import ntpath
 import os
-from types import MemberDescriptorType
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -56,6 +55,7 @@ import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from types import MemberDescriptorType
 
 
 _HASH = "0" * 64

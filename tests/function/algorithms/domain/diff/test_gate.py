@@ -35,13 +35,11 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Iterable
 from dataclasses import replace
 import hashlib
 import os
 import subprocess
 import sys
-from types import MemberDescriptorType
 from typing import Self
 from typing import TYPE_CHECKING
 from typing import cast
@@ -67,6 +65,9 @@ from algorithms.diff.gate import require_transform_admission
 import pytest
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from types import MemberDescriptorType
+
     from algorithms.diff.admission import TreeAdmissionEvidence
     from algorithms.diff.behavior import BehaviorEvidence
 

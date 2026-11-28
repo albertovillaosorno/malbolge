@@ -51,7 +51,6 @@ import stat
 import subprocess
 import sys
 import textwrap
-from types import MemberDescriptorType
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from typing import cast
@@ -60,6 +59,7 @@ from typing import override
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Iterable
+    from types import MemberDescriptorType
 
 from algorithms.diff import exact as exact_module
 from algorithms.diff.exact import ExactTreeError

@@ -35,7 +35,6 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Sized
 from contextlib import contextmanager
 from dataclasses import replace
 import hashlib
@@ -70,6 +69,7 @@ import pytest
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Generator
+    from collections.abc import Sized
     from typing import IO
 
     from algorithms.diff.protected import ProtectedExactPlan
