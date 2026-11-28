@@ -215,7 +215,9 @@ class CToMalbolgeDriverTests(unittest.TestCase):
             self.trace.read_bytes() if self.trace.exists() else b""
         ) == expected
 
-    def test_success_calls_frontend_then_adapter_with_source_bound_json(self):
+    def test_success_calls_frontend_then_adapter_with_source_bound_json(
+        self,
+    ) -> None:
         for capsule in (False, True):
             with self.subTest(capsule=capsule):
                 self.target.unlink(missing_ok=True)
@@ -225,7 +227,7 @@ class CToMalbolgeDriverTests(unittest.TestCase):
                 self.assert_stages(b"FA")
                 assert self.target.read_bytes() == STUB_ARTIFACT_BYTES
 
-    def test_finite_wall_budget_preserves_success_and_no_clobber(self):
+    def test_finite_wall_budget_preserves_success_and_no_clobber(self) -> None:
         completed = self.run_pipeline(max_wall_seconds="30")
         assert completed.returncode == 0, completed.stderr
         self.assert_stages(b"FA")
@@ -236,7 +238,9 @@ class CToMalbolgeDriverTests(unittest.TestCase):
         self.assert_stages(b"FA")
         assert self.target.read_bytes() == STUB_ARTIFACT_BYTES
 
-    def test_finite_wall_budget_rejects_hung_frontend_without_adapter(self):
+    def test_finite_wall_budget_rejects_hung_frontend_without_adapter(
+        self,
+    ) -> None:
         completed = self.run_pipeline("FRONTEND_HANG", max_wall_seconds="1")
         assert completed.returncode != 0
         assert FRONTEND_WALL_LIMIT_DIAGNOSTIC in completed.stderr
@@ -244,7 +248,7 @@ class CToMalbolgeDriverTests(unittest.TestCase):
         assert not self.target.exists()
 
     @unittest.skipUnless(os.name == POSIX_HOST, "process groups are POSIX-only")
-    def test_child_exit_with_inherited_pipe_still_obeys_budget(self):
+    def test_child_exit_with_inherited_pipe_still_obeys_budget(self) -> None:
         completed = self.run_pipeline(
             "FRONTEND_INHERITED_PIPE", max_wall_seconds="1"
         )
@@ -253,21 +257,23 @@ class CToMalbolgeDriverTests(unittest.TestCase):
         self.assert_stages(b"F")
         assert not self.target.exists()
 
-    def test_finite_wall_budget_rejects_hung_adapter_without_artifact(self):
+    def test_finite_wall_budget_rejects_hung_adapter_without_artifact(
+        self,
+    ) -> None:
         completed = self.run_pipeline("ADAPTER_HANG", max_wall_seconds="1")
         assert completed.returncode != 0
         assert ADAPTER_WALL_LIMIT_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"FA")
         assert not self.target.exists()
 
-    def test_one_budget_is_shared_across_both_compiler_stages(self):
+    def test_one_budget_is_shared_across_both_compiler_stages(self) -> None:
         completed = self.run_pipeline("SLOW_BOTH_STAGES", max_wall_seconds="1")
         assert completed.returncode != 0
         assert ADAPTER_WALL_LIMIT_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"FA")
         assert not self.target.exists()
 
-    def test_invalid_wall_budget_rejects_before_any_child(self):
+    def test_invalid_wall_budget_rejects_before_any_child(self) -> None:
         for budget in ("0", "-1", "86401", "nonsense", "1.5"):
             with self.subTest(budget=budget):
                 completed = self.run_pipeline(max_wall_seconds=budget)
@@ -276,14 +282,14 @@ class CToMalbolgeDriverTests(unittest.TestCase):
                 self.assert_stages(b"")
                 assert not self.target.exists()
 
-    def test_frontend_failure_never_invokes_adapter(self):
+    def test_frontend_failure_never_invokes_adapter(self) -> None:
         completed = self.run_pipeline("FRONTEND_FAILURE")
         assert completed.returncode != 0
         assert FRONTEND_FAILURE_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"F")
         assert not self.target.exists()
 
-    def test_mismatch_or_corrupted_json_never_invokes_adapter(self):
+    def test_mismatch_or_corrupted_json_never_invokes_adapter(self) -> None:
         for mode in ("WRONG_DIGEST", "WRONG_ID", "DUPLICATE", "OVERSIZE"):
             with self.subTest(mode=mode):
                 self.trace.unlink(missing_ok=True)
@@ -292,7 +298,9 @@ class CToMalbolgeDriverTests(unittest.TestCase):
                 self.assert_stages(b"F")
                 assert not self.target.exists()
 
-    def test_excessively_nested_frontend_json_fails_with_typed_diagnostic(self):
+    def test_excessively_nested_frontend_json_fails_with_typed_diagnostic(
+        self,
+    ) -> None:
         completed = self.run_pipeline("EXCESSIVE_NESTING")
         assert completed.returncode != 0
         assert INVALID_FRONTEND_JSON_DIAGNOSTIC in completed.stderr
@@ -300,28 +308,30 @@ class CToMalbolgeDriverTests(unittest.TestCase):
         self.assert_stages(b"F")
         assert not self.target.exists()
 
-    def test_source_mutation_during_frontend_rejects_before_publication(self):
+    def test_source_mutation_during_frontend_rejects_before_publication(
+        self,
+    ) -> None:
         completed = self.run_pipeline("SOURCE_CHANGED")
         assert completed.returncode != 0
         assert SOURCE_CHANGE_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"F")
         assert not self.target.exists()
 
-    def test_adapter_failure_does_not_claim_publication(self):
+    def test_adapter_failure_does_not_claim_publication(self) -> None:
         completed = self.run_pipeline("ADAPTER_FAILURE")
         assert completed.returncode != 0
         assert ADAPTER_FAILURE_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"FA")
         assert not self.target.exists()
 
-    def test_adapter_success_without_artifact_is_not_a_success(self):
+    def test_adapter_success_without_artifact_is_not_a_success(self) -> None:
         completed = self.run_pipeline("ADAPTER_FALSE_SUCCESS")
         assert completed.returncode != 0
         assert MISSING_PUBLICATION_DIAGNOSTIC in completed.stderr
         self.assert_stages(b"FA")
         assert not self.target.exists()
 
-    def test_existing_output_is_not_overwritten_or_compiled(self):
+    def test_existing_output_is_not_overwritten_or_compiled(self) -> None:
         _ = self.target.write_bytes(b"existing")
         completed = self.run_pipeline()
         assert completed.returncode != 0
@@ -355,7 +365,7 @@ class CToMalbolgeDriverTests(unittest.TestCase):
                 )
                 assert default_source_id(f"other/{basename}") == expected
 
-    def test_invalid_portable_source_id_prevents_all_stages(self):
+    def test_invalid_portable_source_id_prevents_all_stages(self) -> None:
         for source_id in (
             "/absolute.c",
             "../bad.c",
@@ -377,7 +387,7 @@ class CToMalbolgeDriverTests(unittest.TestCase):
     @unittest.skipUnless(
         hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"), "POSIX only"
     )
-    def test_named_pipe_source_is_rejected_without_blocking(self):
+    def test_named_pipe_source_is_rejected_without_blocking(self) -> None:
         self.source.unlink()
         os.mkfifo(self.source)
         completed = self.run_pipeline()

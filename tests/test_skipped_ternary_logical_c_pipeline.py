@@ -49,7 +49,7 @@ GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 PREDICATE = "(next & 2U) != 0U"
 
 
-def oracle(reverse=False):
+def oracle(reverse=False) -> bytes:
     a, b = 1, 1
     result = bytearray()
     for _ in range(12):
@@ -67,11 +67,13 @@ def oracle(reverse=False):
 
 
 class SkippedTernaryLogicalPipelineTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         if not all(p.is_file() for p in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned binaries not built")
 
-    def compile(self, source, guest, identity):
+    def compile(
+        self, source, guest, identity
+    ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [
                 sys.executable,
@@ -90,7 +92,7 @@ class SkippedTernaryLogicalPipelineTests(unittest.TestCase):
             timeout=180,
         )
 
-    def test_complete_guest_fibonacci_both_arms(self):
+    def test_complete_guest_fibonacci_both_arms(self) -> None:
         original = SOURCE.read_text()
         self.assertEqual(original.count(PREDICATE), 1)
         for reverse in (False, True):
@@ -128,7 +130,9 @@ class SkippedTernaryLogicalPipelineTests(unittest.TestCase):
                             run.stderr.startswith(b"malbolge-steps-v1:")
                         )
 
-    def test_undefined_selected_arithmetic_and_hidden_effects_refuse(self):
+    def test_undefined_selected_arithmetic_and_hidden_effects_refuse(
+        self,
+    ) -> None:
         source_text = SOURCE.read_text()
         variants = {
             "selected-zero-division": source_text.replace(
@@ -163,7 +167,7 @@ class SkippedTernaryLogicalPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0)
                     self.assertFalse(guest.exists())
 
-    def test_skipped_ternary_forged_ast_refuses(self):
+    def test_skipped_ternary_forged_ast_refuses(self) -> None:
         frontend = subprocess.run(
             [
                 str(FRONTEND),
@@ -223,7 +227,7 @@ class SkippedTernaryLogicalPipelineTests(unittest.TestCase):
                             Path(temp) / f"{point}-{coordinate}.malbolge",
                         )
 
-    def assert_refused(self, tree, output):
+    def assert_refused(self, tree, output) -> None:
         refused = subprocess.run(
             [
                 str(ADAPTER),
