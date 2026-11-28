@@ -2861,7 +2861,7 @@ def test_behavior_authoring_snapshot_uses_native_context_source(
     native_slot = ProbeRunContext.__dict__["source_root"]
     native_getattribute = ProbeRunContext.__getattribute__
 
-    class FinishedObservation(Exception):
+    class FinishedObservationError(Exception):
         """Stop at tree selection without executing an external probe."""
 
     def forged_getattribute(context: ProbeRunContext, name: str) -> object:
@@ -2874,7 +2874,7 @@ def test_behavior_authoring_snapshot_uses_native_context_source(
     def snapshot(root: Path) -> TreeSnapshot:
         observed.append(root)
         if len(observed) == 2:
-            raise FinishedObservation
+            raise FinishedObservationError
         return cast("TreeSnapshot", object())
 
     with monkeypatch.context() as patched:
@@ -2882,7 +2882,7 @@ def test_behavior_authoring_snapshot_uses_native_context_source(
             ProbeRunContext, "__getattribute__", forged_getattribute
         )
         patched.setattr(behavior_module, "_snapshot_observed_source", snapshot)
-        with pytest.raises(FinishedObservation):
+        with pytest.raises(FinishedObservationError):
             _ = behavior_module._run_authored_baselines(  # pyright: ignore[reportPrivateUsage]
                 _programs(), source_context, oracle_context
             )

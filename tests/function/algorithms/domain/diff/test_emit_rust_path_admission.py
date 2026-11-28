@@ -214,11 +214,11 @@ def test_emitter_error_detail_rejects_late_builtin_error_type_alias(
 ) -> None:
     """A foreign error cannot become a trusted native diagnostic by alias."""
 
-    class ForeignFailure(Exception):
+    class ForeignError(Exception):
         pass
 
-    foreign = ForeignFailure("forged trusted reason")
+    foreign = ForeignError("forged trusted reason")
     with monkeypatch.context() as patched:
-        patched.setattr(builtins, alias, ForeignFailure)
+        patched.setattr(builtins, alias, ForeignError)
         detail = emit_rust._safe_emission_error_detail(foreign)
-    assert detail == "ForeignFailure"
+    assert detail == "ForeignError"
