@@ -1634,10 +1634,10 @@ def test_protected_metadata_constructor_ignores_late_getter_forgery(
     values[field] = forged
     with monkeypatch.context() as patched:
         patched.setattr(ProtectedMetadata, "__getattribute__", forged_attribute)
+        constructor = cast(
+            "Callable[..., ProtectedMetadata]", ProtectedMetadata
+        )
         with pytest.raises(ProtectedPlanError, match=message):
-            constructor = cast(
-                "Callable[..., ProtectedMetadata]", ProtectedMetadata
-            )
             _ = constructor(**values)
     assert calls == 0, "late metadata getter concealed malformed storage"
 

@@ -1840,10 +1840,10 @@ def test_behavior_record_validator_reads_original_fields(
 
     with monkeypatch.context() as patched:
         patched.setattr(record_type, field, property(spoof))
+        validator = cast(
+            "Callable[[object], None]", vars(record_type)["__post_init__"]
+        )
         with pytest.raises(BehaviorProgramError):
-            validator = cast(
-                "Callable[[object], None]", vars(record_type)["__post_init__"]
-            )
             validator(valid)
     assert calls == 0, "late class getter spoofed the stored field"
 

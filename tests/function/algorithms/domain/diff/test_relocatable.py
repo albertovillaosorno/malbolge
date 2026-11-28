@@ -2741,8 +2741,8 @@ def test_relocation_locator_constructor_ignores_late_field_getter(
 
     with monkeypatch.context() as patched:
         patched.setattr(RangeLocator, "__getattribute__", getter)
+        constructor = cast("Callable[..., RangeLocator]", RangeLocator)
         with pytest.raises(RelocationError):
-            constructor = cast("Callable[..., RangeLocator]", RangeLocator)
             _ = constructor(**values)
     assert calls == 0, "late getter concealed malformed locator storage"
 
@@ -2824,10 +2824,10 @@ def test_relocation_instruction_constructor_ignores_late_field_getter(
 
     with monkeypatch.context() as patched:
         patched.setattr(RelocatableInstruction, "__getattribute__", getter)
+        constructor = cast(
+            "Callable[..., RelocatableInstruction]", RelocatableInstruction
+        )
         with pytest.raises(RelocationError):
-            constructor = cast(
-                "Callable[..., RelocatableInstruction]", RelocatableInstruction
-            )
             _ = constructor(**values)
     assert calls == 0, "late getter concealed malformed instruction storage"
 
@@ -3274,8 +3274,8 @@ def test_relocatable_constructor_cannot_skip_late_post_init_validation(
 
     with monkeypatch.context() as patched:
         patched.setattr(record_type, "__post_init__", skip_validation)
+        constructor = cast("Callable[..., object]", record_type)
         with pytest.raises(RelocationError, match=expected):
-            constructor = cast("Callable[..., object]", record_type)
             _ = constructor(**fields)
     assert calls == 0, "late __post_init__ replaced record validation"
 

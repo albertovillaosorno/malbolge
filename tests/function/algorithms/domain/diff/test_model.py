@@ -460,8 +460,8 @@ def test_model_file_record_constructor_ignores_late_field_getter(
     values[field] = stored
     with monkeypatch.context() as patched:
         patched.setattr(FileRecord, "__getattribute__", forged_attribute)
+        constructor = cast("Callable[..., FileRecord]", FileRecord)
         with pytest.raises(TreeModelError, match=message):
-            constructor = cast("Callable[..., FileRecord]", FileRecord)
             _ = constructor(**values)
     assert calls == 0, "late file getter concealed invalid stored evidence"
 
@@ -743,8 +743,8 @@ def test_model_oracle_literal_constructor_ignores_late_getter(
 
     with monkeypatch.context() as patched:
         patched.setattr(OracleLiteral, "__getattribute__", forged_data)
+        foreign = cast("bytes", cast("object", bytearray(b"unsafe")))
         with pytest.raises(TreeModelError, match="exact bytes"):
-            foreign = cast("bytes", cast("object", bytearray(b"unsafe")))
             _ = OracleLiteral(foreign)
     assert calls == 0, "late literal getter concealed mutable oracle bytes"
 
@@ -908,10 +908,8 @@ def test_model_exact_instruction_rejects_late_descriptor_spoof(
 
     with monkeypatch.context() as patch:
         patch.setattr(ExactInstruction, "__getattribute__", spoof)
+        constructor = cast("Callable[..., ExactInstruction]", ExactInstruction)
         with pytest.raises(TreeModelError):
-            constructor = cast(
-                "Callable[..., ExactInstruction]", ExactInstruction
-            )
             _ = constructor(**fields)
     assert calls == 0, "instruction validation consulted class getter"
 
@@ -971,10 +969,10 @@ def test_model_exact_plan_rejects_late_descriptor_spoof(
 
     with monkeypatch.context() as patch:
         patch.setattr(ExactAuthoringPlan, "__getattribute__", spoof)
+        constructor = cast(
+            "Callable[..., ExactAuthoringPlan]", ExactAuthoringPlan
+        )
         with pytest.raises(TreeModelError):
-            constructor = cast(
-                "Callable[..., ExactAuthoringPlan]", ExactAuthoringPlan
-            )
             _ = constructor(**fields)
     assert calls == 0, "exact plan validation consulted class getter"
 

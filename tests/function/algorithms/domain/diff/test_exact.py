@@ -5360,10 +5360,10 @@ def test_exact_materialization_rejects_foreign_plan_after_native_alias(
     output = tmp_path / "published"
     with monkeypatch.context() as patched:
         patched.setattr(exact_module, "ExactAuthoringPlan", dict)
+        foreign = cast("ExactAuthoringPlan", cast("object", {}))
         with pytest.raises(
             ExactTreeError, match="requires an exact authoring plan"
         ):
-            foreign = cast("ExactAuthoringPlan", cast("object", {}))
             materialize_exact_plan(source, foreign, output)
     assert not output.exists()
 

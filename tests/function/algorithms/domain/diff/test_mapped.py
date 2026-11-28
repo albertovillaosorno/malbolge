@@ -452,8 +452,8 @@ def test_mapped_unit_constructor_ignores_late_class_getter(
 
     with monkeypatch.context() as patched:
         patched.setattr(MappedUnit, "__getattribute__", getter)
+        constructor = cast("Callable[..., MappedUnit]", MappedUnit)
         with pytest.raises(MappedViewError):
-            constructor = cast("Callable[..., MappedUnit]", MappedUnit)
             _ = constructor(**values)
     assert calls == 0, "late class getter hid malformed unit storage"
 
@@ -489,8 +489,8 @@ def test_mapped_view_constructor_ignores_late_class_getter(
 
     with monkeypatch.context() as patched:
         patched.setattr(MappedView, "__getattribute__", getter)
+        constructor = cast("Callable[..., MappedView]", MappedView)
         with pytest.raises(MappedViewError):
-            constructor = cast("Callable[..., MappedView]", MappedView)
             _ = constructor(**values)
     assert calls == 0, "late class getter hid malformed mapped-view storage"
 
